@@ -49,6 +49,29 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-11-21-b',
+    date: '2026-11-21',
+    title: 'Calls that keep talking on a weak connection',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Voice first when your connection is weak',
+        body: 'If your internet stays weak for a few seconds in a call, your camera pauses and other people’s videos stop coming to you, so the voices stay clear both ways. A note over the call says why, and you can turn video back on anyway. Once your connection has been good for a while, video comes back by itself, your camera too if it was on.',
+        link: '/calls',
+      },
+      {
+        area: 'meetings',
+        title: 'Everybody sees why',
+        body: 'When somebody’s camera pauses for a weak connection, their picture in the call says “Camera paused: weak connection” instead of just going dark, also in the small call window and for people who join later.',
+      },
+      {
+        area: 'meetings',
+        title: 'Audio only, when you choose',
+        body: 'On mobile data? Choose Audio only from the call’s More menu: no video either way, to save data, and the others see that you are on audio only.',
+      },
+    ],
+  },
+  {
     id: '2026-11-21',
     date: '2026-11-21',
     title: 'Say what a blocked task is blocked on',

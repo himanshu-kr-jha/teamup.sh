@@ -667,6 +667,9 @@ export const guestApi = {
     api.get<{ messages: MeetingChatMessage[] }>(`/guest/${encodeURIComponent(token)}/chat`, { headers: { 'X-Guest-Key': key } }),
   sendChat: (token: string, key: string, content: string) =>
     api.post<MeetingChatMessage>(`/guest/${encodeURIComponent(token)}/chat`, { content }, { headers: { 'X-Guest-Key': key } }),
+  /** Why a guest's video is paused, or '' now it is not (low-connection mode). */
+  setVideoPaused: (token: string, key: string, reason: 'weak' | 'audioOnly' | '') =>
+    api.put(`/guest/${encodeURIComponent(token)}/video-paused`, { reason }, { headers: { 'X-Guest-Key': key } }),
   /** Whether notes are being taken in the meeting, for a guest in it. */
   notes: (token: string, key: string) =>
     api.get<CallNotesState>(`/guest/${encodeURIComponent(token)}/notes`, { headers: { 'X-Guest-Key': key } }),
@@ -741,6 +744,12 @@ export const callsApi = {
    *  it is one way - nobody turns another person's microphone back on. */
   muteParticipant: (callId: string, identity: string) =>
     api.post(`/calls/${callId}/mute/${identity}`),
+  /**
+   * Says why this device's video is paused ('weak' connection, or 'audioOnly'
+   * chosen), or '' now it is not, for the others' tiles of it (low-connection mode).
+   */
+  setVideoPaused: (callId: string, identity: string, reason: 'weak' | 'audioOnly' | '') =>
+    api.put(`/calls/${callId}/video-paused`, { identity, reason }),
   /**
    * Raises or lowers a hand: your own, or, for the organizer or an admin,
    * lowers somebody else's. The server writes it on the person in the room.

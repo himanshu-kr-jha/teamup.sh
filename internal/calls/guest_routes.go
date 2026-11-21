@@ -71,6 +71,7 @@ func RegisterGuestRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.GET("/guest/:token/chat", h.listGuestChat)
 	rg.POST("/guest/:token/chat", h.sendGuestChat)
 	rg.GET("/guest/:token/notes", h.getGuestNotes)
+	rg.PUT("/guest/:token/video-paused", h.putGuestVideoPaused)
 }
 
 func (h *Handler) getGuestLink(c *gin.Context) {
