@@ -49,21 +49,30 @@ export const LIMITS = {
   badOutgoingBps: 150_000,
 } as const;
 
-/** One reading, on its own. */
+/**
+ * One reading, on its own.
+ *
+ * Loss or delay the browser measures that are bad enough to break up a voice
+ * make a reading bad by themselves. LiveKit saying "poor" does too, but only when
+ * the browser's own figures show the connection under some strain, or there are
+ * none to look at: LiveKit also says poor when a busy computer sends its
+ * packets late (a background effect on a slow laptop, say), and pausing
+ * everybody's video and blaming the connection would be wrong then. Jitter and
+ * the sending estimate are the same: a busy computer moves them, so they only
+ * back LiveKit up. "Lost" is always bad.
+ */
 export function judge(r: LinkReading): Verdict {
   const loss = r.loss ?? 0;
   const rtt = r.rttMs ?? 0;
   const jitter = r.jitterMs ?? 0;
-  if (
-    r.quality === 'poor' ||
-    r.quality === 'lost' ||
-    loss >= LIMITS.badLoss ||
-    rtt >= LIMITS.badRttMs ||
+  const hasFigures = r.loss !== undefined || r.rttMs !== undefined;
+  const figuresBad = loss >= LIMITS.badLoss || rtt >= LIMITS.badRttMs;
+  const strained =
+    loss >= LIMITS.goodLoss ||
+    rtt >= LIMITS.goodRttMs ||
     jitter >= LIMITS.badJitterMs ||
-    (r.sendingVideo && r.outgoingBps !== undefined && r.outgoingBps > 0 && r.outgoingBps < LIMITS.badOutgoingBps)
-  ) {
-    return 'bad';
-  }
+    (!!r.sendingVideo && r.outgoingBps !== undefined && r.outgoingBps > 0 && r.outgoingBps < LIMITS.badOutgoingBps);
+  if (r.quality === 'lost' || figuresBad || (r.quality === 'poor' && (!hasFigures || strained))) return 'bad';
   if (
     (r.quality === 'excellent' || r.quality === 'good') &&
     loss < LIMITS.goodLoss &&

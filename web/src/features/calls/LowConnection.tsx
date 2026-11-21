@@ -92,6 +92,8 @@ export function usePauseReasonOf(participant: Participant): PauseReason | null {
 interface TestHooks {
   quality: Quality | null;
   room: Room;
+  /** The latest readings and what was made of them, for a test to print when it fails. */
+  readings?: string[];
 }
 declare global {
   interface Window {
@@ -214,7 +216,13 @@ export function LowConnectionProvider({
         const forced = import.meta.env.VITE_E2E_HOOKS ? window.__teamupLink?.quality : null;
         const reading = forced ? { quality: forced } : await readLink(room, last);
         if (stopped) return;
-        const now = watch.take(judge(reading), Date.now());
+        const verdict = judge(reading);
+        if (import.meta.env.VITE_E2E_HOOKS && window.__teamupLink) {
+          const log = (window.__teamupLink.readings ??= []);
+          log.push(`${new Date().toISOString().slice(11, 19)} ${verdict} ${JSON.stringify(reading)}`);
+          if (log.length > 40) log.shift();
+        }
+        const now = watch.take(verdict, Date.now());
         if (now !== wasWeak) {
           wasWeak = now;
           setWeak(now);

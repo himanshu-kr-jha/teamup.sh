@@ -21,13 +21,25 @@ function feed(watch: ReturnType<typeof createLinkWatch>, verdict: Verdict, from:
 }
 
 describe('judge', () => {
-  it('calls a reading bad on LiveKit saying so, or on loss, delay, jitter or no room to send video', () => {
-    expect(judge({ quality: 'poor' })).toBe('bad');
+  it('calls a reading bad on loss or delay that break up a voice, or on LiveKit losing the connection', () => {
     expect(judge({ quality: 'lost' })).toBe('bad');
     expect(judge({ quality: 'excellent', loss: 0.1 })).toBe('bad');
     expect(judge({ quality: 'good', rttMs: 900 })).toBe('bad');
-    expect(judge({ quality: 'good', jitterMs: 120 })).toBe('bad');
-    expect(judge({ quality: 'good', sendingVideo: true, outgoingBps: 90_000 })).toBe('bad');
+  });
+
+  it('believes LiveKit saying poor when the figures show strain, or there are none', () => {
+    expect(judge({ quality: 'poor' })).toBe('bad');
+    expect(judge({ quality: 'poor', loss: 0.04, rttMs: 30 })).toBe('bad');
+    expect(judge({ quality: 'poor', loss: 0, rttMs: 450 })).toBe('bad');
+    expect(judge({ quality: 'poor', loss: 0, rttMs: 20, jitterMs: 120 })).toBe('bad');
+    expect(judge({ quality: 'poor', loss: 0, rttMs: 20, sendingVideo: true, outgoingBps: 90_000 })).toBe('bad');
+  });
+
+  it('does not blame the connection for a busy computer: LiveKit poor on a clean line is only fair', () => {
+    expect(judge({ quality: 'poor', loss: 0, rttMs: 3, sendingVideo: true, outgoingBps: 5_000_000 })).toBe('fair');
+    // Jitter or a small sending estimate alone are not enough either.
+    expect(judge({ quality: 'good', jitterMs: 120 })).toBe('fair');
+    expect(judge({ quality: 'good', sendingVideo: true, outgoingBps: 90_000 })).toBe('good');
   });
 
   it('does not hold a small sending estimate against somebody sending only their voice', () => {
