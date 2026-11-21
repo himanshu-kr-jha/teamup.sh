@@ -316,6 +316,9 @@ test.describe('putting a background on in a call', () => {
     }
     await olivia.page.getByRole('button', { name: 'Turn your camera on' }).click();
     await watchRemoteFrames(alice.page);
+    // Settled first, as in the others: the first frames arrive small and soft
+    // while the sender ramps up, and measured on them the blur read as no change.
+    await alice.page.waitForTimeout(3_000);
     const sharp = (await detail(alice.page, REMOTE))!;
     await olivia.page.getByTestId('background-effects').click();
     await olivia.page.getByRole('menuitemradio', { name: 'Blur', exact: true }).click();
