@@ -253,6 +253,8 @@ interface Timing {
   connected: number;
   /** Frames a second sent, over the 4 s after joining. */
   fps: number;
+  /** And over 4 s from 8 s after Join, once the call has started. */
+  fpsLater: number;
   /** How many times the background was set up, from the screen before the call opening until joined. */
   setups: number;
   /** How long, between Join and the first video frame, the page was too busy for anything else. */
@@ -314,6 +316,11 @@ async function measureJoin(
   const sentBefore = (await media(page)).sent;
   await page.waitForTimeout(4_000);
   const fps = ((await media(page)).sent - sentBefore) / 4;
+  // Later, once started: the background's frames back at full rate (framePacing.ts).
+  await page.waitForTimeout(Math.max(0, pressed + 8_000 - (await clock(page))));
+  const sentLater = (await media(page)).sent;
+  await page.waitForTimeout(4_000);
+  const fpsLater = ((await media(page)).sent - sentLater) / 4;
   const after = await heard(listener);
   const gap = after.total > before.total ? (after.concealed - before.concealed) / (after.total - before.total) : null;
   const m = await media(page);
@@ -328,6 +335,7 @@ async function measureJoin(
     rawFrames: m.rawFrames,
     setups: m.gl - glBefore,
     fps: Math.round(fps * 10) / 10,
+    fpsLater: Math.round(fpsLater * 10) / 10,
     gap: gap === null ? null : Math.round(gap * 1000) / 1000,
     gumVideo: Math.round((m.gumVideo ?? NaN) - pressed),
     gumAudio: Math.round((m.gumAudio ?? NaN) - pressed),

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -40,6 +40,7 @@ import { NotesBanner, guestNotes } from "./notetaker";
 import { CameraBackground } from "./BackgroundPicker";
 import { ROOM_OPTIONS } from './roomOptions';
 import { withCameraEffects } from './background';
+import { paceFrames } from './framePacing';
 import { countPeople } from './devices';
 
 const NAME_KEY = "teamup.guestName";
@@ -463,8 +464,10 @@ function GuestRoom({
     [joined.link, joined.key],
   );
   const notes = useMemo(() => guestNotes(joined.link, joined.key), [joined.link, joined.key]);
-  // A guest's blur, too, is on the camera before it is sent.
+  // A guest's blur, too, is on the camera before it is sent, and leaves the page
+  // room between frames while the call starts (framePacing.ts).
   const options = useMemo(() => withCameraEffects(ROOM_OPTIONS), []);
+  useEffect(() => paceFrames(), []);
   return (
     <LiveKitRoom
       token={joined.token}

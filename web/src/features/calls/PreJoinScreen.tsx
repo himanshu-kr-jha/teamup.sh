@@ -14,6 +14,7 @@ import { formatDate, formatTime, cn } from '@/shared/utils/cn';
 import { useActiveCall } from './ActiveCallProvider';
 import { BackgroundPicker, previewButtonClass, useCameraEffects } from './BackgroundPicker';
 import { NewCameraProcessor, useBackgroundChoice, useLook, warmCameraEffects } from './background';
+import { paceFrames } from './framePacing';
 import type { LobbyKind } from './lobby';
 import {
   deviceLabel,
@@ -116,7 +117,12 @@ export function PreJoinScreen({
 
   // With a background chosen, it is made ready as the screen opens, whether the
   // camera is on here or only comes on in the call, so it is not what you wait for.
-  useEffect(() => warmCameraEffects(), []);
+  useEffect(() => {
+    // Its first setting up holds the page, as does the microphone's noise
+    // cancellation starting: the background's frames leave room meanwhile.
+    paceFrames();
+    warmCameraEffects();
+  }, []);
   // And noise cancellation's files, for the microphone here and in the call.
   useEffect(() => preloadNoiseCancellation(userId), [userId]);
   const background = useBackgroundChoice();
