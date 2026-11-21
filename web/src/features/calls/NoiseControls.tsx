@@ -102,6 +102,16 @@ export function NoiseCancellation() {
     []
   );
 
+  // Whether the call is still open here: a change finishing after it closed
+  // (asking for the microphone again takes a moment) lets the microphone go.
+  const open = useRef(true);
+  useEffect(
+    () => () => {
+      open.current = false;
+    },
+    []
+  );
+
   useEffect(() => {
     if (!track) return;
     const want = wanted && possible;
@@ -109,6 +119,10 @@ export function NoiseCancellation() {
     let current = true;
     queue.current = queue.current.then(async () => {
       const outcome = await applyNoiseCancellation(track, want, () => current);
+      if (!open.current) {
+        if (track.mediaStreamTrack?.readyState === 'live') track.stop();
+        return;
+      }
       if (!current) return;
       setWaitingForTap(outcome === 'suspended');
       if (outcome === 'suspended') {

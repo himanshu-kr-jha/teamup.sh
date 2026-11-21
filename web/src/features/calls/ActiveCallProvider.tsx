@@ -65,6 +65,7 @@ import { useUIStore } from '@/shared/store';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
 import { CameraBackground } from './BackgroundPicker';
+import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { RESIZE_STEP, fitCallWindow, keepSize, savedSize, toastLift, viewport } from './callWindow';
 import { saveJoinChoice } from './prejoin';
 import { callTitleFor } from './callTitle';
@@ -682,6 +683,7 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
           {/* A second camera's sound is off until turned on, or the two devices echo. */}
           <RoomAudioRenderer muted={soundOff} volume={soundOff ? 0 : 1} />
           <CameraBackground />
+          <StopTracksOnLeave />
           <RememberCall
             userId={user?.id}
             callId={activeCall.callId}

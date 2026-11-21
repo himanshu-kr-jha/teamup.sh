@@ -39,6 +39,7 @@ import {
 } from "./MeetingChat";
 import { NotesBanner, guestNotes } from "./notetaker";
 import { CameraBackground } from "./BackgroundPicker";
+import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/components/ui/dropdown-menu";
 import { ROOM_OPTIONS } from './roomOptions';
@@ -545,6 +546,7 @@ function GuestRoom({
       </LowConnectionProvider>
       <RoomAudioRenderer />
       <CameraBackground />
+      <StopTracksOnLeave />
     </LiveKitRoom>
   );
 }

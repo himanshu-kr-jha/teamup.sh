@@ -520,6 +520,12 @@ function useMicrophone(on: boolean, deviceId: string | undefined, rnnoise: boole
       if (rnnoise) {
         try {
           const { denoise } = await import('./rnnoise');
+          // Joined or gone meanwhile: nothing more is started for a microphone
+          // that is already let go of, not even RNNoise's audio.
+          if (!live) {
+            release(held);
+            return;
+          }
           const out = await denoise(raw.getAudioTracks()[0]);
           held.close = out.close;
           shown = new MediaStream([out.track]);
