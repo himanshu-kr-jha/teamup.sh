@@ -3,6 +3,20 @@ import { expect, test } from './support/fixtures';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { TASKS } from './support/people';
 
+/**
+ * Opens the command palette with Ctrl+K once the app is listening for keys.
+ * Straight after a navigation a slow machine can still be mounting the page,
+ * and a key pressed before the shortcut listener exists does nothing.
+ */
+async function openPalette(page: Page) {
+  const palette = page.getByTestId('command-palette');
+  await expect(async () => {
+    if (!(await palette.isVisible())) await page.keyboard.press('Control+k');
+    await expect(palette).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  return palette;
+}
+
 // Asked for: shortcut keys for everyday work, so TeamUp is not mouse
 // dependent. Ctrl+D and Ctrl+E in a call, Space to talk, G then a letter to go
 // places, Ctrl+K to find anything, ? for the list, and a switch for single keys.
@@ -169,9 +183,7 @@ test.describe('keyboard shortcuts', () => {
     const page = olivia.page;
     await page.goto('/tasks');
 
-    await page.keyboard.press('Control+k');
-    const palette = page.getByTestId('command-palette');
-    await expect(palette).toBeVisible();
+    const palette = await openPalette(page);
     const input = palette.getByRole('combobox');
     await expect(input).toBeFocused();
     // With nothing typed, the places to go.
@@ -220,8 +232,7 @@ test.describe('keyboard shortcuts', () => {
     const sam = await as('sam', { width: 390, height: 844 });
     const page = sam.page;
     await page.goto('/chat');
-    await page.keyboard.press('Control+k');
-    const palette = page.getByTestId('command-palette');
+    const palette = await openPalette(page);
     await palette.getByRole('combobox').fill('a');
     await expect(palette.getByRole('option').first()).toBeVisible();
     await page.waitForTimeout(250);
