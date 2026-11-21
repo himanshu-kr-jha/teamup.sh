@@ -339,26 +339,38 @@ export function LowConnectionProvider({
   }, [room, setChoices, setCamera]);
 
   // Telling everybody else why, until what the media server has on this device says it.
+  // One request at a time, in order, so "weak" sent just before "" cannot land after it.
+  // What this page last had accepted counts as well as the attribute it reads back: the
+  // media server does not always tell a connection about a change to its own attributes,
+  // and a reason it never saw arrive must still be taken back.
   const sayRef = useRef(say);
   sayRef.current = say;
+  const said = useRef('');
+  const queue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     const me = room.localParticipant;
     const want = reason ?? '';
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let inFlight = false;
+    let queued = false;
     let stopped = false;
     const sync = () => {
-      if (stopped || inFlight || room.state !== ConnectionState.Connected) return;
-      if ((pauseReasonOf(me.attributes) ?? '') === want) return;
-      inFlight = true;
-      sayRef
-        .current(me.identity, want)
-        .catch(() => {
-          clearTimeout(retry);
-          retry = setTimeout(sync, RETRY_SAY_MS);
+      if (stopped || queued || room.state !== ConnectionState.Connected) return;
+      if ((pauseReasonOf(me.attributes) ?? '') === want && said.current === want) return;
+      queued = true;
+      queue.current = queue.current
+        .then(async () => {
+          // A newer wish has replaced this one, and queues its own.
+          if (stopped) return;
+          try {
+            await sayRef.current(me.identity, want);
+            said.current = want;
+          } catch {
+            clearTimeout(retry);
+            retry = setTimeout(sync, RETRY_SAY_MS);
+          }
         })
         .finally(() => {
-          inFlight = false;
+          queued = false;
         });
     };
     sync();

@@ -71,6 +71,13 @@ const measure = (page: Page, quality: 'poor' | 'good' | null) =>
     w.__teamupLink.quality = q;
   }, quality);
 
+/** Every page in the test, to print what each one read of its connection if the test fails. */
+const watched: { who: string; page: Page }[] = [];
+const watch = (session: Session) => {
+  watched.push({ who: session.who, page: session.page });
+  return session;
+};
+
 const banner = (page: Page) => page.getByTestId('low-connection-banner');
 const tileOf = (page: Page, person: string) => page.locator(`[data-testid="participant-tile"][data-person="${person}"]`).first();
 
@@ -78,8 +85,8 @@ const tileOf = (page: Page, person: string) => page.locator(`[data-testid="parti
 async function inACall(as: (who: 'owner' | 'alice') => Promise<Session>) {
   const owner = await apiAs('owner');
   const call = await createCall(owner, `Weak line ${Date.now()}`, [idOf('alice')]);
-  const olivia = await as('owner');
-  const alice = await as('alice');
+  const olivia = watch(await as('owner'));
+  const alice = watch(await as('alice'));
   await watchWire(olivia);
   await watchWire(alice);
   await joinCall(olivia.page, call.id);
@@ -96,6 +103,19 @@ async function inACall(as: (who: 'owner' | 'alice') => Promise<Session>) {
 }
 
 test.describe('low-connection mode', () => {
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern to reach the test info.
+  test.afterEach(async ({}, testInfo) => {
+    if (testInfo.status !== testInfo.expectedStatus) {
+      for (const { who, page } of watched) {
+        const readings = await page
+          .evaluate(() => (window as unknown as { __teamupLink?: { readings?: string[] } }).__teamupLink?.readings ?? [])
+          .catch(() => ['(page gone)']);
+        console.log(`${who}'s last readings of the connection:\n  ${readings.join('\n  ')}`);
+      }
+    }
+    watched.length = 0;
+  });
+
   test('a good connection, read for real, never pauses anything', async ({ as }) => {
     test.setTimeout(120_000);
     // No test hook here: LiveKit's quality and the browser's own figures, as in use.
@@ -149,8 +169,9 @@ test.describe('low-connection mode', () => {
     test.setTimeout(180_000);
     const { olivia, alice } = await inACall(as);
 
+    // About two readings of it, well inside the six seconds it takes to act.
     await measure(olivia.page, 'poor');
-    await olivia.page.waitForTimeout(3_000);
+    await olivia.page.waitForTimeout(2_500);
     await measure(olivia.page, 'good');
     await olivia.page.waitForTimeout(10_000);
     await expect(banner(olivia.page)).toBeHidden();
@@ -229,11 +250,11 @@ test.describe('low-connection mode', () => {
     test.setTimeout(180_000);
     const owner = await apiAs('owner');
     const call = await createCall(owner, `Weak from the start ${Date.now()}`, [idOf('alice'), idOf('ann')]);
-    const alice = await as('alice');
+    const alice = watch(await as('alice'));
     await joinCall(alice.page, call.id);
     await alice.page.getByRole('button', { name: 'Turn your camera on' }).first().click();
 
-    const olivia = await as('owner');
+    const olivia = watch(await as('owner'));
     await olivia.context.addInitScript(() => {
       (window as unknown as { __teamupLink: { quality: string } }).__teamupLink = { quality: 'poor' };
     });
@@ -243,7 +264,7 @@ test.describe('low-connection mode', () => {
     await expect(tileOf(alice.page, idOf('owner'))).toHaveAttribute('data-video-paused', 'weak');
 
     // Ann joins after: the reason is already on Olivia.
-    const ann = await as('ann');
+    const ann = watch(await as('ann'));
     await joinCall(ann.page, call.id);
     await expect(tileOf(ann.page, idOf('owner')).getByTestId('tile-pause-note')).toHaveText('Camera paused: weak connection');
 
