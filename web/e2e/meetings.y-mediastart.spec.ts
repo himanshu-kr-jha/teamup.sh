@@ -78,6 +78,14 @@ async function instrument(session: Session) {
         });
       }
     } as typeof RTCPeerConnection;
+    // When LiveKit opens its signalling socket.
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).includes('/rtc')) (window as unknown as { __signalAt?: number }).__signalAt = now();
+      }
+    } as typeof WebSocket;
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (c) => {
       const stream = await gum(c);
@@ -251,6 +259,10 @@ interface Timing {
   gumVideo: number;
   gumAudio: number;
   connected: number;
+  /** The call's token asked for and answered, and LiveKit starting to connect, from Join. */
+  tokenAsked: number;
+  tokenAnswered: number;
+  signalling: number;
   /** Frames a second sent, over the 4 s after joining. */
   fps: number;
   /** And over 4 s from 8 s after Join, once the call has started. */
@@ -340,12 +352,32 @@ async function measureJoin(
     gumVideo: Math.round((m.gumVideo ?? NaN) - pressed),
     gumAudio: Math.round((m.gumAudio ?? NaN) - pressed),
     connected: Math.round((m.connected ?? NaN) - pressed),
+    ...(await steps(page, callId, pressed)),
     busy: Math.round(m.busyAtVideo ?? 0),
     longest: Math.round(m.longest),
   };
 }
 
 /** Hangs up, unless the call has already ended for this page, as it does for the last one in it. */
+/** When the call's token was asked for and came back, and when LiveKit started connecting. */
+async function steps(page: Page, callId: string, pressed: number) {
+  return page.evaluate(
+    ({ callId, pressed }) => {
+      const token = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((e) =>
+        e.name.includes(`/api/calls/${callId}/token`)
+      );
+      const at = (t: number | undefined) => (t === undefined ? NaN : Math.round(performance.timeOrigin + t - pressed));
+      const signal = (window as unknown as { __signalAt?: number }).__signalAt;
+      return {
+        tokenAsked: at(token[0]?.startTime),
+        tokenAnswered: at(token[0]?.responseEnd),
+        signalling: signal === undefined ? NaN : Math.round(signal - pressed),
+      };
+    },
+    { callId, pressed }
+  );
+}
+
 async function leave(page: Page) {
   const button = page.getByRole('button', { name: 'Leave the call' }).first();
   if (await button.isVisible().catch(() => false)) await button.click({ timeout: 20_000 }).catch(() => undefined);

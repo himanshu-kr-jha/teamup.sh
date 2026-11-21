@@ -74,6 +74,20 @@ const detail = (page: Page, selector: string) =>
   }, selector);
 const REMOTE = 'video:not([data-lk-local-participant="true"])';
 
+/**
+ * detail, averaged over a second: the test camera's picture is mostly flat
+ * colour around a turning shape, whose outline changes with its turn, so one
+ * reading moves by a fifth from frame to frame.
+ */
+async function meanDetail(page: Page, selector: string, samples = 10) {
+  let sum = 0;
+  for (let i = 0; i < samples; i++) {
+    sum += (await detail(page, selector)) ?? 0;
+    await page.waitForTimeout(100);
+  }
+  return sum / samples;
+}
+
 /** The average colour of the top of the picture, where a person would not be. */
 const colour = (page: Page, selector: string) =>
   page.evaluate((sel) => {
@@ -189,7 +203,7 @@ test.describe('putting a background on in a call', () => {
     // a blurred preview could read as sharper than the tile.
     const inPreview = '[data-testid="background-preview"] video';
     await expect.poll(async () => (await detail(olivia.page, inPreview)) ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
-    const sharpHere = (await detail(olivia.page, inPreview))!;
+    const sharpHere = await meanDetail(olivia.page, inPreview);
     await menu.getByRole('menuitemradio', { name: 'Blur', exact: true }).click();
     // The menu stays open, and the preview shows the blur.
     await expect(menu.getByRole('menuitemradio', { name: 'Blur', exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -202,7 +216,7 @@ test.describe('putting a background on in a call', () => {
     const on = await gaps(alice.page, from);
     console.log(`blur on: longest ${on.longest} ms, usual ${on.usual} ms, ${on.frames} frames`);
     expect(on.longest, `Olivia's video stood still for ${on.longest} ms while blur went on`).toBeLessThanOrEqual(allowed(on.usual));
-    expect((await detail(olivia.page, inPreview))!).toBeLessThan(sharpHere * 0.85);
+    expect(await meanDetail(olivia.page, inPreview)).toBeLessThan(sharpHere * 0.85);
 
     // Blur to a picture: the same processor, changed in place.
     from = await clock(alice.page);
