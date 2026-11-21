@@ -193,6 +193,10 @@ test.describe('putting a background on in a call', () => {
     await menu.getByRole('menuitemradio', { name: 'Blur', exact: true }).click();
     // The menu stays open, and the preview shows the blur.
     await expect(menu.getByRole('menuitemradio', { name: 'Blur', exact: true })).toHaveAttribute('aria-checked', 'true');
+    // Once it says it is ready: the picture sent can also lose detail by being
+    // sent smaller, which the browser does on a busy machine, and that read as
+    // the blur having arrived while it was still being got ready.
+    await expect(button.locator('.animate-spin')).toHaveCount(0, { timeout: 45_000 });
     await expect.poll(async () => (await detail(alice.page, REMOTE))! < sharp * 0.7, { timeout: 30_000 }).toBe(true);
     await alice.page.waitForTimeout(2_000);
     const on = await gaps(alice.page, from);
