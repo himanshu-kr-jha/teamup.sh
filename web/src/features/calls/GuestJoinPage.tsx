@@ -15,6 +15,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  MoreVertical,
   Video,
   VideoOff,
 } from "lucide-react";
@@ -38,8 +39,10 @@ import {
 } from "./MeetingChat";
 import { NotesBanner, guestNotes } from "./notetaker";
 import { CameraBackground } from "./BackgroundPicker";
+import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/components/ui/dropdown-menu";
 import { ROOM_OPTIONS } from './roomOptions';
-import { countPeople } from './devices';
+import { countPeople, thisDevice } from './devices';
 
 const NAME_KEY = "teamup.guestName";
 
@@ -480,6 +483,11 @@ function GuestRoom({
       onError={(err) => setProblem(err.message)}
       className="flex h-viewport flex-col bg-background text-foreground"
     >
+      <LowConnectionProvider
+        storageKey={`guest.${joined.link}`}
+        say={(_identity, reason) => guestApi.setVideoPaused(joined.link, joined.key, reason)}
+        device={thisDevice().kind}
+      >
       <MeetingChatProvider transport={chatTransport}>
       {/* A guest sees hands go up, but has no account to raise one with. */}
         <HandsProvider callId="" asGuest>
@@ -495,9 +503,20 @@ function GuestRoom({
             <span className="hidden rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground sm:inline">
               You are a guest
             </span>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="More call options" title="More">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <AudioOnlyMenuItem />
+              </DropdownMenuContent>
+            </DropdownMenu>
             <LeaveButton />
           </div>
           <BlockedAudioPrompt compact={false} />
+          <LowConnectionBanner />
           <NotesBanner asGuest source={notes} />
           {problem && (
             <p className="border-b border-border bg-destructive/10 p-2 text-center text-sm text-destructive">
@@ -517,6 +536,7 @@ function GuestRoom({
           </div>
         </HandsProvider>
       </MeetingChatProvider>
+      </LowConnectionProvider>
       <RoomAudioRenderer />
       <CameraBackground />
     </LiveKitRoom>

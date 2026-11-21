@@ -72,6 +72,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/components/ui/dropdown-menu';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -82,6 +83,8 @@ import { currentBackgroundChoice, sameChoice, setBackgroundChoice } from './back
 import { useAuthStore } from '@/shared/store/authStore';
 import { withNoiseCapture } from './noiseCancellation';
 import { NoiseCancellation } from './NoiseControls';
+import { AudioOnlyMenuItem, CompactLowConnectionMark, LowConnectionBanner, LowConnectionProvider } from './LowConnection';
+import { forgetChoices } from './lowConnection';
 
 interface ActiveCall {
   callId: string;
@@ -650,13 +653,22 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
           // changes, so the media session survives moving around the app.
           className="contents"
         >
-          <CallFrame
-            callId={activeCall.callId}
-            expanded={expanded}
-            onLeave={leave}
-            reachable={activeCall.callId in reach ? reach[activeCall.callId] : null}
-            resumed={!!activeCall.resumed}
-          />
+          <LowConnectionProvider
+            storageKey={activeCall.callId}
+            say={(identity, reason) => callsApi.setVideoPaused(activeCall.callId, identity, reason)}
+            secondCamera={!!activeCall.companion}
+            device={here}
+            // The corner window has no room for the banner.
+            announce={!expanded}
+          >
+            <CallFrame
+              callId={activeCall.callId}
+              expanded={expanded}
+              onLeave={leave}
+              reachable={activeCall.callId in reach ? reach[activeCall.callId] : null}
+              resumed={!!activeCall.resumed}
+            />
+          </LowConnectionProvider>
           {/* A second camera's sound is off until turned on, or the two devices echo. */}
           <RoomAudioRenderer muted={soundOff} volume={soundOff ? 0 : 1} />
           <CameraBackground />
@@ -675,6 +687,7 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
             onMoved={(to) => {
               toast.toast(movedMessage(to));
               forgetCallHands(tabStorage(), activeCall.callId);
+              forgetChoices(tabStorage(), activeCall.callId);
               leave();
             }}
           />
@@ -830,8 +843,10 @@ function CallFrame({
       }
       await room.disconnect();
     } finally {
-      // Leaving on purpose: a raised hand is not to come back on the way in again.
+      // Leaving on purpose: a raised hand is not to come back on the way in again,
+      // nor audio only, nor video turned back on anyway.
       forgetCallHands(tabStorage(), callId);
+      forgetChoices(tabStorage(), callId);
       onLeave();
     }
   }, [room, onLeave, connections.length, callId]);
@@ -997,23 +1012,25 @@ function CallFrame({
             )}
             {expanded ? (
               <>
-                {/* On a phone the link and the guests go under one button, leaving
-                    room in the bar for the title. */}
+                {/* Audio only, and on a phone the link and the guests too, under one
+                    button, leaving room in the bar for the title. */}
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 sm:hidden" aria-label="More call options" title="More">
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More call options" title="More">
                       <MoreVertical className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void copyLink()}>
+                    <DropdownMenuItem className="sm:hidden" onSelect={() => void copyLink()}>
                       <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
                       Copy the link to this call
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setShowingGuests(true)}>
+                    <DropdownMenuItem className="sm:hidden" onSelect={() => setShowingGuests(true)}>
                       <Globe className="mr-2 h-4 w-4" aria-hidden="true" />
                       Guests from outside the organization
                     </DropdownMenuItem>
+                    <DropdownMenuSeparator className="sm:hidden" />
+                    <AudioOnlyMenuItem />
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <Button
@@ -1053,7 +1070,10 @@ function CallFrame({
                   )}
                 </>
               ) : (
-                <CompactCallControls />
+                <>
+                  <CompactLowConnectionMark />
+                  <CompactCallControls />
+                </>
               )}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
@@ -1155,6 +1175,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
     <div className="flex h-full flex-col">
       {/* Mounted in the corner window too, so a failure there is still known when it grows. */}
       <MediaErrorBanner hidden={compact} />
+      <LowConnectionBanner hidden={compact} />
 
       {!compact && <NotesBanner source={memberNotes(callId)} />}
 
