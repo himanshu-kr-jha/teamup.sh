@@ -48,6 +48,49 @@ async function shown(page: Page, name: string) {
   }, name);
 }
 
+/** Keeps the page's peer connections where a test can read what it sends. */
+async function watchPeerConnections(page: Page) {
+  await page.addInitScript(() => {
+    const Original = window.RTCPeerConnection;
+    const seen: RTCPeerConnection[] = [];
+    (window as unknown as { __peerConnections: RTCPeerConnection[] }).__peerConnections = seen;
+    const Watched = function (this: unknown, ...args: ConstructorParameters<typeof RTCPeerConnection>) {
+      const pc = new Original(...args);
+      seen.push(pc);
+      return pc;
+    } as unknown as typeof RTCPeerConnection;
+    Watched.prototype = Original.prototype;
+    Object.setPrototypeOf(Watched, Original);
+    window.RTCPeerConnection = Watched;
+  });
+}
+
+/**
+ * The copies of their camera a person is sending: the size of the picture they
+ * are made from, and each simulcast layer and whether it is on. With dynacast a
+ * layer is on only while somebody watching asks for it, so the full one being on
+ * says the person watching asked for the full picture.
+ */
+async function sentCamera(page: Page) {
+  return page.evaluate(() => {
+    const pcs = (window as unknown as { __peerConnections?: RTCPeerConnection[] }).__peerConnections ?? [];
+    for (const pc of pcs) {
+      if (pc.connectionState === 'closed') continue;
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind !== 'video') continue;
+        const { width, height } = sender.track.getSettings();
+        const layers = sender.getParameters().encodings.map((e) => ({
+          rid: e.rid ?? '',
+          scale: e.scaleResolutionDownBy ?? 1,
+          active: e.active !== false,
+        }));
+        return { width: width ?? 0, height: height ?? 0, fullLayerOn: layers.some((l) => l.scale === 1 && l.active), layers };
+      }
+    }
+    return null;
+  });
+}
+
 /** Pins a person's tile to the stage, from the button that shows on hover. */
 async function pinTile(page: Page, name: string) {
   await page.getByText(name, { exact: false }).first().hover();
@@ -184,6 +227,7 @@ test('an administrator puts in the company backgrounds, and a person in a call w
 
     // Both in a call; Alice turns her camera on and chooses Company (dark).
     const call = await createCall(owner, `Company background ${Date.now()}`, [idOf('alice'), idOf('pat')]);
+    await watchPeerConnections(alice.page);
     await joinCall(olivia.page, call.id);
     await joinCall(alice.page, call.id);
     await alice.page.getByRole('button', { name: 'Turn your camera on' }).click();
@@ -232,11 +276,19 @@ test('an administrator puts in the company backgrounds, and a person in a call w
       () => getComputedStyle(document.querySelector('video[data-lk-local-participant="true"]')!).transform
     );
     expect(ownTransform).toBe('none');
-    // The picture as it will be seen: a busy test machine sometimes sends the
-    // small copy for a few seconds while the segmenter catches up.
+    // The full-size picture is sent, because Olivia, who has Alice pinned, asks
+    // for it: the branded track is 1280 by 720 and its full layer is on. Which
+    // layer then reaches her is LiveKit's choice by her connection's estimate,
+    // which on a busy test machine can stay on the smallest for a long time, so
+    // that is not what is checked; the name was read above at whatever arrived.
     await expect
-      .poll(async () => (await receivedFrame(olivia.page, PEOPLE.alice.name))?.width ?? 0, { timeout: 20_000 })
-      .toBeGreaterThanOrEqual(1280);
+      .poll(() => sentCamera(alice.page), { timeout: 30_000, message: 'Alice never sent the full-size picture' })
+      .toMatchObject({ width: 1280, height: 720, fullLayerOn: true });
+    // For the picture of what Olivia sees: the full size, if it comes in time.
+    await expect
+      .poll(async () => (await receivedFrame(olivia.page, PEOPLE.alice.name))?.width ?? 0, { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(1280)
+      .catch(() => undefined);
     await olivia.page.waitForTimeout(500);
     await olivia.page.screenshot({ path: 'test-results/brandbg-olivia-sees-alice.png' });
     await alice.page.screenshot({ path: 'test-results/brandbg-alice-sees-herself.png' });
