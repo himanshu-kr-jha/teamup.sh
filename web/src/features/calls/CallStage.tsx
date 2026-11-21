@@ -37,6 +37,8 @@ import {
 } from './tileLayout';
 import { firstNameOf } from './callTitle';
 import { deviceLabel, kindOf, personOf } from './devices';
+import { TileNote, useLowConnection, usePauseReasonOf, useReceivingPaused } from './LowConnection';
+import { notReceivingText, tileReason } from './lowConnection';
 
 /** The narrowest a tile in the corner window gets before its row wraps. */
 const CORNER_TILE_MIN_WIDTH = 72;
@@ -365,7 +367,22 @@ function ParticipantPanel({
   // A placeholder track has no publication at all, which is the same thing as
   // the camera being off. The guard is what lets VideoTrack be given a
   // reference it can actually render.
-  const hasVideo = isTrackReference(track) && (presenting || !track.publication.isMuted);
+  const cameraOn = isTrackReference(track) && (presenting || !track.publication.isMuted);
+  // Low-connection mode: this device not receiving their camera (useReceivingPaused),
+  // or their own device having paused it, and why (the videoPaused attribute).
+  const receivingPaused = useReceivingPaused();
+  const ownReason = useLowConnection()?.reason ?? null;
+  const theirReason = usePauseReasonOf(participant);
+  const pausedHere = !presenting && !isLocal && cameraOn && receivingPaused !== null;
+  const hasVideo = cameraOn && !pausedHere;
+  const ownPause = isLocal ? ownReason : theirReason;
+  const pauseNote = presenting
+    ? null
+    : !cameraOn && ownPause
+      ? { text: tileReason(ownPause), reason: ownPause }
+      : pausedHere && receivingPaused
+        ? { text: notReceivingText(receivingPaused), reason: receivingPaused }
+        : null;
   const microphoneOff = !participant.isMicrophoneEnabled;
   const notes = isNotetaker(participant);
   // What they do at the company, beside their name; a guest has none.
@@ -429,6 +446,7 @@ function ParticipantPanel({
         data-identity={participant.identity}
         data-person={person || undefined}
         data-device={kindOf(participant)}
+        data-video-paused={(isLocal ? ownReason : theirReason) ?? undefined}
       >
         {ownShare ? (
           <PresentingCard size={!compact ? 'stage' : pinned ? 'corner' : 'strip'} />
@@ -445,7 +463,7 @@ function ParticipantPanel({
         ) : (
           // A camera that is off should show the person, not a black rectangle.
           // On a small tile the picture sits above the name rather than under it.
-          <div className={cn('flex h-full w-full items-center justify-center', compact && 'pb-6')}>
+          <div className={cn('flex h-full w-full flex-col items-center justify-center', compact && 'pb-6')}>
             {notes ? (
               <span
                 className={cn(
@@ -466,6 +484,7 @@ function ParticipantPanel({
                 fallbackClassName={cn('bg-primary/20 font-semibold text-primary', compact ? SMALL_INITIALS : 'text-2xl')}
               />
             )}
+            {pauseNote && <TileNote text={pauseNote.text} reason={pauseNote.reason} compact={compact} />}
           </div>
         )}
 
