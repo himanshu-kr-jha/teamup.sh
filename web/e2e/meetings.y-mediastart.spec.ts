@@ -259,6 +259,9 @@ interface Timing {
   gumVideo: number;
   gumAudio: number;
   connected: number;
+  /** Low-connection mode's verdicts while joining (VITE_E2E_HOOKS), and whether it paused this camera. */
+  verdicts: string;
+  paused: string | null;
   /** The call's token asked for and answered, and LiveKit starting to connect, from Join. */
   tokenAsked: number;
   tokenAnswered: number;
@@ -353,12 +356,29 @@ async function measureJoin(
     gumAudio: Math.round((m.gumAudio ?? NaN) - pressed),
     connected: Math.round((m.connected ?? NaN) - pressed),
     ...(await steps(page, callId, pressed)),
+    ...(await lowConnection(page)),
     busy: Math.round(m.busyAtVideo ?? 0),
     longest: Math.round(m.longest),
   };
 }
 
 /** Hangs up, unless the call has already ended for this page, as it does for the last one in it. */
+/** What low-connection mode made of this device's connection (its e2e hook keeps the readings). */
+const lowConnection = (page: Page) =>
+  page.evaluate(() => {
+    const readings = (window as unknown as { __teamupLink?: { readings?: string[] } }).__teamupLink?.readings ?? [];
+    const counts: Record<string, number> = {};
+    for (const r of readings) {
+      const verdict = r.split(' ')[1] ?? '?';
+      counts[verdict] = (counts[verdict] ?? 0) + 1;
+    }
+    const own = document.querySelector('[data-testid="participant-tile"][data-video-paused]');
+    return {
+      verdicts: Object.entries(counts).map(([k, n]) => `${k}:${n}`).join(' '),
+      paused: own?.getAttribute('data-video-paused') ?? null,
+    };
+  });
+
 /** When the call's token was asked for and came back, and when LiveKit started connecting. */
 async function steps(page: Page, callId: string, pressed: number) {
   return page.evaluate(
