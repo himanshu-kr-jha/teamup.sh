@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-22',
+    date: '2026-11-22',
+    title: 'Your video stays sharp with a background on',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Your video stays sharp with a background on',
+        body: 'On a computer without a graphics card, a blur or a background slowed your camera to a few pictures a second, and the others were then sent the smallest copy of your video. Your camera now keeps its pace with a background on, so the others see you as sharply as without one.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
     id: '2026-11-21-c',
     date: '2026-11-21',
     title: 'Your camera and microphone start sooner',
