@@ -10,8 +10,7 @@ web app compiled into it. You run it, you own the data, there is no seat pricing
 [![CI](https://github.com/himanshu-kr-jha/teamup.sh/actions/workflows/ci.yml/badge.svg)](https://github.com/himanshu-kr-jha/teamup.sh/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev)
-[![Licence](https://img.shields.io/badge/licence-MIT-green.svg)](LICENSE)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
+[![Licence](https://img.shields.io/badge/licence-proprietary-red.svg)](LICENSE)
 
 [Quick start](#quick-start) · [What works](#what-works-today) ·
 [Onboarding](docs/ONBOARDING.md) · [Architecture](docs/ARCHITECTURE.md) ·
@@ -499,15 +498,14 @@ socket carries traffic both ways. See
 
 ## Contributing
 
-Contributions are welcome from anyone — no invitation needed, no CLA. Bug
-reports, documentation fixes and first-time contributions are as valuable as
-features.
+TeamUp is proprietary, and this repository is private.
+Changes come from the maintainer and the people they invite; the steps below are how a change is made.
 
 **Good places to start:** the five items at the end of
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#if-you-want-to-contribute), anything
 in the setup flow that was unclear when you followed it, and test coverage.
 
-1. Fork, and branch off `main`.
+1. Branch off `main`.
 2. Get it running and the tests passing:
    [docs/ONBOARDING.md](docs/ONBOARDING.md) walks through it, and through
    making a change from ticket to production.
@@ -540,9 +538,7 @@ in the setup flow that was unclear when you followed it, and test coverage.
 
 ### Maintainers
 
-TeamUp is currently maintained by one person. If you would like commit access
-after a few merged pull requests, ask — the intent is several maintainers rather
-than one.
+TeamUp is maintained by its author.
 
 | | Role |
 | --- | --- |
@@ -555,5 +551,7 @@ everyone who has reported a bug, tested a build, or asked an awkward question.
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE). Use it commercially, modify it, distribute it; the
-licence and copyright notice travel with it, and it comes with no warranty.
+Proprietary, copyright (c) 2026 Himanshu Kumar Jha, all rights reserved; see [LICENSE](LICENSE).
+Each organization that runs TeamUp needs a licence, bought once.
+Updates, installation and server maintenance are provided under that licence and may be charged for separately.
+Versions released before 22 November 2026 under the MIT licence stay under it.
