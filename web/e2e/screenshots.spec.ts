@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import type { PersonKey } from './support/people';
+import { layoutProblems } from './support/layout';
 import { expect, openTasks, test } from './support/fixtures';
 
 /**
@@ -46,34 +47,6 @@ async function settleTheme(page: Page, theme: 'light' | 'dark') {
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
 }
 
-/**
- * Anything wider than the screen is a problem. Text cut off by its own box with an
- * ellipsis is a note: it is often deliberate, and is for a person to judge.
- */
-async function layoutProblems(page: Page): Promise<{ problems: string[]; notes: string[] }> {
-  return page.evaluate(() => {
-    const problems: string[] = [];
-    const notes: string[] = [];
-    const root = document.documentElement;
-    if (root.scrollWidth > root.clientWidth + 1) {
-      problems.push(`page scrolls sideways: ${root.scrollWidth}px of content in a ${root.clientWidth}px window`);
-    }
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('main *, [role="tabpanel"] *'))) {
-      const style = getComputedStyle(el);
-      // sr-only text is clipped to 1px on purpose.
-      if (style.visibility === 'hidden' || style.display === 'none' || !el.textContent?.trim() || el.clientWidth <= 1) continue;
-      if (el.children.length === 0 && el.scrollWidth > el.clientWidth + 1 && /hidden|clip/.test(style.overflowX)) {
-        notes.push(`clipped text "${el.textContent.trim().slice(0, 50)}" (${el.scrollWidth}px in ${el.clientWidth}px)`);
-      }
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.right > root.clientWidth + 1 && !el.closest('[class*="overflow-x-auto"]')) {
-        problems.push(`<${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 40)}" runs off the right edge (${Math.round(rect.right)}px)`);
-      }
-    }
-    return { problems: [...new Set(problems)], notes: [...new Set(notes)] };
-  });
-}
-
 for (const role of ROLES) {
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
@@ -89,7 +62,7 @@ for (const role of ROLES) {
           // status: the board keeps one for what a screen reader hears while dragging.
           await expect(page.getByTestId('view-loading')).toHaveCount(0);
           await page.screenshot({ path: path.join(OUT, `${role.label}__${id}__${viewport.name}__${theme}.png`) });
-          const layout = await layoutProblems(page);
+          const layout = await layoutProblems(page, { phone: viewport.width < 768 });
           found.push(...layout.problems.map((p) => `${id}: ${p}`));
           notes.push(...layout.notes.map((p) => `${id}: ${p}`));
         }
