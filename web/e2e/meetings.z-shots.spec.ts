@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { PEOPLE } from './support/people';
+import { layoutProblems } from './support/layout';
 import { expect, test, type Session } from './support/fixtures';
 import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog } from './support/meetings';
 
@@ -19,29 +20,6 @@ const VIEWPORTS = [
   { name: '375', width: 375, height: 812 },
 ] as const;
 const THEMES = ['light', 'dark'] as const;
-
-async function layoutProblems(page: Page): Promise<{ problems: string[]; notes: string[] }> {
-  return page.evaluate(() => {
-    const problems: string[] = [];
-    const notes: string[] = [];
-    const root = document.documentElement;
-    if (root.scrollWidth > root.clientWidth + 1) {
-      problems.push(`page scrolls sideways: ${root.scrollWidth}px of content in a ${root.clientWidth}px window`);
-    }
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('main *, [role="dialog"] *'))) {
-      const style = getComputedStyle(el);
-      if (style.visibility === 'hidden' || style.display === 'none' || !el.textContent?.trim() || el.clientWidth <= 1) continue;
-      if (el.children.length === 0 && el.scrollWidth > el.clientWidth + 1 && /hidden|clip/.test(style.overflowX)) {
-        notes.push(`clipped text "${el.textContent.trim().slice(0, 50)}" (${el.scrollWidth}px in ${el.clientWidth}px)`);
-      }
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.right > root.clientWidth + 1 && !el.closest('[class*="overflow-x-auto"], [class*="overflow-y-auto"], [class*="overflow-hidden"]')) {
-        problems.push(`<${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 40)}" runs off the right edge (${Math.round(rect.right)}px)`);
-      }
-    }
-    return { problems: [...new Set(problems)], notes: [...new Set(notes)] };
-  });
-}
 
 let seeded = false;
 async function seedCalendarAndTasks() {
@@ -97,7 +75,7 @@ for (const viewport of VIEWPORTS) {
         // in the act, so if it comes back this says where the page had got to.
         const drawn = await page.evaluate(() => ({ text: document.body.innerText.trim().length, root: document.getElementById('root')?.childElementCount ?? -1, state: document.readyState, url: location.href }));
         if (drawn.text === 0) found.push(`${label} ${name}: blank page ${JSON.stringify(drawn)}`);
-        const layout = await layoutProblems(page);
+        const layout = await layoutProblems(page, { phone: viewport.width < 768 });
         found.push(...layout.problems.map((p) => `${label} ${name}: ${p}`));
         notes.push(...layout.notes.map((p) => `${label} ${name}: ${p}`));
       };

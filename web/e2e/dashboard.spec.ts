@@ -752,6 +752,57 @@ test.describe('52. a due date set on the task page', () => {
   });
 });
 
+test.describe('53. a due date can be changed and removed', () => {
+  const dayText = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+  test('change it, remove it, and somebody who may not edit sees it read-only', async ({ as }) => {
+    const { page } = await as('alice');
+    const title = `Movable date ${Date.now()}`;
+    await openTasks(page);
+    await createTaskInUi(page, { title, assignee: PEOPLE.alice.name, dueDay: localDay(2) });
+    await page.getByRole('link', { name: title }).first().click();
+    await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(2)));
+
+    // Once set, the date used to be plain text with no way to move it.
+    const picker = page.getByLabel('Change due date');
+    await expect(picker).toHaveValue(localDay(2));
+    await picker.fill(localDay(5));
+    await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
+    await expect(page.getByText(/changed the due date/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
+    await expect(page.getByLabel('Change due date')).toHaveValue(localDay(5));
+
+    // A date in the past reads as overdue at once.
+    await page.getByLabel('Change due date').fill(localDay(-3));
+    await expect(page.getByTestId('due-date-overdue')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Remove due date' }).click();
+    await expect(page.getByTestId('due-date')).toHaveCount(0);
+    await expect(page.getByText(/removed the due date/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('due-date')).toHaveCount(0);
+    await expect(page.getByLabel('Set due date')).toHaveValue('');
+
+    // Set again, then seen by somebody the server says may not edit it: the
+    // date shows, with nothing to change it with.
+    await page.getByLabel('Set due date').fill(localDay(1));
+    await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(1)));
+    const taskId = page.url().split('/tasks/')[1];
+    await page.route(`**/api/tasks/${taskId}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, can: { ...body.can, edit: false } } });
+    });
+    await page.reload();
+    await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(1)));
+    await expect(page.getByLabel(/due date/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove due date' })).toHaveCount(0);
+  });
+});
+
 test.describe('51. the chosen theme', () => {
   test('a saved dark theme is on the page before any of the app has run', async ({ as }) => {
     const { page } = await as('alice', { signedOut: true, theme: 'dark' });

@@ -36,7 +36,7 @@ import { cn } from '@/shared/utils/cn';
 import { restrictionNote, type TaskAbilities } from './abilities';
 import { useReadTaskWhileOpen } from '@/features/notifications/unreadTasks';
 import { activityLine } from './activityText';
-import { DANGER_TEXT, endOfDueDay } from './dueDate';
+import { DANGER_TEXT, dayOf, dueLabel, endOfDueDay } from './dueDate';
 import { BlockedOnDialog } from './BlockedOnDialog';
 import type { BlockedOn } from '@/shared/types/dashboard';
 import { liveTaskQuery } from './liveQuery';
@@ -166,7 +166,11 @@ function TaskDetailView() {
     mutationFn: (data: Partial<Omit<Task, 'blockedOn'>>) => tasksApi.update(taskId!, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+      // ['tasks'] covers the board, My tasks and the calendar's due entries;
+      // the dashboard holds the scrum table and the overdue counts.
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['task-activities', taskId] });
       setEditing(false);
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'Could not update that task.')),
@@ -318,7 +322,10 @@ function TaskDetailView() {
               <div className="min-w-0 flex-1 space-y-4">
                 {/* On a phone the status and priority go under the title: beside it they
                     squeezed it to a few letters a line. */}
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                {/* The title and the two pickers share a row only once the main column is
+                    wide enough. Beside the side panel on a tablet the pickers' 288px left
+                    the title a few letters wide, one broken word per line. */}
+                <div className="flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-start 2xl:justify-between 2xl:gap-4">
                   <div className="min-w-0 flex-1">
                     {editing ? (
                       <Input
@@ -352,10 +359,10 @@ function TaskDetailView() {
                       </p>
                     )}
                   </div>
-                  <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+                  <div className="flex w-full items-center gap-2 sm:max-w-sm 2xl:w-auto 2xl:max-w-none 2xl:shrink-0">
                     <Select value={task.status} onValueChange={handleStatusChange} open={statusOpen} onOpenChange={setStatusOpen}>
                       <SelectTrigger
-                        className="min-w-0 flex-1 sm:w-[140px] sm:flex-none"
+                        className="min-w-0 flex-1 2xl:w-[140px] 2xl:flex-none"
                         aria-label="Status"
                         {...shortcutHint('task.status', 'Change the status')}
                       >
@@ -368,7 +375,7 @@ function TaskDetailView() {
                       </SelectContent>
                     </Select>
                     <Select value={task.priority} onValueChange={handlePriorityChange}>
-                      <SelectTrigger className="min-w-0 flex-1 sm:w-[140px] sm:flex-none" aria-label="Priority">
+                      <SelectTrigger className="min-w-0 flex-1 2xl:w-[140px] 2xl:flex-none" aria-label="Priority">
                         <SelectValue placeholder="Priority" />
                       </SelectTrigger>
                       <SelectContent>
@@ -475,23 +482,13 @@ function TaskDetailView() {
                     <CardTitle>Due Date</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    {task.dueDate ? (
-                      <div className="flex items-center gap-2 text-sm">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <span data-testid="due-date">{formatDate(task.dueDate)}</span>
-                      </div>
-                    ) : (
-                      <Input
-                        type="date"
-                        aria-label="Set due date"
-                        onChange={(e) =>
-                          e.target.value &&
-                          updateTaskMutation.mutate({
-                            dueDate: endOfDueDay(e.target.value),
-                          } as any)
-                        }
-                      />
-                    )}
+                    <DueDateField
+                      dueDate={task.dueDate}
+                      status={task.status}
+                      mayChange={mayChange}
+                      saving={updateTaskMutation.isPending}
+                      onChange={(dueDate) => updateTaskMutation.mutate({ dueDate } as any)}
+                    />
                   </CardContent>
                 </Card>
 
@@ -1125,5 +1122,63 @@ function BlockedOnPanel({
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * A task's due date, which anybody who may edit the task can change or remove
+ * at any time. It used to offer a picker only while there was no date, so the
+ * first date anybody chose could never be moved.
+ */
+function DueDateField({
+  dueDate,
+  status,
+  mayChange,
+  saving,
+  onChange,
+}: {
+  dueDate?: string;
+  status: string;
+  mayChange: boolean;
+  saving: boolean;
+  /** The instant to store, or null to remove the date. */
+  onChange: (dueDate: string | null) => void;
+}) {
+  const label = dueLabel({ status, dueDate });
+  return (
+    <div className="space-y-3">
+      {dueDate ? (
+        <div className={cn('flex items-center gap-2 text-sm', label?.overdue && DANGER_TEXT)}>
+          <Calendar className={cn('h-4 w-4 shrink-0', !label?.overdue && 'text-muted-foreground')} />
+          <span data-testid="due-date">{formatDate(dueDate)}</span>
+          {label?.overdue && <span className="text-xs font-medium" data-testid="due-date-overdue">Overdue</span>}
+        </div>
+      ) : (
+        !mayChange && <p className="text-sm text-muted-foreground">No due date</p>
+      )}
+      {mayChange && (
+        <div className="flex items-center gap-2">
+          <Input
+            // Keyed on the saved date so the picker shows what the server holds
+            // after every save, including one made by somebody else.
+            key={dueDate ?? 'none'}
+            type="date"
+            className="min-w-0 flex-1"
+            aria-label={dueDate ? 'Change due date' : 'Set due date'}
+            defaultValue={dueDate ? dayOf(dueDate) : ''}
+            disabled={saving}
+            onChange={(e) => {
+              const day = e.target.value;
+              if (day && (!dueDate || day !== dayOf(dueDate))) onChange(endOfDueDay(day));
+            }}
+          />
+          {dueDate && (
+            <Button type="button" variant="ghost" size="sm" className="shrink-0" aria-label="Remove due date" disabled={saving} onClick={() => onChange(null)}>
+              Remove
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

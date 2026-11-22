@@ -1,4 +1,4 @@
-import { createBrowserRouter, redirect, Navigate } from 'react-router-dom';
+import { createBrowserRouter, redirect, Navigate, useLocation } from 'react-router-dom';
 import { Layout } from '@/features/layout/Layout';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage';
@@ -24,6 +24,7 @@ import { StatusPage } from '@/features/status/StatusPage';
 import { WhatsNewPage } from '@/features/whatsnew/WhatsNew';
 import { SharePage } from '@/features/share/SharePage';
 import { TaskDetailPage } from '@/features/tasks/TaskDetailPage';
+import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
 import { loginPathFor } from '@/features/auth/nextPath';
 import { restoreSession } from '@/features/auth/session';
@@ -134,6 +135,10 @@ export const router = createBrowserRouter([
       { path: 'whats-new', element: <WhatsNewPage /> },
       { path: 'share', element: <SharePage /> },
       { path: 'organization', element: <OnlyForAdministrators /> },
+      // The Organization screen's old address, still in bookmarks and old messages.
+      { path: 'admin/*', element: <MovedTo path="/organization" /> },
+      // Anything else is a page that does not exist, said inside the app rather than blank.
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);
@@ -153,9 +158,15 @@ function OnlyForAdministrators() {
   return <AdminPage />;
 }
 
+/** A page that moved, keeping whatever the link asked of it (?tab=...). */
+function MovedTo({ path }: { path: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={`${path}${search}${hash}`} replace />;
+}
+
 function ErrorPage() {
   return (
-    <div className="flex h-screen items-center justify-center bg-background">
+    <div className="flex h-viewport items-center justify-center bg-background">
       <div className="text-center">
         <h1 className="text-4xl font-bold text-destructive">Error</h1>
         <p className="mt-2 text-muted-foreground">Something went wrong</p>

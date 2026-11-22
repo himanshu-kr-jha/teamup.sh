@@ -27,7 +27,9 @@ export function Header() {
     // parent no matter what z-index they carried — they came out behind the
     // conversations.
     <header className="sticky top-0 z-50 flex h-16 items-center gap-4 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:px-6">
-      <div className="flex flex-1 items-center gap-4">
+      {/* min-w-0 lets the search box give up width: between a phone and a laptop
+          there is no sidebar, and at full width it pushed the buttons off the right edge. */}
+      <div className="flex min-w-0 flex-1 items-center gap-4">
         {/* Below a large screen there is no sidebar to carry the name, and with
             the menu button gone this corner was simply empty. */}
         <Link to="/chat" className="flex shrink-0 items-center lg:hidden" aria-label="Home">
@@ -36,7 +38,7 @@ export function Header() {
         <SearchBox />
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <span data-tour="availability" className="flex">
           <AvailabilityButton current={personOf(user?.id)} />
         </span>

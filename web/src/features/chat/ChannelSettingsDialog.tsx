@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus } from 'lucide-react';
+import { UserPlus, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -135,14 +135,15 @@ export function ChannelSettingsDialog({
                       <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                     </div>
                     {m.role !== 'member' && <Badge variant="secondary">{m.role}</Badge>}
-                    {/* Anybody may leave a channel; only those who manage it remove others. */}
+                    {/* Anybody may leave a channel; only those who manage it remove others.
+                        A finger's worth of target, not the width of one character. */}
                     {(m.userId === user?.id ? channel?.type !== 'dm' : managesMembers) && (
                       <button
                         onClick={() => remove(m.userId)}
                         aria-label={`Remove ${m.name}`}
-                        className="shrink-0 text-muted-foreground hover:text-foreground"
+                        className="-my-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        ×
+                        <X className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
                   </li>

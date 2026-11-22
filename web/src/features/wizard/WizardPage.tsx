@@ -542,7 +542,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
   };
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex min-h-viewport bg-background">
       <div className="flex-1 max-w-3xl mx-auto py-12 px-4">
         {/* Progress indicator */}
         <div className="mb-8">

@@ -980,8 +980,10 @@ export function ChatPage() {
         <aside className={cn(
           'z-30 w-full shrink-0 border-r border-border bg-card lg:relative lg:w-72',
           // On a phone this is the whole screen, and only one of the two is
-          // shown at a time.
-          showSidebar ? 'block' : 'hidden lg:block'
+          // shown at a time. With a thread open beside the conversation, a laptop
+          // has no room for all three: the conversation was squeezed to a third
+          // of the window. The list steps aside until the thread is closed.
+          showSidebar ? 'block' : openThreadId ? 'hidden 2xl:block' : 'hidden lg:block'
         )}>
           <div className="flex h-full flex-col">
             {/* Header */}
