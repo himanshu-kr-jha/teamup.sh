@@ -127,8 +127,8 @@ export function SearchBox() {
       ref={containerRef}
       className={cn(
         expanded
-          ? 'fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] flex h-16 items-center gap-2 border-b border-border bg-background px-3 md:relative md:inset-auto md:h-auto md:w-96 md:border-0 md:p-0'
-          : 'relative hidden md:block md:w-96'
+          ? 'fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] flex h-16 items-center gap-2 border-b border-border bg-background px-3 md:relative md:inset-auto md:h-auto md:w-96 md:min-w-0 md:shrink md:border-0 md:p-0'
+          : 'relative hidden min-w-0 shrink md:block md:w-96'
       )}
       onKeyDown={(e) => {
         if (e.key === 'Escape') finish();

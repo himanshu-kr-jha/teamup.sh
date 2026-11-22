@@ -39,7 +39,7 @@ export function StatusPage() {
   const overall = unreachable ? 'unreachable' : data?.overall;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-viewport bg-background">
       <div className="mx-auto max-w-3xl px-4 py-8 md:py-12">
         <header className="mb-8 flex items-center justify-between gap-4">
           <div className="min-w-0">
