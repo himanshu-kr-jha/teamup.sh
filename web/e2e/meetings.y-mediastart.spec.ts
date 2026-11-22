@@ -50,9 +50,11 @@ async function instrument(session: Session) {
     w.__pcs = [];
     w.__raw = new WeakSet();
     w.__media = { rawSent: 0, rawFrames: 0, framesAt: [], busy: 0, longest: 0, gl: 0, width: 0, sent: 0 };
-    // The processor draws on an OffscreenCanvas of its own, through WebGL, and
-    // MediaPipe asks the same canvas again; only a new context is counted. (The
-    // check for whether the browser can, on a plain canvas, is not.)
+    // The processor draws on an OffscreenCanvas of its own, at the camera's
+    // size, through WebGL, and MediaPipe asks the same canvas again; only a new
+    // context on a canvas that size is counted. (The checks for whether the
+    // browser can and whether it draws in software, and MediaPipe's own small
+    // canvas where it runs on the processor, are not.)
     const seen = new WeakSet<object>();
     const getContext = OffscreenCanvas.prototype.getContext as (this: OffscreenCanvas, type: string, ...rest: unknown[]) => unknown;
     (OffscreenCanvas.prototype as unknown as { getContext: typeof getContext }).getContext = function (
@@ -61,7 +63,7 @@ async function instrument(session: Session) {
       ...rest: unknown[]
     ) {
       const made = getContext.call(this, type, ...rest);
-      if (made && typeof made === 'object' && type.startsWith('webgl') && !seen.has(made)) {
+      if (made && typeof made === 'object' && type.startsWith('webgl') && this.width >= 640 && !seen.has(made)) {
         seen.add(made);
         w.__media.gl++;
       }

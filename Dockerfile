@@ -14,6 +14,8 @@ RUN npm install -g pnpm@9.15.9
 
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml ./
+# Fixes to dependencies, applied as they are installed (package.json, patchedDependencies).
+COPY web/patches ./patches
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 # Vite writes to ../cmd/teamup/web/dist, which is what the Go binary embeds.

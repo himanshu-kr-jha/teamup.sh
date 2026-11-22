@@ -1,0 +1,85 @@
+diff --git a/dist/index.js b/dist/index.js
+index 61060f624d82077e3a6911e4725706eb404a3bb1..03a1dc189885bf98a68049035f6e44ff16b61b03 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -655,8 +655,9 @@ void main() {
+     const int MAX_RADIUS = 16;
+     int radius = int(min(float(MAX_RADIUS), u_radius));
+ 
+-    for (int i = -MAX_RADIUS; i <= MAX_RADIUS; ++i) {
+-        if (abs(i) > radius) continue;
++    // Only the taps used: in software (no graphics card) a loop over all 33
++    // with the rest skipped cost every one of them.
++    for (int i = -radius; i <= radius; ++i) {
+ 
+         vec2 offset = u_direction * u_texelSize * float(i);
+         sum += texture(u_texture, texCoords + offset).rgb;
+@@ -811,7 +812,9 @@ var setupWebGL = (canvas) => {
+   let blurRadius = null;
+   let maskBlurRadius = 8;
+   const downsampleFactor = 4;
+-  const maskBufferTargetEdge = 640;
++  // The model looks at 256 by 256, so 320 keeps all of the mask's detail; at 640
++  // feathering it was the dearest pass of a frame in software.
++  const maskBufferTargetEdge = 320;
+   const getMaskDownsampleFactor = (width, height) => Math.max(1, Math.round(Math.max(width, height) / maskBufferTargetEdge));
+   if (!gl) {
+     log3.error("Failed to create WebGL context");
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 056c816b61255dec2d02a7508dea75ae9604c504..f7d1e5e2825bc88ed3ead99b8c4148050842546b 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -655,8 +655,9 @@ void main() {
+     const int MAX_RADIUS = 16;
+     int radius = int(min(float(MAX_RADIUS), u_radius));
+ 
+-    for (int i = -MAX_RADIUS; i <= MAX_RADIUS; ++i) {
+-        if (abs(i) > radius) continue;
++    // Only the taps used: in software (no graphics card) a loop over all 33
++    // with the rest skipped cost every one of them.
++    for (int i = -radius; i <= radius; ++i) {
+ 
+         vec2 offset = u_direction * u_texelSize * float(i);
+         sum += texture(u_texture, texCoords + offset).rgb;
+@@ -811,7 +812,9 @@ var setupWebGL = (canvas) => {
+   let blurRadius = null;
+   let maskBlurRadius = 8;
+   const downsampleFactor = 4;
+-  const maskBufferTargetEdge = 640;
++  // The model looks at 256 by 256, so 320 keeps all of the mask's detail; at 640
++  // feathering it was the dearest pass of a frame in software.
++  const maskBufferTargetEdge = 320;
+   const getMaskDownsampleFactor = (width, height) => Math.max(1, Math.round(Math.max(width, height) / maskBufferTargetEdge));
+   if (!gl) {
+     log3.error("Failed to create WebGL context");
+diff --git a/src/webgl/index.ts b/src/webgl/index.ts
+index 5a8b2892be4a1690913831df7d261b25d62e8282..833e5b32fbf0ffd864b5d48672f9167dd9ea9175 100644
+--- a/src/webgl/index.ts
++++ b/src/webgl/index.ts
+@@ -33,7 +33,9 @@ export const setupWebGL = (canvas: OffscreenCanvas | HTMLCanvasElement) => {
+   // The segmentation mask is at most a few hundred pixels across, so feathering it at
+   // full frame size only multiplies the box-blur cost. The mask buffers are kept near
+   // this longest edge and the composite upsamples them with LINEAR filtering.
+-  const maskBufferTargetEdge = 640;
++  // The model looks at 256 by 256, so 320 keeps all of the mask's detail; at 640
++  // feathering it was the dearest pass of a frame in software.
++  const maskBufferTargetEdge = 320;
+   const getMaskDownsampleFactor = (width: number, height: number) =>
+     Math.max(1, Math.round(Math.max(width, height) / maskBufferTargetEdge));
+ 
+diff --git a/src/webgl/shader-programs/boxBlurShader.ts b/src/webgl/shader-programs/boxBlurShader.ts
+index 4d788fa4941c0a179392bdb3d291b5bbe0b2e445..66933cf5580194fec0af4d7ec3b11850d4c38898 100644
+--- a/src/webgl/shader-programs/boxBlurShader.ts
++++ b/src/webgl/shader-programs/boxBlurShader.ts
+@@ -21,8 +21,9 @@ void main() {
+     const int MAX_RADIUS = 16;
+     int radius = int(min(float(MAX_RADIUS), u_radius));
+ 
+-    for (int i = -MAX_RADIUS; i <= MAX_RADIUS; ++i) {
+-        if (abs(i) > radius) continue;
++    // Only the taps used: in software (no graphics card) a loop over all 33
++    // with the rest skipped cost every one of them.
++    for (int i = -radius; i <= radius; ++i) {
+ 
+         vec2 offset = u_direction * u_texelSize * float(i);
+         sum += texture(u_texture, texCoords + offset).rgb;

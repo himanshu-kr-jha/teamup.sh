@@ -27,16 +27,22 @@
 //    not even its first frame.
 //  - It says when a frame has gone out, so the picker can show it is working
 //    until the change is really on screen.
+//  - On a computer that draws WebGL in software, MediaPipe runs on the
+//    processor, on a copy of each frame brought down to its model's size,
+//    rather than as WebGL shaders (initOnProcessor): there that was most of
+//    each frame, and the camera went out at a few frames a second.
 
-import { FilesetResolver } from '@mediapipe/tasks-vision';
+import { FilesetResolver, ImageSegmenter, type MPMask } from '@mediapipe/tasks-vision';
 import type { ProcessorOptions, Track } from 'livekit-client';
 import { frameStream } from './frameStream';
 import { pacing } from './framePacing';
+import { isSoftwareRenderer, segmentSize } from './segmentation';
 // Named by its content when built, so the server lets browsers keep it for good.
 import modelUrl from './assets/selfie_segmenter.tflite?url';
 import {
   BackgroundProcessorWrapper,
   BackgroundTransformer,
+  VideoTransformer,
   supportsBackgroundProcessors,
   type BackgroundOptions,
 } from '@livekit/track-processors';
@@ -50,6 +56,42 @@ const ASSETS = {
   tasksVisionFileSet: __MEDIAPIPE_WASM__,
   modelAssetPath: modelUrl,
 };
+
+/** Whether this browser draws WebGL in software (isSoftwareRenderer), asked once. */
+let software: boolean | undefined;
+function softwareGraphics(): boolean {
+  if (software !== undefined) return software;
+  software = false;
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
+    if (gl) {
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      software = isSoftwareRenderer(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch {
+    // Taken to have a graphics card, as before.
+  }
+  return software;
+}
+
+/**
+ * Runs `fn` with MediaPipe's notes kept out of the console. Its runtime writes
+ * them where errors go, so "INFO: Created TensorFlow Lite XNNPACK delegate for
+ * CPU", which it says as its model first runs on the processor, showed as an error.
+ */
+async function withoutNotes(fn: () => Promise<void>) {
+  const error = console.error;
+  console.error = (...args: unknown[]) => {
+    if (typeof args[0] === 'string' && args[0].startsWith('INFO: ')) return;
+    error.apply(console, args);
+  };
+  try {
+    await fn();
+  } finally {
+    console.error = error;
+  }
+}
 
 /** The longest the camera waits for the preview to show a change before taking it anyway. */
 const PREVIEW_WAIT_MS = 2_000;
@@ -87,11 +129,111 @@ class TeamUpTransformer extends BackgroundTransformer {
       // once are both fetched in full, as neither is in the cache yet, and the
       // runtime is 9 MB.
       await preloading;
-      await super.init({ outputCanvas: new OffscreenCanvas(width, height), inputElement: document.createElement('video') });
-      this.warmUp(width, height, true);
+      const init = { outputCanvas: new OffscreenCanvas(width, height), inputElement: document.createElement('video') };
+      if (softwareGraphics()) {
+        await withoutNotes(async () => {
+          await this.initOnProcessor(init);
+          this.warmUp(width, height, true);
+        });
+      } else {
+        await super.init(init);
+        this.warmUp(width, height, true);
+      }
       this.ready = true;
     })();
     return this.preparing;
+  }
+
+  /** MediaPipe runs on the processor rather than in WebGL (initOnProcessor). */
+  private onProcessor = false;
+  /** The camera's picture brought down to the size MediaPipe looks at, for it. */
+  private small?: OffscreenCanvas;
+  private smallContext?: OffscreenCanvasRenderingContext2D | null;
+  /** The last mask MediaPipe found, in the drawing's WebGL, for it to blend by. */
+  private maskTexture?: WebGLTexture | null;
+
+  /**
+   * Sets up for a computer that draws WebGL in software, as one without a
+   * graphics card does. MediaPipe's model run as WebGL shaders there took about
+   * 180 ms of each 250 ms frame, so with a background on the camera went out
+   * at 4 frames a second instead of 20. At that rate LiveKit takes the larger
+   * copies of the camera for stopped (it wants 5 packets of each every half
+   * second), and everybody else was sent the smallest, 320 wide, however large
+   * they had you on their screen.
+   *
+   * So here MediaPipe runs on the processor instead, with a canvas of its own,
+   * and is given each frame brought down to about its model's size (the model
+   * looks at 256 by 256 whatever it is given, so the mask is no coarser). The
+   * mask it finds is handed to the drawing, which still puts the picture
+   * together at the camera's full size, the mask stretched smoothly over it.
+   * BackgroundTransformer.init does the same with MediaPipe in WebGL, on the
+   * drawing's own canvas, which is right for a graphics card.
+   */
+  private async initOnProcessor(init: InitOptions) {
+    // The drawing alone, without BackgroundTransformer's MediaPipe.
+    await VideoTransformer.prototype.init.call(this, init);
+    const files = await FilesetResolver.forVisionTasks(ASSETS.tasksVisionFileSet);
+    const segmenter = await ImageSegmenter.createFromOptions(files, {
+      baseOptions: { modelAssetPath: ASSETS.modelAssetPath, delegate: 'CPU' },
+      runningMode: 'VIDEO',
+      outputCategoryMask: true,
+      outputConfidenceMasks: false,
+    });
+    const segment = segmenter.segmentForVideo.bind(segmenter) as (...args: unknown[]) => unknown;
+    segmenter.segmentForVideo = ((image: VideoFrame, ...rest: unknown[]) => {
+      const shrunk = this.shrink(image);
+      try {
+        return segment(shrunk ?? image, ...rest);
+      } finally {
+        shrunk?.close();
+      }
+    }) as typeof segmenter.segmentForVideo;
+    this.imageSegmenter = segmenter;
+    this.onProcessor = true;
+    // BackgroundTransformer.transform hands each mask to its own updateMask,
+    // which takes it as a texture of the drawing's WebGL: this one is not.
+    (this as unknown as { updateMask: (mask?: MPMask) => void }).updateMask = (mask) => this.useMask(mask);
+    this.gl?.setBackgroundDisabled(this.options.backgroundDisabled ?? false);
+  }
+
+  /** Hands a mask MediaPipe found to the drawing, wherever MediaPipe ran. */
+  private useMask(mask?: MPMask) {
+    if (!mask || !this.gl) return;
+    if (!this.onProcessor) {
+      this.gl.updateMask(mask.getAsWebGLTexture());
+      return;
+    }
+    const gl = this.canvas?.getContext('webgl2') as WebGL2RenderingContext | null | undefined;
+    if (!gl) return;
+    this.maskTexture ??= gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    // One byte a pixel, as MediaPipe's own texture of it reads: 0 to 1.
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, mask.width, mask.height, 0, gl.RED, gl.UNSIGNED_BYTE, mask.getAsUint8Array());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    this.gl.updateMask(this.maskTexture!);
+  }
+
+  /** A frame at the segmenter's size (segmentSize), keeping its shape; null to use the frame as it is. */
+  private shrink(frame: VideoFrame): ImageBitmap | null {
+    const size = segmentSize(frame.displayWidth, frame.displayHeight);
+    if (!size) return null;
+    try {
+      if (!this.small || this.small.width !== size.width || this.small.height !== size.height) {
+        this.small = new OffscreenCanvas(size.width, size.height);
+        this.smallContext = this.small.getContext('2d', { alpha: false });
+      }
+      if (!this.smallContext) return null;
+      this.smallContext.drawImage(frame, 0, 0, size.width, size.height);
+      return this.small.transferToImageBitmap();
+    } catch {
+      return null;
+    }
   }
 
   /** Takes frames again, as one handed on by a camera that stopped does not. */
@@ -157,6 +299,8 @@ class TeamUpTransformer extends BackgroundTransformer {
     this.gone = true;
     this.ready = false;
     this.waiting.splice(0).forEach((r) => r());
+    if (this.maskTexture) (this.canvas?.getContext('webgl2') as WebGL2RenderingContext | null | undefined)?.deleteTexture(this.maskTexture);
+    this.maskTexture = undefined;
     await super.destroy(options);
   }
 
@@ -203,8 +347,7 @@ class TeamUpTransformer extends BackgroundTransformer {
         }
         if (segment) {
           this.imageSegmenter?.segmentForVideo(frame, performance.now(), (result) => {
-            const mask = result.categoryMask;
-            if (mask) this.gl?.updateMask(mask.getAsWebGLTexture());
+            this.useMask(result.categoryMask);
             result.close();
           });
         }
