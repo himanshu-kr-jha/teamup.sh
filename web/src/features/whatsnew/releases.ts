@@ -26,6 +26,33 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-22',
+    date: '2026-11-22',
+    title: 'Screens fit phones better',
+    changes: [
+      {
+        area: 'app',
+        title: 'Dialogs fit a phone',
+        body: 'Starting a call, scheduling a meeting, making a channel and its settings no longer run off the right edge of a phone when somebody has a long name, and the close button is easier to tap.',
+      },
+      {
+        area: 'meetings',
+        title: 'Your camera preview reads clearly',
+        body: 'On the screen before a call, "Your camera is off" is no longer hidden behind the buttons on a phone.',
+      },
+      {
+        area: 'chat',
+        title: 'Room for a thread on a laptop',
+        body: 'With a thread open, the list of conversations steps aside on a laptop so the conversation keeps its width. Close the thread to see the list again.',
+      },
+      {
+        area: 'app',
+        title: 'A page that is not there says so',
+        body: 'A mistyped or old address shows "Page not found" with a way home, instead of a blank page, and the old /admin address opens Organization.',
+      },
+    ],
+  },
+  {
     id: '2026-11-21-c',
     date: '2026-11-21',
     title: 'Your camera and microphone start sooner',

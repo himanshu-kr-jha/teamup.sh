@@ -318,7 +318,10 @@ function TaskDetailView() {
               <div className="min-w-0 flex-1 space-y-4">
                 {/* On a phone the status and priority go under the title: beside it they
                     squeezed it to a few letters a line. */}
-                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                {/* The title and the two pickers share a row only once the main column is
+                    wide enough. Beside the side panel on a tablet the pickers' 288px left
+                    the title a few letters wide, one broken word per line. */}
+                <div className="flex min-w-0 flex-col gap-3 2xl:flex-row 2xl:items-start 2xl:justify-between 2xl:gap-4">
                   <div className="min-w-0 flex-1">
                     {editing ? (
                       <Input
@@ -352,10 +355,10 @@ function TaskDetailView() {
                       </p>
                     )}
                   </div>
-                  <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+                  <div className="flex w-full items-center gap-2 sm:max-w-sm 2xl:w-auto 2xl:max-w-none 2xl:shrink-0">
                     <Select value={task.status} onValueChange={handleStatusChange} open={statusOpen} onOpenChange={setStatusOpen}>
                       <SelectTrigger
-                        className="min-w-0 flex-1 sm:w-[140px] sm:flex-none"
+                        className="min-w-0 flex-1 2xl:w-[140px] 2xl:flex-none"
                         aria-label="Status"
                         {...shortcutHint('task.status', 'Change the status')}
                       >
@@ -368,7 +371,7 @@ function TaskDetailView() {
                       </SelectContent>
                     </Select>
                     <Select value={task.priority} onValueChange={handlePriorityChange}>
-                      <SelectTrigger className="min-w-0 flex-1 sm:w-[140px] sm:flex-none" aria-label="Priority">
+                      <SelectTrigger className="min-w-0 flex-1 2xl:w-[140px] 2xl:flex-none" aria-label="Priority">
                         <SelectValue placeholder="Priority" />
                       </SelectTrigger>
                       <SelectContent>

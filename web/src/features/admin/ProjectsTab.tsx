@@ -79,7 +79,9 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
             <Card>
               <CardContent className="space-y-3 p-4">
                 <div className="flex flex-wrap items-start gap-2">
-                  <div className="min-w-0 flex-1">
+                  {/* At least 15rem before the buttons share its line: with no basis it
+                      gave way first, and at 390px the name was squeezed to a sliver. */}
+                  <div className="min-w-0 flex-1 basis-60">
                     <h3 className="flex flex-wrap items-center gap-2 font-semibold">
                       <span className="break-anywhere">{p.name}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{p.key}</span>
@@ -99,12 +101,15 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                         <FolderGit2 className="mr-1 h-4 w-4" aria-hidden="true" />
                         Repositories
                       </Button>
-                      <Button size="sm" variant="ghost" aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                      <Button size="sm" variant="ghost" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}>
-                        <Archive className="h-4 w-4" aria-hidden="true" />
-                      </Button>
+                      {/* Together, so a narrow card never wraps one of them onto a line of its own. */}
+                      <span className="flex gap-1">
+                        <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                        <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}>
+                          <Archive className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </span>
                     </div>
                   )}
                 </div>

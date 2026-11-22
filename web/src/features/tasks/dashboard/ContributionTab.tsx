@@ -113,7 +113,9 @@ export function ContributionTab() {
                         }}
                       >
                         <PersonAvatar userId={row.userId} name={row.name} className="h-6 w-6 shrink-0" fallbackClassName="text-[10px]" decorative />
-                        <span className="truncate">{row.name}</span>
+                        <span className="truncate" title={row.name}>
+                          {row.name}
+                        </span>
                       </button>
                     </td>
                     {COLUMNS.map((column) => (

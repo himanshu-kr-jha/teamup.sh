@@ -195,7 +195,9 @@ export function PreJoinScreen({
             {camera.track ? (
               <PreviewVideo track={camera.track} />
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center text-slate-200">
+              // Centred in the space above the buttons along the bottom, which covered
+              // "Your camera is off" on a phone.
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-slate-200">
                 {choice.camera && !elsewhere ? (
                   <>
                     <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
