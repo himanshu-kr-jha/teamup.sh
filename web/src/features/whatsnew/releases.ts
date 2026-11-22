@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-22',
+    date: '2026-11-22',
+    title: 'Change or remove a task\'s due date',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Change or remove a task\'s due date',
+        body: 'On a task\'s page, pick a new day under Due Date to move it, or press Remove to take the date off. The scrum table, the calendar and the overdue counts follow straight away, and the task\'s history says what changed.',
+        link: '/tasks',
+      },
+    ],
+  },
+  {
     id: '2026-11-21-c',
     date: '2026-11-21',
     title: 'Your camera and microphone start sooner',

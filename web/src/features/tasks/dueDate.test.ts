@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDate } from '@/shared/utils/cn';
-import { dueLabel, endOfDueDay, taskDateLabel } from './dueDate';
+import { dayOf, dueLabel, endOfDueDay, taskDateLabel } from './dueDate';
 
 const now = new Date(2026, 10, 6, 15, 0, 0);
 
@@ -104,5 +104,13 @@ describe('endOfDueDay', () => {
     vi.stubEnv('TZ', 'America/Los_Angeles');
     const end = new Date(endOfDueDay('2026-03-08'));
     expect([end.getDate(), end.getHours(), end.getMinutes()]).toEqual([8, 23, 59]);
+  });
+});
+
+describe('dayOf', () => {
+  it('reads back the day endOfDueDay stored, so the picker shows the saved date', () => {
+    for (const day of ['2026-01-01', '2026-11-22', '2026-12-31']) {
+      expect(dayOf(endOfDueDay(day))).toBe(day);
+    }
   });
 });
