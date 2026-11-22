@@ -74,6 +74,20 @@ const detail = (page: Page, selector: string) =>
   }, selector);
 const REMOTE = 'video:not([data-lk-local-participant="true"])';
 
+/**
+ * detail, averaged over a second: the test camera's picture is mostly flat
+ * colour around a turning shape, whose outline changes with its turn, so one
+ * reading moves by a fifth from frame to frame.
+ */
+async function meanDetail(page: Page, selector: string, samples = 10) {
+  let sum = 0;
+  for (let i = 0; i < samples; i++) {
+    sum += (await detail(page, selector)) ?? 0;
+    await page.waitForTimeout(100);
+  }
+  return sum / samples;
+}
+
 /** The average colour of the top of the picture, where a person would not be. */
 const colour = (page: Page, selector: string) =>
   page.evaluate((sel) => {
@@ -176,7 +190,6 @@ test.describe('putting a background on in a call', () => {
   test('the others never see the video stand still while a background goes on, changes, or comes off', async ({ as, playwright, launchOptions }) => {
     const { alice, olivia } = await inACall(as, () => playwright.chromium.launch(launchOptions));
     const sharp = (await detail(alice.page, REMOTE))!;
-    const sharpHere = (await detail(olivia.page, 'video[data-lk-local-participant="true"]'))!;
     const button = olivia.page.getByTestId('background-effects');
     const menu = olivia.page.getByRole('menu', { name: 'Background effects' });
 
@@ -185,15 +198,25 @@ test.describe('putting a background on in a call', () => {
     await button.click();
     const preview = menu.getByTestId('background-preview');
     await expect(preview).toBeVisible();
+    // The preview's own picture before the blur, to compare it with after: the
+    // tile in the call is cropped and scaled otherwise, and measured against it
+    // a blurred preview could read as sharper than the tile.
+    const inPreview = '[data-testid="background-preview"] video';
+    await expect.poll(async () => (await detail(olivia.page, inPreview)) ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
+    const sharpHere = await meanDetail(olivia.page, inPreview);
     await menu.getByRole('menuitemradio', { name: 'Blur', exact: true }).click();
     // The menu stays open, and the preview shows the blur.
     await expect(menu.getByRole('menuitemradio', { name: 'Blur', exact: true })).toHaveAttribute('aria-checked', 'true');
+    // Once it says it is ready: the picture sent can also lose detail by being
+    // sent smaller, which the browser does on a busy machine, and that read as
+    // the blur having arrived while it was still being got ready.
+    await expect(button.locator('.animate-spin')).toHaveCount(0, { timeout: 45_000 });
     await expect.poll(async () => (await detail(alice.page, REMOTE))! < sharp * 0.7, { timeout: 30_000 }).toBe(true);
     await alice.page.waitForTimeout(2_000);
     const on = await gaps(alice.page, from);
     console.log(`blur on: longest ${on.longest} ms, usual ${on.usual} ms, ${on.frames} frames`);
     expect(on.longest, `Olivia's video stood still for ${on.longest} ms while blur went on`).toBeLessThanOrEqual(allowed(on.usual));
-    expect((await detail(olivia.page, '[data-testid="background-preview"] video'))!).toBeLessThan(sharpHere * 0.85);
+    expect(await meanDetail(olivia.page, inPreview)).toBeLessThan(sharpHere * 0.85);
 
     // Blur to a picture: the same processor, changed in place.
     from = await clock(alice.page);
@@ -283,7 +306,10 @@ test.describe('putting a background on in a call', () => {
     // Long enough for the browser to collect what the preview left, and say so.
     await olivia.page.waitForTimeout(15_000);
     const seen = await gaps(alice.page, (await clock(alice.page)) - 5_000);
-    expect(seen.frames).toBeGreaterThan(10);
+    // Still moving. Without a graphics card the background puts out one to two
+    // frames a second, fewer on a busy machine, so ten in five seconds (asked
+    // before) failed on main too.
+    expect(seen.frames).toBeGreaterThan(2);
   });
 
   // Also seen in the cross-feature tests: frames reported unclosed 10 to 20
@@ -304,6 +330,9 @@ test.describe('putting a background on in a call', () => {
     }
     await olivia.page.getByRole('button', { name: 'Turn your camera on' }).click();
     await watchRemoteFrames(alice.page);
+    // Settled first, as in the others: the first frames arrive small and soft
+    // while the sender ramps up, and measured on them the blur read as no change.
+    await alice.page.waitForTimeout(3_000);
     const sharp = (await detail(alice.page, REMOTE))!;
     await olivia.page.getByTestId('background-effects').click();
     await olivia.page.getByRole('menuitemradio', { name: 'Blur', exact: true }).click();

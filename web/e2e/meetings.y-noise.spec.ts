@@ -135,57 +135,93 @@ test.describe('noise cancellation', () => {
     expect(olivia.problems).toEqual([]);
   });
 
-  test('leaving while it is still starting leaves no microphone open and no audio running', async ({ as }) => {
-    test.setTimeout(120_000);
-    const owner = await apiAs('owner');
-    const call = await createCall(owner, `Quick exit ${Date.now()}`, [idOf('alice')]);
-    const alice = await as('alice');
-    const page = alice.page;
-    // Every microphone and every 48 kHz audio context the page opens, to see they are let go.
-    await alice.context.addInitScript(() => {
-      const w = window as unknown as { __mics: MediaStreamTrack[]; __contexts: AudioContext[] };
-      w.__mics = [];
-      w.__contexts = [];
-      const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-      navigator.mediaDevices.getUserMedia = async (c) => {
-        const stream = await gum(c);
-        w.__mics.push(...stream.getAudioTracks());
-        return stream;
-      };
-      const Original = window.AudioContext;
-      window.AudioContext = class extends Original {
-        constructor(options?: AudioContextOptions) {
-          super(options);
-          if (options?.sampleRate === 48000) w.__contexts.push(this);
+  // Leaving at any moment of starting leaves no microphone open and no audio
+  // running: on the screen before the call while its microphone starts, right
+  // after Join while LiveKit is still opening and publishing the microphone (seen
+  // in CI: left open, the browser's microphone light on), and while noise
+  // cancellation is still starting in the call.
+  for (const when of ['on the screen before the call', 'right after Join', 'while noise cancellation starts'] as const) {
+    test(`leaving ${when} leaves no microphone open and no audio running`, async ({ as }) => {
+      test.setTimeout(120_000);
+      const owner = await apiAs('owner');
+      const call = await createCall(owner, `Quick exit ${Date.now()}`, [idOf('alice')]);
+      // Ended however this goes, or it rings Alice in the next test.
+      try {
+        const alice = await as('alice');
+        const page = alice.page;
+        // Every microphone and every 48 kHz audio context the page opens, to see they
+        // are let go, each with where it was opened, so one left says which code
+        // opened it. Right after Join, the call's microphone is made slow to open,
+        // so leaving lands while LiveKit is still opening it.
+        await alice.context.addInitScript((slowCallMic: boolean) => {
+          const w = window as unknown as { __mics: [MediaStreamTrack, string][]; __contexts: [AudioContext, string][] };
+          w.__mics = [];
+          w.__contexts = [];
+          const where = () =>
+            (new Error().stack ?? '')
+              .split('\n')
+              .slice(2, 7)
+              .map((l) => l.trim().replace(/\(?http:\/\/[^/]+/, '('))
+              .join(' < ');
+          let asked = 0;
+          const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia = async (c) => {
+            const at = where();
+            const first = asked++ === 0;
+            const stream = await gum(c);
+            if (slowCallMic && !first && c?.audio) await new Promise((r) => setTimeout(r, 1_500));
+            for (const t of stream.getAudioTracks()) w.__mics.push([t, at]);
+            return stream;
+          };
+          const Original = window.AudioContext;
+          window.AudioContext = class extends Original {
+            constructor(options?: AudioContextOptions) {
+              super(options);
+              if (options?.sampleRate === 48000) w.__contexts.push([this, where()]);
+            }
+          } as typeof AudioContext;
+        }, when === 'right after Join');
+        // The processor's code held back, so leaving happens while it is still on its way.
+        const gate: { open?: () => void } = {};
+        const opened = new Promise<void>((r) => (gate.open = r));
+        await page.route(/\/assets\/rnnoise-[^/]+\.js$/, async (route) => {
+          await opened;
+          await route.continue();
+        });
+        await page.goto(`/calls/${call.id}`);
+        await expect(prejoinScreen(page)).toBeVisible({ timeout: 20_000 });
+        await page.getByRole('button', { name: 'Turn your microphone on' }).click();
+        if (when === 'on the screen before the call') {
+          await expect(page.getByRole('meter', { name: 'Microphone level' })).toBeVisible({ timeout: 20_000 });
+          await page.getByRole('button', { name: 'Back', exact: true }).click();
+        } else {
+          await lobbyJoin(page).click();
+          const leave = page.getByRole('button', { name: 'Leave the call' }).first();
+          await expect(leave).toBeVisible({ timeout: 30_000 });
+          if (when === 'while noise cancellation starts') {
+            await expect(micMenu(page)).toHaveAttribute('data-noise-cancellation', 'starting');
+          }
+          await leave.click();
         }
-      } as typeof AudioContext;
+        await expect(page).toHaveURL(/\/calls$/);
+        gate.open!();
+        // Everything that was on its way has arrived, and been let go of.
+        await page.waitForTimeout(4_000);
+        const left = await page.evaluate(() => {
+          const w = window as unknown as { __mics: [MediaStreamTrack, string][]; __contexts: [AudioContext, string][] };
+          return {
+            mics: w.__mics.filter(([t]) => t.readyState === 'live').map(([, at]) => at),
+            contexts: w.__contexts.filter(([c]) => c.state !== 'closed').map(([, at]) => at),
+          };
+        });
+        expect(left, 'microphones or audio left running, with where each was opened').toEqual({ mics: [], contexts: [] });
+        expect(alice.problems).toEqual([]);
+      } finally {
+        await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
+        await owner.dispose();
+      }
     });
-    // The processor's code held back, so leaving happens while it is still on its way.
-    const gate: { open?: () => void } = {};
-    const opened = new Promise<void>((r) => (gate.open = r));
-    await page.route(/\/assets\/rnnoise-[^/]+\.js$/, async (route) => {
-      await opened;
-      await route.continue();
-    });
-    await page.goto(`/calls/${call.id}`);
-    await expect(prejoinScreen(page)).toBeVisible({ timeout: 20_000 });
-    await page.getByRole('button', { name: 'Turn your microphone on' }).click();
-    await lobbyJoin(page).click();
-    await expect(page.getByRole('button', { name: 'Leave the call' }).first()).toBeVisible({ timeout: 30_000 });
-    await expect(micMenu(page)).toHaveAttribute('data-noise-cancellation', 'starting');
-    await leaveCall(page);
-    await expect(page).toHaveURL(/\/calls$/);
-    gate.open!();
-    await page.waitForTimeout(3000);
-    const left = await page.evaluate(() => {
-      const w = window as unknown as { __mics: MediaStreamTrack[]; __contexts: AudioContext[] };
-      return { mics: w.__mics.filter((t) => t.readyState === 'live').length, contexts: w.__contexts.filter((c) => c.state !== 'closed').length };
-    });
-    expect(left).toEqual({ mics: 0, contexts: 0 });
-    await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
-    await owner.dispose();
-    expect(alice.problems).toEqual([]);
-  });
+  }
 
   test('the switch on a phone, in light and dark', async ({ as }) => {
     const owner = await apiAs('owner');

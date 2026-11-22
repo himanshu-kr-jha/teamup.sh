@@ -39,6 +39,10 @@ const PHONE_AGENTS = {
 // caused them on purpose (aborted or faked requests).
 const EXPECTED_NOISE = [
   /Failed to load resource: net::ERR_FAILED/,
+  // Chrome fails whatever is in flight when the machine's network interfaces
+  // change, as they do when another test run on the machine starts or stops its
+  // containers (each has a Docker network). Nothing the page did; the app asks again.
+  /Failed to load resource: net::ERR_NETWORK_CHANGED/,
   // Opening the calendar of somebody you do not manage is refused on purpose (decision 64).
   /status of 403 .*\/api\/calendar\?/,
   // Test 39 makes the send fail with a 500 on purpose.
@@ -152,7 +156,9 @@ export async function signIn(page: Page, who: PersonKey | { email: string; passw
   await page.getByLabel('Email').fill(person.email);
   await page.getByLabel('Password').fill(person.password);
   await page.getByRole('button', { name: /^sign in$/i }).click();
-  await expect(page).toHaveURL(/\/chat/);
+  // Signing in loads the whole app, which on a test machine busy with other runs
+  // took more than the usual ten seconds.
+  await expect(page).toHaveURL(/\/chat/, { timeout: 30_000 });
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { useLocalParticipant, useMediaDeviceSelect, useRoomContext } from '@livekit/components-react';
-import { TrackEvent, type LocalAudioTrack } from 'livekit-client';
+import { useConnectionState, useLocalParticipant, useMediaDeviceSelect, useRoomContext } from '@livekit/components-react';
+import { ConnectionState, TrackEvent, type LocalAudioTrack } from 'livekit-client';
 import { Check } from 'lucide-react';
 import {
   DropdownMenu,
@@ -16,6 +16,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { deviceLabel } from './prejoin';
 import { RNNOISE, applyNoiseCancellation } from './noiseApply';
+import { paceFrames, stopPacing } from './framePacing';
 import {
   UNAVAILABLE_TEXT,
   markNoiseUnavailable,
@@ -71,6 +72,22 @@ export function NoiseCancellation() {
   toastRef.current = toast.toast;
   // One change at a time, as with the camera's effects.
   const queue = useRef(Promise.resolve());
+
+  // While the call starts, a background on the camera leaves the page room between
+  // frames (framePacing.ts), until the call has connected and the microphone is
+  // ready: on and through RNNoise, or plainly when noise cancellation is not
+  // wanted or cannot be had. A microphone that is off waits for nothing; the
+  // pacing then ends by itself after a few seconds.
+  const room = useRoomContext();
+  const connected = useConnectionState(room) === ConnectionState.Connected;
+  const attached = useAttached(track);
+  useEffect(() => {
+    paceFrames();
+    return () => stopPacing();
+  }, []);
+  useEffect(() => {
+    if (connected && track && (attached || !(wanted && possible))) stopPacing();
+  }, [connected, track, attached, wanted, possible]);
   // Asked again once you next press or type, where the browser would not start audio yet.
   const [retry, setRetry] = useState(0);
   const [waitingForTap, setWaitingForTap] = useState(false);
@@ -85,6 +102,16 @@ export function NoiseCancellation() {
     []
   );
 
+  // Whether the call is still open here: a change finishing after it closed
+  // (asking for the microphone again takes a moment) lets the microphone go.
+  const open = useRef(true);
+  useEffect(
+    () => () => {
+      open.current = false;
+    },
+    []
+  );
+
   useEffect(() => {
     if (!track) return;
     const want = wanted && possible;
@@ -92,6 +119,10 @@ export function NoiseCancellation() {
     let current = true;
     queue.current = queue.current.then(async () => {
       const outcome = await applyNoiseCancellation(track, want, () => current);
+      if (!open.current) {
+        if (track.mediaStreamTrack?.readyState === 'live') track.stop();
+        return;
+      }
       if (!current) return;
       setWaitingForTap(outcome === 'suspended');
       if (outcome === 'suspended') {
