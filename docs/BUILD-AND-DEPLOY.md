@@ -7,11 +7,11 @@ Setting up a server for the first time is [DEPLOYMENT.md](DEPLOYMENT.md); this p
 
 ```mermaid
 flowchart TD
-  A[Change on a branch] --> B[make check<br/>web, Go and browser tests]
+  A[Change on a branch] --> B[make check on your machine<br/>web, Go and browser tests]
   B --> C[Push, open a pull request]
-  C --> D[CI: lint, Vitest, build,<br/>Go tests with no skips, binaries]
-  D --> E[Review and merge to main]
-  E --> F[make deploy-check]
+  C --> E[Review and merge to main]
+  E --> D[CI on main: every check again,<br/>then the image is built]
+  D --> F[make deploy-check]
   F --> G[make deploy<br/>the latest main]
   G --> H{Site answers,<br/>status page green?}
   H -- yes --> I[Look at what changed<br/>on a phone and a computer]
@@ -56,18 +56,25 @@ If a migration fails the server does not start, so a half-migrated database neve
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request to `main` and every push to `main`:
+`.github/workflows/ci.yml` runs on every push to `main` (a merge), and by hand from the Actions tab.
+It does not run on branches or pull requests: the repository is private, so Actions minutes are counted, and one run takes about 65 of them.
+A branch is checked with `make check` on your own machine before its pull request is opened; that runs the same checks against the same real services.
+Merging several pull requests in a row costs one run, because a newer push to `main` cancels the run of the one before it.
+Only a green run on `main` gets an image (`image.yml`), and only that is deployed.
 
 | Job | What it checks |
 | --- | --- |
 | Frontend | ESLint, Vitest, and the production build, which is also the type check |
-| Lint (Go) | gofmt, `go vet`, golangci-lint on new code |
-| Test (Go) | Every Go test against real Postgres, Redis, MinIO and LiveKit; fails if any test skipped or if tests went missing |
-| Build | The binary for linux/amd64 and linux/arm64, then starts it as a smoke test |
+| Lint (Go) | gofmt and `go vet` (golangci-lint runs in `make check`) |
+| Test (Go) | Every Go test against real Postgres, Redis, MinIO and LiveKit, with the race detector; fails if any test skipped or if tests went missing |
+| Vulnerabilities (Go) | govulncheck on code the binary can reach |
+| Build | The binary for linux/amd64 and linux/arm64 |
+| Docker image (build only) | The container image builds from a clean checkout |
+| Helm chart | `helm lint` |
+| Browser tests | Every Playwright test against the real stack, as `make e2e` runs them |
 
-CI does not run the browser tests, because they need LiveKit's webhooks to reach the server; `make e2e` is how they run, and `make check` includes them.
-CI also does not deploy.
-A pushed `v*` tag runs `release.yml`, which publishes an image to `ghcr.io`; no tag has been pushed yet.
+CI does not deploy.
+A pushed `v*` tag runs `release.yml`, which builds release binaries and images; releases are no longer published publicly.
 
 **Only `main` is deployed.**
 Work happens on branches and reaches the server by being merged to `main` and pushed.
@@ -160,7 +167,7 @@ Or deploy the previous commit forward again: `make deploy ARGS="--ref <previous 
 
 ## Rules that keep this safe
 
-- The repository is public: no server address, key or `.env` value in any commit, issue or pull request.
+- No server address, key or `.env` value in any commit, issue or pull request, even though the repository is private now.
   `.deploy.env` is ignored for that reason.
 - Tag images by commit and never deploy `latest`, so you always know what is running and what to go back to.
 - Back up before anything with a migration; `scripts/deploy.sh` does it when `backup.sh` exists.
