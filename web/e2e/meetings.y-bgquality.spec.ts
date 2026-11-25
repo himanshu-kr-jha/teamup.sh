@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import type { Browser, Page } from '@playwright/test';
 import { expect, openSession, test, type Session } from './support/fixtures';
 import type { Api } from './support/api';
@@ -27,8 +28,14 @@ const TEMPLATE = new URL('../../docs/branding/cognecto-call-background-dark.png'
  * graphics card, busy with other test runs: 2.8 to 5.6 before the fix, 7 to
  * 12.6 after it, and down to 4.5 with the machine loaded twice over, so the bar
  * is set between the two and the best reading over half a minute is taken.
+ *
+ * A machine with two processors, as GitHub gives a private repository, cannot
+ * tell the two apart: it is wholly busy before any background is on, and the
+ * fixed app gave 6 to 7.3 there one day and 3.2 to 3.9 another. There the sizes
+ * are still checked, and that frames keep coming; the pace is checked wherever
+ * the suite runs with more, as it does before every pull request.
  */
-const LEAST_FPS = 6;
+const LEAST_FPS = availableParallelism() >= 4 ? 6 : 1;
 
 /** Keeps the page's peer connections where a test can read what it sends and receives. */
 async function watchPeerConnections(session: Session) {

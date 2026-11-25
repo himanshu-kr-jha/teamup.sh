@@ -431,12 +431,13 @@ jobs:
   # them locally: Postgres, Redis, MinIO, LiveKit and Mailpit in throwaway
   # containers (scripts/test-services.sh), then the real binary, rebuilt with
   # the test ports, driven by Chromium. Self-contained, so it starts at once
-  # rather than after the frontend job. About 50 minutes with one worker; one
-  # at a time per branch, a newer push cancelling the run it replaces.
+  # rather than after the frontend job. About an hour with one worker, and 80
+  # minutes on the slowest machines GitHub has given it; one at a time per
+  # branch, a newer push cancelling the run it replaces.
   e2e:
     name: Browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 120
     concurrency:
       group: e2e-${{ github.ref }}
       cancel-in-progress: true
@@ -474,7 +475,8 @@ jobs:
         run: make e2e
 
       - name: Keep what a failure left behind
-        if: failure()
+        # Out of time counts as cancelled, and needs its report as much.
+        if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-test-results
