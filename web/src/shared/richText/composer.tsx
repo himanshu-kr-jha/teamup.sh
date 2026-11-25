@@ -154,9 +154,11 @@ export const FormattedTextarea = forwardRef<
   Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
     value: string;
     onValueChange: (text: string) => void;
+    /** Where the caret is after each change somebody types. */
+    onTyped?: (start: number, end: number) => void;
     maxHeight?: number;
   }
->(function FormattedTextarea({ value, onValueChange, onKeyDown, maxHeight = 160, className, ...rest }, outer) {
+>(function FormattedTextarea({ value, onValueChange, onTyped, onKeyDown, maxHeight = 160, className, ...rest }, outer) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(outer, () => ref.current!, []);
   const formatting = useFormatting(ref, value, onValueChange, { maxHeight });
@@ -166,7 +168,10 @@ export const FormattedTextarea = forwardRef<
       {...rest}
       ref={ref}
       value={value}
-      onChange={(e) => onValueChange(e.target.value)}
+      onChange={(e) => {
+        onValueChange(e.target.value);
+        onTyped?.(e.target.selectionStart, e.target.selectionEnd);
+      }}
       onPaste={formatting.onPaste}
       onKeyDown={(e) => {
         if (formatting.onFormatKey(e)) return;

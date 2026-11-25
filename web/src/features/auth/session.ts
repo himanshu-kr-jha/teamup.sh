@@ -41,7 +41,8 @@ export const PERSONAL_CACHES = ['api-get', 'api-mutations', 'teamup-share-inbox'
 /**
  * Local storage of the person's own: the picture they put behind them on camera
  * and the notes that let an interrupted upload carry on. Settings of the browser
- * itself, such as the theme, stay.
+ * itself, such as the theme, stay, and so do a person's learned words, which are
+ * kept under their own id (shared/wordSuggestions/store.ts).
  */
 const PERSONAL_STORAGE_PREFIXES = ['teamup.call.background', 'teamup.upload.'];
 
