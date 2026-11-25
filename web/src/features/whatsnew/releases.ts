@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-25',
+    date: '2026-11-25',
+    title: 'Words offered as you type',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Words offered as you type',
+        body: 'On a computer, up to three words are offered over the message box while you write. Press Tab for the marked one, Down for the next, or click one; Esc puts them away and Enter still sends. They learn from the messages you send, and what they learn never leaves your browser. Turn them off or clear them in Settings, under Appearance.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-11-22-c',
     date: '2026-11-22',
     title: 'Your video stays sharp with a background on',

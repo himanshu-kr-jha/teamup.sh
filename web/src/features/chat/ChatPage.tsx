@@ -7,6 +7,8 @@ import {
   MessagesSquare, X, Download, Phone, Forward, Mic, Video, Type, Copy, Share2,
 } from 'lucide-react';
 import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/composer';
+import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
+import { learnFrom } from '@/shared/wordSuggestions/store';
 import { canShare, copyFormatted, shareText } from '@/shared/richText/share';
 import { Button } from '@/shared/components/ui/button';
 import { NotifyMenu } from './NotifyMenu';
@@ -344,6 +346,7 @@ export function ChatPage() {
     setMention(null);
     mentionCaret.current = next.caret;
   };
+  const suggestions = useWordSuggestions(composerRef, message, setMessage, { paused: mentionChoices.length > 0 });
   // The caret goes after the name as soon as the new text is in the box, before
   // the next key. Done a frame later, a fast typist's next letter landed first
   // and was left behind the caret ("thanks @Alice or the notesf").
@@ -599,6 +602,7 @@ export function ChatPage() {
       setStaged((current) => restoreStaged(current, context?.attachments ?? []));
     },
     onSuccess: (data, variables) => {
+      if (user?.id) learnFrom(user.id, variables.content);
       const sent = { ...(data.data as Message), pending: false };
       if (variables.replyTo) {
         writeThread(variables.replyTo, (replies) =>
@@ -837,7 +841,8 @@ export function ChatPage() {
     const tempId = `temp-${Date.now()}`;
     sendMessageMutation.mutate({
       channelId,
-      content: message,
+      // A suggested word brings a space after it.
+      content: message.trimEnd(),
       tempId,
       attachmentIds: staged.map((f) => f.id),
     });
@@ -1296,6 +1301,7 @@ export function ChatPage() {
               void attachFiles(files);
             }}
           >
+            <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-[4.25rem]" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
             <TypingLine names={typists.map((id) => nameOf(id) ?? 'Somebody')} />
             {showFormatting && !recordingVoice && <FormatBar onFormat={formatting.apply} className="mb-1.5 ml-12" />}
@@ -1366,11 +1372,16 @@ export function ChatPage() {
                   onChange={(e) => {
                     setMessage(e.target.value);
                     followCaret(e.target.value, e.target.selectionStart ?? e.target.value.length);
+                    suggestions.onType(e.target.selectionStart, e.target.selectionEnd);
                     typing.typed(e.target.value);
                   }}
-                  onSelect={(e) => followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)}
+                  onSelect={(e) => {
+                    followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+                    suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+                  }}
                   onBlur={() => {
                     setMention(null);
+                    suggestions.close();
                     typing.stopped();
                   }}
                   aria-autocomplete="list"
@@ -1410,6 +1421,7 @@ export function ChatPage() {
                         return;
                       }
                     }
+                    if (suggestions.onKey(e)) return;
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       handleSend(e);
@@ -2152,6 +2164,7 @@ function ThreadPanel({
   const endRef = useRef<HTMLDivElement>(null);
   // A thread is opened to answer in it.
   const replyRef = useRef<HTMLTextAreaElement>(null);
+  const suggestions = useWordSuggestions(replyRef, draft, setDraft);
   useEffect(() => {
     if (!typesOnOpen()) return;
     return focusWhenFree(() => replyRef.current);
@@ -2171,25 +2184,28 @@ function ThreadPanel({
     if (newestReplyId) endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [newestReplyId]);
 
+  // One still on its way out has no id the server knows yet.
+  const newestSentId = useMemo(() => replies.filter((m) => !m.pending).pop()?.id, [replies]);
+
   // An open thread in front of you is read: its replies turn to a double tick
   // for whoever wrote them. A tab in the background has not been read yet.
   useEffect(() => {
-    if (!newestReplyId) return;
+    if (!newestSentId) return;
     const read = () => {
       if (document.visibilityState !== 'visible') return;
-      channelsApi.markThreadRead(newestReplyId).catch(() => {
+      channelsApi.markThreadRead(newestSentId).catch(() => {
         // Marked again on the next reply, or the next time the thread opens.
       });
     };
     read();
     document.addEventListener('visibilitychange', read);
     return () => document.removeEventListener('visibilitychange', read);
-  }, [newestReplyId]);
+  }, [newestSentId]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft.trim()) return;
-    onSend(draft);
+    onSend(draft.trimEnd());
     setDraft('');
   };
 
@@ -2265,7 +2281,8 @@ function ThreadPanel({
         )}
       </div>
 
-      <form onSubmit={submit} className="shrink-0 border-t border-border p-4">
+      <form onSubmit={submit} className="relative shrink-0 border-t border-border p-4">
+        <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-4 right-4" />
         <div className="flex items-end gap-2">
           <FormattedTextarea
             value={draft}
@@ -2274,7 +2291,11 @@ function ThreadPanel({
             aria-label="Reply in thread"
             ref={replyRef}
             className="min-h-10 py-2"
+            onTyped={suggestions.onType}
+            onSelect={(e) => suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
+            onBlur={suggestions.close}
             onKeyDown={(e) => {
+              if (suggestions.onKey(e)) return;
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 submit(e);

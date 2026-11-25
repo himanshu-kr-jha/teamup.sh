@@ -25,6 +25,7 @@ import { InstallCard } from '@/features/install/InstallApp';
 import { Switch } from '@/shared/components/ui/switch';
 import { setSingleKeys, useSingleKeys } from '@/shared/shortcuts/preference';
 import { MOD_NAME } from '@/shared/shortcuts/catalogue';
+import { forgetWords, setSuggestions, useLearned, useSuggestionsOn } from '@/shared/wordSuggestions/store';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
 export function SettingsPage() {
@@ -184,6 +185,7 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          <WordSuggestionSettings />
           <ShortcutSettings />
         </TabsContent>
       </Tabs>
@@ -198,6 +200,53 @@ export function SettingsPage() {
         }}
       />
     </div>
+  );
+}
+
+/** Word suggestions while writing a message: the switch, and what this device has learned. */
+function WordSuggestionSettings() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const on = useSuggestionsOn();
+  const learned = useLearned(user?.id).words.size;
+  const [asking, setAsking] = useState(false);
+  return (
+    <Card>
+      <CardHeader><CardTitle>Writing</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <Label htmlFor="wordSuggestions">Word suggestions</Label>
+            <p className="text-sm text-muted-foreground">
+              Up to three words offered as you write a message on a computer. Tab takes the marked one, Down marks the
+              next, and Esc puts them away. They learn from the messages you send. What they learn stays in this browser,
+              also after you sign out, is only offered to your account, and is never sent anywhere.
+            </p>
+          </div>
+          <Switch id="wordSuggestions" checked={on} onCheckedChange={setSuggestions} className="mt-0.5" />
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={learned === 0 || !user} onClick={() => setAsking(true)}>
+            Clear learned words
+          </Button>
+          <p className="text-sm text-muted-foreground" data-testid="learned-words">
+            {learned === 0 ? 'Nothing learned yet' : learned === 1 ? '1 word learned' : `${learned} words learned`}
+          </p>
+        </div>
+        <FormDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title="Clear learned words?"
+          description="Suggestions start again from everyday words. This cannot be undone."
+          submitLabel="Clear"
+          destructive
+          onSubmit={async () => {
+            if (user) forgetWords(user.id);
+            toast.success('The learned words have been cleared.');
+          }}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
