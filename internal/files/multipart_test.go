@@ -2,6 +2,7 @@ package files
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -530,6 +531,26 @@ func TestStatusReportsWhichPartsAlreadyLanded(t *testing.T) {
 	}
 	if st.Upload.PartCount != up.PartCount {
 		t.Errorf("status reports %d parts, want %d", st.Upload.PartCount, up.PartCount)
+	}
+}
+
+// A new upload has no parts yet, and that is an empty list to the browser,
+// not null: the page reads it as a list, and null broke every file of more
+// than 16 MB (reported 27 Nov).
+func TestStatusOfANewUploadListsNoPartsRatherThanNull(t *testing.T) {
+	svc, _, pool := multipartService(t)
+	up, req := startUpload(t, svc, pool, 40<<20)
+
+	st, err := svc.MultipartStatus(context.Background(), uuid.MustParse(req.OrgID), uuid.MustParse(req.UserID), up.ID)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	body, err := json.Marshal(st)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	if !strings.Contains(string(body), `"uploaded":[]`) {
+		t.Errorf("status of a new upload is %s, want \"uploaded\":[]", body)
 	}
 }
 

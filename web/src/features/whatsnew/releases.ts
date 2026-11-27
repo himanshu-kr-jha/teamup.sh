@@ -26,6 +26,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-27',
+    date: '2026-11-27',
+    title: 'Large files send again',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Large files send again',
+        body: 'A zip, a video or any other file of more than 16 MB stopped with "Cannot read properties of null". Files that size go up in parts, so a dropped connection picks up where it left off, and they now send as smaller ones do.',
+      },
+    ],
+  },
+  {
     id: '2026-11-25',
     date: '2026-11-25',
     title: 'Words offered as you type',
