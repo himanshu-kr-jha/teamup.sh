@@ -339,7 +339,7 @@ jobs:
         with:
           name: go-test-log
           path: test.log
-          retention-days: 7
+          retention-days: 2
 
   # ── Multi-arch binaries ─────────────────────────────────────────────────
   build:
@@ -384,7 +384,7 @@ jobs:
         with:
           name: teamup-linux-${{ matrix.arch }}
           path: teamup-linux-${{ matrix.arch }}
-          retention-days: 7
+          retention-days: 2
 
   # ── Docker image ────────────────────────────────────────────────────────
   # Builds both architectures to prove the Dockerfile still works. It never
@@ -483,5 +483,5 @@ jobs:
           path: |
             web/test-results
             web/playwright-report
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: ignore
