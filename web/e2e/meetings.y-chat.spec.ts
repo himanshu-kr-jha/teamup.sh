@@ -148,6 +148,30 @@ test.describe('attachments', () => {
     for (const f of files) await expect(olivia.page.getByText(f.name).last()).toBeVisible();
   });
 
+  // Reported 27 Nov: a zip or a video of more than 16 MB said "Cannot read
+  // properties of null (reading 'map')". Those go up in parts, and the server
+  // said a new upload's parts so far were null rather than none.
+  test('a file large enough to go up in parts arrives whole', async ({ as }) => {
+    test.setTimeout(120_000);
+    const olivia = await as('owner');
+    const { channelId } = readState();
+    await olivia.page.goto(`/chat/${channelId}`);
+    const size = 40 << 20;
+    const name = `archive-${Date.now()}.zip`;
+    const completed = olivia.page.waitForResponse(
+      (r) => r.request().method() === 'POST' && /\/api\/files\/multipart\/[^/]+\/complete$/.test(r.url()),
+      { timeout: 90_000 }
+    );
+    await olivia.page
+      .locator('input[type="file"][aria-label="Attach a file"]')
+      .setInputFiles({ name, mimeType: 'application/zip', buffer: Buffer.alloc(size, 7) });
+    await expect(olivia.page.getByText('Attached. Press Send to share.')).toBeVisible({ timeout: 90_000 });
+    const recorded = await (await completed).json();
+    expect(recorded.sizeBytes, 'what storage holds').toBe(size);
+    await olivia.page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(olivia.page.getByText(name).last()).toBeVisible();
+  });
+
   test('a voice message and a video message are recorded on the spot and play where they were sent', async ({ as }) => {
     const olivia = await as('owner');
     await olivia.context.grantPermissions(['microphone', 'camera']);

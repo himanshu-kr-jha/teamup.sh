@@ -390,7 +390,9 @@ func (s *Service) landedParts(ctx context.Context, up *MultipartUpload) ([]Uploa
 	if s.multipart == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
-	var out []UploadedPart
+	// Never nil: a new upload has no parts yet, and the client reads the list
+	// as one. Sent as null, it broke every upload large enough to go in parts.
+	out := []UploadedPart{}
 	marker := 0
 	for {
 		res, err := s.multipart.ListObjectParts(ctx, s.bucketName, up.ObjectKey, up.storageUploadID, marker, listPartsPage)
