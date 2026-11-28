@@ -4,7 +4,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Hash, Send, Paperclip, Smile, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, MoreVertical, Pencil, Trash2, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
-  MessagesSquare, X, Download, Phone, Forward, Mic, Video, Type, Copy, Share2,
+  MessagesSquare, X, Download, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
 } from 'lucide-react';
 import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/composer';
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
@@ -39,7 +39,8 @@ import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { filesFrom, pastedAttachments } from '@/features/files/pasted';
 import { downloadAttachment } from '@/features/files/download';
-import { ForwardContext, ForwardDialog, useForward, type ForwardableMessage } from './ForwardDialog';
+import { plainText } from '@/shared/richText/format';
+import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, useForward, type ForwardableMessage } from './ForwardDialog';
 import { MentionSuggestions, MessageText, useMentionables } from './MentionUI';
 import { insertMention, mentionQuery, suggestPeople, type Mentionable } from './mentions';
 import { VideoNoteDialog, VoiceRecorder } from './Recorder';
@@ -174,6 +175,10 @@ export function ChatPage() {
   const channels = channelsResponse?.data || [];
   // The message somebody chose to pass on, if any.
   const [forwarding, setForwarding] = useState<ForwardableMessage | null>(null);
+  // Picking several messages to pass on together. Null when not picking;
+  // in the order they were picked, though they arrive in the order written.
+  const [selected, setSelected] = useState<ForwardableMessage[] | null>(null);
+  const [forwardingSelected, setForwardingSelected] = useState(false);
   const openConversationShowsUnread =
     (channels.find((c: any) => c.id === (params.channelId || activeChannelId))?.unreadCount ?? 0) > 0;
 
@@ -970,6 +975,37 @@ export function ChatPage() {
   useShortcut('chat.nextUnread', toUnread(1));
   useShortcut('chat.previousUnread', toUnread(-1));
 
+  // Picking belongs to one conversation: going to another puts it down.
+  useEffect(() => {
+    setSelected(null);
+  }, [channelId]);
+  const selecting = selected !== null;
+  useEffect(() => {
+    if (!selecting) return;
+    // Esc puts the picking down and nothing more. Heard first and marked
+    // handled, or it would also close the conversation behind it.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // A dialog or menu open over the page has Escape for itself.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      e.preventDefault();
+      setSelected(null);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [selecting]);
+  const startSelecting = (m: ForwardableMessage) => setSelected([m]);
+  const toggleSelected = (m: ForwardableMessage) =>
+    setSelected((now) => {
+      if (!now) return now;
+      if (now.some((x) => x.id === m.id)) return now.filter((x) => x.id !== m.id);
+      if (now.length >= MAX_FORWARD_MESSAGES) {
+        toast.toast(`${MAX_FORWARD_MESSAGES} messages at most.`);
+        return now;
+      }
+      return [...now, m];
+    });
+
   if (channelsLoading) {
     return <div className="flex h-full items-center justify-center">Loading channels...</div>;
   }
@@ -1259,6 +1295,12 @@ export function ChatPage() {
                         grouped={sameAuthor && closeInTime && !newDay}
                         currentUserId={user?.id}
                         nameOf={nameOf}
+                        selection={{
+                          active: selecting,
+                          selected: !!selected?.some((x) => x.id === msg.id),
+                          start: () => startSelecting(msg),
+                          toggle: () => toggleSelected(msg),
+                        }}
                         onOpenThread={() => setOpenThreadId(threadIdOf(msg))}
                         onToggleReaction={toggleReaction}
                         onPatch={patchMessage}
@@ -1271,6 +1313,30 @@ export function ChatPage() {
             )}
           </div>
 
+          {selecting ? (
+            <div
+              role="toolbar"
+              aria-label="Selected messages"
+              className="flex items-center gap-2 border-t border-border p-4"
+              data-testid="selection-bar"
+            >
+              <Button variant="ghost" size="icon" aria-label="Stop selecting" onClick={() => setSelected(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+              <span className="min-w-0 flex-1 truncate text-sm" aria-live="polite">
+                {selected.length === 0
+                  ? 'Tap messages to select them'
+                  : selected.length === 1
+                    ? '1 message selected'
+                    : `${selected.length} messages selected`}
+              </span>
+              <Button onClick={() => setForwardingSelected(true)} disabled={selected.length === 0}>
+                <Forward className="mr-2 h-4 w-4" />
+                Forward
+              </Button>
+            </div>
+          ) : (
+          <>
           {/* Message input */}
           {staged.length > 0 && (
             <StagedFiles
@@ -1519,6 +1585,8 @@ export function ChatPage() {
           </form>
           </>
           )}
+          </>
+          )}
         </div>
 
         {/* The thread, beside the conversation it came out of — so the channel
@@ -1565,6 +1633,11 @@ export function ChatPage() {
       />
     </div>
       <ForwardDialog message={forwarding} onClose={() => setForwarding(null)} />
+      <ForwardDialog
+        messages={forwardingSelected ? selected : null}
+        onClose={() => setForwardingSelected(false)}
+        onSent={() => setSelected(null)}
+      />
       <VideoNoteDialog
         open={recordingVideo}
         onClose={() => setRecordingVideo(false)}
@@ -1647,7 +1720,13 @@ function MessageBubble({
   onOpenThread,
   onToggleReaction,
   onPatch,
+  selection,
 }: {
+  /**
+   * Picking several messages to forward together. Absent in a thread, which
+   * has no picking of its own.
+   */
+  selection?: { active: boolean; selected: boolean; start: () => void; toggle: () => void };
   message: Message;
   isOwn: boolean;
   status: PresenceStatus;
@@ -1710,13 +1789,58 @@ function MessageBubble({
     }
   };
 
-  return (
-    <>
+  // Only what can be forwarded can be picked.
+  const selectable = !!selection && !deleted && !message.pending && !editing;
+  const picking = !!selection?.active;
+  // A finger held on a message starts picking, as phones do. The click that
+  // ends the press must not then take the pick straight back off.
+  const press = useRef<ReturnType<typeof setTimeout>>();
+  const pressStarted = useRef(false);
+  const endPress = () => clearTimeout(press.current);
+  useEffect(() => endPress, []);
+  const pressHandlers =
+    selectable && !picking
+      ? {
+          onPointerDown: (e: React.PointerEvent) => {
+            if (e.pointerType !== 'touch') return;
+            endPress();
+            press.current = setTimeout(() => {
+              pressStarted.current = true;
+              navigator.vibrate?.(20);
+              selection!.start();
+            }, 500);
+          },
+          onPointerUp: endPress,
+          onPointerCancel: endPress,
+          onPointerMove: (e: React.PointerEvent) => {
+            // A scroll is not a press.
+            if (Math.abs(e.movementX) + Math.abs(e.movementY) > 4) endPress();
+          },
+        }
+      : {};
+  const pickHandlers = picking
+    ? {
+        // Captured, so a link or a file in the message is not opened instead.
+        onClickCapture: (e: React.MouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pressStarted.current) {
+            pressStarted.current = false;
+            return;
+          }
+          if (selectable) selection!.toggle();
+        },
+        onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      }
+    : {};
+
+  const row = (
       <div
         className={cn(
           'group flex w-full items-end gap-2',
           isOwn ? 'justify-end' : 'justify-start',
-          grouped ? 'mt-0.5' : 'mt-3'
+          grouped ? 'mt-0.5' : 'mt-3',
+          picking && 'pointer-events-none'
         )}
       >
         {!isOwn &&
@@ -1754,6 +1878,7 @@ function MessageBubble({
                 content={message.content}
                 attachments={message.attachments}
                 onForward={forward && !message.pending ? () => forward(message) : undefined}
+                onSelectMessages={selectable ? selection!.start : undefined}
               />
             )}
 
@@ -1843,6 +1968,7 @@ function MessageBubble({
                 content={message.content}
                 attachments={message.attachments}
                 onForward={forward && !message.pending ? () => forward(message) : undefined}
+                onSelectMessages={selectable ? selection!.start : undefined}
               />
             )}
 
@@ -1933,6 +2059,47 @@ function MessageBubble({
           )}
         </div>
       </div>
+  );
+
+  return (
+    <>
+      {picking ? (
+        <div
+          role="checkbox"
+          aria-checked={!!selection?.selected}
+          aria-disabled={!selectable}
+          aria-label={selectable ? `Select message${message.content ? `: ${plainText(message.content).slice(0, 60)}` : ''}` : 'Cannot be forwarded'}
+          tabIndex={selectable ? 0 : -1}
+          onKeyDown={(e) => {
+            if (selectable && (e.key === ' ' || e.key === 'Enter')) {
+              e.preventDefault();
+              selection!.toggle();
+            }
+          }}
+          {...pickHandlers}
+          className={cn(
+            '-mx-2 flex select-none items-end gap-2 rounded-lg px-2 transition-colors',
+            selectable ? 'cursor-pointer hover:bg-accent/50' : 'opacity-50',
+            selection?.selected && 'bg-primary/10 hover:bg-primary/15',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+          )}
+          data-testid="selectable-message"
+        >
+          <span
+            className={cn(
+              'mb-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
+              selection?.selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background',
+              !selectable && 'invisible'
+            )}
+            aria-hidden="true"
+          >
+            {selection?.selected && <Check className="h-3.5 w-3.5" />}
+          </span>
+          <div className="min-w-0 flex-1">{row}</div>
+        </div>
+      ) : (
+        <div {...pressHandlers}>{row}</div>
+      )}
 
       <ReadByDialog
         messageId={showingReads ? message.id : null}
@@ -2011,8 +2178,11 @@ function MessageMenu({
   onShowReads,
   attachments,
   onForward,
+  onSelectMessages,
   content,
 }: {
+  /** Starts picking several messages, this one first. */
+  onSelectMessages?: () => void;
   /** The words, to copy or share with other apps. */
   content?: string;
   /** Passes it on to other conversations. */
@@ -2064,6 +2234,12 @@ function MessageMenu({
           <DropdownMenuItem onSelect={onForward}>
             <Forward className="mr-2 h-4 w-4" />
             Forward
+          </DropdownMenuItem>
+        )}
+        {onSelectMessages && (
+          <DropdownMenuItem onSelect={onSelectMessages}>
+            <ListChecks className="mr-2 h-4 w-4" />
+            Select messages
           </DropdownMenuItem>
         )}
         {content?.trim() && (

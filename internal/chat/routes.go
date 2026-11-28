@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -40,6 +41,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PATCH("/messages/:id", h.EditMessage)
 	rg.DELETE("/messages/:id", h.DeleteMessage)
 	rg.POST("/messages/:id/forward", h.ForwardMessage)
+	rg.POST("/messages/forward", h.ForwardMessages)
 	rg.GET("/messages/:id/reads", h.MessageReads)
 	rg.GET("/messages/:id/thread", h.GetThread)
 	rg.POST("/messages/:id/thread/read", h.MarkThreadRead)
@@ -838,4 +840,54 @@ func (h *Handler) ForwardMessage(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"messages": sent})
+}
+
+// ForwardMessages passes several messages on at once, in the order they were
+// written. POST /messages/forward {messageIds, channelIds}
+func (h *Handler) ForwardMessages(c *gin.Context) {
+	cl, ok := callerFrom(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		MessageIDs []string `json:"messageIds" binding:"required"`
+		ChannelIDs []string `json:"channelIds" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "choose what to forward and where"})
+		return
+	}
+	// Checked before parsing, so a huge list is not parsed only to be refused.
+	if len(req.MessageIDs) > MaxForwardMessages || len(req.ChannelIDs) > MaxForwardTargets {
+		httpx.Error(c, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf("at most %d messages to %d conversations at once", MaxForwardMessages, MaxForwardTargets)), "")
+		return
+	}
+	messages, ok := parseUUIDs(c, req.MessageIDs, "messageIds")
+	if !ok {
+		return
+	}
+	targets, ok := parseUUIDs(c, req.ChannelIDs, "channelIds")
+	if !ok {
+		return
+	}
+	isOrgAdmin := auth.GetUserFromContext(c).Can(auth.PermChannelsAll)
+	sent, err := h.service.ForwardMessages(c.Request.Context(), cl.OrgID, messages, cl.UserID, targets, isOrgAdmin)
+	if err != nil {
+		httpx.Error(c, err, "failed to forward the messages")
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"messages": sent})
+}
+
+func parseUUIDs(c *gin.Context, raw []string, field string) ([]uuid.UUID, bool) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := uuid.Parse(r)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid " + field})
+			return nil, false
+		}
+		out = append(out, id)
+	}
+	return out, true
 }

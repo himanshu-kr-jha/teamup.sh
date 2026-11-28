@@ -80,6 +80,113 @@ test.describe('forwarding', () => {
     await expect(bubble.getByTestId('forwarded-label')).toHaveCount(0);
   });
 
+  test('several messages picked together arrive in the order they were written, files and all', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const stamp = Date.now();
+    const source = await owner.post('/channels', { type: 'group', name: `pick-from-${stamp}` });
+    const target = await owner.post('/channels', { type: 'group', name: `pick-to-${stamp}` });
+    await owner.post(`/channels/${target.id}/members`, { userId: idOf('sam') });
+    for (const word of ['first', 'second']) await owner.post(`/channels/${source.id}/messages`, { content: `${word} ${stamp}` });
+
+    const olivia = await as('owner');
+    await olivia.page.goto(`/chat/${source.id}`);
+    const name = `sheet-${stamp}.pdf`;
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
+    await sendFile(olivia.page, name, 'application/pdf', pdf);
+    await olivia.page.getByPlaceholder(/^Message /).fill(`a draft ${stamp}`);
+
+    // Picking starts from a message's menu, with that message picked.
+    const second = olivia.page.locator('div.group', { hasText: `second ${stamp}` }).last();
+    await second.hover();
+    await second.getByRole('button', { name: 'Message actions' }).click();
+    await olivia.page.getByRole('menuitem', { name: 'Select messages' }).click();
+    const bar = olivia.page.getByRole('toolbar', { name: 'Selected messages' });
+    await expect(bar).toContainText('1 message selected');
+    await expect(olivia.page.getByRole('checkbox', { name: new RegExp(`second ${stamp}`) })).toHaveAttribute('aria-checked', 'true');
+
+    // Picked out of order: the file, then the first. A click on the file picks
+    // it rather than downloading it.
+    let downloads = 0;
+    olivia.page.on('download', () => downloads++);
+    await olivia.page.getByRole('checkbox', { name: 'Select message', exact: true }).last().click();
+    await olivia.page.getByRole('checkbox', { name: new RegExp(`first ${stamp}`) }).click();
+    await expect(bar).toContainText('3 messages selected');
+    // And a second click puts one back.
+    await olivia.page.getByRole('checkbox', { name: new RegExp(`first ${stamp}`) }).click();
+    await expect(bar).toContainText('2 messages selected');
+    await olivia.page.getByRole('checkbox', { name: new RegExp(`first ${stamp}`) }).click();
+    expect(downloads).toBe(0);
+
+    await bar.getByRole('button', { name: 'Forward' }).click();
+    const dialog = olivia.page.getByRole('dialog', { name: 'Forward 3 messages' });
+    const preview = dialog.getByTestId('forward-preview');
+    // Shown in the order they will arrive, not the order they were picked.
+    await expect(preview.getByRole('listitem')).toHaveCount(3);
+    await expect(preview.getByRole('listitem').nth(0)).toContainText(`first ${stamp}`);
+    await expect(preview.getByRole('listitem').nth(1)).toContainText(`second ${stamp}`);
+    await expect(preview.getByRole('listitem').nth(2)).toContainText(name);
+    await expect(preview).toContainText(name);
+    await dialog.getByLabel('Find a conversation').fill(`pick-to-${stamp}`);
+    await dialog.getByRole('option', { name: `pick-to-${stamp}` }).click();
+    await dialog.getByRole('button', { name: 'Forward' }).click();
+    await expect(olivia.page.getByText('Forwarded 3 messages.').first()).toBeVisible();
+    // Done picking, and the draft is still there.
+    await expect(bar).toBeHidden();
+    await expect(olivia.page.getByPlaceholder(/^Message /)).toHaveValue(`a draft ${stamp}`);
+
+    // Sam gets the three in the order they were written, each marked.
+    const sam = await as('sam');
+    await sam.page.goto(`/chat/${target.id}`);
+    const got = sam.page.getByTestId('message');
+    await expect(got).toHaveCount(3);
+    await expect(got.nth(0)).toContainText(`first ${stamp}`);
+    await expect(got.nth(1)).toContainText(`second ${stamp}`);
+    await expect(got.nth(2)).toContainText(name);
+    await expect(sam.page.getByTestId('forwarded-label')).toHaveCount(3);
+  });
+
+  test('a held finger starts picking, and Escape or the close button stops it', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const stamp = Date.now();
+    const room = await owner.post('/channels', { type: 'group', name: `pick-stop-${stamp}` });
+    await owner.post(`/channels/${room.id}/messages`, { content: `hold me ${stamp}` });
+    const olivia = await as('owner');
+    await olivia.page.goto(`/chat/${room.id}`);
+    const bubble = olivia.page.locator('div.group', { hasText: `hold me ${stamp}` }).last();
+    const bar = olivia.page.getByRole('toolbar', { name: 'Selected messages' });
+
+    // A finger held on a message starts picking, as on a phone.
+    await bubble.dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true });
+    await expect(bar).toContainText('1 message selected');
+    await bubble.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true });
+    await olivia.page.getByRole('checkbox', { name: new RegExp(`hold me ${stamp}`) }).click();
+    // The click that ends the press does not take it straight back off.
+    await expect(bar).toContainText('1 message selected');
+    await olivia.page.keyboard.press('Escape');
+    await expect(bar).toBeHidden();
+    // Only the picking: the conversation stays open.
+    await expect(bubble).toBeVisible();
+
+    await bubble.hover();
+    await bubble.getByRole('button', { name: 'Message actions' }).click();
+    await olivia.page.getByRole('menuitem', { name: 'Select messages' }).click();
+    await bar.getByRole('button', { name: 'Stop selecting' }).click();
+    await expect(bar).toBeHidden();
+    await expect(olivia.page.getByPlaceholder(/^Message /)).toBeVisible();
+  });
+
+  test('somebody who cannot read one of several messages cannot forward any', async () => {
+    const owner = await apiAs('owner');
+    const room = await owner.post('/channels', { type: 'group', name: `secret-many-${Date.now()}` });
+    const secret = await owner.post(`/channels/${room.id}/messages`, { content: 'secret' });
+    const sam = await apiAs('sam');
+    const mine = await sam.post('/channels', { type: 'group', name: `sams-many-${Date.now()}` });
+    const own = await sam.post(`/channels/${mine.id}/messages`, { content: 'mine' });
+    expect(await sam.status('post', '/messages/forward', { messageIds: [own.id, secret.id], channelIds: [mine.id] })).toBe(404);
+    const history = await sam.get(`/channels/${mine.id}/messages`);
+    expect(JSON.stringify(history)).not.toContain('secret');
+  });
+
   test('somebody who cannot read a message cannot forward it', async () => {
     const owner = await apiAs('owner');
     const room = await owner.post('/channels', { type: 'group', name: `secret-${Date.now()}` });

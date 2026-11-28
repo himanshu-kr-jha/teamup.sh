@@ -163,3 +163,101 @@ func TestADeletedMessageCannotBeForwarded(t *testing.T) {
 		t.Errorf("deleted")
 	}
 }
+
+func TestSeveralMessagesArriveInTheOrderTheyWereWrittenInEveryTarget(t *testing.T) {
+	w := newForwardWorld(t)
+	ctx := context.Background()
+	second := testsupport.SeedChannel(t, w.svc.db, w.org, "second", w.alice)
+	file := seedFile(t, w.svc, w.org, w.source, w.org.OwnerID, "agenda.pdf")
+	first, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.org.OwnerID, "first", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withFile, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.org.OwnerID, "", nil, []uuid.UUID{file}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.alice, "third", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Picked out of order, and one picked twice.
+	picked := []uuid.UUID{third.ID, first.ID, withFile.ID, first.ID}
+	sent, err := w.svc.ForwardMessages(ctx, w.org.ID, picked, w.alice, []uuid.UUID{w.target, second}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 6 {
+		t.Fatalf("three messages to two conversations: %d", len(sent))
+	}
+	for _, target := range []uuid.UUID{w.target, second} {
+		history, err := w.svc.GetMessages(ctx, target, 10, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(history) != 3 {
+			t.Fatalf("three arrived in %s: %d", target, len(history))
+		}
+		if history[0].Content != "first" || len(history[1].Attachments) != 1 || history[2].Content != "third" {
+			t.Errorf("in the order they were written: %q, %d files, %q", history[0].Content, len(history[1].Attachments), history[2].Content)
+		}
+		for _, m := range history {
+			if !m.Forwarded || m.UserID != w.alice {
+				t.Errorf("marked forwarded, from alice: %+v", m)
+			}
+		}
+	}
+	if len(w.copier.copied) != 2 {
+		t.Errorf("the file copied once into each conversation: %d", len(w.copier.copied))
+	}
+}
+
+func TestOneMessageThatCannotBeForwardedStopsTheWholeLot(t *testing.T) {
+	w := newForwardWorld(t)
+	ctx := context.Background()
+	fine, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.alice, "fine", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.alice, "gone", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.DeleteMessage(ctx, gone.ID, w.alice); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.svc.ForwardMessages(ctx, w.org.ID, []uuid.UUID{fine.ID, gone.ID}, w.alice, []uuid.UUID{w.target}, false)
+	if err == nil || !strings.Contains(apperrors.PublicMessage(err, ""), "one of those messages was deleted") {
+		t.Errorf("refused, saying which kind: %v", err)
+	}
+
+	// One from a conversation Bob is not in: as if it did not exist.
+	private := testsupport.SeedChannel(t, w.svc.db, w.org, "private", w.alice)
+	secret, err := w.svc.SendMessage(ctx, w.org.ID, private, w.alice, "secret", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobs, err := w.svc.SendMessage(ctx, w.org.ID, w.target, w.bob, "mine", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.ForwardMessages(ctx, w.org.ID, []uuid.UUID{bobs.ID, secret.ID}, w.bob, []uuid.UUID{w.target}, false); !errors.Is(err, apperrors.ErrNotFound) {
+		t.Errorf("bob cannot read one of them: %v", err)
+	}
+	history, _ := w.svc.GetMessages(ctx, w.target, 10, nil, nil)
+	if len(history) != 1 {
+		t.Errorf("nothing half sent, only bob's own message is there: %d", len(history))
+	}
+
+	if _, err := w.svc.ForwardMessages(ctx, w.org.ID, nil, w.alice, []uuid.UUID{w.target}, false); err == nil {
+		t.Errorf("nothing picked")
+	}
+	many := make([]uuid.UUID, MaxForwardMessages+1)
+	for i := range many {
+		many[i] = uuid.New()
+	}
+	if _, err := w.svc.ForwardMessages(ctx, w.org.ID, many, w.alice, []uuid.UUID{w.target}, false); err == nil {
+		t.Errorf("too many at once")
+	}
+}
