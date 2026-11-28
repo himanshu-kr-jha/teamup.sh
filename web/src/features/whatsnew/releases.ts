@@ -26,8 +26,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-28-b',
+    date: '2026-11-28',
+    title: 'Forward several messages at once',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Forward several messages at once',
+        body: 'Choose Select messages from a message\'s menu, or hold a finger on a message on a phone, then tick the others you want and press Forward. They arrive in the order they were written, each marked Forwarded, with their files. Esc or the cross stops selecting.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
+    // Went out on the 28th. The id stays as it was, so nobody is shown it twice.
     id: '2026-11-27',
-    date: '2026-11-27',
+    date: '2026-11-28',
     title: 'Large files send again',
     changes: [
       {

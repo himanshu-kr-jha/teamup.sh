@@ -496,6 +496,9 @@ export const messagesApi = {
   /** Passes a message on to other conversations, marked forwarded, files and all. */
   forward: (messageId: string, channelIds: string[]) =>
     api.post<{ messages: unknown[] }>(`/messages/${messageId}/forward`, { channelIds }),
+  /** Passes several messages on together, arriving in the order they were written. */
+  forwardMany: (messageIds: string[], channelIds: string[]) =>
+    api.post<{ messages: unknown[] }>('/messages/forward', { messageIds, channelIds }),
   search: (params: { q: string; channelId?: string; userId?: string; dateFrom?: string; dateTo?: string; limit?: number; offset?: number }) =>
     getList('/search/messages', 'results', params),
   /** Files shared in channels the caller can read, matched on name. */

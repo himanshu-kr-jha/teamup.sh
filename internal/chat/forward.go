@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,11 +30,38 @@ type ObjectCopier interface {
 // MaxForwardTargets is how many conversations one forward can reach.
 const MaxForwardTargets = 10
 
+// MaxForwardMessages is how many messages can be passed on together.
+const MaxForwardMessages = 50
+
 // ForwardMessage copies a message into each of the targets as a new message
 // from userID, marked forwarded. It needs the person to be able to read the
 // original and to post in every target.
 func (s *Service) ForwardMessage(ctx context.Context, orgID, messageID, userID uuid.UUID, targets []uuid.UUID, isOrgAdmin bool) ([]*Message, error) {
+	return s.ForwardMessages(ctx, orgID, []uuid.UUID{messageID}, userID, targets, isOrgAdmin)
+}
+
+// forwardable is one message as forwarding needs it.
+type forwardable struct {
+	content   string
+	createdAt time.Time
+	files     []Attachment
+}
+
+// ForwardMessages passes several messages on to each of the targets, in the
+// order they were first written, each marked forwarded and with its files.
+//
+// It is all or nothing before anything is sent: one message the person cannot
+// read, one deleted or one that is not somebody's words, or one target they
+// may not post in, and nothing goes anywhere.
+func (s *Service) ForwardMessages(ctx context.Context, orgID uuid.UUID, messageIDs []uuid.UUID, userID uuid.UUID, targets []uuid.UUID, isOrgAdmin bool) ([]*Message, error) {
+	messageIDs = distinct(messageIDs)
 	targets = distinct(targets)
+	if len(messageIDs) == 0 {
+		return nil, apperrors.New(apperrors.CodeBadRequest, "choose what to forward")
+	}
+	if len(messageIDs) > MaxForwardMessages {
+		return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf("at most %d messages can be forwarded at once", MaxForwardMessages))
+	}
 	if len(targets) == 0 {
 		return nil, apperrors.New(apperrors.CodeBadRequest, "choose where to forward it")
 	}
@@ -41,38 +69,21 @@ func (s *Service) ForwardMessage(ctx context.Context, orgID, messageID, userID u
 		return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf("a message can be forwarded to at most %d conversations at once", MaxForwardTargets))
 	}
 
-	var sourceChannel uuid.UUID
-	var content, kind, channelType string
-	var deleted bool
-	err := s.db.QueryRow(ctx, `
-		SELECT m.channel_id, m.content, COALESCE(m.kind, 'user'), m.deleted_at IS NOT NULL, c.type
-		FROM messages m JOIN channels c ON c.id = m.channel_id
-		WHERE m.id = $1 AND m.org_id = $2 AND c.deleted_at IS NULL
-	`, messageID, orgID).Scan(&sourceChannel, &content, &kind, &deleted, &channelType)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			return nil, apperrors.ErrNotFound
+	originals := make([]forwardable, 0, len(messageIDs))
+	anyFiles := false
+	for _, id := range messageIDs {
+		m, err := s.loadForwardable(ctx, orgID, id, userID, len(messageIDs) > 1)
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("load message to forward: %w", err)
+		anyFiles = anyFiles || len(m.files) > 0
+		originals = append(originals, m)
 	}
-	// Not being able to read it looks exactly like it not existing.
-	if !isOpenToOrg(channelType) && !s.isMember(ctx, sourceChannel, userID) {
-		return nil, apperrors.ErrNotFound
-	}
-	if deleted {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
-	}
-	if kind != "user" {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "only messages somebody wrote can be forwarded")
-	}
-
-	files, err := s.messageFiles(ctx, messageID)
-	if err != nil {
-		return nil, err
-	}
-	if len(files) > 0 && s.copier == nil {
+	if anyFiles && s.copier == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "file storage is not available, so files cannot be forwarded")
 	}
+	// In the order they were said, whatever order they were picked in.
+	sort.SliceStable(originals, func(i, j int) bool { return originals[i].createdAt.Before(originals[j].createdAt) })
 
 	// Every target is checked before anything is sent, so a refusal for one
 	// does not leave the others half done.
@@ -82,48 +93,95 @@ func (s *Service) ForwardMessage(ctx context.Context, orgID, messageID, userID u
 		}
 	}
 
-	sent := make([]*Message, 0, len(targets))
+	sent := make([]*Message, 0, len(targets)*len(originals))
 	for _, target := range targets {
-		msg := &Message{
-			ID:        uuid.New(),
-			ChannelID: target,
-			UserID:    userID,
-			Content:   content,
-			Forwarded: true,
-			Reactions: map[string][]string{},
-			CreatedAt: time.Now(),
-		}
-
-		copies := make([]Attachment, 0, len(files))
-		for _, f := range files {
-			dst := fmt.Sprintf("org-%s/chat/%s/%s-%s", orgID, target, uuid.NewString()[:8], path.Base(f.ObjectKey))
-			if err := s.copier.CopyObject(ctx, f.ObjectKey, dst); err != nil {
-				return sent, fmt.Errorf("copy %s for forwarding: %w", f.Filename, err)
+		for _, orig := range originals {
+			msg, err := s.forwardOne(ctx, orgID, userID, target, orig)
+			if err != nil {
+				return sent, err
 			}
-			c := f
-			c.ObjectKey = dst
-			c.ThumbnailKey = nil
-			copies = append(copies, c)
+			sent = append(sent, msg)
 		}
-
-		if err := s.createMessage(ctx, msg); err != nil {
-			return sent, err
-		}
-		msg.Attachments = []Attachment{}
-		for _, c := range copies {
-			if err := s.db.QueryRow(ctx, `
-				INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id)
-				VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8)
-				RETURNING id
-			`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID).Scan(&c.ID); err != nil {
-				return sent, fmt.Errorf("record forwarded file: %w", err)
-			}
-			msg.Attachments = append(msg.Attachments, c)
-		}
-		s.deliver(ctx, msg)
-		sent = append(sent, msg)
 	}
 	return sent, nil
+}
+
+// loadForwardable reads one message to forward and refuses what may not be.
+// With several picked, a refusal names which one, since "that message" would
+// not say.
+func (s *Service) loadForwardable(ctx context.Context, orgID, messageID, userID uuid.UUID, several bool) (forwardable, error) {
+	var out forwardable
+	var sourceChannel uuid.UUID
+	var kind, channelType string
+	var deleted bool
+	err := s.db.QueryRow(ctx, `
+		SELECT m.channel_id, m.content, m.created_at, COALESCE(m.kind, 'user'), m.deleted_at IS NOT NULL, c.type
+		FROM messages m JOIN channels c ON c.id = m.channel_id
+		WHERE m.id = $1 AND m.org_id = $2 AND c.deleted_at IS NULL
+	`, messageID, orgID).Scan(&sourceChannel, &out.content, &out.createdAt, &kind, &deleted, &channelType)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return out, apperrors.ErrNotFound
+		}
+		return out, fmt.Errorf("load message to forward: %w", err)
+	}
+	// Not being able to read it looks exactly like it not existing.
+	if !isOpenToOrg(channelType) && !s.isMember(ctx, sourceChannel, userID) {
+		return out, apperrors.ErrNotFound
+	}
+	if deleted {
+		if several {
+			return out, apperrors.New(apperrors.CodeBadRequest, "one of those messages was deleted")
+		}
+		return out, apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
+	}
+	if kind != "user" {
+		return out, apperrors.New(apperrors.CodeBadRequest, "only messages somebody wrote can be forwarded")
+	}
+	out.files, err = s.messageFiles(ctx, messageID)
+	return out, err
+}
+
+// forwardOne posts one original into one target, with copies of its files.
+func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUID, orig forwardable) (*Message, error) {
+	msg := &Message{
+		ID:        uuid.New(),
+		ChannelID: target,
+		UserID:    userID,
+		Content:   orig.content,
+		Forwarded: true,
+		Reactions: map[string][]string{},
+		CreatedAt: time.Now(),
+	}
+
+	copies := make([]Attachment, 0, len(orig.files))
+	for _, f := range orig.files {
+		dst := fmt.Sprintf("org-%s/chat/%s/%s-%s", orgID, target, uuid.NewString()[:8], path.Base(f.ObjectKey))
+		if err := s.copier.CopyObject(ctx, f.ObjectKey, dst); err != nil {
+			return nil, fmt.Errorf("copy %s for forwarding: %w", f.Filename, err)
+		}
+		c := f
+		c.ObjectKey = dst
+		c.ThumbnailKey = nil
+		copies = append(copies, c)
+	}
+
+	if err := s.createMessage(ctx, msg); err != nil {
+		return nil, err
+	}
+	msg.Attachments = []Attachment{}
+	for _, c := range copies {
+		if err := s.db.QueryRow(ctx, `
+			INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id)
+			VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8)
+			RETURNING id
+		`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID).Scan(&c.ID); err != nil {
+			return nil, fmt.Errorf("record forwarded file: %w", err)
+		}
+		msg.Attachments = append(msg.Attachments, c)
+	}
+	s.deliver(ctx, msg)
+	return msg, nil
 }
 
 func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Attachment, error) {

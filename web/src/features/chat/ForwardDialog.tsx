@@ -23,6 +23,8 @@ import { plainText } from '@/shared/richText/format';
 export interface ForwardableMessage {
   id: string;
   content: string;
+  /** When it was written: several arrive in this order, so they are shown in it. */
+  createdAt?: string;
   attachments?: Array<{ filename: string }>;
 }
 
@@ -36,17 +38,26 @@ export function useForward() {
 /** The most a single forward reaches; the server says the same. */
 export const MAX_FORWARD_TARGETS = 10;
 
+/** The most messages passed on together; the server says the same. */
+export const MAX_FORWARD_MESSAGES = 50;
+
 /**
  * Passing a message on to other conversations: pick one or several, and it
  * arrives there marked Forwarded, with its files.
  */
 export function ForwardDialog({
   message,
+  messages,
   onClose,
+  onSent,
   asNew,
 }: {
-  message: ForwardableMessage | null;
+  message?: ForwardableMessage | null;
+  /** Several picked together. They arrive in the order they were written. */
+  messages?: ForwardableMessage[] | null;
   onClose: () => void;
+  /** After a forward went, before the dialog closes. */
+  onSent?: () => void;
   /**
    * Posts the text as a new message from you, rather than forwarding a
    * message: for something that is not a message yet, such as the minutes
@@ -61,8 +72,19 @@ export function ForwardDialog({
   const [chosen, setChosen] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const isAdmin = can(user, PERMS.channelsAll);
+  const picked = useMemo(
+    () =>
+      messages
+        ? [...messages].sort((a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
+        : message
+          ? [message]
+          : [],
+    [messages, message]
+  );
+  const open = picked.length > 0;
+  const several = picked.length > 1;
 
-  const { data } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list(), enabled: !!message });
+  const { data } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list(), enabled: open });
   const term = query.trim().toLowerCase();
   const conversations = useMemo(
     () =>
@@ -85,48 +107,89 @@ export function ForwardDialog({
     );
 
   const send = async () => {
-    if (!message || chosen.length === 0) return;
+    if (!open || chosen.length === 0) return;
     setSending(true);
     try {
       if (asNew) {
         await Promise.all(
-          chosen.map((id, i) => channelsApi.sendMessage(id, { content: message.content, tempId: `temp-${Date.now()}-${i}` }))
+          chosen.map((id, i) => channelsApi.sendMessage(id, { content: picked[0].content, tempId: `temp-${Date.now()}-${i}` }))
         );
         toast.success(chosen.length === 1 ? asNew.done : `${asNew.done.replace(/\.$/, '')} to ${chosen.length} conversations.`);
+      } else if (several) {
+        await messagesApi.forwardMany(picked.map((m) => m.id), chosen);
+        toast.success(
+          chosen.length === 1
+            ? `Forwarded ${picked.length} messages.`
+            : `Forwarded ${picked.length} messages to ${chosen.length} conversations.`
+        );
       } else {
-        await messagesApi.forward(message.id, chosen);
+        await messagesApi.forward(picked[0].id, chosen);
         toast.success(chosen.length === 1 ? 'Forwarded.' : `Forwarded to ${chosen.length} conversations.`);
       }
+      onSent?.();
       void queryClient.invalidateQueries({ queryKey: ['channels'] });
       for (const id of chosen) void queryClient.invalidateQueries({ queryKey: ['messages', id] });
       close();
     } catch (err) {
-      toast.error(apiErrorMessage(err, asNew ? 'Could not send it.' : 'Could not forward that message.'));
+      toast.error(
+        apiErrorMessage(err, asNew ? 'Could not send it.' : several ? 'Could not forward those messages.' : 'Could not forward that message.')
+      );
     } finally {
       setSending(false);
     }
   };
 
-  const files = message?.attachments?.length ?? 0;
+  const files = picked.reduce((n, m) => n + (m.attachments?.length ?? 0), 0);
+  const first = picked[0];
 
   return (
-    <Dialog open={!!message} onOpenChange={(open) => !open && close()}>
+    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && close()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{asNew?.title ?? 'Forward message'}</DialogTitle>
-          <DialogDescription>{asNew?.description ?? 'It arrives marked Forwarded, from you, with its files.'}</DialogDescription>
+          <DialogTitle>{asNew?.title ?? (several ? `Forward ${picked.length} messages` : 'Forward message')}</DialogTitle>
+          <DialogDescription>
+            {asNew?.description ??
+              (several
+                ? 'They arrive in the order they were written, each marked Forwarded, from you, with their files.'
+                : 'It arrives marked Forwarded, from you, with its files.')}
+          </DialogDescription>
         </DialogHeader>
 
-        {message && (
-          <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="forward-preview">
-            {message.content && <p className="line-clamp-3 whitespace-pre-wrap break-anywhere">{plainText(message.content)}</p>}
-            {files > 0 && (
-              <p className={cn('flex items-center gap-1 text-xs text-muted-foreground', message.content && 'mt-1')}>
-                <Paperclip className="h-3 w-3" aria-hidden="true" />
-                {files === 1 ? message.attachments![0].filename : `${files} files`}
-              </p>
-            )}
-          </div>
+        {several ? (
+          <ul
+            className="max-h-32 space-y-1 overflow-y-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+            data-testid="forward-preview"
+          >
+            {picked.map((m) => (
+              <li key={m.id} className="flex min-w-0 items-center gap-1.5">
+                {m.content ? (
+                  <span className="truncate">{plainText(m.content)}</span>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                    <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {(m.attachments?.length ?? 0) === 1 ? m.attachments![0].filename : `${m.attachments?.length ?? 0} files`}
+                    </span>
+                  </span>
+                )}
+                {m.content && (m.attachments?.length ?? 0) > 0 && (
+                  <Paperclip className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="with files" />
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          first && (
+            <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="forward-preview">
+              {first.content && <p className="line-clamp-3 whitespace-pre-wrap break-anywhere">{plainText(first.content)}</p>}
+              {files > 0 && (
+                <p className={cn('flex items-center gap-1 text-xs text-muted-foreground', first.content && 'mt-1')}>
+                  <Paperclip className="h-3 w-3" aria-hidden="true" />
+                  {files === 1 ? first.attachments![0].filename : `${files} files`}
+                </p>
+              )}
+            </div>
+          )
         )}
 
         <div className="relative">
