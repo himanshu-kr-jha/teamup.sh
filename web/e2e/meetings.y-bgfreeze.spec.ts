@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import type { Browser, Page } from '@playwright/test';
 import { expect, openSession, test, type Session } from './support/fixtures';
 import type { Api } from './support/api';
@@ -139,8 +140,14 @@ const liveTracks = (page: Page) =>
  * camera), so the bound follows it, and is never under 600 ms. A switch measured
  * 230 to 400 ms here, and up to 650 ms with the machine loaded by other work.
  * Before the fix, Alice's video stood still for 1.5 to 1.6 seconds.
+ *
+ * GitHub's runners have two processors, and there loading the picture alone held
+ * a frame for 971 ms (28 November 2026), the usual frame still 233 ms. So with
+ * fewer than four the floor is 1.1 s: still well under the 1.5 s of the fault
+ * this guards against, which a slower machine only makes longer.
  */
-const allowed = (usual: number) => Math.max(600, Math.round(usual * 2.5));
+const FLOOR_MS = availableParallelism() >= 4 ? 600 : 1_100;
+const allowed = (usual: number) => Math.max(FLOOR_MS, Math.round(usual * 2.5));
 
 test.describe('putting a background on in a call', () => {
   let apart: Browser | undefined;
