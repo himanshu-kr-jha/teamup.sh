@@ -213,6 +213,9 @@ test.describe('keyboard shortcuts', () => {
     await blur(page);
     await page.keyboard.press('s');
     await expect(page.getByRole('listbox')).toBeVisible();
+    // Esc is heard only once the list has taken the focus, which it does a
+    // moment after it appears; pressed sooner, it was lost and the list stayed.
+    await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('listbox')).toBeHidden();
     await blur(page);

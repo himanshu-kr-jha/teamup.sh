@@ -197,6 +197,54 @@ test.describe('forwarding', () => {
   });
 });
 
+test.describe('conversation order', () => {
+  test('a conversation goes to the top of its section when somebody writes in it, live, and a thread reply does not move it', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const sam = await apiAs('sam');
+    const stamp = Date.now();
+    const first = await owner.post('/channels', { type: 'group', name: `first-${stamp}` });
+    await owner.post(`/channels/${first.id}/members`, { userId: idOf('sam') });
+    const second = await owner.post('/channels', { type: 'group', name: `second-${stamp}` });
+    await owner.post(`/channels/${second.id}/members`, { userId: idOf('sam') });
+
+    const olivia = await as('owner');
+    const { channelId } = readState();
+    await olivia.page.goto(`/chat/${channelId}`);
+    const channels = olivia.page.getByRole('group', { name: 'Channels' });
+    const order = async () =>
+      // The badge is in the same button, so the name is picked out of it.
+      (await channels.getByRole('button').allTextContents())
+        .map((t) => t.match(new RegExp(`(first|second)-${stamp}`))?.[0])
+        .filter(Boolean);
+    const ours = (name: string) => expect.poll(order).toEqual(name === 'first' ? [`first-${stamp}`, `second-${stamp}`] : [`second-${stamp}`, `first-${stamp}`]);
+
+    // Neither written in yet: the newer one is above.
+    await ours('second');
+
+    // Sam writes in the older one: it rises above, without a reload, with its badge.
+    const root = await sam.post(`/channels/${first.id}/messages`, { content: `Agenda ${stamp}`, tempId: `t-${stamp}-1` });
+    await ours('first');
+    await expect(channels.getByRole('button', { name: `first-${stamp}` })).toContainText('1');
+
+    // Olivia writes in the other one herself: that one goes up.
+    await channels.getByRole('button', { name: `second-${stamp}` }).click();
+    await olivia.page.getByPlaceholder(/^Message /).fill(`Morning ${stamp}`);
+    await olivia.page.getByPlaceholder(/^Message /).press('Enter');
+    await expect(olivia.page.getByText(`Morning ${stamp}`)).toBeVisible();
+    await ours('second');
+
+    // A reply in a thread in the first one does not move it.
+    await sam.post(`/channels/${first.id}/messages`, { content: `Reply ${stamp}`, replyTo: (root.data ?? root).id, tempId: `t-${stamp}-2` });
+    await olivia.page.waitForTimeout(1_000);
+    await ours('second');
+
+    // And the server agrees after a reload.
+    await olivia.page.reload();
+    await ours('second');
+    await Promise.all([owner.dispose(), sam.dispose()]);
+  });
+});
+
 test.describe('calendar views', () => {
   test('month, week and day, with the choice kept in the address, and a day opened from the month', async ({ as }) => {
     const olivia = await as('owner');

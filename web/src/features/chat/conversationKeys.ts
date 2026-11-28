@@ -1,6 +1,6 @@
 /**
  * Moving between conversations from the keyboard, in the order the list shows
- * them: channels first, then direct messages.
+ * them: channels first, then direct messages, each newest first.
  */
 
 /** The conversation above (-1) or below (1) the open one, going round at the ends. */

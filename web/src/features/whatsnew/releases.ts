@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-29',
+    date: '2026-11-29',
+    title: 'Newest conversations on top',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Newest conversations on top',
+        body: 'Channels and direct messages each keep the one with the latest message at the top, and it moves there the moment somebody writes. Conversations nobody writes in sink to the bottom. A reply in a thread does not move a conversation.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-11-28-b',
     date: '2026-11-28',
     title: 'Forward several messages at once',
