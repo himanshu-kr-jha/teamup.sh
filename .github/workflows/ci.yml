@@ -82,12 +82,14 @@ jobs:
         working-directory: web
         run: pnpm build
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      # Handed to the Go jobs through the cache, not as an artifact. Artifacts
+      # count against the account's monthly storage, and once that ran out on
+      # 27 November every upload was refused and every Go job was skipped. The
+      # cache has its own limit and costs nothing.
+      - uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          name: web-dist
           path: cmd/teamup/web/dist
-          if-no-files-found: error
-          retention-days: 1
+          key: web-dist-${{ github.run_id }}
 
   # ── Go lint ─────────────────────────────────────────────────────────────
   lint:
@@ -103,10 +105,11 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          name: web-dist
           path: cmd/teamup/web/dist
+          key: web-dist-${{ github.run_id }}
+          fail-on-cache-miss: true
 
       - name: gofmt
         run: |
@@ -141,10 +144,11 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
 
       # The embedded SPA has to exist for ./cmd/teamup to type-check.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          name: web-dist
           path: cmd/teamup/web/dist
+          key: web-dist-${{ github.run_id }}
+          fail-on-cache-miss: true
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
@@ -216,10 +220,11 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          name: web-dist
           path: cmd/teamup/web/dist
+          key: web-dist-${{ github.run_id }}
+          fail-on-cache-miss: true
 
       # Not `make test-db`: that target drops a hardcoded `teamup_test`
       # regardless of the URL it is given. Migrating the service container's
@@ -334,8 +339,11 @@ jobs:
             exit 1
           fi
 
+      # For reading, nothing downloads it, so a full artifact store must not
+      # fail the check.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
+        continue-on-error: true
         with:
           name: go-test-log
           path: test.log
@@ -359,10 +367,11 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          name: web-dist
           path: cmd/teamup/web/dist
+          key: web-dist-${{ github.run_id }}
+          fail-on-cache-miss: true
 
       - name: Build
         run: |
@@ -380,7 +389,9 @@ jobs:
           ./teamup-linux-amd64 version
           ./teamup-linux-amd64 migrate --help
 
+      # Nothing downloads it; a full artifact store must not fail the build.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        continue-on-error: true
         with:
           name: teamup-linux-${{ matrix.arch }}
           path: teamup-linux-${{ matrix.arch }}
@@ -477,6 +488,7 @@ jobs:
       - name: Keep what a failure left behind
         # Out of time counts as cancelled, and needs its report as much.
         if: failure() || cancelled()
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-test-results
