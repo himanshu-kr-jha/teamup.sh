@@ -23,7 +23,7 @@ function localDay(offset: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const clean = () => sql(`DELETE FROM leave_changes; DELETE FROM leave_periods; DELETE FROM org_holidays`);
+const clean = () => sql(`DELETE FROM leave_changes; DELETE FROM leave_periods; DELETE FROM leave_types; DELETE FROM org_holidays`);
 
 /**
  * A daily scrum, made days ago, for everybody, with everybody already in the
@@ -151,7 +151,7 @@ test.describe('leave and holidays', () => {
   test('Leave opens from the profile menu, not the sidebar, and leave and holidays are on the calendar', async ({ as }) => {
     const day = localDay(2);
     const ann = await apiAs('ann');
-    await ann.post('/leave', { startsOn: day, endsOn: day, part: 'afternoon' });
+    const asked = await ann.post('/leave', { startsOn: day, endsOn: day, part: 'afternoon' });
     await ann.dispose();
     const owner = await apiAs('owner');
     await owner.post('/holidays', { date: day, name: 'Harvest day' });
@@ -169,14 +169,18 @@ test.describe('leave and holidays', () => {
     await annSession.page.goto(`/calendar?view=day&date=${day}`);
     const row = annSession.page.getByTestId('due-row');
     await expect(row.getByTestId('day-mark').filter({ hasText: 'Holiday: Harvest day' })).toBeVisible();
-    await expect(row.getByTestId('day-mark').filter({ hasText: 'On leave, afternoon' })).toBeVisible();
+    // She asked for it herself, so until Mia decides it is Leave asked.
+    await expect(row.getByTestId('day-mark').filter({ hasText: 'Leave asked, afternoon' })).toBeVisible();
     await expect(row).toContainText('All day');
     // And the month.
     await annSession.page.goto(`/calendar?view=month&date=${day}`);
     const cell = annSession.page.locator(`[data-testid="month-day"][data-day="${day}"]`);
     await expect(cell.getByTestId('day-mark')).toHaveCount(2);
 
-    // Her manager, opening her calendar, reads whose leave it is.
+    // Her manager approves it, and opening her calendar reads whose leave it is.
+    const miaApi = await apiAs('mia');
+    await miaApi.post(`/leave/${asked.id}/approve`, {});
+    await miaApi.dispose();
     const mia = await as('mia');
     await mia.page.goto(`/calendar?view=day&date=${day}&person=${idOf('ann')}`);
     await expect(mia.page.getByTestId('day-mark').filter({ hasText: `${NAME('ann').split(' ')[0]} on leave, afternoon` })).toBeVisible();

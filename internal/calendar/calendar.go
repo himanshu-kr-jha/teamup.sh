@@ -1373,6 +1373,8 @@ type DayMark struct {
 	Part string `json:"part,omitempty"`
 	// Name is the holiday's.
 	Name string `json:"name,omitempty"`
+	// Asked is leave still waiting for a decision, drawn apart from approved leave.
+	Asked bool `json:"asked,omitempty"`
 }
 
 // DayMarks is the leave and holidays that fall between from and to on the
@@ -1383,12 +1385,12 @@ func (s *Service) DayMarks(ctx context.Context, orgID, userID uuid.UUID, from, t
 	first := from.UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	last := to.UTC().AddDate(0, 0, 1).Format("2006-01-02")
 	rows, err := s.db.Query(ctx, `
-		SELECT 'leave', starts_on::text, COALESCE(ends_on::text, ''), part, ''
+		SELECT 'leave', starts_on::text, COALESCE(ends_on::text, ''), part, '', status = 'pending'
 		FROM leave_periods
-		WHERE org_id = $1 AND user_id = $2 AND removed_at IS NULL
+		WHERE org_id = $1 AND user_id = $2 AND removed_at IS NULL AND status IN ('pending', 'approved')
 		  AND starts_on <= $4::date AND (ends_on IS NULL OR ends_on >= $3::date)
 		UNION ALL
-		SELECT 'holiday', on_date::text, on_date::text, '', name
+		SELECT 'holiday', on_date::text, on_date::text, '', name, false
 		FROM org_holidays
 		WHERE org_id = $1 AND on_date BETWEEN $3::date AND $4::date
 		ORDER BY 2`, orgID, userID, first, last)
@@ -1399,7 +1401,7 @@ func (s *Service) DayMarks(ctx context.Context, orgID, userID uuid.UUID, from, t
 	marks := []DayMark{}
 	for rows.Next() {
 		var m DayMark
-		if err := rows.Scan(&m.Kind, &m.From, &m.To, &m.Part, &m.Name); err != nil {
+		if err := rows.Scan(&m.Kind, &m.From, &m.To, &m.Part, &m.Name, &m.Asked); err != nil {
 			return nil, fmt.Errorf("scan leave and holidays: %w", err)
 		}
 		marks = append(marks, m)

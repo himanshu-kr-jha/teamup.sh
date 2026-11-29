@@ -145,6 +145,8 @@ func (h *Handler) SetAvailability(c *gin.Context) {
 		// Today is the person's own date, which is what "on leave from today"
 		// and "back today" mean.
 		Today string `json:"today"`
+		// LeaveTypeID is the type of leave choosing on leave asks for.
+		LeaveTypeID string `json:"leaveTypeId"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -155,8 +157,16 @@ func (h *Handler) SetAvailability(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.ChooseAvailability(c.Request.Context(), orgID, userID,
-		Availability{Status: req.Status, Note: req.Note, Until: req.Until}, leave.Today(req.Today, time.Now())); err != nil {
+	chosen := Availability{Status: req.Status, Note: req.Note, Until: req.Until}
+	if req.LeaveTypeID != "" {
+		id, err := uuid.Parse(req.LeaveTypeID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid leaveTypeId"})
+			return
+		}
+		chosen.LeaveType = &id
+	}
+	if err := h.service.ChooseAvailability(c.Request.Context(), orgID, userID, chosen, leave.Today(req.Today, time.Now())); err != nil {
 		httpx.Error(c, err, "failed to set availability")
 		return
 	}

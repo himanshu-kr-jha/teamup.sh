@@ -259,7 +259,7 @@ func TestEveryChangeIsKeptWithWhoMadeIt(t *testing.T) {
 		action string
 		actor  uuid.UUID
 		end    string
-	}{{"added", e.ann, "2026-11-18"}, {"changed", e.mgr, "2026-11-19"}, {"removed", e.mgr, "2026-11-19"}} {
+	}{{"asked", e.ann, "2026-11-18"}, {"changed", e.mgr, "2026-11-19"}, {"removed", e.mgr, "2026-11-19"}} {
 		got := changes[i]
 		if got.Action != c.action || got.Actor == nil || got.Actor.ID != c.actor || got.EndsOn == nil || *got.EndsOn != c.end {
 			t.Errorf("change %d: want %s by %s to %s, got %+v", i, c.action, c.actor, c.end, got)
@@ -305,7 +305,7 @@ func TestChoosingOnLeaveRecordsItAndComingBackEndsIt(t *testing.T) {
 	ctx := context.Background()
 	today := "2026-11-16"
 
-	if err := e.svc.StartToday(ctx, e.org.ID, e.ann, today, str("2026-11-19")); err != nil {
+	if err := e.svc.StartToday(ctx, e.org.ID, e.ann, today, str("2026-11-19"), nil); err != nil {
 		t.Fatal(err)
 	}
 	got := e.list(t, e.ann, "member", "")
@@ -318,7 +318,7 @@ func TestChoosingOnLeaveRecordsItAndComingBackEndsIt(t *testing.T) {
 	}
 
 	// Choosing it again with a later return moves the end, and adds nothing.
-	if err := e.svc.StartToday(ctx, e.org.ID, e.ann, today, str("2026-11-21")); err != nil {
+	if err := e.svc.StartToday(ctx, e.org.ID, e.ann, today, str("2026-11-21"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got = e.list(t, e.ann, "member", ""); len(got) != 1 || *got[0].EndsOn != "2026-11-20" {
@@ -334,7 +334,7 @@ func TestChoosingOnLeaveRecordsItAndComingBackEndsIt(t *testing.T) {
 	}
 
 	// Back the day it started: there was no leave after all.
-	if err := e.svc.StartToday(ctx, e.org.ID, e.bob, today, nil); err != nil {
+	if err := e.svc.StartToday(ctx, e.org.ID, e.bob, today, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.EndToday(ctx, e.org.ID, e.bob, today); err != nil {
@@ -343,7 +343,7 @@ func TestChoosingOnLeaveRecordsItAndComingBackEndsIt(t *testing.T) {
 	if got = e.list(t, e.bob, "member", ""); len(got) != 0 {
 		t.Errorf("nothing left, got %+v", got)
 	}
-	if err := e.svc.StartToday(ctx, e.org.ID, e.bob, today, str(today)); err == nil {
+	if err := e.svc.StartToday(ctx, e.org.ID, e.bob, today, str(today), nil); err == nil {
 		t.Error("back today is not leave")
 	}
 }

@@ -1,5 +1,5 @@
 /** Rules about leave, as plain functions. The server checks all of it again. */
-import type { LeaveChange, LeavePart, LeaveRecord } from '@/shared/api/client';
+import type { LeaveBalance, LeaveChange, LeavePart, LeaveQuote, LeaveRecord, LeaveStatus, LeaveType } from '@/shared/api/client';
 
 /** A date such as 2026-11-18, read as that day and never as an instant. */
 function asDay(date: string): Date {
@@ -110,10 +110,106 @@ export function recordedAfterTheFact(l: Pick<LeaveRecord, 'startsOn' | 'addedAt'
   return new Date(l.addedAt).getTime() > asDay(l.startsOn).getTime() + 12 * 3_600_000;
 }
 
-const ACTION: Record<LeaveChange['action'], string> = { added: 'Added', changed: 'Changed', removed: 'Removed' };
+const ACTION: Record<LeaveChange['action'], string> = {
+  added: 'Added',
+  changed: 'Changed',
+  removed: 'Removed',
+  asked: 'Asked',
+  approved: 'Approved',
+  rejected: 'Turned down',
+  withdrawn: 'Withdrawn',
+};
 
 /** One line of a record's history. */
 export function describeChange(c: LeaveChange, today: string): string {
   const who = c.actor?.name ?? 'somebody who has since left';
   return `${ACTION[c.action]} by ${who}: ${describeLeave(c, today)}`;
+}
+
+/** Where a request stands, in words. Pending is "Leave asked", as attendance says it. */
+export const STATUS_TEXT: Record<LeaveStatus, string> = {
+  pending: 'Leave asked',
+  approved: 'Approved',
+  rejected: 'Turned down',
+  withdrawn: 'Withdrawn',
+};
+
+/** A number of days in words: "1 day", "2.5 days", "0.25 days". */
+export function daysText(days: number): string {
+  const n = Math.round(days * 100) / 100;
+  return `${n} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
+}
+
+/** How many days a type gives, in words. */
+export function allowanceText(t: Pick<LeaveType, 'daysPerYear' | 'carryOverMax'>): string {
+  if (t.daysPerYear === null) return 'No limit';
+  const carry = t.carryOverMax > 0 ? `carry over up to ${daysText(t.carryOverMax)}` : 'unused days lapse on 31 December';
+  return `${daysText(t.daysPerYear)} a year, ${carry}`;
+}
+
+/** What asking for some leave does, for the form: how many days, and what is left or how far over. */
+export function quoteText(q: LeaveQuote): string {
+  const days = q.days === 0 ? 'No working days' : daysText(q.days);
+  if (q.left === null) return `${days}.`;
+  if (q.overBy > 0) return `${days}. Over the allowance by ${daysText(q.overBy)}.`;
+  return `${days}. ${daysText(q.left)} left after this.`;
+}
+
+/** What is in a balance, for whoever wonders where the number came from. */
+export function balanceParts(b: LeaveBalance): string {
+  const parts = [`${daysText(b.earned)} earned`];
+  if (b.carried) parts.push(`${daysText(b.carried)} carried over`);
+  if (b.adjustments) parts.push(`${b.adjustments > 0 ? '+' : ''}${daysText(b.adjustments)} adjusted`);
+  parts.push(`${daysText(b.used)} used`);
+  if (b.pending) parts.push(`${daysText(b.pending)} asked`);
+  return parts.join(', ');
+}
+
+/** Whether somebody may still take their own leave back: a request, or approved leave not begun. */
+export function ownRemoval(l: Pick<LeaveRecord, 'status' | 'startsOn'>, today: string): 'withdraw' | 'cancel' | 'clear' | null {
+  if (l.status === 'pending') return 'withdraw';
+  if (l.status === 'rejected') return 'clear';
+  if (l.status === 'approved' && l.startsOn > today) return 'cancel';
+  return null;
+}
+
+/** The days of the week, ISO numbered as the server keeps them. */
+export const WEEKDAYS = [
+  { iso: 1, short: 'Mon', long: 'Monday' },
+  { iso: 2, short: 'Tue', long: 'Tuesday' },
+  { iso: 3, short: 'Wed', long: 'Wednesday' },
+  { iso: 4, short: 'Thu', long: 'Thursday' },
+  { iso: 5, short: 'Fri', long: 'Friday' },
+  { iso: 6, short: 'Sat', long: 'Saturday' },
+  { iso: 7, short: 'Sun', long: 'Sunday' },
+];
+
+/** One CSV cell, safe from being read as a formula. */
+function csvCell(value: string | number): string {
+  let text = String(value);
+  if (/^[=+\-@\t\r]/.test(text) && typeof value === 'string') text = `'${text}`;
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** Everybody's balances as a CSV, one row per person and type. */
+export function balancesCsv(people: { name: string; balances: LeaveBalance[] }[]): string {
+  const rows: (string | number)[][] = [
+    ['Name', 'Type', 'Days a year', 'Carried over', 'Earned', 'Adjusted', 'Used', 'Asked', 'Left'],
+  ];
+  for (const p of people) {
+    for (const b of p.balances) {
+      rows.push([
+        p.name,
+        b.typeName,
+        b.daysPerYear === null ? 'No limit' : b.daysPerYear,
+        b.carried,
+        b.earned,
+        b.adjustments,
+        b.used,
+        b.pending,
+        b.left === null ? '' : b.left,
+      ]);
+    }
+  }
+  return '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

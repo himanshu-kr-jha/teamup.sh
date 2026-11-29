@@ -2,9 +2,14 @@
 // somebody was away on leave is never read as a day they did not turn up.
 //
 // Who may write leave: the person themself, whoever manages them on the chart,
-// and an administrator. Nobody else sees it at all. A record is never deleted,
-// only marked removed, and every change is kept with who made it, so leave added
-// for a day already gone always says so.
+// and an administrator or holder of "Approve leave". Nobody else sees it at all.
+// A record is never deleted, only marked removed, and every change is kept with
+// who made it, so leave added for a day already gone always says so.
+//
+// Since 29 November 2026 leave is asked for and approved (approvals.go), and
+// counted against allowances of leave types (allowance.go). Somebody's own leave
+// starts as asked; leave a manager or administrator records for them is
+// approved at once.
 package leave
 
 import (
@@ -74,11 +79,16 @@ func (s *Service) SetLogger(l zerolog.Logger) { s.logger = l }
 // SetClock replaces the clock, for tests.
 func (s *Service) SetClock(now func() time.Time) { s.clock = now }
 
-// Actor is whoever is asking. Admin is the right to manage members.
+// Actor is whoever is asking. Admin is the right to manage members, Approver
+// the right to approve anybody's leave; either reaches everybody's leave.
 type Actor struct {
-	ID    uuid.UUID
-	Admin bool
+	ID       uuid.UUID
+	Admin    bool
+	Approver bool
 }
+
+// everybody is whether the actor reaches the whole organization's leave.
+func (a Actor) everybody() bool { return a.Admin || a.Approver }
 
 // Person is somebody named on a record.
 type Person struct {
@@ -100,6 +110,17 @@ type Leave struct {
 	AddedAt   time.Time `json:"addedAt"`
 	ChangedBy *Person   `json:"changedBy"`
 	ChangedAt time.Time `json:"changedAt"`
+	// TypeID is nil on leave recorded before leave types, which counts against
+	// no allowance.
+	TypeID   *uuid.UUID `json:"typeId"`
+	TypeName string     `json:"typeName"`
+	// Status is pending (shown as "Leave asked"), approved, rejected or withdrawn.
+	Status       string     `json:"status"`
+	DecidedBy    *Person    `json:"decidedBy"`
+	DecidedAt    *time.Time `json:"decidedAt"`
+	DecisionNote string     `json:"decisionNote"`
+	// Days is how many working days it counts for, when the caller worked it out.
+	Days *float64 `json:"days,omitempty"`
 }
 
 // Change is one entry in a record's history: what it said after the change, or,
@@ -112,6 +133,7 @@ type Change struct {
 	Note     string    `json:"note"`
 	Actor    *Person   `json:"actor"`
 	At       time.Time `json:"at"`
+	TypeName string    `json:"typeName"`
 }
 
 // Input is what a write sends.
@@ -121,6 +143,9 @@ type Input struct {
 	EndsOn   *string
 	Part     string
 	Note     string
+	// TypeID is the leave type. Required once the organization has types; on a
+	// change, nil keeps the type it had.
+	TypeID *uuid.UUID
 }
 
 func badRequest(message string) error { return apperrors.New(apperrors.CodeBadRequest, message) }
@@ -190,13 +215,13 @@ func (s *Service) mayManage(ctx context.Context, orgID uuid.UUID, a Actor, subje
 	if err != nil || !in {
 		return false, err
 	}
-	return s.chart.HasAuthorityOver(ctx, orgID, a.ID, subject, a.Admin)
+	return s.chart.HasAuthorityOver(ctx, orgID, a.ID, subject, a.everybody())
 }
 
 // People is everybody whose leave a can see and write: themself first, then
 // whoever they answer for.
 func (s *Service) People(ctx context.Context, orgID uuid.UUID, a Actor) ([]Person, error) {
-	_, ids, err := s.chart.AnswerableFor(ctx, orgID, a.ID, a.Admin, nil)
+	_, ids, err := s.chart.AnswerableFor(ctx, orgID, a.ID, a.everybody(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -217,13 +242,20 @@ func (s *Service) People(ctx context.Context, orgID uuid.UUID, a Actor) ([]Perso
 
 const leaveColumns = `
 	l.id, l.user_id, u.name, l.starts_on::text, l.ends_on::text, l.part, l.note,
-	l.created_by, COALESCE(cb.name, ''), l.created_at, l.updated_by, COALESCE(ub.name, ''), l.updated_at`
+	l.created_by, COALESCE(cb.name, ''), l.created_at, l.updated_by, COALESCE(ub.name, ''), l.updated_at,
+	l.type_id, COALESCE(lt.name, ''), l.status, l.decided_by, COALESCE(dby.name, ''), l.decided_at, l.decision_note`
 
 const leaveFrom = `
 	FROM leave_periods l
 	JOIN users u ON u.id = l.user_id
 	LEFT JOIN users cb ON cb.id = l.created_by
-	LEFT JOIN users ub ON ub.id = l.updated_by`
+	LEFT JOIN users ub ON ub.id = l.updated_by
+	LEFT JOIN users dby ON dby.id = l.decided_by
+	LEFT JOIN leave_types lt ON lt.id = l.type_id`
+
+// Leave that counts: asked for or approved, and not removed. Turned down and
+// withdrawn leave is never leave.
+const counts = `l.removed_at IS NULL AND l.status IN ('pending', 'approved')`
 
 func person(id *uuid.UUID, name string) *Person {
 	if id == nil {
@@ -234,14 +266,16 @@ func person(id *uuid.UUID, name string) *Person {
 
 func scanLeave(row pgx.Row) (*Leave, error) {
 	var l Leave
-	var createdBy, updatedBy *uuid.UUID
-	var createdName, updatedName string
+	var createdBy, updatedBy, decidedBy *uuid.UUID
+	var createdName, updatedName, decidedName string
 	if err := row.Scan(&l.ID, &l.UserID, &l.UserName, &l.StartsOn, &l.EndsOn, &l.Part, &l.Note,
-		&createdBy, &createdName, &l.AddedAt, &updatedBy, &updatedName, &l.ChangedAt); err != nil {
+		&createdBy, &createdName, &l.AddedAt, &updatedBy, &updatedName, &l.ChangedAt,
+		&l.TypeID, &l.TypeName, &l.Status, &decidedBy, &decidedName, &l.DecidedAt, &l.DecisionNote); err != nil {
 		return nil, err
 	}
 	l.AddedBy = person(createdBy, createdName)
 	l.ChangedBy = person(updatedBy, updatedName)
+	l.DecidedBy = person(decidedBy, decidedName)
 	return &l, nil
 }
 
@@ -276,6 +310,7 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, a Actor, from, to s
 		// Not found rather than refused, so nobody can probe who exists.
 		return nil, apperrors.ErrNotFound
 	}
+	// Turned down requests are listed too, so whoever asked reads why.
 	rows, err := s.db.Query(ctx, `SELECT `+leaveColumns+leaveFrom+`
 		WHERE l.org_id = $1 AND l.user_id = ANY($2) AND l.removed_at IS NULL
 		  AND l.starts_on <= $4::date AND COALESCE(l.ends_on, 'infinity'::date) >= $3::date
@@ -293,7 +328,11 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, a Actor, from, to s
 		}
 		out = append(out, *l)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.countDays(ctx, orgID, out)
 }
 
 // get reads one record that a may manage, or not found.
@@ -326,7 +365,8 @@ func overlaps(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, in Input, except 
 	err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM leave_periods
-			WHERE org_id = $1 AND user_id = $2 AND removed_at IS NULL AND ($6::uuid IS NULL OR id <> $6)
+			WHERE org_id = $1 AND user_id = $2 AND removed_at IS NULL AND status IN ('pending', 'approved')
+			  AND ($6::uuid IS NULL OR id <> $6)
 			  AND starts_on <= COALESCE($4::date, 'infinity'::date)
 			  AND COALESCE(ends_on, 'infinity'::date) >= $3::date
 			  AND NOT (part <> 'full' AND $5 <> 'full' AND part <> $5)
@@ -337,9 +377,9 @@ func overlaps(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, in Input, except 
 
 func record(ctx context.Context, tx pgx.Tx, orgID, leaveID, actor uuid.UUID, action string, l Input) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO leave_changes (leave_id, org_id, actor_id, action, starts_on, ends_on, part, note)
-		VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8)
-	`, leaveID, orgID, actor, action, l.StartsOn, l.EndsOn, l.Part, l.Note)
+		INSERT INTO leave_changes (leave_id, org_id, actor_id, action, starts_on, ends_on, part, note, type_id)
+		VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9)
+	`, leaveID, orgID, actor, action, l.StartsOn, l.EndsOn, l.Part, l.Note, l.TypeID)
 	if err != nil {
 		return fmt.Errorf("record leave change: %w", err)
 	}
@@ -355,7 +395,9 @@ func lockPerson(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	return nil
 }
 
-// Add records leave for in.UserID.
+// Add records leave for in.UserID. Somebody's own is asked for, unless nobody
+// else could ever approve it; leave somebody records for another person, which
+// only their manager, an administrator or an approver may, is approved at once.
 func (s *Service) Add(ctx context.Context, orgID uuid.UUID, a Actor, in Input) (*Leave, error) {
 	if err := s.normalize(&in); err != nil {
 		return nil, err
@@ -367,23 +409,34 @@ func (s *Service) Add(ctx context.Context, orgID uuid.UUID, a Actor, in Input) (
 	if !ok {
 		return nil, apperrors.ErrNotFound
 	}
+	if err := s.checkType(ctx, orgID, in.TypeID, nil, true); err != nil {
+		return nil, err
+	}
+	status, err := s.statusForWrite(ctx, orgID, a.ID, in.UserID, "")
+	if err != nil {
+		return nil, err
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	id, err := s.insert(ctx, tx, orgID, a.ID, in)
+	id, err := s.insert(ctx, tx, orgID, a.ID, in, status)
 	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	s.tell(ctx, orgID, a.ID, in.UserID, "added", in)
+	if status == StatusPending {
+		s.tellApprovers(ctx, orgID, id, "asked")
+	} else {
+		s.tell(ctx, orgID, a.ID, in.UserID, "added", in)
+	}
 	return s.read(ctx, orgID, id)
 }
 
-func (s *Service) insert(ctx context.Context, tx pgx.Tx, orgID, actor uuid.UUID, in Input) (uuid.UUID, error) {
+func (s *Service) insert(ctx context.Context, tx pgx.Tx, orgID, actor uuid.UUID, in Input, status string) (uuid.UUID, error) {
 	if err := lockPerson(ctx, tx, in.UserID); err != nil {
 		return uuid.Nil, err
 	}
@@ -394,16 +447,28 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, orgID, actor uuid.UUID,
 	if clash {
 		return uuid.Nil, ErrOverlaps
 	}
+	// Approved by whoever recorded it for somebody else; approved with nobody's
+	// name when nobody else could have.
+	var decidedBy *uuid.UUID
+	if status == StatusApproved && actor != in.UserID {
+		decidedBy = &actor
+	}
 	var id uuid.UUID
 	err = tx.QueryRow(ctx, `
-		INSERT INTO leave_periods (org_id, user_id, starts_on, ends_on, part, note, created_by, updated_by)
-		VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $7)
+		INSERT INTO leave_periods (org_id, user_id, starts_on, ends_on, part, note, created_by, updated_by,
+		                           type_id, status, decided_by, decided_at)
+		VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $7, $8, $9::varchar, $10,
+		        CASE WHEN $9::varchar = 'approved' THEN NOW() END)
 		RETURNING id
-	`, orgID, in.UserID, in.StartsOn, in.EndsOn, in.Part, in.Note, actor).Scan(&id)
+	`, orgID, in.UserID, in.StartsOn, in.EndsOn, in.Part, in.Note, actor, in.TypeID, status, decidedBy).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("add leave: %w", err)
 	}
-	return id, record(ctx, tx, orgID, id, actor, "added", in)
+	action := "added"
+	if status == StatusPending {
+		action = "asked"
+	}
+	return id, record(ctx, tx, orgID, id, actor, action, in)
 }
 
 // read is one record, with no permission check: for answering a write that
@@ -427,18 +492,49 @@ func (s *Service) Change(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 	if err != nil {
 		return nil, err
 	}
+	if current.Status == StatusRejected {
+		return nil, ErrDecided
+	}
 	in.UserID = current.UserID
+	if in.TypeID == nil {
+		in.TypeID = current.TypeID
+	}
 	if err := s.normalize(&in); err != nil {
+		return nil, err
+	}
+	if err := s.checkType(ctx, orgID, in.TypeID, current.TypeID, false); err != nil {
+		return nil, err
+	}
+	status, err := s.statusForWrite(ctx, orgID, a.ID, current.UserID, current.Status)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.update(ctx, tx, orgID, a.ID, id, in); err != nil {
 		return nil, err
 	}
+	if status != current.Status {
+		if err := askAgain(ctx, tx, orgID, a.ID, id, status, in); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	if status == StatusPending && a.ID == current.UserID {
+		s.tellApprovers(ctx, orgID, id, "changed")
+	}
 	s.tell(ctx, orgID, a.ID, in.UserID, "changed", in)
 	return s.read(ctx, orgID, id)
+}
+
+// askAgain puts approved leave back to being asked for, after its owner changed it.
+func askAgain(ctx context.Context, tx pgx.Tx, orgID, actor, id uuid.UUID, status string, in Input) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE leave_periods SET status = $2, decided_by = NULL, decided_at = NULL, decision_note = '' WHERE id = $1
+	`, id, status); err != nil {
+		return fmt.Errorf("ask again: %w", err)
+	}
+	return record(ctx, tx, orgID, id, actor, "asked", in)
 }
 
 func (s *Service) update(ctx context.Context, tx pgx.Tx, orgID, actor, id uuid.UUID, in Input) error {
@@ -454,16 +550,23 @@ func (s *Service) update(ctx context.Context, tx pgx.Tx, orgID, actor, id uuid.U
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE leave_periods SET starts_on = $2::date, ends_on = $3::date, part = $4, note = $5,
-		       updated_by = $6, updated_at = NOW()
+		       updated_by = $6, updated_at = NOW(), type_id = $7
 		WHERE id = $1
-	`, id, in.StartsOn, in.EndsOn, in.Part, in.Note, actor); err != nil {
+	`, id, in.StartsOn, in.EndsOn, in.Part, in.Note, actor, in.TypeID); err != nil {
 		return fmt.Errorf("change leave: %w", err)
 	}
 	return record(ctx, tx, orgID, id, actor, "changed", in)
 }
 
-// Remove marks a record removed. Its history stays.
-func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.UUID) error {
+// ErrStarted is somebody cancelling their own approved leave once it has begun.
+var ErrStarted = apperrors.New(apperrors.CodeConflict,
+	"this leave has started, so it cannot be cancelled; set your status to say you are back, or ask whoever approved it to change it")
+
+// Remove marks a record removed. Its history stays. Somebody's own request is
+// withdrawn, and their own approved leave can be cancelled until it starts;
+// today is their date. Their manager, an administrator or an approver removes
+// any of it, as before.
+func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.UUID, today string) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -473,8 +576,23 @@ func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 	if err != nil {
 		return err
 	}
-	in := Input{UserID: current.UserID, StartsOn: current.StartsOn, EndsOn: current.EndsOn, Part: current.Part, Note: current.Note}
-	if err := remove(ctx, tx, orgID, a.ID, id, in); err != nil {
+	in := Input{UserID: current.UserID, StartsOn: current.StartsOn, EndsOn: current.EndsOn, Part: current.Part, Note: current.Note, TypeID: current.TypeID}
+	action := "removed"
+	if a.ID == current.UserID {
+		action = "withdrawn"
+		if current.Status == StatusApproved && current.StartsOn <= today {
+			// Their own approved leave that has begun stays, unless nobody else
+			// could ever change it for them.
+			others, err := s.anyApprover(ctx, orgID, current.UserID)
+			if err != nil {
+				return err
+			}
+			if others {
+				return ErrStarted
+			}
+		}
+	}
+	if err := remove(ctx, tx, orgID, a.ID, id, in, action); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -484,14 +602,17 @@ func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 	return nil
 }
 
-func remove(ctx context.Context, tx pgx.Tx, orgID, actor, id uuid.UUID, in Input) error {
+// remove marks a record gone. Withdrawing marks it withdrawn too, so it never
+// reads as approved again.
+func remove(ctx context.Context, tx pgx.Tx, orgID, actor, id uuid.UUID, in Input, action string) error {
 	if _, err := tx.Exec(ctx, `
-		UPDATE leave_periods SET removed_at = NOW(), removed_by = $2, updated_by = $2, updated_at = NOW()
+		UPDATE leave_periods SET removed_at = NOW(), removed_by = $2, updated_by = $2, updated_at = NOW(),
+		       status = CASE WHEN $3::text = 'withdrawn' THEN 'withdrawn' ELSE status END
 		WHERE id = $1
-	`, id, actor); err != nil {
+	`, id, actor, action); err != nil {
 		return fmt.Errorf("remove leave: %w", err)
 	}
-	return record(ctx, tx, orgID, id, actor, "removed", in)
+	return record(ctx, tx, orgID, id, actor, action, in)
 }
 
 // History is every change to a record, oldest first. A removed record still has
@@ -513,8 +634,9 @@ func (s *Service) History(ctx context.Context, orgID uuid.UUID, a Actor, id uuid
 		return nil, apperrors.ErrNotFound
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT c.action, c.starts_on::text, c.ends_on::text, c.part, c.note, c.actor_id, COALESCE(u.name, ''), c.created_at
-		FROM leave_changes c LEFT JOIN users u ON u.id = c.actor_id
+		SELECT c.action, c.starts_on::text, c.ends_on::text, c.part, c.note, c.actor_id, COALESCE(u.name, ''), c.created_at,
+		       COALESCE(t.name, '')
+		FROM leave_changes c LEFT JOIN users u ON u.id = c.actor_id LEFT JOIN leave_types t ON t.id = c.type_id
 		WHERE c.leave_id = $1 ORDER BY c.created_at, c.id
 	`, id)
 	if err != nil {
@@ -524,7 +646,7 @@ func (s *Service) History(ctx context.Context, orgID uuid.UUID, a Actor, id uuid
 		var c Change
 		var actor *uuid.UUID
 		var name string
-		err := row.Scan(&c.Action, &c.StartsOn, &c.EndsOn, &c.Part, &c.Note, &actor, &name, &c.At)
+		err := row.Scan(&c.Action, &c.StartsOn, &c.EndsOn, &c.Part, &c.Note, &actor, &name, &c.At, &c.TypeName)
 		c.Actor = person(actor, name)
 		return c, err
 	})
@@ -578,7 +700,7 @@ func Describe(startsOn string, endsOn *string, part string) string {
 // covering is the person's own record that covers today, if any.
 func covering(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID, today string) (*Leave, error) {
 	l, err := scanLeave(tx.QueryRow(ctx, `SELECT `+leaveColumns+leaveFrom+`
-		WHERE l.org_id = $1 AND l.user_id = $2 AND l.removed_at IS NULL AND l.part = 'full'
+		WHERE l.org_id = $1 AND l.user_id = $2 AND `+counts+` AND l.part = 'full'
 		  AND l.starts_on <= $3::date AND COALESCE(l.ends_on, 'infinity'::date) >= $3::date
 		ORDER BY l.starts_on LIMIT 1 FOR UPDATE OF l
 	`, orgID, userID, today))
@@ -589,10 +711,11 @@ func covering(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID, today str
 }
 
 // StartToday is somebody choosing "on leave" for themself. Leave already
-// covering today is left as it is; otherwise they are on leave from today until
-// the day before backOn, or with no return date when there is none.
-func (s *Service) StartToday(ctx context.Context, orgID, userID uuid.UUID, today string, backOn *string) error {
-	in := Input{UserID: userID, StartsOn: today, Part: PartFull}
+// covering today is left as it is; otherwise they ask for leave from today until
+// the day before backOn, or with no return date when there is none, of the type
+// they chose. Like any request it waits for approval, which can come after.
+func (s *Service) StartToday(ctx context.Context, orgID, userID uuid.UUID, today string, backOn *string, typeID *uuid.UUID) error {
+	in := Input{UserID: userID, StartsOn: today, Part: PartFull, TypeID: typeID}
 	if backOn != nil {
 		back, err := parseDate(*backOn, "back on")
 		if err != nil {
@@ -623,21 +746,53 @@ func (s *Service) StartToday(ctx context.Context, orgID, userID uuid.UUID, today
 	if err != nil {
 		return fmt.Errorf("find leave today: %w", err)
 	}
-	if current == nil {
-		if _, err := s.insert(ctx, tx, orgID, userID, in); err != nil {
+	var asked *uuid.UUID
+	switch {
+	case current == nil:
+		if err := s.checkType(ctx, orgID, in.TypeID, nil, true); err != nil {
 			return err
 		}
-	} else if backOn != nil && (current.EndsOn == nil || *current.EndsOn != *in.EndsOn) {
-		// A new return date moves the end of the leave they are on.
-		next := Input{UserID: userID, StartsOn: current.StartsOn, EndsOn: in.EndsOn, Part: PartFull, Note: current.Note}
+		status, err := s.statusForWrite(ctx, orgID, userID, userID, "")
+		if err != nil {
+			return err
+		}
+		id, err := s.insert(ctx, tx, orgID, userID, in, status)
+		if err != nil {
+			return err
+		}
+		if status == StatusPending {
+			asked = &id
+		}
+	case backOn != nil && (current.EndsOn == nil || *current.EndsOn != *in.EndsOn):
+		// A new return date moves the end of the leave they are on, which, like
+		// any change of their own to approved leave, is asked for again.
+		next := Input{UserID: userID, StartsOn: current.StartsOn, EndsOn: in.EndsOn, Part: PartFull, Note: current.Note, TypeID: current.TypeID}
 		if err := s.normalize(&next); err != nil {
 			return err
 		}
 		if err := s.update(ctx, tx, orgID, userID, current.ID, next); err != nil {
 			return err
 		}
+		status, err := s.statusForWrite(ctx, orgID, userID, userID, current.Status)
+		if err != nil {
+			return err
+		}
+		if status != current.Status {
+			if err := askAgain(ctx, tx, orgID, userID, current.ID, status, next); err != nil {
+				return err
+			}
+		}
+		if status == StatusPending {
+			asked = &current.ID
+		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if asked != nil {
+		s.tellApprovers(ctx, orgID, *asked, "asked")
+	}
+	return nil
 }
 
 // EndToday is somebody saying they are back: leave covering today ends
@@ -659,9 +814,11 @@ func (s *Service) EndToday(ctx context.Context, orgID, userID uuid.UUID, today s
 	if current == nil {
 		return nil
 	}
-	in := Input{UserID: userID, StartsOn: current.StartsOn, EndsOn: current.EndsOn, Part: current.Part, Note: current.Note}
+	// Coming back early is never asked for: the days that were leave stay as they
+	// were, approved or asked.
+	in := Input{UserID: userID, StartsOn: current.StartsOn, EndsOn: current.EndsOn, Part: current.Part, Note: current.Note, TypeID: current.TypeID}
 	if current.StartsOn >= today {
-		if err := remove(ctx, tx, orgID, userID, current.ID, in); err != nil {
+		if err := remove(ctx, tx, orgID, userID, current.ID, in, "withdrawn"); err != nil {
 			return err
 		}
 	} else {
@@ -694,8 +851,8 @@ func Today(raw string, now time.Time) string {
 // day or part of it, with the day they are back when it is known.
 func (s *Service) OnLeaveToday(ctx context.Context, orgID uuid.UUID, today string) (map[uuid.UUID]*string, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT user_id, (MAX(COALESCE(ends_on, 'infinity'::date)) + 1)::text FROM leave_periods
-		WHERE org_id = $1 AND removed_at IS NULL
+		SELECT user_id, (MAX(COALESCE(ends_on, 'infinity'::date)) + 1)::text FROM leave_periods l
+		WHERE org_id = $1 AND `+counts+`
 		  AND starts_on <= $2::date AND COALESCE(ends_on, 'infinity'::date) >= $2::date
 		GROUP BY user_id
 	`, orgID, today)
@@ -729,6 +886,9 @@ type Day struct {
 	// made it so: a record changed to take in a date counts from that change.
 	RecordedAt time.Time
 	RecordedBy *Person
+	// Asked is leave still waiting for a decision: "Leave asked", which is
+	// neither absent nor on leave.
+	Asked bool
 }
 
 // Covers is whether the leave covers a meeting starting at slot, read in the
@@ -807,12 +967,12 @@ func Load(ctx context.Context, db *pgxpool.Pool, orgID uuid.UUID, people []uuid.
 	}
 
 	rows, err := db.Query(ctx, `
-		SELECT l.id, l.user_id, l.part, c.starts_on::text, COALESCE(c.ends_on::text, ''), c.part, c.action = 'removed',
-		       c.actor_id, COALESCE(u.name, ''), c.created_at
+		SELECT l.id, l.user_id, l.part, l.status = 'pending', c.starts_on::text, COALESCE(c.ends_on::text, ''), c.part,
+		       c.action IN ('removed', 'withdrawn', 'rejected'), c.actor_id, COALESCE(u.name, ''), c.created_at
 		FROM leave_periods l
 		JOIN leave_changes c ON c.leave_id = l.id
 		LEFT JOIN users u ON u.id = c.actor_id
-		WHERE l.org_id = $1 AND l.user_id = ANY($2) AND l.removed_at IS NULL
+		WHERE l.org_id = $1 AND l.user_id = ANY($2) AND `+counts+`
 		  AND l.starts_on <= $4::date AND COALESCE(l.ends_on, 'infinity'::date) >= $3::date
 		ORDER BY l.id, c.created_at, c.id
 	`, orgID, people, from, to)
@@ -823,6 +983,7 @@ func Load(ctx context.Context, db *pgxpool.Pool, orgID uuid.UUID, people []uuid.
 	type history struct {
 		user    uuid.UUID
 		part    string
+		asked   bool
 		changes []struct {
 			span    span
 			removed bool
@@ -835,15 +996,15 @@ func Load(ctx context.Context, db *pgxpool.Pool, orgID uuid.UUID, people []uuid.
 	for rows.Next() {
 		var id, user uuid.UUID
 		var part, start, end, changePart, name string
-		var removed bool
+		var asked, removed bool
 		var actor *uuid.UUID
 		var at time.Time
-		if err := rows.Scan(&id, &user, &part, &start, &end, &changePart, &removed, &actor, &name, &at); err != nil {
+		if err := rows.Scan(&id, &user, &part, &asked, &start, &end, &changePart, &removed, &actor, &name, &at); err != nil {
 			return nil, err
 		}
 		h := byLeave[id]
 		if h == nil {
-			h = &history{user: user, part: part}
+			h = &history{user: user, part: part, asked: asked}
 			byLeave[id] = h
 			order = append(order, id)
 		}
@@ -888,7 +1049,7 @@ func Load(ctx context.Context, db *pgxpool.Pool, orgID uuid.UUID, people []uuid.
 			if b.days[h.user] == nil {
 				b.days[h.user] = map[string][]Day{}
 			}
-			b.days[h.user][date] = append(b.days[h.user][date], Day{Part: final.part, RecordedAt: *since, RecordedBy: by})
+			b.days[h.user][date] = append(b.days[h.user][date], Day{Part: final.part, RecordedAt: *since, RecordedBy: by, Asked: h.asked})
 		}
 	}
 	return b, nil
@@ -988,7 +1149,7 @@ func OnLeaveAt(ctx context.Context, db *pgxpool.Pool, orgID uuid.UUID, people []
 			FROM users u WHERE u.org_id = $1 AND u.id = ANY($2)
 		)
 		SELECT p.id, (MAX(COALESCE(l.ends_on, 'infinity'::date)) + 1)::text
-		FROM p JOIN leave_periods l ON l.user_id = p.id AND l.org_id = $1 AND l.removed_at IS NULL
+		FROM p JOIN leave_periods l ON l.user_id = p.id AND l.org_id = $1 AND `+counts+`
 		WHERE l.starts_on <= p.local::date AND COALESCE(l.ends_on, 'infinity'::date) >= p.local::date
 		  AND (l.part = 'full'
 		       OR (l.part = 'morning' AND EXTRACT(HOUR FROM p.local) < 12)

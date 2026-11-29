@@ -85,7 +85,8 @@ export function describeAudience(audience: Audience | undefined): string {
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
-export type AttendanceStatus = 'present' | 'absent' | 'unknown' | 'on_leave' | 'holiday' | 'field_work' | 'review';
+/** leave_asked is leave still waiting for a decision: neither absent nor on leave. */
+export type AttendanceStatus = 'present' | 'absent' | 'unknown' | 'on_leave' | 'leave_asked' | 'holiday' | 'field_work' | 'review';
 
 /** Field work that counted for somebody's day: a photo taken in the app, and where. */
 export interface AttendanceField {
@@ -214,6 +215,7 @@ export function attendanceCounts(people: AttendancePerson[]): Record<AttendanceS
     absent: 0,
     unknown: 0,
     on_leave: 0,
+    leave_asked: 0,
     holiday: 0,
     field_work: 0,
     review: 0,
@@ -227,11 +229,15 @@ export function attendanceSummary(day: Pick<AttendanceDay, 'attendanceRecorded' 
   const counts = attendanceCounts(day.people);
   if (day.holiday && counts.present === 0) return 'Nobody was expected';
   const parts = [`${counts.present} present`];
-  if (counts.absent > 0 || (!day.holiday && counts.on_leave === 0 && counts.unknown === 0 && counts.field_work === 0 && counts.review === 0))
+  if (
+    counts.absent > 0 ||
+    (!day.holiday && counts.on_leave === 0 && counts.leave_asked === 0 && counts.unknown === 0 && counts.field_work === 0 && counts.review === 0)
+  )
     parts.push(`${counts.absent} absent`);
   if (counts.field_work > 0) parts.push(`${counts.field_work} in the field`);
   if (counts.review > 0) parts.push(`${counts.review} in review`);
   if (counts.on_leave > 0) parts.push(`${counts.on_leave} on leave`);
+  if (counts.leave_asked > 0) parts.push(`${counts.leave_asked} leave asked`);
   if (counts.unknown > 0) parts.push(`${counts.unknown} unknown`);
   return parts.join(', ');
 }
@@ -244,7 +250,8 @@ const STATUS_RANK: Record<AttendanceStatus, number> = {
   unknown: 3,
   absent: 4,
   on_leave: 5,
-  holiday: 6,
+  leave_asked: 6,
+  holiday: 7,
 };
 
 export function orderAttendance(people: AttendancePerson[]): AttendancePerson[] {

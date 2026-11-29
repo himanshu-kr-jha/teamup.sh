@@ -44,6 +44,8 @@ const STATUS_STYLE: Record<AttendanceStatus, string> = {
   absent: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200',
   unknown: 'bg-muted text-muted-foreground',
   on_leave: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200',
+  // Asked is drawn with a dashed edge: on its way to on leave, not there yet.
+  leave_asked: 'border border-dashed border-sky-400 bg-transparent text-sky-800 dark:border-sky-600 dark:text-sky-200',
   holiday: 'bg-muted text-muted-foreground',
   field_work: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200',
   review: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
@@ -363,12 +365,13 @@ const HALF: Record<string, string> = { morning: 'Morning off', afternoon: 'After
  */
 function LeaveDetail({ person }: { person: AttendancePerson }) {
   const leave = person.leave;
-  if (person.status !== 'on_leave' || !leave) return null;
+  if ((person.status !== 'on_leave' && person.status !== 'leave_asked') || !leave) return null;
   const when = new Date(leave.recordedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const who = leave.recordedBy ? leave.recordedBy.name : 'somebody who has since left';
   return (
     <span className="mt-0.5 block text-xs text-muted-foreground">
-      {HALF[leave.part] ? `${HALF[leave.part]}. ` : ''}Added by {who} on {when}
+      {HALF[leave.part] ? `${HALF[leave.part]}. ` : ''}
+      {person.status === 'leave_asked' ? 'Asked' : 'Added'} by {who} on {when}
       {leave.afterTheDay && <span className="font-medium text-amber-700 dark:text-amber-400">, after the meeting</span>}
     </span>
   );

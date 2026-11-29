@@ -1192,8 +1192,9 @@ func TestRolePermissionsMigrationTranslatesOldNames(t *testing.T) {
 		return out
 	}
 	// Every migration runs, so the admin also has what later ones gave it
-	// (0050: attendance.review and attendance.view; 0051: notes.read_own).
-	if got := perms("admin"); got != "attendance.review,attendance.view,calls.record,channels.all,meetings.all,members.manage,notes.read_all,notes.read_own,notes.settings,org.settings,roles.manage,tasks.all,teams.manage" {
+	// (0050: attendance.review and attendance.view; 0051: notes.read_own;
+	// 0060: leave.approve).
+	if got := perms("admin"); got != "attendance.review,attendance.view,calls.record,channels.all,leave.approve,meetings.all,members.manage,notes.read_all,notes.read_own,notes.settings,org.settings,roles.manage,tasks.all,teams.manage" {
 		t.Errorf("admin: %s", got)
 	}
 	if got := perms("member"); got != "" {

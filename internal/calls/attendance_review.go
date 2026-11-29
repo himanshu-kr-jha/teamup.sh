@@ -126,13 +126,14 @@ func (h *Handler) DecideAttendance(c *gin.Context) {
 
 // statusLabels is what a spreadsheet says for each status.
 var statusLabels = map[string]string{
-	"present":    "Present",
-	"absent":     "Absent",
-	"on_leave":   "Leave",
-	"holiday":    "Holiday",
-	"field_work": "Field work",
-	"review":     "In review",
-	"unknown":    "Unknown",
+	"present":     "Present",
+	"absent":      "Absent",
+	"on_leave":    "Leave",
+	"leave_asked": "Leave asked",
+	"holiday":     "Holiday",
+	"field_work":  "Field work",
+	"review":      "In review",
+	"unknown":     "Unknown",
 }
 
 // cellLabel is a person's day in the spreadsheet: late is present, with by how much.
@@ -144,7 +145,7 @@ func cellLabel(a Attendee) string {
 }
 
 // summaryOrder is the totals, in the order the columns are written.
-var summaryOrder = []string{"present", "absent", "on_leave", "holiday", "field_work", "review", "unknown"}
+var summaryOrder = []string{"present", "absent", "on_leave", "leave_asked", "holiday", "field_work", "review", "unknown"}
 
 // attendanceGrid is people down the side and days across, with totals.
 type attendanceGrid struct {
@@ -234,13 +235,14 @@ func safeCells(row []string) []string {
 }
 
 var cellFills = map[string]string{
-	"present":    "D1FAE5",
-	"absent":     "FEE2E2",
-	"on_leave":   "E2E8F0",
-	"holiday":    "FCE7F3",
-	"field_work": "DBEAFE",
-	"review":     "FEF3C7",
-	"unknown":    "F3F4F6",
+	"present":     "D1FAE5",
+	"absent":      "FEE2E2",
+	"on_leave":    "E2E8F0",
+	"leave_asked": "E0F2FE",
+	"holiday":     "FCE7F3",
+	"field_work":  "DBEAFE",
+	"review":      "FEF3C7",
+	"unknown":     "F3F4F6",
 }
 
 func (g attendanceGrid) xlsx(title string) ([]byte, error) {

@@ -17,6 +17,7 @@ export const STATUS_LABEL: Record<AttendanceStatus, string> = {
   absent: 'Absent',
   unknown: 'Unknown',
   on_leave: 'On leave',
+  leave_asked: 'Leave asked',
   holiday: 'Holiday',
   field_work: 'Field work',
   review: 'In review',

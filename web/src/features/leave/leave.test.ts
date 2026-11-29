@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { LeaveRecord } from '@/shared/api/client';
 import {
   addDays,
+  allowanceText,
+  balanceParts,
+  balancesCsv,
+  daysText,
   describeChange,
   describeLeave,
   draftFrom,
   leaveDays,
   leaveDraftBody,
   leaveDraftProblem,
+  ownRemoval,
   provenance,
+  quoteText,
   recordedAfterTheFact,
   splitLeave,
 } from './leave';
@@ -27,6 +33,12 @@ const record = (over: Partial<LeaveRecord>): LeaveRecord => ({
   addedAt: '2026-11-10T09:00:00Z',
   changedBy: { id: 'ann', name: 'Ann Archer' },
   changedAt: '2026-11-10T09:00:00Z',
+  typeId: null,
+  typeName: '',
+  status: 'approved',
+  decidedBy: null,
+  decidedAt: null,
+  decisionNote: '',
   ...over,
 });
 
@@ -108,9 +120,62 @@ describe('leave', () => {
   it('reads a change as a line of history', () => {
     expect(
       describeChange(
-        { action: 'changed', startsOn: '2026-11-18', endsOn: '2026-11-19', part: 'full', note: '', actor: { id: 'm', name: 'Mia Manager' }, at: '' },
+        { action: 'changed', startsOn: '2026-11-18', endsOn: '2026-11-19', part: 'full', note: '', actor: { id: 'm', name: 'Mia Manager' }, at: '', typeName: '' },
         today
       )
     ).toBe('Changed by Mia Manager: Wed, Nov 18 to Thu, Nov 19');
+    expect(
+      describeChange(
+        { action: 'rejected', startsOn: '2026-11-18', endsOn: '2026-11-18', part: 'full', note: '', actor: { id: 'm', name: 'Mia Manager' }, at: '', typeName: '' },
+        today
+      )
+    ).toBe('Turned down by Mia Manager: Wed, Nov 18');
+  });
+
+  it('says days in words', () => {
+    expect(daysText(1)).toBe('1 day');
+    expect(daysText(2.5)).toBe('2.5 days');
+    expect(daysText(0.8333333)).toBe('0.83 days');
+    expect(allowanceText({ daysPerYear: 12, carryOverMax: 5 })).toBe('12 days a year, carry over up to 5 days');
+    expect(allowanceText({ daysPerYear: 6, carryOverMax: 0 })).toBe('6 days a year, unused days lapse on 31 December');
+    expect(allowanceText({ daysPerYear: null, carryOverMax: 0 })).toBe('No limit');
+  });
+
+  it('says what asking does to the allowance', () => {
+    expect(quoteText({ days: 3, left: 9, overBy: 0 })).toBe('3 days. 9 days left after this.');
+    expect(quoteText({ days: 6, left: -0.5, overBy: 0.5 })).toBe('6 days. Over the allowance by 0.5 days.');
+    expect(quoteText({ days: 2, left: null, overBy: 0 })).toBe('2 days.');
+    expect(quoteText({ days: 0, left: 4, overBy: 0 })).toBe('No working days. 4 days left after this.');
+  });
+
+  it('lets you withdraw a request, and cancel approved leave only until it starts', () => {
+    expect(ownRemoval({ status: 'pending', startsOn: '2026-11-10' }, today)).toBe('withdraw');
+    expect(ownRemoval({ status: 'approved', startsOn: '2026-11-17' }, today)).toBe('cancel');
+    expect(ownRemoval({ status: 'approved', startsOn: '2026-11-16' }, today)).toBeNull();
+    expect(ownRemoval({ status: 'rejected', startsOn: '2026-11-17' }, today)).toBe('clear');
+  });
+
+  it('writes the balances as a spreadsheet', () => {
+    const b = {
+      typeId: 't',
+      typeName: 'Casual',
+      daysPerYear: 12,
+      own: false,
+      carryOverMax: 5,
+      carried: 2,
+      earned: 11,
+      adjustments: -1,
+      used: 3,
+      pending: 1,
+      left: 8,
+    };
+    expect(balanceParts(b)).toBe('11 days earned, 2 days carried over, -1 day adjusted, 3 days used, 1 day asked');
+    const csv = balancesCsv([{ name: '=Sam, Sales', balances: [b, { ...b, typeName: 'Unpaid', daysPerYear: null, left: null }] }]);
+    expect(csv.split('\r\n')).toEqual([
+      '\ufeffName,Type,Days a year,Carried over,Earned,Adjusted,Used,Asked,Left',
+      `"'=Sam, Sales",Casual,12,2,11,-1,3,1,8`,
+      `"'=Sam, Sales",Unpaid,No limit,2,11,-1,3,1,`,
+      '',
+    ]);
   });
 });

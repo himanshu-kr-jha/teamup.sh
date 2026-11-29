@@ -20,6 +20,7 @@ import { AttendancePage } from '@/features/calls/standing/AttendancePage';
 import { StandingPreJoinPage } from '@/features/calls/standing/StandingPreJoinPage';
 import { CalendarPage } from '@/features/calendar/CalendarPage';
 import { LeavePage } from '@/features/leave/LeavePage';
+import { LeaveRequestsPage } from '@/features/leave/LeaveRequestsPage';
 import { StatusPage } from '@/features/status/StatusPage';
 import { WhatsNewPage } from '@/features/whatsnew/WhatsNew';
 import { SharePage } from '@/features/share/SharePage';
@@ -128,6 +129,7 @@ export const router = createBrowserRouter([
       { path: 'field-work', element: <FieldWorkPage /> },
       { path: 'calendar', element: <CalendarPage /> },
       { path: 'leave', element: <LeavePage /> },
+      { path: 'leave/requests', element: <LeaveRequestsPage /> },
       { path: 'tasks', element: <TasksPage /> },
       { path: 'tasks/:taskId', element: <TaskDetailPage /> },
       { path: 'projects', element: <ProjectsPage /> },

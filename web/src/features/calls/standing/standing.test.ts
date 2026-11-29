@@ -74,10 +74,16 @@ describe('attendance', () => {
       absent: 2,
       unknown: 1,
       on_leave: 0,
+      leave_asked: 0,
       holiday: 0,
       field_work: 0,
       review: 0,
     });
+  });
+
+  it('names leave asked apart from on leave, and absent stays absent', () => {
+    const day = { attendanceRecorded: true, holiday: undefined, people: [person('a', 'present'), person('b', 'leave_asked'), person('c', 'on_leave')] };
+    expect(attendanceSummary(day)).toBe('1 present, 1 on leave, 1 leave asked');
   });
 
   it('names field work and review in a day, and puts review first', () => {

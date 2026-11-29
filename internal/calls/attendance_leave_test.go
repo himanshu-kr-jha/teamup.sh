@@ -76,7 +76,8 @@ func TestSomebodyOnLeaveIsOnLeaveNotAbsentAndLeaveAddedAfterwardsSaysSo(t *testi
 		w.start.Add(time.Hour), w.absent); err != nil {
 		t.Fatal(err)
 	}
-	// Tia planned the morning off before: put her record before the meeting.
+	// Tia asked for the morning off before: put her record before the meeting.
+	// Nobody has decided it yet, so it is Leave asked.
 	w.leaveFor(t, w.tokenOnly, w.tokenOnly, leave.PartMorning)
 	if _, err := w.pool.Exec(context.Background(),
 		`UPDATE leave_changes SET created_at = $1 WHERE leave_id IN (SELECT id FROM leave_periods WHERE user_id = $2)`,
@@ -92,14 +93,55 @@ func TestSomebodyOnLeaveIsOnLeaveNotAbsentAndLeaveAddedAfterwardsSaysSo(t *testi
 		t.Errorf("Abe is on leave, recorded by the manager after the scrum, got %+v %+v", abe, abe.Leave)
 	}
 	tia := find(people, w.tokenOnly)
-	if tia.Status != "on_leave" || tia.Leave == nil || tia.Leave.AfterTheDay || tia.Leave.Part != "morning" {
-		t.Errorf("Tia had the morning off, planned before, got %+v %+v", tia, tia.Leave)
+	if tia.Status != "leave_asked" || tia.Leave == nil || tia.Leave.AfterTheDay || tia.Leave.Part != "morning" {
+		t.Errorf("Tia asked for the morning off, before, got %+v %+v", tia, tia.Leave)
 	}
 	if lena := find(people, w.late); lena.Status != "present" || lena.Leave != nil {
 		t.Errorf("Lena came, so she is present, got %+v", lena)
 	}
 	if mia := find(people, w.mgr); mia.Status != "absent" {
 		t.Errorf("nobody else changes, got %+v", mia)
+	}
+}
+
+// Leave somebody asks for is Leave asked until it is decided: approved, it is On
+// leave; turned down, the day is as if there had been none, so a missed scrum
+// is Absent.
+func TestAskedLeaveIsLeaveAskedThenOnLeaveOrAbsent(t *testing.T) {
+	w := newScrumWorld(t)
+	svc := leave.NewService(w.pool, tasks.NewService(w.pool))
+	ctx := context.Background()
+	date := w.date
+	ask := func(person uuid.UUID) uuid.UUID {
+		t.Helper()
+		l, err := svc.Add(ctx, w.org.ID, leave.Actor{ID: person}, leave.Input{UserID: person, StartsOn: date, EndsOn: &date})
+		if err != nil {
+			t.Fatalf("ask for leave: %v", err)
+		}
+		if l.Status != leave.StatusPending {
+			t.Fatalf("their own leave is asked for, got %s", l.Status)
+		}
+		return l.ID
+	}
+	abe, tia := ask(w.absent), ask(w.tokenOnly)
+	_, people := w.rawDay(t)
+	if got := find(people, w.absent); got.Status != "leave_asked" || got.Leave == nil {
+		t.Errorf("Abe asked: Leave asked, got %+v", got)
+	}
+
+	owner := leave.Actor{ID: w.org.OwnerID, Admin: true}
+	if _, err := svc.Decide(ctx, w.org.ID, owner, abe, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Decide(ctx, w.org.ID, owner, tia, false, "We need you that day"); err != nil {
+		t.Fatal(err)
+	}
+	_, people = w.rawDay(t)
+	if got := find(people, w.absent); got.Status != "on_leave" {
+		t.Errorf("approved: On leave, got %+v", got)
+	}
+	if got := find(people, w.tokenOnly); got.Status != "absent" || got.Leave != nil {
+		t.Errorf("turned down, and she missed it: Absent, got %+v", got)
 	}
 }
 

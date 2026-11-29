@@ -645,8 +645,9 @@ type Attendee struct {
 	LastLeaveAt    *time.Time `json:"lastLeaveAt"`
 	MinutesPresent int        `json:"minutesPresent"`
 	MinutesLate    int        `json:"minutesLate"`
-	// Leave is set when the status is on_leave: what part of the day, and when and
-	// by whom it was recorded, so leave added after the day always says so.
+	// Leave is set when the status is on_leave or leave_asked: what part of the
+	// day, and when and by whom it was recorded, so leave added after the day
+	// always says so.
 	Leave *AttendeeLeave `json:"leave,omitempty"`
 	// CameraOn is set on a day that required cameras: whether they turned theirs on.
 	CameraOn *bool `json:"cameraOn,omitempty"`
@@ -914,7 +915,12 @@ func (s *Service) attendance(ctx context.Context, orgID, meetingID, callerID uui
 				if day.Holiday != "" {
 					a.Status = "holiday"
 				} else if l, on := book.On(id, date, slot); on {
+					// Leave still waiting for a decision is "Leave asked": neither
+					// absent nor on leave until somebody decides it.
 					a.Status = "on_leave"
+					if l.Asked {
+						a.Status = "leave_asked"
+					}
 					a.Leave = &AttendeeLeave{Part: l.Part, RecordedAt: l.RecordedAt, RecordedBy: l.RecordedBy,
 						AfterTheDay: l.RecordedAt.After(day.ScheduledStart)}
 				}

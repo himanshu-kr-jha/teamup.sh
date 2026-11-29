@@ -8,12 +8,14 @@ export interface DayMark {
   to?: string;
   part?: 'full' | 'morning' | 'afternoon';
   name?: string;
+  /** Leave still waiting for a decision. */
+  asked?: boolean;
 }
 
 /** What a mark says on the day it covers. */
 export function markLabel(mark: DayMark, whose?: string): string {
   if (mark.kind === 'holiday') return `Holiday: ${mark.name ?? ''}`.trim();
-  const who = whose ? `${whose} on leave` : 'On leave';
+  const who = mark.asked ? (whose ? `${whose}: leave asked` : 'Leave asked') : whose ? `${whose} on leave` : 'On leave';
   if (mark.part === 'morning') return `${who}, morning`;
   if (mark.part === 'afternoon') return `${who}, afternoon`;
   return who;

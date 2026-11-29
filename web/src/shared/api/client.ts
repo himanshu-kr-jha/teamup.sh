@@ -535,7 +535,7 @@ export const presenceApi = {
     }>('/presence/availability', 'people', { today: localToday() }),
   /** What the caller has chosen to say about themselves. Choosing on leave
    *  records leave from today; anything else ends leave that covers today. */
-  setAvailability: (data: { status: string; note?: string; until?: string | null }) =>
+  setAvailability: (data: { status: string; note?: string; until?: string | null; leaveTypeId?: string }) =>
     api.put('/presence/availability', { ...data, today: localToday() }),
   /** Your browser's time zone, which is what "on leave today" means for calls that ring you. */
   setZone: (timeZone: string) => api.put('/presence/zone', { timeZone }),
@@ -958,16 +958,29 @@ export interface LeaveRecord {
   addedAt: string;
   changedBy: LeavePerson | null;
   changedAt: string;
+  /** Null on leave from before leave types, which counts against nothing. */
+  typeId: string | null;
+  typeName: string;
+  /** pending is shown as "Leave asked". */
+  status: LeaveStatus;
+  decidedBy: LeavePerson | null;
+  decidedAt: string | null;
+  decisionNote: string;
+  /** Working days it counts for. */
+  days?: number;
 }
 
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+
 export interface LeaveChange {
-  action: 'added' | 'changed' | 'removed';
+  action: 'added' | 'changed' | 'removed' | 'asked' | 'approved' | 'rejected' | 'withdrawn';
   startsOn: string;
   endsOn: string | null;
   part: LeavePart;
   note: string;
   actor: LeavePerson | null;
   at: string;
+  typeName: string;
 }
 
 export interface LeaveForm {
@@ -976,6 +989,65 @@ export interface LeaveForm {
   endsOn: string | null;
   part: LeavePart;
   note: string;
+  typeId?: string | null;
+}
+
+/** A kind of leave, set by an administrator. daysPerYear is null for no limit. */
+export interface LeaveType {
+  id: string;
+  name: string;
+  daysPerYear: number | null;
+  carryOverMax: number;
+  archived: boolean;
+  createdAt: string;
+}
+
+/** Somebody's standing in one type of leave this year. left is null for no limit. */
+export interface LeaveBalance {
+  typeId: string;
+  typeName: string;
+  daysPerYear: number | null;
+  /** Their own yearly days rather than the type's. */
+  own: boolean;
+  carryOverMax: number;
+  carried: number;
+  earned: number;
+  adjustments: number;
+  used: number;
+  pending: number;
+  left: number | null;
+}
+
+/** What some leave does to an allowance. */
+export interface LeaveQuote {
+  days: number;
+  /** Left once it is taken; null when nothing is counted. */
+  left: number | null;
+  overBy: number;
+}
+
+/** A request waiting for a decision, or decided lately. */
+export interface LeaveRequest extends LeaveRecord {
+  left: number | null;
+  overBy: number;
+}
+
+export interface LeaveAllowanceChange {
+  id: string;
+  typeId: string;
+  typeName: string;
+  kind: 'rate' | 'adjustment';
+  days: number | null;
+  year: number;
+  reason: string;
+  actor: LeavePerson | null;
+  at: string;
+}
+
+export interface PersonBalances {
+  userId: string;
+  name: string;
+  balances: LeaveBalance[];
 }
 
 export interface Holiday {
@@ -990,9 +1062,29 @@ export const leaveApi = {
   list: (params: { from: string; to: string; userId?: string }) => getList<LeaveRecord>('/leave', 'leave', params),
   add: (data: LeaveForm) => api.post<LeaveRecord>('/leave', data),
   change: (id: string, data: Omit<LeaveForm, 'userId'>) => api.patch<LeaveRecord>(`/leave/${id}`, data),
-  /** Removed, not deleted: its history stays. */
-  remove: (id: string) => api.delete(`/leave/${id}`),
+  /** Removed, not deleted: its history stays. Your own is withdrawn, or cancelled before it starts. */
+  remove: (id: string) => api.delete(`/leave/${id}`, { params: { today: localToday() } }),
   history: (id: string) => getList<LeaveChange>(`/leave/${id}/history`, 'changes'),
+  approve: (id: string, note: string) => api.post<LeaveRecord>(`/leave/${id}/approve`, { note }),
+  reject: (id: string, note: string) => api.post<LeaveRecord>(`/leave/${id}/reject`, { note }),
+  /** What you may decide: waiting first, then the last 30 days' decisions. */
+  requests: () =>
+    api.get<{ pending: LeaveRequest[]; recent: LeaveRequest[] }>('/leave/requests').then((res) => res.data),
+  /** How many requests wait for you, and whether you decide anybody's. */
+  requestCount: () => api.get<{ pending: number; approver: boolean }>('/leave/requests/count').then((res) => res.data),
+  quote: (data: LeaveForm & { leaveId?: string }) => api.post<LeaveQuote>('/leave/quote', data).then((res) => res.data),
+  balance: (userId?: string) =>
+    api.get<{ year: number; balances: LeaveBalance[] }>('/leave/balance', { params: userId ? { userId } : {} }).then((res) => res.data),
+  balances: (year?: number) =>
+    api.get<{ year: number; people: PersonBalances[] }>('/leave/balances', { params: year ? { year } : {} }).then((res) => res.data),
+  types: () => api.get<{ types: LeaveType[]; workingDays: number[] }>('/leave/types').then((res) => res.data),
+  addType: (data: { name: string; daysPerYear: number | null; carryOverMax: number }) => api.post<LeaveType>('/leave/types', data),
+  changeType: (id: string, data: { name: string; daysPerYear: number | null; carryOverMax: number; archived: boolean }) =>
+    api.patch<LeaveType>(`/leave/types/${id}`, data),
+  setWorkingDays: (days: number[]) => api.put<{ workingDays: number[] }>('/leave/working-days', { days }),
+  allowances: (userId: string) => getList<LeaveAllowanceChange>('/leave/allowances', 'changes', { userId }),
+  setRate: (data: { userId: string; typeId: string; days: number | null; reason?: string }) => api.post('/leave/allowances/rate', data),
+  adjust: (data: { userId: string; typeId: string; days: number; reason: string }) => api.post('/leave/allowances/adjust', data),
 };
 
 export const holidaysApi = {

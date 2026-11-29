@@ -107,7 +107,10 @@ export function MonthGrid({
                   {away.slice(0, 4).map((mark) => (
                     <span
                       key={`${mark.kind}-${mark.from}`}
-                      className={cn('h-1.5 w-1.5 rounded-[1px]', mark.kind === 'holiday' ? 'bg-pink-500' : 'bg-slate-400')}
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-[1px]',
+                        mark.kind === 'holiday' ? 'bg-pink-500' : mark.asked ? 'border border-slate-400' : 'bg-slate-400'
+                      )}
                     />
                   ))}
                   {due.slice(0, Math.max(0, 4 - away.length)).map((task) => (

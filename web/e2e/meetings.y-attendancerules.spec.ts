@@ -144,9 +144,9 @@ test.describe('attendance rules', () => {
     const csvFile = await csv;
     expect(csvFile.suggestedFilename()).toBe(`${name} attendance ${today()}.csv`);
     const text = readFileSync(await csvFile.path(), 'utf8').replace(/^\uFEFF/, '');
-    expect(text.split('\n')[0].trim()).toBe(`Name,${today()},Present,Absent,Leave,Holiday,Field work,In review,Unknown`);
-    expect(text).toContain(`${NAME('alice')},Present,1,0,0,0,0,0,0`);
-    expect(text).toContain(`${NAME('pat')},Late 7 min,1,0,0,0,0,0,0`);
+    expect(text.split('\n')[0].trim()).toBe(`Name,${today()},Present,Absent,Leave,Leave asked,Holiday,Field work,In review,Unknown`);
+    expect(text).toContain(`${NAME('alice')},Present,1,0,0,0,0,0,0,0`);
+    expect(text).toContain(`${NAME('pat')},Late 7 min,1,0,0,0,0,0,0,0`);
     const xlsx = olivia.page.waitForEvent('download');
     await olivia.page.getByRole('link', { name: 'Excel' }).click();
     const xlsxFile = await xlsx;

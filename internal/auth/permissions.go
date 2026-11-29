@@ -38,6 +38,7 @@ const (
 	PermNotesReadOwn  = "notes.read_own"
 	PermAttendance    = "attendance.review"
 	PermAttendanceSee = "attendance.view"
+	PermLeaveApprove  = "leave.approve"
 )
 
 // Permission is one entry on the Roles screen.
@@ -63,6 +64,7 @@ var Catalog = []Permission{
 	{PermNotesReadAll, "Meetings", "Read every meeting's minutes", "Minutes and transcripts of every meeting, including those they were not in."},
 	{PermAttendanceSee, "Meetings", "See attendance", "Everybody's stand-up attendance and field work photos, and download them. Nobody else sees attendance."},
 	{PermAttendance, "Meetings", "Review attendance", "See attendance, and change anybody's day: present, late, absent, on leave or field work, with a note that is kept. Give it to HR."},
+	{PermLeaveApprove, "People", "Approve leave", "Approve or turn down anybody's leave, cover people who have no manager, and set people's allowances. Give it to HR."},
 }
 
 // IsPermission says whether key is on the list.
