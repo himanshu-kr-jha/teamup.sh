@@ -173,6 +173,27 @@ export function ownRemoval(l: Pick<LeaveRecord, 'status' | 'startsOn'>, today: s
   return null;
 }
 
+/** A plain date such as 2026-03-09 as "Mar 9, 2026". */
+export function longDay(date: string): string {
+  return asDay(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** What a joining date means for leave, in words. */
+export function joiningText(j: { joinedOn: string | null; accountOn: string }): string {
+  if (j.joinedOn) return `Joined on ${longDay(j.joinedOn)}. Leave is earned from that month.`;
+  return `No joining date set, so leave is earned from when the account was made, ${longDay(j.accountOn)}.`;
+}
+
+/** What stops a joining date from being saved, or null. Empty clears it. */
+export function joiningProblem(date: string, today: string): string | null {
+  if (!date) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Pick a date.';
+  if (date < '1970-01-01') return 'The joining date cannot be before 1970.';
+  const limit = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+  if (date > limit) return 'The joining date can be at most a year ahead.';
+  return null;
+}
+
 /** The days of the week, ISO numbered as the server keeps them. */
 export const WEEKDAYS = [
   { iso: 1, short: 'Mon', long: 'Monday' },
@@ -192,14 +213,15 @@ function csvCell(value: string | number): string {
 }
 
 /** Everybody's balances as a CSV, one row per person and type. */
-export function balancesCsv(people: { name: string; balances: LeaveBalance[] }[]): string {
+export function balancesCsv(people: { name: string; joinedOn?: string | null; balances: LeaveBalance[] }[]): string {
   const rows: (string | number)[][] = [
-    ['Name', 'Type', 'Days a year', 'Carried over', 'Earned', 'Adjusted', 'Used', 'Asked', 'Left'],
+    ['Name', 'Joining date', 'Type', 'Days a year', 'Carried over', 'Earned', 'Adjusted', 'Used', 'Asked', 'Left'],
   ];
   for (const p of people) {
     for (const b of p.balances) {
       rows.push([
         p.name,
+        p.joinedOn ?? '',
         b.typeName,
         b.daysPerYear === null ? 'No limit' : b.daysPerYear,
         b.carried,

@@ -5,7 +5,11 @@ package leave
 // An administrator sets the types: Casual 12 days a year, Sick 6, Unpaid with
 // no limit. A type's yearly days are earned a twelfth each month, credited on
 // the 1st, over a January to December year, from the month the person joined
-// or the type was made, whichever is later. Unused days carry over into the next
+// (users.joined_on, or the month their account was made when that is not set),
+// and never before January of the year the type was made: a type made in
+// November earns the whole of that year, and nothing for the years before,
+// when no leave was being recorded. A joining date still to come earns nothing
+// until then. Unused days carry over into the next
 // year up to the type's cap; 0 lets them lapse on 31 December. Somebody can be
 // given their own yearly days for a type, and days can be added or taken away
 // with a reason, each change kept with who made it.
@@ -534,8 +538,12 @@ func (s *Service) ledgers(ctx context.Context, orgID uuid.UUID, people []uuid.UU
 		return nil, err
 	}
 
+	// Earning starts in the month somebody joined, or, with no joining date
+	// set, the month their account was made.
 	joined := map[uuid.UUID]time.Time{}
-	rows, err := s.db.Query(ctx, `SELECT id, created_at FROM users WHERE org_id = $1 AND id = ANY($2)`, orgID, people)
+	rows, err := s.db.Query(ctx, `
+		SELECT id, COALESCE(joined_on::timestamp, created_at AT TIME ZONE 'UTC') FROM users WHERE org_id = $1 AND id = ANY($2)
+	`, orgID, people)
 	if err != nil {
 		return nil, fmt.Errorf("read who joined when: %w", err)
 	}
@@ -636,7 +644,8 @@ func (s *Service) ledgers(ctx context.Context, orgID uuid.UUID, people []uuid.UU
 		out[user] = map[uuid.UUID]*ledger{}
 		for _, t := range types {
 			k := key{user, t.ID}
-			l := &ledger{typ: t, rate: t.DaysPerYear, startYM: max(monthIndex(join), monthIndex(t.CreatedAt.UTC())),
+			// A type earns from January of the year it was made, not before.
+			l := &ledger{typ: t, rate: t.DaysPerYear, startYM: max(monthIndex(join), t.CreatedAt.UTC().Year()*12),
 				adjust: adjust[k], records: records[k], rules: r, carry: map[int]float64{}}
 			if l.adjust == nil {
 				l.adjust = map[int]float64{}
@@ -693,23 +702,28 @@ func (s *Service) balancesOf(ctx context.Context, orgID uuid.UUID, people []uuid
 
 // PersonBalances is one person's line in the organization's table.
 type PersonBalances struct {
-	UserID   uuid.UUID `json:"userId"`
-	Name     string    `json:"name"`
-	Balances []Balance `json:"balances"`
+	UserID uuid.UUID `json:"userId"`
+	Name   string    `json:"name"`
+	// JoinedOn is their joining date, nil when it is not set; AccountOn is the
+	// day their account was made, which earning counts from instead.
+	JoinedOn  *string   `json:"joinedOn"`
+	AccountOn string    `json:"accountOn"`
+	Balances  []Balance `json:"balances"`
 }
 
 // AllBalances is everybody's balances for a year. The caller has checked the
 // right.
 func (s *Service) AllBalances(ctx context.Context, orgID uuid.UUID, year int) ([]PersonBalances, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, name FROM users WHERE org_id = $1 AND deleted_at IS NULL AND COALESCE(is_active, true) ORDER BY name, id
+		SELECT id, name, joined_on::text, (created_at AT TIME ZONE 'UTC')::date::text
+		FROM users WHERE org_id = $1 AND deleted_at IS NULL AND COALESCE(is_active, true) ORDER BY name, id
 	`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("list people: %w", err)
 	}
 	people, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (PersonBalances, error) {
 		var p PersonBalances
-		return p, row.Scan(&p.UserID, &p.Name)
+		return p, row.Scan(&p.UserID, &p.Name, &p.JoinedOn, &p.AccountOn)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list people: %w", err)
@@ -938,4 +952,67 @@ func (s *Service) AllowanceHistory(ctx context.Context, orgID uuid.UUID, a Actor
 		c.Actor = person(actor, name)
 		return c, err
 	})
+}
+
+// ── joining date ──────────────────────────────────────────────────────────
+
+// Joining is when somebody joined, which leave is earned from.
+type Joining struct {
+	// JoinedOn is nil when it is not set.
+	JoinedOn *string `json:"joinedOn"`
+	// AccountOn is the day their account was made, which earning counts from
+	// when there is no joining date.
+	AccountOn string `json:"accountOn"`
+}
+
+// JoiningOf is somebody's joining date, for whoever may see their leave.
+func (s *Service) JoiningOf(ctx context.Context, orgID uuid.UUID, a Actor, userID uuid.UUID) (*Joining, error) {
+	ok, err := s.mayManage(ctx, orgID, a, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, apperrors.ErrNotFound
+	}
+	var j Joining
+	err = s.db.QueryRow(ctx, `
+		SELECT joined_on::text, (created_at AT TIME ZONE 'UTC')::date::text FROM users WHERE id = $1 AND org_id = $2
+	`, userID, orgID).Scan(&j.JoinedOn, &j.AccountOn)
+	if isNoRows(err) {
+		return nil, apperrors.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read joining date: %w", err)
+	}
+	return &j, nil
+}
+
+// SetJoining sets somebody's joining date, or with nil clears it. It may be up
+// to a year ahead, for somebody about to start, and not before 1970. The caller
+// has checked the right.
+func (s *Service) SetJoining(ctx context.Context, orgID, userID uuid.UUID, joinedOn *string) (*Joining, error) {
+	if joinedOn != nil {
+		d, err := parseDate(*joinedOn, "the joining date")
+		if err != nil {
+			return nil, err
+		}
+		if d.Year() < 1970 {
+			return nil, badRequest("the joining date cannot be before 1970")
+		}
+		if d.After(s.clock().UTC().AddDate(1, 0, 0)) {
+			return nil, badRequest("the joining date can be at most a year ahead")
+		}
+	}
+	member, err := s.inOrg(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !member {
+		return nil, apperrors.ErrNotFound
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE users SET joined_on = $3::date, updated_at = NOW() WHERE id = $1 AND org_id = $2`,
+		userID, orgID, joinedOn); err != nil {
+		return nil, fmt.Errorf("set joining date: %w", err)
+	}
+	return s.JoiningOf(ctx, orgID, Actor{ID: userID}, userID)
 }

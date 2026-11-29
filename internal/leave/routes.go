@@ -38,6 +38,8 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PATCH("/leave/types/:id", h.ChangeType)
 	rg.PUT("/leave/working-days", h.SetWorkingDays)
 	rg.GET("/leave/allowances", h.AllowanceHistory)
+	rg.GET("/leave/joining", h.Joining)
+	rg.PUT("/leave/joining", h.SetJoining)
 	rg.POST("/leave/allowances/rate", h.SetRate)
 	rg.POST("/leave/allowances/adjust", h.Adjust)
 	rg.GET("/holidays", h.Holidays)
@@ -562,6 +564,61 @@ func (h *Handler) allowance(c *gin.Context, change func(ctx context.Context, org
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// Joining is ?userId='s joining date, the caller's own without one, for whoever
+// may see their leave.
+func (h *Handler) Joining(c *gin.Context) {
+	orgID, a, ok := caller(c)
+	if !ok {
+		return
+	}
+	user := a.ID
+	if raw := c.Query("userId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid userId"})
+			return
+		}
+		user = id
+	}
+	j, err := h.service.JoiningOf(c.Request.Context(), orgID, a, user)
+	if err != nil {
+		httpx.Error(c, err, "failed to read the joining date")
+		return
+	}
+	c.JSON(http.StatusOK, j)
+}
+
+// SetJoining sets somebody's joining date; a null joinedOn clears it. Whoever
+// keeps allowances may.
+func (h *Handler) SetJoining(c *gin.Context) {
+	orgID, _, ok := caller(c)
+	if !ok || !keepsAllowances(c) {
+		return
+	}
+	var body struct {
+		UserID   string  `json:"userId" binding:"required"`
+		JoinedOn *string `json:"joinedOn"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "userId is required"})
+		return
+	}
+	user, err := uuid.Parse(body.UserID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid userId"})
+		return
+	}
+	if body.JoinedOn != nil && *body.JoinedOn == "" {
+		body.JoinedOn = nil
+	}
+	j, err := h.service.SetJoining(c.Request.Context(), orgID, user, body.JoinedOn)
+	if err != nil {
+		httpx.Error(c, err, "failed to set the joining date")
+		return
+	}
+	c.JSON(http.StatusOK, j)
 }
 
 // Holidays lists ?from=&to=.
