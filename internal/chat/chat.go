@@ -2167,10 +2167,18 @@ func (s *Service) pushToChannel(ctx context.Context, channelID, senderID uuid.UU
 
 // EditMessage and DeleteMessage enforce authorship (or channel moderation)
 // before touching the row.
-// EditWindow is how long a message stays editable. A conversation people have
-// already read should not change underneath them, so corrections are for typos
-// noticed straight away rather than for rewriting history.
-const EditWindow = 5 * time.Minute
+// ChangeWindow is how long a message can be edited or deleted after it was
+// sent, by anybody, its author or a channel's administrator. A conversation
+// people have already read should not change underneath them, so corrections
+// are for slips noticed straight away rather than for rewriting history, and
+// what was said stays said.
+const ChangeWindow = 3 * time.Minute
+
+// ErrPastEditWindow and ErrPastDeleteWindow are a change asked for too late.
+var (
+	ErrPastEditWindow   = apperrors.New(apperrors.CodeForbidden, "messages can only be edited for three minutes after sending")
+	ErrPastDeleteWindow = apperrors.New(apperrors.CodeForbidden, "messages can only be deleted for three minutes after sending")
+)
 
 func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, content string) error {
 	if err := checkLength(content); err != nil {
@@ -2194,9 +2202,8 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	if deletedAt != nil {
 		return apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
 	}
-	if time.Since(createdAt) > EditWindow {
-		return apperrors.New(apperrors.CodeForbidden,
-			"messages can only be edited for five minutes after sending")
+	if time.Since(createdAt) > ChangeWindow {
+		return ErrPastEditWindow
 	}
 	now := time.Now()
 	stored, err := s.updateMessage(ctx, messageID, content, &now)
@@ -2226,6 +2233,13 @@ func (s *Service) DeleteMessage(ctx context.Context, messageID, userID uuid.UUID
 	}
 	if owner != userID && !s.isChannelAdmin(ctx, messageID, userID) {
 		return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
+	}
+	var createdAt time.Time
+	if err := s.db.QueryRow(ctx, `SELECT created_at FROM messages WHERE id = $1`, messageID).Scan(&createdAt); err != nil {
+		return fmt.Errorf("load message: %w", err)
+	}
+	if time.Since(createdAt) > ChangeWindow {
+		return ErrPastDeleteWindow
 	}
 	now := time.Now()
 	if err := s.deleteMessage(ctx, messageID, &now); err != nil {

@@ -75,6 +75,7 @@ import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
 import { applyDelete, applyEdit, isEditFrame } from './liveChanges';
 import { byRecentActivity, touchConversation } from './conversationOrder';
+import { useStillChangeable } from './changeWindow';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
@@ -1762,10 +1763,10 @@ function MessageBubble({
     hour: '2-digit',
     minute: '2-digit',
   });
-  // Editing closes five minutes after sending, so a conversation people have
-  // already read does not change underneath them.
-  const withinEditWindow =
-    Date.now() - new Date(message.createdAt).getTime() < 5 * 60 * 1000;
+  // Editing and deleting close three minutes after sending, for everybody, so
+  // a conversation people have already read does not change underneath them.
+  // Kept live: the menu greys out the moment the time is up.
+  const withinEditWindow = useStillChangeable(message.createdAt);
 
   // Applied where the message actually is rather than by re-reading the
   // channel: invalidating only re-fetches the newest page, so deleting
@@ -1873,7 +1874,7 @@ function MessageBubble({
             {isOwn && !deleted && (
               <MessageMenu
                 canEdit={withinEditWindow}
-                canDelete
+                canDelete={withinEditWindow}
                 onEdit={() => {
                   setDraft(message.content);
                   setEditing(true);
@@ -2287,21 +2288,30 @@ function MessageMenu({
               editChosen.current = true;
             }}
             disabled={!canEdit}
-            // Saying why it is unavailable is more use than an item that
-            // simply does nothing.
-            title={canEdit ? undefined : 'Messages can only be edited for five minutes'}
           >
             <Pencil className="mr-2 h-4 w-4" />
             Edit
           </DropdownMenuItem>
         )}
-        {canDelete && onDelete && (
+        {onDelete && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive" onSelect={onDelete}>
+            <DropdownMenuItem
+              className="text-destructive"
+              onSelect={onDelete}
+              disabled={!canDelete}
+            >
               <Trash2 className="mr-2 h-4 w-4" />
               Delete for everyone
             </DropdownMenuItem>
+            {/* Saying why they are unavailable is more use than items that
+                simply do nothing. Written out, because a greyed item takes no
+                pointer and so would never show a tooltip. */}
+            {!canDelete && (
+              <p className="max-w-[14rem] px-2 py-1.5 text-xs text-muted-foreground">
+                Messages can be edited or deleted for 3 minutes after sending.
+              </p>
+            )}
           </>
         )}
       </DropdownMenuContent>
