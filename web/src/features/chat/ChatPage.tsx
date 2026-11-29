@@ -74,6 +74,7 @@ import { applyReadReceipt, type ReadReceipt } from './readReceipts';
 import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
 import { applyDelete, applyEdit, isEditFrame } from './liveChanges';
+import { byRecentActivity, touchConversation } from './conversationOrder';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
@@ -629,6 +630,9 @@ export function ChatPage() {
       writeMessages(variables.channelId, (messages) =>
         messages.map((m) => (m.id === variables.tempId ? sent : m))
       );
+      // Your own message does not come back over the socket either, and
+      // writing in a conversation is using it: it goes to the top.
+      touchConversation(queryClient, variables.channelId, sent.createdAt);
     },
     // Deliberately no onSettled refetch. onSuccess has already replaced the
     // optimistic copy with the row the server returned, and anything that
@@ -914,8 +918,10 @@ export function ChatPage() {
         ? 'Announcements: only administrators can post'
         : `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`;
 
-  const rooms = channels.filter((c: any) => c.type !== 'dm');
-  const directMessages = channels.filter((c: any) => c.type === 'dm');
+  // Each section with the latest message on top, so whatever is new is the
+  // first thing in it, and conversations nobody writes in sink.
+  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm'));
+  const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm'));
 
   /**
    * Esc closes the open thread, or else the conversation, back to the list.
@@ -1051,7 +1057,7 @@ export function ChatPage() {
                 { label: 'Direct messages', items: directMessages },
               ].map((group) =>
                 group.items.length === 0 ? null : (
-                  <div key={group.label} className="mb-4">
+                  <div key={group.label} role="group" aria-label={group.label} className="mb-4">
                     <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {group.label}
                     </p>

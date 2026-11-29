@@ -202,8 +202,9 @@ type Channel struct {
 	// CounterpartID is the other person in a direct message, so their
 	// availability can be shown beside the conversation.
 	CounterpartID *uuid.UUID `json:"counterpartId,omitempty"`
-	// LastMessageAt is when the latest message in its timeline was sent, so a
-	// list can put the conversations in use first. Nil before the first one.
+	// LastMessageAt is when the latest message in its timeline was sent, not
+	// counting thread replies, so a list can put the conversations in use
+	// first. Nil before the first one.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
@@ -824,8 +825,11 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
 		          LIMIT 1),
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
+		       -- The timeline only, as with the unread count: a thread reply
+		       -- does not take the conversation to the top of the list.
 		       (SELECT MAX(last.created_at) FROM messages last
-		          WHERE last.channel_id = c.id AND last.deleted_at IS NULL)
+		          WHERE last.channel_id = c.id AND last.deleted_at IS NULL
+		            AND last.reply_to IS NULL)
 		FROM channels c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
 		WHERE c.org_id = $1 AND c.deleted_at IS NULL AND COALESCE(c.is_archived, false) = false
@@ -833,7 +837,11 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		        c.type IN ('public', 'announcement')
 		        AND NOT EXISTS (SELECT 1 FROM channel_departures d
 		                        WHERE d.channel_id = c.id AND d.user_id = $2)))
-		ORDER BY c.created_at
+		-- The conversations in use first; one never written in counts from
+		-- when it was made.
+		ORDER BY COALESCE((SELECT MAX(last.created_at) FROM messages last
+		                     WHERE last.channel_id = c.id AND last.deleted_at IS NULL
+		                       AND last.reply_to IS NULL), c.created_at) DESC, c.id
 	`, orgID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)

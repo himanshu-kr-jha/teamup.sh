@@ -9,6 +9,7 @@ import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications'
 import { isEditFrame, watchChatChanges } from './liveChanges';
 import { channelsApi, type NotifyLevel } from '@/shared/api/client';
 import { mentionsPerson } from './mentions';
+import { touchConversation } from './conversationOrder';
 
 /**
  * Watches for messages wherever you are in the app.
@@ -45,10 +46,15 @@ export function ChatNotifications() {
         content?: string;
         attachments?: unknown[];
         replyTo?: string;
+        createdAt?: string;
       };
       if (!incoming?.id || !incoming.channelId) return;
       // Somebody fixing a typo is not a new message: no sound, no badge.
       if (isEditFrame(incoming)) return;
+      // A new message in the timeline takes its conversation to the top of the
+      // list, whether or not it is the one open. A thread reply does not: like
+      // the unread count, the order follows the timeline.
+      if (!incoming.replyTo) touchConversation(queryClient, incoming.channelId, incoming.createdAt);
       // Your own message coming back is not news.
       if (incoming.userId === user?.id) return;
 

@@ -135,6 +135,57 @@ func TestListChannelsSaysWhenEachLastHadAMessage(t *testing.T) {
 	}
 }
 
+// The conversation list has the latest message on top, and a reply in a
+// thread does not count: the order follows the timeline, as unread does.
+func TestListChannelsPutsTheLatestMessageFirst(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+
+	older := testsupport.SeedChannel(t, pool, org, "older", org.OwnerID)
+	newer := testsupport.SeedChannel(t, pool, org, "newer", org.OwnerID)
+	root, err := svc.SendMessage(ctx, org.ID, older, org.OwnerID, "agenda", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendMessage(ctx, org.ID, newer, org.OwnerID, "hello", nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	order := func() []uuid.UUID {
+		t.Helper()
+		list, err := svc.ListChannels(ctx, org.ID, org.OwnerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []uuid.UUID{}
+		for _, c := range list {
+			if c.ID == older || c.ID == newer {
+				ids = append(ids, c.ID)
+			}
+		}
+		return ids
+	}
+	if got := order(); len(got) != 2 || got[0] != newer {
+		t.Fatalf("the one written in last is first: %v", got)
+	}
+
+	// A reply in a thread in the older one: it stays where it is.
+	if _, err := svc.SendMessage(ctx, org.ID, older, org.OwnerID, "a reply", &root.ID, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(); got[0] != newer {
+		t.Errorf("a thread reply does not move it up: %v", got)
+	}
+
+	// A new message in its timeline: now it is first.
+	if _, err := svc.SendMessage(ctx, org.ID, older, org.OwnerID, "back again", nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(); got[0] != older {
+		t.Errorf("written in again, it goes to the top: %v", got)
+	}
+}
+
 func TestGetChannelDoesNotCrossOrganizations(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
