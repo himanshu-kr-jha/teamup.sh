@@ -17,6 +17,7 @@ export const PERMS = {
   notesReadOwn: 'notes.read_own',
   attendanceView: 'attendance.view',
   attendance: 'attendance.review',
+  leaveApprove: 'leave.approve',
 } as const;
 
 export type PermissionKey = (typeof PERMS)[keyof typeof PERMS];

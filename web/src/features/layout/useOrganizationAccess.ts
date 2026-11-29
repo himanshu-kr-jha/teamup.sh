@@ -18,7 +18,9 @@ import { tasksApi } from '@/shared/api/client';
 export function useOrganizationAccess(): { allowed: boolean; resolved: boolean } {
   const { user } = useAuth();
   // Anybody whose role lets them change something here.
-  const isAdmin = [PERMS.orgSettings, PERMS.members, PERMS.roles, PERMS.teams, PERMS.notesSettings].some((p) => can(user, p));
+  const isAdmin = [PERMS.orgSettings, PERMS.members, PERMS.roles, PERMS.teams, PERMS.notesSettings, PERMS.leaveApprove].some((p) =>
+    can(user, p)
+  );
 
   // Same key the tasks page uses, so this is usually already answered.
   const { data, isPending } = useQuery({

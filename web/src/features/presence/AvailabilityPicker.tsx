@@ -3,10 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { Link } from 'react-router-dom';
 import { localToday, presenceApi } from '@/shared/api/client';
 import { addDays } from '@/features/leave/leave';
+import { useLeaveTypes } from '@/features/leave/LeavePage';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { PresenceDot } from './PresenceDot';
@@ -41,8 +43,15 @@ export function AvailabilityPicker({
   const [status, setStatus] = useState<PresenceStatus>(current?.status ?? 'available');
   const [note, setNote] = useState(current?.note ?? '');
   const [until, setUntil] = useState(current?.until?.slice(0, 10) ?? '');
+  const [leaveType, setLeaveType] = useState('');
+  const { data: typeData } = useLeaveTypes();
+  const types = (typeData?.types ?? []).filter((t) => !t.archived);
 
   const needsDates = status === 'on_leave';
+  // Choosing on leave asks for leave from today, which, once the organization
+  // has leave types, is of one of them. Already on leave, nothing new is asked.
+  const asksForLeave = needsDates && current?.status !== 'on_leave';
+  const needsType = asksForLeave && types.length > 0;
 
   return (
     <FormDialog
@@ -51,12 +60,14 @@ export function AvailabilityPicker({
       title="Your availability"
       description="What colleagues see beside your name."
       submitLabel="Save"
+      disabledReason={needsType && !leaveType ? 'Pick a type of leave.' : undefined}
       onSubmit={async () => {
         await presenceApi.setAvailability({
           status,
           note: note.trim() || undefined,
           // Only leave has an end worth recording.
           until: needsDates && until ? new Date(until).toISOString() : null,
+          leaveTypeId: needsType ? leaveType : undefined,
         });
         queryClient.invalidateQueries({ queryKey: ['availability'] });
         queryClient.invalidateQueries({ queryKey: ['leave'] });
@@ -104,6 +115,24 @@ export function AvailabilityPicker({
         />
       </div>
 
+      {needsType && (
+        <div className="space-y-2">
+          <Label htmlFor="availabilityLeaveType">Type of leave</Label>
+          <Select value={leaveType} onValueChange={setLeaveType}>
+            <SelectTrigger id="availabilityLeaveType">
+              <SelectValue placeholder="Pick a type, such as Sick" />
+            </SelectTrigger>
+            <SelectContent>
+              {types.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
       {needsDates && (
         <div className="space-y-2">
           <Label htmlFor="availabilityUntil">
@@ -117,7 +146,10 @@ export function AvailabilityPicker({
             onChange={(e) => setUntil(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            You are on leave from today, so stand-ups do not count you absent. To plan other days or half days, use{' '}
+            {asksForLeave
+              ? 'This asks for leave from today, and your manager can approve it afterwards. Until then it shows as Leave asked, and stand-ups do not count you absent.'
+              : 'A new return date moves the end of your leave.'}{' '}
+            To plan other days or half days, use{' '}
             <Link to="/leave" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => onOpenChange(false)}>
               Leave
             </Link>

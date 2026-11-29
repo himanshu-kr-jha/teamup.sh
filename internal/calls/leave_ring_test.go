@@ -11,13 +11,19 @@ import (
 	"github.com/teamup/teamup/internal/tasks"
 )
 
+// onLeave is somebody asking for leave themself. Nobody has approved it, and it
+// keeps calls and rings from them all the same: they have said they are away.
 func (e *lkEnv) onLeave(t *testing.T, person uuid.UUID, startsOn string, endsOn *string, part string) {
 	t.Helper()
 	svc := leave.NewService(e.pool, tasks.NewService(e.pool))
-	if _, err := svc.Add(context.Background(), e.org.ID, leave.Actor{ID: person}, leave.Input{
+	l, err := svc.Add(context.Background(), e.org.ID, leave.Actor{ID: person}, leave.Input{
 		UserID: person, StartsOn: startsOn, EndsOn: endsOn, Part: part,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("add leave: %v", err)
+	}
+	if l.Status != leave.StatusPending {
+		t.Fatalf("their own leave waits for a decision, got %s", l.Status)
 	}
 }
 

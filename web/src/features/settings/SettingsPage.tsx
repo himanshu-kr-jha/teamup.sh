@@ -1,4 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom';
+import { LeaveBalances } from '@/features/leave/LeavePage';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { User, Bell, Shield, Palette, Loader2, Save, Monitor } from 'lucide-react';
@@ -128,8 +129,9 @@ export function SettingsPage() {
             <CardHeader><CardTitle>Leave</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Plan time off, or see the leave of the people you manage, and the holidays. Leave shows on the calendar.
+                Ask for time off, or see the leave of the people you manage, and the holidays. Leave shows on the calendar.
               </p>
+              <LeaveBalances compact />
               <Button variant="outline" asChild>
                 <Link to="/leave">Open Leave</Link>
               </Button>

@@ -12,7 +12,10 @@ export function DayMarkChip({ mark, whose, compact }: { mark: DayMark; whose?: s
         'flex w-full min-w-0 items-center gap-1 rounded border px-1 py-0.5 text-left text-xs',
         mark.kind === 'holiday'
           ? 'border-pink-500/40 bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200'
-          : 'border-slate-400/50 bg-slate-100 text-slate-700 dark:border-slate-500/50 dark:bg-slate-800/60 dark:text-slate-200',
+          : mark.asked
+            ? // Asked, not yet approved: the same colour, drawn with a dashed edge.
+              'border-dashed border-slate-400 bg-transparent text-slate-700 dark:border-slate-500 dark:text-slate-200'
+            : 'border-slate-400/50 bg-slate-100 text-slate-700 dark:border-slate-500/50 dark:bg-slate-800/60 dark:text-slate-200',
         // A phone's week has no room for words: the icon, and the words for a screen reader.
         compact && 'justify-center sm:justify-start'
       )}

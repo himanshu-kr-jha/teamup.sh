@@ -81,6 +81,7 @@ export function AdminPage() {
     roles: can(user, PERMS.roles),
     teams: can(user, PERMS.teams),
     notes: can(user, PERMS.notesSettings),
+    leave: can(user, PERMS.leaveApprove),
   };
   const mayAnything = Object.values(may).some(Boolean);
   // Somebody who runs a team can manage that team without administering the
@@ -112,7 +113,7 @@ export function AdminPage() {
           <TabsTrigger value="members"><Users className="mr-2 h-4 w-4" />Members</TabsTrigger>
           <TabsTrigger value="roles"><Shield className="mr-2 h-4 w-4" />Roles</TabsTrigger>
           <TabsTrigger value="teams"><UsersRound className="mr-2 h-4 w-4" />Teams</TabsTrigger>
-          {(may.members || may.settings) && (
+          {(may.members || may.settings || may.leave) && (
             <TabsTrigger value="leave"><Palmtree className="mr-2 h-4 w-4" />Leave &amp; holidays</TabsTrigger>
           )}
           {may.settings && <TabsTrigger value="email"><Mail className="mr-2 h-4 w-4" />Email</TabsTrigger>}
@@ -139,9 +140,14 @@ export function AdminPage() {
         <TabsContent value="teams" className="p-4 md:p-6">
           <TeamsTab isAdmin={may.teams} managedTeamIds={managedTeamIds} />
         </TabsContent>
-        {(may.members || may.settings) && (
+        {(may.members || may.settings || may.leave) && (
           <TabsContent value="leave" className="p-4 md:p-6">
-            <OrganizationLeave keepsHolidays={may.settings} readsEverybody={may.members} />
+            <OrganizationLeave
+              keepsHolidays={may.settings}
+              keepsTypes={may.settings}
+              keepsAllowances={may.members || may.leave}
+              readsEverybody={may.members || may.leave}
+            />
           </TabsContent>
         )}
         {may.settings && (

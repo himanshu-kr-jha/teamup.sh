@@ -58,9 +58,9 @@ test.describe('ringing and leave', () => {
     expect(sql(`SELECT count(*) FROM calls WHERE standing_meeting_id = '${id}'`)).toBe('1');
     await leaveCall(alice.page);
 
-    // Ann is on leave in attendance too.
+    // She asked for it herself and nobody has decided yet: Leave asked in attendance, not absent.
     const days = (await owner.get(`/standing-meetings/${id}/attendance?date=${utcDay()}`)).days;
-    expect(days[0].people.find((p: any) => p.name === NAME('ann'))).toMatchObject({ status: 'on_leave' });
+    expect(days[0].people.find((p: any) => p.name === NAME('ann'))).toMatchObject({ status: 'leave_asked' });
     await owner.call('delete', `/standing-meetings/${id}`);
     await owner.dispose();
   });

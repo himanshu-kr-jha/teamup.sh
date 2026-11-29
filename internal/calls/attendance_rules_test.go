@@ -225,7 +225,7 @@ func TestAttendanceExportsAsCSVAndExcelWithTotals(t *testing.T) {
 	}
 	text := strings.TrimPrefix(res.Body.String(), "\ufeff")
 	lines := strings.Split(strings.TrimSpace(text), "\n")
-	if lines[0] != "Name,"+w.date+",Present,Absent,Leave,Holiday,Field work,In review,Unknown" {
+	if lines[0] != "Name,"+w.date+",Present,Absent,Leave,Leave asked,Holiday,Field work,In review,Unknown" {
 		t.Errorf("the header is names, the date, then totals, got %q", lines[0])
 	}
 	var abe, lena string
@@ -237,7 +237,7 @@ func TestAttendanceExportsAsCSVAndExcelWithTotals(t *testing.T) {
 			lena = l
 		}
 	}
-	if abe != "Absent Abe,Field work,0,0,0,0,1,0,0" || lena != "Late Lena,Present,1,0,0,0,0,0,0" {
+	if abe != "Absent Abe,Field work,0,0,0,0,0,1,0,0" || lena != "Late Lena,Present,1,0,0,0,0,0,0,0" {
 		t.Errorf("rows: Abe %q, Lena %q", abe, lena)
 	}
 

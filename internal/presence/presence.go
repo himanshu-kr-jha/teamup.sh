@@ -89,7 +89,7 @@ func (s *Service) ChooseAvailability(ctx context.Context, orgID, userID uuid.UUI
 				d := a.Until.UTC().Format("2006-01-02")
 				back = &d
 			}
-			err = s.leave.StartToday(ctx, orgID, userID, today, back)
+			err = s.leave.StartToday(ctx, orgID, userID, today, back, a.LeaveType)
 		} else {
 			err = s.leave.EndToday(ctx, orgID, userID, today)
 		}
@@ -114,6 +114,9 @@ type Availability struct {
 	Status string     `json:"status"`
 	Note   string     `json:"note,omitempty"`
 	Until  *time.Time `json:"until,omitempty"`
+	// LeaveType is the type of leave asked for by choosing on leave. Not kept
+	// with the status: the leave record keeps it.
+	LeaveType *uuid.UUID `json:"-"`
 }
 
 // SetAvailability records a chosen status. It survives disconnecting, which is

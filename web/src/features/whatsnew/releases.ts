@@ -26,6 +26,31 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-29-b',
+    date: '2026-11-29',
+    title: 'Leave is approved, and counted',
+    changes: [
+      {
+        area: 'app',
+        title: 'Ask for leave, and your manager approves it',
+        body: 'Leave you ask for under Leave, or by choosing On leave as your status, now goes to your manager to approve, or to HR if you have no manager. Until then it shows as Leave asked on the calendar and in attendance. You are told when it is approved or turned down, with any note. You can withdraw a request, and cancel approved leave until it starts.',
+        link: '/leave',
+      },
+      {
+        area: 'app',
+        title: 'Leave types and what you have left',
+        body: 'An administrator can set types of leave, such as Casual 12 days a year, with how many unused days carry over. Days are earned a twelfth each month. Leave shows your balance, and asking says how many working days it is and what will be left. Asking for more than you have still works, marked as over for whoever decides.',
+        link: '/leave',
+      },
+      {
+        area: 'app',
+        title: 'Leave requests for approvers',
+        body: 'Managers, and anybody given Approve leave, find Leave requests in the profile menu, with a count of what is waiting. Each shows the days, the balance after, and whether it goes over. Under Organization, Leave & holidays also keeps the working days, each person\'s allowance with changes such as an opening balance, and everybody\'s balances to download.',
+        link: '/leave/requests',
+      },
+    ],
+  },
+  {
     id: '2026-11-29',
     date: '2026-11-29',
     title: 'Newest conversations on top',

@@ -11,6 +11,7 @@ import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { SearchBox } from '@/features/search/SearchBox';
 import { applyTheme, useIsDark } from '@/shared/theme';
 import { useOrganizationAccess } from './useOrganizationAccess';
+import { useLeaveRequestCount } from '@/features/leave/LeavePage';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
 export function Header() {
@@ -18,6 +19,8 @@ export function Header() {
   const { personOf } = usePresence();
   const navigate = useNavigate();
   const { allowed: mayAdminister } = useOrganizationAccess();
+  // Whoever decides somebody's leave has their requests a click away.
+  const { data: requests } = useLeaveRequestCount();
   const isDark = useIsDark();
   const showShortcuts = useShortcutPanels((s) => s.setHelp);
 
@@ -60,6 +63,10 @@ export function Header() {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="relative h-9 w-9 rounded-full" aria-label="User menu">
               <UserAvatar name={user?.name} src={user?.avatarUrl} className="h-9 w-9" fallbackClassName="text-sm" />
+              {/* Leave requests waiting for you are in this menu. */}
+              {!!requests?.pending && (
+                <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background" aria-hidden="true" />
+              )}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
@@ -73,6 +80,19 @@ export function Header() {
                 drawer to hold it. */}
             <DropdownMenuItem onSelect={() => navigate('/settings')}>Profile</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => navigate('/leave')}>Leave</DropdownMenuItem>
+            {requests?.approver && (
+              <DropdownMenuItem onSelect={() => navigate('/leave/requests')}>
+                Leave requests
+                {requests.pending > 0 && (
+                  <span
+                    className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold leading-5 text-primary-foreground tabular-nums"
+                    aria-label={`${requests.pending} waiting`}
+                  >
+                    {requests.pending}
+                  </span>
+                )}
+              </DropdownMenuItem>
+            )}
             {mayAdminister && (
               <DropdownMenuItem onSelect={() => navigate('/organization')}>Organization</DropdownMenuItem>
             )}
