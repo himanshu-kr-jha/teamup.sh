@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-29-c',
+    date: '2026-11-29',
+    title: 'Messages can be changed for 3 minutes',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Edit or delete within 3 minutes',
+        body: 'A message can be edited or deleted for 3 minutes after it is sent. After that it stays as it is, for everybody, channel administrators included, so a conversation people have read does not change underneath them.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-11-29',
     date: '2026-11-29',
     title: 'Newest conversations on top',
