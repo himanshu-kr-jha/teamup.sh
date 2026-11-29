@@ -26,7 +26,7 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-11-29-b',
+    id: '2026-11-29-d',
     date: '2026-11-29',
     title: 'Leave is approved, and counted',
     changes: [
@@ -47,6 +47,19 @@ export const RELEASES: Release[] = [
         title: 'Leave requests for approvers',
         body: 'Managers, and anybody given Approve leave, find Leave requests in the profile menu, with a count of what is waiting. Each shows the days, the balance after, and whether it goes over. Under Organization, Leave & holidays also keeps the working days, each person\'s allowance with changes such as an opening balance, and everybody\'s balances to download.',
         link: '/leave/requests',
+      },
+    ],
+  },
+  {
+    id: '2026-11-29-c',
+    date: '2026-11-29',
+    title: 'Messages can be changed for 3 minutes',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Edit or delete within 3 minutes',
+        body: 'A message can be edited or deleted for 3 minutes after it is sent. After that it stays as it is, for everybody, channel administrators included, so a conversation people have read does not change underneath them.',
+        link: '/chat',
       },
     ],
   },

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf } from './support/meetings';
+import { apiAs, idOf, sql } from './support/meetings';
 import { readState } from './support/people';
 
 // Forwarding messages and files, the calendar's month view, profile pictures,
@@ -242,6 +242,52 @@ test.describe('conversation order', () => {
     await olivia.page.reload();
     await ours('second');
     await Promise.all([owner.dispose(), sam.dispose()]);
+  });
+});
+
+test.describe('changing a message', () => {
+  test('a message can be edited or deleted for three minutes, and the menu closes them the moment the time is up', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const stamp = Date.now();
+    const room = await owner.post('/channels', { type: 'group', name: `window-${stamp}` });
+
+    const olivia = await as('owner');
+    const page = olivia.page;
+    await page.goto(`/chat/${room.id}`);
+    await page.getByPlaceholder(/^Message /).fill(`Fresh ${stamp}`);
+    await page.getByPlaceholder(/^Message /).press('Enter');
+    const bubble = page.locator('div.group', { hasText: `Fresh ${stamp}` }).last();
+    await expect(bubble).toBeVisible();
+    const menu = async () => {
+      await bubble.hover();
+      await bubble.getByRole('button', { name: 'Message actions' }).click();
+    };
+
+    // Just sent: both are there to use.
+    await menu();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeEnabled();
+    await expect(page.getByRole('menuitem', { name: 'Delete for everyone' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    // Two seconds from the end: with the page left as it is, both grey out.
+    const id = sql(`SELECT id FROM messages WHERE content = 'Fresh ${stamp}'`);
+    sql(`UPDATE messages SET created_at = NOW() - interval '178 seconds' WHERE id = '${id}'`);
+    await page.reload();
+    await expect(bubble).toBeVisible();
+    await page.waitForTimeout(3_000);
+    await menu();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
+    const del = page.getByRole('menuitem', { name: 'Delete for everyone' });
+    await expect(del).toBeDisabled();
+    await expect(page.getByRole('menu')).toContainText('Messages can be edited or deleted for 3 minutes after sending.');
+    await page.getByRole('menu').screenshot({ path: 'test-results/change-window/menu-closed.png' });
+    await page.keyboard.press('Escape');
+
+    // And the server refuses, whoever asks.
+    expect(await owner.status('patch', `/messages/${id}`, { content: 'rewritten' })).toBe(403);
+    expect(await owner.status('delete', `/messages/${id}`)).toBe(403);
+    await expect(bubble).toContainText(`Fresh ${stamp}`);
+    await owner.dispose();
   });
 });
 

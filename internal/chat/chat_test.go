@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -336,6 +338,57 @@ func TestEditMessageIsLimitedToItsAuthor(t *testing.T) {
 	}
 	if history[0].EditedAt == nil {
 		t.Error("an edited message should be marked as edited")
+	}
+}
+
+// Three minutes after sending, a message is what it is: nobody can edit or
+// delete it any more, its author or a channel's administrator.
+func TestAMessageCanBeChangedOnlyForThreeMinutes(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	mate := testsupport.SeedUser(t, pool, org, "mate3@example.test", "member")
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID, mate)
+	// The owner made the channel, so is its administrator.
+	if _, err := pool.Exec(ctx, `UPDATE channel_members SET role = 'admin' WHERE channel_id = $1 AND user_id = $2`, ch, org.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+
+	sent := func(ago time.Duration) uuid.UUID {
+		t.Helper()
+		msg, err := svc.SendMessage(ctx, org.ID, ch, mate, "said", nil, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE messages SET created_at = NOW() - $2::interval WHERE id = $1`, msg.ID, fmt.Sprintf("%d seconds", int(ago.Seconds()))); err != nil {
+			t.Fatal(err)
+		}
+		return msg.ID
+	}
+
+	fresh := sent(2 * time.Minute)
+	if err := svc.EditMessage(ctx, fresh, mate, "said better"); err != nil {
+		t.Errorf("within three minutes the author edits: %v", err)
+	}
+	if err := svc.DeleteMessage(ctx, fresh, mate); err != nil {
+		t.Errorf("within three minutes the author deletes: %v", err)
+	}
+
+	old := sent(4 * time.Minute)
+	if err := svc.EditMessage(ctx, old, mate, "rewritten"); !errors.Is(err, ErrPastEditWindow) {
+		t.Errorf("too late to edit: %v", err)
+	}
+	if err := svc.DeleteMessage(ctx, old, mate); !errors.Is(err, ErrPastDeleteWindow) {
+		t.Errorf("too late for the author to delete: %v", err)
+	}
+	if err := svc.DeleteMessage(ctx, old, org.OwnerID); !errors.Is(err, ErrPastDeleteWindow) {
+		t.Errorf("too late for the channel's administrator too: %v", err)
+	}
+	history, _ := svc.GetMessages(ctx, ch, 10, nil, nil)
+	for _, m := range history {
+		if m.ID == old && (m.Content != "said" || m.DeletedAt != nil || m.EditedAt != nil) {
+			t.Errorf("the old message is as it was: %+v", m)
+		}
 	}
 }
 
