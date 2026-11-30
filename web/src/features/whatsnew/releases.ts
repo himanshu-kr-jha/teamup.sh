@@ -26,6 +26,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-11-29-e',
+    date: '2026-11-29',
+    title: 'Joining dates, and old leave given a type',
+    changes: [
+      {
+        area: 'app',
+        title: 'Leave is earned from the month you joined',
+        body: 'Whoever manages members or approves leave can set somebody\'s joining date, under Organization, Members, Edit, or on their allowance under Leave & holidays. Leave is earned from that month; without one, from when the account was made. A new leave type now earns the whole of the year it is made, and nothing for the years before. You see your joining date with your balance.',
+        link: '/leave',
+      },
+      {
+        area: 'app',
+        title: 'Give leave from before leave types a type',
+        body: 'Changing leave recorded before there were leave types now offers the types, so it can count against an allowance from then on, with the days and what is left shown as you choose. No type keeps it uncounted. A change you make to your own approved leave asks for it again, as before.',
+        link: '/leave',
+      },
+    ],
+  },
+  {
     id: '2026-11-29-d',
     date: '2026-11-29',
     title: 'Leave is approved, and counted',

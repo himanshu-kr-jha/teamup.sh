@@ -9,6 +9,8 @@ import {
   describeChange,
   describeLeave,
   draftFrom,
+  joiningProblem,
+  joiningText,
   leaveDays,
   leaveDraftBody,
   leaveDraftProblem,
@@ -170,12 +172,27 @@ describe('leave', () => {
       left: 8,
     };
     expect(balanceParts(b)).toBe('11 days earned, 2 days carried over, -1 day adjusted, 3 days used, 1 day asked');
-    const csv = balancesCsv([{ name: '=Sam, Sales', balances: [b, { ...b, typeName: 'Unpaid', daysPerYear: null, left: null }] }]);
+    const csv = balancesCsv([
+      { name: '=Sam, Sales', joinedOn: '2026-03-09', balances: [b, { ...b, typeName: 'Unpaid', daysPerYear: null, left: null }] },
+      { name: 'Nia New', joinedOn: null, balances: [b] },
+    ]);
     expect(csv.split('\r\n')).toEqual([
-      '\ufeffName,Type,Days a year,Carried over,Earned,Adjusted,Used,Asked,Left',
-      `"'=Sam, Sales",Casual,12,2,11,-1,3,1,8`,
-      `"'=Sam, Sales",Unpaid,No limit,2,11,-1,3,1,`,
+      '\ufeffName,Joining date,Type,Days a year,Carried over,Earned,Adjusted,Used,Asked,Left',
+      `"'=Sam, Sales",2026-03-09,Casual,12,2,11,-1,3,1,8`,
+      `"'=Sam, Sales",2026-03-09,Unpaid,No limit,2,11,-1,3,1,`,
+      'Nia New,,Casual,12,2,11,-1,3,1,8',
       '',
     ]);
+  });
+
+  it('says what a joining date means, and keeps it believable', () => {
+    expect(joiningText({ joinedOn: '2026-03-09', accountOn: '2026-11-01' })).toBe('Joined on Mar 9, 2026. Leave is earned from that month.');
+    expect(joiningText({ joinedOn: null, accountOn: '2026-11-01' })).toBe(
+      'No joining date set, so leave is earned from when the account was made, Nov 1, 2026.'
+    );
+    expect(joiningProblem('', today)).toBeNull();
+    expect(joiningProblem('1969-12-31', today)).toMatch(/1970/);
+    expect(joiningProblem('2027-11-16', today)).toBeNull();
+    expect(joiningProblem('2027-11-17', today)).toMatch(/a year ahead/);
   });
 });

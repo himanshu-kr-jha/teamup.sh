@@ -8,13 +8,13 @@ import { Switch } from '@/shared/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
-import { leaveApi, type LeaveBalance, type LeaveType } from '@/shared/api/client';
+import { leaveApi, localToday, type LeaveBalance, type LeaveType } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { DANGER_TEXT } from '@/features/tasks/dueDate';
 import { EmptyState, ErrorState, LoadingState } from '@/features/tasks/dashboard/parts';
-import { allowanceText, balanceParts, balancesCsv, daysText, WEEKDAYS } from '@/features/leave/leave';
+import { allowanceText, balanceParts, balancesCsv, daysText, joiningProblem, joiningText, longDay, WEEKDAYS } from '@/features/leave/leave';
 import { useLeaveTypes } from '@/features/leave/LeavePage';
 
 function useRefresh() {
@@ -51,7 +51,7 @@ export function LeaveTypes() {
           <h2 className="text-sm font-semibold">Leave types</h2>
           <p className="text-sm text-muted-foreground">
             What people pick when they ask for leave. Days are earned a twelfth each month, on the 1st, over January to
-            December.
+            December, from the month somebody joined. A new type earns from January of the year it is made.
           </p>
         </div>
         <Button variant="outline" className="h-9 shrink-0" onClick={() => setEditing('new')}>
@@ -262,8 +262,13 @@ export function PersonAllowance() {
   const options = usePersonOptions(people);
   const { data: typeData } = useLeaveTypes();
   const limitedTypes = (typeData?.types ?? []).filter((t) => !t.archived && t.daysPerYear !== null);
-  const [dialog, setDialog] = useState<'rate' | 'adjust' | null>(null);
+  const [dialog, setDialog] = useState<'rate' | 'adjust' | 'joined' | null>(null);
   const person = people.find((p) => p.id === who);
+  const joining = useQuery({
+    queryKey: ['leave', 'joining', who],
+    queryFn: () => leaveApi.joining(who),
+    enabled: !!who,
+  });
 
   const balance = useQuery({
     queryKey: ['leave', 'balance', who],
@@ -297,6 +302,11 @@ export function PersonAllowance() {
       />
       {who && (
         <div className="space-y-3 rounded-lg border border-border bg-card p-3">
+          {joining.data && (
+            <p className="text-sm" data-testid="joining-date">
+              {joiningText(joining.data)}
+            </p>
+          )}
           {balance.isPending ? (
             <LoadingState label="Loading the balance" />
           ) : !balance.data ? (
@@ -330,6 +340,9 @@ export function PersonAllowance() {
             <Button variant="outline" size="sm" className="h-8" onClick={() => setDialog('rate')}>
               Set their own days a year
             </Button>
+            <Button variant="outline" size="sm" className="h-8" onClick={() => setDialog('joined')}>
+              Joining date
+            </Button>
           </div>
           {history.data && history.data.length > 0 && (
             <div className="space-y-1">
@@ -356,7 +369,10 @@ export function PersonAllowance() {
           )}
         </div>
       )}
-      {dialog && person && (
+      {dialog === 'joined' && person && (
+        <JoiningDialog userId={person.id} name={person.name} onClose={() => setDialog(null)} />
+      )}
+      {dialog && dialog !== 'joined' && person && (
         <AllowanceDialog
           kind={dialog}
           userId={person.id}
@@ -524,6 +540,9 @@ export function AllBalances() {
                 <th scope="col" className="sticky left-0 bg-card px-3 py-2 font-medium">
                   Name
                 </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">
+                  Joined
+                </th>
                 {types.map((t) => (
                   <th key={t.id} scope="col" className="whitespace-nowrap px-3 py-2 text-right font-medium">
                     {t.name}
@@ -537,6 +556,12 @@ export function AllBalances() {
                   <th scope="row" className="sticky left-0 min-w-32 bg-card px-3 py-2 text-left font-medium">
                     {p.name}
                   </th>
+                  <td
+                    className={cn('whitespace-nowrap px-3 py-2 tabular-nums', !p.joinedOn && 'text-muted-foreground')}
+                    title={p.joinedOn ? undefined : `Not set: earned from when the account was made, ${longDay(p.accountOn)}`}
+                  >
+                    {p.joinedOn ? longDay(p.joinedOn) : 'Not set'}
+                  </td>
                   {types.map((t) => {
                     const b = p.balances.find((x) => x.typeId === t.id);
                     const over = b?.left !== null && b?.left !== undefined && b.left < 0;
@@ -557,5 +582,75 @@ export function AllBalances() {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Somebody's joining date, which leave is earned from: for whoever manages
+ * members or approves leave. Empty clears it, and earning then counts from
+ * when their account was made.
+ */
+export function JoiningDialog({ userId, name, onClose }: { userId: string; name: string; onClose: () => void }) {
+  const toast = useToast();
+  const refresh = useRefresh();
+  const today = localToday();
+  const { data } = useQuery({ queryKey: ['leave', 'joining', userId], queryFn: () => leaveApi.joining(userId) });
+  const [date, setDate] = useState<string | null>(null);
+  const value = date ?? data?.joinedOn ?? '';
+  const problem = joiningProblem(value, today);
+  return (
+    <FormDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`${name}'s joining date`}
+      description="Leave is earned from the month they joined. Leave it empty to count from when their account was made."
+      submitLabel="Save"
+      disabledReason={!data ? 'Loading.' : problem ?? undefined}
+      onSubmit={async () => {
+        await leaveApi.setJoining(userId, value || null);
+        refresh();
+        toast.success('Joining date saved.');
+      }}
+    >
+      <JoiningField id="joiningDate" value={value} onChange={setDate} today={today} accountOn={data?.accountOn} />
+    </FormDialog>
+  );
+}
+
+/** The joining date box, with what it means said under it. */
+export function JoiningField({
+  id,
+  value,
+  onChange,
+  today,
+  accountOn,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  today: string;
+  accountOn?: string;
+}) {
+  const problem = joiningProblem(value, today);
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>
+        Joining date <span className="font-normal text-muted-foreground">(optional)</span>
+      </Label>
+      <Input id={id} type="date" value={value} min="1970-01-01" onChange={(e) => onChange(e.target.value)} />
+      {problem ? (
+        <p role="alert" className={cn('text-xs', DANGER_TEXT)}>
+          {problem}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {value
+            ? 'Leave is earned from the month of this date. A date still to come earns nothing until then.'
+            : accountOn
+              ? `Not set: leave is earned from when the account was made, ${longDay(accountOn)}.`
+              : 'Leave is earned from the month of this date.'}
+        </p>
+      )}
+    </div>
   );
 }

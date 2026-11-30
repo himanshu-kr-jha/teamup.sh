@@ -32,7 +32,7 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
 
     // An administrator sets Pat's.
     await page.goto('/organization');
-    await page.getByRole('button', { name: `Company role of ${PEOPLE.pat.name}` }).click();
+    await page.getByRole('button', { name: `Edit ${PEOPLE.pat.name}`, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Company role').fill('Site Reliability Engineer');
     await dialog.getByRole('button', { name: 'Save' }).click();

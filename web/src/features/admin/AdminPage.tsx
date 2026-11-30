@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { OrganizationLeave } from './OrganizationLeave';
+import { JoiningField } from './LeaveSettings';
+import { joiningProblem } from '@/features/leave/leave';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Users,
@@ -56,7 +58,7 @@ import {
 } from '@/shared/components/ui/dialog';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
-import { orgApi, tasksApi } from '@/shared/api/client';
+import { leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -129,6 +131,7 @@ export function AdminPage() {
           <MembersTab
             canMembers={may.members}
             canRoles={may.roles}
+            canLeave={may.leave}
             isOwner={user?.roles?.includes('owner') ?? false}
             currentUserId={user?.id}
             held={user?.permissions}
@@ -197,15 +200,21 @@ export function AdminPage() {
   );
 }
 
+/** What stops a joining date typed in the member dialog from being saved. */
+const joiningProblemText = (date: string) => joiningProblem(date, localToday());
+
 function MembersTab({
   canMembers,
   canRoles,
+  canLeave,
   isOwner,
   currentUserId,
   held,
 }: {
   canMembers: boolean;
   canRoles: boolean;
+  /** Approves leave, and so keeps people's joining dates. */
+  canLeave: boolean;
   isOwner: boolean;
   currentUserId?: string;
   /** What the person looking holds, so they are offered only roles within reach. */
@@ -219,6 +228,10 @@ function MembersTab({
   const [resetFor, setResetFor] = useState<any | null>(null);
   const [titleFor, setTitleFor] = useState<any | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
+  // The joining date, which leave is earned from, is kept by whoever manages
+  // members or approves leave; null until it has loaded.
+  const [joinedDraft, setJoinedDraft] = useState<string | null>(null);
+  const [joinedWas, setJoinedWas] = useState<{ joinedOn: string | null; accountOn: string } | null>(null);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{ outcomes: ImportOutcome[]; mailProblem?: string } | null>(null);
@@ -398,19 +411,28 @@ function MembersTab({
                   <span className="text-xs text-muted-foreground">no roles</span>
                 )}
               </div>
-              {(canMembers || canRoles) && (
+              {(canMembers || canRoles || canLeave) && (
                 <div className="flex flex-wrap gap-2">
-                  {canMembers && (
+                  {(canMembers || canLeave) && (
                     <Button
                       variant="outline"
                       size="sm"
-                      aria-label={`Company role of ${u.name}`}
+                      aria-label={`Edit ${u.name}`}
                       onClick={() => {
                         setTitleDraft(u.jobTitle ?? '');
+                        setJoinedDraft(null);
+                        setJoinedWas(null);
                         setTitleFor(u);
+                        leaveApi
+                          .joining(u.id)
+                          .then((j) => {
+                            setJoinedWas(j);
+                            setJoinedDraft(j.joinedOn ?? '');
+                          })
+                          .catch(() => setJoinedDraft(''));
                       }}
                     >
-                      Company role
+                      Edit
                     </Button>
                   )}
                   {canRoles && (
@@ -466,25 +488,49 @@ function MembersTab({
       <FormDialog
         open={!!titleFor}
         onOpenChange={(o) => !o && setTitleFor(null)}
-        title={`Company role of ${titleFor?.name ?? ''}`}
-        description="What they do here, such as AI/ML Engineer. Everyone in the organization sees it beside their name."
+        title={`Edit ${titleFor?.name ?? ''}`}
+        description={
+          canMembers
+            ? 'Their company role is seen by everyone beside their name. Their joining date is seen only by whoever sees their leave.'
+            : 'Their joining date is seen only by whoever sees their leave.'
+        }
         submitLabel="Save"
+        disabledReason={
+          joinedDraft === null ? 'Loading.' : (joiningProblemText(joinedDraft) ?? undefined)
+        }
         onSubmit={async () => {
-          await orgApi.updateUser(titleFor.id, { jobTitle: titleDraft });
+          if (canMembers && titleDraft !== (titleFor.jobTitle ?? '')) {
+            await orgApi.updateUser(titleFor.id, { jobTitle: titleDraft });
+          }
+          if (joinedDraft !== null && (joinedDraft || null) !== (joinedWas?.joinedOn ?? null)) {
+            await leaveApi.setJoining(titleFor.id, joinedDraft || null);
+            void queryClient.invalidateQueries({ queryKey: ['leave'] });
+          }
           refresh();
-          toast.success('Company role saved.');
+          toast.success('Saved.');
         }}
       >
-        <div className="space-y-2">
-          <Label htmlFor="memberJobTitle">Company role</Label>
-          <Input
-            id="memberJobTitle"
-            value={titleDraft}
-            maxLength={80}
-            placeholder="For example, AI/ML Engineer"
-            onChange={(e) => setTitleDraft(e.target.value)}
+        {canMembers && (
+          <div className="space-y-2">
+            <Label htmlFor="memberJobTitle">Company role</Label>
+            <Input
+              id="memberJobTitle"
+              value={titleDraft}
+              maxLength={80}
+              placeholder="For example, AI/ML Engineer"
+              onChange={(e) => setTitleDraft(e.target.value)}
+            />
+          </div>
+        )}
+        {joinedDraft !== null && (
+          <JoiningField
+            id="memberJoinedOn"
+            value={joinedDraft}
+            onChange={setJoinedDraft}
+            today={localToday()}
+            accountOn={joinedWas?.accountOn}
           />
-        </div>
+        )}
       </FormDialog>
 
       <FormDialog

@@ -35,6 +35,7 @@ import {
   describeChange,
   describeLeave,
   draftFrom,
+  joiningText,
   leaveDraftBody,
   leaveDraftProblem,
   ownRemoval,
@@ -144,6 +145,7 @@ export function LeaveBalances({ compact = false }: { compact?: boolean }) {
   return (
     <section aria-label="Your balance" className="space-y-2">
       {!compact && <h2 className="text-sm font-semibold">Your balance in {data.year}</h2>}
+      <YourJoining />
       <ul className={cn('grid gap-2', !compact && 'sm:grid-cols-2')}>
         {data.balances.map((b) => (
           <BalanceCard key={b.typeId} balance={b} />
@@ -151,10 +153,22 @@ export function LeaveBalances({ compact = false }: { compact?: boolean }) {
       </ul>
       {!compact && (
         <p className="text-xs text-muted-foreground">
-          Days are earned a twelfth a month, on the 1st. Only working days count, and never a holiday.
+          Days are earned a twelfth a month, on the 1st, from the month you joined. Only working days count, and never a
+          holiday.
         </p>
       )}
     </section>
+  );
+}
+
+/** Your joining date, read only: whoever keeps allowances sets it. */
+function YourJoining() {
+  const { data } = useQuery({ queryKey: ['leave', 'joining', 'me'], queryFn: () => leaveApi.joining() });
+  if (!data) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="your-joining-date">
+      {joiningText(data)}
+    </p>
   );
 }
 
@@ -388,6 +402,9 @@ function useRefreshLeave() {
   };
 }
 
+/** The choice that leaves old leave without a type. */
+const NO_TYPE = 'none';
+
 /** The types somebody can pick now, and the one a record already has even if archived since. */
 function pickableTypes(types: LeaveType[], keep?: string | null): LeaveType[] {
   return types.filter((t) => !t.archived || t.id === keep);
@@ -409,22 +426,25 @@ function LeaveDialog({
   const { data: typeData } = useLeaveTypes();
   const types = pickableTypes(typeData?.types ?? [], record?.typeId);
   const [who, setWho] = useState(record?.userId ?? people[0]?.id ?? '');
-  const [typeId, setTypeId] = useState(record?.typeId ?? '');
+  // Leave from before types starts with none chosen, which keeps it uncounted.
+  const [typeId, setTypeId] = useState(record ? (record.typeId ?? NO_TYPE) : '');
+  const typeChosen = typeId && typeId !== NO_TYPE ? typeId : null;
   const [draft, setDraft] = useState<LeaveDraft>(
     record ? draftFrom(record) : { half: false, startsOn: today, endsOn: today, part: 'morning', note: '' }
   );
   const set = (changes: Partial<LeaveDraft>) => setDraft((d) => ({ ...d, ...changes }));
   const subject = record?.userId ?? who;
   const forSomebodyElse = subject !== people[0]?.id;
-  // Old leave has no type, and keeps having none.
-  const needsType = types.length > 0 && !(record && record.typeId === null);
+  const needsType = types.length > 0;
+  // Old leave can be given a type, or left without one; new leave needs one.
+  const untyped = !!record && record.typeId === null;
   const problem = leaveDraftProblem(draft) ?? (needsType && !typeId ? 'Pick a type of leave.' : null);
   const whoOptions = usePersonOptions(people, { label: youFirst });
   const body = leaveDraftBody(draft);
 
   const { data: quote } = useQuery({
-    queryKey: ['leave', 'quote', subject, typeId, body.startsOn, body.endsOn, body.part, record?.id],
-    queryFn: () => leaveApi.quote({ ...body, userId: subject, typeId: typeId || null, leaveId: record?.id }),
+    queryKey: ['leave', 'quote', subject, typeChosen, body.startsOn, body.endsOn, body.part, record?.id],
+    queryFn: () => leaveApi.quote({ ...body, userId: subject, typeId: typeChosen, leaveId: record?.id }),
     enabled: !leaveDraftProblem(draft) && !!subject,
     staleTime: 10_000,
   });
@@ -449,7 +469,7 @@ function LeaveDialog({
       submitLabel={record ? 'Save' : forSomebodyElse ? 'Add leave' : 'Ask for leave'}
       disabledReason={problem ?? undefined}
       onSubmit={async () => {
-        const data = { ...body, typeId: typeId || null };
+        const data = { ...body, typeId: typeChosen };
         const res = record ? await leaveApi.change(record.id, data) : await leaveApi.add({ ...data, userId: who });
         refresh();
         if (res.data.status === 'pending') toast.success(record ? 'Change asked for.' : 'Leave asked for. Your manager is told.');
@@ -471,6 +491,7 @@ function LeaveDialog({
               <SelectValue placeholder="Pick a type" />
             </SelectTrigger>
             <SelectContent>
+              {untyped && <SelectItem value={NO_TYPE}>No type (not counted)</SelectItem>}
               {types.map((t) => (
                 <SelectItem key={t.id} value={t.id}>
                   {t.name}
@@ -478,6 +499,11 @@ function LeaveDialog({
               ))}
             </SelectContent>
           </Select>
+          {typeId === NO_TYPE && (
+            <p className="text-xs text-muted-foreground">
+              This leave is from before leave types, so it counts against nothing. Give it a type to count it from now on.
+            </p>
+          )}
         </div>
       )}
 

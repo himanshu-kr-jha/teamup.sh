@@ -86,7 +86,7 @@ func left(b Balance) float64 {
 
 // ── allowances ────────────────────────────────────────────────────────────
 
-func TestDaysAreEarnedMonthlyFromJoiningOrFromTheTypeWhicheverIsLater(t *testing.T) {
+func TestDaysAreEarnedMonthlyFromJoiningAndFromTheYearTheTypeWasMade(t *testing.T) {
 	e := newEnv(t)
 	casual := e.leaveType(t, "Casual", f(12), 0, "2025-06-01")
 	sick := e.leaveType(t, "Sick", f(6), 0, "2026-04-20")
@@ -102,9 +102,10 @@ func TestDaysAreEarnedMonthlyFromJoiningOrFromTheTypeWhicheverIsLater(t *testing
 	if b := e.balance(t, e.bob, "member", e.bob, casual.ID); !approxEq(b.Earned, 6) {
 		t.Errorf("Bob earns from the month he joined, got %+v", b)
 	}
-	// Sick was made in April: April to November at half a day a month.
-	if b := e.balance(t, e.ann, "member", e.ann, sick.ID); !approxEq(b.Earned, 4) {
-		t.Errorf("a type made mid-year earns from its month, got %+v", b)
+	// Sick was made in April, and earns the whole of its year: January to
+	// November at half a day a month.
+	if b := e.balance(t, e.ann, "member", e.ann, sick.ID); !approxEq(b.Earned, 5.5) {
+		t.Errorf("a type made mid-year earns from January of that year, got %+v", b)
 	}
 	if b := e.balance(t, e.ann, "member", e.ann, unpaid.ID); b.Left != nil || b.DaysPerYear != nil {
 		t.Errorf("no limit counts nothing, got %+v", b)
@@ -458,5 +459,142 @@ func TestAskedLeaveKeepsCallsAwayAndTurnedDownLeaveDoesNot(t *testing.T) {
 	}
 	if asked.Status != StatusPending {
 		t.Errorf("asked, got %s", asked.Status)
+	}
+}
+
+// ── the joining date ──────────────────────────────────────────────────────
+
+func (e *env) setJoining(t *testing.T, r *gin.Engine, user uuid.UUID, on any, code int) {
+	t.Helper()
+	want(t, do(t, r, http.MethodPut, "/api/leave/joining", map[string]any{"userId": user.String(), "joinedOn": on}), code)
+}
+
+func (e *env) balanceIn(t *testing.T, user, typ uuid.UUID, year string) Balance {
+	t.Helper()
+	w := do(t, e.as(e.org.OwnerID, "owner"), http.MethodGet, "/api/leave/balance?userId="+user.String()+"&year="+year, nil)
+	want(t, w, http.StatusOK)
+	for _, b := range decode[struct {
+		Balances []Balance `json:"balances"`
+	}](t, w).Balances {
+		if b.TypeID == typ {
+			return b
+		}
+	}
+	t.Fatalf("no balance for type %s", typ)
+	return Balance{}
+}
+
+func TestEarningStartsInTheMonthSomebodyJoined(t *testing.T) {
+	e := newEnv(t)
+	// Made in November, so it earns the whole of 2026 and nothing before.
+	casual := e.leaveType(t, "Casual", f(12), 5, "2026-11-10")
+	e.joined(t, e.ann, "2026-11-01")
+	e.joined(t, e.bob, "2026-06-25")
+	e.joined(t, e.cat, "2026-11-01")
+	owner := e.as(e.org.OwnerID, "owner")
+
+	// Ann's account was made in November, but she joined in March.
+	e.setJoining(t, owner, e.ann, "2026-03-09", http.StatusOK)
+	if b := e.balanceIn(t, e.ann, casual.ID, "2026"); !approxEq(b.Earned, 9) {
+		t.Errorf("March to November, got %+v", b)
+	}
+	// Bob has no joining date: from the month his account was made.
+	if b := e.balanceIn(t, e.bob, casual.ID, "2026"); !approxEq(b.Earned, 6) {
+		t.Errorf("June to November, got %+v", b)
+	}
+	// Cat joined in 2020, but the type was made in 2026: nothing for 2025,
+	// and so nothing carried over, only this year's eleven months.
+	e.setJoining(t, owner, e.cat, "2020-02-01", http.StatusOK)
+	if b := e.balanceIn(t, e.cat, casual.ID, "2025"); b.Earned != 0 || left(b) != 0 {
+		t.Errorf("nothing earned in 2025, got %+v", b)
+	}
+	if b := e.balanceIn(t, e.cat, casual.ID, "2026"); !approxEq(b.Earned, 11) || b.Carried != 0 {
+		t.Errorf("all of 2026 so far and nothing carried, got %+v", b)
+	}
+
+	// Somebody starting next month earns nothing yet.
+	e.setJoining(t, owner, e.bob, "2026-12-01", http.StatusOK)
+	if b := e.balanceIn(t, e.bob, casual.ID, "2026"); b.Earned != 0 {
+		t.Errorf("not started yet, got %+v", b)
+	}
+	// Clearing it goes back to the account's month.
+	e.setJoining(t, owner, e.bob, nil, http.StatusOK)
+	if b := e.balanceIn(t, e.bob, casual.ID, "2026"); !approxEq(b.Earned, 6) {
+		t.Errorf("back to June, got %+v", b)
+	}
+
+	// The balances table says it.
+	w := do(t, owner, http.MethodGet, "/api/leave/balances", nil)
+	want(t, w, http.StatusOK)
+	for _, p := range decode[struct {
+		People []PersonBalances `json:"people"`
+	}](t, w).People {
+		if p.UserID == e.ann && (p.JoinedOn == nil || *p.JoinedOn != "2026-03-09" || p.AccountOn != "2026-11-01") {
+			t.Errorf("Ann joined on 9 March, account made 1 November, got %+v", p)
+		}
+		if p.UserID == e.bob && p.JoinedOn != nil {
+			t.Errorf("Bob has none, got %+v", p)
+		}
+	}
+}
+
+func TestTheJoiningDateIsKeptByWhoeverKeepsAllowances(t *testing.T) {
+	e := newEnv(t)
+	hr := e.person(t, "Hana Hr", "member")
+	e.setJoining(t, e.asWith(hr, "leave.approve"), e.ann, "2025-01-06", http.StatusOK)
+	e.setJoining(t, e.asWith(hr, "members.manage"), e.ann, "2025-01-07", http.StatusOK)
+	e.setJoining(t, e.as(e.mgr, "manager"), e.ann, "2024-01-01", http.StatusForbidden)
+	e.setJoining(t, e.as(e.ann, "member"), e.ann, "2024-01-01", http.StatusForbidden)
+	owner := e.as(e.org.OwnerID, "owner")
+	e.setJoining(t, owner, e.ann, "1969-12-31", http.StatusBadRequest)
+	e.setJoining(t, owner, e.ann, "2027-11-17", http.StatusBadRequest)
+	e.setJoining(t, owner, e.ann, "2027-11-16", http.StatusOK)
+	e.setJoining(t, owner, e.ann, "16/11/2026", http.StatusBadRequest)
+
+	// She, and her manager, read it; a colleague does not.
+	for _, r := range []*gin.Engine{e.as(e.ann, "member"), e.as(e.mgr, "manager")} {
+		w := do(t, r, http.MethodGet, "/api/leave/joining?userId="+e.ann.String(), nil)
+		want(t, w, http.StatusOK)
+		if got := decode[Joining](t, w); got.JoinedOn == nil || *got.JoinedOn != "2027-11-16" {
+			t.Errorf("got %+v", got)
+		}
+	}
+	want(t, do(t, e.as(e.cat, "member"), http.MethodGet, "/api/leave/joining?userId="+e.ann.String(), nil), http.StatusNotFound)
+}
+
+// ── old leave given a type ────────────────────────────────────────────────
+
+func TestOldLeaveCanBeGivenATypeAndThenCounts(t *testing.T) {
+	e := newEnv(t)
+	// Approved before there were types: Monday 2 to Wednesday 4 November.
+	old := e.add(t, e.mgr, "manager", map[string]any{"userId": e.ann.String(), "startsOn": "2026-11-02", "endsOn": "2026-11-04"})
+	casual := e.leaveType(t, "Casual", f(12), 0, "2026-01-01")
+	e.joined(t, e.ann, "2024-03-01")
+	before := e.balance(t, e.ann, "member", e.ann, casual.ID)
+
+	// An administrator gives it a type: it counts, and stays approved.
+	path := "/api/leave/" + old.ID.String()
+	w := do(t, e.as(e.org.OwnerID, "owner"), http.MethodPatch, path,
+		map[string]any{"startsOn": "2026-11-02", "endsOn": "2026-11-04", "typeId": casual.ID.String()})
+	want(t, w, http.StatusOK)
+	if got := decode[Leave](t, w); got.Status != StatusApproved || got.TypeID == nil || *got.TypeID != casual.ID {
+		t.Errorf("typed and still approved, got %+v", got)
+	}
+	after := e.balance(t, e.ann, "member", e.ann, casual.ID)
+	if !approxEq(after.Used-before.Used, 3) || !approxEq(left(before)-left(after), 3) {
+		t.Errorf("three days more used, before %+v after %+v", before, after)
+	}
+
+	// Her own change to another old record asks for it again. (Made typed, as
+	// new leave has to be now, then untyped as if it were from before.)
+	mine := e.add(t, e.mgr, "manager", map[string]any{"userId": e.ann.String(), "startsOn": "2026-11-09", "endsOn": "2026-11-09", "typeId": casual.ID.String()})
+	if _, err := e.pool.Exec(context.Background(), `UPDATE leave_periods SET type_id = NULL WHERE id = $1`, mine.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = do(t, e.as(e.ann, "member"), http.MethodPatch, "/api/leave/"+mine.ID.String(),
+		map[string]any{"startsOn": "2026-11-09", "endsOn": "2026-11-09", "typeId": casual.ID.String()})
+	want(t, w, http.StatusOK)
+	if got := decode[Leave](t, w); got.Status != StatusPending {
+		t.Errorf("her own change is asked for, got %+v", got)
 	}
 }

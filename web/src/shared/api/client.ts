@@ -1047,7 +1047,17 @@ export interface LeaveAllowanceChange {
 export interface PersonBalances {
   userId: string;
   name: string;
+  /** Their joining date, null when it is not set. */
+  joinedOn: string | null;
+  /** The day their account was made, which leave is earned from when there is no joining date. */
+  accountOn: string;
   balances: LeaveBalance[];
+}
+
+/** When somebody joined, which leave is earned from. */
+export interface Joining {
+  joinedOn: string | null;
+  accountOn: string;
 }
 
 export interface Holiday {
@@ -1085,6 +1095,11 @@ export const leaveApi = {
   allowances: (userId: string) => getList<LeaveAllowanceChange>('/leave/allowances', 'changes', { userId }),
   setRate: (data: { userId: string; typeId: string; days: number | null; reason?: string }) => api.post('/leave/allowances/rate', data),
   adjust: (data: { userId: string; typeId: string; days: number; reason: string }) => api.post('/leave/allowances/adjust', data),
+  /** Somebody's joining date: your own without a userId. */
+  joining: (userId?: string) => api.get<Joining>('/leave/joining', { params: userId ? { userId } : {} }).then((res) => res.data),
+  /** Sets it, or with null clears it. For whoever keeps allowances. */
+  setJoining: (userId: string, joinedOn: string | null) =>
+    api.put<Joining>('/leave/joining', { userId, joinedOn }).then((res) => res.data),
 };
 
 export const holidaysApi = {
