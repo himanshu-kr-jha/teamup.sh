@@ -26,6 +26,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-01',
+    date: '2026-12-01',
+    title: 'A proper invitation and waiting room for guests',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Guests get a real invitation',
+        body: 'People you invite to a meeting from outside now get an email with your organization\'s logo and name, the meeting, its time in their time zone, who is invited, and a Join meeting button. It comes as a calendar invitation too, so Gmail, Outlook and Apple Mail offer to answer it and add it to their calendar. A new time or a new name updates the event they have, and cancelling takes it off their calendar.',
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'A waiting room for guests',
+        body: 'A guest who opens the link early sees the meeting, its time in their own time zone, how long until it starts or how late it is running, who organizes it and who is invited, and that the note-taker is on if it is. They can check their camera and microphone meanwhile, and they go in by themselves as soon as somebody starts the meeting. A cancelled or finished meeting says so.',
+      },
+    ],
+  },
+  {
     id: '2026-11-29-e',
     date: '2026-11-29',
     title: 'Joining dates, and old leave given a type',
