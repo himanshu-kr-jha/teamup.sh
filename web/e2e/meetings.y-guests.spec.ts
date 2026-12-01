@@ -10,6 +10,9 @@ import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './s
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
 const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
 
+/** A fictional organization's logo: a white peak on teal, 64 pixels square. */
+const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAyklEQVR42u3bMQ7CMBBFQd+Am1JyfRANQgKixNiOvTtPSp8/tbeUyi63632mr/RstrHDUFYd3gQiyvgqhGjjDyFEHb8LIfr4TYQs438ipAbINv4DAQAAAHkBso5/IQA4+QeeAQCQFOA9ANkAvgUgC8BWAKID7AlAVIAjAYgGUBOAKAD/BADA4gAtArAqQMsArAbQIwCrAPQMwOwAIwIwK8DIAMwGcEbeBwAA4J2QV2IAAADwYty9gKsRd0Mux9wOuh51Q5z6orx2xwMP9+Fr03QbegAAAABJRU5ErkJggg==';
+
 /** Whether a page is playing a live audio track from somebody else. */
 const hearing = (page: Page) =>
   page.evaluate(() =>
@@ -206,7 +209,8 @@ test.describe('guests', () => {
   test('the waiting screen says what, when in the guest\'s own zone, how long to go and who, and takes the guest in when it starts', async ({ as }) => {
     test.setTimeout(180_000);
     const owner = await apiAs('owner');
-    const title = `Design review ${Date.now()}`;
+    // A title as a guest would see one; the meeting is found by its id, not its name.
+    const title = 'Quarterly review with Northwind';
     const created = await owner.post('/meetings', {
       title,
       startsAt: iso(minutesFromNow(20)),
@@ -230,6 +234,8 @@ test.describe('guests', () => {
           : { enabled: false, llmProvider: 'anthropic' },
       });
     await notetaker(true);
+    // With the organization's logo too, which the page's top bar shows with its name.
+    await owner.ctx.put('/api/org/branding', { data: { color: '', logo: LOGO } });
     try {
       // Every width and theme, before it starts.
       for (const view of [
@@ -242,6 +248,8 @@ test.describe('guests', () => {
         await look.page.goto(link.directPath);
         await expect(look.page.getByRole('heading', { name: title })).toBeVisible();
         await expect(look.page.getByText(/^Join .+'s meeting$/)).toBeVisible();
+        await expect(look.page.getByTestId('guest-brand').getByTestId('brand-logo')).toBeVisible();
+        await expect(look.page.getByTestId('guest-brand')).toContainText('E2E Org');
         await expect(look.page.getByTestId('guest-countdown')).toHaveText(/^Starts in (19|20) minutes$/);
         // The browser's own zone, by name and offset.
         const zone = await look.page.evaluate(() => {
@@ -262,6 +270,7 @@ test.describe('guests', () => {
       }
     } finally {
       await notetaker(false);
+      await owner.ctx.put('/api/org/branding', { data: { color: '', logo: '' } });
     }
 
     // Running late: past its start with nobody there yet.
@@ -287,7 +296,7 @@ test.describe('guests', () => {
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
 
     // A cancelled meeting says so instead.
-    const other = await owner.post('/meetings', { title: `Kickoff ${Date.now()}`, startsAt: iso(minutesFromNow(60)), endsAt: iso(minutesFromNow(90)), inviteeIds: [] });
+    const other = await owner.post('/meetings', { title: 'Kickoff with Northwind', startsAt: iso(minutesFromNow(60)), endsAt: iso(minutesFromNow(90)), inviteeIds: [] });
     const otherLink = await owner.post(`/calls/${other.meeting.id}/guest-invites`, { emails: ['fay@northwind.test'], timeZone: 'UTC' });
     await owner.call('delete', `/meetings/${other.meeting.id}`);
     await guest.page.goto(otherLink.directPath);

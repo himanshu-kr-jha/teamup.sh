@@ -11,6 +11,7 @@ import { DisconnectReason } from "livekit-client";
 import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
+import { useBranding } from "@/features/branding/useBranding";
 import { guestApi, type GuestMeeting } from "@/shared/api/client";
 import { apiErrorMessage } from "@/shared/api/errors";
 import { BlockedAudioPrompt, liveKitURL, useToastsAbove } from "./ActiveCallProvider";
@@ -129,7 +130,7 @@ export function GuestJoinPage() {
   return (
     <div className="flex min-h-viewport flex-col bg-background">
       <header className="flex h-14 shrink-0 items-center border-b border-border px-4">
-        <BrandMark />
+        <GuestBrand organization={meeting?.organization} />
       </header>
       <main
         className={
@@ -141,6 +142,30 @@ export function GuestJoinPage() {
         <div className={wide ? "w-full max-w-5xl" : "w-full max-w-sm"}>{body}</div>
       </main>
     </div>
+  );
+}
+
+/**
+ * Whose meeting this is, at the top of the page: the organization's logo and
+ * name, as the invitation email has them. Without a logo the name alone, and
+ * TeamUp's own mark only when there is not even a name to show.
+ */
+function GuestBrand({ organization }: { organization?: string }) {
+  const branding = useBranding();
+  const name = organization || (branding?.logoUrl ? branding.name : "");
+  if (!name) return <BrandMark />;
+  return (
+    <span className="flex min-w-0 items-center gap-2.5" data-testid="guest-brand">
+      {branding?.logoUrl && (
+        <img
+          src={branding.logoUrl}
+          alt=""
+          className="h-8 max-w-[8rem] shrink-0 rounded object-contain"
+          data-testid="brand-logo"
+        />
+      )}
+      <span className="truncate text-lg font-bold">{name}</span>
+    </span>
   );
 }
 
