@@ -46,6 +46,9 @@ func (m *sentMail) to(addr string) []mail.Message {
 
 func token(path string) string { return strings.TrimPrefix(path, "/join/") }
 
+// unfoldICS joins an iCalendar object's folded lines back up.
+func unfoldICS(ics string) string { return strings.ReplaceAll(ics, "\r\n ", "") }
+
 func TestTheDirectLinkNeedsNoPasscodeAndTheOtherStillDoes(t *testing.T) {
 	e := newLK(t)
 	org := e.person(t, "Olga Organizer", "member")
@@ -169,22 +172,51 @@ func TestInvitingByEmailTurnsTheLinkOnAndSendsBothLinks(t *testing.T) {
 		t.Fatalf("one email to Pat: %d", len(got))
 	}
 	body := got[0].Body
-	for _, want := range []string{"Olga Organizer", "\"Pitch\"", "Monday 9 November 2026, 10:00 to 10:30 (Asia/Kolkata)",
+	for _, want := range []string{"Olga Organizer from", "Pitch", "Monday 9 November 2026", "10:00 AM - 10:30 AM (IST, Asia/Kolkata), 30 minutes",
+		"Ivan Invited, you and 1 other guest", "no account needed",
 		"https://teamup.example" + link.DirectPath, "https://teamup.example" + link.Path, "passcode " + link.Passcode} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the invitation lacks %q:\n%s", want, body)
 		}
 	}
-	if got[0].Subject != "Invitation: Pitch" {
-		t.Errorf("subject: %q", got[0].Subject)
+	if strings.Contains(body, "lee@agency.test") || strings.Contains(got[0].HTML, "lee@agency.test") {
+		t.Error("one guest's invitation names another guest's address")
+	}
+	if want := "Invitation: Pitch @ Mon 9 Nov 2026, 10:00 AM - 10:30 AM (IST)"; got[0].Subject != want {
+		t.Errorf("subject: %q, want %q", got[0].Subject, want)
+	}
+	if got[0].Calendar == nil || got[0].Calendar.Method != "REQUEST" {
+		t.Fatalf("no calendar invitation: %+v", got[0].Calendar)
+	}
+	ics := unfoldICS(got[0].Calendar.ICS)
+	for _, want := range []string{"UID:" + call.ID.String() + "@teamup.example", "SEQUENCE:0", "DTSTART:20261109T043000Z", "DTEND:20261109T050000Z",
+		"SUMMARY:Pitch", "URL:https://teamup.example" + link.DirectPath, "ATTENDEE;", "RSVP=TRUE", ":mailto:pat@client.test", "ORGANIZER;CN=Olga Organizer:mailto:"} {
+		if !strings.Contains(ics, want) {
+			t.Errorf("the event lacks %q:\n%s", want, ics)
+		}
+	}
+	if !strings.Contains(got[0].HTML, ">Join meeting</a>") || !strings.Contains(got[0].HTML, `href="https://teamup.example`+link.DirectPath+`"`) {
+		t.Errorf("the HTML has no button to join:\n%s", got[0].HTML)
+	}
+	if !strings.HasPrefix(got[0].FromName, "Olga Organizer via ") || got[0].ReplyTo == "" {
+		t.Errorf("sent as %q, answers to %q", got[0].FromName, got[0].ReplyTo)
 	}
 
-	// Moved, then cancelled: each is told.
+	// Moved, then cancelled: each is told, as a newer version of the same event.
 	e.svc.GuestsMeetingChanged(ctx, e.org.ID, call.ID, false)
 	e.svc.GuestsMeetingChanged(ctx, e.org.ID, call.ID, true)
 	got = mailer.to("lee@agency.test")
-	if len(got) != 3 || got[1].Subject != "Updated: Pitch" || got[2].Subject != "Cancelled: Pitch" || strings.Contains(got[2].Body, "/join/") {
-		t.Errorf("invited, moved, cancelled: %+v", got)
+	if len(got) != 3 || !strings.HasPrefix(got[1].Subject, "Updated: Pitch @ ") || !strings.HasPrefix(got[2].Subject, "Cancelled: Pitch @ ") ||
+		strings.Contains(got[2].Body, "/join/") || strings.Contains(got[2].HTML, "/join/") {
+		t.Fatalf("invited, moved, cancelled: %+v", got)
+	}
+	moved, cancelled := unfoldICS(got[1].Calendar.ICS), unfoldICS(got[2].Calendar.ICS)
+	if !strings.Contains(moved, "METHOD:REQUEST") || !strings.Contains(moved, "SEQUENCE:1") || !strings.Contains(got[1].HTML, "This meeting has changed") {
+		t.Errorf("the change is not a newer version:\n%s", moved)
+	}
+	if got[2].Calendar.Method != "CANCEL" || !strings.Contains(cancelled, "STATUS:CANCELLED") || !strings.Contains(cancelled, "SEQUENCE:2") ||
+		!strings.Contains(cancelled, "UID:"+call.ID.String()+"@teamup.example") {
+		t.Errorf("the cancellation does not take the same event away:\n%s", cancelled)
 	}
 
 	// Taken off the list, Lee hears nothing more.
