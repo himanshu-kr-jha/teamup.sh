@@ -89,7 +89,9 @@ type GuestLinkChange struct {
 	NewLink bool `json:"newLink"`
 }
 
-// GuestMeeting is what the guest page shows before anybody has a passcode.
+// GuestMeeting is what the guest page shows before anybody has a passcode:
+// what the invitation email says, and no more. Nobody's email address, and
+// nothing else about the organization.
 type GuestMeeting struct {
 	Title            string     `json:"title"`
 	Organization     string     `json:"organization"`
@@ -97,7 +99,32 @@ type GuestMeeting struct {
 	EndsAt           *time.Time `json:"endsAt,omitempty"`
 	State            string     `json:"state"` // waiting, open or ended
 	PasscodeRequired bool       `json:"passcodeRequired"`
+	// Organizer is who made the meeting, by name.
+	Organizer string `json:"organizer,omitempty"`
+	// Cancelled says an ended meeting was called off rather than held.
+	Cancelled bool `json:"cancelled,omitempty"`
+	// Notes says the note-taker transcribes the meeting; Recording, that it
+	// is being recorded. Both are what joining agrees to.
+	Notes     bool `json:"notes"`
+	Recording bool `json:"recording"`
+	// Who is invited and who is in, by name, on a link that needs no
+	// passcode: a link that asks for one says nothing about the people
+	// until it is given. Members of the organization are named (the
+	// organizer left out, being named above); guests from outside are only
+	// counted. Present is set while the meeting is on.
+	Invited       []GuestPerson `json:"invited,omitempty"`
+	InvitedMore   int           `json:"invitedMore,omitempty"`
+	GuestsInvited int           `json:"guestsInvited,omitempty"`
+	Present       []GuestPerson `json:"present,omitempty"`
 }
+
+// GuestPerson is somebody from the organization as a guest sees them: a name.
+type GuestPerson struct {
+	Name string `json:"name"`
+}
+
+// maxGuestPeople is as many names as the guest page lists.
+const maxGuestPeople = 12
 
 // GuestJoin is what a guest needs to enter the room.
 type GuestJoin struct {
@@ -317,12 +344,65 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 		return nil, ErrNoGuestLink
 	}
 	m := &GuestMeeting{Title: "Meeting", StartsAt: call.ScheduledStart, EndsAt: call.ScheduledEnd,
-		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct}
+		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct,
+		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled",
+		Recording: call.RecordingStatus != nil && *call.RecordingStatus == "recording"}
 	if call.Title != nil && *call.Title != "" {
 		m.Title = *call.Title
 	}
 	_ = s.db.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, link.orgID).Scan(&m.Organization)
+	if m.State == "ended" {
+		return m, nil
+	}
+	if st, err := s.notesOf(ctx, nil, link.orgID, link.callID); err == nil {
+		m.Notes = st.Available && st.On
+	}
+	if m.PasscodeRequired {
+		return m, nil
+	}
+	if err := s.guestPeople(ctx, call, m); err != nil {
+		return nil, err
+	}
 	return m, nil
+}
+
+// guestPeople fills in who is invited and, while the meeting is on, who is in.
+func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeeting) error {
+	rows, err := s.db.Query(ctx, `
+		SELECT p.user_id, u.name, p.joined_at IS NOT NULL AND p.left_at IS NULL
+		FROM call_participants p JOIN users u ON u.id = p.user_id
+		WHERE p.call_id = $1
+		ORDER BY u.name, u.id`, call.ID)
+	if err != nil {
+		return fmt.Errorf("read who is invited: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var name string
+		var in bool
+		if err := rows.Scan(&id, &name, &in); err != nil {
+			return err
+		}
+		if in && m.State == "open" {
+			m.Present = append(m.Present, GuestPerson{Name: name})
+		}
+		if id == call.CreatedBy {
+			continue
+		}
+		if len(m.Invited) < maxGuestPeople {
+			m.Invited = append(m.Invited, GuestPerson{Name: name})
+		} else {
+			m.InvitedMore++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(m.Present) > maxGuestPeople {
+		m.Present = m.Present[:maxGuestPeople]
+	}
+	return s.db.QueryRow(ctx, `SELECT COUNT(*) FROM call_guest_invites WHERE call_id = $1`, call.ID).Scan(&m.GuestsInvited)
 }
 
 // JoinAsGuest lets somebody into the meeting behind a guest link under the name

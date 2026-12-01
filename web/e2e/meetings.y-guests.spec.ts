@@ -10,6 +10,9 @@ import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './s
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
 const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
 
+/** A fictional organization's logo: a white peak on teal, 64 pixels square. */
+const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAyklEQVR42u3bMQ7CMBBFQd+Am1JyfRANQgKixNiOvTtPSp8/tbeUyi63632mr/RstrHDUFYd3gQiyvgqhGjjDyFEHb8LIfr4TYQs438ipAbINv4DAQAAAHkBso5/IQA4+QeeAQCQFOA9ANkAvgUgC8BWAKID7AlAVIAjAYgGUBOAKAD/BADA4gAtArAqQMsArAbQIwCrAPQMwOwAIwIwK8DIAMwGcEbeBwAA4J2QV2IAAADwYty9gKsRd0Mux9wOuh51Q5z6orx2xwMP9+Fr03QbegAAAABJRU5ErkJggg==';
+
 /** Whether a page is playing a live audio track from somebody else. */
 const hearing = (page: Page) =>
   page.evaluate(() =>
@@ -50,26 +53,29 @@ test.describe('guests', () => {
     expect(seen.passcode).toBe(passcode);
     expect(seen.canManage).toBe(false);
 
-    // A guest with no account opens it before the meeting has started.
+    // A guest with no account opens it before the meeting has started. The link
+    // that asks for a passcode names nobody until it is given.
     const guest = await as('sam', { signedOut: true });
     await guest.page.goto(new URL(url).pathname);
     await expect(guest.page.getByRole('heading', { name: title })).toBeVisible();
-    const join = guest.page.getByRole('button', { name: /Join the meeting|Waiting for the meeting to start/ });
-    await expect(join).toHaveText('Waiting for the meeting to start');
+    await expect(guest.page.getByTestId('guest-countdown')).toHaveText(/^Starts in (9|10) minutes$/);
+    await expect(guest.page.getByTestId('guest-invited')).toHaveCount(0);
+    const join = guest.page.getByRole('button', { name: 'Join when it starts' });
     await expect(join).toBeDisabled();
     await guest.page.getByLabel('Your name').fill('Pat Partner');
     await guest.page.getByLabel('Passcode').fill('000000');
 
-    // The organizer starts it, and the waiting page lets the guest in.
-    await olivia.page.goto(`/calls/${id}`);
-    await olivia.page.getByRole('button', { name: /^Join( now)?$/ }).click();
-    await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
-    await expect(join).toHaveText('Join the meeting', { timeout: 15_000 });
-
+    // A wrong passcode is caught while waiting, not only once it starts.
     await join.click();
     await expect(guest.page.getByRole('alert')).toContainText('passcode is not right');
     await guest.page.getByLabel('Passcode').fill(passcode);
     await join.click();
+    await expect(guest.page.getByTestId('guest-armed')).toContainText('You join by yourself as soon as the meeting starts');
+
+    // The organizer starts it, and the waiting page takes the guest in.
+    await olivia.page.goto(`/calls/${id}`);
+    await olivia.page.getByRole('button', { name: /^Join( now)?$/ }).click();
+    await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByRole('button', { name: 'Leave' })).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByText('Pat Partner (guest) (you)')).toBeVisible({ timeout: 20_000 });
     await expect(guest.page.getByText('Olivia Owner', { exact: true })).toBeVisible();
@@ -119,15 +125,18 @@ test.describe('guests', () => {
       await dialog.getByRole('button', { name: /^Schedule( anyway)?$/ }).click();
       await expect(olivia.page.getByText(/guest has been emailed an invitation/).first()).toBeVisible();
 
-      // The guest's email has the direct link, and the passcode one as a fallback.
+      // The guest's email has the direct link, and the passcode one as a fallback,
+      // as text, as HTML with a button, and as a calendar invitation.
       let body = '';
+      let message: { ID: string; HTML: string; Subject: string } | undefined;
       await expect
         .poll(async () => {
           const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${guestEmail}"`)}`);
           const found = ((await res.json()).messages ?? []) as Array<{ ID: string; Subject: string }>;
-          const invite = found.find((m) => m.Subject === `Invitation: ${title}`);
+          const invite = found.find((m) => m.Subject.startsWith(`Invitation: ${title} @ `));
           if (!invite) return '';
-          body = (await (await fetch(`${MAILPIT}/api/v1/message/${invite.ID}`)).json()).Text as string;
+          message = await (await fetch(`${MAILPIT}/api/v1/message/${invite.ID}`)).json();
+          body = (message as unknown as { Text: string }).Text;
           return body;
         }, { timeout: 30_000 })
         .toContain('no account needed');
@@ -135,6 +144,23 @@ test.describe('guests', () => {
       expect(links).toHaveLength(2);
       expect(body).toMatch(/enter the passcode \d{6}/);
       const direct = new URL(links[0]).pathname;
+      expect(message!.Subject).toMatch(/ @ \w{3} \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2} [AP]M - \d{1,2}:\d{2} [AP]M \(.+\)$/);
+      expect(message!.HTML).toContain('>Join meeting</a>');
+      expect(message!.HTML).toContain(`href="${links[0]}"`);
+      expect(message!.HTML).toContain('Olivia Owner from');
+      const raw = await (await fetch(`${MAILPIT}/api/v1/message/${message!.ID}/raw`)).text();
+      expect(raw).toContain('Content-Type: text/calendar; charset=utf-8; method=REQUEST');
+      expect(raw).toContain('filename="invite.ics"');
+      const ics = Buffer.from(
+        raw.split('Content-Type: text/calendar; charset=utf-8; method=REQUEST')[1].split('\r\n\r\n')[1].split('\r\n--')[0].replace(/\s+/g, ''),
+        'base64'
+      )
+        .toString('utf8')
+        .replace(/\r\n /g, '');
+      expect(ics).toContain('METHOD:REQUEST');
+      expect(ics).toContain(`SUMMARY:${title}`);
+      expect(ics).toContain(`URL:${links[0]}`);
+      expect(ics).toMatch(new RegExp(`ATTENDEE;.*RSVP=TRUE.*:mailto:${guestEmail.replace(/[.]/g, '\\.')}`));
 
       // The organizer starts it.
       const id = sql(`SELECT id FROM calls WHERE title = '${title}'`);
@@ -178,5 +204,105 @@ test.describe('guests', () => {
       sql(`DELETE FROM org_configs WHERE key = 'smtp'`);
       await owner.dispose();
     }
+  });
+
+  test('the waiting screen says what, when in the guest\'s own zone, how long to go and who, and takes the guest in when it starts', async ({ as }) => {
+    test.setTimeout(180_000);
+    const owner = await apiAs('owner');
+    // A title as a guest would see one; the meeting is found by its id, not its name.
+    const title = 'Quarterly review with Northwind';
+    const created = await owner.post('/meetings', {
+      title,
+      startsAt: iso(minutesFromNow(20)),
+      endsAt: iso(minutesFromNow(50)),
+      inviteeIds: [idOf('alice'), idOf('pat')],
+    });
+    const id = created.meeting.id as string;
+    // Two people from outside, listed without mail set up: the guests only counted.
+    const link = await owner.post(`/calls/${id}/guest-invites`, {
+      emails: [`dana-${Date.now()}@northwind.test`, `eli-${Date.now()}@northwind.test`],
+      timeZone: 'UTC',
+    });
+    const shots = process.env.E2E_GUEST_SHOTS;
+
+    // With the note-taker set up, joining agrees to it, and the page says so. It is
+    // turned off again before anybody joins, so no call has a note-taker in it.
+    const notetaker = (enabled: boolean) =>
+      owner.ctx.put('/api/org/notetaker', {
+        data: enabled
+          ? { enabled: true, onlyWhenAsked: false, sttKey: 'sk-sarvam-test', sttBaseUrl: 'http://127.0.0.1:9', llmProvider: 'anthropic', llmKey: 'sk-ant-test', llmBaseUrl: 'http://127.0.0.1:9' }
+          : { enabled: false, llmProvider: 'anthropic' },
+      });
+    await notetaker(true);
+    // With the organization's logo too, which the page's top bar shows with its name.
+    await owner.ctx.put('/api/org/branding', { data: { color: '', logo: LOGO } });
+    try {
+      // Every width and theme, before it starts.
+      for (const view of [
+        { theme: 'light' as const, width: 1280, name: 'desktop-light' },
+        { theme: 'dark' as const, width: 1280, name: 'desktop-dark' },
+        { theme: 'light' as const, phone: 'iphone' as const, name: 'phone-light' },
+        { theme: 'dark' as const, phone: 'android' as const, name: 'phone-dark' },
+      ]) {
+        const look = await as('sam', { signedOut: true, theme: view.theme, width: view.width, phone: view.phone });
+        await look.page.goto(link.directPath);
+        await expect(look.page.getByRole('heading', { name: title })).toBeVisible();
+        await expect(look.page.getByText(/^Join .+'s meeting$/)).toBeVisible();
+        await expect(look.page.getByTestId('guest-brand').getByTestId('brand-logo')).toBeVisible();
+        await expect(look.page.getByTestId('guest-brand')).toContainText('E2E Org');
+        await expect(look.page.getByTestId('guest-countdown')).toHaveText(/^Starts in (19|20) minutes$/);
+        // The browser's own zone, by name and offset.
+        const zone = await look.page.evaluate(() => {
+          const part = (style: 'long' | 'shortOffset') =>
+            new Intl.DateTimeFormat('en-US', { timeZoneName: style }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')!.value;
+          return `${part('long')} (${part('shortOffset')})`;
+        });
+        await expect(look.page.getByTestId('guest-zone')).toHaveText(zone);
+        await expect(look.page.getByTestId('guest-consent')).toHaveText(/^By joining you agree that this meeting is transcribed\./);
+        await expect(look.page.getByText('Olivia Owner', { exact: true })).toBeVisible();
+        await expect(look.page.getByTestId('guest-invited')).toHaveText('Alice Archer, Pat Platform and 2 guests');
+        await expect(look.page.getByText(/northwind\.test/)).toHaveCount(0);
+        await expect(look.page.getByRole('button', { name: 'Join when it starts' })).toBeDisabled();
+        // Nothing runs off the side of a phone.
+        expect(await look.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        if (shots) await look.page.screenshot({ path: `${shots}/waiting-${view.name}.png`, fullPage: true });
+        await look.context.close();
+      }
+    } finally {
+      await notetaker(false);
+      await owner.ctx.put('/api/org/branding', { data: { color: '', logo: '' } });
+    }
+
+    // Running late: past its start with nobody there yet.
+    sql(`UPDATE calls SET scheduled_start = NOW() - interval '5 minutes 10 seconds' WHERE id = '${id}'`);
+    const guest = await as('sam', { signedOut: true });
+    await guest.page.goto(link.directPath);
+    await expect(guest.page.getByTestId('guest-countdown')).toHaveText('Running 5 minutes late');
+    await expect(guest.page.getByText('Olivia Owner has not started it yet.')).toBeVisible();
+    if (shots) await guest.page.screenshot({ path: `${shots}/waiting-late-desktop-light.png`, fullPage: true });
+
+    // Ready while waiting, and in by itself when the organizer starts it.
+    await guest.page.getByLabel('Your name').fill('Dana Designer');
+    await guest.page.getByRole('button', { name: 'Join when it starts' }).click();
+    await expect(guest.page.getByTestId('guest-armed')).toBeVisible();
+    if (shots) await guest.page.screenshot({ path: `${shots}/waiting-ready-desktop-light.png`, fullPage: true });
+    const olivia = await as('owner');
+    await olivia.page.goto(`/calls/${id}`);
+    await olivia.page.getByRole('button', { name: /^Join( now)?$/ }).click();
+    await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(olivia.page.getByText('Dana Designer (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
+
+    // A cancelled meeting says so instead.
+    const other = await owner.post('/meetings', { title: 'Kickoff with Northwind', startsAt: iso(minutesFromNow(60)), endsAt: iso(minutesFromNow(90)), inviteeIds: [] });
+    const otherLink = await owner.post(`/calls/${other.meeting.id}/guest-invites`, { emails: ['fay@northwind.test'], timeZone: 'UTC' });
+    await owner.call('delete', `/meetings/${other.meeting.id}`);
+    await guest.page.goto(otherLink.directPath);
+    await expect(guest.page.getByTestId('guest-notice')).toContainText('This meeting was cancelled');
+    await expect(guest.page.getByTestId('guest-notice')).toContainText('Olivia Owner cancelled it.');
+    if (shots) await guest.page.screenshot({ path: `${shots}/cancelled-desktop-light.png`, fullPage: true });
+    await owner.dispose();
   });
 });

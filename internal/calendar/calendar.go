@@ -1089,7 +1089,7 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 		end = *p.EndsAt
 	}
 	moved := !start.Equal(m.StartsAt) || !end.Equal(m.EndsAt)
-	title := m.Title
+	title, oldTitle := m.Title, m.Title
 	if p.Title != nil {
 		title = strings.TrimSpace(*p.Title)
 	}
@@ -1154,9 +1154,11 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	if moved {
 		// The organizer hears about it too when an admin moved their meeting.
 		s.notify(ctx, orgID, append(stayed, m.OrganizerID), actor, "meeting.moved", title+" moved", m)
-		if s.guests != nil {
-			s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
-		}
+	}
+	// Guests from outside were sent the meeting as a calendar event, which a
+	// new name changes as much as a new time.
+	if (moved || title != oldTitle) && s.guests != nil {
+		s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
 	}
 	return m, conflicts, nil
 }

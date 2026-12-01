@@ -365,7 +365,7 @@ function WhoIsHere({ others, me }: { others: CallPerson[]; me: boolean }) {
   );
 }
 
-function Problem({ text }: { text: string }) {
+export function Problem({ text }: { text: string }) {
   return (
     <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
@@ -375,7 +375,7 @@ function Problem({ text }: { text: string }) {
 }
 
 /** Your camera, mirrored as it is to you in the call, so moving left moves left. */
-function PreviewVideo({ track }: { track: LocalVideoTrack }) {
+export function PreviewVideo({ track }: { track: LocalVideoTrack }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -398,7 +398,7 @@ function PreviewVideo({ track }: { track: LocalVideoTrack }) {
 }
 
 /** Devices the browser lists; their names come only once one of them is open. */
-function useDevices() {
+export function useDevices() {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [known, setKnown] = useState(false);
   const refresh = useCallback(async () => {
@@ -423,7 +423,7 @@ function useDevices() {
  * Says at once that the browser has been told not to share the camera or
  * microphone, where it can tell, rather than only after a button does nothing.
  */
-function useBlockedPermissions(onCamera: (p: DeviceProblem) => void, onMic: (p: DeviceProblem) => void) {
+export function useBlockedPermissions(onCamera: (p: DeviceProblem) => void, onMic: (p: DeviceProblem) => void) {
   useEffect(() => {
     let live = true;
     const check = (name: string, report: (p: DeviceProblem) => void) => {
@@ -445,7 +445,7 @@ function useBlockedPermissions(onCamera: (p: DeviceProblem) => void, onMic: (p: 
 }
 
 /** The camera's picture while it is on here, through LiveKit so the background can go on it. */
-function useCameraPreview(on: boolean, deviceId: string | undefined, onProblem: (p: DeviceProblem) => void) {
+export function useCameraPreview(on: boolean, deviceId: string | undefined, onProblem: (p: DeviceProblem) => void) {
   const [track, setTrack] = useState<LocalVideoTrack | undefined>();
   const current = useRef<LocalVideoTrack | undefined>();
   const problemRef = useRef(onProblem);
@@ -487,7 +487,7 @@ function useCameraPreview(on: boolean, deviceId: string | undefined, onProblem: 
  * With noise cancellation on it goes through RNNoise, as it will in the call, so
  * the level is of what the others will hear: a fan behind you hardly moves it.
  */
-function useMicrophone(on: boolean, deviceId: string | undefined, rnnoise: boolean, onProblem: (p: DeviceProblem) => void) {
+export function useMicrophone(on: boolean, deviceId: string | undefined, rnnoise: boolean, onProblem: (p: DeviceProblem) => void) {
   const [stream, setStream] = useState<MediaStream | undefined>();
   const [filtered, setFiltered] = useState(false);
   const current = useRef<{ raw: MediaStream; close?: () => void } | undefined>();
@@ -564,7 +564,7 @@ function useMicrophone(on: boolean, deviceId: string | undefined, rnnoise: boole
  * How loud your microphone is, live: say something and the bar moves. Drawn from
  * its own animation frames, so the rest of the screen is not redrawn for it.
  */
-function MicMeter({ stream }: { stream: MediaStream | undefined }) {
+export function MicMeter({ stream }: { stream: MediaStream | undefined }) {
   const bar = useRef<HTMLDivElement>(null);
   const meter = useRef<HTMLDivElement>(null);
 
@@ -641,7 +641,7 @@ function MicMeter({ stream }: { stream: MediaStream | undefined }) {
   );
 }
 
-function DevicePicker({
+export function DevicePicker({
   kind,
   label,
   devices,

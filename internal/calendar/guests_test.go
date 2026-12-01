@@ -24,8 +24,9 @@ func (g *toldGuests) GuestsMeetingChanged(_ context.Context, _, callID uuid.UUID
 	g.told = append(g.told, callID.String()+" "+kind)
 }
 
-// People invited from outside hear when the meeting moves or is cancelled, and
-// not when only its name or its members change.
+// People invited from outside hear when the meeting moves, is renamed (their
+// calendar has it under its name) or is cancelled, and not when only its
+// members change.
 func TestGuestsFromOutsideAreToldWhenAMeetingMovesOrIsCancelled(t *testing.T) {
 	e := newEnv(t)
 	org := e.person(t, "Olga Organizer", "member")
@@ -36,6 +37,10 @@ func TestGuestsFromOutsideAreToldWhenAMeetingMovesOrIsCancelled(t *testing.T) {
 	start := time.Now().Add(24 * time.Hour).Truncate(time.Minute)
 	m, _, err := svc.ScheduleMeeting(ctx, e.org.ID, org, "Pitch", start, start.Add(30*time.Minute), nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	other := e.person(t, "Mo Member", "member")
+	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, meetingPatch{InviteeIDs: &[]uuid.UUID{other}}); err != nil {
 		t.Fatal(err)
 	}
 	renamed := "Pitch, round two"
@@ -50,8 +55,8 @@ func TestGuestsFromOutsideAreToldWhenAMeetingMovesOrIsCancelled(t *testing.T) {
 	if err := svc.CancelMeeting(ctx, e.org.ID, m.ID, org, false); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{m.ID.String() + " moved", m.ID.String() + " cancelled"}
-	if len(guests.told) != 2 || guests.told[0] != want[0] || guests.told[1] != want[1] {
+	want := []string{m.ID.String() + " moved", m.ID.String() + " moved", m.ID.String() + " cancelled"}
+	if len(guests.told) != 3 || guests.told[0] != want[0] || guests.told[1] != want[1] || guests.told[2] != want[2] {
 		t.Errorf("told %v, want %v", guests.told, want)
 	}
 }

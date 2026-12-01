@@ -655,6 +655,22 @@ export interface GuestMeeting {
   endsAt?: string;
   state: 'waiting' | 'open' | 'ended';
   passcodeRequired: boolean;
+  /** Who made the meeting, by name. */
+  organizer?: string;
+  /** An ended meeting that was called off rather than held. */
+  cancelled?: boolean;
+  /** The note-taker transcribes it; it is being recorded. What joining agrees to. */
+  notes: boolean;
+  recording: boolean;
+  /**
+   * Who from the organization is invited, by name, how many more, and how many
+   * guests from outside; who is in while it is on. Only on a link that needs no
+   * passcode.
+   */
+  invited?: { name: string }[];
+  invitedMore?: number;
+  guestsInvited?: number;
+  present?: { name: string }[];
 }
 
 /** What somebody from outside the organization uses, with a meeting's guest link and no account. */

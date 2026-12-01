@@ -69,6 +69,9 @@ const EXPECTED_NOISE = [
   // A guest's wrong passcode is refused with 401, and a link that was turned off with 404;
   // the guest page says so.
   /status of 401 .*\/api\/guest\/[^/]+\/join/,
+  // A guest who gets ready before the meeting starts is told, with 409, that it has
+  // not started yet; the page then takes them in as soon as it does.
+  /status of 409 .*\/api\/guest\/[^/]+\/join/,
   /status of 404 .*\/api\/guest\/[^/]+$/,
   // LiveKit's client logs this at error level when a track arrives before the participant it
   // belongs to, as when somebody rejoins under the same identity at once. The track is set up

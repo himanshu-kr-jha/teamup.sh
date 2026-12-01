@@ -8,24 +8,12 @@ import {
   useRoomContext,
 } from "@livekit/components-react";
 import { DisconnectReason } from "livekit-client";
-import { format } from "date-fns";
-import {
-  CalendarClock,
-  Loader2,
-  LogOut,
-  Mic,
-  MicOff,
-  MoreVertical,
-  Video,
-  VideoOff,
-} from "lucide-react";
+import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
-import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
 import { BrandMark } from "@/features/branding/BrandMark";
+import { useBranding } from "@/features/branding/useBranding";
 import { guestApi, type GuestMeeting } from "@/shared/api/client";
 import { apiErrorMessage } from "@/shared/api/errors";
-import { cn } from "@/shared/utils/cn";
 import { BlockedAudioPrompt, liveKitURL, useToastsAbove } from "./ActiveCallProvider";
 import { CallStage } from "./CallStage";
 import { HandsProvider } from "./Hands";
@@ -46,53 +34,10 @@ import { ROOM_OPTIONS } from './roomOptions';
 import { withCameraEffects } from './background';
 import { paceFrames } from './framePacing';
 import { countPeople, thisDevice } from './devices';
+import { saveJoin } from './guestSession';
+import { GuestPreJoin, type JoinedGuest } from './GuestPreJoin';
 
-const NAME_KEY = "teamup.guestName";
-
-function rememberedName(): string {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/**
- * What lets this browser back into a meeting it has joined, without the
- * passcode: the key the server gave, and the name it was given under. Kept per
- * link, and forgotten when the guest is removed.
- */
-type Saved = { key: string; name: string };
-const savedKey = (token: string) => `teamup.guest.${token}`;
-
-function savedJoin(token: string): Saved | null {
-  try {
-    const raw = localStorage.getItem(savedKey(token));
-    const saved = raw ? (JSON.parse(raw) as Saved) : null;
-    return saved?.key && saved.name ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveJoin(token: string, saved: Saved | null) {
-  try {
-    if (saved) localStorage.setItem(savedKey(token), JSON.stringify(saved));
-    else localStorage.removeItem(savedKey(token));
-  } catch {
-    // Private mode: they type the passcode again next time.
-  }
-}
-
-type Joined = {
-  token: string;
-  title: string;
-  mic: boolean;
-  camera: boolean;
-  /** The guest link's token and this guest's key: how the meeting's chat knows them. */
-  link: string;
-  key: string;
-};
+type Joined = JoinedGuest;
 type Left = { reason: "left" | "removed" | "ended" | "lost" };
 
 /**
@@ -112,9 +57,10 @@ export function GuestJoinPage() {
     queryKey: ["guest-meeting", token],
     queryFn: async () => (await guestApi.meeting(token)).data,
     retry: false,
-    // Waiting for the meeting to start, the page lets them in when it does.
+    // Waiting for the meeting to start, the page lets them in when it does;
+    // once it is on, it keeps up with who is in.
     refetchInterval: (q) =>
-      !joined && q.state.data?.state === "waiting" ? 5_000 : false,
+      joined ? false : q.state.data?.state === "waiting" ? 5_000 : q.state.data?.state === "open" ? 15_000 : false,
   });
 
   const onLeft = useCallback(
@@ -128,6 +74,7 @@ export function GuestJoinPage() {
   );
 
   let body: React.ReactNode;
+  let wide = false;
   if (joined) {
     return <GuestRoom joined={joined} onLeft={onLeft} />;
   } else if (isPending) {
@@ -139,7 +86,7 @@ export function GuestJoinPage() {
     );
   } else if (error || !meeting) {
     body = (
-      <Notice title="This link does not work">
+      <Notice title="This link does not work" icon={Link2Off}>
         {apiErrorMessage(
           error,
           "The meeting may be over, or the organizer has turned its guest link off.",
@@ -155,9 +102,21 @@ export function GuestJoinPage() {
         onRejoin={() => setLeft(null)}
       />
     );
+  } else if (meeting.state === "ended") {
+    body = meeting.cancelled ? (
+      <Notice title="This meeting was cancelled" icon={CalendarX2} subtitle={meeting.title}>
+        {meeting.organizer ? `${meeting.organizer} cancelled it.` : "The organizer cancelled it."} There is nothing more to do; you
+        can close this page.
+      </Notice>
+    ) : (
+      <Notice title="This meeting has ended" icon={Clock3} subtitle={meeting.title}>
+        It is over, so this link no longer lets anybody in. Ask the organizer if you need a new one.
+      </Notice>
+    );
   } else {
+    wide = true;
     body = (
-      <JoinForm
+      <GuestPreJoin
         token={token}
         meeting={meeting}
         onJoined={(j) => {
@@ -171,247 +130,70 @@ export function GuestJoinPage() {
   return (
     <div className="flex min-h-viewport flex-col bg-background">
       <header className="flex h-14 shrink-0 items-center border-b border-border px-4">
-        <BrandMark />
+        <GuestBrand organization={meeting?.organization} />
       </header>
-      <main className="flex flex-1 items-start justify-center px-4 py-8 sm:items-center">
-        <div className="w-full max-w-sm">{body}</div>
+      <main
+        className={
+          wide
+            ? "flex flex-1 justify-center px-4 py-6 sm:px-6 sm:py-10 lg:items-center"
+            : "flex flex-1 items-start justify-center px-4 py-8 sm:items-center"
+        }
+      >
+        <div className={wide ? "w-full max-w-5xl" : "w-full max-w-sm"}>{body}</div>
       </main>
     </div>
   );
 }
 
+/**
+ * Whose meeting this is, at the top of the page: the organization's logo and
+ * name, as the invitation email has them. Without a logo the name alone, and
+ * TeamUp's own mark only when there is not even a name to show.
+ */
+function GuestBrand({ organization }: { organization?: string }) {
+  const branding = useBranding();
+  const name = organization || (branding?.logoUrl ? branding.name : "");
+  if (!name) return <BrandMark />;
+  return (
+    <span className="flex min-w-0 items-center gap-2.5" data-testid="guest-brand">
+      {branding?.logoUrl && (
+        <img
+          src={branding.logoUrl}
+          alt=""
+          className="h-8 max-w-[8rem] shrink-0 rounded object-contain"
+          data-testid="brand-logo"
+        />
+      )}
+      <span className="truncate text-lg font-bold">{name}</span>
+    </span>
+  );
+}
+
 function Notice({
   title,
+  subtitle,
+  icon: Icon,
   children,
 }: {
   title: string;
+  /** The meeting it is about. */
+  subtitle?: string;
+  icon?: React.ComponentType<{ className?: string }>;
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2 text-center" data-testid="guest-notice">
-      <h1 className="text-xl font-semibold">{title}</h1>
+    <div className="space-y-3 text-center" data-testid="guest-notice">
+      {Icon && (
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Icon className="h-6 w-6" aria-hidden="true" />
+        </span>
+      )}
+      <div className="space-y-1">
+        <h1 className="text-xl font-semibold">{title}</h1>
+        {subtitle && <p className="break-anywhere font-medium">{subtitle}</p>}
+      </div>
       <p className="text-sm text-muted-foreground">{children}</p>
     </div>
-  );
-}
-
-function When({ meeting }: { meeting: GuestMeeting }) {
-  if (!meeting.startsAt) return null;
-  const start = new Date(meeting.startsAt);
-  return (
-    <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground tabular-nums">
-      <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
-      {format(start, "EEEE d MMMM, HH:mm")}
-      {meeting.endsAt ? ` to ${format(new Date(meeting.endsAt), "HH:mm")}` : ""}
-    </p>
-  );
-}
-
-function JoinForm({
-  token,
-  meeting,
-  onJoined,
-}: {
-  token: string;
-  meeting: GuestMeeting;
-  onJoined: (j: Joined) => void;
-}) {
-  const [saved, setSaved] = useState(() => savedJoin(token));
-  const [name, setName] = useState(rememberedName);
-  const [passcode, setPasscode] = useState("");
-  const [mic, setMic] = useState(true);
-  const [camera, setCamera] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-
-  if (meeting.state === "ended") {
-    return <Notice title={meeting.title}>This meeting has ended.</Notice>;
-  }
-  const waiting = meeting.state === "waiting";
-
-  const join = async () => {
-    setBusy(true);
-    setProblem("");
-    try {
-      const res = saved
-        ? await guestApi.join(token, { name: saved.name, rejoinKey: saved.key })
-        : await guestApi.join(token, { name, passcode });
-      try {
-        localStorage.setItem(NAME_KEY, res.data.name);
-      } catch {
-        // Private mode: they type it again next time.
-      }
-      saveJoin(token, { key: res.data.rejoinKey, name: res.data.name });
-      onJoined({
-        token: res.data.token,
-        title: meeting.title,
-        mic,
-        camera,
-        link: token,
-        key: res.data.rejoinKey,
-      });
-    } catch (err) {
-      if (
-        saved &&
-        (err as { response?: { status?: number } }).response?.status === 401
-      ) {
-        // The way back in no longer works; the passcode does.
-        saveJoin(token, null);
-        setSaved(null);
-        setName(saved.name);
-        setProblem("Enter the passcode to join again.");
-      } else {
-        setProblem(apiErrorMessage(err, "Could not join the meeting."));
-      }
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void join();
-      }}
-    >
-      <div className="space-y-1 text-center">
-        <p className="text-sm text-muted-foreground">
-          {meeting.organization
-            ? `${meeting.organization} invites you to`
-            : "You are invited to"}
-        </p>
-        <h1 className="break-anywhere text-xl font-semibold">
-          {meeting.title}
-        </h1>
-        <When meeting={meeting} />
-      </div>
-
-      {saved ? (
-        <p className="text-center text-sm" data-testid="guest-rejoin">
-          You joined from this browser as{" "}
-          <span className="font-medium">{saved.name}</span>.{" "}
-          <button
-            type="button"
-            className="text-primary underline underline-offset-2"
-            onClick={() => {
-              saveJoin(token, null);
-              setSaved(null);
-            }}
-          >
-            Not you?
-          </button>
-        </p>
-      ) : (
-        <>
-          <div className="space-y-2">
-            <Label htmlFor="guestName">Your name</Label>
-            <Input
-              id="guestName"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={60}
-              autoComplete="name"
-              required
-              autoFocus={!name}
-            />
-            <p className="text-xs text-muted-foreground">
-              Everybody in the meeting sees it, marked as a guest.
-            </p>
-          </div>
-          {meeting.passcodeRequired && (
-            <div className="space-y-2">
-              <Label htmlFor="guestPasscode">Passcode</Label>
-              <Input
-                id="guestPasscode"
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                autoComplete="off"
-                inputMode="text"
-                required
-                autoFocus={!!name}
-                className="font-mono tracking-wider"
-              />
-            </div>
-          )}
-        </>
-      )}
-
-      <div
-        className="flex justify-center gap-2"
-        role="group"
-        aria-label="Join with"
-      >
-        <DeviceChoice
-          on={mic}
-          onToggle={() => setMic((v) => !v)}
-          label="microphone"
-          On={Mic}
-          Off={MicOff}
-        />
-        <DeviceChoice
-          on={camera}
-          onToggle={() => setCamera((v) => !v)}
-          label="camera"
-          On={Video}
-          Off={VideoOff}
-        />
-      </div>
-
-      {problem && (
-        <p className="text-sm text-destructive" role="alert">
-          {problem}
-        </p>
-      )}
-      <Button
-        type="submit"
-        className="w-full"
-        disabled={busy || waiting || (!saved && !name.trim())}
-      >
-        {(busy || waiting) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        {waiting
-          ? "Waiting for the meeting to start"
-          : saved
-            ? "Join again"
-            : "Join the meeting"}
-      </Button>
-      {waiting && (
-        <p className="text-center text-xs text-muted-foreground" role="status">
-          You can join once somebody from{" "}
-          {meeting.organization || "the organization"} has started it. This page
-          lets you in when they do.
-        </p>
-      )}
-    </form>
-  );
-}
-
-function DeviceChoice({
-  on,
-  onToggle,
-  label,
-  On,
-  Off,
-}: {
-  on: boolean;
-  onToggle: () => void;
-  label: string;
-  On: React.ComponentType<{ className?: string }>;
-  Off: React.ComponentType<{ className?: string }>;
-}) {
-  const Icon = on ? On : Off;
-  return (
-    <Button
-      type="button"
-      variant={on ? "secondary" : "outline"}
-      onClick={onToggle}
-      aria-pressed={on}
-      aria-label={`Join with ${label} ${on ? "on" : "off"}`}
-      className={cn("gap-2", !on && "text-muted-foreground")}
-    >
-      <Icon className="h-4 w-4" />
-      <span className="capitalize">{label}</span>
-    </Button>
   );
 }
 
@@ -478,8 +260,8 @@ function GuestRoom({
       serverUrl={liveKitURL()}
       connect
       options={options}
-      audio={joined.mic}
-      video={joined.camera}
+      audio={joined.mic && (joined.audioInput ? { deviceId: joined.audioInput } : true)}
+      video={joined.camera && (joined.videoInput ? { deviceId: joined.videoInput } : true)}
       data-lk-theme="default"
       onDisconnected={(reason) => {
         if (reason === DisconnectReason.PARTICIPANT_REMOVED) onLeft("removed");

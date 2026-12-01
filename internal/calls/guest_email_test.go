@@ -1,0 +1,192 @@
+package calls
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/mail"
+)
+
+// sampleFacts is a meeting as the email reads it, with fictional people.
+func sampleFacts() *meetingFacts {
+	start := time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
+	end := start.Add(30 * time.Minute)
+	return &meetingFacts{
+		callID:    uuid.MustParse("6f1c2a52-3c1e-4b8e-9d3a-0c2b7a1d9e10"),
+		title:     "Quarterly review with Northwind",
+		org:       "Acme Studio",
+		organizer: mail.Person{Name: "Olivia Owner", Email: "olivia@acme.example.test"},
+		start:     &start, end: &end,
+		join:     "https://teamup.example.test/join/d1r3ctT0k3nd1r3ctT0k3n",
+		fallback: "https://teamup.example.test/join/pa55c0deT0k3npa55c0de",
+		passcode: "482913",
+		members:  []string{"Alice Adams", "Bob Brown"},
+		guests:   3,
+		notes:    true,
+		logoURL:  "https://teamup.example.test/api/branding/logo",
+		colour:   defaultButton,
+	}
+}
+
+func emailService() *Service {
+	return &Service{baseURL: "https://teamup.example.test", clock: func() time.Time { return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) }}
+}
+
+func TestTheInvitationSaysWhenWhoAndHowToJoin(t *testing.T) {
+	msg, ok := emailService().guestEmail(sampleFacts(), mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0)
+	if !ok {
+		t.Fatal("nothing to send")
+	}
+	if want := "Invitation: Quarterly review with Northwind @ Wed 2 Dec 2026, 4:00 PM - 4:30 PM (IST)"; msg.Subject != want {
+		t.Errorf("subject %q, want %q", msg.Subject, want)
+	}
+	for _, part := range []struct{ name, body string }{{"text", msg.Body}, {"html", msg.HTML}} {
+		for _, want := range []string{
+			"Olivia Owner from Acme Studio invites you to a meeting",
+			"Wednesday 2 December 2026", "4:00 PM - 4:30 PM", "IST, Asia/Kolkata", "30 minutes",
+			"Alice Adams", "Bob Brown", "ou and 2 other guests",
+			"https://teamup.example.test/join/d1r3ctT0k3nd1r3ctT0k3n", "482913",
+			"note-taker transcribes",
+			"Sent by TeamUp on behalf of Acme Studio. You received this because Olivia Owner invited pat@northwind.example.test.",
+		} {
+			if !strings.Contains(part.body, want) {
+				t.Errorf("the %s lacks %q", part.name, want)
+			}
+		}
+	}
+	for _, want := range []string{">Join meeting</a>", "No account or download needed. Join from your browser.", `src="https://teamup.example.test/api/branding/logo"`, "background:#4f46e5"} {
+		if !strings.Contains(msg.HTML, want) {
+			t.Errorf("the html lacks %q", want)
+		}
+	}
+	if strings.Contains(msg.HTML, "ZgotmplZ") {
+		t.Error("the template refused a value")
+	}
+}
+
+// Everything a member typed is text in the HTML, never markup.
+func TestWhatMembersTypedIsEscaped(t *testing.T) {
+	f := sampleFacts()
+	f.title = `<script>alert("x")</script> & <b>bold</b>`
+	f.organizer.Name = `Eve <img src=x onerror=alert(1)>`
+	f.members = []string{`"><a href="https://evil.example.test">click</a>`}
+	msg, _ := emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0)
+	for _, bad := range []string{"<script>", "<b>bold", "<img src=x", `<a href="https://evil`} {
+		if strings.Contains(msg.HTML, bad) {
+			t.Errorf("the html carries %q as markup", bad)
+		}
+	}
+	if !strings.Contains(msg.HTML, "&lt;script&gt;") {
+		t.Error("the title is not shown, escaped")
+	}
+}
+
+func TestChangedAndCancelledUseTheSameDesignWithABanner(t *testing.T) {
+	s := emailService()
+	moved, _ := s.guestEmail(sampleFacts(), mailUpdated, "pat@northwind.example.test", "Europe/Berlin", 1)
+	if !strings.HasPrefix(moved.Subject, "Updated: Quarterly review with Northwind @ Wed 2 Dec 2026, 11:30 AM - 12:00 PM (CET)") {
+		t.Errorf("subject %q", moved.Subject)
+	}
+	if !strings.Contains(moved.HTML, "This meeting has changed. The new details are below.") || !strings.Contains(moved.HTML, ">Join meeting</a>") {
+		t.Error("the change has no banner or no way in")
+	}
+	if moved.Calendar.Method != "REQUEST" || !strings.Contains(moved.Calendar.ICS, "SEQUENCE:1") {
+		t.Errorf("the change is not a newer version of the event")
+	}
+
+	f := sampleFacts()
+	f.join, f.fallback, f.passcode = "", "", "" // a link turned off still lets the cancellation through
+	gone, ok := s.guestEmail(f, mailCancelled, "pat@northwind.example.test", "Asia/Kolkata", 2)
+	if !ok {
+		t.Fatal("a cancellation is sent even with the link off")
+	}
+	if !strings.HasPrefix(gone.Subject, "Cancelled: ") || !strings.Contains(gone.HTML, "This meeting has been cancelled") ||
+		strings.Contains(gone.HTML, "Join meeting") || strings.Contains(gone.Body, "/join/") {
+		t.Errorf("cancelled:\n%s", gone.Body)
+	}
+	if gone.Calendar.Method != "CANCEL" || !strings.Contains(gone.Calendar.ICS, "STATUS:CANCELLED") {
+		t.Error("the cancellation does not take the event away")
+	}
+	if _, ok := s.guestEmail(f, mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0); ok {
+		t.Error("an invitation with nothing to join with was sent")
+	}
+}
+
+func TestTimesReadWellInAnyZone(t *testing.T) {
+	start := time.Date(2026, 12, 2, 22, 0, 0, 0, time.UTC)
+	end := start.Add(90 * time.Minute)
+	w := whenIn(&start, &end, "Asia/Dubai")
+	if w.subject != "Thu 3 Dec 2026, 2:00 AM - 3:30 AM (GMT+4)" || w.zone != "GMT+4, Asia/Dubai" || w.duration != "1 hour 30 minutes" {
+		t.Errorf("Dubai: %+v", w)
+	}
+	w = whenIn(&start, &end, "")
+	if w.subject != "Wed 2 Dec 2026, 10:00 PM - 11:30 PM (UTC)" || w.zone != "UTC" {
+		t.Errorf("UTC: %+v", w)
+	}
+	w = whenIn(&start, &end, "Asia/Kathmandu")
+	if !strings.Contains(w.subject, "(GMT+5:45)") {
+		t.Errorf("Kathmandu: %+v", w)
+	}
+	w = whenIn(&start, &end, "Europe/London")
+	if w.zone != "GMT, Europe/London" {
+		t.Errorf("London: %+v", w)
+	}
+	// Over midnight, the end says its day.
+	late := time.Date(2026, 12, 2, 23, 30, 0, 0, time.UTC)
+	lateEnd := late.Add(time.Hour)
+	if w := whenIn(&late, &lateEnd, "UTC"); w.time != "11:30 PM - Thu 3 Dec, 12:30 AM" {
+		t.Errorf("over midnight: %q", w.time)
+	}
+	for d, want := range map[time.Duration]string{time.Minute: "1 minute", time.Hour: "1 hour", 2 * time.Hour: "2 hours", 45 * time.Minute: "45 minutes"} {
+		if got := duration(d); got != want {
+			t.Errorf("%v: %q", d, got)
+		}
+	}
+}
+
+// Guests are counted, members named, and a long list cut short.
+func TestWhoIsInvited(t *testing.T) {
+	if got := strings.Join(people(nil, 1), ","); got != "You" {
+		t.Errorf("alone: %q", got)
+	}
+	many := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}
+	got := people(many, 2)
+	if len(got) != 10 || got[8] != "2 more from the organization" || got[9] != "You and 1 other guest" {
+		t.Errorf("many: %q", got)
+	}
+}
+
+func TestALightBrandColourGetsDarkText(t *testing.T) {
+	if textOn("#4f46e5") != "#ffffff" || textOn("#fde047") != "#111827" {
+		t.Error("button text does not follow the colour")
+	}
+}
+
+// TestRenderTheEmails writes the three emails to a folder, to look at in a
+// browser, when TEAMUP_RENDER_EMAILS names one.
+func TestRenderTheEmails(t *testing.T) {
+	dir := os.Getenv("TEAMUP_RENDER_EMAILS")
+	if dir == "" {
+		t.Skip("set TEAMUP_RENDER_EMAILS to a folder to write the emails there")
+	}
+	s := emailService()
+	for name, kind := range map[string]guestMailKind{"invitation": mailInvited, "updated": mailUpdated, "cancelled": mailCancelled} {
+		msg, _ := s.guestEmail(sampleFacts(), kind, "pat@northwind.example.test", "Asia/Kolkata", 0)
+		if err := os.WriteFile(filepath.Join(dir, name+".html"), []byte(msg.HTML), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".txt"), []byte(msg.Subject+"\n\n"+msg.Body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Calendar != nil {
+			if err := os.WriteFile(filepath.Join(dir, name+".ics"), []byte(msg.Calendar.ICS), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
