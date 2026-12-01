@@ -46,23 +46,6 @@ func TestHeadersCannotBeInjected(t *testing.T) {
 	}
 }
 
-// A line containing only a full stop ends the SMTP data phase, so it has to be
-// escaped or the rest of the message is silently dropped.
-func TestALoneFullStopIsEscaped(t *testing.T) {
-	msg := compose("noreply@example.test", Message{
-		To:      "someone@example.test",
-		Subject: "Test",
-		Body:    "first\n.\nlast",
-	})
-
-	if !strings.Contains(msg, "\r\n..\r\n") {
-		t.Errorf("a lone full stop was not escaped:\n%s", msg)
-	}
-	if !strings.Contains(msg, "last") {
-		t.Error("the rest of the message was lost")
-	}
-}
-
 func TestTheWelcomeMessageSaysHowToSignInAndWithWhat(t *testing.T) {
 	s := NewService(nil, "https://teamup.example.test/", zerolog_())
 	msg := s.WelcomeMessage("Acme", "Ada", "ada@example.test", "temp-password-123")

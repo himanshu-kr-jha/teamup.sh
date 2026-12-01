@@ -11,7 +11,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"mime"
 	"net"
 	netmail "net/mail"
 	"net/smtp"
@@ -137,11 +136,31 @@ func Problem(err error) string {
 	}
 }
 
-// Message is one email.
+// Message is one email. Body is plain text and is always sent; HTML and
+// Calendar are optional, and turn the message into a multipart one (mime.go).
 type Message struct {
 	To      string
 	Subject string
 	Body    string
+	// HTML is the same message for mail programs that show HTML. Every piece
+	// of text in it must already be escaped.
+	HTML string
+	// FromName replaces the name in the From header, keeping the address the
+	// organization sends from, as "Olivia Owner via Acme".
+	FromName string
+	// ReplyTo is where an answer goes, when not to the sender.
+	ReplyTo string
+	// Calendar is an iCalendar invitation or cancellation that mail programs
+	// show as an event, with buttons to answer it and add it to a calendar.
+	Calendar *Calendar
+}
+
+// Calendar is an iCalendar object sent with a message (RFC 6047).
+type Calendar struct {
+	// Method is REQUEST for an invitation or a change, CANCEL to take it away.
+	Method string
+	// ICS is the whole VCALENDAR, as Event.ICS writes it.
+	ICS string
 }
 
 // Send delivers a message using the organization's own settings.
@@ -260,28 +279,6 @@ func send(settings Settings, msg Message) error {
 		return fmt.Errorf("finish message: %w", err)
 	}
 	return client.Quit()
-}
-
-// compose builds the RFC 5322 message. The subject is encoded so a name with
-// an accent in it does not arrive as mojibake, and header values are stripped
-// of newlines so nothing in them can inject extra headers.
-func compose(from string, msg Message) string {
-	var b strings.Builder
-	b.WriteString("From: " + sanitizeHeader(from) + "\r\n")
-	b.WriteString("To: " + sanitizeHeader(msg.To) + "\r\n")
-	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", sanitizeHeader(msg.Subject)) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\n")
-	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
-	b.WriteString("\r\n")
-	// A bare "." on its own line ends the data phase, so it has to be doubled.
-	body := strings.ReplaceAll(msg.Body, "\r\n", "\n")
-	for _, line := range strings.Split(body, "\n") {
-		if line == "." {
-			line = ".."
-		}
-		b.WriteString(line + "\r\n")
-	}
-	return b.String()
 }
 
 func sanitizeHeader(value string) string {
