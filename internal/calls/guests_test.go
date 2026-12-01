@@ -240,3 +240,59 @@ func TestGuessingAPasscodeIsStoppedByAddressAndForTheLink(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// The waiting page says what the invitation email says: who organizes, who
+// from the organization is invited by name and how many guests, whether notes
+// are taken. Only a link that needs no passcode tells who; nobody's address is
+// ever in it.
+func TestTheGuestPageSaysWhoIsInvitedButNoAddresses(t *testing.T) {
+	e := newLK(t)
+	org := e.person(t, "Olga Organizer", "member")
+	inv := e.person(t, "Ivan Invited", "member")
+	e.svc.SetGuestMailer(&sentMail{configured: false}, "https://teamup.example")
+	call := e.call(t, org, inv)
+	ctx := context.Background()
+	e.exec(t, `UPDATE calls SET title = 'Pitch', status = 'scheduled', started_at = NULL,
+		scheduled_start = NOW() + interval '1 hour', scheduled_end = NOW() + interval '90 minutes' WHERE id = $1`, call.ID)
+	e.exec(t, `UPDATE call_participants SET joined_at = NULL, left_at = NULL WHERE call_id = $1`, call.ID)
+	link, err := e.svc.InviteGuests(ctx, e.org.ID, call.ID, org, false, []string{"pat@client.test", "lee@agency.test"}, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := e.guestRouter(t)
+	read := func(path string) (GuestMeeting, string) {
+		w := doJSON(t, guest, http.MethodGet, "/api/guest/"+token(path), "")
+		wantCode(t, w, http.StatusOK)
+		var m GuestMeeting
+		_ = json.Unmarshal(w.Body.Bytes(), &m)
+		return m, w.Body.String()
+	}
+
+	m, raw := read(link.DirectPath)
+	if m.State != "waiting" || m.Organizer != "Olga Organizer" || m.GuestsInvited != 2 || len(m.Invited) != 1 || m.Invited[0].Name != "Ivan Invited" || len(m.Present) != 0 {
+		t.Errorf("direct link: %+v", m)
+	}
+	if strings.Contains(raw, "@") {
+		t.Errorf("an address in what a guest reads: %s", raw)
+	}
+
+	m, raw = read(link.Path)
+	if m.Organizer != "Olga Organizer" || len(m.Invited) != 0 || m.GuestsInvited != 0 || strings.Contains(raw, "Ivan") {
+		t.Errorf("a link that needs the passcode names people before it is given: %s", raw)
+	}
+
+	// On, it says who is in.
+	e.exec(t, `UPDATE calls SET status = 'active', started_at = NOW() WHERE id = $1`, call.ID)
+	e.exec(t, `UPDATE call_participants SET joined_at = NOW() WHERE call_id = $1 AND user_id = $2`, call.ID, org)
+	m, _ = read(link.DirectPath)
+	if m.State != "open" || len(m.Present) != 1 || m.Present[0].Name != "Olga Organizer" {
+		t.Errorf("who is in: %+v", m)
+	}
+
+	// Cancelled says so.
+	e.exec(t, `UPDATE calls SET status = 'cancelled' WHERE id = $1`, call.ID)
+	m, _ = read(link.DirectPath)
+	if m.State != "ended" || !m.Cancelled {
+		t.Errorf("cancelled: %+v", m)
+	}
+}
