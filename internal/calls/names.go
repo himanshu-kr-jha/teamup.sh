@@ -133,7 +133,7 @@ func (s *Service) RenameCall(ctx context.Context, orgID, callID, actor uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx,
 		`UPDATE calls SET title = $3, updated_at = NOW() WHERE id = $1 AND org_id = $2`,
 		callID, orgID, title); err != nil {
