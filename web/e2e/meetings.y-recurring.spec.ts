@@ -65,9 +65,9 @@ test.describe('recurring meetings', () => {
     test.setTimeout(240_000);
     const owner = await apiAs('owner');
     await owner.put('/org/mail', { host: '127.0.0.1', port: SMTP_PORT, user: 'teamup', password: 'mailpit-accepts-any', from: 'TeamUp <teamup@e2e.test>' });
+    const guestEmail = `partner-${Date.now()}@outside.test`;
+    const title = `Design sync ${Date.now()}`;
     try {
-      const guestEmail = `partner-${Date.now()}@outside.test`;
-      const title = `Design sync ${Date.now()}`;
       const start = new Date(Date.now() + 10 * 60_000);
       start.setSeconds(0, 0);
       const weekday = start.toLocaleDateString('en-US', { weekday: 'long' });
@@ -191,6 +191,12 @@ test.describe('recurring meetings', () => {
       await expect(guest.page.getByRole('heading', { name: title })).toBeVisible();
       await expect(guest.page.getByTestId('guest-repeats')).toHaveText(new RegExp(`^Every ${weekday}`));
     } finally {
+      // Later specs share this organization's calendars: what is left of the
+      // series, a year of afternoons, goes.
+      const left = sql(
+        `SELECT DISTINCT ON (series_id) id FROM calls WHERE title LIKE '${title}%' AND status = 'scheduled' AND scheduled_start > NOW() ORDER BY series_id, scheduled_start`
+      );
+      for (const id of left.split('\n').filter(Boolean)) await owner.call('delete', `/meetings/${id}?scope=all`);
       sql(`DELETE FROM org_configs WHERE key = 'smtp'`);
       await owner.dispose();
     }
