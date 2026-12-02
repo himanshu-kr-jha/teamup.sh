@@ -71,7 +71,10 @@ Only a green run on `main` gets an image (`image.yml`), and only that is deploye
 | Build | The binary for linux/amd64 and linux/arm64 |
 | Docker image (build only) | The container image builds from a clean checkout |
 | Helm chart | `helm lint` |
-| Browser tests | Every Playwright test against the real stack, as `make e2e` runs them |
+| Browser tests (1/4 to 4/4) | Every Playwright test against the real stack, as `make e2e` runs them, split by file across four machines that run at the same time |
+| Image scan (Trivy) | Known critical or high vulnerabilities with a fix available, in the image's Alpine packages and the Go modules in the binary |
+
+To run one quarter of the browser tests locally, as a CI shard does: `make e2e ARGS="--shard=2/4"`.
 
 CI does not deploy.
 A pushed `v*` tag runs `release.yml`, which builds release binaries and images; releases are no longer published publicly.

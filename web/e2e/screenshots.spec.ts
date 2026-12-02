@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { PersonKey } from './support/people';
 import { layoutProblems } from './support/layout';
 import { expect, openTasks, test } from './support/fixtures';
+import { apiAs } from './support/meetings';
 
 /**
  * Every dashboard tab, per role, at desktop and phone width, light and dark.
@@ -77,9 +78,20 @@ for (const role of ROLES) {
   }
 }
 
+// The saved scrum these shots open is Mia's own, made here when there is none,
+// so the file does not lean on another spec having saved one first. In CI the
+// specs are split across machines, each with its own database.
+async function aSavedScrum() {
+  const mia = await apiAs('mia');
+  const { scrums } = (await mia.get('/scrums')) as { scrums: unknown[] };
+  if (scrums.length === 0) await mia.post('/scrums', { notes: 'Weekly stand-up' });
+  await mia.dispose();
+}
+
 for (const viewport of VIEWPORTS) {
   for (const theme of THEMES) {
     test(`manager dialogs and saved scrum at ${viewport.name} wide, ${theme}`, async ({ as }) => {
+      await aSavedScrum();
       const { page } = await as('mia', { width: viewport.width, height: viewport.height, theme });
       const shot = (name: string) => page.screenshot({ path: path.join(OUT, `manager-mia__${name}__${viewport.name}__${theme}.png`) });
 

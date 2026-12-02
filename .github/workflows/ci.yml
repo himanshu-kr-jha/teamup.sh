@@ -4,8 +4,9 @@ name: CI
 # chart and cutting releases live in release.yml and only run on a semver tag.
 #
 # It runs on main only. The repository is private, so GitHub Actions minutes
-# are counted, and one run costs about 65 of them. A branch is checked on the
-# developer's machine instead: `make check` runs every one of these checks
+# are counted, and one run costs about 120 of them: four browser-test shards
+# at about 20 minutes each, plus the Go, build and scan jobs. A branch is
+# checked on the developer's machine instead: `make check` runs every one of these checks
 # against the same real services before a pull request is opened. After a
 # merge this run checks the combination that is now main, and only a green run
 # gets an image (image.yml) and a deploy. Several merges in a row cost one run:
@@ -421,6 +422,64 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # ── Image scan ──────────────────────────────────────────────────────────
+  # Trivy looks for known vulnerabilities in the image that ships: the Alpine
+  # packages and the Go modules compiled into the binary. It fails on a
+  # critical or high one that already has a fix, so a fixable hole blocks the
+  # image and the deploy until it is patched. Unfixed ones are left out, since
+  # nothing can be done about them yet. It runs at once, beside the browser
+  # tests, so it adds no time. Trivy runs from its official image pinned by
+  # digest rather than through a third-party action.
+  scan:
+    name: Image scan (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build the image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: teamup:scan
+          cache-from: type=gha
+
+      # The vulnerability database changes daily; one download a day is enough.
+      - name: Today's date
+        id: day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ steps.day.outputs.day }}
+          restore-keys: trivy-db-
+
+      - name: Scan the image
+        run: |
+          mkdir -p ~/.cache/trivy
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v ~/.cache/trivy:/root/.cache/trivy \
+            "$TRIVY_IMAGE" image \
+            --timeout 15m \
+            --db-repository mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2 \
+            --scanners vuln,secret \
+            --severity CRITICAL,HIGH \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --no-progress \
+            teamup:scan
+
   # ── Helm chart ──────────────────────────────────────────────────────────
   helm:
     name: Helm chart
@@ -442,15 +501,22 @@ jobs:
   # them locally: Postgres, Redis, MinIO, LiveKit and Mailpit in throwaway
   # containers (scripts/test-services.sh), then the real binary, rebuilt with
   # the test ports, driven by Chromium. Self-contained, so it starts at once
-  # rather than after the frontend job. About an hour with one worker, and 80
-  # minutes on the slowest machines GitHub has given it; one at a time per
-  # branch, a newer push cancelling the run it replaces.
+  # rather than after the frontend job.
+  #
+  # One machine took 60 to 80 minutes, so the spec files are split across four
+  # (Playwright's --shard, by file), each with its own services and database.
+  # Every shard passes on its own, so no file leans on another's data. A shard
+  # that fails lets the others finish, so one run shows every failure.
   e2e:
-    name: Browser tests
+    name: Browser tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     concurrency:
-      group: e2e-${{ github.ref }}
+      group: e2e-${{ github.ref }}-${{ matrix.shard }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -483,7 +549,7 @@ jobs:
         run: scripts/test-services.sh up
 
       - name: Run the browser tests
-        run: make e2e
+        run: make e2e ARGS="--shard=${{ matrix.shard }}/4"
 
       - name: Keep what a failure left behind
         # Out of time counts as cancelled, and needs its report as much.
@@ -491,7 +557,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.shard }}
           path: |
             web/test-results
             web/playwright-report
