@@ -1064,11 +1064,16 @@ func (s *Service) ListCalls(ctx context.Context, orgID, viewerID uuid.UUID, stat
 		)`,
 	}
 	// A recurring meeting is listed by its next occurrence, not by the year of
-	// them still to come.
+	// them still to come: the one in its time now, opened or not, or else the
+	// next. Listing only what is scheduled, it is the next one not yet opened.
+	current := "n.status <> 'cancelled'"
+	if status == "scheduled" {
+		current = "n.status = 'scheduled'"
+	}
 	args = append(args, s.clock())
 	where = append(where, fmt.Sprintf(`NOT (c.series_id IS NOT NULL AND c.status = 'scheduled' AND c.scheduled_end > $%[1]d
 	    AND c.scheduled_start > (SELECT MIN(n.scheduled_start) FROM calls n
-	                             WHERE n.series_id = c.series_id AND n.status = 'scheduled' AND n.scheduled_end > $%[1]d))`, len(args)))
+	                             WHERE n.series_id = c.series_id AND %[2]s AND n.scheduled_end > $%[1]d))`, len(args), current))
 	switch status {
 	case "", "all":
 		// A cancelled meeting never happened, so it is not history.

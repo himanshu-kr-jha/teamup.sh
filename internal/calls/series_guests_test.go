@@ -196,6 +196,23 @@ func TestAGuestOfARecurringMeetingIsInvitedOnceAndFollowsItsChanges(t *testing.T
 	if per[seriesID] != 1 || per[newSeries] != 1 {
 		t.Errorf("one each: %v", per)
 	}
+	// One opened early and closed again is still the one in its time: the
+	// list of everything shows it and not the one after it as well.
+	e.exec(t, `UPDATE calls SET status = 'ended', started_at = NOW(), ended_at = NOW() WHERE id = $1`, occ[1])
+	everything, err := e.svc.ListCalls(ctx, e.org.ID, olga, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []uuid.UUID
+	for _, c := range everything {
+		if c.SeriesID != nil && *c.SeriesID == seriesID {
+			shown = append(shown, c.ID)
+		}
+	}
+	if len(shown) != 1 || shown[0] != occ[1] {
+		t.Errorf("the one in its time only: %v, want %v", shown, occ[1])
+	}
+	e.exec(t, `UPDATE calls SET status = 'scheduled', started_at = NULL, ended_at = NULL WHERE id = $1`, occ[1])
 
 	// The occurrence on now is the one the link lets the guest into.
 	e.exec(t, `UPDATE calls SET status = 'active' WHERE id = $1`, occ[2])
