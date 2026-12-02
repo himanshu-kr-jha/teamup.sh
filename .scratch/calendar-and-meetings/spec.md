@@ -286,6 +286,16 @@ These are readings of an ambiguous request, and they are cheap to change.
     The page shows the picker only when that list is not empty, keeps the choice in `?person=`, and says whose calendar it is and that it is read-only.
     Schedule stays on a report's calendar, with that person already invited, because the meeting is the manager's own.
 
+65. **Any scheduled meeting can repeat; each occurrence is an ordinary meeting, made a year ahead (docs/adr/0001-recurring-meetings.md).**
+    Repeats offers every day, every weekday, weekly or every two weeks on picked days, and monthly on the same date or the same weekday of the month, ending never, on a date or after a number of meetings.
+    Times are local to the organizer's zone, so 10:00 stays 10:00 across daylight saving.
+    `meeting_series` keeps the rule; occurrences are rows in `calls` with `series_id` and `recurrence_id`, made up to a year ahead and kept so by an hourly sweep.
+    Editing or cancelling an occurrence asks: this meeting, this and following (which ends the series and starts a new one), or all meetings (a new time or rule makes the ones to come again).
+    A recurring meeting has no attendance register; standing meetings keep theirs.
+    Guests are invited to the series: one invitation with an RRULE, one link that opens the occurrence on or next, and each change as an override, EXDATE or CANCEL by RECURRENCE-ID.
+    Google Calendar gets each occurrence as an event of its own.
+    Whoever may schedule a meeting may make it repeat; changes follow the meeting rules (organizer, or `meetings.all`).
+
 ## Non-goals
 
 - Guests with no account.
@@ -301,7 +311,7 @@ These are readings of an ambiguous request, and they are cheap to change.
 - `GET /calendar/people` - whose calendars besides your own you may open, by team.
 - `GET /calendar/availability?userIds=&from=&to=` - free, busy, focus and open for scheduling.
 - `POST /calendar/blocks`, `PATCH /calendar/blocks/:id`, `DELETE /calendar/blocks/:id` - own focus blocks and open slots.
-- `POST /meetings`, `PATCH /meetings/:id`, `DELETE /meetings/:id` - scheduling, returning any conflicts.
+- `POST /meetings`, `PATCH /meetings/:id`, `DELETE /meetings/:id` - scheduling, returning any conflicts; `repeat` and `timeZone` make a recurring meeting, and `scope` (`one`, `following`, `all`, a query parameter on DELETE) says which of its meetings a change is for (decision 65).
 - `GET`, `POST /standing-meetings`, `PATCH`, `DELETE /standing-meetings/:id`, `POST /standing-meetings/:id/join`.
 - `GET /standing-meetings/:id/attendance?date=&from=&to=&teamId=`.
 

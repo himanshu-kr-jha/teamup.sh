@@ -11,6 +11,13 @@ import {
 import { Button } from '@/shared/components/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
 
+/** Thrown from onSubmit to keep the dialog open without an error: nothing was attempted. */
+export class KeepOpen extends Error {
+  constructor() {
+    super('kept open');
+  }
+}
+
 interface FormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -55,6 +62,8 @@ export function FormDialog({
       await onSubmit();
       onOpenChange(false);
     } catch (err) {
+      // Stopped on purpose, as when a question it asked was answered Cancel.
+      if (err instanceof KeepOpen) return;
       setError(apiErrorMessage(err, `Could not ${submitLabel.toLowerCase()}.`));
     } finally {
       setSubmitting(false);

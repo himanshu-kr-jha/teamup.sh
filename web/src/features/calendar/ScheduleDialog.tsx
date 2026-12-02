@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addHours, addMinutes, startOfDay } from 'date-fns';
 import { AlertTriangle, Loader2, Mail, X } from 'lucide-react';
-import { FormDialog } from '@/shared/components/FormDialog';
+import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { PeoplePicker } from '@/shared/components/PeoplePicker';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -12,8 +12,21 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { splitEmails } from '@/features/calls/GuestAccess';
 import { TakeNotesSwitch, useNotesDefault } from '@/features/calls/notetaker';
 import { useToast } from '@/shared/hooks/useToast';
-import { cn } from '@/shared/utils/cn';
+import { cn, formatDate } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { RepeatControl, type RepeatDraft } from './RepeatControl';
+import { ScopeDialog } from './ScopeDialog';
+import {
+  availableKind,
+  browserZone,
+  choiceOf,
+  isoDay,
+  localDate,
+  repeatOf,
+  repeatProblem,
+  type Repeat,
+  type SeriesScope,
+} from './recurrence';
 import {
   availabilityAt,
   conflictsAt,
@@ -80,6 +93,14 @@ export function ScheduleDialog({
   // Notes in the meeting: the organization's default until changed here.
   const notesDefault = useNotesDefault(open && !item);
   const [takeNotes, setTakeNotes] = useState<boolean | null>(null);
+  // How it repeats: a new meeting may repeat, and an occurrence of a recurring
+  // one shows its rule, to change for this and the following meetings or all.
+  const [repeat, setRepeat] = useState<RepeatDraft>({ kind: 'none', weekdays: [], end: 'never', until: '', count: 10 });
+  const series = !!item?.seriesId;
+  const showRepeat = !item || series;
+  const zone = item?.timeZone ?? browserZone();
+  // Which meetings of a series a save is for, asked once Save is pressed.
+  const [asking, setAsking] = useState<{ allowOne: boolean; resolve: (scope: SeriesScope | null) => void } | null>(null);
   const editingId = open && item?.callId ? item.callId : undefined;
   const { data: guestLink } = useQuery({
     queryKey: ['guest-link', editingId],
@@ -97,6 +118,14 @@ export function ScheduleDialog({
     setGuestDraft('');
     setGuests([]);
     setTakeNotes(null);
+    const was = choiceOf(item?.repeat);
+    setRepeat({
+      kind: was.kind,
+      weekdays: was.weekdays.length > 0 ? was.weekdays : [isoDay(slot.start)],
+      end: was.end,
+      until: item?.repeat?.until ?? '',
+      count: item?.repeat?.count ?? 10,
+    });
     // startWith is a new array on every render; it matters only on opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item, slot]);
@@ -115,8 +144,31 @@ export function ScheduleDialog({
 
   const startDate = fromInputValue(start);
   const endDate = startDate ? addMinutes(startDate, duration) : null;
-  const problem = meetingProblem(title, startDate, endDate, invited.length);
+  const repeatKind = availableKind(repeat.kind, startDate);
+  const ends = { kind: repeat.end, until: repeat.until, count: repeat.count };
+  const problem =
+    meetingProblem(title, startDate, endDate, invited.length) ?? (showRepeat ? repeatProblem(repeatKind, repeat.weekdays, ends, startDate) : null);
   const timesOk = !!startDate && !!endDate && endDate > startDate;
+  const rule: Repeat | null = showRepeat ? repeatOf(repeatKind, repeat.weekdays, ends) : null;
+  // A new rule is for more than one meeting, so it cannot be saved for this one alone.
+  const ruleChanged = series && JSON.stringify(rule) !== JSON.stringify(normalRule(item?.repeat));
+
+  // Picking a new weekly meeting's date picks its day, while only one day is
+  // picked. Moving one meeting of a series to another day changes that one
+  // alone, unless the change is for more, when the server moves the days too.
+  const startDay = startDate ? isoDay(startDate) : 0;
+  const lastStartDay = useRef(0);
+  useEffect(() => {
+    if (!open || item) {
+      lastStartDay.current = 0;
+      return;
+    }
+    if (!startDay) return;
+    const before = lastStartDay.current;
+    lastStartDay.current = startDay;
+    if (!before || before === startDay) return;
+    setRepeat((r) => (r.weekdays.length === 1 && r.weekdays[0] === before ? { ...r, weekdays: [startDay] } : r));
+  }, [open, item, startDay]);
 
   const everyone = useMemo(() => (user ? [user.id, ...invited] : invited), [user, invited]);
   const dayKey = startDate ? startOfDay(startDate).toISOString() : '';
@@ -163,12 +215,30 @@ export function ScheduleDialog({
           endsAt: endDate!.toISOString(),
           inviteeIds: invited,
         };
+        let scope: SeriesScope | undefined;
+        if (item?.callId && series) {
+          const chosen = await new Promise<SeriesScope | null>((resolve) => setAsking({ allowOne: !ruleChanged, resolve }));
+          if (!chosen) throw new KeepOpen();
+          scope = chosen;
+        }
         const { data: result } = item?.callId
-          ? await meetingsApi.update(item.callId, body)
-          : await meetingsApi.create({ ...body, takeNotes: notesDefault?.available ? (takeNotes ?? notesDefault.everyCall) : undefined });
+          ? await meetingsApi.update(item.callId, {
+              ...body,
+              ...(scope ? { scope } : {}),
+              // The rule goes only when it changed: an unchanged one is left to
+              // the server, which knows how many meetings a series has left.
+              ...(scope && scope !== 'one' && ruleChanged && rule ? { repeat: rule } : {}),
+            })
+          : await meetingsApi.create({
+              ...body,
+              takeNotes: notesDefault?.available ? (takeNotes ?? notesDefault.everyCall) : undefined,
+              ...(rule ? { repeat: rule, timeZone: zone } : {}),
+            });
         // Anything still typed in the guests box counts, as if added.
         const wanted = [...new Set([...guests, ...splitEmails(guestDraft).map((e) => e.toLowerCase())])];
-        const meetingId = item?.callId ?? result.meeting.id;
+        // The meeting as it is now: changing all or the following meetings of a
+        // series makes the ones to come again, so the one edited may be gone.
+        const meetingId = result.meeting.id;
         const added = wanted.filter((e) => !alreadyInvited.includes(e));
         const dropped = alreadyInvited.filter((e) => !wanted.includes(e));
         let guestNote = '';
@@ -189,14 +259,34 @@ export function ScheduleDialog({
         await queryClient.invalidateQueries({ queryKey: ['calls'] });
         const clashes = (result.conflicts ?? []).map((c) => nameOf(c.userId));
         const unique = [...new Set(clashes)];
+        // A recurring meeting starts on the first day its rule falls on, which
+        // may be later than the date picked.
+        const first = new Date(result.meeting.startsAt);
+        const moved = !item && result.meeting.repeats && localDate(first) !== localDate(startDate!) ? ` The first one is on ${formatDate(first)}.` : '';
+        const repeats = !item && result.meeting.repeats ? `${result.meeting.repeats}.${moved} ` : '';
         toast.success(
           unique.length > 0
-            ? `Heads up: ${unique.join(', ')} ${unique.length === 1 && unique[0] !== 'You' ? 'has' : 'have'} something else then.${guestNote}`
-            : `Everybody invited has been told.${guestNote}`,
+            ? `${repeats}Heads up: ${unique.join(', ')} ${unique.length === 1 && unique[0] !== 'You' ? 'has' : 'have'} something else then.${guestNote}`
+            : `${repeats}Everybody invited has been told.${guestNote}`,
           item ? 'Meeting saved' : 'Meeting scheduled'
         );
       }}
     >
+      <ScopeDialog
+        open={!!asking}
+        title="Edit recurring meeting"
+        description="Which meetings should this change?"
+        confirmLabel="Save"
+        allowOne={asking?.allowOne ?? true}
+        onChoose={(scope) => {
+          asking?.resolve(scope);
+          setAsking(null);
+        }}
+        onCancel={() => {
+          asking?.resolve(null);
+          setAsking(null);
+        }}
+      />
       <div className="space-y-2">
         <Label htmlFor="meetingTitle">Name</Label>
         <Input id="meetingTitle" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Sprint planning" autoFocus />
@@ -223,6 +313,8 @@ export function ScheduleDialog({
           </Select>
         </div>
       </div>
+      {showRepeat && <RepeatControl start={startDate} draft={{ ...repeat, kind: repeatKind }} zone={zone} onChange={setRepeat} />}
+
       {problem && title.trim() !== '' && (
         <p className="text-sm text-destructive" role="alert">
           {problem}
@@ -334,6 +426,13 @@ export function ScheduleDialog({
       )}
     </FormDialog>
   );
+}
+
+/** A stored rule as the dialog would make it, to tell whether it was changed. */
+function normalRule(r: Repeat | undefined): Repeat | null {
+  if (!r) return null;
+  const c = choiceOf(r);
+  return repeatOf(c.kind, c.weekdays, { kind: c.end, until: r.until ?? '', count: r.count ?? 0 });
 }
 
 function PersonRow({

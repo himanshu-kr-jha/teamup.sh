@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/mail"
+	"github.com/teamup/teamup/internal/recurrence"
 )
 
 // meetingFacts is what every guest's email about one meeting says.
@@ -45,6 +46,10 @@ type meetingFacts struct {
 	notes, recording bool
 	logoURL          string
 	colour           string
+	// series is set for a recurring meeting, whose emails are about the whole
+	// series (or one occurrence of it), with the event's UID its id, uidOf.
+	series *seriesFacts
+	uidOf  uuid.UUID
 }
 
 // guestMailKind is which of the three emails.
@@ -64,17 +69,29 @@ var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // meetingFactsFor reads the meeting once for all of its guests.
 func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) (*meetingFacts, error) {
-	f := &meetingFacts{callID: callID}
-	var token string
-	var direct, passcode, recording *string
+	f := &meetingFacts{callID: callID, uidOf: callID}
+	var recording *string
+	var seriesID *uuid.UUID
 	if err := s.db.QueryRow(ctx, `
 		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.name, u.email, c.scheduled_start, c.scheduled_end,
-		       COALESCE(l.token, ''), l.direct_token, l.passcode, c.recording_status
+		       c.recording_status, c.series_id
 		FROM calls c JOIN organizations o ON o.id = c.org_id JOIN users u ON u.id = c.created_by
-		LEFT JOIN call_guest_links l ON l.call_id = c.id AND l.enabled
 		WHERE c.id = $1 AND c.org_id = $2`, callID, orgID).
-		Scan(&f.title, &f.org, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &token, &direct, &passcode, &recording); err != nil {
+		Scan(&f.title, &f.org, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &recording, &seriesID); err != nil {
 		return nil, fmt.Errorf("read the meeting: %w", err)
+	}
+	home, err := s.guestHomeOf(ctx, &CallModel{ID: callID, SeriesID: seriesID})
+	if err != nil {
+		return nil, err
+	}
+	link, found, err := s.readLink(ctx, home)
+	if err != nil {
+		return nil, err
+	}
+	var token string
+	var direct, passcode *string
+	if found && link.enabled {
+		token, direct, passcode = link.token, link.direct, link.passcode
 	}
 	if token != "" {
 		if direct != nil {
@@ -105,7 +122,8 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 	if f.members, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 		return nil, fmt.Errorf("read who is invited: %w", err)
 	}
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM call_guest_invites WHERE call_id = $1`, callID).Scan(&f.guests); err != nil {
+	table, column, key := home.invites()
+	if err := s.db.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = $1`, table, column), key).Scan(&f.guests); err != nil {
 		return nil, fmt.Errorf("count the guests: %w", err)
 	}
 
@@ -135,8 +153,9 @@ func (s *Service) eventUID(callID uuid.UUID) string {
 }
 
 // guestEmail is one email to one guest. ok is false when there is nothing to
-// send: an invitation with the link turned off has nothing to join with.
-func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone string, sequence int) (mail.Message, bool) {
+// send: an invitation with the link turned off has nothing to join with. occ
+// is set when the email is about one occurrence of a recurring meeting.
+func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone string, sequence int, occ *occurrenceNews) (mail.Message, bool) {
 	if kind != mailCancelled && f.join == "" {
 		return mail.Message{}, false
 	}
@@ -145,23 +164,48 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 		Kind: string(kind), Title: f.title, Org: f.org, Organizer: f.organizer.Name, To: to,
 		Join: f.join, Fallback: f.fallback, Passcode: f.passcode,
 		LogoURL: f.logoURL, Button: f.colour, ButtonText: textOn(f.colour),
-		Date: w.date, Time: w.time, Zone: w.zone, Duration: w.duration,
+		Date: w.date, Time: w.time, Zone: w.zone, Duration: w.duration, WhenLabel: "When",
 		People: people(f.members, f.guests),
 		Notice: consent(f.notes, f.recording),
 	}
-	switch kind {
-	case mailCancelled:
+	whole := f.series != nil && occ == nil
+	if f.series != nil {
+		v.Repeats = f.series.stored.Sentence()
+	}
+	if whole {
+		v.Title = f.series.stored.Title
+		v.WhenLabel = "Next"
+	}
+	switch {
+	case kind == mailCancelled && whole:
+		v.Lead = fmt.Sprintf("%s from %s has cancelled this recurring meeting.", f.organizer.Name, f.org)
+		v.Banner = "This recurring meeting has been cancelled"
+	case kind == mailCancelled && occ != nil:
+		v.Lead = fmt.Sprintf("%s from %s has cancelled one meeting in this series.", f.organizer.Name, f.org)
+		v.Banner = "This meeting is cancelled. The others in the series go ahead."
+	case kind == mailCancelled:
 		v.Lead = fmt.Sprintf("%s from %s has cancelled this meeting.", f.organizer.Name, f.org)
 		v.Banner = "This meeting has been cancelled"
-	case mailUpdated:
+	case kind == mailUpdated && whole:
+		v.Lead = fmt.Sprintf("%s from %s has changed this recurring meeting.", f.organizer.Name, f.org)
+		v.Banner = "This recurring meeting has changed. The new details are below."
+	case kind == mailUpdated && occ != nil:
+		v.Lead = fmt.Sprintf("%s from %s has changed one meeting in this series.", f.organizer.Name, f.org)
+		v.Banner = "This meeting has changed. The others in the series are as they were."
+	case kind == mailUpdated:
 		v.Lead = fmt.Sprintf("%s from %s has changed this meeting.", f.organizer.Name, f.org)
 		v.Banner = "This meeting has changed. The new details are below."
+	case whole:
+		v.Lead = fmt.Sprintf("%s from %s invites you to a recurring meeting", f.organizer.Name, f.org)
 	default:
 		v.Lead = fmt.Sprintf("%s from %s invites you to a meeting", f.organizer.Name, f.org)
 	}
 	prefix := map[guestMailKind]string{mailInvited: "Invitation", mailUpdated: "Updated", mailCancelled: "Cancelled"}[kind]
-	subject := prefix + ": " + f.title
-	if w.subject != "" {
+	subject := prefix + ": " + v.Title
+	switch {
+	case whole:
+		subject += " @ " + seriesSubject(f.series.stored)
+	case w.subject != "":
 		subject += " @ " + w.subject
 	}
 	v.Subject = subject
@@ -186,6 +230,9 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 			end = *f.end
 		}
 		desc := sentence(v.Lead)
+		if v.Repeats != "" {
+			desc += "\n\nRepeats: " + v.Repeats + "."
+		}
 		if kind != mailCancelled {
 			desc += "\n\nJoin from your browser, no account needed:\n" + f.join
 			if f.passcode != "" && f.fallback != "" {
@@ -195,15 +242,61 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 			}
 		}
 		ev := mail.Event{
-			UID: s.eventUID(f.callID), Sequence: sequence, Cancelled: kind == mailCancelled,
+			UID: s.eventUID(f.uidOf), Sequence: sequence, Cancelled: kind == mailCancelled,
 			Stamp: s.clock(), Start: *f.start, End: end,
 			Summary: f.title, Description: desc,
 			URL:       f.join,
 			Organizer: f.organizer, Attendee: mail.Person{Email: to},
 		}
-		msg.Calendar = &mail.Calendar{Method: ev.Method(), ICS: ev.ICS()}
+		events := []mail.Event{ev}
+		if f.series != nil {
+			events = seriesEvents(ev, f.series, occ)
+		}
+		msg.Calendar = &mail.Calendar{Method: ev.Method(), ICS: mail.ICS(ev.Method(), events...)}
 	}
 	return msg, true
+}
+
+// seriesSubject is how a recurring meeting reads in a subject line: "Every
+// Tuesday, 4:00 PM - 4:30 PM (IST)", in the series' own zone.
+func seriesSubject(st *recurrence.Stored) string {
+	start := st.StartOf(st.First)
+	return st.Pattern() + ", " + clock(start) + " - " + clock(start.Add(st.Duration)) + " (" + recurrence.ZoneName(start) + ")"
+}
+
+// seriesEvents is what a recurring meeting's email carries for a calendar.
+// For the whole series: the event with its rule, the occurrences cancelled
+// as EXDATEs, and each occurrence moved as an event of its own with the same
+// UID. For one occurrence: that one, named by its RECURRENCE-ID. The times
+// are local to the series' zone, so they follow its daylight saving.
+func seriesEvents(base mail.Event, sf *seriesFacts, occ *occurrenceNews) []mail.Event {
+	st := sf.stored
+	base.Zone = st.Zone
+	if occ != nil {
+		rid := occ.recurrenceID
+		base.RecurrenceID = &rid
+		return []mail.Event{base}
+	}
+	master := base
+	master.Summary = st.Title
+	master.Start, master.End = sf.start, sf.end
+	master.RRule = st.RRULE()
+	if base.Cancelled {
+		return []mail.Event{master}
+	}
+	master.ExDates = sf.cancelled
+	events := []mail.Event{master}
+	for _, m := range sf.moved {
+		o := base
+		rid := m.recurrenceID
+		o.RecurrenceID = &rid
+		o.Start, o.End = m.start, m.end
+		if m.title != "" {
+			o.Summary = m.title
+		}
+		events = append(events, o)
+	}
+	return events
 }
 
 // when is a meeting's time as one guest reads it.
@@ -352,6 +445,9 @@ type emailView struct {
 	Date, Time, Zone, Duration                                        string
 	People                                                            []string
 	Notice                                                            string
+	// Repeats is how a recurring meeting repeats; WhenLabel names the date
+	// shown, "When", or "Next" for a whole series.
+	Repeats, WhenLabel string
 }
 
 // text is the plain-text email, for mail programs that do not show HTML.
@@ -366,8 +462,9 @@ func (v emailView) text() string {
 			fmt.Fprintf(&b, "%-11s%s\n", label, value)
 		}
 	}
+	row("Repeats:", v.Repeats)
 	if v.Date != "" {
-		row("When:", v.Date)
+		row(v.WhenLabel+":", v.Date)
 		t := v.Time + " (" + v.Zone + ")"
 		if v.Duration != "" {
 			t += ", " + v.Duration
@@ -463,9 +560,13 @@ const guestEmailTemplate = `<!DOCTYPE html>
   <h1 class="title ink" style="margin:0 0 24px;font-size:26px;line-height:32px;font-weight:700;color:#111827;">{{.Title}}</h1>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="rule" style="border-top:1px solid #e5e7eb;">
+    {{if .Repeats}}<tr>
+      <td class="label soft" valign="top" style="width:104px;padding:14px 12px 14px 0;font-size:13px;line-height:20px;color:#6b7280;">Repeats</td>
+      <td class="ink" style="padding:14px 0;font-size:15px;line-height:22px;color:#111827;"><strong>{{.Repeats}}</strong></td>
+    </tr>{{end}}
     {{if .Date}}<tr>
-      <td class="label soft" valign="top" style="width:104px;padding:14px 12px 14px 0;font-size:13px;line-height:20px;color:#6b7280;">When</td>
-      <td class="ink" style="padding:14px 0;font-size:15px;line-height:22px;color:#111827;">
+      <td class="label soft{{if .Repeats}} rule{{end}}" valign="top" style="width:104px;padding:14px 12px 14px 0;{{if .Repeats}}border-top:1px solid #e5e7eb;{{end}}font-size:13px;line-height:20px;color:#6b7280;">{{.WhenLabel}}</td>
+      <td class="ink{{if .Repeats}} rule{{end}}" style="padding:14px 0;{{if .Repeats}}border-top:1px solid #e5e7eb;{{end}}font-size:15px;line-height:22px;color:#111827;">
         <strong>{{.Date}}</strong><br>{{.Time}} <span class="soft" style="color:#6b7280;">({{.Zone}})</span>{{if .Duration}}<br><span class="soft" style="color:#6b7280;font-size:13px;">{{.Duration}}</span>{{end}}
       </td>
     </tr>{{end}}

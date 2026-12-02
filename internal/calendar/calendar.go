@@ -23,6 +23,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/teamup/teamup/internal/leave"
+	"github.com/teamup/teamup/internal/recurrence"
 	"github.com/teamup/teamup/internal/tasks"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -88,7 +89,15 @@ func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
 // GuestNotifier tells people from outside, invited by email, that a meeting
 // moved or was cancelled.
 type GuestNotifier interface {
+	// GuestsMeetingChanged is one meeting, or one occurrence of a series, moved,
+	// renamed or cancelled.
 	GuestsMeetingChanged(ctx context.Context, orgID, callID uuid.UUID, cancelled bool)
+	// GuestsSeriesChanged is a whole series changed, or cancelled from now on.
+	GuestsSeriesChanged(ctx context.Context, orgID, seriesID uuid.UUID, cancelled bool)
+	// GuestsSeriesSplit is a series ended where a new one, made from it by
+	// changing this and the following meetings, carries on: its guests are
+	// invited to the new one.
+	GuestsSeriesSplit(ctx context.Context, orgID, from, to uuid.UUID)
 }
 
 func (s *Service) SetGuestNotifier(g GuestNotifier) { s.guests = g }
@@ -130,6 +139,12 @@ type Item struct {
 	// CanReadLog says whether the person reading this calendar may read this call's
 	// log, so that nobody is offered a button whose only answer is a refusal.
 	CanReadLog *bool `json:"canReadLog,omitempty"`
+	// SeriesID is set on an occurrence of a recurring meeting, with how it
+	// repeats, in words and as the dialog edits it, and the series' time zone.
+	SeriesID *uuid.UUID `json:"seriesId,omitempty"`
+	Repeats  string     `json:"repeats,omitempty"`
+	Repeat   *Repeat    `json:"repeat,omitempty"`
+	TimeZone string     `json:"timeZone,omitempty"`
 	// present is who has a row on the call. It decides the log's rule for a
 	// standing meeting, and it is not for the wire: that list is attendance.
 	present []uuid.UUID
@@ -460,7 +475,7 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 	// service's now, which is the database's except in tests.
 	now := s.clock()
 	rows, err := s.db.Query(ctx, `
-		SELECT p.user_id, c.id, COALESCE(c.title, ''), c.status, c.created_by, c.standing_meeting_id,
+		SELECT p.user_id, c.id, COALESCE(c.title, ''), c.status, c.created_by, c.standing_meeting_id, c.series_id,
 		       c.occurrence_date::text, c.scheduled_start, c.scheduled_end, c.started_at, c.ended_at,
 		       p.joined_at, p.left_at,
 		       ARRAY(SELECT i.user_id::text FROM call_participants i WHERE i.call_id = c.id ORDER BY i.user_id)
@@ -476,17 +491,17 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 	type callRow struct {
 		user, callID, organizer            uuid.UUID
 		title, status                      string
-		standingID                         *uuid.UUID
+		standingID, seriesID               *uuid.UUID
 		occurrence                         *string
 		scheduledStart, scheduledEnd       *time.Time
 		startedAt, endedAt, joined, leftAt *time.Time
 		invitees                           []string
 	}
 	var found []callRow
-	var callIDs []uuid.UUID
+	var callIDs, seriesIDs []uuid.UUID
 	for rows.Next() {
 		var r callRow
-		if err := rows.Scan(&r.user, &r.callID, &r.title, &r.status, &r.organizer, &r.standingID, &r.occurrence,
+		if err := rows.Scan(&r.user, &r.callID, &r.title, &r.status, &r.organizer, &r.standingID, &r.seriesID, &r.occurrence,
 			&r.scheduledStart, &r.scheduledEnd, &r.startedAt, &r.endedAt, &r.joined, &r.leftAt, &r.invitees); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan call: %w", err)
@@ -494,6 +509,9 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 		found = append(found, r)
 		if r.joined != nil {
 			callIDs = append(callIDs, r.callID)
+		}
+		if r.seriesID != nil {
+			seriesIDs = append(seriesIDs, *r.seriesID)
 		}
 	}
 	rows.Close()
@@ -504,11 +522,20 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 	if err != nil {
 		return nil, err
 	}
+	series, err := recurrence.Load(ctx, s.db, seriesIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	attended := map[uuid.UUID]map[string]bool{}
 	for _, r := range found {
 		base := Item{ID: r.callID.String(), Kind: "busy", Title: r.title, CallID: &r.callID,
 			StandingMeetingID: r.standingID, OrganizerID: &r.organizer, InviteeIDs: r.invitees, Status: r.status}
+		if r.seriesID != nil && series[*r.seriesID] != nil {
+			st := series[*r.seriesID]
+			repeat := repeatOf(st.Series)
+			base.SeriesID, base.Repeats, base.Repeat, base.TimeZone = &st.ID, st.Summary(), &repeat, st.Zone.String()
+		}
 
 		// When they were really there, if they ever were.
 		var present []stretch
@@ -888,6 +915,12 @@ type Meeting struct {
 	Status      string      `json:"status"`
 	OrganizerID uuid.UUID   `json:"organizerId"`
 	InviteeIDs  []uuid.UUID `json:"inviteeIds"`
+	// SeriesID is set on an occurrence of a recurring meeting, and
+	// RecurrenceID is where its rule put it, wherever it has been moved to.
+	SeriesID     *uuid.UUID `json:"seriesId,omitempty"`
+	RecurrenceID *time.Time `json:"-"`
+	// Repeats says how, for the one who scheduled it.
+	Repeats string `json:"repeats,omitempty"`
 }
 
 // Conflict says somebody is taken at that time, and carries no title: the organizer
@@ -1035,10 +1068,10 @@ func (s *Service) conflicts(ctx context.Context, orgID uuid.UUID, people []uuid.
 func (s *Service) loadMeeting(ctx context.Context, orgID, id, actor uuid.UUID, isOrgAdmin bool) (*Meeting, error) {
 	m := &Meeting{ID: id}
 	err := s.db.QueryRow(ctx, `
-		SELECT COALESCE(title, ''), scheduled_start, scheduled_end, status, created_by
+		SELECT COALESCE(title, ''), scheduled_start, scheduled_end, status, created_by, series_id, recurrence_id
 		FROM calls
 		WHERE id = $1 AND org_id = $2 AND scheduled_start IS NOT NULL AND standing_meeting_id IS NULL
-	`, id, orgID).Scan(&m.Title, &m.StartsAt, &m.EndsAt, &m.Status, &m.OrganizerID)
+	`, id, orgID).Scan(&m.Title, &m.StartsAt, &m.EndsAt, &m.Status, &m.OrganizerID, &m.SeriesID, &m.RecurrenceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperrors.ErrNotFound
 	}
@@ -1060,11 +1093,16 @@ func (s *Service) loadMeeting(ctx context.Context, orgID, id, actor uuid.UUID, i
 	return m, nil
 }
 
-// meetingPatch holds what an edit sent. Empty fields keep what is stored.
-type meetingPatch struct {
+// MeetingPatch holds what an edit sent. Empty fields keep what is stored.
+type MeetingPatch struct {
 	Title            *string
 	StartsAt, EndsAt *time.Time
 	InviteeIDs       *[]uuid.UUID
+	// Scope is which meetings of a series the edit is for: ScopeOne (the
+	// default), ScopeFollowing or ScopeAll. Repeat changes the rule, for the
+	// last two.
+	Scope  string
+	Repeat *Repeat
 }
 
 // errStarted is changing a meeting that is already under way or over.
@@ -1073,13 +1111,19 @@ var errStarted = apperrors.New(apperrors.CodeConflict, "this meeting has already
 // UpdateMeeting moves or edits a meeting that has not started. A new start clears
 // the claimed reminder, so the new time is reminded too. Changing only the end is
 // no reason to remind anybody twice.
-func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID, isOrgAdmin bool, p meetingPatch) (*Meeting, []Conflict, error) {
+func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID, isOrgAdmin bool, p MeetingPatch) (*Meeting, []Conflict, error) {
 	m, err := s.loadMeeting(ctx, orgID, id, actor, isOrgAdmin)
 	if err != nil {
 		return nil, nil, err
 	}
 	if m.Status != "scheduled" {
 		return nil, nil, errStarted
+	}
+	if err := checkScope(p.Scope); err != nil {
+		return nil, nil, err
+	}
+	if m.SeriesID != nil && (p.Scope == ScopeFollowing || p.Scope == ScopeAll) {
+		return s.updateSeries(ctx, orgID, m, actor, isOrgAdmin, p)
 	}
 	start, end := m.StartsAt, m.EndsAt
 	if p.StartsAt != nil {
@@ -1153,7 +1197,7 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	s.notify(ctx, orgID, removed, actor, "meeting.cancelled", title+" is off your calendar", m)
 	if moved {
 		// The organizer hears about it too when an admin moved their meeting.
-		s.notify(ctx, orgID, append(stayed, m.OrganizerID), actor, "meeting.moved", title+" moved", m)
+		s.notify(ctx, orgID, append(stayed, m.OrganizerID), actor, "meeting.moved", s.occurrenceName(ctx, m, title)+" moved", m)
 	}
 	// Guests from outside were sent the meeting as a calendar event, which a
 	// new name changes as much as a new time.
@@ -1216,10 +1260,19 @@ func diffPeople(before, after []uuid.UUID) (added, stayed, removed []uuid.UUID) 
 
 // CancelMeeting takes a meeting off every calendar. Its row stays, so nothing about
 // it is lost and a link to it says it was cancelled.
-func (s *Service) CancelMeeting(ctx context.Context, orgID, id, actor uuid.UUID, isOrgAdmin bool) error {
+//
+// For an occurrence of a series, scope says whether it is this one alone
+// (ScopeOne, the default), this one and every one after it, or all of them.
+func (s *Service) CancelMeeting(ctx context.Context, orgID, id, actor uuid.UUID, isOrgAdmin bool, scope string) error {
+	if err := checkScope(scope); err != nil {
+		return err
+	}
 	m, err := s.loadMeeting(ctx, orgID, id, actor, isOrgAdmin)
 	if err != nil {
 		return err
+	}
+	if m.SeriesID != nil && (scope == ScopeFollowing || scope == ScopeAll) {
+		return s.cancelSeries(ctx, orgID, m, actor, scope)
 	}
 	tag, err := s.db.Exec(ctx,
 		`UPDATE calls SET status = 'cancelled', updated_at = NOW() WHERE id = $1 AND status = 'scheduled'`, id)
@@ -1235,7 +1288,7 @@ func (s *Service) CancelMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	`, id, s.clock()); err != nil {
 		s.logger.Warn().Err(err).Msg("could not end requests on a cancelled meeting")
 	}
-	s.notify(ctx, orgID, append(m.InviteeIDs, m.OrganizerID), actor, "meeting.cancelled", m.Title+" was cancelled", m)
+	s.notify(ctx, orgID, append(m.InviteeIDs, m.OrganizerID), actor, "meeting.cancelled", s.occurrenceName(ctx, m, m.Title)+" was cancelled", m)
 	s.meetingsChanged(m.InviteeIDs, []uuid.UUID{m.OrganizerID})
 	if s.guests != nil {
 		s.guests.GuestsMeetingChanged(ctx, orgID, id, true)

@@ -38,7 +38,7 @@ func emailService() *Service {
 }
 
 func TestTheInvitationSaysWhenWhoAndHowToJoin(t *testing.T) {
-	msg, ok := emailService().guestEmail(sampleFacts(), mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0)
+	msg, ok := emailService().guestEmail(sampleFacts(), mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0, nil)
 	if !ok {
 		t.Fatal("nothing to send")
 	}
@@ -75,7 +75,7 @@ func TestWhatMembersTypedIsEscaped(t *testing.T) {
 	f.title = `<script>alert("x")</script> & <b>bold</b>`
 	f.organizer.Name = `Eve <img src=x onerror=alert(1)>`
 	f.members = []string{`"><a href="https://evil.example.test">click</a>`}
-	msg, _ := emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0)
+	msg, _ := emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
 	for _, bad := range []string{"<script>", "<b>bold", "<img src=x", `<a href="https://evil`} {
 		if strings.Contains(msg.HTML, bad) {
 			t.Errorf("the html carries %q as markup", bad)
@@ -88,7 +88,7 @@ func TestWhatMembersTypedIsEscaped(t *testing.T) {
 
 func TestChangedAndCancelledUseTheSameDesignWithABanner(t *testing.T) {
 	s := emailService()
-	moved, _ := s.guestEmail(sampleFacts(), mailUpdated, "pat@northwind.example.test", "Europe/Berlin", 1)
+	moved, _ := s.guestEmail(sampleFacts(), mailUpdated, "pat@northwind.example.test", "Europe/Berlin", 1, nil)
 	if !strings.HasPrefix(moved.Subject, "Updated: Quarterly review with Northwind @ Wed 2 Dec 2026, 11:30 AM - 12:00 PM (CET)") {
 		t.Errorf("subject %q", moved.Subject)
 	}
@@ -101,7 +101,7 @@ func TestChangedAndCancelledUseTheSameDesignWithABanner(t *testing.T) {
 
 	f := sampleFacts()
 	f.join, f.fallback, f.passcode = "", "", "" // a link turned off still lets the cancellation through
-	gone, ok := s.guestEmail(f, mailCancelled, "pat@northwind.example.test", "Asia/Kolkata", 2)
+	gone, ok := s.guestEmail(f, mailCancelled, "pat@northwind.example.test", "Asia/Kolkata", 2, nil)
 	if !ok {
 		t.Fatal("a cancellation is sent even with the link off")
 	}
@@ -112,7 +112,7 @@ func TestChangedAndCancelledUseTheSameDesignWithABanner(t *testing.T) {
 	if gone.Calendar.Method != "CANCEL" || !strings.Contains(gone.Calendar.ICS, "STATUS:CANCELLED") {
 		t.Error("the cancellation does not take the event away")
 	}
-	if _, ok := s.guestEmail(f, mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0); ok {
+	if _, ok := s.guestEmail(f, mailInvited, "pat@northwind.example.test", "Asia/Kolkata", 0, nil); ok {
 		t.Error("an invitation with nothing to join with was sent")
 	}
 }
@@ -177,7 +177,7 @@ func TestRenderTheEmails(t *testing.T) {
 	}
 	s := emailService()
 	for name, kind := range map[string]guestMailKind{"invitation": mailInvited, "updated": mailUpdated, "cancelled": mailCancelled} {
-		msg, _ := s.guestEmail(sampleFacts(), kind, "pat@northwind.example.test", "Asia/Kolkata", 0)
+		msg, _ := s.guestEmail(sampleFacts(), kind, "pat@northwind.example.test", "Asia/Kolkata", 0, nil)
 		if err := os.WriteFile(filepath.Join(dir, name+".html"), []byte(msg.HTML), 0o644); err != nil {
 			t.Fatal(err)
 		}

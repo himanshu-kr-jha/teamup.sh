@@ -5,12 +5,14 @@ package calls
 // the passcode link as a fallback. When the meeting moves or is cancelled they
 // are emailed again. With no mail server set up, they are still listed, and the
 // organizer sends the invitation themselves.
+//
+// For an occurrence of a recurring meeting, the invitation is to the series
+// (series_guests.go).
 
 import (
 	"context"
 	"fmt"
 	netmail "net/mail"
-	"sort"
 	"strings"
 	"time"
 
@@ -37,8 +39,9 @@ func (s *Service) SetGuestMailer(m GuestMailer, baseURL string) {
 	s.baseURL = strings.TrimRight(baseURL, "/")
 }
 
-func (s *Service) guestInvites(ctx context.Context, callID uuid.UUID) ([]GuestInvite, error) {
-	rows, err := s.db.Query(ctx, `SELECT email, emailed_at FROM call_guest_invites WHERE call_id = $1 ORDER BY created_at, email`, callID)
+func (s *Service) guestInvites(ctx context.Context, h guestHome) ([]GuestInvite, error) {
+	table, column, key := h.invites()
+	rows, err := s.db.Query(ctx, fmt.Sprintf(`SELECT email, emailed_at FROM %s WHERE %s = $1 ORDER BY created_at, email`, table, column), key)
 	if err != nil {
 		return nil, fmt.Errorf("read invitations: %w", err)
 	}
@@ -74,6 +77,23 @@ func cleanEmails(raw []string) ([]string, error) {
 	return out, nil
 }
 
+// guestsOver says whether a meeting is too far over to invite anybody to: a
+// recurring one is over only when none of its occurrences is still to come.
+func (s *Service) guestsOver(ctx context.Context, call *CallModel) (bool, error) {
+	if call.SeriesID == nil {
+		return s.guestState(call) == "ended", nil
+	}
+	next, err := s.seriesOccurrenceFor(ctx, *call.SeriesID)
+	if err != nil {
+		return false, err
+	}
+	occ, err := s.GetCall(ctx, call.OrgID, next)
+	if err != nil {
+		return false, err
+	}
+	return s.guestState(occ) == "ended", nil
+}
+
 // InviteGuests invites people from outside to a meeting by email: the
 // organizer or an administrator may. The guest link is turned on, with a
 // passcode, if it was off. Everybody named is emailed, again if they were
@@ -90,7 +110,9 @@ func (s *Service) InviteGuests(ctx context.Context, orgID, callID, userID uuid.U
 		}
 		return nil, apperrors.New(apperrors.CodeForbidden, "only the organizer can invite guests")
 	}
-	if s.guestState(call) == "ended" {
+	if over, err := s.guestsOver(ctx, call); err != nil {
+		return nil, err
+	} else if over {
 		return nil, apperrors.New(apperrors.CodeConflict, "this meeting is over")
 	}
 	list, err := cleanEmails(emails)
@@ -103,8 +125,13 @@ func (s *Service) InviteGuests(ctx context.Context, orgID, callID, userID uuid.U
 	if _, err := time.LoadLocation(timeZone); err != nil || timeZone == "" {
 		timeZone = "UTC"
 	}
+	home, err := s.guestHomeOf(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	table, column, key := home.invites()
 	var have int
-	if err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM call_guest_invites WHERE call_id = $1 AND NOT (email = ANY($2))`, callID, list).Scan(&have); err != nil {
+	if err := s.db.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = $1 AND NOT (email = ANY($2))`, table, column), key, list).Scan(&have); err != nil {
 		return nil, err
 	}
 	if have+len(list) > maxGuestInvites {
@@ -125,19 +152,19 @@ func (s *Service) InviteGuests(ctx context.Context, orgID, callID, userID uuid.U
 			return nil, err
 		}
 	}
-	if _, err := s.db.Exec(ctx, `
-		INSERT INTO call_guest_invites (call_id, email, time_zone, invited_by, created_at)
+	if _, err := s.db.Exec(ctx, fmt.Sprintf(`
+		INSERT INTO %[1]s (%[2]s, email, time_zone, invited_by, created_at)
 		SELECT $1, e, $3, $4, NOW() + n * interval '1 microsecond' -- listed in the order given
 		FROM UNNEST($2::text[]) WITH ORDINALITY AS t(e, n)
-		ON CONFLICT (call_id, email) DO UPDATE SET time_zone = EXCLUDED.time_zone`,
-		callID, list, timeZone, userID); err != nil {
+		ON CONFLICT (%[2]s, email) DO UPDATE SET time_zone = EXCLUDED.time_zone`, table, column),
+		key, list, timeZone, userID); err != nil {
 		return nil, fmt.Errorf("save invitations: %w", err)
 	}
-	due, err := s.markEmailed(ctx, callID, userID, list)
+	due, err := s.markEmailed(ctx, home, userID, list)
 	if err != nil {
 		return nil, err
 	}
-	s.emailGuests(ctx, orgID, callID, due, mailInvited)
+	s.emailGuests(ctx, orgID, home, due, mailInvited, nil)
 	return s.GuestLinkFor(ctx, orgID, callID, userID, admin)
 }
 
@@ -152,12 +179,13 @@ const (
 // given, and records that they are getting one. An invitation emailed in the
 // last few minutes is not emailed again, and nobody sends more than so many an
 // hour: the organization's mail is not a way to send anybody anything.
-func (s *Service) markEmailed(ctx context.Context, callID, userID uuid.UUID, list []string) ([]string, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT email FROM call_guest_invites
-		WHERE call_id = $1 AND email = ANY($2)
-		  AND (last_emailed_at IS NULL OR last_emailed_at < NOW() - $3::interval)`,
-		callID, list, resendAfter.String())
+func (s *Service) markEmailed(ctx context.Context, h guestHome, userID uuid.UUID, list []string) ([]string, error) {
+	table, column, key := h.invites()
+	rows, err := s.db.Query(ctx, fmt.Sprintf(`
+		SELECT email FROM %s
+		WHERE %s = $1 AND email = ANY($2)
+		  AND (last_emailed_at IS NULL OR last_emailed_at < NOW() - $3::interval)`, table, column),
+		key, list, resendAfter.String())
 	if err != nil {
 		return nil, fmt.Errorf("read invitations: %w", err)
 	}
@@ -185,17 +213,18 @@ func (s *Service) markEmailed(ctx context.Context, callID, userID uuid.UUID, lis
 	}
 	var sent int
 	if err := s.db.QueryRow(ctx, `
-		SELECT COUNT(*) FROM call_guest_invites
-		WHERE invited_by = $1 AND last_emailed_at > NOW() - interval '1 hour'`, userID).Scan(&sent); err != nil {
+		SELECT (SELECT COUNT(*) FROM call_guest_invites WHERE invited_by = $1 AND last_emailed_at > NOW() - interval '1 hour')
+		     + (SELECT COUNT(*) FROM meeting_series_guest_invites WHERE invited_by = $1 AND last_emailed_at > NOW() - interval '1 hour')`,
+		userID).Scan(&sent); err != nil {
 		return nil, fmt.Errorf("count invitations: %w", err)
 	}
 	if sent+len(due) > maxInviteEmailsPerHour {
 		return nil, apperrors.New(apperrors.CodeRateLimited,
 			fmt.Sprintf("you have sent %d invitations in the last hour; try again later", sent))
 	}
-	if _, err := s.db.Exec(ctx, `
-		UPDATE call_guest_invites SET last_emailed_at = NOW(), invited_by = $3
-		WHERE call_id = $1 AND email = ANY($2)`, callID, due, userID); err != nil {
+	if _, err := s.db.Exec(ctx, fmt.Sprintf(`
+		UPDATE %s SET last_emailed_at = NOW(), invited_by = $3
+		WHERE %s = $1 AND email = ANY($2)`, table, column), key, due, userID); err != nil {
 		return nil, fmt.Errorf("record invitations: %w", err)
 	}
 	return due, nil
@@ -211,7 +240,13 @@ func (s *Service) RemoveGuestInvite(ctx context.Context, orgID, callID, userID u
 	if !mayManageGuests(call, userID, admin) {
 		return nil, apperrors.New(apperrors.CodeForbidden, "only the organizer can change who is invited")
 	}
-	if _, err := s.db.Exec(ctx, `DELETE FROM call_guest_invites WHERE call_id = $1 AND email = $2`, callID, strings.ToLower(strings.TrimSpace(email))); err != nil {
+	home, err := s.guestHomeOf(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	table, column, key := home.invites()
+	if _, err := s.db.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s = $1 AND email = $2`, table, column),
+		key, strings.ToLower(strings.TrimSpace(email))); err != nil {
 		return nil, fmt.Errorf("remove invitation: %w", err)
 	}
 	return s.GuestLinkFor(ctx, orgID, callID, userID, admin)
@@ -220,55 +255,52 @@ func (s *Service) RemoveGuestInvite(ctx context.Context, orgID, callID, userID u
 // GuestsMeetingChanged emails everybody invited from outside that a meeting
 // moved, was renamed or was cancelled. The calendar calls it. Each email is a
 // newer version of the event, so the guest's calendar replaces the one it has
-// rather than adding a second.
+// rather than adding a second. For one occurrence of a recurring meeting it is
+// that occurrence alone, by its RECURRENCE-ID, to the series' guests.
 func (s *Service) GuestsMeetingChanged(ctx context.Context, orgID, callID uuid.UUID, cancelled bool) {
-	rows, err := s.db.Query(ctx, `
-		UPDATE call_guest_invites SET ics_sequence = ics_sequence + 1
-		WHERE call_id = $1 RETURNING email, created_at`, callID)
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("could not read a meeting's guests to tell them")
-		return
-	}
-	type invite struct {
-		email string
-		at    time.Time
-	}
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (invite, error) {
-		var i invite
-		return i, r.Scan(&i.email, &i.at)
-	})
-	if err != nil || len(list) == 0 {
-		return
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].at.Before(list[j].at) })
-	emails := make([]string, len(list))
-	for i, l := range list {
-		emails[i] = l.email
-	}
 	kind := mailUpdated
 	if cancelled {
 		kind = mailCancelled
 	}
-	s.emailGuests(ctx, orgID, callID, emails, kind)
+	var seriesID *uuid.UUID
+	var recurrenceID *time.Time
+	if err := s.db.QueryRow(ctx, `SELECT series_id, recurrence_id FROM calls WHERE id = $1 AND org_id = $2`, callID, orgID).
+		Scan(&seriesID, &recurrenceID); err != nil {
+		s.logger.Warn().Err(err).Msg("could not read a meeting to tell its guests")
+		return
+	}
+	if seriesID != nil && recurrenceID != nil {
+		s.tellGuests(ctx, orgID, guestHome{callID: callID, seriesID: seriesID}, kind, &occurrenceNews{recurrenceID: *recurrenceID})
+		return
+	}
+	s.tellGuests(ctx, orgID, guestHome{callID: callID}, kind, nil)
 }
 
 // emailGuests sends one kind of email to each address, when mail is set up. A
 // failure is logged and does not undo anything.
-func (s *Service) emailGuests(ctx context.Context, orgID, callID uuid.UUID, emails []string, kind guestMailKind) {
+func (s *Service) emailGuests(ctx context.Context, orgID uuid.UUID, h guestHome, emails []string, kind guestMailKind, occ *occurrenceNews) {
 	if s.guestMail == nil || !s.guestMail.Configured(ctx, orgID) || len(emails) == 0 {
 		return
 	}
-	facts, err := s.meetingFactsFor(ctx, orgID, callID)
+	facts, err := s.meetingFactsFor(ctx, orgID, h.callID)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("could not read a meeting to email its guests")
 		return
 	}
+	if h.seriesID != nil {
+		if facts.series, err = s.seriesFactsFor(ctx, *h.seriesID); err != nil {
+			s.logger.Warn().Err(err).Msg("could not read a series to email its guests")
+			return
+		}
+		facts.uidOf = *h.seriesID
+	}
+	table, column, key := h.invites()
 	for _, email := range emails {
 		var zone string
 		var sequence int
-		_ = s.db.QueryRow(ctx, `SELECT time_zone, ics_sequence FROM call_guest_invites WHERE call_id = $1 AND email = $2`, callID, email).
+		_ = s.db.QueryRow(ctx, fmt.Sprintf(`SELECT time_zone, ics_sequence FROM %s WHERE %s = $1 AND email = $2`, table, column), key, email).
 			Scan(&zone, &sequence)
-		msg, ok := s.guestEmail(facts, kind, email, zone, sequence)
+		msg, ok := s.guestEmail(facts, kind, email, zone, sequence, occ)
 		if !ok {
 			continue // the link was turned off: nothing to join with
 		}
@@ -277,7 +309,7 @@ func (s *Service) emailGuests(ctx context.Context, orgID, callID uuid.UUID, emai
 			continue
 		}
 		if kind != mailCancelled {
-			_, _ = s.db.Exec(ctx, `UPDATE call_guest_invites SET emailed_at = $3 WHERE call_id = $1 AND email = $2`, callID, email, s.clock())
+			_, _ = s.db.Exec(ctx, fmt.Sprintf(`UPDATE %s SET emailed_at = $3 WHERE %s = $1 AND email = $2`, table, column), key, email, s.clock())
 		}
 	}
 }

@@ -24,6 +24,28 @@ func (g *toldGuests) GuestsMeetingChanged(_ context.Context, _, callID uuid.UUID
 	g.told = append(g.told, callID.String()+" "+kind)
 }
 
+func (g *toldGuests) GuestsSeriesChanged(_ context.Context, _, seriesID uuid.UUID, cancelled bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	kind := "series changed"
+	if cancelled {
+		kind = "series cancelled"
+	}
+	g.told = append(g.told, seriesID.String()+" "+kind)
+}
+
+func (g *toldGuests) GuestsSeriesSplit(_ context.Context, _, from, to uuid.UUID) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.told = append(g.told, from.String()+" split to "+to.String())
+}
+
+func (g *toldGuests) list() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string{}, g.told...)
+}
+
 // People invited from outside hear when the meeting moves, is renamed (their
 // calendar has it under its name) or is cancelled, and not when only its
 // members change.
@@ -40,19 +62,19 @@ func TestGuestsFromOutsideAreToldWhenAMeetingMovesOrIsCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := e.person(t, "Mo Member", "member")
-	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, meetingPatch{InviteeIDs: &[]uuid.UUID{other}}); err != nil {
+	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, MeetingPatch{InviteeIDs: &[]uuid.UUID{other}}); err != nil {
 		t.Fatal(err)
 	}
 	renamed := "Pitch, round two"
-	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, meetingPatch{Title: &renamed}); err != nil {
+	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, MeetingPatch{Title: &renamed}); err != nil {
 		t.Fatal(err)
 	}
 	later := start.Add(time.Hour)
 	end := later.Add(30 * time.Minute)
-	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, meetingPatch{StartsAt: &later, EndsAt: &end}); err != nil {
+	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, m.ID, org, false, MeetingPatch{StartsAt: &later, EndsAt: &end}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CancelMeeting(ctx, e.org.ID, m.ID, org, false); err != nil {
+	if err := svc.CancelMeeting(ctx, e.org.ID, m.ID, org, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{m.ID.String() + " moved", m.ID.String() + " moved", m.ID.String() + " cancelled"}

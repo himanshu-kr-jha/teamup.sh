@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { CalendarClock, Clock, FileText, Loader2, Mic, MicOff, UserRound, Users, Video, VideoOff } from 'lucide-react';
+import { CalendarClock, Clock, FileText, Loader2, Mic, MicOff, Repeat, UserRound, Users, Video, VideoOff } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -408,6 +408,14 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
             <span className="block text-muted-foreground" data-testid="guest-zone">
               {zoneName(start, zone)}
             </span>
+          </Row>
+        )}
+        {meeting.repeats && (
+          <Row icon={Repeat} label="Repeats">
+            <span className="font-medium" data-testid="guest-repeats">
+              {meeting.repeats}
+            </span>
+            <span className="block text-muted-foreground">This link opens whichever meeting in the series is on or next.</span>
           </Row>
         )}
         {meeting.organizer && (

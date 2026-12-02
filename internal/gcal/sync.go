@@ -14,7 +14,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/recurrence"
 )
+
+// lowerFirst is "every Tuesday" from "Every Tuesday".
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
 
 // ── running ───────────────────────────────────────────────────────────────
 
@@ -252,6 +262,8 @@ type meeting struct {
 	id         uuid.UUID
 	title      string
 	start, end time.Time
+	// repeats says how, for an occurrence of a recurring meeting.
+	repeats string
 }
 
 func (m meeting) fingerprint() string {
@@ -264,9 +276,15 @@ func (s *Service) eventURL(id string) string {
 
 func (s *Service) eventFor(m meeting) googleEvent {
 	join := strings.TrimRight(s.cfg.BaseURL, "/") + "/calls/" + m.id.String()
+	description := "A TeamUp meeting. Join it here: " + join + "\n\nMoved or cancelled in TeamUp, it changes here too."
+	if m.repeats != "" {
+		// Each occurrence is an event of its own here (see push).
+		description = "A TeamUp meeting that repeats: " + lowerFirst(m.repeats) + ". Join this one here: " + join +
+			"\n\nEach meeting in the series is its own event here, and follows TeamUp when it is moved or cancelled."
+	}
 	e := googleEvent{
 		Summary:     m.title,
-		Description: "A TeamUp meeting. Join it here: " + join + "\n\nMoved or cancelled in TeamUp, it changes here too.",
+		Description: description,
 		Start:       googleTime{DateTime: m.start.UTC().Format(time.RFC3339)},
 		End:         googleTime{DateTime: m.end.UTC().Format(time.RFC3339)},
 	}
@@ -283,10 +301,17 @@ func (s *Service) eventFor(m meeting) googleEvent {
 // push puts this person's TeamUp meetings into their Google Calendar, changes
 // the ones that moved, and takes out the ones cancelled or no longer theirs.
 // Standing meetings are not sent: they repeat on TeamUp's own rules.
+//
+// A recurring meeting goes as each of its occurrences, not as one recurring
+// event: every occurrence already is a meeting of its own here, moved,
+// cancelled and joined on its own, so this path, which is proven, carries
+// them with nothing to translate into Google's exceptions, and a change can
+// never leave the two disagreeing about which occurrences exist. The cost is
+// an event a week (or a day) within lookAhead, each written once.
 func (s *Service) push(ctx context.Context, client *http.Client, orgID, userID uuid.UUID) error {
 	now := s.clock()
 	rows, err := s.db.Query(ctx, `
-		SELECT c.id, COALESCE(c.title, ''), c.scheduled_start, c.scheduled_end
+		SELECT c.id, COALESCE(c.title, ''), c.scheduled_start, c.scheduled_end, c.series_id
 		FROM calls c JOIN call_participants p ON p.call_id = c.id AND p.user_id = $2
 		WHERE c.org_id = $1 AND c.standing_meeting_id IS NULL AND c.status <> 'cancelled'
 		  AND c.scheduled_start IS NOT NULL AND c.scheduled_end IS NOT NULL
@@ -296,18 +321,36 @@ func (s *Service) push(ctx context.Context, client *http.Client, orgID, userID u
 		return fmt.Errorf("list meetings to send: %w", err)
 	}
 	wanted := map[uuid.UUID]meeting{}
+	seriesOf := map[uuid.UUID]uuid.UUID{}
+	var seriesIDs []uuid.UUID
 	for rows.Next() {
 		var m meeting
-		if err := rows.Scan(&m.id, &m.title, &m.start, &m.end); err != nil {
+		var seriesID *uuid.UUID
+		if err := rows.Scan(&m.id, &m.title, &m.start, &m.end, &seriesID); err != nil {
 			rows.Close()
 			return err
 		}
 		if m.title == "" {
 			m.title = "Meeting"
 		}
+		if seriesID != nil {
+			seriesOf[m.id] = *seriesID
+			seriesIDs = append(seriesIDs, *seriesID)
+		}
 		wanted[m.id] = m
 	}
 	rows.Close()
+	series, err := recurrence.Load(ctx, s.db, seriesIDs)
+	if err != nil {
+		return err
+	}
+	for id, sid := range seriesOf {
+		if st := series[sid]; st != nil {
+			m := wanted[id]
+			m.repeats = st.Summary()
+			wanted[id] = m
+		}
+	}
 
 	type sent struct {
 		eventID, fingerprint string

@@ -307,3 +307,64 @@ func TestWithoutSettingsGoogleCalendarIsSimplyUnavailable(t *testing.T) {
 	}
 	s.Nudge(uuid.New()) // does nothing, and does not block
 }
+
+// A recurring meeting goes to Google Calendar as its occurrences, each an
+// event of its own that follows TeamUp: one cancelled comes out alone.
+func TestARecurringMeetingIsSentAsItsOccurrences(t *testing.T) {
+	pool := testsupport.DB(t)
+	org := testsupport.SeedOrg(t, pool)
+	alice := testsupport.SeedUser(t, pool, org, "alice@example.test", "member")
+	bob := testsupport.SeedUser(t, pool, org, "bob@example.test", "member")
+	g := newFakeGoogle(t)
+	ctx := context.Background()
+	s, err := NewService(pool, Config{ClientID: "id", ClientSecret: "secret", TokenKey: "a-token-key-long-enough", BaseURL: "https://teamup.example", Endpoint: g.server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect(t, s, org.ID, alice)
+	cal := calendar.NewService(pool)
+	start := time.Now().Add(48 * time.Hour).Truncate(time.Hour)
+	m, _, err := cal.ScheduleSeries(ctx, org.ID, bob, "Weekly sync", start, start.Add(30*time.Minute), []uuid.UUID{alice},
+		calendar.Repeat{Freq: "daily", Interval: 7, Count: 4}, "UTC", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, `SELECT id FROM calls WHERE series_id = $1 ORDER BY recurrence_id`, *m.SeriesID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var occ []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		_ = rows.Scan(&id)
+		occ = append(occ, id)
+	}
+	rows.Close()
+	if len(occ) != 4 {
+		t.Fatalf("%d occurrences", len(occ))
+	}
+	for i, id := range occ {
+		e := g.ours(id)
+		if e == nil {
+			t.Fatalf("occurrence %d is not in Google Calendar", i)
+		}
+		if e["start"].(map[string]any)["dateTime"] != start.AddDate(0, 0, 7*i).UTC().Format(time.RFC3339) {
+			t.Errorf("occurrence %d at %v", i, e["start"])
+		}
+		if d := e["description"].(string); !strings.Contains(d, "repeats: every 7 days, 4 times") || !strings.Contains(d, "/calls/"+id.String()) {
+			t.Errorf("description %q", d)
+		}
+	}
+	if err := cal.CancelMeeting(ctx, org.ID, occ[1], bob, false, calendar.ScopeOne); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sync(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if g.ours(occ[1]) != nil || g.ours(occ[0]) == nil || g.ours(occ[2]) == nil {
+		t.Error("the one cancelled comes out, alone")
+	}
+}

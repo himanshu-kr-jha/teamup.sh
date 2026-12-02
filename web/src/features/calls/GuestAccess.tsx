@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2, Loader2, Mail, RefreshCw, UserPlus, X } from 'lucide-react';
+import { Copy, KeyRound, Link2, Loader2, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -24,6 +24,7 @@ export function invitation(link: GuestLink, title?: string): string {
   if (link.passcode && link.path) {
     lines.push('', `If that link does not work, open ${full(link.path)} and enter the passcode ${link.passcode}.`);
   }
+  if (link.repeats) lines.push('', `It repeats: ${link.repeats.charAt(0).toLowerCase()}${link.repeats.slice(1)}. The same link works for every meeting.`);
   return lines.join('\n');
 }
 
@@ -33,6 +34,19 @@ export function splitEmails(text: string): string[] {
     .split(/[\s,;]+/)
     .map((e) => e.trim())
     .filter(Boolean);
+}
+
+/** A recurring meeting's guests are invited to all of it, with one link. */
+function SeriesNote({ repeats }: { repeats: string }) {
+  return (
+    <p className="flex items-start gap-2 text-xs text-muted-foreground" data-testid="guest-series-note">
+      <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0">
+        For every meeting in the series ({repeats.charAt(0).toLowerCase() + repeats.slice(1)}): one link, and one invitation that adds them all to a
+        guest&apos;s calendar.
+      </span>
+    </p>
+  );
 }
 
 /**
@@ -156,6 +170,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
             <p className="text-muted-foreground">
               Let people from outside the organization join with a link. They give their name, and come in once the meeting has started.
             </p>
+            {link.repeats && <SeriesNote repeats={link.repeats} />}
             <Button size="sm" disabled={busy} onClick={() => change({ enabled: true, passcode: newPasscode() }, 'Guest links made.')}>
               {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />}
               Make guest links
@@ -175,6 +190,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
         <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
         Guests can join with these links
       </p>
+      {link.repeats && <SeriesNote repeats={link.repeats} />}
       <LinkRow label="Direct link" hint="No passcode needed" url={full(link.directPath)} onCopy={() => copy(full(link.directPath), 'Direct link')} />
       <LinkRow
         label="Link with passcode"
