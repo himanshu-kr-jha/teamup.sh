@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -589,21 +590,26 @@ func TestTheScheduledStartFollowsDaylightSavingInTheMeetingsZone(t *testing.T) {
 	e := newLK(t)
 	m := e.mustCreateStanding(t, "Morning scrum", "09:00", "America/New_York")
 	ann := e.person(t, "Ann Archer", "member")
+	// A meeting counts days from when it was made, which is the real now, so
+	// both days are in a year still to come.
+	year := time.Now().Year() + 2
+	summer := fmt.Sprintf("date=%d-07-01", year)
+	winter := fmt.Sprintf("date=%d-12-01", year)
 
-	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC) // EDT, UTC-4
+	now := time.Date(year, 7, 1, 12, 0, 0, 0, time.UTC) // EDT, UTC-4
 	e.svc.SetClock(func() time.Time { return now })
 	j := e.mustJoinStanding(t, ann, "member", m.ID)
-	e.mustDeliver(t, joinedEv(j.RoomName, ann, "PA_1", time.Date(2026, 7, 1, 13, 5, 0, 0, time.UTC)))
-	day := e.attendance(t, e.org.OwnerID, "owner", m.ID, "date=2026-07-01")[0]
-	if want := time.Date(2026, 7, 1, 13, 0, 0, 0, time.UTC); !day.ScheduledStart.Equal(want) {
+	e.mustDeliver(t, joinedEv(j.RoomName, ann, "PA_1", time.Date(year, 7, 1, 13, 5, 0, 0, time.UTC)))
+	day := e.attendance(t, e.org.OwnerID, "owner", m.ID, summer)[0]
+	if want := time.Date(year, 7, 1, 13, 0, 0, 0, time.UTC); !day.ScheduledStart.Equal(want) {
 		t.Errorf("09:00 in summer is 13:00 UTC, got %v", day.ScheduledStart)
 	}
 
-	now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) // EST, UTC-5
+	now = time.Date(year, 12, 1, 12, 0, 0, 0, time.UTC) // EST, UTC-5
 	j = e.mustJoinStanding(t, ann, "member", m.ID)
-	e.mustDeliver(t, joinedEv(j.RoomName, ann, "PA_2", time.Date(2026, 12, 1, 14, 5, 0, 0, time.UTC)))
-	day = e.attendance(t, e.org.OwnerID, "owner", m.ID, "date=2026-12-01")[0]
-	if want := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC); !day.ScheduledStart.Equal(want) {
+	e.mustDeliver(t, joinedEv(j.RoomName, ann, "PA_2", time.Date(year, 12, 1, 14, 5, 0, 0, time.UTC)))
+	day = e.attendance(t, e.org.OwnerID, "owner", m.ID, winter)[0]
+	if want := time.Date(year, 12, 1, 14, 0, 0, 0, time.UTC); !day.ScheduledStart.Equal(want) {
 		t.Errorf("09:00 in winter is 14:00 UTC, got %v", day.ScheduledStart)
 	}
 	// 09:05 is inside that day's window, so present, and on time.

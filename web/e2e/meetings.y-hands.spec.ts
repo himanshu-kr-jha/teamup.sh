@@ -217,8 +217,13 @@ test.describe('speaking and raised hands', () => {
     const toast = olivia.page.getByText('Alice Archer raised their hand', { exact: true }).last();
     await expect(toast).toBeVisible();
     const cornerBox = (await corner.boundingBox())!;
-    const toastBox = (await toast.boundingBox())!;
-    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(cornerBox.y);
+    // Where the toast comes to rest, not a frame of its slide up.
+    await expect
+      .poll(async () => {
+        const box = (await toast.boundingBox())!;
+        return box.y + box.height;
+      })
+      .toBeLessThanOrEqual(cornerBox.y);
     await corner.screenshot({ path: 'test-results/hands-call-window-dark.png' });
     await olivia.page.screenshot({ path: 'test-results/hands-call-window-page-dark.png' });
 
@@ -422,8 +427,14 @@ test.describe('speaking and raised hands', () => {
     const toast = guest.page.getByText('Olivia Owner raised their hand', { exact: true }).first();
     await expect(toast).toBeVisible();
     const controls = (await guest.page.getByRole('group', { name: 'Call controls' }).boundingBox())!;
-    const toastBox = (await toast.boundingBox())!;
-    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(controls.y);
+    // A toast slides up from the bottom as it opens, so measure where it comes
+    // to rest, not a frame of the slide.
+    await expect
+      .poll(async () => {
+        const box = (await toast.boundingBox())!;
+        return box.y + box.height;
+      })
+      .toBeLessThanOrEqual(controls.y);
     await guest.page.screenshot({ path: 'test-results/hands-guest-phone-dark.png' });
 
     await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
