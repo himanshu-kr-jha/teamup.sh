@@ -176,8 +176,14 @@ for (const viewport of VIEWPORTS) {
       await dialog.getByLabel('Starts', { exact: true }).fill(`${today}T14:00`);
       await dialog.getByLabel('Duration', { exact: true }).click();
       await mia.page.getByRole('option', { name: '1 hour', exact: true }).click();
-      await dialog.getByLabel('Find people').fill('Alice');
-      await dialog.getByLabel('Find people').press('Enter');
+      // Enter ticks the only match, so on a slow runner it can land before the
+      // directory has loaded and tick nobody: then there is no clash to show.
+      const findPeople = dialog.getByLabel('Find people');
+      await expect(async () => {
+        await findPeople.fill('Alice');
+        await findPeople.press('Enter');
+        await expect(dialog.getByRole('button', { name: /^Don't add Alice/ })).toBeVisible({ timeout: 3_000 });
+      }).toPass({ timeout: 20_000 });
       await expect(dialog.getByRole('status').filter({ hasText: 'You can still go ahead' })).toBeVisible();
       await shoot(mia, 'manager', 'calendar-schedule-conflict');
       await mia.page.keyboard.press('Escape');

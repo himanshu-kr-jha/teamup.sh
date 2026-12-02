@@ -168,11 +168,12 @@ func TestALightBrandColourGetsDarkText(t *testing.T) {
 }
 
 // TestRenderTheEmails writes the three emails to a folder, to look at in a
-// browser, when TEAMUP_RENDER_EMAILS names one.
+// browser: the one TEAMUP_RENDER_EMAILS names, or a temporary one. It never
+// skips, because CI treats a skipped test as a failure.
 func TestRenderTheEmails(t *testing.T) {
 	dir := os.Getenv("TEAMUP_RENDER_EMAILS")
 	if dir == "" {
-		t.Skip("set TEAMUP_RENDER_EMAILS to a folder to write the emails there")
+		dir = t.TempDir()
 	}
 	s := emailService()
 	for name, kind := range map[string]guestMailKind{"invitation": mailInvited, "updated": mailUpdated, "cancelled": mailCancelled} {
