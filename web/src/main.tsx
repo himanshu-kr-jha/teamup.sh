@@ -8,7 +8,6 @@ import { AuthProvider } from '@/features/auth/AuthProvider';
 import { WSProvider } from '@/features/websocket/WSProvider';
 import { Toaster } from '@/shared/components/ui/toaster';
 import { OfflineBanner } from '@/shared/components/OfflineBanner';
-import { LoadingScreen } from '@/shared/components/LoadingScreen';
 import { BrandingSync } from '@/features/branding/useBranding';
 import { queryClient } from '@/shared/api/queryClient';
 import { registerServiceWorker } from './sw/register';
@@ -25,9 +24,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <WSProvider>
           <BrandingSync />
           <OfflineBanner />
-          {/* The first loaders ask the server things, and until they answer the router
-              draws this: the same screen index.html shows while the code downloads. */}
-          <RouterProvider router={router} fallbackElement={<LoadingScreen />} />
+          {/* Until the first loaders answer, the router draws each route's
+              hydrateFallbackElement (app/router.tsx).
+              useTransitions={false}: a page change is applied at once, as in
+              React Router 6. As a transition it waits behind urgent updates, and
+              a call page has those all the time (levels, tiles), so leaving a
+              call for its conversation never finished. */}
+          <RouterProvider router={router} useTransitions={false} />
           <Toaster />
         </WSProvider>
       </AuthProvider>

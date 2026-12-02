@@ -1,5 +1,6 @@
 import { createBrowserRouter, redirect, Navigate, useLocation } from 'react-router-dom';
 import { Layout } from '@/features/layout/Layout';
+import { LoadingScreen } from '@/shared/components/LoadingScreen';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
@@ -100,6 +101,9 @@ export const router = createBrowserRouter([
     element: <ChangePasswordPage />,
     errorElement: <ErrorPage />,
     loader: requireSetupThenAuth,
+    // Drawn while that loader asks the server: the same screen index.html shows
+    // while the code downloads.
+    hydrateFallbackElement: <LoadingScreen />,
   },
   {
     path: '/wizard',
@@ -116,6 +120,9 @@ export const router = createBrowserRouter([
     element: <Layout />,
     errorElement: <ErrorPage />,
     loader: requireSetupThenAuth,
+    // Drawn while that loader asks the server: the same screen index.html shows
+    // while the code downloads.
+    hydrateFallbackElement: <LoadingScreen />,
     children: [
       { index: true, element: <Navigate to="/chat" replace /> },
       { path: 'chat', element: <ChatPage /> },
