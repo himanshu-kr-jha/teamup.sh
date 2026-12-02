@@ -46,7 +46,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-hook-form": "^7.50.0",
-    "react-router-dom": "^6.30.6",
+    "react-router-dom": "^7.18.6",
     "tailwind-merge": "^2.2.0",
     "zustand": "^4.5.0"
   },
@@ -76,12 +76,6 @@
     "onlyBuiltDependencies": [
       "esbuild"
     ],
-    "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-wrjc-x8rr-h8h6",
-        "GHSA-337j-9hxr-rhxg"
-      ]
-    },
     "patchedDependencies": {
       "@livekit/track-processors@0.8.2": "patches/@livekit__track-processors@0.8.2.patch"
     }

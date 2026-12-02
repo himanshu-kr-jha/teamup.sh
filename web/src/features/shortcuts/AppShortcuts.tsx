@@ -27,13 +27,13 @@ export function AppShortcuts() {
     { inDialogs: true }
   );
 
-  useShortcut('go.chat', () => navigate('/chat'));
-  useShortcut('go.tasks', () => navigate('/tasks'));
-  useShortcut('go.calendar', () => navigate('/calendar'));
-  useShortcut('go.notes', () => navigate('/meeting-notes'), { enabled: places.notes });
-  useShortcut('go.projects', () => navigate('/projects'));
-  useShortcut('go.organization', () => navigate('/organization'), { enabled: places.organization });
-  useShortcut('go.settings', () => navigate('/settings'));
+  useShortcut('go.chat', () => void navigate('/chat'));
+  useShortcut('go.tasks', () => void navigate('/tasks'));
+  useShortcut('go.calendar', () => void navigate('/calendar'));
+  useShortcut('go.notes', () => void navigate('/meeting-notes'), { enabled: places.notes });
+  useShortcut('go.projects', () => void navigate('/projects'));
+  useShortcut('go.organization', () => void navigate('/organization'), { enabled: places.organization });
+  useShortcut('go.settings', () => void navigate('/settings'));
 
   return (
     <>
