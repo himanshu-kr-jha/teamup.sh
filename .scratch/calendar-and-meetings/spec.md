@@ -296,6 +296,17 @@ These are readings of an ambiguous request, and they are cheap to change.
     Google Calendar gets each occurrence as an event of its own.
     Whoever may schedule a meeting may make it repeat; changes follow the meeting rules (organizer, or `meetings.all`).
 
+66. **A call is named for whoever looks at it, when it is shown; only a typed title is stored (`internal/callname`).**
+    A typed title always wins, so scheduled, standing and recurring meetings keep their names.
+    Otherwise a call from a channel is "#design call", and any other call, a direct message's included, is "Call with" the people in it apart from the viewer: "Call with Bob", "Call with Alice, Pat and 2 others" (three are all named), whoever started it first and the rest by name.
+    With nobody else in it yet it is "Olivia's call"; somebody rung into it who never came is not in the name.
+    The server sends it as `displayTitle` on calls, calendar items, the ring and the minutes; the web app only picks it (`callName`), and nothing anywhere says "Untitled Call".
+    Somebody who may join but not read the log (a standing meeting's audience) is only told a name that is the same for everybody, never one made of people.
+    A guest is told the typed title or "Call with" whoever started it, never the channel or the other people, because the guest page shows it before any passcode.
+    The chat no longer sends the conversation's name as a title, and the server drops one that is only that name from a page opened before the change; migration 0064 clears the titles already saved that way (only calls from a conversation, only while the title is exactly a member's or the channel's name, never a meeting), keeping them in `call_titles_cleared` so going back restores them.
+    Whoever started a call, or somebody with `meetings.all`, renames it while it is going on (`PUT /calls/:id/title`, 1 to 120 characters, white space folded); a stand-up's day is renamed in the stand-up's settings.
+    The new name is a typed title from then on, is on the call's log as `renamed` with the name, and reaches everybody in the call at once as `call.renamed`.
+
 ## Non-goals
 
 - Guests with no account.
@@ -307,6 +318,7 @@ These are readings of an ambiguous request, and they are cheap to change.
 - `POST /api/livekit/webhook` - verified with the LiveKit signature, not a session.
 - `POST /calls/:id/knock`, `GET /calls/:id/requests`, `POST /calls/:id/requests/:rid/admit`, `POST /calls/:id/requests/:rid/deny`.
 - `GET /calls/:id/log` - the audit trail and per-person sessions.
+- `PUT /calls/:id/title` - renames a call that is going on, for whoever started it or `meetings.all` (decision 66).
 - `GET /calendar?userId=&from=&to=` - one person's calendar: your own, or somebody you have authority over (decision 64), else 403.
 - `GET /calendar/people` - whose calendars besides your own you may open, by team.
 - `GET /calendar/availability?userIds=&from=&to=` - free, busy, focus and open for scheduling.

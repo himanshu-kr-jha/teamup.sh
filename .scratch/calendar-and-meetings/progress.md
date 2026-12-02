@@ -98,3 +98,4 @@ Who: orchestrator = Opus (plans, verifies, reports). Senior developer = Opus sub
 - 2026-11-08, orchestrator: ticket 56, themed voice and video messages, loading screen and top bar.
 - 2026-11-09, agent: ticket 57, managers read the calendars of the people on their teams, read-only (decision 64); anybody else's calendar is now 403, and colleagues' free time stays in scheduling.
 - 2026-12-02, agent: ticket 58, recurring meetings: Repeats when scheduling, this meeting, this and following or all, one invitation with the rule for guests (decision 65).
+- 2026-12-02, agent: ticket 59, smart call names: "Call with Bob" for each viewer, "#design call", never "Untitled Call", and renaming a call while it is on (decision 66).
