@@ -173,7 +173,8 @@ test.describe('recurring meetings', () => {
       const movedMail = await oneMail(guestEmail, `Updated: ${title} @ `);
       expect(movedMail.ics).toMatch(new RegExp(`\\r\\nRECURRENCE-ID;TZID=[^:]+:${icsTime(week(1))}\\r\\n`));
       expect(movedMail.ics).toMatch(new RegExp(`\\r\\nDTSTART;TZID=[^:]+:${icsTime(moved)}\\r\\n`));
-      expect(movedMail.ics).not.toContain('RRULE');
+      // One meeting does not repeat (the zone's own yearly rules aside).
+      expect(movedMail.ics).not.toMatch(/\r\nRRULE:FREQ=(DAILY|WEEKLY|MONTHLY)/);
 
       // The third week's is cancelled on its own; the fourth stays.
       await openOnCalendar(olivia.page, title, week(2));
