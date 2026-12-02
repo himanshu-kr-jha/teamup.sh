@@ -189,13 +189,14 @@ export function IncomingCallDialog() {
             )}
             {call?.standing ? 'Stand-up starting' : `Incoming ${call?.callType === 'audio' ? 'call' : 'video call'}`}
           </DialogTitle>
+          {/* What you call the call, over who is calling. A stand-up's name is
+              already who is calling. */}
+          {call?.displayTitle && !call.standing && (
+            <p className="break-anywhere text-sm font-medium text-foreground" data-testid="incoming-call-name">
+              {call.displayTitle}
+            </p>
+          )}
           <DialogDescription className="break-anywhere">
-            {/* A stand-up's name is already who is calling. */}
-            {call?.displayTitle && !call.standing && (
-              <span className="mb-0.5 block font-medium text-foreground" data-testid="incoming-call-name">
-                {call.displayTitle}
-              </span>
-            )}
             {call && incomingWording(call.callerName, call)}
           </DialogDescription>
         </DialogHeader>
