@@ -20,6 +20,7 @@ import { copyCallLink } from './copyLink';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { StandingMeetings } from './standing/StandingMeetings';
 import type { RingState } from './CallViewPage';
+import { callName } from './callTitle';
 
 interface Call {
   id: string;
@@ -97,8 +98,8 @@ export function CallsPage() {
   const calls = callsResponse?.data || [];
 
   const filteredCalls = calls.filter((call) => {
-    // A call needs no title, so match defensively.
-    if (searchQuery && !(call.title ?? '').toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    // Each call is matched on what you call it: "Bob" finds "Call with Bob".
+    if (searchQuery && !callName(call).toLowerCase().includes(searchQuery.toLowerCase())) return false;
     // The status was filtered by the server, which knows what counts as missed.
     return true;
   });
@@ -219,7 +220,7 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="flex-1 min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h3 className="min-w-0 break-anywhere text-lg font-semibold">{call.title || 'Untitled Call'}</h3>
+              <h3 className="min-w-0 break-anywhere text-lg font-semibold">{callName(call)}</h3>
               <Badge variant="secondary" className={mark ? mark.color : config.color} data-testid="call-status">
                 {mark ? <mark.icon className="mr-1 h-3 w-3" aria-hidden="true" /> : <config.icon className="mr-1 h-3 w-3" />}
                 {mark ? mark.label : status}
@@ -298,7 +299,7 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
               variant="ghost"
               size="icon"
               className="h-9 w-9"
-              aria-label={`Copy the link to ${call.title || 'this call'}`}
+              aria-label={`Copy the link to ${callName(call, 'this call')}`}
               title="Copy link"
               onClick={async () => {
                 if (await copyCallLink(call.id)) toast.success('Link copied. Anybody not on the call will have to ask to join.');
@@ -312,7 +313,7 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9"
-                aria-label={`Show the log of ${call.title || 'this call'}`}
+                aria-label={`Show the log of ${callName(call, 'this call')}`}
                 title="Call log"
                 onClick={() => setShowingLog(true)}
               >

@@ -29,8 +29,13 @@ describe('describeEvent', () => {
     expect(describeEvent(event('admitted', { actorName: undefined }))).toBe('Somebody let Ann in');
   });
 
+  it('says what a call was renamed to', () => {
+    expect(describeEvent(event('renamed', { detail: 'Budget review' }))).toBe('Mia renamed the call to “Budget review”');
+    expect(describeEvent(event('renamed'))).toBe('Mia renamed the call');
+  });
+
   it('does not fall over on a kind it has not heard of', () => {
-    expect(describeEvent(event('renamed'))).toBe('Ann: renamed');
+    expect(describeEvent(event('archived'))).toBe('Ann: archived');
   });
 });
 

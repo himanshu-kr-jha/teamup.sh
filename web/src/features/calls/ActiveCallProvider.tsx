@@ -17,7 +17,7 @@ import {
   useRoomContext,
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, RoomEvent, type RoomOptions } from 'livekit-client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CallStage } from './CallStage';
 import { ROOM_OPTIONS } from './roomOptions';
 import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, type ChatTransport } from './MeetingChat';
@@ -43,6 +43,7 @@ import {
   Minimize2,
   MoreVertical,
   MoveDiagonal2,
+  Pencil,
   PhoneOff,
   Volume2,
 } from 'lucide-react';
@@ -68,7 +69,8 @@ import { CameraBackground } from './BackgroundPicker';
 import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { RESIZE_STEP, fitCallWindow, keepSize, savedSize, toastLift, viewport } from './callWindow';
 import { saveJoinChoice } from './prejoin';
-import { callTitleFor } from './callTitle';
+import { callName, callTabTitle } from './callTitle';
+import { RenameCallDialog, useCallRenames } from './RenameCall';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -783,8 +785,29 @@ function CallFrame({
     staleTime: 60_000,
   });
   const title: string | undefined = details?.title?.trim() || undefined;
-  // In a call between two, the other person's name, not your own.
-  const shownTitle = callTitleFor(title, details?.participants, userId);
+  // What you call it, worked out by the server: "Call with Bob" in a call
+  // between two, "#design call" from a channel, or the name somebody gave it.
+  const shownTitle = details ? callName(details) : '';
+  const canRename = details?.canRename === true;
+  const [renaming, setRenaming] = useState(false);
+  useCallRenames(callId);
+  // Somebody else coming in can change a name made of people, "Call with Bob"
+  // to "Call with Bob and Asha", so it is read again when the room changes.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (details && !title) void queryClient.invalidateQueries({ queryKey: ['call', callId] });
+    // Only when who is here changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [people]);
+  // The browser tab says which call it is, as a phone's call screen does.
+  useEffect(() => {
+    if (!shownTitle) return;
+    const before = document.title;
+    document.title = callTabTitle(shownTitle);
+    return () => {
+      document.title = before;
+    };
+  }, [shownTitle]);
   const copyLink = async () => {
     if (await copyCallLink(callId)) toast.success('Link copied. Anybody not on the call will have to ask to join.');
     else toast.error('Could not copy. Your browser did not allow it.');
@@ -1000,12 +1023,37 @@ function CallFrame({
               !expanded && 'cursor-grab pl-9 active:cursor-grabbing'
             )}
           >
-            {expanded && shownTitle ? (
+            {shownTitle ? (
               // The name on a line of its own and how many are in under it, so on a
-              // phone neither is cut short to make room for the other.
+              // phone, or in the corner, neither is cut short to make room for the other.
               <span className="min-w-0 flex-1 leading-tight" data-testid="call-heading">
-                <span className="block truncate text-sm font-medium">{shownTitle}</span>
-                <span className="block truncate text-xs text-muted-foreground">
+                <span className="flex min-w-0 items-center gap-1">
+                  {expanded && canRename ? (
+                    <button
+                      type="button"
+                      className="group flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => setRenaming(true)}
+                      title={`${shownTitle}. Rename the call`}
+                      aria-label={`${shownTitle}. Rename the call`}
+                      data-testid="call-name"
+                    >
+                      <span className="truncate text-sm font-medium">{shownTitle}</span>
+                      <Pencil
+                        className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : (
+                    <span
+                      className={cn('truncate font-medium', expanded ? 'text-sm' : 'text-xs')}
+                      title={shownTitle}
+                      data-testid="call-name"
+                    >
+                      {shownTitle}
+                    </span>
+                  )}
+                </span>
+                <span className={cn('block truncate text-muted-foreground', expanded ? 'text-xs' : 'text-[11px]')}>
                   {reconnecting
                     ? 'Reconnecting to the call\u2026'
                     : alone
@@ -1042,6 +1090,12 @@ function CallFrame({
                       Guests from outside the organization
                     </DropdownMenuItem>
                     <DropdownMenuSeparator className="sm:hidden" />
+                    {canRename && (
+                      <DropdownMenuItem onSelect={() => setRenaming(true)}>
+                        <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Rename the call
+                      </DropdownMenuItem>
+                    )}
                     <AudioOnlyMenuItem />
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1122,6 +1176,9 @@ function CallFrame({
         </div>
 
         <CallLogDialog callId={callId} open={showingLog} onOpenChange={setShowingLog} live />
+        {canRename && (
+          <RenameCallDialog callId={callId} current={shownTitle} open={renaming} onOpenChange={setRenaming} />
+        )}
 
         <Dialog open={showingGuests} onOpenChange={setShowingGuests}>
           <DialogContent className="max-w-md">

@@ -12,6 +12,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { useActiveCall } from './ActiveCallProvider';
 import { addPrompt, removePrompt, removePromptsForCall, type KnockPrompt } from './knock';
+import { callName } from './callTitle';
 
 /**
  * Somebody who followed a link to a private call and is waiting at the door.
@@ -138,7 +139,8 @@ function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => voi
     staleTime: 60_000,
     retry: false,
   });
-  const title: string | undefined = data?.title?.trim() || undefined;
+  // What you call the call, from the server; quoted, as it may be "Call with Bob".
+  const name = data ? callName(data, '') : '';
 
   const answer = async (how: 'admit' | 'deny') => {
     setAnswering(how);
@@ -164,7 +166,7 @@ function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => voi
         <DoorOpen className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="break-anywhere text-sm font-medium">
-            {prompt.userName} asks to join{title ? ` ${title}` : ' this call'}
+            {prompt.userName} asks to join {name ? `\u201c${name}\u201d` : 'this call'}
           </p>
           {!prompt.connected && (
             <p className="text-xs text-muted-foreground">Nobody is in the call right now. You can answer from here.</p>

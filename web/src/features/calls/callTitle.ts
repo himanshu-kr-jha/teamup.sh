@@ -1,22 +1,41 @@
 /**
- * What a call is called at the top of its window, for whoever is looking.
+ * What a call is called, for whoever is looking.
  *
- * A call made from a conversation between two people is named, when it is made,
- * after the conversation as the caller sees it: the other person. The person
- * called would then see their own name over the call, so for them it is the
- * caller's name instead.
+ * The server works the name out (internal/callname): a typed title always wins,
+ * otherwise a call from a channel is "#design call", and any other call is named
+ * after the people in it apart from you, "Call with Bob", or after whoever
+ * started it while nobody else is there, "Olivia's call". It sends that as
+ * `displayTitle`, so this only picks it, falling back to the typed title and
+ * then to a plain word for a response that has neither.
  */
-export function callTitleFor(
-  title: string | undefined,
-  participants: { userId: string; userName?: string }[] | undefined,
-  myId: string | undefined
-): string | undefined {
-  const named = title?.trim() || undefined;
-  if (!named || !myId || participants?.length !== 2) return named;
-  const me = participants.find((p) => p.userId === myId);
-  const other = participants.find((p) => p.userId !== myId);
-  if (me?.userName?.trim() === named && other?.userName?.trim()) return other.userName.trim();
-  return named;
+export function callName(
+  call: { displayTitle?: string | null; title?: string | null } | null | undefined,
+  fallback = 'Call'
+): string {
+  return call?.displayTitle?.trim() || call?.title?.trim() || fallback;
+}
+
+/** The longest name a call can be given, as the server allows. */
+export const MAX_CALL_TITLE = 120;
+
+/**
+ * A name as it is typed into the rename box, as the server will keep it:
+ * trimmed, with line breaks and runs of spaces made one space.
+ */
+export function cleanCallTitle(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/** Why a new name would be refused, or undefined when it is fine. */
+export function callTitleProblem(clean: string): string | undefined {
+  if (!clean) return 'Give the call a name';
+  if ([...clean].length > MAX_CALL_TITLE) return `At most ${MAX_CALL_TITLE} characters`;
+  return undefined;
+}
+
+/** What the browser tab says while you are in a call. */
+export function callTabTitle(name: string, app = 'TeamUp'): string {
+  return name ? `${name} - ${app}` : app;
 }
 
 /** "Alice" for "Alice Archer": what fits on a small tile. */

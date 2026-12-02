@@ -22,6 +22,8 @@ export interface CalendarItem {
   id?: string;
   source?: CalendarSource;
   title?: string;
+  /** What you call a call nobody named: "Call with Bob", "#design call" (the server works it out). */
+  displayTitle?: string;
   /** What an entry says beyond its name, for its owner and their managers. */
   details?: string;
   /** Where a meeting from Google Calendar opens there. Only on your own calendar. */
@@ -252,6 +254,8 @@ const KIND_LABELS: Record<CalendarKind, string> = {
 export function itemLabel(item: CalendarItem): string {
   const title = item.title?.trim();
   if (title) return title;
+  const named = item.displayTitle?.trim();
+  if (named) return named;
   if (item.source === 'call') return 'Call';
   return KIND_LABELS[item.kind];
 }

@@ -26,6 +26,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-02-smartnames',
+    date: '2026-12-02',
+    title: 'Calls named after who is in them',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Every call has a proper name',
+        body: 'A call nobody named is called after the people in it, as you see it: when Olivia calls Bob, Bob sees "Call with Olivia" and Olivia sees "Call with Bob". A bigger call is "Call with Alice, Pat and 2 others", and a call from a channel is "#design call". You see the same name in the call window, the ring, the calls list, your calendar, the call log and the meeting notes, and in the browser tab while you are in it. A meeting you named keeps its name.',
+        link: '/calls',
+      },
+      {
+        area: 'meetings',
+        title: 'Rename a call while it is on',
+        body: 'Whoever started a call, or somebody who runs meetings, can click its name at the top of the call, or choose Rename the call under More, and give it a new one. Everybody in the call sees the new name at once, and the calls list and the call log keep it.',
+      },
+    ],
+  },
+  {
     id: '2026-12-02-recurring',
     date: '2026-12-02',
     title: 'Meetings that repeat',

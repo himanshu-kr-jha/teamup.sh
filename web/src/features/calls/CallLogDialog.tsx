@@ -6,6 +6,7 @@ import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage, isClientError } from '@/shared/api/errors';
 import { formatDate, formatTime } from '@/shared/utils/cn';
 import { describeEvent, formatMinutes, orderEvents, peopleFromSessions } from './callLog';
+import { callName } from './callTitle';
 import { ChatTranscript } from './MeetingChat';
 
 /**
@@ -44,6 +45,16 @@ export function CallLogDialog({
     refetchInterval: open && live ? 10_000 : false,
   });
 
+  // Which call it is, as you call it: the dialog opens from a list of them.
+  const { data: call } = useQuery({
+    queryKey: ['call', callId],
+    queryFn: () => callsApi.get(callId).then((res) => res.data),
+    enabled: open,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const name = call ? callName(call, '') : '';
+
   const people = data ? peopleFromSessions(data.sessions ?? []) : [];
   const events = orderEvents(data?.events ?? []);
 
@@ -52,7 +63,9 @@ export function CallLogDialog({
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Call log</DialogTitle>
-          <DialogDescription>Everything that happened in this call. It cannot be edited.</DialogDescription>
+          <DialogDescription className="break-anywhere">
+            {name ? `${name}: everything` : 'Everything'} that happened in this call. It cannot be edited.
+          </DialogDescription>
         </DialogHeader>
 
         {isPending ? (
