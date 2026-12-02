@@ -87,6 +87,26 @@ wait_for_postgres() {
   exit 1
 }
 
+# `go test ./...` runs a package per core at once, and on a 12-core machine the
+# packages' pools, the servers some tests start and the migration tests' own
+# databases together went past Postgres's default of 100 connections: whichever
+# test connected last failed with "too many clients already". The test server
+# allows more. A container made before this keeps its old limit until it is
+# raised here and restarted, which up does under the test services' lock.
+PG_MAX_CONNECTIONS=400
+enough_connections() {
+  wait_for_postgres
+  local now
+  now="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW max_connections')"
+  if [ "${now:-0}" -lt "$PG_MAX_CONNECTIONS" ]; then
+    docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -q \
+      -c "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS" >/dev/null
+    docker restart "$PREFIX-pg" >/dev/null
+    say "  $PREFIX-pg now allows $PG_MAX_CONNECTIONS connections (was $now)"
+    wait_for_postgres
+  fi
+}
+
 # go test clones the database TEAMUP_TEST_DATABASE_URL names, so it has to exist
 # and carry every migration. The migrate command lives in the binary.
 #
@@ -111,7 +131,9 @@ up() {
   command -v docker >/dev/null || { say "Docker is needed: https://docs.docker.com/engine/install/" >&2; exit 1; }
   say "Starting the test services"
   ensure "$PREFIX-pg" -p "127.0.0.1:$E2E_PG_SERVICE_PORT:5432" \
-    -e POSTGRES_USER=teamup -e POSTGRES_PASSWORD=teamup -e POSTGRES_DB=postgres "$PG_IMAGE"
+    -e POSTGRES_USER=teamup -e POSTGRES_PASSWORD=teamup -e POSTGRES_DB=postgres "$PG_IMAGE" \
+    -c max_connections="$PG_MAX_CONNECTIONS"
+  enough_connections
   ensure "$PREFIX-redis" -p "127.0.0.1:$E2E_REDIS_SERVICE_PORT:6379" "$REDIS_IMAGE"
   ensure "$PREFIX-minio" -p "127.0.0.1:$E2E_MINIO_SERVICE_PORT:9000" \
     -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin "$MINIO_IMAGE" server /data
