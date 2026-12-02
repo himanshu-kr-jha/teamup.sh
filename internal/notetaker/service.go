@@ -23,6 +23,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/callname"
 	"github.com/teamup/teamup/internal/calls/participant"
 	"github.com/teamup/teamup/internal/mail"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -664,7 +665,7 @@ func (s *Service) compose(ctx context.Context, orgID, callID uuid.UUID, set Sett
 		}
 		log.Msg("notetaker: the minutes could not be written")
 		s.markFailed(callID, err.Error())
-		s.notify(ctx, orgID, callID, attendees, "minutes.failed", "Minutes could not be written: "+title,
+		s.notify(ctx, orgID, callID, attendees, "minutes.failed", "Minutes could not be written: ",
 			"The transcript is kept. Open it to see why, and to try again.")
 		return
 	}
@@ -711,18 +712,30 @@ func (s *Service) readers(ctx context.Context, attendees []attendee) []attendee 
 	return out
 }
 
-func (s *Service) notify(ctx context.Context, orgID, callID uuid.UUID, attendees []attendee, kind, title, body string) {
+// notify tells each attendee, with the meeting called what they call it
+// (package callname): the title is lead followed by that name.
+func (s *Service) notify(ctx context.Context, orgID, callID uuid.UUID, attendees []attendee, kind, lead, body string) {
 	if s.notifier == nil {
 		return
 	}
 	attendees = s.readers(ctx, attendees)
 	link := "/calls/" + callID.String() + "/minutes"
 	for _, a := range attendees {
+		title := lead + s.meetingName(ctx, orgID, callID, a.id)
 		if err := s.notifier.Notify(ctx, orgID, a.id, kind, title, body,
 			map[string]any{"callId": callID.String(), "url": link}); err != nil {
 			s.logger.Warn().Err(err).Msg("notetaker: could not notify somebody")
 		}
 	}
+}
+
+// meetingName is what viewer calls a meeting, or "Call" when it cannot be read.
+func (s *Service) meetingName(ctx context.Context, orgID, callID, viewer uuid.UUID) string {
+	name, err := callname.For(ctx, s.db, orgID, viewer, callID)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("notetaker: could not work out what a meeting is called")
+	}
+	return name
 }
 
 type attendee struct {
@@ -735,11 +748,14 @@ func (s *Service) meeting(ctx context.Context, callID uuid.UUID) (string, time.T
 	var title string
 	var started *time.Time
 	var created time.Time
-	if err := s.db.QueryRow(ctx, `
-		SELECT COALESCE(NULLIF(c.title, ''), ch.name, 'Call'), c.started_at, c.created_at
-		FROM calls c LEFT JOIN channels ch ON ch.id = c.channel_id WHERE c.id = $1`, callID).Scan(&title, &started, &created); err != nil {
+	var orgID uuid.UUID
+	if err := s.db.QueryRow(ctx, `SELECT org_id, started_at, created_at FROM calls WHERE id = $1`, callID).
+		Scan(&orgID, &started, &created); err != nil {
 		return "", time.Time{}, nil, err
 	}
+	// The minutes are one document for everybody, so they carry the name nobody
+	// in particular calls the meeting; each reader is shown their own.
+	title = s.meetingName(ctx, orgID, callID, callname.Nobody)
 	when := created
 	if started != nil {
 		when = *started
@@ -836,7 +852,7 @@ func (s *Service) deliver(ctx context.Context, orgID, callID uuid.UUID, m Minute
 	if r := []rune(summary); len(r) > 140 {
 		summary = string(r[:140]) + "…"
 	}
-	s.notify(ctx, orgID, callID, attendees, "minutes.ready", "Minutes: "+m.Title, summary)
+	s.notify(ctx, orgID, callID, attendees, "minutes.ready", "Minutes: ", summary)
 	if s.mailer == nil || !s.mailer.Configured(ctx, orgID) {
 		return
 	}
@@ -845,11 +861,13 @@ func (s *Service) deliver(ctx context.Context, orgID, callID uuid.UUID, m Minute
 		if a.email == "" {
 			continue
 		}
-		body := m.Text(time.UTC)
+		theirs := m
+		theirs.Title = s.meetingName(ctx, orgID, callID, a.id)
+		body := theirs.Text(time.UTC)
 		if s.baseURL != "" {
 			body += "\nRead them, with the transcript: " + s.baseURL + link + "\n"
 		}
-		if err := s.mailer.Send(ctx, orgID, mail.Message{To: a.email, Subject: "Minutes: " + m.Title, Body: body}); err != nil {
+		if err := s.mailer.Send(ctx, orgID, mail.Message{To: a.email, Subject: "Minutes: " + theirs.Title, Body: body}); err != nil {
 			s.logger.Warn().Err(err).Msg("notetaker: could not email the minutes")
 		}
 	}
@@ -903,6 +921,9 @@ func (s *Service) NotesFor(ctx context.Context, orgID, callID, userID uuid.UUID,
 	if len(raw) > 0 {
 		var m Minutes
 		if err := json.Unmarshal(raw, &m); err == nil {
+			// Named for the reader, and as it is called now: a call renamed after
+			// its minutes were written is called by its new name.
+			m.Title = s.meetingName(ctx, orgID, callID, userID)
 			n.Minutes = &m
 		}
 	}

@@ -37,6 +37,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/calls/:id/mute/:userId", h.MuteParticipant)
 	rg.PUT("/calls/:id/hand", h.putHand)
 	rg.PUT("/calls/:id/video-paused", h.putVideoPaused)
+	rg.PUT("/calls/:id/title", h.renameCall)
 	rg.DELETE("/calls/:id/record", h.StopRecording)
 
 	rg.GET("/calls/:id/log", h.GetCallLog)
@@ -416,15 +417,21 @@ func (s *Service) callAsSeenBy(ctx context.Context, orgID uuid.UUID, call *CallM
 	}
 	if readable {
 		knock := !mayJoin
+		rename := mayRename(call, userID, admin)
 		call.CanReadLog = &readable
 		call.CanKnock = &knock
+		call.CanRename = &rename
+		call.DisplayTitle = s.nameFor(ctx, orgID, call.ID, userID)
 		return call, nil
 	}
 	limited := gin.H{"id": call.ID, "status": call.Status, "callType": call.CallType, "canKnock": !mayJoin, "canReadLog": false}
 	if mayJoin {
 		// Everybody may be in a standing meeting, but only attendance's rule says
-		// who may see who else came.
+		// who may see who else came: a name made of people is not for them.
 		limited["title"] = call.Title
+		if same := s.sameForEveryone(ctx, orgID, call.ID); same != "" {
+			limited["displayTitle"] = same
+		}
 	}
 	return limited, nil
 }

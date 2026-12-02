@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/livekit/protocol/auth"
 
+	"github.com/teamup/teamup/internal/callname"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -371,8 +372,8 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct,
 		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled", Repeats: call.Repeats,
 		Recording: call.RecordingStatus != nil && *call.RecordingStatus == "recording"}
-	if call.Title != nil && *call.Title != "" {
-		m.Title = *call.Title
+	if name, err := callname.ForGuest(ctx, s.db, link.orgID, call.ID); err == nil {
+		m.Title = name
 	}
 	_ = s.db.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, link.orgID).Scan(&m.Organization)
 	if m.State == "ended" {

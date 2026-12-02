@@ -1293,3 +1293,106 @@ func TestMeetingSeriesMigrationIsReversible(t *testing.T) {
 		t.Errorf("up again from there: %d %v", series, err)
 	}
 }
+
+// Calls from a conversation lose the conversation's name as their title, and
+// only those: a typed title, a meeting's, and a title that is not exactly the
+// name stay. Going back puts each one back as it was.
+func TestCallNamesMigrationClearsOnlyConversationNames(t *testing.T) {
+	const version = 64
+	f := newMigrateFixture(t)
+	f.mustRun("up")
+	f.downTo(version - 1)
+	conn := f.conn()
+	ctx := context.Background()
+	if _, err := conn.Exec(ctx, `
+		WITH o AS (INSERT INTO organizations (name, subdomain) VALUES ('Names', 'names') RETURNING id)
+		INSERT INTO users (id, org_id, name, email, role, is_active)
+		SELECT x.id::uuid, o.id, x.name, x.email, 'member', true FROM o,
+		(VALUES ('00000000-0000-0000-0000-0000000000d1', 'Olivia Owner', 'olivia@names.test'),
+		        ('00000000-0000-0000-0000-0000000000d2', 'Bob Builder', 'bob@names.test')) AS x(id, name, email);
+		INSERT INTO channels (id, org_id, name, type, created_by)
+		SELECT x.id::uuid, o.id, x.name, x.type, '00000000-0000-0000-0000-0000000000d1'
+		FROM organizations o,
+		(VALUES ('00000000-0000-0000-0000-0000000000e1', NULL, 'dm'),
+		        ('00000000-0000-0000-0000-0000000000e2', 'design', 'group')) AS x(id, name, type)
+		WHERE o.subdomain = 'names';
+		INSERT INTO channel_members (channel_id, user_id, role) VALUES
+		('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000d1', 'owner'),
+		('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000d2', 'owner'),
+		('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000d1', 'member');
+		INSERT INTO calls (id, org_id, channel_id, room_name, title, call_type, status, created_by, scheduled_start, scheduled_end)
+		SELECT x.id::uuid, o.id, x.ch::uuid, 'room-' || x.id, x.title, 'audio', 'ended', '00000000-0000-0000-0000-0000000000d1',
+		       CASE WHEN x.meeting THEN NOW() END, CASE WHEN x.meeting THEN NOW() + interval '1 hour' END
+		FROM organizations o,
+		(VALUES ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000e1', 'Bob Builder', false),
+		        ('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000e1', 'Olivia Owner', false),
+		        ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000e1', 'Planning with Bob', false),
+		        ('00000000-0000-0000-0000-0000000000f4', '00000000-0000-0000-0000-0000000000e2', 'design', false),
+		        ('00000000-0000-0000-0000-0000000000f5', '00000000-0000-0000-0000-0000000000e2', 'Design review', false),
+		        ('00000000-0000-0000-0000-0000000000f6', '00000000-0000-0000-0000-0000000000e1', 'Bob Builder', true),
+		        ('00000000-0000-0000-0000-0000000000f7', NULL, 'Bob Builder', false)) AS x(id, ch, title, meeting)
+		WHERE o.subdomain = 'names';
+	`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	titles := func() map[string]string {
+		t.Helper()
+		rows, err := conn.Query(ctx, `SELECT RIGHT(id::text, 2), COALESCE(title, '<none>') FROM calls ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var id, title string
+			if err := rows.Scan(&id, &title); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = title
+		}
+		return out
+	}
+	before := titles()
+
+	f.mustRun("up")
+	after := titles()
+	want := map[string]string{
+		"f1": "<none>", // the other person, as the caller saw the conversation
+		"f2": "<none>", // the caller, as a page on the other side would have saved it
+		"f3": "Planning with Bob",
+		"f4": "<none>", // the bare channel name
+		"f5": "Design review",
+		"f6": "Bob Builder", // a meeting's name is always typed
+		"f7": "Bob Builder", // not from a conversation at all
+	}
+	for id, title := range want {
+		if after[id] != title {
+			t.Errorf("call %s after up: %q, want %q", id, after[id], title)
+		}
+	}
+	if _, err := conn.Exec(ctx, `
+		INSERT INTO call_events (call_id, type, user_id, at, detail)
+		VALUES ('00000000-0000-0000-0000-0000000000f1', 'renamed', '00000000-0000-0000-0000-0000000000d1', NOW(), 'Kick-off');
+		UPDATE calls SET title = 'Kick-off' WHERE id = '00000000-0000-0000-0000-0000000000f1'`); err != nil {
+		t.Fatalf("a rename is on the log: %v", err)
+	}
+
+	f.downTo(version - 1)
+	back := titles()
+	for id, title := range before {
+		if id != "f1" && back[id] != title {
+			t.Errorf("call %s after down: %q, want %q", id, back[id], title)
+		}
+	}
+	if back["f1"] != "Kick-off" {
+		t.Errorf("a call renamed since keeps its new name: %q", back["f1"])
+	}
+	var renamed int
+	if err := conn.QueryRow(ctx, `SELECT COUNT(*) FROM call_events WHERE call_id = '00000000-0000-0000-0000-0000000000f1'`).Scan(&renamed); err != nil || renamed != 0 {
+		t.Errorf("renaming goes off the log: %d %v", renamed, err)
+	}
+	f.mustRun("up")
+	if got := titles()["f4"]; got != "<none>" {
+		t.Errorf("up again from there: %q", got)
+	}
+}

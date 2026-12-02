@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/callname"
 	"github.com/teamup/teamup/internal/leave"
 	"github.com/teamup/teamup/internal/recurrence"
 	"github.com/teamup/teamup/internal/tasks"
@@ -117,6 +118,10 @@ type Item struct {
 	Kind   string `json:"kind"` // busy, focus, open or entry
 	Source string `json:"source,omitempty"`
 	Title  string `json:"title,omitempty"`
+	// DisplayTitle is what the viewer calls a call nobody named: "Call with
+	// Bob", "#design call" (package callname). Title stays what was typed, so
+	// that editing a meeting starts from it.
+	DisplayTitle string `json:"displayTitle,omitempty"`
 	// What an entry says beyond its name. Only its owner and their managers read it.
 	Details string `json:"details,omitempty"`
 	// Where a meeting from Google Calendar opens there. Only for its owner.
@@ -210,6 +215,9 @@ func (s *Service) Calendar(ctx context.Context, orgID, viewerID, userID uuid.UUI
 		return nil, err
 	}
 	items := byPerson[userID]
+	if err := s.nameCalls(ctx, orgID, viewerID, items); err != nil {
+		return nil, err
+	}
 	for i := range items {
 		// A manager reads what a report's time goes to, but not what Google
 		// Calendar says is private, nor a way into the report's Google account.
@@ -228,6 +236,31 @@ func (s *Service) Calendar(ctx context.Context, orgID, viewerID, userID uuid.UUI
 		}
 	}
 	return items, nil
+}
+
+// nameCalls says what the viewer calls each call on a calendar that nobody
+// named. The viewer, not the calendar's owner: a manager reading a report's
+// calendar sees "Call with Bob and Olivia", not "Call with Olivia".
+func (s *Service) nameCalls(ctx context.Context, orgID, viewerID uuid.UUID, items []Item) error {
+	var ids []uuid.UUID
+	for _, it := range items {
+		if it.CallID != nil && strings.TrimSpace(it.Title) == "" {
+			ids = append(ids, *it.CallID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	names, err := callname.Names(ctx, s.db, orgID, viewerID, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if items[i].CallID != nil && strings.TrimSpace(items[i].Title) == "" {
+			items[i].DisplayTitle = names[*items[i].CallID]
+		}
+	}
+	return nil
 }
 
 // CalendarPerson is somebody whose calendar the viewer may open.

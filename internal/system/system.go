@@ -25,6 +25,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
+
+	"github.com/teamup/teamup/internal/callname"
 )
 
 // Thresholds for the warnings. A meeting of 50 is what one 2-CPU server was
@@ -407,30 +409,42 @@ func (s *Service) fromDatabase(ctx context.Context, orgID uuid.UUID, r *Report) 
 	r.Storage.DatabaseBytes = &dbBytes
 
 	rows, err := s.d.DB.Query(ctx, `
-		SELECT COALESCE(NULLIF(c.title, ''), 'A call'), COUNT(DISTINCT s.user_id)
+		SELECT c.id, COUNT(DISTINCT s.user_id)
 		FROM call_sessions s
 		JOIN calls c ON c.id = s.call_id AND c.status = 'active' AND c.org_id = $1
 		WHERE s.joined_at IS NOT NULL AND s.left_at IS NULL
-		GROUP BY c.id, c.title
-		ORDER BY 2 DESC
+		GROUP BY c.id
+		ORDER BY 2 DESC, c.id
 	`, orgID)
 	if err != nil {
 		return fmt.Errorf("read calls in progress: %w", err)
 	}
 	defer rows.Close()
+	var busiestID uuid.UUID
 	for rows.Next() {
 		var c Call
-		if err := rows.Scan(&c.Title, &c.People); err != nil {
+		var id uuid.UUID
+		if err := rows.Scan(&id, &c.People); err != nil {
 			return fmt.Errorf("scan call: %w", err)
 		}
 		r.Calls.PeopleInCalls += c.People
 		if r.Calls.Busiest == nil {
 			busiest := c
 			r.Calls.Busiest = &busiest
+			busiestID = id
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	rows.Close()
+	if r.Calls.Busiest != nil {
+		// Named as nobody in particular calls it, the same rule as everywhere else.
+		name, err := callname.For(ctx, s.d.DB, orgID, callname.Nobody, busiestID)
+		if err != nil {
+			return err
+		}
+		r.Calls.Busiest.Title = name
 	}
 
 	var b BackupLast

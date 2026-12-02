@@ -143,7 +143,8 @@ func (s *Service) announceKnock(ctx context.Context, call *CallModel, req *Knock
 		if s.notifier == nil {
 			continue
 		}
-		if err := s.notifier.Notify(ctx, call.OrgID, id, "call.knock", title, "They are waiting to be let in.",
+		body := "They are waiting to be let in to \u201c" + s.nameFor(ctx, call.OrgID, call.ID, id) + "\u201d."
+		if err := s.notifier.Notify(ctx, call.OrgID, id, "call.knock", title, body,
 			map[string]any{"callId": call.ID.String(), "requestId": req.ID.String(), "url": "/calls/" + call.ID.String()}); err != nil {
 			s.logger.Warn().Err(err).Msg("could not notify about a knock")
 		}

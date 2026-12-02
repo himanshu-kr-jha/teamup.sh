@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/callname"
 	"github.com/teamup/teamup/internal/httpx"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
@@ -225,6 +225,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 				CallerID: ringerID.String(), CallerName: ringerName,
 				CallType: call.CallType, Token: token,
 				Ongoing: true, With: with,
+				DisplayTitle: s.nameFor(ctx, call.OrgID, call.ID, id),
 			}
 			if call.ChannelID != nil {
 				payload.ChannelID = call.ChannelID.String()
@@ -455,17 +456,7 @@ func intoCallBody(callType string, with []string) string {
 
 // namesList is "Ravi", "Ravi and Sam", "Ravi, Sam and 2 others".
 func namesList(names []string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 1:
-		return names[0]
-	case 2:
-		return names[0] + " and " + names[1]
-	case 3:
-		return names[0] + ", " + names[1] + " and " + names[2]
-	}
-	return strings.Join(names[:2], ", ") + fmt.Sprintf(" and %d others", len(names)-2)
+	return callname.List(names, len(names))
 }
 
 func distinct(ids []uuid.UUID) []uuid.UUID {
