@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/teamup/teamup/internal/calls/participant"
+	"github.com/teamup/teamup/internal/recurrence"
 	"github.com/teamup/teamup/internal/tasks"
 	"github.com/teamup/teamup/internal/websocket"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -988,6 +989,10 @@ type CallModel struct {
 	ScheduledEnd      *time.Time `json:"scheduledEnd,omitempty"`
 	StandingMeetingID *uuid.UUID `json:"standingMeetingId,omitempty"`
 	OccurrenceDate    *string    `json:"occurrenceDate,omitempty"`
+	// SeriesID is set on an occurrence of a recurring meeting, and Repeats says
+	// how it repeats, "Every Tuesday, until 31 March 2027".
+	SeriesID *uuid.UUID `json:"seriesId,omitempty"`
+	Repeats  string     `json:"repeats,omitempty"`
 	// CanReadLog says whether whoever asked may read this call's log, so that nobody
 	// is offered a button whose only answer is a refusal. Set for a reader, not stored.
 	CanReadLog *bool `json:"canReadLog,omitempty"`
@@ -1014,7 +1019,7 @@ const callColumns = `
 	SELECT c.id, c.org_id, c.channel_id, c.room_name, c.livekit_room_sid, c.title,
 	       c.call_type, c.status, c.started_at, c.ended_at, c.duration_seconds,
 	       c.recording_url, c.recording_status,
-	       c.scheduled_start, c.scheduled_end, c.standing_meeting_id, c.occurrence_date::text,
+	       c.scheduled_start, c.scheduled_end, c.standing_meeting_id, c.occurrence_date::text, c.series_id,
 	       c.created_by, u.name, c.created_at, c.updated_at,
 	       (SELECT COUNT(*) FROM call_participants p WHERE p.call_id = c.id),
 	       c.missed_reason
@@ -1025,7 +1030,7 @@ func scanCall(row pgx.Row) (*CallModel, error) {
 	err := row.Scan(&m.ID, &m.OrgID, &m.ChannelID, &m.RoomName, &m.LiveKitRoomSID, &m.Title,
 		&m.CallType, &m.Status, &m.StartedAt, &m.EndedAt, &m.DurationSeconds,
 		&m.RecordingURL, &m.RecordingStatus,
-		&m.ScheduledStart, &m.ScheduledEnd, &m.StandingMeetingID, &m.OccurrenceDate,
+		&m.ScheduledStart, &m.ScheduledEnd, &m.StandingMeetingID, &m.OccurrenceDate, &m.SeriesID,
 		&m.CreatedBy, &m.CreatedByName, &m.CreatedAt, &m.UpdatedAt, &m.ParticipantCount,
 		&m.MissedReason)
 	if err != nil {
@@ -1058,6 +1063,12 @@ func (s *Service) ListCalls(ctx context.Context, orgID, viewerID uuid.UUID, stat
 		            WHERE cm.channel_id = c.channel_id AND cm.user_id = $2))
 		)`,
 	}
+	// A recurring meeting is listed by its next occurrence, not by the year of
+	// them still to come.
+	args = append(args, s.clock())
+	where = append(where, fmt.Sprintf(`NOT (c.series_id IS NOT NULL AND c.status = 'scheduled' AND c.scheduled_end > $%[1]d
+	    AND c.scheduled_start > (SELECT MIN(n.scheduled_start) FROM calls n
+	                             WHERE n.series_id = c.series_id AND n.status = 'scheduled' AND n.scheduled_end > $%[1]d))`, len(args)))
 	switch status {
 	case "", "all":
 		// A cancelled meeting never happened, so it is not history.
@@ -1096,7 +1107,31 @@ func (s *Service) ListCalls(ctx context.Context, orgID, viewerID uuid.UUID, stat
 		}
 		calls = append(calls, *m)
 	}
-	return calls, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return calls, s.describeRepeats(ctx, calls)
+}
+
+// describeRepeats says how each occurrence of a recurring meeting repeats.
+func (s *Service) describeRepeats(ctx context.Context, calls []CallModel) error {
+	var ids []uuid.UUID
+	for _, c := range calls {
+		if c.SeriesID != nil {
+			ids = append(ids, *c.SeriesID)
+		}
+	}
+	series, err := recurrence.Load(ctx, s.db, ids)
+	if err != nil {
+		return err
+	}
+	for i, c := range calls {
+		if c.SeriesID != nil && series[*c.SeriesID] != nil {
+			calls[i].Repeats = series[*c.SeriesID].Summary()
+		}
+	}
+	return nil
 }
 
 // GetCall is organization-scoped and carries its participant list.
@@ -1106,6 +1141,11 @@ func (s *Service) GetCall(ctx context.Context, orgID, id uuid.UUID) (*CallModel,
 	if err != nil {
 		return nil, err
 	}
+	one := []CallModel{*call}
+	if err := s.describeRepeats(ctx, one); err != nil {
+		return nil, err
+	}
+	call = &one[0]
 
 	rows, err := s.db.Query(ctx, `
 		SELECT p.user_id, u.name, COALESCE(p.role, 'participant'), p.joined_at, p.left_at

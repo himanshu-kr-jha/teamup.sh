@@ -1241,3 +1241,55 @@ func TestWelcomeTourMigrationIsReversible(t *testing.T) {
 		t.Errorf("going back keeps the people: %d", users)
 	}
 }
+
+// Going back from recurring meetings keeps every occurrence made as an
+// ordinary meeting, with the series' guests invited to the ones to come.
+func TestMeetingSeriesMigrationIsReversible(t *testing.T) {
+	const version = 63
+	f := newMigrateFixture(t)
+	f.mustRun("up")
+	f.downTo(version)
+	conn := f.conn()
+	ctx := context.Background()
+	if _, err := conn.Exec(ctx, `
+		WITH o AS (INSERT INTO organizations (name, subdomain) VALUES ('Rec', 'rec') RETURNING id),
+		u AS (INSERT INTO users (id, org_id, name, email, role, is_active)
+		      SELECT '00000000-0000-0000-0000-0000000000c1', id, 'Rita', 'rita@rec.test', 'member', true FROM o RETURNING id, org_id),
+		l AS (INSERT INTO meeting_series_guest_links (id, org_id, token, direct_token, passcode)
+		      SELECT '00000000-0000-0000-0000-0000000000c9', org_id, 'tok-r', 'dir-r', '123456' FROM u RETURNING id),
+		s AS (INSERT INTO meeting_series (id, org_id, created_by, title, time_zone, first_date, time_of_day, duration_minutes,
+		          freq, weekdays, generated_from, generated_until, guest_link_id)
+		      SELECT '00000000-0000-0000-0000-0000000000c2', u.org_id, u.id, 'Weekly', 'Asia/Kolkata', CURRENT_DATE, '16:00', 30,
+		          'weekly', '{2}', NOW(), NOW() + interval '1 year', l.id FROM u, l RETURNING id, org_id, created_by)
+		INSERT INTO calls (id, org_id, room_name, title, call_type, status, created_by, scheduled_start, scheduled_end, series_id, recurrence_id)
+		SELECT gen_random_uuid(), org_id, 'room-' || n, 'Weekly', 'video', CASE WHEN n = 0 THEN 'ended' ELSE 'scheduled' END, created_by,
+		       NOW() + (n * interval '7 days'), NOW() + (n * interval '7 days') + interval '30 minutes', id, NOW() + (n * interval '7 days')
+		FROM s, generate_series(0, 2) AS n;
+		INSERT INTO meeting_series_guest_invites (series_id, email, time_zone) VALUES ('00000000-0000-0000-0000-0000000000c2', 'pat@client.test', 'Asia/Kolkata');
+	`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	var dup error
+	_, dup = conn.Exec(ctx, `
+		INSERT INTO calls (org_id, room_name, call_type, status, created_by, series_id, recurrence_id)
+		SELECT org_id, 'room-dup', 'video', 'scheduled', created_by, series_id, recurrence_id FROM calls WHERE room_name = 'room-1'`)
+	if dup == nil {
+		t.Error("one row per occurrence")
+	}
+
+	f.downTo(version - 1)
+	var calls, invited int
+	if err := conn.QueryRow(ctx, `
+		SELECT (SELECT COUNT(*) FROM calls WHERE title = 'Weekly'),
+		       (SELECT COUNT(*) FROM call_guest_invites WHERE email = 'pat@client.test')`).Scan(&calls, &invited); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 || invited != 2 {
+		t.Errorf("the occurrences stay as meetings, the guest invited to the two to come: %d %d", calls, invited)
+	}
+	f.mustRun("up")
+	var series int
+	if err := conn.QueryRow(ctx, `SELECT COUNT(*) FROM meeting_series`).Scan(&series); err != nil || series != 0 {
+		t.Errorf("up again from there: %d %v", series, err)
+	}
+}

@@ -77,6 +77,9 @@ type GuestLink struct {
 	// CanManage is whether the person asking may turn it on or off: the
 	// meeting's organizer, or an administrator.
 	CanManage bool `json:"canManage"`
+	// Repeats is set for a recurring meeting, whose link and invitations are
+	// for every occurrence: "Every Tuesday".
+	Repeats string `json:"repeats,omitempty"`
 }
 
 // GuestLinkChange is what the organizer changes.
@@ -103,6 +106,9 @@ type GuestMeeting struct {
 	Organizer string `json:"organizer,omitempty"`
 	// Cancelled says an ended meeting was called off rather than held.
 	Cancelled bool `json:"cancelled,omitempty"`
+	// Repeats says how a recurring meeting repeats; the times are the
+	// occurrence the link opens now.
+	Repeats string `json:"repeats,omitempty"`
 	// Notes says the note-taker transcribes the meeting; Recording, that it
 	// is being recorded. Both are what joining agrees to.
 	Notes     bool `json:"notes"`
@@ -167,35 +173,35 @@ func (s *Service) GuestLinkFor(ctx context.Context, orgID, callID, userID uuid.U
 		}
 	}
 	link := &GuestLink{CanManage: mayManageGuests(call, userID, admin), Invites: []GuestInvite{},
-		MailConfigured: s.guestMail != nil && s.guestMail.Configured(ctx, orgID)}
-	if link.Invites, err = s.guestInvites(ctx, callID); err != nil {
+		MailConfigured: s.guestMail != nil && s.guestMail.Configured(ctx, orgID), Repeats: call.Repeats}
+	home, err := s.guestHomeOf(ctx, call)
+	if err != nil {
 		return nil, err
 	}
-	var token string
-	var direct, passcode *string
-	err = s.db.QueryRow(ctx, `SELECT token, direct_token, passcode, enabled FROM call_guest_links WHERE call_id = $1`, callID).
-		Scan(&token, &direct, &passcode, &link.Enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return link, nil
+	if link.Invites, err = s.guestInvites(ctx, home); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, fmt.Errorf("read guest link: %w", err)
+	row, found, err := s.readLink(ctx, home)
+	if err != nil || !found {
+		return link, err
 	}
+	link.Enabled = row.enabled
 	if link.Enabled {
 		// A link made before direct links existed gets one now.
-		if direct == nil {
+		if row.direct == nil {
 			fresh, err := newGuestToken()
 			if err != nil {
 				return nil, err
 			}
-			if err := s.db.QueryRow(ctx, `UPDATE call_guest_links SET direct_token = COALESCE(direct_token, $2) WHERE call_id = $1 RETURNING direct_token`,
-				callID, fresh).Scan(&direct); err != nil {
-				return nil, fmt.Errorf("make direct link: %w", err)
+			direct, err := s.giveDirect(ctx, home, fresh)
+			if err != nil {
+				return nil, err
 			}
+			row.direct = &direct
 		}
-		link.Path, link.DirectPath = guestPath(token), guestPath(*direct)
-		if passcode != nil {
-			link.Passcode = *passcode
+		link.Path, link.DirectPath = guestPath(row.token), guestPath(*row.direct)
+		if row.passcode != nil {
+			link.Passcode = *row.passcode
 		}
 	}
 	return link, nil
@@ -214,7 +220,8 @@ func (s *Service) SetGuestLink(ctx context.Context, orgID, callID, userID uuid.U
 		}
 		return nil, apperrors.New(apperrors.CodeForbidden, "only the organizer can let guests in")
 	}
-	if change.Enabled && (call.Status == "ended" && call.ScheduledEnd == nil || call.Status == "cancelled" || call.Missed(s.clock())) {
+	// An occurrence of a series being over says nothing about the series.
+	if change.Enabled && call.SeriesID == nil && (call.Status == "ended" && call.ScheduledEnd == nil || call.Status == "cancelled" || call.Missed(s.clock())) {
 		return nil, apperrors.New(apperrors.CodeConflict, "this meeting is over")
 	}
 	var passcode *string
@@ -235,6 +242,22 @@ func (s *Service) SetGuestLink(ctx context.Context, orgID, callID, userID uuid.U
 	direct, err := newGuestToken()
 	if err != nil {
 		return nil, err
+	}
+	if call.SeriesID != nil {
+		home, err := s.guestHomeOf(ctx, call)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.saveSeriesLink(ctx, orgID, userID, home, token, direct, passcode, change); err != nil {
+			return nil, err
+		}
+		if home, err = s.guestHomeOf(ctx, call); err != nil {
+			return nil, err
+		}
+		if !change.Enabled && home.linkID != nil {
+			s.putOutSeriesGuests(ctx, *home.linkID)
+		}
+		return s.GuestLinkFor(ctx, orgID, callID, userID, admin)
 	}
 	// The addresses are kept unless new ones are asked for; the passcode unless
 	// a new one is given.
@@ -313,7 +336,8 @@ func (s *Service) guestLink(ctx context.Context, token string) (*guestLinkRow, e
 		FROM call_guest_links WHERE (token = $1 OR direct_token = $1) AND enabled`, token).
 		Scan(&r.callID, &r.orgID, &r.passcode, &r.direct)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNoGuestLink
+		// A recurring meeting's link, which opens its occurrence on or next.
+		return s.seriesLink(ctx, token)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read guest link: %w", err)
@@ -345,7 +369,7 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 	}
 	m := &GuestMeeting{Title: "Meeting", StartsAt: call.ScheduledStart, EndsAt: call.ScheduledEnd,
 		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct,
-		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled",
+		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled", Repeats: call.Repeats,
 		Recording: call.RecordingStatus != nil && *call.RecordingStatus == "recording"}
 	if call.Title != nil && *call.Title != "" {
 		m.Title = *call.Title
@@ -402,7 +426,12 @@ func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeet
 	if len(m.Present) > maxGuestPeople {
 		m.Present = m.Present[:maxGuestPeople]
 	}
-	return s.db.QueryRow(ctx, `SELECT COUNT(*) FROM call_guest_invites WHERE call_id = $1`, call.ID).Scan(&m.GuestsInvited)
+	home, err := s.guestHomeOf(ctx, call)
+	if err != nil {
+		return err
+	}
+	table, column, key := home.invites()
+	return s.db.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = $1`, table, column), key).Scan(&m.GuestsInvited)
 }
 
 // JoinAsGuest lets somebody into the meeting behind a guest link under the name
@@ -534,8 +563,12 @@ func (s *Service) guestArrived(ctx context.Context, call *webhookCall, roomName,
 	welcome := false
 	if err == nil {
 		if qerr := s.db.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM call_guests g JOIN call_guest_links l ON l.call_id = g.call_id
-			               WHERE g.id = $1 AND g.call_id = $2 AND g.removed_at IS NULL AND l.enabled)`,
+			SELECT EXISTS (SELECT 1 FROM call_guests g
+			               WHERE g.id = $1 AND g.call_id = $2 AND g.removed_at IS NULL AND (
+			                   EXISTS (SELECT 1 FROM call_guest_links l WHERE l.call_id = g.call_id AND l.enabled)
+			                   OR EXISTS (SELECT 1 FROM calls c JOIN meeting_series ms ON ms.id = c.series_id
+			                              JOIN meeting_series_guest_links l ON l.id = ms.guest_link_id
+			                              WHERE c.id = g.call_id AND l.enabled)))`,
 			id, call.ID).Scan(&welcome); qerr != nil {
 			s.logger.Warn().Err(qerr).Msg("could not check a guest")
 			return

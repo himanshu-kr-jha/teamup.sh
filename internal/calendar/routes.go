@@ -270,6 +270,10 @@ func (h *Handler) ScheduleMeeting(c *gin.Context) {
 		InviteeIDs []string `json:"inviteeIds"`
 		// TakeNotes is the switch in the dialog; left out, the organization's default.
 		TakeNotes *bool `json:"takeNotes"`
+		// Repeat makes it a recurring meeting, its time kept in TimeZone (the
+		// organizer's, as the browser names it).
+		Repeat   *Repeat `json:"repeat"`
+		TimeZone string  `json:"timeZone"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		refuse(c, "invalid request")
@@ -284,6 +288,16 @@ func (h *Handler) ScheduleMeeting(c *gin.Context) {
 	invitees, ok := parseIDs(req.InviteeIDs)
 	if !ok {
 		refuse(c, "invalid inviteeIds")
+		return
+	}
+	if req.Repeat != nil && req.Repeat.Freq != "" && req.Repeat.Freq != "none" {
+		m, conflicts, err := h.service.ScheduleSeries(c.Request.Context(), orgID, userID, req.Title, *start, *end, invitees,
+			*req.Repeat, req.TimeZone, req.TakeNotes)
+		if err != nil {
+			httpx.Error(c, err, "failed to schedule meeting")
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"meeting": m, "conflicts": conflicts})
 		return
 	}
 	m, conflicts, err := h.service.ScheduleMeeting(c.Request.Context(), orgID, userID, req.Title, *start, *end, invitees)
@@ -312,6 +326,10 @@ func (h *Handler) UpdateMeeting(c *gin.Context) {
 		StartsAt   *string   `json:"startsAt"`
 		EndsAt     *string   `json:"endsAt"`
 		InviteeIDs *[]string `json:"inviteeIds"`
+		// Scope is one, following or all, for an occurrence of a series, and
+		// Repeat its new rule for following or all.
+		Scope  string  `json:"scope"`
+		Repeat *Repeat `json:"repeat"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		refuse(c, "invalid request")
@@ -323,7 +341,7 @@ func (h *Handler) UpdateMeeting(c *gin.Context) {
 		refuse(c, "startsAt and endsAt must be RFC 3339 times")
 		return
 	}
-	patch := meetingPatch{Title: req.Title, StartsAt: start, EndsAt: end}
+	patch := MeetingPatch{Title: req.Title, StartsAt: start, EndsAt: end, Scope: req.Scope, Repeat: req.Repeat}
 	if req.InviteeIDs != nil {
 		invitees, ok := parseIDs(*req.InviteeIDs)
 		if !ok {
@@ -349,7 +367,7 @@ func (h *Handler) CancelMeeting(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.CancelMeeting(c.Request.Context(), orgID, id, userID, isOrgAdmin(c)); err != nil {
+	if err := h.service.CancelMeeting(c.Request.Context(), orgID, id, userID, isOrgAdmin(c), c.Query("scope")); err != nil {
 		httpx.Error(c, err, "failed to cancel meeting")
 		return
 	}

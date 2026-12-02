@@ -961,6 +961,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 
 	// Meeting reminders. Every replica sweeps, and claiming one is atomic.
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
+	// A year of occurrences ahead of every recurring meeting. Every replica
+	// sweeps, and each series is extended by one of them at a time.
+	go calendarService.RunSeries(sweepCtx, time.Hour)
 	// Everybody's Google Calendar, both ways, every few minutes and whenever a
 	// meeting of theirs changes.
 	go gcalService.Run(sweepCtx, 5*time.Minute)
