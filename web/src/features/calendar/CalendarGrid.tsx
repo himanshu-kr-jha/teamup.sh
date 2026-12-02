@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { format, isSameDay } from 'date-fns';
+import { Repeat } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { cn, formatTime } from '@/shared/utils/cn';
 import {
@@ -208,7 +209,10 @@ export function CalendarGrid({
                     onSelect(segment.item);
                   }}
                 >
-                  <span className="block break-anywhere font-medium">{itemLabel(segment.item)}</span>
+                  <span className="flex min-w-0 items-center gap-1 font-medium">
+                    <span className="min-w-0 break-anywhere">{itemLabel(segment.item)}</span>
+                    {segment.item.seriesId && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Repeats" />}
+                  </span>
                   <span className="block text-xs tabular-nums text-muted-foreground">{rangeText(segment.item)}</span>
                 </button>
               </li>
@@ -316,6 +320,11 @@ function OpenSlot({ segment, onSelect }: { segment: Segment; onSelect: (item: Ca
   );
 }
 
+/** "Design sync, repeats", for a reader that cannot see the little arrows. */
+function eventName(item: CalendarItem): string {
+  return item.seriesId ? `${itemLabel(item)}, repeats` : itemLabel(item);
+}
+
 function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (item: CalendarItem) => void }) {
   const { item, column, columns, inset } = segment;
   const area = 100 - (inset ? INSET_PERCENT : 0);
@@ -333,7 +342,7 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
     <button
       type="button"
       onClick={() => onSelect(item)}
-      aria-label={`${itemLabel(item)}, ${rangeText(item)}`}
+      aria-label={`${eventName(item)}, ${rangeText(item)}`}
       style={{ ...positionStyle(segment.startMinute, segment.endMinute), left: `calc(${left}% + 1px)`, width: `calc(${width}% - 2px)` }}
       className={cn(
         'absolute z-[1] flex flex-col justify-start overflow-hidden rounded border-l-2 px-1 py-0.5 text-left text-[11px] leading-tight shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -342,7 +351,10 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
       )}
     >
       <Overrun segment={segment} />
-      <span className="relative block w-full truncate font-medium">{itemLabel(item)}</span>
+      <span className="relative flex w-full min-w-0 items-center gap-0.5 font-medium">
+        <span className="min-w-0 truncate">{itemLabel(item)}</span>
+        {item.seriesId && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
+      </span>
       {showTime && <span className="relative block w-full truncate tabular-nums opacity-80">{rangeText(item)}</span>}
     </button>
   );

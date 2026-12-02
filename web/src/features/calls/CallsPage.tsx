@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX } from 'lucide-react';
+import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
 import { Button } from '@/shared/components/ui/button';
@@ -34,6 +34,9 @@ interface Call {
   scheduledStart?: string;
   scheduledEnd?: string;
   standingMeetingId?: string;
+  /** Set on an occurrence of a recurring meeting, which is listed by its next one. */
+  seriesId?: string;
+  repeats?: string;
   canReadLog?: boolean;
   startedAt?: string;
   endedAt?: string;
@@ -258,10 +261,17 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
                   </>
                 ) : (
                   <>
-                    Scheduled for {formatDate(call.scheduledStart ?? call.createdAt)} at {formatTime(call.scheduledStart ?? call.createdAt)}
+                    {call.repeats ? 'Next on' : 'Scheduled for'} {formatDate(call.scheduledStart ?? call.createdAt)} at{' '}
+                    {formatTime(call.scheduledStart ?? call.createdAt)}
                   </>
                 )}
               </span>
+              {call.repeats && (
+                <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" data-testid="call-repeats">
+                  <Repeat className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-anywhere">{call.repeats}</span>
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

@@ -26,6 +26,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-02-recurring',
+    date: '2026-12-02',
+    title: 'Meetings that repeat',
+    changes: [
+      {
+        area: 'calendar',
+        title: 'Make any meeting repeat',
+        body: 'When you schedule a meeting, Repeats offers every day, every weekday, weekly or every two weeks on the days you pick, or monthly on the same date or the same weekday, such as the second Tuesday. It can go on, stop on a date or stop after a number of meetings. Each one is on everybody\'s calendar, reminds them and is joined like any meeting, with its own log and notes, and it stays at the same time when the clocks change.',
+        link: '/calendar',
+      },
+      {
+        area: 'calendar',
+        title: 'This meeting, this and following, or all',
+        body: 'Editing or cancelling one meeting of a series asks which: this one alone, this one and the ones after it, or all of them. Moving or cancelling one leaves the others where they are.',
+      },
+      {
+        area: 'meetings',
+        title: 'Guests get the whole series at once',
+        body: 'A guest invited to a recurring meeting gets one invitation that adds every meeting to their calendar, and one link that always opens the meeting that is on or next. A meeting moved or cancelled on its own changes only that one in their calendar.',
+      },
+    ],
+  },
+  {
     id: '2026-12-01',
     date: '2026-12-01',
     title: 'A proper invitation and waiting room for guests',

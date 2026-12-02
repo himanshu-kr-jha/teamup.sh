@@ -1,5 +1,6 @@
 import { addDays, addMinutes, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { formatTime } from '@/shared/utils/cn';
+import type { Repeat } from './recurrence';
 
 /**
  * The calendar's arithmetic. Dates are local to the browser, because that is the
@@ -36,6 +37,11 @@ export interface CalendarItem {
   scheduledEndsAt?: string;
   /** Still going, with this person in it, so the end is now and keeps moving. */
   running?: boolean;
+  /** Set on an occurrence of a recurring meeting: its series, how it repeats in words and as a rule, and the zone it keeps its time in. */
+  seriesId?: string;
+  repeats?: string;
+  repeat?: Repeat;
+  timeZone?: string;
 }
 
 export type CalendarView = 'month' | 'week' | 'day';

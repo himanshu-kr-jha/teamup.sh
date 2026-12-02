@@ -13,6 +13,7 @@ import { useAuthStore } from '@/shared/store/authStore';
 import type { AvailabilityPerson, CalendarItem, CalendarKind } from '@/features/calendar/layout';
 import type { CalendarGroup } from '@/features/calendar/people';
 import type { DayMark } from '@/features/calendar/dayMarks';
+import type { Repeat, SeriesScope } from '@/features/calendar/recurrence';
 import type { CallLog } from '@/features/calls/callLog';
 import type { AttendanceDay, AudienceForm, AudienceOptions, ReviewDecision, StandingForm, StandingMeeting } from '@/features/calls/standing/standing';
 
@@ -646,6 +647,8 @@ export interface GuestLink {
   invites: Array<{ email: string; emailedAt?: string }>;
   /** Whether invitations can be emailed; without mail they are sent by hand. */
   mailConfigured: boolean;
+  /** For a recurring meeting, whose link and invitations are for every meeting in it: "Every Tuesday". */
+  repeats?: string;
 }
 
 export interface GuestMeeting {
@@ -659,6 +662,8 @@ export interface GuestMeeting {
   organizer?: string;
   /** An ended meeting that was called off rather than held. */
   cancelled?: boolean;
+  /** How a recurring meeting repeats; the times are those of the meeting the link opens now. */
+  repeats?: string;
   /** The note-taker transcribes it; it is being recorded. What joining agrees to. */
   notes: boolean;
   recording: boolean;
@@ -835,6 +840,11 @@ export interface MeetingBody {
   inviteeIds: string[];
   /** Only when it is made; left out, the organization's default. */
   takeNotes?: boolean;
+  /** Makes it a recurring meeting, kept at its local time in timeZone. */
+  repeat?: Repeat;
+  timeZone?: string;
+  /** For an occurrence of a recurring meeting: which of them the edit is for. */
+  scope?: SeriesScope;
 }
 
 export interface MeetingConflict {
@@ -879,10 +889,17 @@ export interface GoogleCalendarStatus {
 
 export const meetingsApi = {
   create: (data: MeetingBody) =>
-    api.post<{ meeting: { id: string }; conflicts: MeetingConflict[] | null }>('/meetings', data),
+    api.post<{ meeting: { id: string; seriesId?: string; startsAt: string; repeats?: string }; conflicts: MeetingConflict[] | null }>(
+      '/meetings',
+      data
+    ),
   update: (id: string, data: Partial<MeetingBody>) =>
-    api.patch<{ meeting: { id: string }; conflicts: MeetingConflict[] | null }>(`/meetings/${id}`, data),
-  cancel: (id: string) => api.delete(`/meetings/${id}`),
+    api.patch<{ meeting: { id: string; seriesId?: string; startsAt: string; repeats?: string }; conflicts: MeetingConflict[] | null }>(
+      `/meetings/${id}`,
+      data
+    ),
+  /** For an occurrence of a recurring meeting, scope says which of them. */
+  cancel: (id: string, scope?: SeriesScope) => api.delete(`/meetings/${id}`, { params: scope ? { scope } : undefined }),
 };
 
 export const standingApi = {

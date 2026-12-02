@@ -3,7 +3,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, ExternalLink, History, Loader2, Pencil, Timer, Trash2, Video } from 'lucide-react';
+import { CalendarClock, ExternalLink, History, Loader2, Pencil, Repeat, Timer, Trash2, Video } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { calendarApi, meetingsApi } from '@/shared/api/client';
@@ -14,6 +14,14 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { CallLogDialog } from '@/features/calls/CallLogDialog';
 import { useJoinStanding } from '@/features/calls/standing/StandingMeetings';
 import { JOIN_EARLY_MINUTES, extendedText, itemLabel, joinTarget, kindLabel, meetingMissed, meetingStillOn, type CalendarItem } from './layout';
+import { ScopeDialog } from './ScopeDialog';
+import type { SeriesScope } from './recurrence';
+
+const CANCELLED: Record<SeriesScope, string> = {
+  one: 'This meeting is cancelled. The others in the series go ahead, and everybody invited has been told.',
+  following: 'This and the following meetings are cancelled. Everybody invited has been told.',
+  all: 'All the meetings to come are cancelled. Everybody invited has been told.',
+};
 
 const SOURCE_LABEL: Record<string, string> = {
   block: 'Your time',
@@ -77,15 +85,18 @@ export function EventDialog({
     new Date(item.startsAt).getTime() - JOIN_EARLY_MINUTES * 60_000 > now.getTime();
 
   const sameDay = new Date(item.startsAt).toDateString() === new Date(item.endsAt).toDateString();
+  const series = !!item.seriesId && item.source === 'meeting';
 
-  const remove = async () => {
+  const remove = async (scope?: SeriesScope) => {
     setRemoving(true);
     try {
       if (ownBlock) await calendarApi.deleteBlock(item.id!);
-      else await meetingsApi.cancel(item.callId!);
+      else await meetingsApi.cancel(item.callId!, scope);
       await queryClient.invalidateQueries({ queryKey: ['calendar'] });
       await queryClient.invalidateQueries({ queryKey: ['calls'] });
-      toast.success(ownBlock ? 'Removed from your calendar.' : 'Meeting cancelled. Everybody invited has been told.');
+      toast.success(
+        ownBlock ? 'Removed from your calendar.' : scope ? CANCELLED[scope] : 'Meeting cancelled. Everybody invited has been told.'
+      );
       onClose();
     } catch (err) {
       toast.error(apiErrorMessage(err, ownBlock ? 'Could not remove that.' : 'Could not cancel the meeting.'));
@@ -120,6 +131,12 @@ export function EventDialog({
               {missed && ', missed'}
               {item.status === 'active' && ', happening now'}
             </p>
+            {series && item.repeats && (
+              <p className="flex items-start gap-2 text-foreground" data-testid="event-repeats">
+                <Repeat className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 break-anywhere">{item.repeats}</span>
+              </p>
+            )}
             {item.details && (
               <p className="whitespace-pre-wrap break-anywhere rounded-md bg-muted/50 p-2 text-foreground">{item.details}</p>
             )}
@@ -170,7 +187,7 @@ export function EventDialog({
             <GuestAccess callId={item.callId} title={item.title} />
           )}
 
-          {confirming ? (
+          {confirming && !series ? (
             <DialogFooter className="gap-2">
               <p className="mr-auto self-center text-sm">
                 {ownBlock ? 'Remove this from your calendar?' : 'Cancel this meeting for everybody?'}
@@ -178,7 +195,7 @@ export function EventDialog({
               <Button variant="outline" disabled={removing} onClick={() => setConfirming(false)}>
                 Keep it
               </Button>
-              <Button variant="destructive" disabled={removing} onClick={remove}>
+              <Button variant="destructive" disabled={removing} onClick={() => void remove()}>
                 {removing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                 {ownBlock ? 'Remove' : 'Cancel meeting'}
               </Button>
@@ -231,6 +248,18 @@ export function EventDialog({
       </Dialog>
       {item.callId && (
         <CallLogDialog callId={item.callId} open={showingLog} onOpenChange={setShowingLog} live={item.status === 'active'} />
+      )}
+      {series && (
+        <ScopeDialog
+          open={confirming}
+          title="Cancel recurring meeting"
+          description="Everybody invited is told, and guests from outside are sent the change."
+          confirmLabel="Cancel meetings"
+          destructive
+          busy={removing}
+          onChoose={(scope) => void remove(scope)}
+          onCancel={() => setConfirming(false)}
+        />
       )}
     </>
   );
