@@ -203,6 +203,8 @@ export function CalendarGrid({
               <li key={itemKey(segment.item, segment.index)}>
                 <button
                   type="button"
+                  // Named as on the grid, so a meeting reads the same folded or not.
+                  aria-label={`${eventName(segment.item)}, ${rangeText(segment.item)}`}
                   className="w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-accent"
                   onClick={() => {
                     setPile(null);
@@ -211,7 +213,7 @@ export function CalendarGrid({
                 >
                   <span className="flex min-w-0 items-center gap-1 font-medium">
                     <span className="min-w-0 break-anywhere">{itemLabel(segment.item)}</span>
-                    {segment.item.seriesId && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Repeats" />}
+                    {segment.item.seriesId && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
                   </span>
                   <span className="block text-xs tabular-nums text-muted-foreground">{rangeText(segment.item)}</span>
                 </button>
