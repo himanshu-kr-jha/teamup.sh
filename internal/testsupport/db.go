@@ -144,6 +144,11 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("parse pool config: %w", err)
 	}
 	poolCfg.ConnConfig.Database = clone
+	// `go test ./...` runs a package per core at once, each with its own
+	// pool, and pgx's default is a connection per core: on a 12-core machine
+	// that is more than the test server's 100, and a package that connected
+	// last failed with "too many clients". Six each is plenty for any test.
+	poolCfg.MaxConns = 6
 
 	p, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
