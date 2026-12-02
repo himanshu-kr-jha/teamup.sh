@@ -96,7 +96,7 @@ func (s *Service) saveSeriesLink(ctx context.Context, orgID, userID uuid.UUID, h
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback(ctx)
+		defer func() { _ = tx.Rollback(ctx) }()
 		// Two people turning it on at once make one link.
 		var existing *uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT guest_link_id FROM meeting_series WHERE id = $1 FOR UPDATE`, *h.seriesID).Scan(&existing); err != nil {

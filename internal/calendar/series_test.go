@@ -263,11 +263,12 @@ func TestEditingAndCancellingOneFollowingOrAll(t *testing.T) {
 		t.Errorf("only the one cancelled: %s %s", after[2].status, after[3].status)
 	}
 
-	// All of them, a new name and somebody new: every one to come, the moved
-	// one keeping its time and the cancelled one staying cancelled.
+	// All of them, from the one moved, a new name and somebody new: every one
+	// to come, the moved one keeping its time (and not dragging the others to
+	// it) and the cancelled one staying cancelled.
 	renamed := "Weekly review"
 	people := []uuid.UUID{ivan, nina}
-	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, list[0].id, olga, false, MeetingPatch{Title: &renamed, InviteeIDs: &people, Scope: ScopeAll}); err != nil {
+	if _, _, err := svc.UpdateMeeting(ctx, e.org.ID, second.id, olga, false, MeetingPatch{Title: &renamed, InviteeIDs: &people, Scope: ScopeAll}); err != nil {
 		t.Fatal(err)
 	}
 	after = e.occurrences(t, "Weekly review")
@@ -453,4 +454,36 @@ func isoOf(t time.Time) int {
 		return 7
 	}
 	return int(t.Weekday())
+}
+
+// This and following moved to another day moves a weekly series' days with it.
+func TestThisAndFollowingMovedToAnotherDayMovesTheDays(t *testing.T) {
+	e := newEnv(t)
+	olga := e.person(t, "Olga Organizer", "member")
+	svc := NewService(e.pool)
+	ctx := context.Background()
+	start := nextWeekday(time.Now().AddDate(0, 0, 1), time.Monday, 9, 0, time.UTC)
+	if _, _, err := svc.ScheduleSeries(ctx, e.org.ID, olga, "Mondays", start, start.Add(30*time.Minute), nil,
+		Repeat{Freq: "weekly", Weekdays: []int{1}, Count: 6}, "UTC", nil); err != nil {
+		t.Fatal(err)
+	}
+	list := e.occurrences(t, "Mondays")
+	tuesday := list[2].start.AddDate(0, 0, 1)
+	end := tuesday.Add(30 * time.Minute)
+	res, _, err := svc.UpdateMeeting(ctx, e.org.ID, list[2].id, olga, false, MeetingPatch{StartsAt: &tuesday, EndsAt: &end, Scope: ScopeFollowing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var days []string
+	for _, o := range e.occurrences(t, "Mondays") {
+		if o.series == *res.SeriesID {
+			days = append(days, o.start.Weekday().String())
+		}
+	}
+	if strings.Join(days, " ") != "Tuesday Tuesday Tuesday Tuesday" {
+		t.Errorf("the four left, on Tuesdays: %v", days)
+	}
+	if res.Repeats != "Every Tuesday, 4 times" {
+		t.Errorf("repeats %q", res.Repeats)
+	}
 }

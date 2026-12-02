@@ -153,11 +153,13 @@ export function ScheduleDialog({
   // A new rule is for more than one meeting, so it cannot be saved for this one alone.
   const ruleChanged = series && JSON.stringify(rule) !== JSON.stringify(normalRule(item?.repeat));
 
-  // Picking a weekly meeting's date picks its day, while only one day is picked.
+  // Picking a new weekly meeting's date picks its day, while only one day is
+  // picked. Moving one meeting of a series to another day changes that one
+  // alone, unless the change is for more, when the server moves the days too.
   const startDay = startDate ? isoDay(startDate) : 0;
   const lastStartDay = useRef(0);
   useEffect(() => {
-    if (!open) {
+    if (!open || item) {
       lastStartDay.current = 0;
       return;
     }
@@ -166,7 +168,7 @@ export function ScheduleDialog({
     lastStartDay.current = startDay;
     if (!before || before === startDay) return;
     setRepeat((r) => (r.weekdays.length === 1 && r.weekdays[0] === before ? { ...r, weekdays: [startDay] } : r));
-  }, [open, startDay]);
+  }, [open, item, startDay]);
 
   const everyone = useMemo(() => (user ? [user.id, ...invited] : invited), [user, invited]);
   const dayKey = startDate ? startOfDay(startDate).toISOString() : '';

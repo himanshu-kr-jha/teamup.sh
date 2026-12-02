@@ -166,7 +166,7 @@ func (s *Service) ScheduleSeries(ctx context.Context, orgID, organizer uuid.UUID
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	st := &recurrence.Stored{ID: uuid.New(), OrgID: orgID, CreatedBy: organizer, Title: title, NotesOn: notes,
 		GeneratedFrom: firstStart, GeneratedUntil: firstStart, Series: ser}
 	if err := insertSeries(ctx, tx, st, invitees); err != nil {
@@ -378,7 +378,7 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	old, err := lockSeries(ctx, tx, orgID, *m.SeriesID)
 	if err != nil {
 		return nil, nil, err
@@ -407,8 +407,35 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 	loc := old.Zone
 	ruleDate := recurrence.DateOf(m.RecurrenceID.In(loc))
 	index := old.IndexOf(ruleDate)
-	local := start.In(loc)
-	next := recurrence.Series{Rule: rule, Zone: loc, Hour: local.Hour(), Minute: local.Minute(), Duration: end.Sub(start).Round(time.Minute)}
+	splitting := p.Scope == ScopeFollowing && index > 0
+	oldLocal, local := m.StartsAt.In(loc), start.In(loc)
+	var next recurrence.Series
+	if splitting {
+		// A new series from this meeting as the dialog has it now; a weekly
+		// one moved to another day moves its days with it, as Google
+		// Calendar's does.
+		days := ruleDate.DaysUntil(recurrence.DateOf(local))
+		next = recurrence.Series{Rule: shiftDays(rule, days, p.Repeat == nil), Zone: loc, First: recurrence.DateOf(local),
+			Hour: local.Hour(), Minute: local.Minute(), Duration: end.Sub(start).Round(time.Minute)}
+	} else {
+		// All of them, changed as this one was: by as many days and minutes
+		// as it moved, as much longer or shorter as it became. So one moved
+		// on its own before does not drag the rest to where it is.
+		days := recurrence.DateOf(oldLocal).DaysUntil(recurrence.DateOf(local))
+		minutes := old.Hour*60 + old.Minute + (local.Hour()*60 + local.Minute()) - (oldLocal.Hour()*60 + oldLocal.Minute())
+		for minutes < 0 {
+			minutes, days = minutes+24*60, days-1
+		}
+		for minutes >= 24*60 {
+			minutes, days = minutes-24*60, days+1
+		}
+		duration := old.Duration + end.Sub(start).Round(time.Minute) - m.EndsAt.Sub(m.StartsAt).Round(time.Minute)
+		if duration < time.Minute || duration > maxMeeting {
+			duration = end.Sub(start).Round(time.Minute)
+		}
+		next = recurrence.Series{Rule: shiftDays(rule, days, p.Repeat == nil), Zone: loc, First: old.First.AddDays(days),
+			Hour: minutes / 60, Minute: minutes % 60, Duration: duration}
+	}
 
 	// The people: what the dialog showed was this occurrence's, and what it
 	// sent back is applied to the series as a change.
@@ -427,12 +454,10 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 		invitees = applyDiff(before, added, removed)
 	}
 
-	splitting := p.Scope == ScopeFollowing && index > 0
 	var st *recurrence.Stored
 	if splitting {
 		// The old series ends the day before; a new one carries on from the
-		// edited occurrence's new date, as many times as were left.
-		next.First = recurrence.DateOf(local)
+		// edited occurrence, as many times as were left.
 		if p.Repeat == nil && old.Count > 0 {
 			next.Count = max(old.Count-index, 1)
 		}
@@ -466,9 +491,6 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 			return nil, nil, err
 		}
 	} else {
-		// All of them: the first date moves by as many days as this one did.
-		moved := recurrence.DateOf(m.StartsAt.In(loc)).DaysUntil(recurrence.DateOf(local))
-		next.First = old.First.AddDays(moved)
 		if next.Until != nil && next.Until.Before(next.First) {
 			return nil, nil, badRequest("the last date is before the first meeting")
 		}
@@ -567,7 +589,7 @@ func (s *Service) cancelSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	st, err := lockSeries(ctx, tx, orgID, *m.SeriesID)
 	if err != nil {
 		return err
@@ -622,6 +644,20 @@ func (s *Service) cancelSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 		s.guests.GuestsSeriesChanged(ctx, orgID, st.ID, all)
 	}
 	return nil
+}
+
+// shiftDays moves a weekly rule's days by as many as its meeting moved, unless
+// the rule was given anew.
+func shiftDays(rule recurrence.Rule, days int, apply bool) recurrence.Rule {
+	if !apply || rule.Freq != recurrence.Weekly || days%7 == 0 {
+		return rule
+	}
+	shifted := make([]time.Weekday, len(rule.Weekdays))
+	for i, d := range rule.Weekdays {
+		shifted[i] = time.Weekday(((int(d)+days)%7 + 7) % 7)
+	}
+	rule.Weekdays = shifted
+	return rule
 }
 
 // applyDiff is a list with some people added and some taken off.
@@ -699,7 +735,7 @@ func (s *Service) extendSeries(ctx context.Context, orgID, id uuid.UUID, horizon
 	if err != nil {
 		return 0, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	st, err := lockSeries(ctx, tx, orgID, id)
 	if err != nil {
 		return 0, nil, apperrors.ErrNotFound
