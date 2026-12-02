@@ -1,5 +1,4 @@
 import { format, isSameDay, isSameMonth } from 'date-fns';
-import { Repeat } from 'lucide-react';
 
 import { cn, formatTime } from '@/shared/utils/cn';
 import { itemKey, itemLabel, itemsOnDay, type CalendarItem } from './layout';
@@ -152,7 +151,6 @@ export function MonthGrid({
                         </span>
                       )}
                       <span className="min-w-0 truncate">{itemLabel(item)}</span>
-                      {item.seriesId && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Repeats" />}
                     </button>
                   </li>
                 ))}

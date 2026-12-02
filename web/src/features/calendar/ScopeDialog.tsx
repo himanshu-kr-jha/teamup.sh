@@ -64,7 +64,7 @@ export function ScopeDialog({
                   checked={scope === s}
                   disabled={disabled}
                   onChange={() => setScope(s)}
-                  className="h-4 w-4 shrink-0 accent-primary"
+                  className="h-4 w-4 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground/60 bg-background transition-[border-width,border-color] checked:border-[5px] checked:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed"
                 />
                 <span className="min-w-0">{SCOPE_LABEL[s]}</span>
               </label>

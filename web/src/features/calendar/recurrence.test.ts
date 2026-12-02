@@ -31,6 +31,13 @@ describe('the Repeats list', () => {
     ]);
   });
 
+  it('words a weekly meeting with the days picked', () => {
+    const weekly = (days: number[]) => repeatChoices(tue8, days).find((c) => c.kind === 'weekly')?.label;
+    expect(weekly([])).toBe('Weekly on Tuesday');
+    expect(weekly([4, 2])).toBe('Weekly on Tuesday and Thursday');
+    expect(repeatChoices(tue8, [1, 3, 5]).find((c) => c.kind === 'biweekly')?.label).toBe('Every 2 weeks on Monday, Wednesday and Friday');
+  });
+
   it('offers the last weekday when it is the last one, and not a fifth', () => {
     const kinds = repeatChoices(tue29).map((c) => c.kind);
     expect(kinds).toContain('monthly-last');

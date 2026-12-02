@@ -234,7 +234,9 @@ export function ScheduleDialog({
             });
         // Anything still typed in the guests box counts, as if added.
         const wanted = [...new Set([...guests, ...splitEmails(guestDraft).map((e) => e.toLowerCase())])];
-        const meetingId = item?.callId ?? result.meeting.id;
+        // The meeting as it is now: changing all or the following meetings of a
+        // series makes the ones to come again, so the one edited may be gone.
+        const meetingId = result.meeting.id;
         const added = wanted.filter((e) => !alreadyInvited.includes(e));
         const dropped = alreadyInvited.filter((e) => !wanted.includes(e));
         let guestNote = '';

@@ -57,9 +57,13 @@ function nthOf(d: Date, last: boolean): string {
   return last ? `the last ${name}` : `the ${ORDINALS[Math.floor((d.getDate() - 1) / 7)]} ${name}`;
 }
 
-/** Each choice the list offers for a meeting starting on this date, with its words. */
-export function repeatChoices(start: Date): { kind: RepeatKind; label: string }[] {
-  const day = DAY_NAMES[isoDay(start) - 1];
+/**
+ * Each choice the list offers for a meeting starting on this date, with its
+ * words. weekdays are the days picked for a weekly one, which it is worded with.
+ */
+export function repeatChoices(start: Date, weekdays: number[] = []): { kind: RepeatKind; label: string }[] {
+  const picked = weekdays.length > 0 ? [...weekdays].sort((a, b) => a - b) : [isoDay(start)];
+  const day = list(picked.map((d) => DAY_NAMES[d - 1]));
   const choices: { kind: RepeatKind; label: string }[] = [
     { kind: 'none', label: 'Does not repeat' },
     { kind: 'daily', label: 'Every day' },
@@ -115,6 +119,8 @@ export function repeatOf(
     case 'monthly-last':
       r = { freq: 'monthly', monthlyBy: 'lastweekday' };
       break;
+    default:
+      return null;
   }
   if (end.kind === 'until' && end.until) r.until = end.until;
   if (end.kind === 'count' && end.count > 0) r.count = end.count;

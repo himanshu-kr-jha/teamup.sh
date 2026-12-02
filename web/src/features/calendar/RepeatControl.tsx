@@ -31,7 +31,7 @@ export function RepeatControl({
   zone: string;
   onChange: (draft: RepeatDraft) => void;
 }) {
-  const choices = start ? repeatChoices(start) : [{ kind: 'none' as RepeatKind, label: 'Does not repeat' }];
+  const choices = start ? repeatChoices(start, draft.weekdays) : [{ kind: 'none' as RepeatKind, label: 'Does not repeat' }];
   const kind = availableKind(draft.kind, start);
   const set = (patch: Partial<RepeatDraft>) => onChange({ ...draft, ...patch });
   const rule = repeatOf(kind, draft.weekdays, { kind: draft.end, until: draft.until, count: draft.count });
@@ -40,7 +40,7 @@ export function RepeatControl({
     <div className="space-y-3" data-testid="repeat-control">
       <div className="space-y-2">
         <Label htmlFor="meetingRepeats">Repeats</Label>
-        <Select value={kind} onValueChange={(value) => set({ kind: value as RepeatKind })}>
+        <Select value={kind} onValueChange={(value) => value && set({ kind: value as RepeatKind })}>
           <SelectTrigger id="meetingRepeats">
             <SelectValue />
           </SelectTrigger>
@@ -88,7 +88,7 @@ export function RepeatControl({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="min-w-0 space-y-2">
             <Label htmlFor="meetingEnds">Ends</Label>
-            <Select value={draft.end} onValueChange={(value) => set({ end: value as EndKind })}>
+            <Select value={draft.end} onValueChange={(value) => value && set({ end: value as EndKind })}>
               <SelectTrigger id="meetingEnds">
                 <SelectValue />
               </SelectTrigger>
