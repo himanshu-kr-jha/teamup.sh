@@ -28,6 +28,8 @@ interface IncomingCall {
   ongoing?: boolean;
   /** Who else is in it, apart from whoever is calling. */
   with?: string[];
+  /** What you call the call: "Call with Olivia", "#design call", or its name. */
+  displayTitle?: string;
 }
 
 /** How long to keep ringing before treating it as missed. */
@@ -98,6 +100,7 @@ export function IncomingCallDialog() {
                 standing: payload.kind === 'standing',
                 ongoing: !!payload.ongoing,
                 with: Array.isArray(payload.with) ? payload.with : [],
+                displayTitle: typeof payload.displayTitle === 'string' ? payload.displayTitle : undefined,
               },
             ]
       );
@@ -186,6 +189,13 @@ export function IncomingCallDialog() {
             )}
             {call?.standing ? 'Stand-up starting' : `Incoming ${call?.callType === 'audio' ? 'call' : 'video call'}`}
           </DialogTitle>
+          {/* What you call the call, over who is calling. A stand-up's name is
+              already who is calling. */}
+          {call?.displayTitle && !call.standing && (
+            <p className="break-anywhere text-sm font-medium text-foreground" data-testid="incoming-call-name">
+              {call.displayTitle}
+            </p>
+          )}
           <DialogDescription className="break-anywhere">
             {call && incomingWording(call.callerName, call)}
           </DialogDescription>

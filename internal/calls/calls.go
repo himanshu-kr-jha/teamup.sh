@@ -9,6 +9,7 @@ import (
 
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ import (
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/callname"
 	"github.com/teamup/teamup/internal/calls/participant"
 	"github.com/teamup/teamup/internal/recurrence"
 	"github.com/teamup/teamup/internal/tasks"
@@ -115,12 +117,15 @@ type Service struct {
 // Serialised straight onto the wire by the create handler, so the tags have to
 // match what the frontend reads.
 type Call struct {
-	ID              uuid.UUID  `json:"id"`
-	OrgID           uuid.UUID  `json:"orgId"`
-	ChannelID       *uuid.UUID `json:"channelId,omitempty"`
-	RoomName        string     `json:"roomName"`
-	LiveKitRoomSID  *string    `json:"-"`
-	Title           *string    `json:"title,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	OrgID          uuid.UUID  `json:"orgId"`
+	ChannelID      *uuid.UUID `json:"channelId,omitempty"`
+	RoomName       string     `json:"roomName"`
+	LiveKitRoomSID *string    `json:"-"`
+	Title          *string    `json:"title,omitempty"`
+	// DisplayTitle is what whoever asked calls it (package callname). Set for a
+	// reader, not stored.
+	DisplayTitle    string     `json:"displayTitle,omitempty"`
 	CallType        string     `json:"callType"`
 	Status          string     `json:"status"`
 	StartedAt       *time.Time `json:"startedAt,omitempty"`
@@ -250,6 +255,16 @@ func (s *Service) generateToken(roomName, userID string, device Device, userName
 
 // CreateCall creates a new call room using LiveKit
 func (s *Service) CreateCall(ctx context.Context, orgID, createdBy uuid.UUID, title *string, callType string, channelID *uuid.UUID, invitees []string) (*Call, error) {
+	// Only a name somebody typed is kept. The conversation's own name is what a
+	// page opened before decision 66 still sends, and kept it would win over the
+	// name each person is shown.
+	title, err := callname.TypedTitle(ctx, s.db, orgID, channelID, title)
+	if err != nil {
+		return nil, err
+	}
+	if title != nil && utf8.RuneCountInString(*title) > maxStoredTitle {
+		return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf("a call's name is at most %d characters", maxStoredTitle))
+	}
 	roomName := "call-" + uuid.NewString()
 
 	liveKitRoomSID, err := s.createRoom(ctx, roomName)
@@ -305,6 +320,7 @@ func (s *Service) CreateCall(ctx context.Context, orgID, createdBy uuid.UUID, ti
 		}
 	}
 
+	call.DisplayTitle = s.nameFor(ctx, orgID, call.ID, createdBy)
 	return call, nil
 }
 
@@ -453,12 +469,20 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 	}
 
 	// Devices first, and regardless of whether anything is open: somebody with
-	// no tab is exactly who this reaches.
-	s.ringDevices(ctx, call, callerName, "", invitees)
+	// no tab is exactly who this reaches. The phone's title is whoever is
+	// calling; a call named for a channel or by somebody says that name too. One
+	// named after its people would only repeat the caller.
+	body := ""
+	if same := s.sameForEveryone(ctx, call.OrgID, call.ID); same != "" {
+		body = incomingBody(call.CallType) + ": " + same
+	}
+	s.ringDevices(ctx, call, callerName, body, invitees)
 
 	if s.broadcaster == nil {
 		return
 	}
+	// What each of them calls it: "Call with Olivia" to the person Olivia rings.
+	names := s.namesFor(ctx, call.OrgID, call.ID, invitees)
 	for _, invitee := range invitees {
 		// Their own name, so the panel they arrive on is labelled properly.
 		token, err := s.GenerateToken(ctx, call.RoomName, invitee.String(), s.DisplayName(ctx, invitee), true, true)
@@ -467,12 +491,13 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 			continue
 		}
 		payload := protocol.CallInvitedPayload{
-			CallID:     call.ID.String(),
-			RoomName:   call.RoomName,
-			CallerID:   callerID,
-			CallerName: callerName,
-			CallType:   call.CallType,
-			Token:      token,
+			CallID:       call.ID.String(),
+			RoomName:     call.RoomName,
+			CallerID:     callerID,
+			CallerName:   callerName,
+			CallType:     call.CallType,
+			Token:        token,
+			DisplayTitle: names[invitee],
 		}
 		if call.ChannelID != nil {
 			payload.ChannelID = call.ChannelID.String()
@@ -971,12 +996,15 @@ type ParticipantModel struct {
 // Serialised straight onto the wire, so the tags have to match what the
 // frontend reads.
 type CallModel struct {
-	ID              uuid.UUID  `json:"id"`
-	OrgID           uuid.UUID  `json:"orgId"`
-	ChannelID       *uuid.UUID `json:"channelId,omitempty"`
-	RoomName        string     `json:"roomName"`
-	LiveKitRoomSID  *string    `json:"-"`
-	Title           *string    `json:"title,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	OrgID          uuid.UUID  `json:"orgId"`
+	ChannelID      *uuid.UUID `json:"channelId,omitempty"`
+	RoomName       string     `json:"roomName"`
+	LiveKitRoomSID *string    `json:"-"`
+	Title          *string    `json:"title,omitempty"`
+	// DisplayTitle is what whoever asked calls it: the typed title, or a name
+	// worked out for them (package callname). Set for a reader, not stored.
+	DisplayTitle    string     `json:"displayTitle,omitempty"`
 	CallType        string     `json:"callType"`
 	Status          string     `json:"status"`
 	StartedAt       *time.Time `json:"startedAt,omitempty"`
@@ -1001,6 +1029,9 @@ type CallModel struct {
 	// The page then goes straight to the door rather than to the screen before the
 	// call. Set with CanReadLog, not stored.
 	CanKnock *bool `json:"canKnock,omitempty"`
+	// CanRename says whether whoever asked may give the call a new name while it
+	// is going on (mayRename). Set with CanReadLog, not stored.
+	CanRename *bool `json:"canRename,omitempty"`
 
 	// MissedReason says why a call between two people never happened:
 	// no_answer, declined, or busy (they were in another call). Nil otherwise.
@@ -1116,7 +1147,10 @@ func (s *Service) ListCalls(ctx context.Context, orgID, viewerID uuid.UUID, stat
 		return nil, err
 	}
 	rows.Close()
-	return calls, s.describeRepeats(ctx, calls)
+	if err := s.describeRepeats(ctx, calls); err != nil {
+		return nil, err
+	}
+	return calls, s.nameCalls(ctx, orgID, viewerID, calls)
 }
 
 // describeRepeats says how each occurrence of a recurring meeting repeats.
@@ -1246,10 +1280,7 @@ func (s *Service) ringDevices(ctx context.Context, call *Call, callerName, body 
 		return
 	}
 	if body == "" {
-		body = "Incoming video call"
-		if call.CallType == "audio" {
-			body = "Incoming call"
-		}
+		body = incomingBody(call.CallType)
 	}
 	ring := protocol.Push{
 		Title: callerName,
@@ -1592,6 +1623,7 @@ func (s *Service) isReachable(userID string) bool {
 // PendingInvitation is a call still trying to reach somebody.
 type PendingInvitation struct {
 	CallID     uuid.UUID
+	OrgID      uuid.UUID
 	RoomName   string
 	CallerID   uuid.UUID
 	CallerName string
@@ -1611,7 +1643,7 @@ type PendingInvitation struct {
 func (s *Service) PendingInvitationsFor(ctx context.Context, userID uuid.UUID) ([]PendingInvitation, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT c.id, c.room_name, COALESCE(p.rung_by, c.created_by), COALESCE(u.name, u.email, ''),
-		       c.call_type, c.channel_id, p.rung_at IS NOT NULL
+		       c.call_type, c.channel_id, p.rung_at IS NOT NULL, c.org_id
 		FROM call_participants p
 		JOIN calls c ON c.id = p.call_id
 		LEFT JOIN users u ON u.id = COALESCE(p.rung_by, c.created_by)
@@ -1636,7 +1668,7 @@ func (s *Service) PendingInvitationsFor(ctx context.Context, userID uuid.UUID) (
 	for rows.Next() {
 		var p PendingInvitation
 		if err := rows.Scan(&p.CallID, &p.RoomName, &p.CallerID, &p.CallerName,
-			&p.CallType, &p.ChannelID, &p.Ongoing); err != nil {
+			&p.CallType, &p.ChannelID, &p.Ongoing, &p.OrgID); err != nil {
 			return nil, fmt.Errorf("scan pending invitation: %w", err)
 		}
 		pending = append(pending, p)
@@ -1661,12 +1693,13 @@ func (s *Service) DeliverPendingInvitations(ctx context.Context, userID uuid.UUI
 			continue
 		}
 		payload := protocol.CallInvitedPayload{
-			CallID:     p.CallID.String(),
-			RoomName:   p.RoomName,
-			CallerID:   p.CallerID.String(),
-			CallerName: p.CallerName,
-			CallType:   p.CallType,
-			Token:      token,
+			CallID:       p.CallID.String(),
+			RoomName:     p.RoomName,
+			CallerID:     p.CallerID.String(),
+			CallerName:   p.CallerName,
+			CallType:     p.CallType,
+			Token:        token,
+			DisplayTitle: s.nameFor(ctx, p.OrgID, p.CallID, userID),
 		}
 		if p.ChannelID != nil {
 			payload.ChannelID = p.ChannelID.String()

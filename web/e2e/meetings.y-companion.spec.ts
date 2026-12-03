@@ -233,9 +233,9 @@ test.describe('companion mode', () => {
 
   test('a call of two still ends when it should, though the person called is in from a phone too', async ({ as }) => {
     test.setTimeout(150_000);
-    // Alice calls Olivia, as from their conversation: named after the person called.
+    // Alice calls Olivia with no name for the call: each sees it named after the other.
     const caller = await apiAs('alice');
-    const call = await caller.post('/calls', { title: PEOPLE.owner.name, callType: 'video', invitees: [idOf('owner')] });
+    const call = await caller.post('/calls', { callType: 'video', invitees: [idOf('owner')] });
     const owner = await apiAs('owner');
     const alice = await as('alice');
     await joinCall(alice.page, call.id);
@@ -248,10 +248,10 @@ test.describe('companion mode', () => {
 
     // Each of Olivia's devices names the call after Alice, and counts two people.
     for (const page of [oLaptop.page, oPhone.page]) {
-      await expect(heading(page)).toContainText(ALICE, { timeout: 20_000 });
+      await expect(heading(page)).toContainText(`Call with ${ALICE}`, { timeout: 20_000 });
       await expect(heading(page)).toContainText('In a call · 2', { timeout: 20_000 });
     }
-    await expect(heading(alice.page)).toContainText(PEOPLE.owner.name);
+    await expect(heading(alice.page)).toContainText(`Call with ${PEOPLE.owner.name}`);
     // Alice sees both of Olivia's devices before she leaves, or she would be last out.
     await expect(heading(alice.page)).toContainText('In a call · 2', { timeout: 20_000 });
     await expect(tiles(alice.page, idOf('owner'))).toHaveCount(2, { timeout: 20_000 });

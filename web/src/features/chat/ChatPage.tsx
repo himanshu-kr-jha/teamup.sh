@@ -889,7 +889,10 @@ export function ChatPage() {
         channelId,
         // A call: microphone on, camera off until somebody chooses video.
         callType: 'audio',
-        title: activeChannel?.name ?? undefined,
+        // No title: each person is shown a name worked out for them, "Call
+        // with Bob" in a direct message and "#design call" in a channel. The
+        // conversation's name as the caller sees it is the other person, which
+        // the person called would then see over the call as their own name.
       });
       navigate(`/calls/${call.id}`, { state: { ring: 'placed' } satisfies RingState });
     } catch (err) {

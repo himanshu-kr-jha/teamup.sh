@@ -38,10 +38,13 @@ import {
   useNoiseChoice,
 } from './noiseCancellation';
 import { NoiseSwitch } from './NoiseControls';
+import { callName } from './callTitle';
 
 /** What the screen shows of the call it is in front of. */
 export interface PreJoinCall {
   title?: string;
+  /** What you call it: the typed title, or "Call with Bob", "#design call". */
+  displayTitle?: string;
   status?: string;
   scheduledStart?: string;
   standingMeetingId?: string;
@@ -181,7 +184,7 @@ export function PreJoinScreen({
   const { others, me } = presentPeople(call?.participants, userId);
   const started = call?.status === 'active';
   const start = call?.scheduledStart;
-  const title = call?.title?.trim() || (start ? 'Scheduled meeting' : 'Video call');
+  const title = callName(call, start ? 'Scheduled meeting' : 'Video call');
 
   const micLabel = choice.mic ? 'Turn your microphone off' : 'Turn your microphone on';
   const camLabel = choice.camera ? 'Turn your camera off' : 'Turn your camera on';

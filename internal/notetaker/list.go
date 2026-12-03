@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/teamup/teamup/internal/callname"
 )
 
 // NotesItem is one meeting on the Meeting notes page.
@@ -48,7 +50,10 @@ func (s *Service) List(ctx context.Context, orgID, userID uuid.UUID, isAdmin boo
 	rows, err := s.db.Query(ctx, `
 		WITH m AS (
 			SELECT n.call_id, n.status, n.minutes, COALESCE(n.error, '') AS error,
-			       COALESCE(NULLIF(c.title, ''), ch.name, 'Call') AS title,
+			       -- What the meeting is called is worked out for the reader below
+			       -- (package callname); this is only what a search can match: the
+			       -- typed name, or the channel's.
+			       CONCAT_WS(' ', NULLIF(BTRIM(c.title), ''), CASE WHEN ch.type <> 'dm' THEN ch.name END) AS title,
 			       COALESCE(c.started_at, c.created_at) AS at,
 			       EXISTS (SELECT 1 FROM call_participants p
 			               WHERE p.call_id = n.call_id AND p.user_id = $2 AND p.joined_at IS NOT NULL) AS attended
@@ -64,7 +69,10 @@ func (s *Service) List(ctx context.Context, orgID, userID uuid.UUID, isAdmin boo
 		FROM m
 		WHERE ($3 OR m.attended)
 		  AND ($4::timestamptz IS NULL OR m.at < $4)
-		  AND ($5 = '' OR m.title ILIKE '%' || $5 || '%' ESCAPE '\' OR m.minutes->>'summary' ILIKE '%' || $5 || '%' ESCAPE '\')
+		  AND ($5 = '' OR m.title ILIKE '%' || $5 || '%' ESCAPE '\' OR m.minutes->>'summary' ILIKE '%' || $5 || '%' ESCAPE '\'
+		       -- "Call with Bob" is found by looking for Bob.
+		       OR EXISTS (SELECT 1 FROM call_participants p JOIN users u ON u.id = p.user_id
+		                  WHERE p.call_id = m.call_id AND u.name ILIKE '%' || $5 || '%' ESCAPE '\'))
 		ORDER BY m.at DESC, m.call_id
 		LIMIT $6`,
 		orgID, userID, all, q.Before, escapeLike(search), q.Limit+1)
@@ -95,6 +103,21 @@ func (s *Service) List(ctx context.Context, orgID, userID uuid.UUID, isAdmin boo
 	more := len(out) > q.Limit
 	if more {
 		out = out[:q.Limit]
+	}
+	ids := make([]uuid.UUID, 0, len(out))
+	for _, it := range out {
+		if id, err := uuid.Parse(it.CallID); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	names, err := callname.Names(ctx, s.db, orgID, userID, ids)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range out {
+		if id, err := uuid.Parse(out[i].CallID); err == nil && names[id] != "" {
+			out[i].Title = names[id]
+		}
 	}
 	return out, more, nil
 }

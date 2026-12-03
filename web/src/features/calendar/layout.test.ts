@@ -202,6 +202,16 @@ describe('itemLabel', () => {
   it('names an untitled call by what it is, when the server says what it is', () => {
     expect(itemLabel(item(at(9), at(10), 'busy', { source: 'call' }))).toBe('Call');
   });
+
+  it('names a call nobody named the way the server named it for you', () => {
+    expect(itemLabel(item(at(9), at(10), 'busy', { source: 'call', displayTitle: 'Call with Bob Builder' }))).toBe(
+      'Call with Bob Builder'
+    );
+    // A typed name still wins.
+    expect(itemLabel(item(at(9), at(10), 'busy', { source: 'meeting', title: 'Planning', displayTitle: 'x' }))).toBe(
+      'Planning'
+    );
+  });
 });
 
 describe('itemKey', () => {

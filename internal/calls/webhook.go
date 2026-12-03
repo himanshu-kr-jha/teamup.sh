@@ -399,6 +399,8 @@ type CallEvent struct {
 	ActorID   *uuid.UUID `json:"actorId"`
 	ActorName string     `json:"actorName"`
 	At        time.Time  `json:"at"`
+	// Detail is the name a call was given, on a renamed event.
+	Detail string `json:"detail,omitempty"`
 }
 
 // CallSession is one connection of one person.
@@ -467,7 +469,7 @@ func (s *Service) GetCallLog(ctx context.Context, orgID, callID, userID uuid.UUI
 
 	log := &CallLog{Events: []CallEvent{}, Sessions: []CallSession{}}
 	rows, err := s.db.Query(ctx, `
-		SELECT e.id, e.type, e.user_id, COALESCE(u.name, ''), e.actor_id, COALESCE(a.name, ''), e.at
+		SELECT e.id, e.type, e.user_id, COALESCE(u.name, ''), e.actor_id, COALESCE(a.name, ''), e.at, COALESCE(e.detail, '')
 		FROM call_events e
 		LEFT JOIN users u ON u.id = e.user_id
 		LEFT JOIN users a ON a.id = e.actor_id
@@ -479,7 +481,7 @@ func (s *Service) GetCallLog(ctx context.Context, orgID, callID, userID uuid.UUI
 	defer rows.Close()
 	for rows.Next() {
 		var e CallEvent
-		if err := rows.Scan(&e.ID, &e.Type, &e.UserID, &e.UserName, &e.ActorID, &e.ActorName, &e.At); err != nil {
+		if err := rows.Scan(&e.ID, &e.Type, &e.UserID, &e.UserName, &e.ActorID, &e.ActorName, &e.At, &e.Detail); err != nil {
 			return nil, fmt.Errorf("scan call event: %w", err)
 		}
 		log.Events = append(log.Events, e)

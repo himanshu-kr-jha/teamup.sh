@@ -61,6 +61,9 @@ const (
 	// Somebody picked a call up, to all of their own sessions: a ring still
 	// showing on another of their devices stops (companion mode).
 	TypeCallAnswered = "call.answered"
+	// A call was given a new name while it is going on, to everybody in it
+	// (CallRenamedPayload).
+	TypeCallRenamed = "call.renamed"
 
 	// Notifications
 	TypeNotificationNew  = "notification.new"
@@ -291,6 +294,19 @@ type CallInvitedPayload struct {
 	// adding this person. With names who else is in it, apart from the caller.
 	Ongoing bool     `json:"ongoing,omitempty"`
 	With    []string `json:"with,omitempty"`
+	// DisplayTitle is what the person rung calls the call: "Call with Olivia",
+	// "#design call", or the name somebody gave it.
+	DisplayTitle string `json:"displayTitle,omitempty"`
+}
+
+// CallRenamedPayload is a call's new name. Somebody typed it, so it is the same
+// for everybody.
+type CallRenamedPayload struct {
+	CallID string `json:"callId"`
+	Title  string `json:"title"`
+	// By is whoever renamed it, for "Olivia renamed the call".
+	By   string `json:"by"`
+	ByID string `json:"byId"`
 }
 
 type CallAcceptPayload struct {

@@ -13,6 +13,7 @@ import { KnockScreen } from './KnockScreen';
 import { lobbyFor } from './lobby';
 import { PreJoinScreen } from './PreJoinScreen';
 import { readJoinChoice, type JoinChoice } from './prejoin';
+import { callName } from './callTitle';
 
 /** How often the screen before a call looks again at who is in it, and whether somebody started it. */
 const WHO_IS_HERE_RECHECK_MS = 5_000;
@@ -233,7 +234,7 @@ function MissedMeeting({
   call,
   organizer,
 }: {
-  call: { title?: string; scheduledStart?: string; scheduledEnd?: string } | undefined;
+  call: { title?: string; displayTitle?: string; scheduledStart?: string; scheduledEnd?: string } | undefined;
   organizer: boolean;
 }) {
   const navigate = useNavigate();
@@ -244,7 +245,7 @@ function MissedMeeting({
       <div className="w-full max-w-md text-center">
         <CalendarX className="mx-auto mb-3 h-10 w-10 text-muted-foreground" aria-hidden="true" />
         <h1 className="text-lg font-semibold">This meeting was missed</h1>
-        {call?.title?.trim() && <p className="mt-1 break-anywhere font-medium">{call.title.trim()}</p>}
+        {call && callName(call, '') && <p className="mt-1 break-anywhere font-medium">{callName(call)}</p>}
         {start && end && (
           <p className="mt-1 text-sm tabular-nums text-muted-foreground">
             {formatDate(start)}, {formatTime(start)} to {formatTime(end)}

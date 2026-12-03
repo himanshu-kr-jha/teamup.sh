@@ -30,10 +30,10 @@ test.describe('the call bar and the corner window', () => {
     await ring.getByRole('button', { name: 'Answer' }).click();
     await expect(alice.page.getByRole('button', { name: 'Leave the call' }).first()).toBeVisible({ timeout: 30_000 });
 
-    // Named after the conversation as Pat sees it, which is Alice: each sees the other.
-    await expect(heading(alice.page)).toContainText('Pat Platform');
+    // Each sees the other, never their own name (decision 66).
+    await expect(heading(alice.page)).toContainText('Call with Pat Platform');
     await expect(heading(alice.page)).not.toContainText('Alice Archer');
-    await expect(heading(caller.page)).toContainText('Alice Archer');
+    await expect(heading(caller.page)).toContainText('Call with Alice Archer');
     await expect(heading(alice.page)).toContainText('In a call · 2', { timeout: 20_000 });
     for (const line of await heading(alice.page).locator('span').all()) {
       expect(await whole(line), `"${await line.textContent()}" is shown whole at 390px`).toBe(true);
@@ -69,7 +69,8 @@ test.describe('the call bar and the corner window', () => {
     await max.page.getByRole('button', { name: 'Minimise the call' }).click();
     const corner = max.page.getByTestId('call-window');
     await expect(corner).toBeVisible();
-    const names = corner.locator('span[title]');
+    // The tiles' names; the call's own name over them has a title too.
+    const names = corner.locator('span[title]:not([data-testid="call-name"])');
     await expect(names).toHaveCount(3, { timeout: 20_000 });
     await expect(corner.locator('span[title="Alice Archer"]')).toHaveText('Alice');
     await expect(corner.locator('span[title="Max Manager (you)"]')).toHaveText('You');

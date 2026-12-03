@@ -755,6 +755,9 @@ export const callsApi = {
   /** Whether a new call takes notes unless told otherwise. */
   notesDefault: () => api.get<NotesDefault>('/notes-default'),
   get: (id: string) => api.get(`/calls/${id}`),
+  /** Gives a call that is going on a new name, for whoever started it or runs meetings. */
+  rename: (id: string, title: string) =>
+    api.put<{ id: string; title: string; displayTitle: string }>(`/calls/${id}/title`, { title }),
   /**
    * A token to join from this device (companion mode): its identity, and where
    * else you already are in the call, which asks how this device joins.

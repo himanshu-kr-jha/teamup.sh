@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/callname"
 	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/recurrence"
 )
@@ -79,6 +80,10 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 		WHERE c.id = $1 AND c.org_id = $2`, callID, orgID).
 		Scan(&f.title, &f.org, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &recording, &seriesID); err != nil {
 		return nil, fmt.Errorf("read the meeting: %w", err)
+	}
+	// An ad hoc call nobody named is "Call with" whoever invited the guest.
+	if name, err := callname.ForGuest(ctx, s.db, orgID, callID); err == nil {
+		f.title = name
 	}
 	home, err := s.guestHomeOf(ctx, &CallModel{ID: callID, SeriesID: seriesID})
 	if err != nil {

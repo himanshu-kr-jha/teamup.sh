@@ -17,6 +17,8 @@ export type WSMessageType =
   | 'call.adding' | 'call.ring.result'
   // Outbound only: you picked a call up on one of your devices, so it stops ringing on the others.
   | 'call.answered'
+  // Outbound only: somebody renamed the call you are in.
+  | 'call.renamed'
   | 'notification.new' | 'notification.read';
 
 export interface Message<T = any> {

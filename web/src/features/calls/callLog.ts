@@ -8,7 +8,8 @@ export type CallEventType =
   | 'screen_share_started'
   | 'screen_share_stopped'
   | 'camera_on'
-  | 'rung';
+  | 'rung'
+  | 'renamed';
 
 export interface CallEvent {
   id: string;
@@ -18,6 +19,8 @@ export interface CallEvent {
   actorId?: string;
   actorName?: string;
   at: string;
+  /** The name a call was given, on a renamed event. */
+  detail?: string;
 }
 
 export interface CallSession {
@@ -55,6 +58,8 @@ export function describeEvent(event: CallEvent): string {
       return `${who} turned their camera on`;
     case 'rung':
       return `${by} rang ${who} into the call`;
+    case 'renamed':
+      return event.detail?.trim() ? `${by} renamed the call to \u201c${event.detail.trim()}\u201d` : `${by} renamed the call`;
     default:
       return `${who}: ${event.type}`;
   }
@@ -69,6 +74,7 @@ const STEP: Record<string, number> = {
   screen_share_stopped: 4,
   camera_on: 3,
   rung: 1,
+  renamed: 3,
   left: 5,
 };
 
