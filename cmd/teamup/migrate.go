@@ -106,6 +106,10 @@ func executeMigrate(e migrateEnv, args []string) error {
 		return err
 	}
 	defer db.Close()
+	// The driver holds a connection of its own that closing db leaves open, so
+	// every command left one behind until the process ended. Closing the
+	// migrator closes it, and the migrations it was reading.
+	defer func() { _, _ = m.Close() }()
 
 	dbName := currentDatabase(db, e.DatabaseURL)
 
@@ -146,6 +150,7 @@ func openMigrator(e migrateEnv) (*migrate.Migrate, database.Driver, *sql.DB, err
 	}
 	m, err := migrate.NewWithDatabaseInstance(e.MigrationsPath, "postgres", drv)
 	if err != nil {
+		_ = drv.Close()
 		db.Close()
 		return nil, nil, nil, fmt.Errorf("migrate: read migrations from %s: %w", e.MigrationsPath, err)
 	}
