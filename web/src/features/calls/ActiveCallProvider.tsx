@@ -18,7 +18,9 @@ import {
 } from '@livekit/components-react';
 import { ConnectionState, DisconnectReason, RoomEvent, type RoomOptions } from 'livekit-client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
 import { CallStage } from './CallStage';
+import { PopOutButton, PoppedOutNote, useCallPopout } from './CallPopout';
 import { ROOM_OPTIONS } from './roomOptions';
 import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, type ChatTransport } from './MeetingChat';
 import { NotesBanner, NotesButton, isNotetaker, memberNotes, useOtherConnections, useOtherPeople } from './notetaker';
@@ -808,6 +810,16 @@ function CallFrame({
       document.title = before;
     };
   }, [shownTitle]);
+  // The call floating over other tabs and apps, in a window of its own (CallPopout).
+  const { supported: canPopOut, popped, popOut, bringBack } = useCallPopout(shownTitle);
+  // In its own window the call is the small view, wherever the tab is.
+  const big = expanded && !popped;
+  // From the floating window, the full call is back in the tab.
+  const expandFromPopout = () => {
+    bringBack();
+    navigate(`/calls/${callId}`);
+    window.focus();
+  };
   const copyLink = async () => {
     if (await copyCallLink(callId)) toast.success('Link copied. Anybody not on the call will have to ask to join.');
     else toast.error('Could not copy. Your browser did not allow it.');
@@ -839,7 +851,7 @@ function CallFrame({
   // just above it instead, measured from the bottom of the screen as it is.
   // Only when the window is in their way, and never off the top (toastLift).
   useEffect(() => {
-    if (expanded) return;
+    if (expanded || popped) return;
     const lift = toastLift(position, size, viewport());
     if (lift === null) return;
     const root = document.documentElement;
@@ -850,7 +862,7 @@ function CallFrame({
       root.style.removeProperty('--toast-window');
       delete root.dataset.callWindow;
     };
-  }, [expanded, position, size]);
+  }, [expanded, popped, position, size]);
 
   // Turning a phone, or narrowing a browser, must not leave the window off screen.
   useEffect(() => {
@@ -969,58 +981,12 @@ function CallFrame({
     keepSize(next.size);
   };
 
-  return (
-    <MeetingChatProvider transport={chatTransport}>
-      <HandsProvider callId={callId}>
-      {/* Here rather than with the buttons, so the keys work in the corner window too. */}
-      <CallShortcuts />
-      <div
-        // text-foreground because LiveKit's theme sets white text on everything
-        // inside it, which on a light page made this bar's words and its minimise
-        // button invisible.
-        className={cn(
-          'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
-          expanded
-            ? cn('fixed inset-0', sidebarOpen ? 'lg:left-64' : 'lg:left-16')
-            : // touch-none: a finger on it moves the window rather than scrolling the page.
-              'fixed touch-none select-none rounded-xl border border-border'
-        )}
-        style={
-          expanded
-            ? undefined
-            : {
-                right: position.x,
-                bottom: position.y,
-                width: size.width,
-                height: size.height,
-              }
-        }
-        data-testid={expanded ? undefined : 'call-window'}
-        onPointerDown={startGesture('move')}
-        onPointerMove={onGesture}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
-      >
-        {!expanded && (
-          <button
-            type="button"
-            aria-label="Resize the call window"
-            title="Drag to resize"
-            className="absolute left-1 top-1.5 z-10 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
-            onPointerDown={startGesture('resize')}
-            onPointerMove={onGesture}
-            onPointerUp={endGesture}
-            onPointerCancel={endGesture}
-            onKeyDown={resizeByKey}
-          >
-            <MoveDiagonal2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
+  const content = (
         <div className="flex h-full flex-col">
           <div
             className={cn(
               'flex items-center gap-2 border-b border-border px-2 py-1.5',
-              !expanded && 'cursor-grab pl-9 active:cursor-grabbing'
+              !expanded && !popped && 'cursor-grab pl-9 active:cursor-grabbing'
             )}
           >
             {shownTitle ? (
@@ -1028,7 +994,7 @@ function CallFrame({
               // phone, or in the corner, neither is cut short to make room for the other.
               <span className="min-w-0 flex-1 leading-tight" data-testid="call-heading">
                 <span className="flex min-w-0 items-center gap-1">
-                  {expanded && canRename ? (
+                  {big && canRename ? (
                     <button
                       type="button"
                       className="group flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1045,7 +1011,7 @@ function CallFrame({
                     </button>
                   ) : (
                     <span
-                      className={cn('truncate font-medium', expanded ? 'text-sm' : 'text-xs')}
+                      className={cn('truncate font-medium', big ? 'text-sm' : 'text-xs')}
                       title={shownTitle}
                       data-testid="call-name"
                     >
@@ -1053,12 +1019,12 @@ function CallFrame({
                     </span>
                   )}
                 </span>
-                <span className={cn('block truncate text-muted-foreground', expanded ? 'text-xs' : 'text-[11px]')}>
+                <span className={cn('block truncate text-muted-foreground', big ? 'text-xs' : 'text-[11px]')}>
                   {reconnecting
                     ? 'Reconnecting to the call\u2026'
                     : alone
                       ? waitingLabel(reachNow)
-                      : compactCount(people, expanded)}
+                      : compactCount(people, big)}
                 </span>
               </span>
             ) : (
@@ -1067,10 +1033,10 @@ function CallFrame({
                   ? 'Reconnecting to the call\u2026'
                   : alone
                     ? waitingLabel(reachNow)
-                    : `${compactCount(people, expanded)}`}
+                    : `${compactCount(people, big)}`}
               </span>
             )}
-            {expanded ? (
+            {big ? (
               <>
                 {/* Audio only, and on a phone the link and the guests too, under one
                     button, leaving room in the bar for the title. */}
@@ -1143,15 +1109,16 @@ function CallFrame({
               )}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
+              {canPopOut && !popped && <PopOutButton onClick={() => void popOut()} />}
               <Button
                 variant="ghost"
                 size="icon"
                 className="relative h-7 w-7"
-                aria-label={expanded ? 'Minimise the call' : 'Expand the call'}
-                onClick={() => navigate(expanded ? '/chat' : `/calls/${callId}`)}
+                aria-label={big ? 'Minimise the call' : 'Expand the call'}
+                onClick={() => (popped ? expandFromPopout() : navigate(expanded ? '/chat' : `/calls/${callId}`))}
               >
-                {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-                {!expanded && <UnreadChatMark />}
+                {big ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                {!big && <UnreadChatMark />}
               </Button>
               <Button
                 variant="destructive"
@@ -1165,15 +1132,84 @@ function CallFrame({
             </div>
 
             {/* Sound that is off on purpose is not sound the browser blocked. */}
-            {!soundOff && <BlockedAudioPrompt compact={!expanded} />}
-            {soundOff && expanded && <CompanionNote kind={here} />}
-            <RingingStrip rings={rings} compact={!expanded} />
+            {!soundOff && <BlockedAudioPrompt compact={!big} />}
+            {soundOff && big && <CompanionNote kind={here} />}
+            <RingingStrip rings={rings} compact={!big} />
 
             <div className="min-h-0 flex-1">
-              <CallTiles callId={callId} compact={!expanded} />
+              <CallTiles callId={callId} compact={!big} />
             </div>
           </div>
-        </div>
+  );
+
+  return (
+    <MeetingChatProvider transport={chatTransport}>
+      <HandsProvider callId={callId}>
+      {/* Here rather than with the buttons, so the keys work in the corner window too. */}
+      <CallShortcuts />
+      {popped ? (
+        <>
+          {/* text-foreground for LiveKit's white text, as in the tab. */}
+          {createPortal(
+            <div className="h-screen overflow-hidden bg-background text-foreground" data-testid="call-popout">
+              {content}
+            </div>,
+            popped.document.body
+          )}
+          {expanded ? (
+            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', sidebarOpen ? 'lg:left-64' : 'lg:left-16')}>
+              <PoppedOutNote expanded onBringBack={bringBack} />
+            </div>
+          ) : (
+            <PoppedOutNote expanded={false} onBringBack={bringBack} />
+          )}
+        </>
+      ) : (
+      <div
+        // text-foreground because LiveKit's theme sets white text on everything
+        // inside it, which on a light page made this bar's words and its minimise
+        // button invisible.
+        className={cn(
+          'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
+          expanded
+            ? cn('fixed inset-0', sidebarOpen ? 'lg:left-64' : 'lg:left-16')
+            : // touch-none: a finger on it moves the window rather than scrolling the page.
+              'fixed touch-none select-none rounded-xl border border-border'
+        )}
+        style={
+          expanded
+            ? undefined
+            : {
+                right: position.x,
+                bottom: position.y,
+                width: size.width,
+                height: size.height,
+              }
+        }
+        data-testid={expanded ? undefined : 'call-window'}
+        onPointerDown={startGesture('move')}
+        onPointerMove={onGesture}
+        onPointerUp={endGesture}
+        onPointerCancel={endGesture}
+      >
+        {!expanded && (
+          <button
+            type="button"
+            aria-label="Resize the call window"
+            title="Drag to resize"
+            className="absolute left-1 top-1.5 z-10 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+            onPointerDown={startGesture('resize')}
+            onPointerMove={onGesture}
+            onPointerUp={endGesture}
+            onPointerCancel={endGesture}
+            onKeyDown={resizeByKey}
+          >
+            <MoveDiagonal2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        {content}
+      </div>
+      )}
 
         <CallLogDialog callId={callId} open={showingLog} onOpenChange={setShowingLog} live />
         {canRename && (

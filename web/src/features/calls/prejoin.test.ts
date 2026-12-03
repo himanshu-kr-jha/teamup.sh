@@ -8,7 +8,9 @@ import {
   presentPeople,
   readJoinChoice,
   saveJoinChoice,
+  inTheCall,
   whoIsHere,
+  whoIsIn,
 } from './prejoin';
 
 function memoryStorage() {
@@ -36,6 +38,35 @@ describe('whoIsHere', () => {
   it('speaks of somebody with no name as somebody', () => {
     expect(whoIsHere([undefined])).toBe('Somebody is here');
     expect(whoIsHere(['  '])).toBe('Somebody is here');
+  });
+});
+
+describe('whoIsIn', () => {
+  it('says who a ring finds in the call, by first names', () => {
+    expect(whoIsIn([])).toBe('');
+    expect(whoIsIn(['Asha Rao'])).toBe('Asha is in the call');
+    expect(whoIsIn(['Asha Rao', 'Ravi Kumar'])).toBe('Asha and Ravi are in the call');
+    expect(whoIsIn(['Asha', 'Ravi', 'Mohan', 'Leela', 'Kiran'])).toBe('Asha, Ravi and 3 more are in the call');
+  });
+});
+
+describe('inTheCall', () => {
+  const t = '2026-11-18T10:00:00Z';
+  const asha = { userId: 'asha', userName: 'Asha', joinedAt: t };
+  const ravi = { userId: 'ravi', userName: 'Ravi', joinedAt: t };
+  const me = { userId: 'me', userName: 'Me', joinedAt: null };
+  const gone = { userId: 'gone', userName: 'Gone', joinedAt: t, leftAt: t };
+
+  it('is nobody while whoever is calling is alone in it', () => {
+    expect(inTheCall([asha, me, gone], 'me', 'asha')).toEqual([]);
+  });
+
+  it('is everybody there once somebody else is, whoever is calling first', () => {
+    expect(inTheCall([ravi, me, asha, gone], 'me', 'asha')).toEqual([asha, ravi]);
+  });
+
+  it('is everybody there for a stand-up, which nobody in it rang', () => {
+    expect(inTheCall([ravi, asha], 'me', 'creator')).toEqual([ravi, asha]);
   });
 });
 
