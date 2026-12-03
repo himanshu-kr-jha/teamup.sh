@@ -64,6 +64,9 @@ const (
 	// A call was given a new name while it is going on, to everybody in it
 	// (CallRenamedPayload).
 	TypeCallRenamed = "call.renamed"
+	// A page that has just started listening for rings asks for any still
+	// waiting on it; each comes back as call.invited, to that page alone.
+	TypeCallPending = "call.pending"
 
 	// Notifications
 	TypeNotificationNew  = "notification.new"

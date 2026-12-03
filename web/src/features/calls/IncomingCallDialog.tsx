@@ -45,7 +45,7 @@ const RING_FOR_MS = 45_000;
  */
 export function IncomingCallDialog() {
   const navigate = useNavigate();
-  const { on } = useWebSocket();
+  const { on, send } = useWebSocket();
   // A queue rather than one slot: two people calling at once used to overwrite
   // each other, so the first call vanished without ever being answered.
   const [queue, setQueue] = useState<IncomingCall[]>([]);
@@ -106,6 +106,16 @@ export function IncomingCallDialog() {
       );
     });
   }, [on]);
+
+  // The server rings for any call still waiting as soon as the socket opens,
+  // but the socket can open before the app around this dialog is drawn, and a
+  // ring nobody is listening for yet is gone. So once it listens, it asks; the
+  // answers come back as call.invited, and one already queued is not doubled.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    sendRef.current({ type: 'call.pending', payload: {} });
+  }, []);
 
   // The caller hung up, or the call was ended: stop ringing rather than
   // carrying on until the timeout.

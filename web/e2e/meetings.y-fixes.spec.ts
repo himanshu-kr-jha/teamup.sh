@@ -347,6 +347,35 @@ test.describe('ticket 34: following a link to a call that is ringing you', () =>
   });
 });
 
+// Seen on GitHub: a call made just before Alice opened TeamUp never rang her.
+// The server rings for a waiting call as soon as her socket opens, but the app
+// is drawn after that, on a slow machine long enough after for the ring to come
+// and go with nothing listening for it. Here the app is made slow to draw.
+test.describe('a call waiting on somebody as they open TeamUp', () => {
+  test('rings them once the app is drawn, however long that takes', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const call = await owner.post('/calls', { callType: 'video', invitees: [idOf('alice')] });
+    try {
+      const alice = await as('alice');
+      await alice.page.route(/\/api\/wizard\/status$/, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        await route.continue();
+      });
+      await alice.page.goto('/calls');
+      const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming video call/ });
+      await expect(ring.getByTestId('incoming-call-name')).toHaveText(`Call with ${NAME('owner')}`, { timeout: 20_000 });
+      // Rung once, not once for each way the ring reached it.
+      await expect(alice.page.getByRole('dialog')).toHaveCount(1);
+      await ring.getByRole('button', { name: 'Decline' }).click();
+      await expect(ring).toBeHidden();
+    } finally {
+      // Ended whatever happened, so it does not ring Alice in the next test.
+      await owner.post(`/calls/${call.id}/end`).catch(() => {});
+      await owner.dispose();
+    }
+  });
+});
+
 test.describe('ticket 35: an earlier call ringing out while you are in another', () => {
   test('does not pull you out of the one you are in', async ({ as }) => {
     const owner = await apiAs('owner');

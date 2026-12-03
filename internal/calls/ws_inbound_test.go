@@ -3,6 +3,7 @@ package calls
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -407,4 +408,50 @@ func TestACallDeclineFrameEndsTheRoomItNames(t *testing.T) {
 	if ended.RoomName != "call-def456" {
 		t.Errorf("room name from the frame: got %q want call-def456", ended.RoomName)
 	}
+}
+
+// A page listens for rings only once the app around it is drawn, which can be
+// after its socket opened and the rings sent on connecting went by. When it
+// asks (call.pending), the ring comes back to that page, named as the person
+// rung calls it, and the caller is not told a second time that it is ringing.
+func TestAPageThatAsksIsRungForACallStillWaiting(t *testing.T) {
+	svc, pool := newTokenService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	callee := testsupport.SeedUser(t, pool, org, "opens-late@example.test", "member")
+	broadcaster := newRecordingBroadcaster()
+	svc.SetBroadcaster(broadcaster)
+
+	call, err := svc.CreateCall(ctx, org.ID, org.OwnerID, nil, "video", nil, []string{callee.String()})
+	if err != nil {
+		t.Fatalf("create call: %v", err)
+	}
+	broadcaster.mu.Lock()
+	broadcaster.toUser = map[string][]*protocol.Message{}
+	broadcaster.mu.Unlock()
+
+	page := &wsConn{userID: callee.String(), orgID: org.ID.String()}
+	svc.DeliverPendingInvitationsTo(ctx, page)
+
+	var rung protocol.CallInvitedPayload
+	decodePayload(t, page.firstOfType(t, protocol.TypeCallInvited), &rung)
+	if rung.CallID != call.ID.String() || rung.CallerID != org.OwnerID.String() {
+		t.Errorf("the page should be rung for the call waiting on them, got %+v", rung)
+	}
+	if rung.Token == "" {
+		t.Error("the ring should carry a token to answer it with")
+	}
+	if !strings.HasPrefix(rung.DisplayTitle, "Call with ") {
+		t.Errorf("the ring should say what the person rung calls the call, got %q", rung.DisplayTitle)
+	}
+	broadcaster.nothingToUser(t, callee.String(), "only the page that asked is answered")
+	broadcaster.nothingToUser(t, org.OwnerID.String(), "the caller heard it was ringing when the callee connected")
+
+	// Once answered, there is nothing left to ring for.
+	if err := markConnected(ctx, pool, call.ID, callee); err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	again := &wsConn{userID: callee.String(), orgID: org.ID.String()}
+	svc.DeliverPendingInvitationsTo(ctx, again)
+	again.noneOfType(t, protocol.TypeCallInvited, "a call already picked up does not ring again")
 }
