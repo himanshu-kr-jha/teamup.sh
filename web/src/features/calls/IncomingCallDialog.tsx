@@ -183,7 +183,12 @@ export function IncomingCallDialog() {
     return stopRinging;
   }, [call, stopRinging, dismiss]);
 
-  const present = useWhoIsIn(call);
+  // Shown when it says more than the ring does: a ring from somebody adding you
+  // already names who is in it, and saying it again adds only faces. Whoever
+  // comes in while it rings does add somebody, and then it shows.
+  const inIt = useWhoIsIn(call);
+  const named = new Set([call?.callerName, ...(call?.with ?? [])]);
+  const present = inIt.some((p) => !named.has(p.userName)) ? inIt : [];
 
   const answer = () => {
     const id = call!.callId;
@@ -235,8 +240,7 @@ export function IncomingCallDialog() {
             </p>
           )}
           <DialogDescription className="break-anywhere">
-            {/* Who else is in it is said under, with their faces, rather than twice. */}
-            {call && incomingWording(call.callerName, present.length > 0 ? { ...call, with: [] } : call)}
+            {call && incomingWording(call.callerName, call)}
           </DialogDescription>
         </DialogHeader>
         {present.length > 0 && (
