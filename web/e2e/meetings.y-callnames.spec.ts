@@ -138,64 +138,70 @@ test.describe('what a call is called', () => {
       callType: 'video',
       invitees: [idOf('alice'), idOf('max'), idOf('pat'), idOf('sam')],
     });
-    expect(call.title, 'nothing is saved as its title').toBeUndefined();
-    expect(call.displayTitle).toBe(`Call with ${PEOPLE.alice.name}, ${PEOPLE.max.name} and 2 others`);
+    try {
+      expect(call.title, 'nothing is saved as its title').toBeUndefined();
+      expect(call.displayTitle).toBe(`Call with ${PEOPLE.alice.name}, ${PEOPLE.max.name} and 2 others`);
 
-    // Alice sees whoever started it first, and not herself.
-    const alice = await as('alice', { theme: 'dark' });
-    await alice.page.goto('/calls');
-    const aliceSees = `Call with ${PEOPLE.owner.name}, ${PEOPLE.max.name} and 2 others`;
-    // It is still ringing her, and the ring says the same name.
-    const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming video call/ });
-    await expect(ring.getByTestId('incoming-call-name')).toHaveText(aliceSees, { timeout: 20_000 });
-    await alice.page.screenshot({ path: `${SHOTS}/ring-group-desktop-dark.png` });
-    await ring.getByRole('button', { name: 'Decline' }).click();
-    await expect(ring).toBeHidden();
-    await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
-    // Searching for a person finds the calls named after them.
-    await alice.page.getByPlaceholder(/Search/).first().fill('Max Man');
-    await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible();
-    await alice.page.screenshot({ path: `${SHOTS}/calls-list-desktop-dark.png` });
+      // Alice sees whoever started it first, and not herself.
+      const alice = await as('alice', { theme: 'dark' });
+      await alice.page.goto('/calls');
+      const aliceSees = `Call with ${PEOPLE.owner.name}, ${PEOPLE.max.name} and 2 others`;
+      // It is still ringing her, and the ring says the same name.
+      const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming video call/ });
+      await expect(ring.getByTestId('incoming-call-name')).toHaveText(aliceSees, { timeout: 20_000 });
+      await alice.page.screenshot({ path: `${SHOTS}/ring-group-desktop-dark.png` });
+      await ring.getByRole('button', { name: 'Decline' }).click();
+      await expect(ring).toBeHidden();
+      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
+      // Searching for a person finds the calls named after them.
+      await alice.page.getByPlaceholder(/Search/).first().fill('Max Man');
+      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible();
+      await alice.page.screenshot({ path: `${SHOTS}/calls-list-desktop-dark.png` });
 
-    // A name of the longest kind, on a phone and in the corner window.
-    const olivia = await as('owner', { phone: 'iphone', width: 375, height: 812 });
-    await joinCall(olivia.page, call.id);
-    await expect(callName(olivia.page)).toHaveText(`Call with ${PEOPLE.alice.name}, ${PEOPLE.max.name} and 2 others`, {
-      timeout: 20_000,
-    });
-    const long = `Quarterly planning with the platform, sales and design teams about the roadmap for next year ${Date.now() % 1000}`.slice(0, 120);
-    await olivia.page.getByRole('button', { name: 'More call options' }).click();
-    await olivia.page.getByRole('menuitem', { name: 'Rename the call' }).click();
-    const dialog = olivia.page.getByRole('dialog', { name: 'Rename the call' });
-    await dialog.getByLabel('Name').fill(long);
-    await expect(dialog.getByText(`${[...long].length}/120`)).toBeVisible();
-    await olivia.page.screenshot({ path: `${SHOTS}/rename-dialog-phone-light.png` });
-    await dialog.getByRole('button', { name: 'Rename' }).click();
-    await expect(dialog).toBeHidden();
+      // A name of the longest kind, on a phone and in the corner window.
+      const olivia = await as('owner', { phone: 'iphone', width: 375, height: 812 });
+      await joinCall(olivia.page, call.id);
+      await expect(callName(olivia.page)).toHaveText(`Call with ${PEOPLE.alice.name}, ${PEOPLE.max.name} and 2 others`, {
+        timeout: 20_000,
+      });
+      const long = `Quarterly planning with the platform, sales and design teams about the roadmap for next year ${Date.now() % 1000}`.slice(0, 120);
+      await olivia.page.getByRole('button', { name: 'More call options' }).click();
+      await olivia.page.getByRole('menuitem', { name: 'Rename the call' }).click();
+      const dialog = olivia.page.getByRole('dialog', { name: 'Rename the call' });
+      await dialog.getByLabel('Name').fill(long);
+      await expect(dialog.getByText(`${[...long].length}/120`)).toBeVisible();
+      await olivia.page.screenshot({ path: `${SHOTS}/rename-dialog-phone-light.png` });
+      await dialog.getByRole('button', { name: 'Rename' }).click();
+      await expect(dialog).toBeHidden();
 
-    const shown = callName(olivia.page).locator('span').first();
-    await expect(shown).toHaveText(long);
-    expect(await truncatedCleanly(shown), 'a long name is cut short on one line at 375px').toBe(true);
-    expect(await noSideways(olivia.page), 'nothing goes off the side of the screen').toBe(true);
-    await expect(olivia.page.getByRole('button', { name: 'Leave the call' }).first()).toBeInViewport();
-    await olivia.page.screenshot({ path: `${SHOTS}/long-bar-phone-light.png` });
+      const shown = callName(olivia.page).locator('span').first();
+      await expect(shown).toHaveText(long);
+      expect(await truncatedCleanly(shown), 'a long name is cut short on one line at 375px').toBe(true);
+      expect(await noSideways(olivia.page), 'nothing goes off the side of the screen').toBe(true);
+      await expect(olivia.page.getByRole('button', { name: 'Leave the call' }).first()).toBeInViewport();
+      await olivia.page.screenshot({ path: `${SHOTS}/long-bar-phone-light.png` });
 
-    await olivia.page.getByRole('button', { name: 'Minimise the call' }).click();
-    const corner = olivia.page.getByTestId('call-window');
-    await expect(corner).toBeVisible();
-    const cornerName = corner.getByTestId('call-name');
-    await expect(cornerName).toHaveText(long);
-    expect(await truncatedCleanly(cornerName), 'cut short in the corner window too').toBe(true);
-    await expect(corner.getByRole('button', { name: 'Leave the call' })).toBeInViewport();
-    await olivia.page.screenshot({ path: `${SHOTS}/long-corner-phone-light.png` });
+      await olivia.page.getByRole('button', { name: 'Minimise the call' }).click();
+      const corner = olivia.page.getByTestId('call-window');
+      await expect(corner).toBeVisible();
+      const cornerName = corner.getByTestId('call-name');
+      await expect(cornerName).toHaveText(long);
+      expect(await truncatedCleanly(cornerName), 'cut short in the corner window too').toBe(true);
+      await expect(corner.getByRole('button', { name: 'Leave the call' })).toBeInViewport();
+      await olivia.page.screenshot({ path: `${SHOTS}/long-corner-phone-light.png` });
 
-    // The same in the dark, on a laptop's corner window.
-    const oliviaLaptop = await as('owner', { theme: 'dark' });
-    await oliviaLaptop.page.goto('/calls');
-    await expect(oliviaLaptop.page.getByRole('heading', { name: long, level: 3 })).toBeVisible({ timeout: 15_000 });
-    await oliviaLaptop.page.screenshot({ path: `${SHOTS}/long-calls-list-desktop-dark.png` });
+      // The same in the dark, on a laptop's corner window.
+      const oliviaLaptop = await as('owner', { theme: 'dark' });
+      await oliviaLaptop.page.goto('/calls');
+      await expect(oliviaLaptop.page.getByRole('heading', { name: long, level: 3 })).toBeVisible({ timeout: 15_000 });
+      await oliviaLaptop.page.screenshot({ path: `${SHOTS}/long-calls-list-desktop-dark.png` });
 
-    await corner.getByRole('button', { name: 'Leave the call' }).click();
-    await owner.dispose();
+      await corner.getByRole('button', { name: 'Leave the call' }).click();
+    } finally {
+      // Ended whatever happened: left ringing, it would ring Alice in the next
+      // spec as soon as she signs in.
+      await owner.post(`/calls/${call.id}/end`).catch(() => {});
+      await owner.dispose();
+    }
   });
 });

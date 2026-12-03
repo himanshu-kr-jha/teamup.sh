@@ -881,6 +881,10 @@ func (c *Connection) handleMessage(msg *protocol.Message) {
 		c.hub.services.HandleCallDecline(ctx, c, msg)
 	case protocol.TypeCallSignaling:
 		c.hub.services.HandleCallSignaling(ctx, c, msg)
+	case protocol.TypeCallPending:
+		if c.hub.calls != nil {
+			c.hub.calls.DeliverPendingInvitationsTo(ctx, c)
+		}
 
 	default:
 		c.logger.Debug().Str("type", msg.Type).Msg("Unknown message type")

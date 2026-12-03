@@ -97,6 +97,10 @@ type ChannelRosterInterface interface {
 // whole time they were away.
 type CallInviteDeliverer interface {
 	DeliverPendingInvitations(ctx context.Context, userID uuid.UUID)
+	// DeliverPendingInvitationsTo rings one page that asks (call.pending): a
+	// page only listens for rings once the app around it is drawn, which can be
+	// after its socket opened and the rings on connecting went by.
+	DeliverPendingInvitationsTo(ctx context.Context, conn WSConnection)
 }
 
 // AuthServiceInterface defines the interface for auth service

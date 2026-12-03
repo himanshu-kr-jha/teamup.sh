@@ -1682,11 +1682,47 @@ func (s *Service) DeliverPendingInvitations(ctx context.Context, userID uuid.UUI
 	if s.broadcaster == nil {
 		return
 	}
+	for _, ring := range s.pendingRings(ctx, userID) {
+		s.broadcaster.BroadcastToUser(userID.String(), protocol.NewMessage(protocol.TypeCallInvited, ring))
+		if ring.Ongoing {
+			continue
+		}
+		// The caller has been watching "calling"; it is ringing now.
+		s.broadcaster.BroadcastToUser(ring.CallerID, protocol.NewMessage("call.reach", map[string]any{
+			"callId":    ring.CallID,
+			"userId":    userID.String(),
+			"reachable": true,
+		}))
+	}
+}
+
+// DeliverPendingInvitationsTo rings one page for anything still waiting on
+// whoever has it open, when that page asks (call.pending).
+//
+// Connecting already rings, but a page is not listening for rings the moment
+// its socket opens: the app around it is still being drawn, and a ring that
+// arrives before then is dropped. So the page asks again once it is listening.
+// Only that page is answered, and the caller is not told again: connecting told
+// them their phone was ringing.
+func (s *Service) DeliverPendingInvitationsTo(ctx context.Context, conn websocket.WSConnection) {
+	userID, err := uuid.Parse(conn.UserID())
+	if err != nil {
+		return
+	}
+	for _, ring := range s.pendingRings(ctx, userID) {
+		conn.Enqueue(protocol.NewMessage(protocol.TypeCallInvited, ring))
+	}
+}
+
+// pendingRings is the ring for each call still waiting on somebody, with a token
+// for them to answer it with.
+func (s *Service) pendingRings(ctx context.Context, userID uuid.UUID) []protocol.CallInvitedPayload {
 	pending, err := s.PendingInvitationsFor(ctx, userID)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("could not look for calls waiting on somebody")
-		return
+		return nil
 	}
+	rings := make([]protocol.CallInvitedPayload, 0, len(pending))
 	for _, p := range pending {
 		token, err := s.GenerateToken(ctx, p.RoomName, userID.String(), s.DisplayName(ctx, userID), true, true)
 		if err != nil {
@@ -1707,18 +1743,10 @@ func (s *Service) DeliverPendingInvitations(ctx context.Context, userID uuid.UUI
 		if p.Ongoing {
 			payload.Ongoing = true
 			payload.With = s.othersInCall(ctx, p.CallID, p.CallerID, userID)
-			s.broadcaster.BroadcastToUser(userID.String(), protocol.NewMessage(protocol.TypeCallInvited, payload))
-			continue
 		}
-		s.broadcaster.BroadcastToUser(userID.String(), protocol.NewMessage(protocol.TypeCallInvited, payload))
-
-		// The caller has been watching "calling"; it is ringing now.
-		s.broadcaster.BroadcastToUser(p.CallerID.String(), protocol.NewMessage("call.reach", map[string]any{
-			"callId":    p.CallID.String(),
-			"userId":    userID.String(),
-			"reachable": true,
-		}))
+		rings = append(rings, payload)
 	}
+	return rings
 }
 
 // notePickedUp records somebody asking for a token: the ring stops for them, and

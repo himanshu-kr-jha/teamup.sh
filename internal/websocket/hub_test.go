@@ -453,11 +453,19 @@ func TestBroadcastingToAConnectionThatIsClosing(t *testing.T) {
 	}
 }
 
-// stubDeliverer records who the hub tried to ring when they connected.
+// stubDeliverer records who the hub tried to ring when they connected, and
+// which pages asked to be rung.
 type stubDeliverer struct {
 	mu      sync.Mutex
 	rung    []string
+	asked   []string
 	arrived chan struct{}
+}
+
+func (s *stubDeliverer) DeliverPendingInvitationsTo(_ context.Context, conn WSConnection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = append(s.asked, conn.(*Connection).ID)
 }
 
 func (s *stubDeliverer) DeliverPendingInvitations(_ context.Context, userID uuid.UUID) {
@@ -509,5 +517,23 @@ func TestConnectingRingsForCallsThatWereWaiting(t *testing.T) {
 	defer deliverer.mu.Unlock()
 	if len(deliverer.rung) != 1 || deliverer.rung[0] != userID.String() {
 		t.Errorf("the wrong person was rung: %v", deliverer.rung)
+	}
+}
+
+// A page is drawn after its socket opens, so the rings sent on connecting can
+// go by before it listens for them; once it does, it asks, and the hub passes
+// the question on for that page alone.
+func TestAPageAskingForRingsIsAnswered(t *testing.T) {
+	hub := NewHub(nil, stubPresence{}, nil, zerolog.Nop())
+	deliverer := &stubDeliverer{arrived: make(chan struct{}, 1)}
+	hub.SetCallInviteDeliverer(deliverer)
+
+	conn := testConnection(hub, "conn-1", uuid.NewString(), "org-1")
+	conn.handleMessage(protocol.NewMessage(protocol.TypeCallPending, map[string]any{}))
+
+	deliverer.mu.Lock()
+	defer deliverer.mu.Unlock()
+	if len(deliverer.asked) != 1 || deliverer.asked[0] != "conn-1" {
+		t.Errorf("the page that asked should be answered: %v", deliverer.asked)
 	}
 }
