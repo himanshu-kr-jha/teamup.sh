@@ -50,8 +50,41 @@ async function oneMail(address: string, subject: string) {
   return got!;
 }
 
-/** The calendar's button for a meeting, by its name and that it repeats. */
-const event = (page: Page, title: string) => page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}, repeats, `) });
+/**
+ * The names of everything on the day the page shows, including what is folded
+ * into "more at this time": a whole run fills today so much that a meeting is
+ * often not on the grid itself.
+ */
+async function namesOnDay(page: Page): Promise<string[]> {
+  const main = page.getByRole('main');
+  const names = await main.getByRole('button', { name: / to \d/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const chips = main.getByRole('button', { name: /more at this time/ });
+  for (let i = 0; i < (await chips.count()); i++) {
+    await chips.nth(i).click();
+    const pile = page.getByRole('dialog');
+    names.push(...(await pile.getByRole('button', { name: / to \d/ }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''))));
+    await page.keyboard.press('Escape');
+    await expect(pile).toHaveCount(0);
+  }
+  return names;
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Waits for a repeating meeting with this name, at this time, on the day the address names. */
+async function expectOnDay(page: Page, day: Date, title: string, time: string) {
+  await page.goto(`/calendar?view=day&date=${dayParam(day)}`);
+  const wanted = new RegExp(`^${escape(title)}, repeats, ${time} to`);
+  await expect.poll(async () => (await namesOnDay(page)).some((n) => wanted.test(n)), { message: `${title} at ${time} on ${dayParam(day)}` }).toBe(true);
+}
+
+/** Whether a meeting with this name is on somebody's calendar that day, read from the server. */
+async function onCalendar(api: { get: (path: string) => Promise<any> }, day: Date, title: string): Promise<boolean> {
+  const from = new Date(day);
+  from.setHours(0, 0, 0, 0);
+  const items = (await api.get(`/calendar?from=${iso(from)}&to=${iso(addDays(from, 1))}`)).items as Array<{ title?: string }>;
+  return items.some((i) => i.title === title);
+}
 
 async function chooseScope(page: Page, scope: 'This meeting' | 'This and following meetings' | 'All meetings', confirm: string) {
   const ask = page.getByRole('dialog').filter({ has: page.getByRole('radiogroup') });
@@ -67,11 +100,25 @@ test.describe('recurring meetings', () => {
     await owner.put('/org/mail', { host: '127.0.0.1', port: SMTP_PORT, user: 'teamup', password: 'mailpit-accepts-any', from: 'TeamUp <teamup@e2e.test>' });
     const guestEmail = `partner-${Date.now()}@outside.test`;
     const title = `Design sync ${Date.now()}`;
+    const crowding: string[] = [];
     try {
       const start = new Date(Date.now() + 10 * 60_000);
       start.setSeconds(0, 0);
       const weekday = start.toLocaleDateString('en-US', { weekday: 'long' });
       const week = (n: number) => addDays(start, 7 * n);
+
+      // A whole run fills today around now, as CI's did: three other meetings
+      // of Alice's overlap the first one, so the day folds it away.
+      for (const i of [1, 2, 3]) {
+        const at = new Date(start.getTime() - (10 - i) * 60_000);
+        const crowd = await owner.post('/meetings', {
+          title: `Crowd ${i} ${title}`,
+          startsAt: iso(at),
+          endsAt: iso(new Date(at.getTime() + 60 * 60_000)),
+          inviteeIds: [idOf('alice')],
+        });
+        crowding.push(crowd.meeting.id);
+      }
 
       // Olivia schedules it from the calendar, weekly, with Alice and a guest.
       const olivia = await as('owner');
@@ -95,10 +142,8 @@ test.describe('recurring meetings', () => {
 
       // Alice has it in each of the next weeks, at the same time.
       const alice = await as('alice');
-      for (const n of [0, 1, 3]) {
-        await alice.page.goto(`/calendar?view=day&date=${dayParam(week(n))}`);
-        await expect(event(alice.page, title)).toHaveAccessibleName(new RegExp(`${calClock(week(n))} to`));
-      }
+      const aliceApi = await apiAs('alice');
+      for (const n of [0, 1, 3]) await expectOnDay(alice.page, week(n), title, calClock(week(n)));
       const occurrences = (n: number) =>
         sql(`SELECT id FROM calls WHERE title LIKE '${title}%' AND status <> 'cancelled' ORDER BY scheduled_start`).split('\n')[n];
       expect(Number(sql(`SELECT COUNT(*) FROM calls WHERE title = '${title}'`))).toBeGreaterThanOrEqual(52);
@@ -122,24 +167,23 @@ test.describe('recurring meetings', () => {
       await dialog.getByRole('button', { name: 'Save' }).click();
       await chooseScope(olivia.page, 'This meeting', 'Save');
       await expect(olivia.page.getByText('Meeting saved').first()).toBeVisible();
-      await alice.page.goto(`/calendar?view=day&date=${dayParam(week(1))}`);
-      await expect(event(alice.page, title)).toHaveAccessibleName(new RegExp(`${calClock(moved)} to`));
-      await alice.page.goto(`/calendar?view=day&date=${dayParam(week(2))}`);
-      await expect(event(alice.page, title)).toHaveAccessibleName(new RegExp(`${calClock(week(2))} to`));
+      // An hour later can be the next day, near midnight.
+      await expectOnDay(alice.page, moved, title, calClock(moved));
+      await expectOnDay(alice.page, week(2), title, calClock(week(2)));
       const movedMail = await oneMail(guestEmail, `Updated: ${title} @ `);
       expect(movedMail.ics).toMatch(new RegExp(`\\r\\nRECURRENCE-ID;TZID=[^:]+:${icsTime(week(1))}\\r\\n`));
       expect(movedMail.ics).toMatch(new RegExp(`\\r\\nDTSTART;TZID=[^:]+:${icsTime(moved)}\\r\\n`));
-      expect(movedMail.ics).not.toContain('RRULE');
+      // One meeting does not repeat (the zone's own yearly rules aside).
+      expect(movedMail.ics).not.toMatch(/\r\nRRULE:FREQ=(DAILY|WEEKLY|MONTHLY)/);
 
       // The third week's is cancelled on its own; the fourth stays.
       await openOnCalendar(olivia.page, title, week(2));
       await olivia.page.getByRole('button', { name: 'Cancel meeting' }).click();
       await chooseScope(olivia.page, 'This meeting', 'Cancel meetings');
       await expect(olivia.page.getByText('This meeting is cancelled. The others in the series go ahead').first()).toBeVisible();
-      await alice.page.goto(`/calendar?view=day&date=${dayParam(week(2))}`);
-      await expect(event(alice.page, title)).toHaveCount(0);
-      await alice.page.goto(`/calendar?view=day&date=${dayParam(week(3))}`);
-      await expect(event(alice.page, title)).toBeVisible();
+      expect(await onCalendar(aliceApi, week(2), title)).toBe(false);
+      await aliceApi.dispose();
+      await expectOnDay(alice.page, week(3), title, calClock(week(3)));
       const cancelMail = await oneMail(guestEmail, `Cancelled: ${title} @ `);
       expect(cancelMail.ics).toContain('METHOD:CANCEL');
       expect(cancelMail.ics).toMatch(new RegExp(`\\r\\nRECURRENCE-ID;TZID=[^:]+:${icsTime(week(2))}\\r\\n`));
@@ -155,12 +199,8 @@ test.describe('recurring meetings', () => {
       await dialog.getByRole('button', { name: 'Save' }).click();
       await chooseScope(olivia.page, 'This and following meetings', 'Save');
       await expect(olivia.page.getByText('Meeting saved').first()).toBeVisible();
-      for (const n of [3, 4]) {
-        await alice.page.goto(`/calendar?view=day&date=${dayParam(week(n))}`);
-        await expect(event(alice.page, renamed.replace(/[()]/g, '\\$&'))).toHaveAccessibleName(/03:00 PM to/);
-      }
-      await alice.page.goto(`/calendar?view=day&date=${dayParam(week(0))}`);
-      await expect(event(alice.page, title)).toHaveAccessibleName(new RegExp(`^${title}, repeats, ${calClock(start)} to`));
+      for (const n of [3, 4]) await expectOnDay(alice.page, week(n), renamed, '03:00 PM');
+      await expectOnDay(alice.page, week(0), title, calClock(start));
       // The guest: the old series now ends, and the new one is invited to.
       await oneMail(guestEmail, `Invitation: ${renamed} @ Every ${weekday}, 3:00 PM`);
       const ending = (await mailTo(guestEmail, `Updated: ${title} @ Every `))[0];
@@ -197,6 +237,7 @@ test.describe('recurring meetings', () => {
         `SELECT DISTINCT ON (series_id) id FROM calls WHERE title LIKE '${title}%' AND status = 'scheduled' AND scheduled_start > NOW() ORDER BY series_id, scheduled_start`
       );
       for (const id of left.split('\n').filter(Boolean)) await owner.call('delete', `/meetings/${id}?scope=all`);
+      for (const id of crowding) await owner.call('delete', `/meetings/${id}`);
       sql(`DELETE FROM org_configs WHERE key = 'smtp'`);
       await owner.dispose();
     }
