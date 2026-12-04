@@ -120,6 +120,22 @@ test.describe('the call in its own floating window', () => {
   });
 });
 
+test.describe('the call on a phone', () => {
+  test('offers no Pop out, which a phone cannot do, and leaves the name room', async ({ as }) => {
+    test.setTimeout(120_000);
+    const owner = await apiAs('owner');
+    const call = await createCall(owner, `Phone popout ${Date.now()}`, [idOf('alice')]);
+    const olivia = await as('owner');
+    await olivia.page.setViewportSize({ width: 375, height: 740 });
+    await joinCall(olivia.page, call.id);
+    await expect(olivia.page.getByRole('button', { name: 'Minimise the call' })).toBeVisible();
+    await expect(olivia.page.getByRole('button', { name: 'Pop out the call' })).toBeHidden();
+    await olivia.page.getByRole('button', { name: 'Leave the call' }).first().click();
+    await allGone(owner, call.id);
+    await owner.dispose();
+  });
+});
+
 test.describe('a ring into a call that people are in', () => {
   test('shows who is in it already, and whoever comes in while it rings', async ({ as }) => {
     test.setTimeout(150_000);
