@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createLocalVideoTrack, type LocalVideoTrack } from 'livekit-client';
-import { AlertTriangle, CalendarClock, Loader2, Mic, MicOff, Users, Video, VideoOff, Volume2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Loader2, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
-import { UserAvatar, usePictures } from '@/shared/components/UserAvatar';
+import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { JOIN_EARLY_MINUTES } from '@/features/calendar/layout';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
@@ -19,7 +19,6 @@ import type { LobbyKind } from './lobby';
 import {
   deviceLabel,
   deviceProblem,
-  facesAndRest,
   presentPeople,
   problemText,
   readJoinChoice,
@@ -38,6 +37,7 @@ import {
   useNoiseChoice,
 } from './noiseCancellation';
 import { NoiseSwitch } from './NoiseControls';
+import { WhoIsHere } from './WhoIsHere';
 import { callName } from './callTitle';
 
 /** What the screen shows of the call it is in front of. */
@@ -265,7 +265,14 @@ export function PreJoinScreen({
             </p>
           )}
 
-          {knowsWho && <WhoIsHere others={others} me={me} />}
+          {knowsWho && (
+            <WhoIsHere
+              className="mt-5"
+              people={others}
+              sentence={whoIsHere(others.map((p) => p.userName))}
+              note={me ? 'You are in it on another device too.' : undefined}
+            />
+          )}
 
           {lobby !== 'none' && (
             <p className="mt-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
@@ -334,36 +341,6 @@ export function PreJoinScreen({
           )}
         </section>
       </div>
-    </div>
-  );
-}
-
-/** Faces and names of whoever is in the call already, looked at again while the screen is open. */
-function WhoIsHere({ others, me }: { others: CallPerson[]; me: boolean }) {
-  const pictures = usePictures();
-  const { faces, rest } = facesAndRest(others);
-  return (
-    <div className="mt-5 flex min-h-10 items-center gap-3" role="status" aria-live="polite" aria-label="Who is here">
-      {faces.length === 0 ? (
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground" aria-hidden="true">
-          <Users className="h-4 w-4" />
-        </span>
-      ) : (
-        <div className="flex shrink-0 -space-x-2" aria-hidden="true">
-          {faces.map((p) => (
-            <UserAvatar key={p.userId} name={p.userName} src={pictures(p.userId)} className="h-9 w-9 ring-2 ring-background" decorative />
-          ))}
-          {rest > 0 && (
-            <span className="flex h-9 min-w-9 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground ring-2 ring-background">
-              +{rest}
-            </span>
-          )}
-        </div>
-      )}
-      <p className="min-w-0 text-sm">
-        <span className="font-medium">{whoIsHere(others.map((p) => p.userName))}</span>
-        {me && <span className="block text-muted-foreground">You are in it on another device too.</span>}
-      </p>
     </div>
   );
 }

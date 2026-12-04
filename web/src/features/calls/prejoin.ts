@@ -25,17 +25,39 @@ function firstName(name: string | undefined): string {
   return word || 'Somebody';
 }
 
+/** "Asha", "Asha and Ravi", "Asha, Ravi and Mohan", and past three, "Asha, Ravi and 3 more". */
+function namesSaid(first: string[]): string {
+  if (first.length === 1) return first[0];
+  if (first.length === 2) return `${first[0]} and ${first[1]}`;
+  if (first.length === 3) return `${first[0]}, ${first[1]} and ${first[2]}`;
+  return `${first[0]}, ${first[1]} and ${first.length - 2} more`;
+}
+
 /**
  * "Nobody is here yet", "Asha is here", "Asha and Ravi are here", "Asha, Ravi and
  * Mohan are here", and past three, "Asha, Ravi and 3 more are here".
  */
 export function whoIsHere(names: (string | undefined)[]): string {
-  const first = names.map(firstName);
-  if (first.length === 0) return 'Nobody is here yet';
-  if (first.length === 1) return `${first[0]} is here`;
-  if (first.length === 2) return `${first[0]} and ${first[1]} are here`;
-  if (first.length === 3) return `${first[0]}, ${first[1]} and ${first[2]} are here`;
-  return `${first[0]}, ${first[1]} and ${first.length - 2} more are here`;
+  if (names.length === 0) return 'Nobody is here yet';
+  return `${namesSaid(names.map(firstName))} ${names.length === 1 ? 'is' : 'are'} here`;
+}
+
+/** What a ring says of who is in the call already: "Asha and Ravi are in the call". */
+export function whoIsIn(names: (string | undefined)[]): string {
+  if (names.length === 0) return '';
+  return `${namesSaid(names.map(firstName))} ${names.length === 1 ? 'is' : 'are'} in the call`;
+}
+
+/**
+ * Who a ring shows as in the call: everybody there but you, whoever is calling
+ * first. Nobody when whoever is calling is alone in it, since the ring already
+ * says they are calling.
+ */
+export function inTheCall(people: CallPerson[] | undefined, myId: string | undefined, callerId: string | undefined): CallPerson[] {
+  const { others } = presentPeople(people, myId);
+  const caller = others.filter((p) => p.userId === callerId);
+  const rest = others.filter((p) => p.userId !== callerId);
+  return rest.length === 0 ? [] : [...caller, ...rest];
 }
 
 /** How many faces are drawn before the rest are counted as "+3". */

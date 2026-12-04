@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMatch, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { Phone, PhoneOff, Video } from 'lucide-react';
 import {
   Dialog,
@@ -16,10 +17,14 @@ import { callsApi } from '@/shared/api/client';
 import { useActiveCall } from './ActiveCallProvider';
 import type { RingState } from './CallViewPage';
 import { incomingWording } from './addPeople';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { inTheCall, whoIsIn, type CallPerson } from './prejoin';
+import { WhoIsHere } from './WhoIsHere';
 
 interface IncomingCall {
   callId: string;
   callerName: string;
+  callerId?: string;
   callType: string;
   channelId?: string;
   /** A stand-up ringing everybody it is for as it starts: callerName is its name. */
@@ -34,6 +39,26 @@ interface IncomingCall {
 
 /** How long to keep ringing before treating it as missed. */
 const RING_FOR_MS = 45_000;
+/** How often a ring looks again at who is in the call, as the screen before a call does. */
+const WHO_IS_IN_RECHECK_MS = 5_000;
+
+/**
+ * Who is in the call already, looked at again while it rings, so somebody
+ * joining meanwhile appears. The same details the screen before the call reads,
+ * so answering finds them there already.
+ */
+function useWhoIsIn(call: IncomingCall | null): CallPerson[] {
+  const { user } = useAuth();
+  const { data } = useQuery({
+    queryKey: ['call', call?.callId],
+    queryFn: () => callsApi.get(call!.callId).then((res) => res.data as { participants?: CallPerson[] }),
+    enabled: !!call,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: call ? WHO_IS_IN_RECHECK_MS : false,
+  });
+  return call ? inTheCall(data?.participants, user?.id, call.callerId) : [];
+}
 
 /**
  * Rings when somebody calls. Mounted once, above the whole app, so a call
@@ -95,6 +120,7 @@ export function IncomingCallDialog() {
               {
                 callId: payload.callId,
                 callerName: payload.callerName,
+                callerId: typeof payload.callerId === 'string' ? payload.callerId : undefined,
                 callType: payload.callType ?? 'video',
                 channelId: payload.channelId,
                 standing: payload.kind === 'standing',
@@ -157,6 +183,13 @@ export function IncomingCallDialog() {
     return stopRinging;
   }, [call, stopRinging, dismiss]);
 
+  // Shown when it says more than the ring does: a ring from somebody adding you
+  // already names who is in it, and saying it again adds only faces. Whoever
+  // comes in while it rings does add somebody, and then it shows.
+  const inIt = useWhoIsIn(call);
+  const named = new Set([call?.callerName, ...(call?.with ?? [])]);
+  const present = inIt.some((p) => !named.has(p.userName)) ? inIt : [];
+
   const answer = () => {
     const id = call!.callId;
     const standing = call!.standing;
@@ -210,6 +243,14 @@ export function IncomingCallDialog() {
             {call && incomingWording(call.callerName, call)}
           </DialogDescription>
         </DialogHeader>
+        {present.length > 0 && (
+          <WhoIsHere
+            people={present}
+            sentence={whoIsIn(present.map((p) => p.userName))}
+            label="Who is in the call"
+            className="rounded-lg bg-muted/50 px-3 py-2"
+          />
+        )}
         <DialogFooter className="gap-2 sm:justify-center">
           <Button variant="outline" onClick={decline}>
             <PhoneOff className="mr-2 h-4 w-4" />

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -51,6 +52,11 @@ var unsafeDBName = regexp.MustCompile(`[^a-z0-9_]`)
 // starting state a migration test cannot use.
 func newMigrateFixture(t *testing.T) *migrateFixture {
 	t.Helper()
+	// Each test migrates a database of its own, about ten seconds for every
+	// migration there is, so they run side by side. One after another they came
+	// near go test's ten minutes for the package when make check runs every
+	// package at once, and the test running at the deadline was blamed for it.
+	t.Parallel()
 
 	templateDSN := os.Getenv(envTestDatabaseURL)
 	if templateDSN == "" {
@@ -62,10 +68,15 @@ func newMigrateFixture(t *testing.T) *migrateFixture {
 		t.Fatalf("parse %s: %v", envTestDatabaseURL, err)
 	}
 
+	// Cut short for Postgres, with a hash of the whole name so that two tests
+	// whose names begin alike, running at once, never share a database.
 	name := "migratefix_" + unsafeDBName.ReplaceAllString(strings.ToLower(t.Name()), "_")
-	if len(name) > 60 {
-		name = name[:60]
+	if len(name) > 50 {
+		name = name[:50]
 	}
+	sum := fnv.New32a()
+	_, _ = sum.Write([]byte(t.Name()))
+	name = fmt.Sprintf("%s_%08x", name, sum.Sum32())
 
 	adminCfg := cfg.Copy()
 	adminCfg.Database = "postgres"
@@ -159,8 +170,14 @@ func (f *migrateFixture) conn() *pgx.Conn {
 // migrated this database.
 func (f *migrateFixture) recorded() (version int64, dirty bool, present bool) {
 	f.t.Helper()
-	c := f.conn()
 	ctx := context.Background()
+	// Its own connection, closed straight away: downTo asks once a step, and a
+	// connection kept for the whole test each time held dozens open per test.
+	c, err := pgx.Connect(ctx, f.dsn)
+	if err != nil {
+		f.t.Fatalf("connect %s: %v", f.dbName, err)
+	}
+	defer c.Close(ctx)
 
 	var exists bool
 	if err := c.QueryRow(ctx, `SELECT to_regclass('public.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
@@ -1394,5 +1411,34 @@ func TestCallNamesMigrationClearsOnlyConversationNames(t *testing.T) {
 	f.mustRun("up")
 	if got := titles()["f4"]; got != "<none>" {
 		t.Errorf("up again from there: %q", got)
+	}
+}
+
+// Every command closes what it opened. The database driver held a connection
+// of its own that nothing closed, so each command left one open until the
+// process ended; the migration tests, running side by side, ran Postgres out of
+// connections with them.
+func TestCommandsLeaveNoConnectionOpen(t *testing.T) {
+	f := newMigrateFixture(t)
+	f.mustRun("up")
+	f.mustRun("version")
+	f.mustRun("down")
+	f.mustRun("up")
+
+	c := f.conn()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var open int
+		if err := c.QueryRow(context.Background(),
+			`SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, f.dbName).Scan(&open); err != nil {
+			t.Fatalf("count connections: %v", err)
+		}
+		if open == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections to %s are still open after the commands finished", open, f.dbName)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

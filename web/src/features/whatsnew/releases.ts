@@ -26,6 +26,23 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-04-popout',
+    date: '2026-12-04',
+    title: 'A call that floats over everything',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'The call stays on top while you present',
+        body: 'In Chrome and Edge on a computer, leaving the TeamUp tab during a call pops the call out into a small window of its own that stays on top of your other tabs and apps, so when you share a tab or switch to a document you still see everybody. It has your microphone, camera and share buttons, and Leave. Come back to the tab and the call is back in it. Pop out, at the top of a call, does the same any time.',
+      },
+      {
+        area: 'meetings',
+        title: 'See who is in a call before you answer',
+        body: 'When somebody rings you into a call that people are already in, the ring shows their faces and says who they are, such as "Olivia and Pat are in the call", and adds whoever comes in while it rings.',
+      },
+    ],
+  },
+  {
     id: '2026-12-02-smartnames',
     date: '2026-12-02',
     title: 'Calls named after who is in them',

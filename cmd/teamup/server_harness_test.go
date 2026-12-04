@@ -382,7 +382,10 @@ func (s *testServer) slowBodyRequest(ctx context.Context, over time.Duration) <-
 	go func() {
 		// Headers and an opening fragment go immediately, so the handler is
 		// entered and blocks reading the rest.
-		_, _ = io.WriteString(pw, `{"email":"nobody@teamup.test","pass`)
+		// An address of its own each time: wrong passwords are counted per
+		// address for fifteen minutes, so one shared by every run was locked
+		// out after a few runs close together and answered 429, not 401.
+		_, _ = fmt.Fprintf(pw, `{"email":"nobody-%d@teamup.test","pass`, time.Now().UnixNano())
 		time.Sleep(over)
 		_, _ = io.WriteString(pw, `word":"not-the-password"}`)
 		_ = pw.Close()
