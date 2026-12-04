@@ -1109,7 +1109,9 @@ function CallFrame({
               )}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
-              {canPopOut && !popped && <PopOutButton onClick={() => void popOut()} />}
+              {/* Not on a phone, which has no floating window, and where the name
+                  needs the room. */}
+              {canPopOut && !popped && <PopOutButton className="hidden sm:inline-flex" onClick={() => void popOut()} />}
               <Button
                 variant="ghost"
                 size="icon"
