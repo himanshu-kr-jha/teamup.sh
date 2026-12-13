@@ -40,6 +40,13 @@ REDIS_IMAGE=redis:7-alpine
 MINIO_IMAGE=cgr.dev/chainguard/minio@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b
 LIVEKIT_IMAGE=livekit/livekit-server:v1.13.11
 MAILPIT_IMAGE=axllent/mailpit:v1.21.8
+EGRESS_IMAGE=livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
+# LiveKit, the recorder (Egress) and MinIO find each other on this network:
+# Egress takes its work from LiveKit through Redis, and uploads to MinIO.
+NETWORK="$PREFIX-net"
+# LiveKit's and Egress's own Redis database, apart from the app's (0, and 9 for
+# the browser tests, which run.sh empties).
+LIVEKIT_REDIS_DB=14
 
 say() { printf '%s\n' "$*"; }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]; }
@@ -71,7 +78,48 @@ webhook:
   api_key: "devkey"
   urls:
     - http://host.docker.internal:${E2E_PORT}/api/livekit/webhook
+redis:
+  address: ${PREFIX}-redis:6379
+  db: ${LIVEKIT_REDIS_DB}
 EOF
+}
+
+# The recorder shares LiveKit's network namespace, so it reaches LiveKit, and
+# the media LiveKit offers on 127.0.0.1, exactly as a browser on this machine
+# does. cpu_cost is low so a laptop's cores never turn a test recording down.
+egress_config() {
+  cat <<EOF
+api_key: devkey
+api_secret: devsecret
+ws_url: ws://127.0.0.1:7880
+insecure: true
+health_port: 9090
+redis:
+  address: ${PREFIX}-redis:6379
+  db: ${LIVEKIT_REDIS_DB}
+logging:
+  level: info
+cpu_cost:
+  max_cpu_utilization: 0.95
+  room_composite_cpu_cost: 0.5
+  web_cpu_cost: 0.5
+  track_composite_cpu_cost: 0.5
+  track_cpu_cost: 0.25
+EOF
+}
+
+# Joins a container to the services' network, once.
+on_network() {
+  docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null
+  if ! docker inspect -f '{{json .NetworkSettings.Networks}}' "$1" | grep -q "\"$NETWORK\""; then
+    docker network connect "$NETWORK" "$1"
+  fi
+}
+
+# A LiveKit made before it used Redis cannot hand work to the recorder, so it
+# is made again, with the recorder, which lives in its network namespace.
+livekit_current() {
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$PREFIX-livekit" 2>/dev/null | grep -q "db: ${LIVEKIT_REDIS_DB}"
 }
 
 # Over TCP, not the socket: on first boot Postgres runs a temporary server on the
@@ -135,14 +183,23 @@ up() {
     -c max_connections="$PG_MAX_CONNECTIONS"
   enough_connections
   ensure "$PREFIX-redis" -p "127.0.0.1:$E2E_REDIS_SERVICE_PORT:6379" "$REDIS_IMAGE"
+  on_network "$PREFIX-redis"
   ensure "$PREFIX-minio" -p "127.0.0.1:$E2E_MINIO_SERVICE_PORT:9000" \
     -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin "$MINIO_IMAGE" server /data
+  on_network "$PREFIX-minio"
+  if exists "$PREFIX-livekit" && ! livekit_current; then
+    docker rm -f "$PREFIX-egress" "$PREFIX-livekit" >/dev/null 2>&1 || true
+    say "  $PREFIX-livekit made again, to hand recordings to the recorder through Redis"
+  fi
   # One TCP and one UDP port for media. Never publish a UDP range: Docker makes a
   # process per port, and a range of thousands takes minutes and gigabytes.
-  ensure "$PREFIX-livekit" --add-host host.docker.internal:host-gateway \
+  ensure "$PREFIX-livekit" --network "$NETWORK" --add-host host.docker.internal:host-gateway \
     -p "127.0.0.1:$E2E_LIVEKIT_SERVICE_PORT:7880" \
     -p "127.0.0.1:$E2E_LIVEKIT_TCP_PORT:$E2E_LIVEKIT_TCP_PORT/tcp" -p "127.0.0.1:$E2E_LIVEKIT_UDP_PORT:$E2E_LIVEKIT_UDP_PORT/udp" \
     -e LIVEKIT_CONFIG="$(livekit_config)" "$LIVEKIT_IMAGE"
+  # The recorder, for the recording specs. Headless Chrome needs SYS_ADMIN.
+  ensure "$PREFIX-egress" --network "container:$PREFIX-livekit" --cap-add SYS_ADMIN \
+    -e EGRESS_CONFIG_BODY="$(egress_config)" "$EGRESS_IMAGE"
   ensure "$PREFIX-mailpit" -p "127.0.0.1:$E2E_MAILPIT_SMTP_PORT:1025" -p "127.0.0.1:$E2E_MAILPIT_API_PORT:8025" \
     "$MAILPIT_IMAGE" --smtp-auth-accept-any --smtp-auth-allow-insecure
   if [ ! -f "$ROOT/cmd/teamup/web/dist/index.html" ]; then
@@ -161,13 +218,16 @@ status() {
     if running "$name"; then state="running"; else state="not running"; fi
     printf '  %-26s %-12s 127.0.0.1:%s\n' "$name" "$state" "${s##*:}"
   done
+  if running "$PREFIX-egress"; then state="running"; else state="not running"; fi
+  printf '  %-26s %-12s %s\n' "$PREFIX-egress" "$state" "in LiveKit's network"
 }
 
 down() {
   say "Removing the test services"
-  for s in pg redis minio livekit mailpit; do
+  for s in egress pg redis minio livekit mailpit; do
     docker rm -f "$PREFIX-$s" >/dev/null 2>&1 && say "  $PREFIX-$s removed" || true
   done
+  docker network rm "$NETWORK" >/dev/null 2>&1 || true
 }
 
 case "${1:-}" in

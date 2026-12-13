@@ -57,6 +57,10 @@ export TEAMUP_REDIS_URL="$REDIS_URL"
 export TEAMUP_MINIO_ENDPOINT="${E2E_MINIO_ENDPOINT:-localhost:9000}" TEAMUP_MINIO_ACCESS_KEY=minioadmin TEAMUP_MINIO_SECRET_KEY=minioadmin
 export TEAMUP_MINIO_BUCKET="${E2E_MINIO_BUCKET:-teamup}" TEAMUP_MINIO_SECURE=false
 export TEAMUP_LIVEKIT_URL="${E2E_LIVEKIT_URL:-http://localhost:7880}" TEAMUP_LIVEKIT_API_KEY=devkey TEAMUP_LIVEKIT_API_SECRET=devsecret
+# The recorder (scripts/test-services.sh runs <prefix>-egress) uploads to MinIO
+# on the services' own network; each organization still turns recording on.
+export TEAMUP_RECORDING_ENABLED=true
+export TEAMUP_RECORDING_STORAGE_ENDPOINT="http://${E2E_MINIO_CONTAINER:-teamup-cal-test-minio}:9000"
 export TEAMUP_AUTH_SECRET="e2e-secret-e2e-secret-e2e-secret-0123456789" TEAMUP_INSECURE_COOKIES=true
 export TEAMUP_AUTO_SETUP=true TEAMUP_SETUP_ORG_NAME="E2E Org" TEAMUP_SETUP_ORG_SUBDOMAIN=e2e
 export TEAMUP_SETUP_ADMIN_NAME="Olivia Owner" TEAMUP_SETUP_ADMIN_EMAIL=owner@e2e.test TEAMUP_SETUP_ADMIN_PASSWORD="Owner-pass-12345"
