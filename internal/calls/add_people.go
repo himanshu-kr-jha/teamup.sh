@@ -124,7 +124,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 			// organization or have left: a ring is a way into this room.
 			return nil, apperrors.New(apperrors.CodeBadRequest, "somebody you chose is not a member of this organization")
 		}
-		name := s.DisplayName(ctx, id)
+		name := s.DisplayName(ctx, orgID, id)
 		in, err := s.inCallNow(ctx, call, id)
 		if err != nil {
 			return nil, err
@@ -177,7 +177,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 		}
 	}
 
-	ringerName := s.DisplayName(ctx, ringerID)
+	ringerName := s.DisplayName(ctx, orgID, ringerID)
 	asCall := &Call{
 		ID: call.ID, OrgID: call.OrgID, ChannelID: call.ChannelID, RoomName: call.RoomName,
 		CallType: call.CallType, Status: call.Status, CreatedBy: call.CreatedBy,
@@ -187,11 +187,11 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 	free, away := s.splitOnLeave(ctx, orgID, targets)
 	free, busy := s.splitBusy(ctx, asCall, free)
 	for id, back := range away {
-		result = append(result, RungPerson{UserID: id, Name: s.DisplayName(ctx, id), Status: RingOnLeave, BackOn: back})
+		result = append(result, RungPerson{UserID: id, Name: s.DisplayName(ctx, orgID, id), Status: RingOnLeave, BackOn: back})
 		s.endAddedRing(ctx, call, id, RingOnLeave, nil)
 	}
 	for _, id := range busy {
-		result = append(result, RungPerson{UserID: id, Name: s.DisplayName(ctx, id), Status: RingBusy})
+		result = append(result, RungPerson{UserID: id, Name: s.DisplayName(ctx, orgID, id), Status: RingBusy})
 		s.endAddedRing(ctx, call, id, RingBusy, nil)
 	}
 	if len(free) == 0 {
@@ -202,7 +202,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 	with := []string{}
 	for _, id := range present {
 		if id != ringerID {
-			if name := s.DisplayName(ctx, id); name != "" {
+			if name := s.DisplayName(ctx, orgID, id); name != "" {
 				with = append(with, name)
 			}
 		}
@@ -211,7 +211,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 
 	inCall := append(present, ringerID)
 	for _, id := range free {
-		name := s.DisplayName(ctx, id)
+		name := s.DisplayName(ctx, orgID, id)
 		result = append(result, RungPerson{UserID: id, Name: name, Status: "ringing"})
 		if s.broadcaster == nil {
 			continue
@@ -234,7 +234,7 @@ func (s *Service) RingInto(ctx context.Context, orgID, callID, ringerID uuid.UUI
 		}
 		frame := protocol.NewMessage(protocol.TypeCallAdding, map[string]any{
 			"callId": call.ID.String(), "userId": id.String(), "name": name,
-			"by": ringerName, "reachable": s.isReachable(id.String()),
+			"by": ringerName, "reachable": s.isReachable(orgID, id.String()),
 		})
 		for _, to := range distinct(inCall) {
 			s.broadcaster.BroadcastToUser(to.String(), frame)
@@ -352,7 +352,7 @@ func (s *Service) tellRingResult(ctx context.Context, call *CallModel, userID uu
 	}
 	frame := protocol.NewMessage(protocol.TypeCallRingResult, map[string]any{
 		"callId": call.ID.String(), "userId": userID.String(),
-		"name": s.DisplayName(ctx, userID), "outcome": outcome,
+		"name": s.DisplayName(ctx, call.OrgID, userID), "outcome": outcome,
 	})
 	for _, id := range distinct(to) {
 		if id != userID {
@@ -473,7 +473,7 @@ func distinct(ids []uuid.UUID) []uuid.UUID {
 
 // othersInCall names who is in a call apart from the caller and the person
 // being rung, for a ring delivered late.
-func (s *Service) othersInCall(ctx context.Context, callID, callerID, userID uuid.UUID) []string {
+func (s *Service) othersInCall(ctx context.Context, orgID, callID, callerID, userID uuid.UUID) []string {
 	present, err := s.peopleInCallNow(ctx, callID)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("could not tell who is in a call")
@@ -482,7 +482,7 @@ func (s *Service) othersInCall(ctx context.Context, callID, callerID, userID uui
 	names := []string{}
 	for _, id := range present {
 		if id != callerID && id != userID {
-			if name := s.DisplayName(ctx, id); name != "" {
+			if name := s.DisplayName(ctx, orgID, id); name != "" {
 				names = append(names, name)
 			}
 		}

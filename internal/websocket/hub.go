@@ -218,6 +218,11 @@ func (h *Hub) NodeID() string { return h.nodeID }
 // writing the same registry.
 func (h *Hub) sessionID(conn *Connection) string { return h.nodeID + ":" + conn.ID }
 
+// sessionSubject is what the shared registry files a person's sockets under.
+// It carries the organization, so a question about somebody asked from another
+// organization finds nothing.
+func sessionSubject(orgID, userID string) string { return orgID + ":" + userID }
+
 // Run reaps dead connections until Stop is called.
 //
 // The stop channel is what lets the goroutine end: this used to be a for/select
@@ -269,7 +274,7 @@ func (h *Hub) Register(conn *Connection) {
 	// so that a concurrent unregister on another replica counting what is left
 	// can already see it.
 	if h.sessions != nil {
-		if err := h.sessions.AddSession(conn.UserID(), h.sessionID(conn)); err != nil {
+		if err := h.sessions.AddSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn)); err != nil {
 			h.logger.Warn().Err(err).
 				Str("user", conn.UserID()).
 				Msg("could not record the session: the other replicas may not see this person as reachable")
@@ -343,7 +348,7 @@ func (h *Hub) Unregister(conn *Connection) {
 	// cleanupStaleConnections for the other half of that rule.
 	lastAnywhere := wentOffline
 	if h.sessions != nil {
-		remaining, err := h.sessions.RemoveSession(conn.UserID(), h.sessionID(conn))
+		remaining, err := h.sessions.RemoveSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn))
 		if err != nil {
 			// Fall back to the local answer, which is what this did before the
 			// registry existed. Redis being unreachable means SetOffline below
@@ -398,19 +403,32 @@ func (h *Hub) SetCallInviteDeliverer(c CallInviteDeliverer) { h.calls = c }
 // only asked about people this process cannot see. It fails towards "not
 // connected", which is what the callers already fail towards: a duplicate
 // notification rather than a missing one.
-func (h *Hub) IsConnected(userID string) bool {
-	local := h.hasLocalConnections(userID)
+func (h *Hub) IsConnected(orgID, userID string) bool {
+	local := h.hasLocalConnectionsIn(orgID, userID)
 	if local || h.sessions == nil {
 		return local
 	}
 
-	connected, err := h.sessions.AnySession(userID)
+	connected, err := h.sessions.AnySession(sessionSubject(orgID, userID))
 	if err != nil {
 		h.logger.Warn().Err(err).Str("user", userID).
 			Msg("could not ask whether they are connected elsewhere; assuming not")
 		return false
 	}
 	return connected
+}
+
+// hasLocalConnectionsIn is hasLocalConnections for one organization: a socket
+// opened under another organization's claims does not count.
+func (h *Hub) hasLocalConnectionsIn(orgID, userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, conn := range h.userConns[userID] {
+		if conn.OrgID() == orgID {
+			return true
+		}
+	}
+	return false
 }
 
 // hasLocalConnections reports whether this process still holds a socket for
@@ -936,7 +954,7 @@ func (c *Connection) heartbeat() error {
 	// as connected for ever, on every other replica, with nobody left to
 	// correct it.
 	if c.hub.sessions != nil {
-		if err := c.hub.sessions.TouchSession(c.userID, c.hub.sessionID(c)); err != nil {
+		if err := c.hub.sessions.TouchSession(sessionSubject(c.orgID, c.userID), c.hub.sessionID(c)); err != nil {
 			c.logger.Debug().Err(err).Str("conn", c.ID).Msg("could not refresh the session claim")
 		}
 	}

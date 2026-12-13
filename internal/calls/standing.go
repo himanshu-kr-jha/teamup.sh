@@ -583,7 +583,7 @@ func (s *Service) JoinStandingMeeting(ctx context.Context, orgID, id, userID uui
 		return nil, err
 	}
 
-	out.Token, err = s.GetDeviceToken(ctx, out.RoomName, userID.String(), from, s.DisplayName(ctx, userID))
+	out.Token, err = s.GetDeviceToken(ctx, out.RoomName, userID.String(), from, s.DisplayName(ctx, orgID, userID))
 	if err != nil {
 		return nil, err
 	}

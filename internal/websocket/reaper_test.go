@@ -91,7 +91,7 @@ func TestAConnectionThatStoppedAnsweringIsReaped(t *testing.T) {
 
 	hub.cleanupStaleConnections()
 
-	if hub.IsConnected("user-dead") {
+	if hub.IsConnected("org-1", "user-dead") {
 		t.Error("a connection that stopped answering is still registered")
 	}
 	if !pres.wentOffline("user-dead") {
@@ -116,7 +116,7 @@ func TestAConnectionThatIsStillAnsweringIsLeftAlone(t *testing.T) {
 
 	hub.cleanupStaleConnections()
 
-	if !hub.IsConnected("user-live") {
+	if !hub.IsConnected("org-1", "user-live") {
 		t.Error("a connection that is answering was reaped")
 	}
 	if pres.wentOffline("user-live") {
@@ -150,7 +150,7 @@ func TestAnsweringThePingKeepsAConnectionAlive(t *testing.T) {
 
 	hub.cleanupStaleConnections()
 
-	if !hub.IsConnected("user-answers") {
+	if !hub.IsConnected("org-1", "user-answers") {
 		t.Error("a client that answered the ping was reaped anyway")
 	}
 }
@@ -192,7 +192,7 @@ func TestDisconnectingSomebodyClosesAllTheirSocketsAndNobodyElses(t *testing.T) 
 
 	hub.DisconnectUser("user-gone")
 
-	if hub.IsConnected("user-gone") {
+	if hub.IsConnected("org-1", "user-gone") {
 		t.Error("they are still connected")
 	}
 	for _, conn := range []*Connection{laptop, phone} {
@@ -202,7 +202,7 @@ func TestDisconnectingSomebodyClosesAllTheirSocketsAndNobodyElses(t *testing.T) 
 			t.Errorf("%s was never stopped", conn.ID)
 		}
 	}
-	if !hub.IsConnected("user-stays") {
+	if !hub.IsConnected("org-1", "user-stays") {
 		t.Error("somebody else lost their socket")
 	}
 	if other.ctx.Err() != nil {

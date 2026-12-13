@@ -168,7 +168,7 @@ func (s *Service) announceRename(ctx context.Context, call *CallModel, actor uui
 		people = append(people, actor.String())
 	}
 	msg := protocol.NewMessage(protocol.TypeCallRenamed, protocol.CallRenamedPayload{
-		CallID: call.ID.String(), Title: title, By: s.DisplayName(ctx, actor), ByID: actor.String(),
+		CallID: call.ID.String(), Title: title, By: s.DisplayName(ctx, call.OrgID, actor), ByID: actor.String(),
 	})
 	for _, id := range people {
 		s.broadcaster.BroadcastToUser(id, msg)

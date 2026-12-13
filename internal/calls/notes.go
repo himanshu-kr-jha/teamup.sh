@@ -231,7 +231,7 @@ func (s *Service) SetNotes(ctx context.Context, orgID, callID, userID uuid.UUID,
 	if recent >= notesBurst {
 		return NotesState{}, ErrNotesTooFast
 	}
-	name := s.DisplayName(ctx, userID)
+	name := s.DisplayName(ctx, orgID, userID)
 	at := s.clock().UTC().Truncate(time.Microsecond)
 	if _, err := tx.Exec(ctx, `UPDATE calls SET notes_on = $2, updated_at = NOW() WHERE id = $1`, callID, on); err != nil {
 		return NotesState{}, fmt.Errorf("turn notes on or off: %w", err)
