@@ -68,3 +68,5 @@ Still missing: no detection or repair path for an install that already has a loo
 The Status line above says completed, but these two items are not done.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 9.
+
+2026-12-13, built in the December backend hardening batch (section 9): a reachability test after concurrent moves, and migration 0066 breaks any existing loop at its oldest member.

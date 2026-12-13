@@ -106,3 +106,5 @@ Still missing: unattended setup still requires oidcProvider (internal/wizard/sta
 Also still unvalidated: TEAMUP_ENV itself and TEAMUP_ALLOWED_WS_ORIGINS.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 5 (the oidcProvider item is in section 6).
+
+2026-12-13, built in the December backend hardening batch (sections 4 to 6): `TEAMUP_ENV` must be development, test or production, production needs an https `TEAMUP_BASE_URL` that is not this machine and a `TEAMUP_AUTH_SECRET`, WebSocket origins are validated, a missing VAPID keypair warns once, and unattended setup no longer needs an identity provider.

@@ -154,3 +154,5 @@ There is no Hub.Shutdown and no StatusGoingAway anywhere in internal/websocket o
 The token-expiry path in WSHandler still calls conn.cancel() before wsConn.Close (internal/websocket/hub.go:1032-1034), so that close frame is lost too.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 7.
+
+2026-12-13, built in the December backend hardening batch (section 7): `Hub.CloseAll` sends 1001 "server restarting" on shutdown, the token-expiry timer closes before it cancels so clients see 1008, and the web client renews its session after a 1008.
