@@ -113,7 +113,9 @@ func TestEverythingUpIsOperationalWithFullUptime(t *testing.T) {
 	if r.Overall != "operational" || !r.HistoryAvailable {
 		t.Fatalf("got %+v", r)
 	}
-	if len(r.Components) != len(Components) {
+	// Every component this installation has, and "app"; the recorder is not
+	// set up in this world, so it is left out.
+	if len(r.Components) != len(w.up)+1 {
 		t.Fatalf("every component reported: %d", len(r.Components))
 	}
 	calls := row(t, r, "livekit")

@@ -196,6 +196,9 @@ type Config struct {
 	RecordingEnabled       bool `env:"TEAMUP_RECORDING_ENABLED" envDefault:"false"`
 	RecordingMaxConcurrent int  `env:"TEAMUP_RECORDING_MAX_CONCURRENT" envDefault:"1"`
 	RecordingMaxMinutes    int  `env:"TEAMUP_RECORDING_MAX_MINUTES" envDefault:"180"`
+	// Where the recorder (LiveKit Egress) answers its health check, for the
+	// status page. Empty leaves the recorder off the page.
+	RecorderHealthURL string `env:"TEAMUP_RECORDER_HEALTH_URL"`
 
 	// Auth
 	AuthIssuer   string `env:"TEAMUP_AUTH_ISSUER" envDefault:"teamup"`
@@ -760,12 +763,23 @@ func runServer(cmd *cobra.Command, args []string) error {
 	readiness := observability.NewReadiness(readyDeps...)
 	readyHandler := readiness.Handler
 
+	// The recorder is on the status page of a server that records, but not in
+	// readiness: an instance whose recorder is down still serves everything else.
+	var recorder *observability.Readiness
+	if cfg.RecordingEnabled && cfg.RecorderHealthURL != "" {
+		recorder = observability.NewReadiness(observability.HTTPCheck("recorder", cfg.RecorderHealthURL))
+	}
+
 	// The public status page reads the same checks, and keeps a day of them.
 	statusService := status.NewService(func(ctx context.Context) map[string]bool {
 		resp, _ := readiness.Evaluate(ctx)
-		out := make(map[string]bool, len(resp.Checks))
+		out := make(map[string]bool, len(resp.Checks)+1)
 		for name, check := range resp.Checks {
 			out[name] = check.Status == "pass"
+		}
+		if recorder != nil {
+			_, up := recorder.Evaluate(ctx)
+			out["recorder"] = up
 		}
 		return out
 	}, status.NewRedisStore(redisClient), logger)
