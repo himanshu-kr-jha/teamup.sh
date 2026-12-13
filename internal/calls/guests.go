@@ -371,7 +371,7 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 	m := &GuestMeeting{Title: "Meeting", StartsAt: call.ScheduledStart, EndsAt: call.ScheduledEnd,
 		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct,
 		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled", Repeats: call.Repeats,
-		Recording: call.RecordingStatus != nil && *call.RecordingStatus == "recording"}
+		Recording: call.Recording != nil}
 	if name, err := callname.ForGuest(ctx, s.db, link.orgID, call.ID); err == nil {
 		m.Title = name
 	}

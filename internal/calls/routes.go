@@ -39,6 +39,11 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/calls/:id/video-paused", h.putVideoPaused)
 	rg.PUT("/calls/:id/title", h.renameCall)
 	rg.DELETE("/calls/:id/record", h.StopRecording)
+	rg.GET("/calls/:id/recordings", h.listRecordings)
+	rg.GET("/calls/:id/recordings/:rid/url", h.recordingLink)
+	rg.DELETE("/calls/:id/recordings/:rid", h.deleteRecording)
+	rg.GET("/recording-settings", h.getRecordingSettings)
+	rg.PUT("/recording-settings", h.putRecordingSettings)
 
 	rg.GET("/calls/:id/log", h.GetCallLog)
 	rg.GET("/calls/:id/notes", h.getNotes)
@@ -442,7 +447,7 @@ func (s *Service) callAsSeenBy(ctx context.Context, orgID uuid.UUID, call *CallM
 // writes the refusal itself.
 func (h *Handler) mayRecord(c *gin.Context) (orgID, userID, id uuid.UUID, ok bool) {
 	if !auth.GetUserFromContext(c).Can(auth.PermCallsRecord) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "you may not record calls"})
+		recordingError(c, ErrMayNotRecord, "")
 		return orgID, userID, id, false
 	}
 	if orgID, userID, ok = caller(c); !ok {
@@ -586,9 +591,9 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	call, err := h.service.StartRecording(ctx, orgID, id)
+	call, err := h.service.StartRecordingBy(ctx, orgID, id, userID)
 	if err != nil {
-		httpx.Error(c, err, "failed to start recording")
+		recordingError(c, err, "failed to start recording")
 		return
 	}
 	view, err := h.service.callAsSeenBy(ctx, orgID, call, userID, isAdmin(c))
@@ -600,12 +605,12 @@ func (h *Handler) StartRecording(c *gin.Context) {
 }
 
 func (h *Handler) StopRecording(c *gin.Context) {
-	orgID, _, id, ok := h.mayRecord(c)
+	orgID, userID, id, ok := h.mayRecord(c)
 	if !ok {
 		return
 	}
-	if err := h.service.StopRecording(c.Request.Context(), orgID, id); err != nil {
-		httpx.Error(c, err, "failed to stop recording")
+	if err := h.service.StopRecordingBy(c.Request.Context(), orgID, id, userID); err != nil {
+		recordingError(c, err, "failed to stop recording")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "recording stopped"})

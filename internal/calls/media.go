@@ -31,6 +31,12 @@ type mediaServer interface {
 	RemoveParticipant(ctx context.Context, room, identity string) error
 	// StartRecording starts composing a room into a file and names the job.
 	StartRecording(ctx context.Context, req *livekit.RoomCompositeEgressRequest) (string, error)
+	// StopRecording stops one recording job by its id. A job LiveKit does not
+	// know, or one already over, is not an error.
+	StopRecording(ctx context.Context, egressID string) error
+	// EgressRunning says whether LiveKit still has a recording job going: starting,
+	// recording or uploading its file.
+	EgressRunning(ctx context.Context, egressID string) (bool, error)
 	// SendData delivers a packet from the server to everybody in a room, on a
 	// topic. A room that does not exist is not an error.
 	SendData(ctx context.Context, room, topic string, data []byte) error
@@ -93,6 +99,39 @@ func (l liveKit) StartRecording(ctx context.Context, req *livekit.RoomCompositeE
 		return "", err
 	}
 	return info.EgressId, nil
+}
+
+func (l liveKit) StopRecording(ctx context.Context, egressID string) error {
+	if l.s.egressService == nil {
+		return errNoMedia
+	}
+	_, err := l.s.egressService.StopEgress(ctx, &livekit.StopEgressRequest{EgressId: egressID})
+	var te twirp.Error
+	if errors.As(err, &te) && (te.Code() == twirp.NotFound || te.Code() == twirp.FailedPrecondition) {
+		// Not there, or already ending: either way it is not recording.
+		return nil
+	}
+	return err
+}
+
+func (l liveKit) EgressRunning(ctx context.Context, egressID string) (bool, error) {
+	if l.s.egressService == nil {
+		return false, errNoMedia
+	}
+	res, err := l.s.egressService.ListEgress(ctx, &livekit.ListEgressRequest{EgressId: egressID})
+	if twirpNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, info := range res.GetItems() {
+		switch info.GetStatus() {
+		case livekit.EgressStatus_EGRESS_STARTING, livekit.EgressStatus_EGRESS_ACTIVE, livekit.EgressStatus_EGRESS_ENDING:
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (l liveKit) SendData(ctx context.Context, room, topic string, data []byte) error {
