@@ -443,7 +443,7 @@ test.describe('decision 38: adding yourself to a task', () => {
     await sam.page.getByRole('button', { name: 'Follow this task' }).click();
     await expect.poll(async () => ((await owner.get(`/tasks/${task.id}/watchers`)) as any).users.map((u: any) => u.userId)).toContain(idOf('sam'));
 
-    await openTasks(sam.page);
+    await openTasks(sam.page, '?tab=overview');
     await expect(sam.page.getByRole('main').getByText(title)).toHaveCount(0);
 
     await owner.post(`/tasks/${task.id}/watchers`, { userId: idOf('sam') });

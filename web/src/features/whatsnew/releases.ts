@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-mine-first',
+    date: '2026-12-13',
+    title: 'Your own tasks come first',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Tasks opens on the board, with your work on top',
+        body: 'The Tasks page now opens on the board, on All tasks. In every column the tasks assigned to you come first, then the ones you follow, then a line saying "Everyone else" and the rest. Yours have a coloured stripe and a tint, and say why they are yours, "Assigned to you" or "Following". Pick My tasks and TeamUp remembers it next time. Overview is still a tab away.',
+        link: '/tasks',
+      },
+    ],
+  },
+  {
     id: '2026-12-04-popout',
     date: '2026-12-04',
     title: 'A call that floats over everything',
