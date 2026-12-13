@@ -49,15 +49,15 @@ test.describe('1. employee sees only their own work', () => {
     await expect(page.getByLabel('Filter by team')).toHaveCount(0);
   });
 
-  test('Alice: a deep link to the scrum tab falls back to Overview', async ({ as }) => {
+  test('Alice: a deep link to the scrum tab falls back to the Board', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/tasks?tab=scrum');
     await expect(tabNames(page)).toHaveText(['Overview', 'Board']);
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toHaveCount(0);
     for (const tab of ['person', 'history', 'contribution']) {
       await page.goto(`/tasks?tab=${tab}`);
-      await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
     }
   });
 
