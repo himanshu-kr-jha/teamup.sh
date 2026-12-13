@@ -2,6 +2,7 @@ package calls
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -151,7 +152,33 @@ func (s *Service) RenameCall(ctx context.Context, orgID, callID, actor uuid.UUID
 	call.Title = &title
 	call.DisplayTitle = title
 	s.announceRename(ctx, call, actor, title)
+	s.tellRoomItsName(ctx, call)
 	return call, nil
+}
+
+// CallTitleTopic is the LiveKit data topic a call's new name goes out on. A
+// guest has no WebSocket, but is in the room, so this is how they hear it.
+const CallTitleTopic = "teamup.call-title"
+
+// tellRoomItsName sends everybody in the call's room its name as a guest reads
+// it. Signed-in people already have the WebSocket frame and ignore the topic.
+// The rename stands whether or not the room hears it: a guest who missed the
+// packet reads the name again when they reconnect.
+func (s *Service) tellRoomItsName(ctx context.Context, call *CallModel) {
+	if call.RoomName == "" {
+		return
+	}
+	name, err := callname.ForGuest(ctx, s.db, call.OrgID, call.ID)
+	if err != nil {
+		s.logger.Warn().Err(err).Str("room", call.RoomName).Msg("could not work out a call's new name for its guests")
+		return
+	}
+	payload, _ := json.Marshal(struct {
+		Title string `json:"title"`
+	}{name})
+	if err := s.mediaOf().SendData(ctx, call.RoomName, CallTitleTopic, payload); err != nil && !errors.Is(err, errNoMedia) {
+		s.logger.Warn().Err(err).Str("room", call.RoomName).Msg("could not tell a room its call was renamed")
+	}
 }
 
 // announceRename tells everybody in the call, and everybody it was for, its new
