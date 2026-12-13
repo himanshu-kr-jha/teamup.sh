@@ -792,7 +792,7 @@ function TaskCard({
         <div className="flex items-center gap-2">
           {task.assigneeName && (
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+              <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName={cn('text-[9px]', own.length > 0 && 'text-foreground')} decorative />
               <span className="truncate">{task.assigneeName}</span>
             </div>
           )}
