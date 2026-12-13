@@ -15,3 +15,10 @@ func Error(c *gin.Context, err error, fallback string) {
 	status := apperrors.HTTPStatus(err)
 	c.JSON(status, gin.H{"error": apperrors.PublicMessage(err, fallback)})
 }
+
+// Bind reads the request's JSON body into req, and answers 400 itself when it
+// cannot, returning false.
+// TODO(impl): product-gaps-dec section 2, criterion 2 - validator errors as fields keyed by JSON name.
+func Bind(c *gin.Context, req any) bool {
+	return false
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -1125,3 +1126,35 @@ func TestImportMembersRejectsAnAddressThatIsNotAnEmail(t *testing.T) {
 
 // everything is what an owner holds.
 var everything = []string{"*"}
+
+// Section 4, criterion 1 of product-gaps-dec: the server tidies an
+// organization's new name, and a rename never touches the subdomain.
+func TestRenamingTheOrganizationTidiesTheNameAndKeepsTheSubdomain(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	before, err := svc.GetOrganization(ctx, org.ID)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+
+	r := asUser(t, svc, org.ID.String(), org.OwnerID.String(), "owner")
+	req := httptest.NewRequest(http.MethodPatch, "/api/org", strings.NewReader(`{"name":"  Acme   Labs "}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("rename: got %d %s", w.Code, w.Body.String())
+	}
+
+	after, err := svc.GetOrganization(ctx, org.ID)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if after.Name != "Acme Labs" {
+		t.Errorf("name: got %q, want %q", after.Name, "Acme Labs")
+	}
+	if after.Subdomain != before.Subdomain || after.Subdomain == "" {
+		t.Errorf("subdomain changed: %q -> %q", before.Subdomain, after.Subdomain)
+	}
+}

@@ -89,3 +89,15 @@ func GetDetails(err error) map[string]any {
 	}
 	return nil
 }
+
+// Field is an error about one field of a request, keyed by its JSON name.
+// TODO(impl): product-gaps-dec section 2, criterion 1 - carry the field in AppError.Fields.
+func Field(code, field, message string) *AppError {
+	return New(code, message)
+}
+
+// Fields is an error about several fields of a request, keyed by their JSON names.
+// TODO(impl): product-gaps-dec section 2, criterion 1 - carry the fields in AppError.Fields.
+func Fields(code string, fields map[string]string) *AppError {
+	return New(code, "")
+}

@@ -42,3 +42,19 @@ export function callTabTitle(name: string, app = 'TeamUp'): string {
 export function firstNameOf(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
 }
+
+/** The LiveKit data topic a call's new name reaches guests on. */
+export const CALL_TITLE_TOPIC = 'teamup.call-title';
+
+/**
+ * The new name a packet carries, or null when it is not a rename the guest
+ * room should believe: only the server's packets, on their own topic, count.
+ * TODO(impl): product-gaps-dec section 6, criterion 3.
+ */
+export function callTitlePacket(
+  _payload: Uint8Array,
+  _from: { identity: string } | undefined,
+  _topic: string | undefined
+): string | null {
+  return null;
+}

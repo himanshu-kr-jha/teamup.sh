@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/testsupport"
 )
 
@@ -619,5 +621,139 @@ func TestWhoALeadMayAddToTheirTeam(t *testing.T) {
 				t.Errorf("on the team: %v, after a %d", added, tc.want)
 			}
 		})
+	}
+}
+
+// ── Product gaps, December: names are checked (section 2, section 4) ──────
+
+type fieldsAnswer struct {
+	Code   int
+	Error  string            `json:"error"`
+	Fields map[string]string `json:"fields"`
+	ID     uuid.UUID         `json:"id"`
+	Body   string
+}
+
+func sendOrgJSON(t *testing.T, r *gin.Engine, method, path string, body any) fieldsAnswer {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var out fieldsAnswer
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	out.Code, out.Body = w.Code, w.Body.String()
+	return out
+}
+
+// Section 2, criterion 8.
+func TestOrganizationTeamRoleAndProfileNamesAreChecked(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	r := asUser(t, svc, org.ID.String(), org.OwnerID.String(), "owner")
+
+	long101 := strings.Repeat("n", 101)
+	long61 := strings.Repeat("r", 61)
+
+	team := sendOrgJSON(t, r, http.MethodPost, "/api/teams", map[string]any{"name": "Checked Team"})
+	if team.Code != http.StatusCreated {
+		t.Fatalf("create a team: %d %s", team.Code, team.Body)
+	}
+	role := sendOrgJSON(t, r, http.MethodPost, "/api/roles", map[string]any{"name": "Checked Role", "permissions": []string{}})
+	if role.Code != http.StatusCreated {
+		t.Fatalf("create a role: %d %s", role.Code, role.Body)
+	}
+
+	for _, tc := range []struct {
+		what, method, path string
+		body               map[string]any
+	}{
+		{"an empty organization name", http.MethodPatch, "/api/org", map[string]any{"name": ""}},
+		{"an organization name of spaces", http.MethodPatch, "/api/org", map[string]any{"name": "   "}},
+		{"a 101-character organization name", http.MethodPatch, "/api/org", map[string]any{"name": long101}},
+		{"a new team with an empty name", http.MethodPost, "/api/teams", map[string]any{"name": ""}},
+		{"a new team with a 101-character name", http.MethodPost, "/api/teams", map[string]any{"name": long101}},
+		{"a team renamed to nothing", http.MethodPatch, "/api/teams/" + team.ID.String(), map[string]any{"name": "  "}},
+		{"a team renamed to 101 characters", http.MethodPatch, "/api/teams/" + team.ID.String(), map[string]any{"name": long101}},
+		{"an empty display name", http.MethodPatch, "/api/users/" + org.OwnerID.String(), map[string]any{"name": ""}},
+		{"a 101-character display name", http.MethodPatch, "/api/users/" + org.OwnerID.String(), map[string]any{"name": long101}},
+		{"a new role with an empty name", http.MethodPost, "/api/roles", map[string]any{"name": "", "permissions": []string{}}},
+		{"a new role with a 61-character name", http.MethodPost, "/api/roles", map[string]any{"name": long61, "permissions": []string{}}},
+		{"a role renamed to 61 characters", http.MethodPatch, "/api/roles/" + role.ID.String(), map[string]any{"name": long61}},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			got := sendOrgJSON(t, r, tc.method, tc.path, tc.body)
+			if got.Code != http.StatusBadRequest {
+				t.Errorf("want 400, got %d %s", got.Code, got.Body)
+			}
+			if got.Fields["name"] == "" {
+				t.Errorf("fields.name should say what is wrong: %s", got.Body)
+			}
+		})
+	}
+
+	// The limits themselves are allowed.
+	if got := sendOrgJSON(t, r, http.MethodPatch, "/api/teams/"+team.ID.String(), map[string]any{"name": strings.Repeat("n", 100)}); got.Code != http.StatusOK {
+		t.Errorf("a 100-character team name: want 200, got %d %s", got.Code, got.Body)
+	}
+	if got := sendOrgJSON(t, r, http.MethodPatch, "/api/roles/"+role.ID.String(), map[string]any{"name": strings.Repeat("r", 60)}); got.Code != http.StatusOK {
+		t.Errorf("a 60-character role name: want 200, got %d %s", got.Code, got.Body)
+	}
+
+	// Taken names are 409s that say so under the name.
+	if got := sendOrgJSON(t, r, http.MethodPost, "/api/teams", map[string]any{"name": "Taken Team"}); got.Code != http.StatusCreated {
+		t.Fatalf("create Taken Team: %d %s", got.Code, got.Body)
+	}
+	for _, tc := range []struct {
+		what, method, path string
+		body               map[string]any
+	}{
+		{"a new team with a taken name", http.MethodPost, "/api/teams", map[string]any{"name": "Taken Team"}},
+		{"a team renamed onto a taken name", http.MethodPatch, "/api/teams/" + team.ID.String(), map[string]any{"name": "Taken Team"}},
+		{"a new role with a taken name", http.MethodPost, "/api/roles", map[string]any{"name": strings.Repeat("r", 60), "permissions": []string{}}},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			got := sendOrgJSON(t, r, tc.method, tc.path, tc.body)
+			if got.Code != http.StatusConflict {
+				t.Errorf("want 409, got %d %s", got.Code, got.Body)
+			}
+			if got.Fields["name"] == "" {
+				t.Errorf("fields.name should say the name is taken: %s", got.Body)
+			}
+		})
+	}
+}
+
+// Section 4, criterion 2.
+func TestOnlyOrgSettingsMayRenameTheOrganization(t *testing.T) {
+	w := newPermissionWorld(t)
+	ctx := context.Background()
+	plain := testsupport.SeedUser(t, w.pool, w.org, "plain-rename@example.test", "member")
+	before, err := w.svc.GetOrganization(ctx, w.org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := w.do(t, w.as(t, plain), http.MethodPatch, "/api/org", map[string]string{"name": "Taken Over"})
+	if got.Code != http.StatusForbidden {
+		t.Errorf("a member without org.settings: want 403, got %d %s", got.Code, got.Body.String())
+	}
+	after, err := w.svc.GetOrganization(ctx, w.org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Name != before.Name {
+		t.Errorf("the name changed: %q -> %q", before.Name, after.Name)
+	}
+
+	// Whoever holds org.settings may.
+	mo := testsupport.SeedUser(t, w.pool, w.org, "settings-rename@example.test", "member")
+	w.give(t, mo, w.roleWith(t, "Settings keeper", auth.PermOrgSettings))
+	if got := w.do(t, w.as(t, mo), http.MethodPatch, "/api/org", map[string]string{"name": "Renamed By Settings"}); got.Code != http.StatusOK {
+		t.Errorf("with org.settings: want 200, got %d %s", got.Code, got.Body.String())
 	}
 }

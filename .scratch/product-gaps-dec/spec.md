@@ -426,11 +426,13 @@ While editing those two lines, "guest access" and "guest/external access" are co
 - File refusals are logged in the service at warn level, one line each, with no rate limit on the log.
 - The deferral is recorded as an ADR plus the two existing "not built" lists.
 
-## Questions for the owner
+## Owner decisions
 
-1. Should a channel name be unique across the whole organization, including private channels somebody cannot see, so that creating "payroll" can say "taken" when a private "Payroll" exists?
-   The spec does this (it is how Slack behaves, and it keeps @-mentions and search results unambiguous), at the cost of revealing that some channel by that name exists.
-   The alternative is uniqueness only among channels the creator can see, which never reveals anything but allows two channels with the same name.
+Decided by the owner on 2026-12-13:
+
+1. Channel names are unique across the whole organization, private channels included, ignoring case.
+   Creating "payroll" says "taken" when a private "Payroll" exists, even for somebody who cannot see it, and the message says only that the name is taken.
+2. Everything else follows the spec's own defaults, as listed under "Defaults chosen without asking".
 
 ## Out of scope
 

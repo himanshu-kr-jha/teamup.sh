@@ -1,8 +1,11 @@
 package chat
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -1916,5 +1920,216 @@ func TestWhatADeviceIsShownIsShortAndNeverEmpty(t *testing.T) {
 	last := pushes.wait(t).Body
 	if !strings.Contains(last, "Sent a file") {
 		t.Errorf("a message that is only a file should say so, got %q", last)
+	}
+}
+
+// ── Product gaps, December: channel names (section 2) ─────────────────────
+
+// asRoles is asMember with the caller's roles chosen, for the announcement
+// channel, which needs somebody who administers channels.
+func asRoles(t *testing.T, svc *Service, orgID, userID uuid.UUID, roles ...string) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	api := r.Group("/api")
+	api.Use(func(c *gin.Context) {
+		c.Set("org_id", orgID.String())
+		c.Set("user_id", userID.String())
+		c.Set("user_roles", roles)
+		c.Next()
+	})
+	RegisterRoutes(api, svc)
+	return r
+}
+
+type fieldAnswer struct {
+	Code   int
+	Error  string            `json:"error"`
+	Fields map[string]string `json:"fields"`
+	ID     uuid.UUID         `json:"id"`
+	Body   string
+}
+
+func sendJSON(t *testing.T, r *gin.Engine, method, path, body string) fieldAnswer {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var out fieldAnswer
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	out.Code = w.Code
+	out.Body = w.Body.String()
+	return out
+}
+
+func createNamed(t *testing.T, r *gin.Engine, kind, name string) fieldAnswer {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]string{"type": kind, "name": name})
+	return sendJSON(t, r, http.MethodPost, "/api/channels", string(raw))
+}
+
+// Section 2, criterion 3.
+func TestAChannelNameIsUniqueInItsOrganization(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	other := testsupport.SeedOrg(t, pool)
+	member := testsupport.SeedUser(t, pool, org, "uniq-"+uuid.NewString()[:8]+"@example.test", "member")
+	owner := asMember(t, svc, org.ID.String(), org.OwnerID.String())
+	anybody := asMember(t, svc, org.ID.String(), member.String())
+
+	if got := createNamed(t, owner, "group", "Design"); got.Code != http.StatusCreated {
+		t.Fatalf("the first Design: got %d %s", got.Code, got.Body)
+	}
+	for _, name := range []string{"design", " Design ", "DESIGN"} {
+		got := createNamed(t, anybody, "group", name)
+		if got.Code != http.StatusConflict {
+			t.Errorf("creating %q: want 409, got %d %s", name, got.Code, got.Body)
+		}
+		if !strings.Contains(strings.ToLower(got.Fields["name"]), "already") {
+			t.Errorf("creating %q: fields.name should say the name is taken, got %q", name, got.Fields["name"])
+		}
+	}
+	// A public channel shares the same names.
+	if got := createNamed(t, anybody, "public", "design"); got.Code != http.StatusConflict {
+		t.Errorf("a public channel called design: want 409, got %d %s", got.Code, got.Body)
+	}
+
+	// Renaming another channel onto the name is refused the same way.
+	mine := createNamed(t, anybody, "group", "Marketing")
+	if mine.Code != http.StatusCreated {
+		t.Fatalf("create Marketing: %d %s", mine.Code, mine.Body)
+	}
+	got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"DESIGN"}`)
+	if got.Code != http.StatusConflict || got.Fields["name"] == "" {
+		t.Errorf("renaming onto DESIGN: want 409 with fields.name, got %d %s", got.Code, got.Body)
+	}
+	// Renaming a channel to its own name in another case is not a clash with itself.
+	if got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"marketing"}`); got.Code != http.StatusOK {
+		t.Errorf("renaming Marketing to marketing: want 200, got %d %s", got.Code, got.Body)
+	}
+
+	// Another organization has its own names.
+	if got := createNamed(t, asMember(t, svc, other.ID.String(), other.OwnerID.String()), "group", "Design"); got.Code != http.StatusCreated {
+		t.Errorf("Design in another organization: want 201, got %d %s", got.Code, got.Body)
+	}
+}
+
+// Section 2, criterion 4.
+func TestATakenPrivateNameSaysOnlyThatItIsTaken(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	outsider := testsupport.SeedUser(t, pool, org, "outside-payroll-"+uuid.NewString()[:8]+"@example.test", "member")
+
+	payroll := "Payroll"
+	if _, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &payroll, "group", nil, nil); err != nil {
+		t.Fatalf("create Payroll: %v", err)
+	}
+	var ownerName string
+	if err := pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, org.OwnerID).Scan(&ownerName); err != nil {
+		t.Fatalf("owner name: %v", err)
+	}
+
+	got := createNamed(t, asMember(t, svc, org.ID.String(), outsider.String()), "group", "payroll")
+	if got.Code != http.StatusConflict {
+		t.Fatalf("want 409, got %d %s", got.Code, got.Body)
+	}
+	if got.Fields["name"] == "" {
+		t.Errorf("fields.name should say the name is taken: %s", got.Body)
+	}
+	lower := strings.ToLower(got.Body)
+	for _, leak := range []string{"private", "group", "member", strings.ToLower(ownerName)} {
+		if leak != "" && strings.Contains(lower, leak) {
+			t.Errorf("the refusal says %q: %s", leak, got.Body)
+		}
+	}
+}
+
+// Section 2, criterion 5.
+func TestAChannelNeedsANameOfAtMost80Characters(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	other := testsupport.SeedUser(t, pool, org, "dm-80-"+uuid.NewString()[:8]+"@example.test", "member")
+	r := asRoles(t, svc, org.ID, org.OwnerID, "owner")
+
+	for _, kind := range []string{"group", "public", "announcement"} {
+		for _, tc := range []struct{ what, body string }{
+			{"no name", `{"type":"` + kind + `"}`},
+			{"an empty name", `{"type":"` + kind + `","name":""}`},
+			{"only spaces", `{"type":"` + kind + `","name":"    "}`},
+			{"81 characters", `{"type":"` + kind + `","name":"` + strings.Repeat("n", 81) + `"}`},
+		} {
+			got := sendJSON(t, r, http.MethodPost, "/api/channels", tc.body)
+			if got.Code != http.StatusBadRequest {
+				t.Errorf("%s with %s: want 400, got %d %s", kind, tc.what, got.Code, got.Body)
+			}
+			if got.Fields["name"] == "" {
+				t.Errorf("%s with %s: fields.name should say what is wrong, got %s", kind, tc.what, got.Body)
+			}
+		}
+		exact := kind[:1] + strings.Repeat("x", 79)
+		if got := createNamed(t, r, kind, exact); got.Code != http.StatusCreated {
+			t.Errorf("%s with exactly 80 characters: want 201, got %d %s", kind, got.Code, got.Body)
+		}
+	}
+	// "At most 80 characters." is the sentence the client shows too.
+	got := createNamed(t, r, "group", strings.Repeat("y", 81))
+	if got.Fields["name"] != "At most 80 characters." {
+		t.Errorf("81 characters: want %q, got %q", "At most 80 characters.", got.Fields["name"])
+	}
+
+	// A direct message still needs no name.
+	if got := sendJSON(t, r, http.MethodPost, "/api/channels/direct", `{"userId":"`+other.String()+`"}`); got.Code != http.StatusOK && got.Code != http.StatusCreated {
+		t.Errorf("a direct message: want 200 or 201, got %d %s", got.Code, got.Body)
+	}
+}
+
+// Section 2, criterion 6.
+func TestTwoPeopleCreatingTheSameNameAtOnceGetOneChannel(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	second := testsupport.SeedUser(t, pool, org, "race-"+uuid.NewString()[:8]+"@example.test", "member")
+	routers := []*gin.Engine{
+		asMember(t, svc, org.ID.String(), org.OwnerID.String()),
+		asMember(t, svc, org.ID.String(), second.String()),
+	}
+
+	for round := 0; round < 5; round++ {
+		name := fmt.Sprintf("launch-%d", round)
+		codes := make([]int, len(routers))
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i, r := range routers {
+			wg.Add(1)
+			go func(i int, r *gin.Engine) {
+				defer wg.Done()
+				<-start
+				codes[i] = createNamed(t, r, "group", name).Code
+			}(i, r)
+		}
+		close(start)
+		wg.Wait()
+
+		created, conflicted := 0, 0
+		for _, c := range codes {
+			switch c {
+			case http.StatusCreated:
+				created++
+			case http.StatusConflict:
+				conflicted++
+			}
+		}
+		if created != 1 || conflicted != 1 {
+			t.Errorf("%s: want one 201 and one 409, got %v", name, codes)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM channels WHERE org_id = $1 AND lower(name) = $2`, org.ID, name).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		if n != 1 {
+			t.Errorf("%s: want exactly one channel, got %d", name, n)
+		}
 	}
 }

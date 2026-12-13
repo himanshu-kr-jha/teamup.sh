@@ -1,13 +1,16 @@
 package calls
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog"
 )
 
 // dm is a direct message between two people, as the chat makes one: no name.
@@ -193,5 +196,91 @@ func TestAStandUpIsNotRenamedFromItsCall(t *testing.T) {
 	}
 	if !mayRename(&CallModel{CreatedBy: someone}, someone, false) {
 		t.Error("whoever started a call may rename it")
+	}
+}
+
+// ── Product gaps, December: a guest in the call sees it renamed (section 6) ─
+
+// callTitleTopic is the LiveKit data topic a rename goes out on for guests.
+const callTitleTopic = "teamup.call-title"
+
+// silentRoom is the media server failing to deliver a packet into a room.
+type silentRoom struct{ *fakeMedia }
+
+func (silentRoom) SendData(context.Context, string, string, []byte) error {
+	return errors.New("the room did not answer")
+}
+
+// Section 6, criterion 1.
+func TestARenameIsSentIntoTheRoomForGuests(t *testing.T) {
+	h := newHandEnv(t)
+	ctx := context.Background()
+	link, err := h.svc.SetGuestLink(ctx, h.org.ID, h.call.ID, h.organizer, false, GuestLinkChange{Enabled: true})
+	if err != nil {
+		t.Fatalf("guest link: %v", err)
+	}
+	token := strings.TrimPrefix(link.Path, "/join/")
+
+	w := doJSON(t, h.as(t, h.organizer, "member"), http.MethodPut, "/api/calls/"+h.call.ID.String()+"/title", `{"title":"  Budget   review "}`)
+	wantCode(t, w, http.StatusOK)
+
+	h.media.mu.Lock()
+	var titles []sentData
+	for _, s := range h.media.sent {
+		if s.topic == callTitleTopic {
+			titles = append(titles, s)
+		}
+	}
+	h.media.mu.Unlock()
+	if len(titles) != 1 {
+		t.Fatalf("want one packet on %s, got %d", callTitleTopic, len(titles))
+	}
+	if titles[0].room != h.call.RoomName {
+		t.Errorf("the packet went to room %q, want %q", titles[0].room, h.call.RoomName)
+	}
+	var payload struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal(titles[0].data, &payload); err != nil {
+		t.Fatalf("payload %s: %v", titles[0].data, err)
+	}
+	if payload.Title != "Budget review" {
+		t.Errorf("payload title: got %q, want %q", payload.Title, "Budget review")
+	}
+
+	m, err := h.svc.GuestMeeting(ctx, token)
+	if err != nil {
+		t.Fatalf("guest meeting: %v", err)
+	}
+	if m.Title != payload.Title {
+		t.Errorf("a guest reading the meeting sees %q, the packet said %q", m.Title, payload.Title)
+	}
+}
+
+// Section 6, criterion 2.
+func TestARenameSurvivesTheRoomNotHearingIt(t *testing.T) {
+	h := newHandEnv(t)
+	var logs bytes.Buffer
+	h.svc.SetLogger(zerolog.New(&logs))
+	h.svc.media = silentRoom{h.media}
+
+	w := doJSON(t, h.as(t, h.organizer, "member"), http.MethodPut, "/api/calls/"+h.call.ID.String()+"/title", `{"title":"Still renamed"}`)
+	wantCode(t, w, http.StatusOK)
+	if got := decodeCall(t, w.Body.Bytes())["displayTitle"]; got != "Still renamed" {
+		t.Errorf("renamed to %v", got)
+	}
+
+	warned := false
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var entry map[string]any
+		if json.Unmarshal([]byte(line), &entry) != nil {
+			continue
+		}
+		if entry["level"] == "warn" {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Errorf("a packet the room did not take should be logged as a warning; logs: %s", logs.String())
 	}
 }
