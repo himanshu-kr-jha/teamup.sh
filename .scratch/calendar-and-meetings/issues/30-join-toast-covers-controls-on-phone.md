@@ -1,6 +1,6 @@
 # The join toast covers the knock prompt and the call controls on a phone
 
-Status: ready-for-human
+Status: resolved
 Found by: ticket 09 (`web/e2e/meetings.spec.ts`, test "defect 30"). The test is red until this is fixed.
 
 ## Steps
@@ -38,3 +38,7 @@ Toast and prompt both live at the top on a phone; moving one of them (toast abov
 Toasts now sit bottom right above `--toast-bottom`: the bottom navigation normally, and the measured height of the call's controls while a call fills the screen. The toast area catches no clicks itself.
 The knock prompt sits below a full-screen call's title bar, since it covered Leave on a phone just as the toast did.
 Verified: "defect 30" in `web/e2e/meetings.spec.ts` is green, and extended to the microphone and camera, plus a new one at 1280 for the share button.
+
+2026-12-13, audit: done.
+Toasts sit above `--toast-bottom` and catch no clicks: `web/src/shared/components/ui/toaster.tsx:19` to `:23`, with the call setting the variable in `web/src/features/calls/ActiveCallProvider.tsx`.
+Tests: "defect 30" at `web/e2e/meetings.spec.ts:1129`, `:1157` and `:1173`.

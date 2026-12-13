@@ -1,6 +1,6 @@
 # A valid session with empty local storage lands on the login page
 
-Status: ready-for-human
+Status: resolved
 Severity: Low
 Found by: browser tester, reported to the orchestrator and not filed at the time.
 
@@ -20,3 +20,7 @@ Found by: browser tester, reported to the orchestrator and not filed at the time
 Somebody with no session still goes to `/login?next=...`.
 Verified by `restoreSession` tests in `session.test.ts` and "stays where it was going" in `web/e2e/meetings.y-fixes.spec.ts`.
 While a first loader waits the router now draws the page background rather than nothing, so this wait is not a blank white page in the dark theme.
+
+2026-12-13, audit: done.
+`requireAuth` asks `restoreSession` before sending anybody to sign in: `web/src/app/router.tsx:39`, `web/src/features/auth/session.ts:21`.
+Tests: `web/src/features/auth/session.test.ts` and "stays where it was going" (`web/e2e/meetings.y-fixes.spec.ts:298`).

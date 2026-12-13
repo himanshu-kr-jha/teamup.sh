@@ -1,6 +1,6 @@
 # Somebody deactivated keeps access to calls through an open socket and old tokens
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium
 
 `DeactivateUser` (`internal/org/org.go:252`) revokes refresh tokens, which stops HTTP at once.
@@ -38,3 +38,9 @@ End to end, as read from the code:
 Token lifetime is untouched, as the user decided, so somebody can still connect with a token they had: the `participant_joined` webhook records that and removes them.
 Verified: `TestSomebodyDeactivatedMayNotJoinAnything`, `TestDeactivatingSomebodyTakesThemOutOfEveryRoomTheyAreIn`, `TestSomebodyDeactivatedConnectingWithAnOldTokenIsPutOutAndLogged`, `TestDeactivatingAMemberTellsWhateverHoldsTheirConnections`, `TestDisconnectingSomebodyClosesAllTheirSocketsAndNobodyElses`, `TestDisconnectingSomebodyReachesTheirSocketOnAnotherProcess` (real Redis, which caught that the fan-out drops a publication with no message), and a real-browser test against real LiveKit under "ticket 26".
 Not verified end to end: reconnecting to a room with an old token in a browser.
+
+2026-12-13, audit: done.
+`IsMember` refuses anybody deactivated through `isActivePerson` (`internal/calls/calls.go:1988`, `internal/calls/media.go:326`), and `MayJoin`'s standing path goes through `standing_audience_includes`, which requires `deleted_at IS NULL AND COALESCE(is_active, true)` (`migrations/0045_standing_audience.up.sql:30`).
+On deactivation `cmd/teamup/main.go:625` closes their sockets (`Hub.DisconnectUser`, `internal/websocket/hub.go:547`) and removes them from rooms (`RemoveFromCalls`, `internal/calls/media.go:272`).
+Token lifetime is unchanged, as the user decided.
+Tests: `TestSomebodyDeactivatedMayNotJoinAnything` (`internal/calls/defects_test.go:418`, which also drives `HandleCallAccept` over a socket), `TestDeactivatingSomebodyTakesThemOutOfEveryRoomTheyAreIn` (`:452`), `TestSomebodyDeactivatedConnectingWithAnOldTokenIsPutOutAndLogged` (`:477`), `TestDeactivatingAMemberTellsWhateverHoldsTheirConnections` (`internal/org/deactivate_sessions_test.go:38`), `TestDisconnectingSomebodyClosesAllTheirSocketsAndNobodyElses` (`internal/websocket/reaper_test.go:183`), `TestDisconnectingSomebodyReachesTheirSocketOnAnotherProcess` (`internal/websocket/fanout_test.go:198`), and "ticket 26" in `web/e2e/meetings.y-fixes.spec.ts:206`.

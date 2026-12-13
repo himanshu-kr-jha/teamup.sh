@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Split the database URL out of `Config` into a `DatabaseConfig` the migrate command parses on its own
 - [x] Keep `Config` — the server's configuration — requiring every service credential, so a misconfigured server still fails at boot
@@ -53,3 +53,7 @@ They install an exact `TEAMUP_*` environment via `onlyEnv` rather than inheritin
 **Also fixed, and worth a look.** `test-db` substituted a literal `teamup_test` into its DROP/CREATE while migrating whatever `TEST_DATABASE_URL` named. Overriding the variable therefore migrated one database and destroyed a different one. It now derives both the database name and the maintenance connection from the URL. This was in the way of verifying the ticket at all — proving the fix against a scratch database would have dropped the shared `teamup_test`.
 
 **Left alone.** `Config` is still one large struct covering server, auth, OIDC, SMTP, push and auto-setup. Splitting it further is a design change, not this bug. `make test-unit` reports `go: no such tool "covdata"` for five packages; that is a gap in the local Go toolchain (`$GOROOT/pkg/tool/linux_amd64` has no `covdata`), reproduces identically on the unmodified tree, and is not touched here.
+
+2026-12-13, audit: done.
+`DatabaseConfig` is in `cmd/teamup/main.go:125` and embedded in `Config`; `cmd/teamup/migrate.go` parses its own config.
+`TestMigrateDoesNotRequireServiceConfig` and `TestServerConfigStillRequiresEveryService` are in `cmd/teamup/config_test.go`, and `make test-db` derives the database name from `TEST_DATABASE_URL` (Makefile line 100).

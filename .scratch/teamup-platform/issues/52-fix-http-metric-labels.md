@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Label `status` with the decimal status code instead of the character at that code point
 - [x] Label `path` with the matched route template so cardinality is bounded by routes, not by traffic
@@ -88,3 +88,7 @@ Two pre-existing environment failures, both reproduced on a stashed clean checko
 
 - `go build ./...` needs `cmd/teamup/web/dist` to exist for the `all:web/dist` embed (see issue 43). Verified with a placeholder file, which was then removed.
 - `make test-unit` reports `go: no such tool "covdata"` for `internal/httpx`, `internal/testsupport` and `pkg/errors` — the three packages with no test files. This Go 1.25.0 install has no `covdata` in its `GOTOOLDIR`, so `-covermode=atomic` cannot finish. It is a broken toolchain install, not a test failure; the same suite passes without `-coverprofile`.
+
+2026-12-13, audit: done.
+GinMetrics labels status with strconv.Itoa (internal/observability/observability.go:232) and path with routeLabel, which returns the Gin route template or `<unmatched>` (observability.go:241-250).
+Tests pass today: TestGinMetricsLabelsStatusWithTheDecimalCode (internal/observability/observability_test.go:101), :121, :143, :174, :201.

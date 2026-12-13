@@ -6,7 +6,7 @@ This is the largest remaining gap. The call view is a placeholder that renders t
 
 **Blocked by:** 08 — Start a call from the UI.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Joining a call connects to its room and shows the participants' video and audio
 - [ ] Microphone, camera and screen share can each be toggled, and other participants see the change
@@ -16,3 +16,11 @@ This is the largest remaining gap. The call view is a placeholder that renders t
 - [ ] Denied camera or microphone permission produces a usable explanation rather than a blank tile
 - [ ] A failure to connect is reported, and does not leave the user staring at an empty room
 - [ ] Audio-only calls work without requesting the camera
+
+## Comments
+
+2026-12-13, audit: done.
+The placeholder is long gone: web/src/features/calls/CallViewPage.tsx, CallStage.tsx, CallControls.tsx and ActiveCallProvider.tsx run the LiveKit room with mic, camera and screen share toggles, live joins and leaves, leaving back to the call list (ActiveCallProvider.tsx:446-462), and a failure state on connect (setFailure, line 409).
+Denied devices are explained by MediaErrorBanner.tsx (e2e web/e2e/meetings.y-mediaerror.spec.ts), and an audio call joins without the camera (CallViewPage.tsx:126, 171).
+Rooms emptying and the host ending move the call to history through the LiveKit webhook (internal/calls/webhook.go).
+There is extensive e2e coverage in web/e2e/meetings.*.spec.ts (prejoin, mediastart, rejoin, presenting, lowconnection).

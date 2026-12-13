@@ -7,7 +7,7 @@
 **Status:** open
 
 - [ ] Failing test: `POST /api/calls` with an invitee from another org — assert nothing is pushed, no `call.invited` is sent, and no `call.reach` is returned
-- [ ] Return the accepted participant list from `CreateCall` and ring that
+- [x] Return the accepted participant list from `CreateCall` and ring that
 - [ ] Add an `org_id` predicate to `DisplayName` (`calls.go:1035`)
 - [ ] Add an `org_id` predicate to `getSubscriptions` (`notifications.go:232`)
 - [ ] Org-scope `Hub.IsConnected` so reachability cannot be probed across organisations
@@ -59,3 +59,13 @@ v1 is single-tenant, so a second organisation is not expected in a production da
 A full sweep of every SQL statement in `chat.go`, `tasks.go`, `calls.go`, `org.go`, `files.go`, `notifications.go`, `presence.go`, `auth.go` and `wizard/*.go` found no other reachable cross-org read and no case where `org_id` is taken from the request rather than the JWT. Handlers source it from `auth.GetUserFromContext(c).OrgID` (set from verified claims at `auth.go:401`), WS handlers from `conn.OrgID()` (`hub.go:52`, set at `hub.go:455`), and no payload struct in `pkg/protocol/messages.go` carries an `orgId` field.
 
 Worth hardening opportunistically, though none is currently exploitable — cross-org `channel_members`/`team_members` rows cannot be created, which is what makes them safe: `tasks.go:1046`, `tasks.go:1120`, `chat.go:1028`, `org.go:584` are existence checks that omit `org_id`.
+
+## Comments
+
+2026-12-13, audit: partly done.
+The exploit is closed: Ring now resolves the invitee list against the call's organization before anything else (inviteesInOrg, internal/calls/calls.go:447), so a stranger gets no push, no call.invited, no token and no call.reach.
+That is ticked as the equivalent of ringing the accepted list, although CreateCall itself does not return it.
+Test: TestRingSkipsSomebodyFromAnotherOrganization (internal/calls/ws_inbound_test.go:298), which asserts no frame reaches the outsider but does not assert the push lookup or the call.reach frame, so the first checkbox stays open.
+Still missing, as defence in depth: DisplayName has no org_id predicate (internal/calls/calls.go:1789-1792), getSubscriptions has none (internal/notifications/notifications.go:347-350), and Hub.IsConnected is not org-scoped (internal/websocket/hub.go:401).
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 2.

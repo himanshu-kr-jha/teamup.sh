@@ -2,7 +2,7 @@
 
 Design GitHub Actions CI/CD pipeline: build Go binary (multi-arch: linux/amd64, linux/arm64), build React frontend (Vite), embed frontend in binary (or serve separately), build Docker image (multi-stage, distroless/base), push to GHCR, generate Helm chart (values.yaml for config), create GitHub Release with artifacts, and versioning (semver from tags). Include test stages (unit, integration, e2e).
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -641,4 +641,10 @@ release:
 - **Canary/blue-green deployment** via Helm — v2
 - **Multi-region Docker builds** — for faster arm64 builds
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built with a cost-driven change.
+`.github/workflows/ci.yml` runs lint, govulncheck, Go tests, browser tests in shards, build, Docker, Trivy scan and Helm lint.
+`.github/workflows/release.yml` runs on a semver tag: amd64 and arm64 binaries with the web app embedded, a multi-arch distroless image on GHCR, a packaged Helm chart from `helm/teamup` and a GitHub Release.
+`.github/workflows/image.yml` publishes a `sha-<commit>` image after a green main run, which `scripts/deploy.sh` pulls.
+Changed: CI runs on main only, because the private repo pays for minutes; branches are checked locally with `make check`.

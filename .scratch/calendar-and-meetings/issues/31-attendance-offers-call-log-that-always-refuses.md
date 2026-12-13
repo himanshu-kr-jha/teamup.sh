@@ -1,6 +1,6 @@
 # The attendance page offers a call log to people who can never read it
 
-Status: ready-for-human
+Status: resolved
 Found by: ticket 09 (`web/e2e/meetings.spec.ts`, test "defect 31"). The test is red until this is fixed or the test is changed to match a decision.
 
 ## Steps
@@ -36,3 +36,7 @@ Rather than guessing from roles, the server says: attendance days, calendar item
 So a manager over nobody who came is not offered it either, which role checks could not have done.
 The button is hidden on the attendance page, the calendar's dialog, the Calls card and inside a standing room.
 Verified: "defect 31" is green and now also checks an admin still gets a working log, plus `TestAttendanceSaysWhetherTheReaderMayOpenThatDaysLog`, `TestTheCallListAndTheCallSayWhetherYouMayOpenTheLog`.
+
+2026-12-13, audit: done.
+The server computes `canReadLog` for the call list (`internal/calls/routes.go:130`), the call (`:421`, `false` in the limited shape at `:427`), calendar items (`internal/calendar/calendar.go:144`) and attendance; the web app uses it in `AttendancePage.tsx`, `EventDialog.tsx`, `CallsPage.tsx` and `ActiveCallProvider.tsx`.
+Tests: "defect 31" at `web/e2e/meetings.spec.ts:1189`, `TestAttendanceSaysWhetherTheReaderMayOpenThatDaysLog` (`internal/calls/defects_test.go:709`), `TestTheCallListAndTheCallSayWhetherYouMayOpenTheLog` (`:769`).

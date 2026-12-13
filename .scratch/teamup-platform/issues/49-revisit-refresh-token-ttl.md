@@ -27,3 +27,10 @@ This interacts with [[48-revisit-refresh-token-grace-window]]: a longer refresh 
 Worth considering whether this belongs in configuration at all — self-hosted operators in different regulatory environments will reasonably want different answers, and a compiled-in constant forces a rebuild.
 
 See [[35-persist-jwt-signing-key]].
+
+## Comments
+
+2026-12-13, audit: still open.
+Code and map.md agree on 30 days (cmd/teamup/main.go:310 `RefreshTokenTTL: 30 * 24 * time.Hour`), but no decision is recorded, it is still compiled in rather than configurable, and neither docs/ARCHITECTURE.md nor docs/DEPLOYMENT.md states the lifetime.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 11.

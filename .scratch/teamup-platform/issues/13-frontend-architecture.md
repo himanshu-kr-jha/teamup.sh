@@ -2,7 +2,7 @@
 
 Define React + PWA frontend architecture: Vite + TypeScript, state management (TanStack Query + Zustand/Redux Toolkit), component library (Radix UI + Tailwind / shadcn-ui), routing (React Router v6), LiveKit React SDK integration, WebSocket client (auto-reconnect, typed messages), Service Worker (Workbox / Vite PWA plugin), IndexedDB wrapper (idb), and build output for Go embed.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -934,4 +934,10 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o teamup ./cmd/teamup
 - **Micro-frontends** (Module Federation) — v3
 - **Server Components** (RSC) — evaluate after React 19
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built with small changes.
+`web/` is Vite with React 18 and TypeScript, TanStack Query, Zustand, Radix with Tailwind, LiveKit React components and a typed WebSocket client with backoff (`web/src/features/websocket`).
+Changed: React Router is version 7 (upgraded in PR #186), and API GETs are cached NetworkFirst rather than StaleWhileRevalidate.
+The build writes to `cmd/teamup/web/dist` (`web/vite.config.ts`), which Go embeds into the binary.
+The IndexedDB layer through `idb` is not built; see ticket 07.

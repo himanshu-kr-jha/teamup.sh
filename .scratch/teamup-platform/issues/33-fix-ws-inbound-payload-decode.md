@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: a real frame goes in one end of the hub and the handler observes the decoded payload
 - [x] Fix the envelope so inbound payloads decode (`pkg/protocol/messages.go:55`)
@@ -121,3 +121,7 @@ pinned at the envelope level instead (`pkg/protocol/messages_test.go:85`).
 `MarshalPayload` turns an unencodable outbound payload into `null` rather than
 returning an error, because `NewMessage` has many callers and no error channel;
 no declared payload type in the package can fail to encode.
+
+2026-12-13, audit: done.
+The envelope carries raw bytes: `Payload json.RawMessage` at pkg/protocol/messages.go:89, and no `Payload.([]byte)` assertion is left anywhere in the tree.
+Real-socket tests exist and pkg/protocol tests pass today: internal/chat/ws_inbound_test.go (TestAChatSendFrameIsPersistedAndDelivered, TestAChatEditFrameChangesThePersistedMessage, TestAChatDeleteFrameRemovesThePersistedMessage, TestAChatReadFrameAdvancesTheReadMarker, TestAChatTypingFrameReachesTheOtherMembers), internal/presence/ws_inbound_test.go:55, internal/calls/ws_inbound_test.go:145 and :395, pkg/protocol/messages_test.go.

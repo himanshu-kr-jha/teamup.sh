@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: `PATCH /api/tasks/:id` with `{"dueDate":"not-a-date"}` returns 400, not 500
 - [x] Failing test: `PATCH /api/tasks/:id` with `{"title":7}` returns 400, not 500
@@ -93,3 +93,7 @@ go test -race -v ./internal/... ./pkg/... ./cmd/...
 Baseline before the change was 286 passed / 0 failed / 0 skipped; the three added tests account for the difference.
 
 `go build ./...` needs `cmd/teamup/web/dist` to exist (see issue 43) — the SPA was built locally first.
+
+2026-12-13, audit: done.
+validateUpdates checks title (titleMaxLength, internal/tasks/tasks.go:810), the dates via optionalTime (tasks.go:865), and storyPoints/position via wholeNumber (tasks.go:1153).
+Tests: TestUpdateTaskRejectsValuesTheColumnCannotHold (internal/tasks/routes_test.go:62), TestUpdateTaskAcceptsWellFormedValues (:114), TestUpdateTaskRejectsTheWholeBodyWhenOneFieldIsBad (:167).

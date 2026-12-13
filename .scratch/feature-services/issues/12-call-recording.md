@@ -17,3 +17,14 @@ Retention policy is deliberately left open: the platform spec parks it as undeci
 - [ ] Access to a recording is subject to the same organization and membership checks as any other stored file
 - [ ] A recording that fails to start or finalise leaves the call in a sane state and surfaces a real error, not a silent success
 - [ ] Only a user permitted to manage calls can start or stop a recording
+
+## Comments
+
+2026-12-13, audit: partly done.
+The server side exists: StartRecording (internal/calls/calls.go:673) asks LiveKit Egress to write an MP4 under org-<id>/recordings/<call>/ and broadcasts that the call is being recorded; StopRecording (calls.go:737) stops the egress and marks it completed; ending a call finalises a running recording (calls.go:1924).
+Only someone with calls.record may start or stop (mayRecord, internal/calls/routes.go:583), and files under recordings/ go through the same access checks as other files (requireParentAccess, internal/files/files.go:556).
+Tests: internal/calls/calls_test.go TestStartRecordingWithoutEgressReportsUnavailable, TestStartRecordingOnAnEndedCallIsRefused, TestStopRecordingIsANoOpWhenNotRecording, and the recording cases in internal/calls/defects_test.go from line 593.
+Still missing: nothing in the web app starts or stops a recording; callsApi.startRecording (web/src/shared/api/client.ts:767) has no caller.
+The call's page lists no recordings, with no duration, size, playback or download.
+The production stack has no Egress service (docs/DEPLOYMENT.md:826-831), so recording cannot work there today.
+The note-taker (internal/notetaker) records audio for minutes, which is a different feature.

@@ -8,8 +8,8 @@
 
 - [x] Failing test: `TEAMUP_ENV=production` with `TEAMUP_INSECURE_COOKIES=true` refuses to boot
 - [ ] Failing test: `TEAMUP_ENV=production` with `TEAMUP_BASE_URL` left at its localhost default refuses to boot
-- [ ] Split required-field validation per subcommand rather than parsing one global struct
-- [ ] Remove or implement `TEAMUP_AUTH_SECRET` (ticket 35)
+- [x] Split required-field validation per subcommand rather than parsing one global struct
+- [x] Remove or implement `TEAMUP_AUTH_SECRET` (ticket 35)
 - [ ] Log loudly at startup when Web Push is disabled for want of VAPID keys
 - [ ] Allow unattended setup without an external IdP, or document that an IdP is mandatory
 
@@ -97,3 +97,12 @@ no VAPID keys; `TEAMUP_ALLOWED_WS_ORIGINS` pattern validation; and the "must an
 unattended install have an IdP" question. `TEAMUP_ENV` itself is still
 unvalidated — only the literal `production` is special-cased anywhere, so
 `prod` silently means development. Ticket stays open.
+
+2026-12-13, audit: partly done.
+Done: migrate parses its own migrateConfig (cmd/teamup/migrate.go:52), covered by TestMigrateDoesNotRequireServiceConfig (cmd/teamup/config_test.go:84); TEAMUP_AUTH_SECRET is implemented as the signing-key wrapper (main.go:311) and length-checked in Config.Validate.
+Still missing: Config.Validate (cmd/teamup/config.go:31) does not refuse TEAMUP_BASE_URL at its localhost default when TEAMUP_ENV=production.
+Still missing: no warn-level startup log when Web Push has no VAPID keys; loadStoredVAPIDKeys still logs at Info (cmd/teamup/main.go:1259).
+Still missing: unattended setup still requires oidcProvider (internal/wizard/state.go:74, :209-212), and no doc says an IdP is mandatory.
+Also still unvalidated: TEAMUP_ENV itself and TEAMUP_ALLOWED_WS_ORIGINS.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 5 (the oidcProvider item is in section 6).

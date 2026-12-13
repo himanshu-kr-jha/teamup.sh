@@ -4,10 +4,10 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed — maxImportRows lowered from 200 to 50 against the 30s WriteTimeout, with the 29.0s measurement recorded in the code (commit 60f9c8d).
+**Status:** open (partly done, see the 2026-12-13 audit below). Earlier note: maxImportRows lowered from 200 to 50 against the 30s WriteTimeout, with the 29.0s measurement recorded in the code (commit 60f9c8d).
 
 - [ ] Add a test that fails when a max-size import exceeds a safe fraction of `WriteTimeout`
-- [ ] Pick a direction: lower `maxImportRows` to what fits the budget, raise/scope the timeout for this route, run the import as a job the admin polls, or make the generated passwords retrievable until first use
+- [x] Pick a direction: lower `maxImportRows` to what fits the budget, raise/scope the timeout for this route, run the import as a job the admin polls, or make the generated passwords retrievable until first use
 - [ ] Whatever is chosen, an import that is cut off must not leave accounts nobody can sign in to
 - [ ] Bound the work by time as well as by row count, so slower hardware fails predictably
 
@@ -49,3 +49,14 @@ The admin's recovery is to deactivate and re-create every account by hand.
 `POST /api/users/import` — `internal/org/routes.go:57`, admin-gated (verified: `TestImportRequiresAdmin` gets 403 for both `member` and `manager`, 200 for `owner`). Onboarding a 55-person startup in one file is the exact use case the feature was built for, and the cap was chosen at 200 to accommodate it.
 
 The comment at `internal/org/org.go:928-934` estimates "10-20 seconds" for 200 rows and calls that "about as long as a proxy will wait". The measurement is 29s, and the proxy that matters is TeamUp's own `http.Server`.
+
+## Comments
+
+2026-12-13, audit: partly done.
+Direction picked: maxImportRows lowered to 50 (internal/org/org.go:1477), with the measurement recorded in the comment above it; WriteTimeout is still 30s (cmd/teamup/main.go:905).
+TestImportMembersRefusesAnOversizedBatch (internal/org/org_test.go:1051) pins the cap, but no test measures a max-size import against a fraction of WriteTimeout.
+Still missing: an import cut off by the timeout still leaves committed accounts whose only password copy was in the lost response.
+Still missing: the work is bounded by row count only, not by time.
+The Status line above says completed, but three of four items are not done.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 8.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 33 (the handler is currently unreachable, so a test cannot fail until inbound payload decoding works)
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: a non-member sends `chat.typing` for a private channel; assert members receive nothing
 - [x] Check membership (or `AuthorizePost`) before broadcasting
@@ -108,3 +108,7 @@ The org-unscoped `ChannelMemberIDs` query noted in the evidence
 (`chat.go:1043`) is untouched: it is a delivery roster reached only through
 handlers that have already authorized the channel, and narrowing it is a
 separate change.
+
+2026-12-13, audit: done.
+HandleTyping parses conn.OrgID() and calls AuthorizePost before broadcasting (internal/chat/chat.go:362-385).
+Tests: TestATypingFrameFromANonMemberReachesNobody (internal/chat/ws_inbound_test.go:791), TestATypingFrameCannotCrossOrganizations (:810), and the positive TestAChatTypingFrameReachesTheOtherMembers (:756).

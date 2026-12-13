@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test under `-race`: concurrent `Register`/`Unregister` for one user while `BroadcastToUser` runs in a loop
 - [x] Snapshot into a slice while holding `h.mu.RLock()`, then iterate the slice
@@ -110,3 +110,8 @@ now snapshot and enqueue afterwards too. All four broadcast paths share one
 shape. `TestBroadcastingToAnOrganizationWhilePeopleReconnect`
 (`hub_test.go:322`) records that audit; it is a regression guard, **not** a
 reproduction — it passed before the change, and the comment above it says so.
+
+2026-12-13, audit: done.
+BroadcastToUser now goes through deliverToUser (internal/websocket/hub.go:531), which copies the connections into a slice under RLock and enqueues after releasing it.
+deliverToChannel (:479) and deliverToOrg (:583) have the same shape, and broadcastPresence goes through BroadcastToOrg.
+Tests: TestBroadcastingToSomebodyWhoIsReconnecting (internal/websocket/hub_test.go:277) and TestBroadcastingToAnOrganizationWhilePeopleReconnect (:322).

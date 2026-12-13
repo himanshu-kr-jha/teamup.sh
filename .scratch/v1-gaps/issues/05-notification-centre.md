@@ -6,7 +6,7 @@ The badge is currently a hardcoded number and there is no notifications UI at al
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] The badge shows the real unread count and disappears at zero
 - [ ] Opening the bell lists notifications newest first, showing what happened, who caused it and when
@@ -16,3 +16,9 @@ The badge is currently a hardcoded number and there is no notifications UI at al
 - [ ] Archiving removes an entry from the list
 - [ ] A notification arriving while the tab is open appears without a refresh
 - [ ] An empty state is shown rather than a blank panel
+
+## Comments
+
+2026-12-13, audit: done.
+web/src/features/notifications/NotificationBell.tsx shows the real unread count from /notifications/unread-count and hides the badge at zero (lines 48-52, 134), lists newest first with who and when (line 210), opens and marks read (line 83), links through to the task, channel, call, leave or project (lines 91-104), marks all read (113), archives (120), and refreshes on the notification.new WebSocket frame (63).
+Server tests are in internal/notifications/notifications_test.go (TestNotificationIsStoredAndCounted, TestMarkReadAndMarkAllRead, TestArchiveRemovesFromTheList, TestNotificationIsBroadcastLive).

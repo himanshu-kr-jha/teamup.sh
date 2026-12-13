@@ -15,3 +15,13 @@ Delete them rather than build them. Where the capability does exist behind the s
 - [ ] Manage Sessions is either wired to the existing session listing and revocation or removed
 - [ ] No remaining control in Settings is a no-op
 - [ ] Anything removed is recorded as deferred, so it is a decision rather than a disappearance
+
+## Comments
+
+2026-12-13, audit: partly done.
+Enable 2FA, Download Data and Delete Account are gone from web/src/features/settings/SettingsPage.tsx.
+Change password is wired to a working dialog (SettingsPage.tsx:159, ChangePasswordDialog), and active sessions are listed and revocable (SessionsSection, SettingsPage.tsx:280-320, authApi.listSessions / revokeSession).
+Still missing: the removals are not all recorded as deferred.
+Compliance export is listed under "Not built" (README.md:163-165, docs/ARCHITECTURE.md:401-407), but two-factor authentication and self-service account deletion are not written down anywhere.
+
+2026-12-13, spec: Criteria in .scratch/product-gaps-dec/spec.md section 8.

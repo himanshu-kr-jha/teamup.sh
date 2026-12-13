@@ -1,6 +1,6 @@
 # Long titles lose every notification; moving a meeting can fail or remind twice
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium for (a), Low to Medium for (b), Low for (c)
 
 ## (a) A long title means nobody is told
@@ -41,3 +41,9 @@ Suggested minimal fix: remove the `reminded_for` clear. `reminded_for IS DISTINC
 (b) `resolveEditedInvitees` checks only people new to the meeting, and drops anybody already on it who has left. `notify` and the reminder sweep skip anybody deactivated.
 (c) `reminded_for` clears only when the start changes. It is not simply removed, because `TestAMeetingMovedAwayAndBackIsRemindedAgain` is a behaviour worth keeping.
 Verified: `TestALongTitleIsShortenedRatherThanLosingTheNotification`, `TestALongMeetingTitleStillReachesEverybody`, `TestAMeetingWithSomebodyDeactivatedOnItCanStillBeMoved`, `TestSomebodyDeactivatedIsNotReminded`, `TestChangingOnlyTheEndDoesNotRemindAgain`.
+
+2026-12-13, audit: done.
+(a) `fitTitle` at `internal/notifications/notifications.go:446`, applied in `CreateNotification` (`:415`) and `NotifyMany` (`:463`).
+(b) `resolveEditedInvitees` at `internal/calendar/calendar.go:1248`, used by the meeting update (`:1180`) and by series edits (`internal/calendar/series.go:449`).
+(c) `reminded_for` is cleared only when the start moved (`internal/calendar/calendar.go:1193`).
+Tests: `TestALongTitleIsShortenedRatherThanLosingTheNotification` (`internal/notifications/notifications_test.go:437`), `TestALongMeetingTitleStillReachesEverybody` (`internal/calendar/defects_test.go:191`), `TestAMeetingWithSomebodyDeactivatedOnItCanStillBeMoved` (`:212`), `TestSomebodyDeactivatedIsNotReminded` (`:243`), `TestChangingOnlyTheEndDoesNotRemindAgain` (`:255`), `TestAMeetingMovedAwayAndBackIsRemindedAgain` (`internal/calendar/meeting_start_test.go:285`).

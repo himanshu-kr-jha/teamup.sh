@@ -2,7 +2,7 @@
 
 Design the web-based setup wizard: first-run detection (empty DB), steps (org name/logo, admin user creation, OIDC provider config — Google/Entra/custom, MinIO/LiveKit connection test, SMTP optional), validation, idempotency (re-runnable), skip option for automated installs (env vars), and post-wizard redirect to app.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -494,4 +494,10 @@ func (s *Server) autoSetupIfNeeded(ctx context.Context) {
 - **Cluster join** (multi-node) — v2
 - **License key validation** (if commercial) — v2
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built.
+`internal/wizard` serves `GET /api/wizard/status` and guarded steps 1 to 5 plus `POST /test-service` (`internal/wizard/routes.go:58`), behind a setup token (`internal/wizard/setup_token.go`).
+Finalizing creates the organization, the admin, roles and configs and generates VAPID keys (`internal/wizard/wizard.go`).
+Automated installs skip it with `TEAMUP_AUTO_SETUP` and the `TEAMUP_SETUP_*` variables (`cmd/teamup/main.go:266`).
+The OIDC step stores provider settings, but signing in through a provider is not wired (see ticket 12).

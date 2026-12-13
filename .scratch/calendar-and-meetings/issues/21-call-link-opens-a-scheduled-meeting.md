@@ -1,6 +1,6 @@
 # Following a link opens a scheduled meeting, whenever it is, and locks it
 
-Status: ready-for-human
+Status: resolved
 Severity: High
 
 Decision 35 says Join is offered only from 30 minutes before, "so a stray click days ahead must not lock it", and that this is the page's limit.
@@ -40,3 +40,7 @@ The knock notification lands on the lobby, and `KnockCenter` reads the pending r
 Somebody let in goes straight in, unless the meeting is more than 30 minutes ahead, when they stop at the lobby.
 A cancelled meeting now says so rather than "This call has ended".
 Verified: Vitest on `lobbyFor`, and four real-browser tests under "ticket 21", three of which go red with the decision taken out, including moving the meeting after the page was opened and reloaded.
+
+2026-12-13, audit: done.
+`CallViewPage` decides with `lobbyFor` (`web/src/features/calls/lobby.ts:26`) before asking for a token: `web/src/features/calls/CallViewPage.tsx:99` and `:166`.
+Tests: `web/src/features/calls/lobby.test.ts` and "ticket 21" in `web/e2e/meetings.y-fixes.spec.ts:86`.

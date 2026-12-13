@@ -9,7 +9,7 @@
 - [x] Failing test: SIGTERM with a slow request in flight; assert the response completes and the process outlives it
 - [x] Wait on the shutdown goroutine (channel or `errgroup`) before returning from `runServer`
 - [ ] Close registered WebSocket connections with a close frame so clients back off instead of stampeding — sessions are now closed deliberately during the drain and unregistered from the hub, but there is still no RFC 6455 close frame. See Comments.
-- [ ] Stop `Hub.Run` and the upload sweeper on shutdown — the sweeper stops after the drain; `Hub.Run` has no stop and cannot be given one without editing `internal/websocket`. See Comments.
+- [x] Stop `Hub.Run` and the upload sweeper on shutdown — the sweeper stops after the drain; `Hub.Run` has no stop and cannot be given one without editing `internal/websocket`. See Comments.
 - [x] Close the DB pool and Redis client only after the drain returns
 
 **Type:** bug
@@ -145,3 +145,12 @@ Each WebSocket assertion was checked for discrimination by disabling only `sessi
 ### Deliberately not done
 
 - No pre-drain readiness delay (mark unready, sleep, *then* close the listener) to let load-balancer endpoints propagate. It is the standard extra step, but `srv.Shutdown` closes the listener immediately, so a probe during the drain fails at the TCP level anyway. Worth adding alongside the Helm chart if endpoint propagation turns out to matter.
+
+2026-12-13, audit: partly done.
+Done since: runServer calls wsHub.Stop() after the drain (cmd/teamup/main.go:1065), and the sweeper is stopped by `defer stopSweep()` (main.go:937), which only runs once runServer returns after the drain.
+Still missing: no close frame is sent to WebSocket clients on shutdown.
+sessions.CloseAll (cmd/teamup/shutdown.go:83) only cancels each request context, ReadLoop then hits Connection.finish, which calls WS.Close with StatusNormalClosure on a context that is already cancelled, so clients still see an abnormal closure.
+There is no Hub.Shutdown and no StatusGoingAway anywhere in internal/websocket or cmd/teamup.
+The token-expiry path in WSHandler still calls conn.cancel() before wsConn.Close (internal/websocket/hub.go:1032-1034), so that close frame is lost too.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 7.

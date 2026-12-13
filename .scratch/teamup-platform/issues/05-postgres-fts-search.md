@@ -2,7 +2,7 @@
 
 Configure Postgres full-text search for chat/message history: `tsvector` column strategy (generated column vs. trigger), language configuration, ranking (ts_rank_cd), trigram extension (pg_trgm) for fuzzy/prefix search, index maintenance, and query API (search endpoint with pagination, highlighting, filters by channel/user/date).
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -321,4 +321,10 @@ SELECT * FROM pg_stat_user_indexes WHERE indexrelname = 'idx_messages_content_se
 - **Search analytics** (popular queries, no-results) — v2
 - **Real-time search** (pg_notify + materialized view) — v2
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built.
+`messages.content_search` is a generated, stored `tsvector` (`migrations/0001_initial_schema.up.sql:158`) with a GIN index.
+`pg_trgm` with GIN trigram indexes on message content and file names is in `migrations/0006_fuzzy_search.up.sql`.
+Queries use `websearch_to_tsquery`, `ts_rank_cd(..., 32)`, `ts_headline` and a `word_similarity` fuzzy fallback (`internal/chat/chat.go` around line 2460).
+The API is `GET /api/search/messages` and `GET /api/search/files` (`internal/chat/routes.go:52`).

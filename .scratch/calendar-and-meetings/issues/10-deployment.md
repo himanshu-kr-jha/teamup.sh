@@ -1,6 +1,6 @@
 # Deployment changes
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 09
 
 Document the webhook, the new migration and the upgrade steps in `docs/DEPLOYMENT.md`, and rehearse the upgrade from the version now live with data in it.
@@ -90,3 +90,9 @@ Not verified.
 `docs/DEPLOYMENT.md` now covers the webhook, the migrations, the steps, what people's tabs do, the rollback with these results, and a VM with no fixed address.
 
 The rehearsal's image was built before the last change to `ActiveCallProvider.tsx` (ticket 35), which has no bearing on the database or the deployment. Rebuild before the real upgrade in any case.
+
+2026-12-13, audit: done.
+`docs/DEPLOYMENT.md` covers the LiveKit webhook (`docs/DEPLOYMENT.md:735`, URL at `:740`), migrations through the `migrate` service (`:196`) and upgrades and rollback (`:407`).
+The deploy fix it found is in place: `registerType: 'prompt'` at `web/vite.config.ts:59`, `web/src/sw/register.ts` and `web/src/sw/UpdateOffer.tsx`, covered by `web/e2e/meetings.y-deploy.spec.ts` with `web/e2e/support/swap-server.ts`.
+The one-off VM upgrade it waited on has been overtaken: production has since been deployed from `main` many times with `make deploy` (`docs/BUILD-AND-DEPLOY.md`), at migrations well past 0022 to 0024, so the upgrade this ticket rehearsed has happened.
+If a human wants a last check: `docker compose logs migrate` on the server shows a version of at least 24.
