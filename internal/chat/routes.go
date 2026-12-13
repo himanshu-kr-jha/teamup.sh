@@ -82,12 +82,38 @@ func (h *Handler) SearchMessages(c *gin.Context) {
 		}
 	}
 
-	results, err := h.service.SearchMessages(c.Request.Context(), cl.OrgID, cl.UserID, q)
+	// The reader's chosen calendar days, as the instants the client worked out
+	// in the reader's own time zone, so no zone is guessed here.
+	bad := map[string]string{}
+	for _, d := range []struct {
+		param string
+		to    **time.Time
+	}{{"dateFrom", &q.DateFrom}, {"dateTo", &q.DateTo}} {
+		raw := c.Query(d.param)
+		if raw == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			bad[d.param] = "Enter a date."
+			continue
+		}
+		*d.to = &t
+	}
+	if len(bad) == 0 && q.DateFrom != nil && q.DateTo != nil && q.DateFrom.After(*q.DateTo) {
+		bad["dateFrom"] = "Choose a day on or before the last day."
+	}
+	if len(bad) > 0 {
+		httpx.Error(c, apperrors.Fields(apperrors.CodeValidation, bad), "")
+		return
+	}
+
+	results, hasMore, err := h.service.SearchMessagesPage(c.Request.Context(), cl.OrgID, cl.UserID, q)
 	if err != nil {
 		httpx.Error(c, err, "search failed")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"results": results})
+	c.JSON(http.StatusOK, gin.H{"results": results, "hasMore": hasMore})
 }
 
 // SearchFiles finds shared files by name, from the same box as messages.
@@ -279,8 +305,7 @@ func (h *Handler) OpenDirectMessage(c *gin.Context) {
 	var req struct {
 		UserID string `json:"userId" binding:"required,uuid"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	otherID, err := uuid.Parse(req.UserID)
@@ -435,8 +460,7 @@ func (h *Handler) AddMember(c *gin.Context) {
 		UserID string `json:"userId" binding:"required,uuid"`
 		Role   string `json:"role" binding:"omitempty,oneof=owner admin member"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	userID, err := uuid.Parse(req.UserID)
@@ -518,6 +542,40 @@ func (h *Handler) ListMessages(c *gin.Context) {
 		if err != nil || c.Query("tz") == "" {
 			loc = time.UTC
 		}
+		// Around a message, or forward from a cursor: how a found message is
+		// reached without walking back from today.
+		if raw := c.Query("around"); raw != "" {
+			messageID, err := uuid.Parse(raw)
+			if err != nil {
+				httpx.Error(c, apperrors.ErrNotFound, "message not found")
+				return
+			}
+			page, err := h.service.GetMessagesAround(c.Request.Context(), channelID, messageID, loc)
+			if err != nil {
+				httpx.Error(c, err, "failed to get messages")
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"messages": page.Messages, "hasMore": page.HasMore, "hasNewer": page.HasNewer})
+			return
+		}
+		if raw := c.Query("after"); raw != "" {
+			afterAt, err := time.Parse(time.RFC3339Nano, raw)
+			if err != nil {
+				httpx.Error(c, apperrors.Field(apperrors.CodeValidation, "after", "Enter a time."), "")
+				return
+			}
+			afterID := uuid.Nil
+			if id, err := uuid.Parse(c.Query("afterId")); err == nil {
+				afterID = id
+			}
+			page, err := h.service.GetMessagesAfter(c.Request.Context(), channelID, afterAt, afterID, loc)
+			if err != nil {
+				httpx.Error(c, err, "failed to get messages")
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{"messages": page.Messages, "hasMore": page.HasMore, "hasNewer": page.HasNewer})
+			return
+		}
 		messages, more, err := h.service.GetMessagesForDay(c.Request.Context(), channelID, before, beforeID, loc)
 		if err != nil {
 			httpx.Error(c, err, "failed to get messages")
@@ -550,8 +608,7 @@ func (h *Handler) SendMessage(c *gin.Context) {
 		ReplyTo       *string  `json:"replyTo"`
 		AttachmentIDs []string `json:"attachmentIds"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 
@@ -597,8 +654,7 @@ func (h *Handler) EditMessage(c *gin.Context) {
 	var req struct {
 		Content string `json:"content" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	if err := h.service.EditMessage(c.Request.Context(), messageID, cl.UserID, req.Content); err != nil {
@@ -699,8 +755,7 @@ func (h *Handler) AddReaction(c *gin.Context) {
 	var req struct {
 		Emoji string `json:"emoji" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	if err := h.service.AddReaction(c.Request.Context(), messageID, cl.UserID, req.Emoji); err != nil {
@@ -738,8 +793,7 @@ func (h *Handler) MarkRead(c *gin.Context) {
 	var req struct {
 		MessageID string `json:"messageId" binding:"required,uuid"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	messageID, err := uuid.Parse(req.MessageID)
@@ -794,8 +848,7 @@ func (h *Handler) SetNotifyLevel(c *gin.Context) {
 	var req struct {
 		Level string `json:"level" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	if err := h.service.SetNotifyLevel(c.Request.Context(), channelID, cl.UserID, req.Level); err != nil {

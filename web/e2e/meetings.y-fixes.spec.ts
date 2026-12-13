@@ -474,7 +474,7 @@ test.describe('a team name', () => {
       return dialog;
     };
     const refused = await make();
-    await expect(refused.getByRole('alert')).toContainText(`already a team called "${name}"`);
+    await expect(refused.getByRole('alert')).toContainText(`already a team called “${name}”`);
     // The refusal is the browser's one expected error: a 409, not a 500.
     expect(olivia.problems.every((p) => p.includes('409'))).toBe(true);
     olivia.problems.length = 0;

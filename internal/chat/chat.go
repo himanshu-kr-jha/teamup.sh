@@ -2480,8 +2480,12 @@ type SearchQuery struct {
 	Text      string
 	ChannelID *uuid.UUID
 	UserID    *uuid.UUID
-	Limit     int
-	Offset    int
+	// DateFrom and DateTo bound the time a message was written, both inclusive.
+	// Either may be nil.
+	DateFrom *time.Time
+	DateTo   *time.Time
+	Limit    int
+	Offset   int
 }
 
 // SearchResult is a matching message with enough context to render a row and
@@ -2495,6 +2499,9 @@ type SearchResult struct {
 	Content     string    `json:"content"`
 	Highlight   string    `json:"highlight"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// ThreadRootID is the message this one replies to; absent for a message
+	// that is not a reply.
+	ThreadRootID *uuid.UUID `json:"threadRootId,omitempty"`
 }
 
 // HighlightStart and HighlightEnd delimit a match inside SearchResult.
@@ -2554,7 +2561,7 @@ var searchMessagesSQL = `
 		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, u.name, m.content,
 		       ts_headline('english', m.content, websearch_to_tsquery('english', $2),
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
-		       m.created_at,
+		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
 		FROM visible c
 		JOIN messages m ON m.channel_id = c.id
@@ -2568,6 +2575,8 @@ var searchMessagesSQL = `
 		      )
 		  AND ($4::uuid IS NULL OR m.channel_id = $4)
 		  AND ($5::uuid IS NULL OR m.user_id = $5)
+		  AND ($9::timestamptz IS NULL OR m.created_at >= $9)
+		  AND ($10::timestamptz IS NULL OR m.created_at <= $10)
 		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
 		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
 		         word_similarity($2, m.content) DESC,
@@ -2581,9 +2590,18 @@ var searchMessagesSQL = `
 // from a search box, and never errors on malformed input the way plainto_ or
 // to_tsquery can.
 func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, error) {
+	results, _, err := s.SearchMessagesPage(ctx, orgID, userID, q)
+	return results, err
+}
+
+// SearchMessagesPage is SearchMessages that also says whether more results
+// exist past this page. It reads one row more than asked for to know, so it
+// needs no count of the whole result set. Past maxSearchOffset there is never
+// more: the paging stops there.
+func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, bool, error) {
 	text := strings.TrimSpace(q.Text)
 	if text == "" {
-		return []SearchResult{}, nil
+		return []SearchResult{}, false, nil
 	}
 	if q.Limit <= 0 || q.Limit > 100 {
 		q.Limit = 25
@@ -2592,7 +2610,7 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		q.Offset = 0
 	}
 	if q.Offset > maxSearchOffset {
-		return []SearchResult{}, nil
+		return []SearchResult{}, false, nil
 	}
 
 	// Whole-word matching first, then trigram similarity for everything it
@@ -2604,19 +2622,20 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 	// connection's — a pooled connection is handed to whatever runs next.
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
+		return nil, false, fmt.Errorf("search messages: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
 	if _, err := tx.Exec(ctx,
 		fmt.Sprintf("SET LOCAL pg_trgm.word_similarity_threshold = %v", searchTrigramThreshold)); err != nil {
-		return nil, fmt.Errorf("set search similarity threshold: %w", err)
+		return nil, false, fmt.Errorf("set search similarity threshold: %w", err)
 	}
 
 	rows, err := tx.Query(ctx, searchMessagesSQL,
-		orgID, text, userID, q.ChannelID, q.UserID, q.Limit, q.Offset, containsPattern(text))
+		orgID, text, userID, q.ChannelID, q.UserID, q.Limit+1, q.Offset, containsPattern(text),
+		q.DateFrom, q.DateTo)
 	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
+		return nil, false, fmt.Errorf("search messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -2625,8 +2644,8 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		var r SearchResult
 		var exact bool
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.UserID, &r.UserName,
-			&r.Content, &r.Highlight, &r.CreatedAt, &exact); err != nil {
-			return nil, fmt.Errorf("scan search result: %w", err)
+			&r.Content, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
+			return nil, false, fmt.Errorf("scan search result: %w", err)
 		}
 		// ts_headline only marks up what the query actually matched, so an
 		// approximate hit comes back with nothing highlighted. Show the message
@@ -2636,7 +2655,15 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		}
 		results = append(results, r)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	// The extra row only says there is a next page; it is not part of this one.
+	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
+	if len(results) > q.Limit {
+		results = results[:q.Limit]
+	}
+	return results, hasMore, nil
 }
 
 // NotifyLevels are what a member may choose to hear about from a conversation:

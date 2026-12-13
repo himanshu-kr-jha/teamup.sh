@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -207,7 +208,7 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Title       string   `json:"title" binding:"required"`
+		Title       string   `json:"title"`
 		Description string   `json:"description"`
 		ProjectID   *string  `json:"projectId"`
 		AssigneeID  *string  `json:"assigneeId"`
@@ -220,8 +221,7 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		// What a task created as blocked is blocked on. Optional.
 		BlockedOn map[string]any `json:"blockedOn"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	var blocked blockedInput
@@ -241,24 +241,32 @@ func (h *Handler) CreateTask(c *gin.Context) {
 		}
 	}
 
+	// Every field that is wrong is said at once, so a form can mark each.
+	bad := map[string]string{}
 	projectID, err := optionalUUID(req.ProjectID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid projectId"})
-		return
+		bad["projectId"] = "Choose a project of this organization."
 	}
 	assigneeID, err := optionalUUID(req.AssigneeID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid assigneeId"})
-		return
+		bad["assigneeId"] = "Choose somebody from this organization."
 	}
 	dueDate, err := optionalTime(req.DueDate)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid dueDate"})
-		return
+		bad["dueDate"] = "Enter a date."
 	}
 	startDate, err := optionalTime(req.StartDate)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid startDate"})
+		bad["startDate"] = "Enter a date."
+	}
+	if bad["dueDate"] == "" && bad["startDate"] == "" && dueDate != nil && startDate != nil && dueDate.Before(*startDate) {
+		bad["dueDate"] = "Choose a date on or after the start date."
+	}
+	if err := checkTitle(strings.TrimSpace(req.Title)); err != nil {
+		bad["title"] = apperrors.GetMessage(err)
+	}
+	if len(bad) > 0 {
+		httpx.Error(c, apperrors.Fields(apperrors.CodeValidation, bad), "")
 		return
 	}
 
@@ -301,7 +309,11 @@ func optionalTime(s *string) (*time.Time, error) {
 	}
 	t, err := time.Parse(time.RFC3339, *s)
 	if err != nil {
-		return nil, err
+		// A calendar day on its own is a date too, taken as midnight UTC.
+		t, err = time.Parse(time.DateOnly, *s)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &t, nil
 }
@@ -340,8 +352,7 @@ func (h *Handler) UpdateTask(c *gin.Context) {
 		return
 	}
 	var req map[string]interface{}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	task, err := h.service.UpdateTask(c.Request.Context(), cl.OrgID, id, cl.UserID, req,
@@ -431,8 +442,7 @@ func (h *Handler) AddComment(c *gin.Context) {
 		Content       string   `json:"content"`
 		AttachmentIDs []string `json:"attachmentIds"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	attachmentIDs := make([]uuid.UUID, 0, len(req.AttachmentIDs))
@@ -466,8 +476,7 @@ func (h *Handler) AddLabel(c *gin.Context) {
 	var req struct {
 		LabelID string `json:"labelId" binding:"required,uuid"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	labelID, err := uuid.Parse(req.LabelID)
@@ -541,8 +550,7 @@ func (h *Handler) CreateLabel(c *gin.Context) {
 		Name  string `json:"name" binding:"required"`
 		Color string `json:"color"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	label, err := h.service.CreateLabel(c.Request.Context(), cl.OrgID, req.Name, req.Color)
