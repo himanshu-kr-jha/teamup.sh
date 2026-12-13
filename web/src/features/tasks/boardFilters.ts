@@ -61,3 +61,27 @@ export function rememberMineAs(userId: string | undefined, value: MineAs) {
     // Not remembered, then.
   }
 }
+
+/** Which tasks the board shows: your own, your team's, or everybody's. */
+export type BoardScope = 'mine' | 'team' | 'all';
+
+/**
+ * Orders one column's tasks so the viewer's own come first: assigned to them,
+ * then followed, then everybody else's, each group in the order given.
+ * TODO(impl): criterion 10 of .scratch/my-tasks-first/spec.md.
+ */
+export function ownFirst<T extends { mine?: Mine[] | null }>(tasks: T[]): T[] {
+  return [...tasks];
+}
+
+/**
+ * The board's scope: the address first, then what this person chose last, then All tasks.
+ * TODO(impl): criterion 11 of .scratch/my-tasks-first/spec.md.
+ */
+export function resolveBoardScope(_from: {
+  address: string | null;
+  remembered: string | null;
+  managesSomebody: boolean;
+}): BoardScope {
+  return 'mine';
+}
