@@ -145,7 +145,7 @@ sudo docker run --rm --network "$NETWORK" -e SETUP_CODE="$SETUP_CODE" -v /tmp/te
   set -e
   cd /tmp
   for i in $(seq 1 60); do curl -fs -o /dev/null http://teamup:8080/api/wizard/status && break; sleep 2; done
-  for s in step1 step2 step3 step4; do
+  for s in step1 step2 step4; do
     code=$(curl -s -o answer -w "%{http_code}" -b jar -c jar -H "X-Setup-Token: $SETUP_CODE" -H "Content-Type: application/json" --data @/w/$s.json http://teamup:8080/api/wizard/$s)
     [ "$code" = 200 ] || { echo "setup $s answered $code: $(cat answer)"; exit 1; }
     echo "  $s done"
