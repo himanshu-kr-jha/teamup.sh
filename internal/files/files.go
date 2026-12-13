@@ -87,9 +87,12 @@ type Service struct {
 	maxUploadBytes     int64
 	multipartThreshold int64
 	db                 *pgxpool.Pool
-	cfg                Config
-	logger             zerolog.Logger
-	initErr            error
+	// recordingAccess is the calls service's rule for who may watch a call
+	// recording; without it every recording key is refused.
+	recordingAccess RecordingAccess
+	cfg             Config
+	logger          zerolog.Logger
+	initErr         error
 }
 
 type UploadRequest struct {
@@ -505,6 +508,9 @@ func (s *Service) validateObjectAccess(ctx context.Context, orgID, userID, objec
 	if err := s.requireOrgMember(ctx, org, user); err != nil {
 		return err
 	}
+	if category == "recordings" {
+		return s.requireRecordingAccess(ctx, org, user, objectKey)
+	}
 	return s.requireParentAccess(ctx, org, user, category, refID)
 }
 
@@ -570,9 +576,9 @@ func (s *Service) requireParentAccess(ctx context.Context, orgID, userID uuid.UU
 			SELECT 1 FROM tasks WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL)`
 		args = []any{refID, orgID}
 	case "recordings":
-		query = `SELECT EXISTS (
-			SELECT 1 FROM calls WHERE id = $1 AND org_id = $2)`
-		args = []any{refID, orgID}
+		// Who may watch a recording is the calls service's rule, asked by key
+		// (requireRecordingAccess); nothing is ever uploaded here by hand.
+		return apperrors.New(apperrors.CodeForbidden, "access denied")
 	case "avatars":
 		// The reference is the user themselves; nobody may write another
 		// person's avatar.

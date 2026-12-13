@@ -189,6 +189,14 @@ type Config struct {
 	// calls.DefaultMaxCallParticipants for why this is not a media limit.
 	MaxCallParticipants int `env:"TEAMUP_MAX_CALL_PARTICIPANTS" envDefault:"200"`
 
+	// Call recording. Off unless this server runs LiveKit Egress (see
+	// docs/DEPLOYMENT.md, "Recording"); each organization then turns it on for
+	// itself. At most this many calls are recorded at once, each for at most
+	// this many minutes.
+	RecordingEnabled       bool `env:"TEAMUP_RECORDING_ENABLED" envDefault:"false"`
+	RecordingMaxConcurrent int  `env:"TEAMUP_RECORDING_MAX_CONCURRENT" envDefault:"1"`
+	RecordingMaxMinutes    int  `env:"TEAMUP_RECORDING_MAX_MINUTES" envDefault:"180"`
+
 	// Auth
 	AuthIssuer   string `env:"TEAMUP_AUTH_ISSUER" envDefault:"teamup"`
 	AuthAudience string `env:"TEAMUP_AUTH_AUDIENCE" envDefault:"teamup-api"`
@@ -330,6 +338,10 @@ func (c *Config) CallsConfig() calls.Config {
 		StorageRegion:    c.MinIORegion,
 
 		MaxCallParticipants: c.MaxCallParticipants,
+
+		RecordingEnabled:       c.RecordingEnabled,
+		RecordingMaxConcurrent: c.RecordingMaxConcurrent,
+		RecordingMaxMinutes:    c.RecordingMaxMinutes,
 	}
 }
 
@@ -518,6 +530,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
+	// A recording's file is the calls service's to hand out and delete: it
+	// decides who may watch one, and the files service holds the bucket.
+	filesService.SetRecordingAccess(callsService)
+	callsService.SetRecordingStore(filesService)
 	notificationsService := notifications.NewService(dbPool, redisClient, cfg.NotificationsConfig())
 	presenceService := presence.NewService(redisClient)
 	presenceService.SetDB(dbPool)
@@ -972,6 +988,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go callsService.RunVanishedRoomSweep(sweepCtx, 5*time.Minute)
 	// A ring into a call that a restart cut short still ends as unanswered.
 	go callsService.RunExpiredRingSweep(sweepCtx, 15*time.Second)
+	// Recordings of empty rooms, too long or never confirmed stop by themselves,
+	// lost ones are marked failed, and expired ones are deleted. One replica
+	// at a time.
+	go callsService.RunRecordingSweep(sweepCtx, time.Minute)
 	// Stand-ups ring everybody they are for as they start.
 	go callsService.RunStandingRings(sweepCtx, 15*time.Second)
 	// What the status page shows for the last day. Every replica records four

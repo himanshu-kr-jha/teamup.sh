@@ -354,3 +354,37 @@ func firstDiff(a, b []byte) int {
 	}
 	return -1
 }
+
+// A recording deleted for good leaves no version behind in a versioned bucket,
+// which a plain delete would only hide behind a delete marker.
+func TestRemoveAllVersionsLeavesNoVersionInAVersionedBucket(t *testing.T) {
+	svc, core := liveService(t)
+	ctx := context.Background()
+	bucket := "teamup-recordings-versioned-test"
+	if exists, err := core.BucketExists(ctx, bucket); err != nil {
+		t.Fatal(err)
+	} else if !exists {
+		if err := core.MakeBucket(ctx, bucket, minio.MakeBucketOptions{Region: DefaultRegion}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := core.EnableVersioning(ctx, bucket); err != nil {
+		t.Fatal(err)
+	}
+	svc.bucketName = bucket
+	key := "org-" + uuid.NewString() + "/recordings/" + uuid.NewString() + "/a.mp4"
+	for _, body := range []string{"first", "second"} {
+		if _, err := core.Client.PutObject(ctx, bucket, key, strings.NewReader(body), int64(len(body)), minio.PutObjectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.RemoveAllVersions(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	for obj := range core.Client.ListObjects(ctx, bucket, minio.ListObjectsOptions{Prefix: key, WithVersions: true}) {
+		if obj.Err != nil {
+			t.Fatal(obj.Err)
+		}
+		t.Errorf("a version is left: %s %s (delete marker %v)", obj.Key, obj.VersionID, obj.IsDeleteMarker)
+	}
+}
