@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -392,7 +391,7 @@ func main() {
 		Use:   "teamup",
 		Short: "TeamUp - Self-hosted Collaboration Platform",
 		Run: func(cmd *cobra.Command, args []string) {
-			cmd.Help()
+			_ = cmd.Help()
 		},
 	}
 
@@ -443,7 +442,7 @@ func main() {
 		Use:   "wizard",
 		Short: "Setup wizard utilities",
 		Run: func(cmd *cobra.Command, args []string) {
-			cmd.Help()
+			_ = cmd.Help()
 		},
 	}
 
@@ -524,7 +523,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("redis connect: %w", err)
 	}
-	defer redisClient.Close()
+	defer func() { _ = redisClient.Close() }() // nothing to recover if closing fails
 	logger.Info().Msg("Redis connected")
 
 	// Initialize services
@@ -890,19 +889,19 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// browser asks for /livekit here instead. Without this the app would need
 	// nginx in front of it before a call could work at all.
 	if target := liveKitProxyTarget(cfg.LiveKitURL); target != nil {
-		proxy := httputil.NewSingleHostReverseProxy(target)
-		director := proxy.Director
-		proxy.Director = func(r *http.Request) {
-			director(r)
-			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/livekit")
-			if r.URL.Path == "" {
-				r.URL.Path = "/"
-			}
-			// LiveKit checks the Host it was reached on; passing the tunnel's
-			// host through makes it reject the handshake.
-			r.Host = target.Host
-			// The call server needs its own token, not the person's session.
-			r.Header.Del("Cookie")
+		proxy := &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				// To the call server's address, under the Host it expects:
+				// LiveKit checks the Host it was reached on, and passing the
+				// tunnel's host through makes it reject the handshake.
+				pr.SetURL(target)
+				pr.Out.URL.Path = strings.TrimPrefix(pr.Out.URL.Path, "/livekit")
+				if pr.Out.URL.Path == "" {
+					pr.Out.URL.Path = "/"
+				}
+				// The call server needs its own token, not the person's session.
+				pr.Out.Header.Del("Cookie")
+			},
 		}
 		proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
 			logger.Warn().Err(err).Msg("could not reach LiveKit")
@@ -962,8 +961,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			}
 		}()
 	}
-	defer metricsSrv.Close()
-
+	defer func() { _ = metricsSrv.Close() }() // nothing to recover if closing fails
 	// Access people already hold on GitHub and Bitbucket is looked at again
 	// now and then, so what TeamUp shows does not drift from what is there.
 	findCtx, stopFinding := context.WithCancel(context.Background())
@@ -1253,28 +1251,6 @@ func runAutoSetup(ctx context.Context, wizardService autoSetupService, cfg Confi
 		Str("admin", data.AdminEmail).
 		Msg("Auto-setup completed")
 	return nil
-}
-
-func getContentType(filename string) string {
-	ext := strings.ToLower(filepath.Ext(filename))
-	switch ext {
-	case ".js":
-		return "application/javascript"
-	case ".css":
-		return "text/css"
-	case ".json", ".webmanifest":
-		return "application/json"
-	case ".png":
-		return "image/png"
-	case ".svg":
-		return "image/svg+xml"
-	case ".ico":
-		return "image/x-icon"
-	case ".map":
-		return "application/json"
-	default:
-		return "application/octet-stream"
-	}
 }
 
 func connectRedis(url string) (*redis.Client, error) {

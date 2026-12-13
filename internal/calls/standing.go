@@ -872,7 +872,7 @@ func (s *Service) attendance(ctx context.Context, orgID, meetingID, callerID uui
 			_, answers := expect[id]
 			// Everybody who came is on the organization's record, even somebody
 			// who has since left.
-			if !answers && !(scope == tasks.ScopeOrg && teamID == nil) {
+			if !answers && (scope != tasks.ScopeOrg || teamID != nil) {
 				continue
 			}
 			a := attendeeFrom(id, list, day.ScheduledStart, occ.endedAt, now, endOfDay)

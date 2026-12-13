@@ -147,7 +147,7 @@ func (g *github) do(ctx context.Context, auth, method, path string, body, out an
 	if err != nil {
 		return fmt.Errorf("reach github: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return err

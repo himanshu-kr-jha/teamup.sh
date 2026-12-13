@@ -383,10 +383,10 @@ func (s *Service) push(ctx context.Context, client *http.Client, orgID, userID u
 			if err != nil {
 				return err
 			}
-			switch {
-			case status == http.StatusOK:
+			switch status {
+			case http.StatusOK:
 				eventID = x.eventID
-			case status == http.StatusNotFound || status == http.StatusGone:
+			case http.StatusNotFound, http.StatusGone:
 				// Deleted in Google by hand: put back below, as the meeting is still on.
 			default:
 				return fmt.Errorf("update google event: %d %s", status, trim(res))
@@ -463,7 +463,7 @@ func (s *Service) call(ctx context.Context, client *http.Client, method, address
 	if err != nil {
 		return 0, nil, fmt.Errorf("reach google calendar: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	out, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	return res.StatusCode, out, err
 }

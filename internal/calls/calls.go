@@ -694,22 +694,20 @@ func (s *Service) StartRecording(ctx context.Context, orgID, callID uuid.UUID) (
 	egressID, err := s.mediaOf().StartRecording(ctx, &livekit.RoomCompositeEgressRequest{
 		RoomName: call.RoomName,
 		Layout:   "grid",
-		Output: &livekit.RoomCompositeEgressRequest_File{
-			File: &livekit.EncodedFileOutput{
-				FileType: livekit.EncodedFileType_MP4,
-				Filepath: objectKey,
-				Output: &livekit.EncodedFileOutput_S3{
-					S3: &livekit.S3Upload{
-						AccessKey:      s.cfg.StorageAccessKey,
-						Secret:         s.cfg.StorageSecretKey,
-						Endpoint:       s.storageEndpointURL(),
-						Bucket:         s.cfg.StorageBucket,
-						ForcePathStyle: true,
-						Region:         s.storageRegion(),
-					},
+		FileOutputs: []*livekit.EncodedFileOutput{{
+			FileType: livekit.EncodedFileType_MP4,
+			Filepath: objectKey,
+			Output: &livekit.EncodedFileOutput_S3{
+				S3: &livekit.S3Upload{
+					AccessKey:      s.cfg.StorageAccessKey,
+					Secret:         s.cfg.StorageSecretKey,
+					Endpoint:       s.storageEndpointURL(),
+					Bucket:         s.cfg.StorageBucket,
+					ForcePathStyle: true,
+					Region:         s.storageRegion(),
 				},
 			},
-		},
+		}},
 	})
 	if err != nil {
 		// Leave the call untouched: a failed start must surface a real error

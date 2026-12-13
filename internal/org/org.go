@@ -313,8 +313,7 @@ func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET is_active = FALSE, deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -704,8 +703,7 @@ func (s *Service) CreateTeam(ctx context.Context, orgID uuid.UUID, actor Actor, 
 	if err != nil {
 		return nil, fmt.Errorf("create team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if !actor.IsAdmin {
 		if err := lockTeamTree(ctx, tx, orgID); err != nil {
 			return nil, err
@@ -843,8 +841,7 @@ func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor
 	if err != nil {
 		return nil, fmt.Errorf("update team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// A non-administrator needs the lock whatever they are changing, because
 	// whatever they are changing is gated on a subtree read from this same
 	// tree. An administrator needs it only for a move.
@@ -1026,8 +1023,7 @@ func (s *Service) DeleteTeam(ctx context.Context, orgID, teamID uuid.UUID) error
 	if err != nil {
 		return fmt.Errorf("delete team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// Locked, so a re-parent landing between the graft and the delete cannot
 	// leave a child hanging off the deleted row.
 	var grandparent *uuid.UUID
@@ -1344,8 +1340,7 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	if err != nil {
 		return nil, "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// The role has to exist in this organization, or the member signs in and
 	// can do nothing — the trap of creating a user by hand.
 	var roleID uuid.UUID
@@ -1442,8 +1437,7 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_hash = $3, must_change_password = TRUE, updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL

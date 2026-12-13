@@ -109,7 +109,7 @@ func executeMigrate(e migrateEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }() // nothing to recover if closing fails
 	// The driver holds a connection of its own that closing db leaves open, so
 	// every command left one behind until the process ended. Closing the
 	// migrator closes it, and the migrations it was reading.
@@ -149,13 +149,13 @@ func openMigrator(e migrateEnv) (*migrate.Migrate, database.Driver, *sql.DB, err
 	}
 	drv, err := postgres.WithInstance(db, &postgres.Config{})
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, nil, nil, fmt.Errorf("migrate: connect database: %w", err)
 	}
 	m, err := migrate.NewWithDatabaseInstance(e.MigrationsPath, "postgres", drv)
 	if err != nil {
 		_ = drv.Close()
-		db.Close()
+		_ = db.Close()
 		return nil, nil, nil, fmt.Errorf("migrate: read migrations from %s: %w", e.MigrationsPath, err)
 	}
 	return m, drv, db, nil
@@ -174,14 +174,14 @@ func migrateUp(e migrateEnv, m *migrate.Migrate, drv database.Driver, dbName str
 
 	if err := m.Up(); err != nil {
 		if errors.Is(err, migrate.ErrNoChange) {
-			fmt.Fprintf(e.Out, "Already at version %s; no migrations to apply\n", formatVersion(before))
+			_, _ = fmt.Fprintf(e.Out, "Already at version %s; no migrations to apply\n", formatVersion(before))
 			return nil
 		}
 		return migrationFailed("up", dbName, drv, err)
 	}
 
 	after, _, _ := readVersion(drv)
-	fmt.Fprintf(e.Out, "Applied migrations on %q: version %s -> %s\n",
+	_, _ = fmt.Fprintf(e.Out, "Applied migrations on %q: version %s -> %s\n",
 		dbName, formatVersion(before), formatVersion(after))
 	return nil
 }
@@ -199,13 +199,13 @@ func migrateDownOne(e migrateEnv, m *migrate.Migrate, drv database.Driver, dbNam
 		return err
 	}
 	if before == noMigrationsApplied {
-		fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
+		_, _ = fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
 		return nil
 	}
 
 	if err := m.Steps(-1); err != nil {
 		if errors.Is(err, migrate.ErrNoChange) {
-			fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
+			_, _ = fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
 			return nil
 		}
 		return migrationFailed("down", dbName, drv, err)
@@ -215,7 +215,7 @@ func migrateDownOne(e migrateEnv, m *migrate.Migrate, drv database.Driver, dbNam
 	// Saying which version it moved from and to is the whole difference
 	// between a rollback and an accident: silence is how somebody runs it
 	// twice without noticing the first one worked.
-	fmt.Fprintf(e.Out, "Rolled back one migration on %q: version %s -> %s\n",
+	_, _ = fmt.Fprintf(e.Out, "Rolled back one migration on %q: version %s -> %s\n",
 		dbName, formatVersion(before), formatVersion(after))
 	return nil
 }
@@ -249,7 +249,7 @@ func migrateDownAll(e migrateEnv, m *migrate.Migrate, drv database.Driver, db *s
 	}
 
 	if before == noMigrationsApplied {
-		fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
+		_, _ = fmt.Fprintf(e.Out, "Nothing to roll back on %q: no migrations are applied\n", dbName)
 		return nil
 	}
 
@@ -263,14 +263,14 @@ func migrateDownAll(e migrateEnv, m *migrate.Migrate, drv database.Driver, db *s
 		return fmt.Errorf("down-all: measure what would be lost: %w", err)
 	}
 
-	fmt.Fprintf(e.Out, "\nAbout to roll back ALL %s migrations.\n\n", formatVersion(before))
-	fmt.Fprintf(e.Out, "  database:  %s\n", dbName)
+	_, _ = fmt.Fprintf(e.Out, "\nAbout to roll back ALL %s migrations.\n\n", formatVersion(before))
+	_, _ = fmt.Fprintf(e.Out, "  database:  %s\n", dbName)
 	if host := displayHost(e.DatabaseURL); host != "" {
-		fmt.Fprintf(e.Out, "  server:    %s\n", host)
+		_, _ = fmt.Fprintf(e.Out, "  server:    %s\n", host)
 	}
-	fmt.Fprintf(e.Out, "  version:   %s -> none\n", formatVersion(before))
-	fmt.Fprintf(e.Out, "  destroys:  %d tables, %d rows\n", tables, rows)
-	fmt.Fprintf(e.Out, "\nThis cannot be undone except from a backup.\n")
+	_, _ = fmt.Fprintf(e.Out, "  version:   %s -> none\n", formatVersion(before))
+	_, _ = fmt.Fprintf(e.Out, "  destroys:  %d tables, %d rows\n", tables, rows)
+	_, _ = fmt.Fprintf(e.Out, "\nThis cannot be undone except from a backup.\n")
 
 	if err := confirmDatabaseName(e, dbName); err != nil {
 		return err
@@ -281,7 +281,7 @@ func migrateDownAll(e migrateEnv, m *migrate.Migrate, drv database.Driver, db *s
 	}
 
 	after, _, _ := readVersion(drv)
-	fmt.Fprintf(e.Out, "Rolled back every migration on %q: version %s -> %s\n",
+	_, _ = fmt.Fprintf(e.Out, "Rolled back every migration on %q: version %s -> %s\n",
 		dbName, formatVersion(before), formatVersion(after))
 	return nil
 }
@@ -297,16 +297,16 @@ func migrateShowVersion(e migrateEnv, drv database.Driver, dbName string) error 
 		state = "dirty"
 	}
 	if version == noMigrationsApplied {
-		fmt.Fprintf(e.Out, "Database %q: no migrations applied (%s)\n", dbName, state)
+		_, _ = fmt.Fprintf(e.Out, "Database %q: no migrations applied (%s)\n", dbName, state)
 	} else {
-		fmt.Fprintf(e.Out, "Database %q: version %d (%s)\n", dbName, version, state)
+		_, _ = fmt.Fprintf(e.Out, "Database %q: version %d (%s)\n", dbName, version, state)
 	}
 
 	// `version` is one of the two commands that still works while dirty, so
 	// it is where the operator most likely first sees the problem.
 	if dirty {
-		fmt.Fprintln(e.Out)
-		fmt.Fprintln(e.Out, dirtyGuidance(dbName, version))
+		_, _ = fmt.Fprintln(e.Out)
+		_, _ = fmt.Fprintln(e.Out, dirtyGuidance(dbName, version))
 	}
 	return nil
 }
@@ -339,7 +339,7 @@ func migrateForce(e migrateEnv, m *migrate.Migrate, drv database.Driver, dbName 
 		return fmt.Errorf("migrate force: %w", err)
 	}
 
-	fmt.Fprintf(e.Out, "Recorded %q at version %s (was %s%s). The schema itself was not touched.\n",
+	_, _ = fmt.Fprintf(e.Out, "Recorded %q at version %s (was %s%s). The schema itself was not touched.\n",
 		dbName, formatVersion(version), formatVersion(before), map[bool]string{true: ", dirty"}[dirty])
 	return nil
 }
@@ -477,7 +477,7 @@ func isProductionEnvironment(name string) bool {
 // confirmDatabaseName makes the operator type the thing they are about to
 // destroy. "y" is too easy to type by reflex; the database name is not.
 func confirmDatabaseName(e migrateEnv, dbName string) error {
-	fmt.Fprintf(e.Out, "\nType the database name (%s) to continue: ", dbName)
+	_, _ = fmt.Fprintf(e.Out, "\nType the database name (%s) to continue: ", dbName)
 
 	line, err := bufio.NewReader(e.In).ReadString('\n')
 	typed := strings.TrimSpace(line)
@@ -525,8 +525,7 @@ func applicationTableNames(ctx context.Context, db *sql.DB) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
+	defer func() { _ = rows.Close() }() // nothing to recover if closing fails
 	var names []string
 	for rows.Next() {
 		var n string
@@ -618,8 +617,8 @@ func createMigrationFiles(e migrateEnv, rawName string) error {
 		}
 	}
 
-	fmt.Fprintf(e.Out, "Created migration files:\n  %s\n  %s\n", files[0].path, files[1].path)
-	fmt.Fprintf(e.Out, "\nThe rollback is not optional: `teamup migrate down` will run %s.down.sql,\nand a rollback that cannot run is how a database ends up stuck.\n", stem)
+	_, _ = fmt.Fprintf(e.Out, "Created migration files:\n  %s\n  %s\n", files[0].path, files[1].path)
+	_, _ = fmt.Fprintf(e.Out, "\nThe rollback is not optional: `teamup migrate down` will run %s.down.sql,\nand a rollback that cannot run is how a database ends up stuck.\n", stem)
 	return nil
 }
 

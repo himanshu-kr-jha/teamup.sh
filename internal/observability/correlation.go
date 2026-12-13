@@ -23,7 +23,7 @@ const maxRequestIDLength = 64
 func CorrelationIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.GetHeader(requestIDHeader)
-		if !plainRequestID(id) {
+		if !usableRequestID(id) {
 			id = newRequestID()
 		}
 		c.Request = c.Request.WithContext(WithCorrelationID(c.Request.Context(), id))
@@ -32,10 +32,10 @@ func CorrelationIDMiddleware() gin.HandlerFunc {
 	}
 }
 
-// plainRequestID is true for 1-64 characters of letters, digits and hyphens:
+// usableRequestID is true for 1-64 characters of letters, digits and hyphens:
 // what an id from nginx or another service looks like, and nothing that can
 // carry markup or a line break into a log.
-func plainRequestID(id string) bool {
+func usableRequestID(id string) bool {
 	if id == "" || len(id) > maxRequestIDLength {
 		return false
 	}

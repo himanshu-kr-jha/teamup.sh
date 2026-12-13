@@ -485,14 +485,12 @@ func testSMTP(host string, port int, user, pass string) error {
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", addr, err)
 	}
-	defer conn.Close()
-
+	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return fmt.Errorf("smtp handshake: %w", err)
 	}
-	defer client.Close()
-
+	defer func() { _ = client.Close() }() // nothing to recover if closing fails
 	if ok, _ := client.Extension("STARTTLS"); ok {
 		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
 			return fmt.Errorf("starttls: %w", err)

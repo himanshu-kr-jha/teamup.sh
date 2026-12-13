@@ -694,8 +694,8 @@ func TestRecordingAReopenedCallDoesNotOverwriteTheFirstFile(t *testing.T) {
 	if len(media.recorded) != 2 {
 		t.Fatalf("got %d", len(media.recorded))
 	}
-	first := media.recorded[0].GetFile().GetFilepath()
-	second := media.recorded[1].GetFile().GetFilepath()
+	first := media.recorded[0].GetFileOutputs()[0].GetFilepath()
+	second := media.recorded[1].GetFileOutputs()[0].GetFilepath()
 	if first == second {
 		t.Errorf("two recordings, two files: %s", first)
 	}

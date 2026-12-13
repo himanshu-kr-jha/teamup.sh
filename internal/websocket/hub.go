@@ -839,7 +839,7 @@ func (c *Connection) finish() {
 	c.CloseOnce.Do(func() {
 		c.cancel()
 		if c.WS != nil {
-			c.WS.Close(websocket.StatusNormalClosure, "")
+			_ = c.WS.Close(websocket.StatusNormalClosure, "") // the peer may be gone already
 		}
 	})
 }

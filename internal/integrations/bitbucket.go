@@ -165,7 +165,7 @@ func (s *Service) bbToken(ctx context.Context, sec bitbucketSecrets, form url.Va
 	if err != nil {
 		return nil, fmt.Errorf("reach bitbucket: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	var tok bbToken
 	if err := decodeJSON(res, &tok); err != nil {
 		return nil, fmt.Errorf("read bitbucket's answer: %w", err)
@@ -203,7 +203,7 @@ func (s *Service) bbDo(ctx context.Context, token, method, path string, body, ou
 	if err != nil {
 		return fmt.Errorf("reach bitbucket: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return err

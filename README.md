@@ -138,8 +138,9 @@ line-by-line detail.
   the app while something is down
 - **App on your phone** - installs to an Android or iPhone home screen and opens full screen; Android installs from a suggestion or Settings at a tap, an iPhone is shown the Share, Add to Home Screen steps (where notifications on an iPhone have to come from); icons drawn by `web/scripts/make-icons.mjs`
 - **Welcome tour** - a look around at first sign-in, a spotlight on each place, then turning on notifications and a welcome; once per person, kept by the server, and shown again from Settings
-- **Ops** — structured logs, Prometheus metrics, an honest `/readyz`, graceful
-  shutdown that drains in-flight requests
+- **Ops** — structured logs with a request id that matches nginx's, Prometheus
+  metrics on a port of their own, an honest `/readyz`, graceful shutdown that
+  drains in-flight requests and tells every socket the server is going away
 
 ### Known gaps
 
@@ -147,11 +148,9 @@ Being straight about these, because discovering them yourself is worse:
 
 | | |
 | --- | --- |
-| **OIDC sign-in is a stub** | The Google / Entra / custom buttons complete the OAuth round-trip but provision a fabricated in-memory user. **Password login is the real path.** ([#15](https://github.com/himanshu-kr-jha/teamup.sh/issues/15)) |
-| **No typing indicators** | The socket handshake works, so typing is unblocked, but nothing in the UI sends or renders it yet. ([#28](https://github.com/himanshu-kr-jha/teamup.sh/issues/28)) |
+| **Sign-in is by password only** | Google, Microsoft and custom OIDC sign-in were taken out until they can be built properly, as part of single sign-on. The setup wizard no longer asks for a provider. |
 | **Offline mode is aspirational** | Installable service worker, yes; IndexedDB outbox, no ([#29](https://github.com/himanshu-kr-jha/teamup.sh/issues/29)) |
-| **`/metrics` is unauthenticated** | Fine on a laptop, do not publish it. The shipped `nginx.conf` refuses it from outside ([#20](https://github.com/himanshu-kr-jha/teamup.sh/issues/20)) |
-| **No login rate limit in the app** | The shipped `nginx.conf` applies one. Anything else in front of TeamUp has to bring its own |
+| **Thumbnails are not generated** | Images are shown at full size; `GenerateThumbnail` is a stub |
 | **Recording is not in the production stack** | `docker-compose.prod.yml` has no LiveKit Egress service, so calls work and recording does not |
 
 Nothing here is architectural — most are small, well-scoped fixes. The open
@@ -161,7 +160,7 @@ ones are tracked as
 
 ### Not built
 
-Federation · end-to-end encryption · native mobile apps · guest access ·
+Federation · end-to-end encryption · native mobile apps ·
 retention policies and compliance export · i18n
 
 Planned: a self-hosted workspace suite, with a Drive and storage quotas for each

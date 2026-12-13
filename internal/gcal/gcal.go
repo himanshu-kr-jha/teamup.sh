@@ -375,7 +375,7 @@ func (s *Service) withClient(ctx context.Context) context.Context {
 
 // errReconnect means Google no longer accepts the token: the person has to
 // connect again, which nothing done here can do for them.
-var errReconnect = errors.New("Google Calendar needs to be connected again")
+var errReconnect = errors.New("the Google Calendar connection needs to be made again")
 
 // client is an HTTP client acting as this person in Google, with a fresh
 // access token, the refreshed token stored for next time.

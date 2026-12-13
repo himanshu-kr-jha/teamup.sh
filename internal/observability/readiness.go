@@ -175,7 +175,7 @@ func HTTPCheck(name, url string) Dependency {
 			if err != nil {
 				return fmt.Errorf("unreachable at %s: %w", url, err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 			if resp.StatusCode >= 500 {
 				return fmt.Errorf("%s answered %s", url, resp.Status)
 			}

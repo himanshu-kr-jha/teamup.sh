@@ -322,7 +322,7 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 		return
 	}
 	// The body has to be drained and closed or every push leaks a connection.
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	// Anything else that is not accepted is a push that never arrives, and
