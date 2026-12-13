@@ -455,7 +455,7 @@ func (s *Service) syncBitbucketRepositories(ctx context.Context, c *connection) 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `UPDATE code_repositories SET present = FALSE WHERE connection_id = $1`, c.ID); err != nil {
 		return err
 	}

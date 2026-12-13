@@ -326,7 +326,7 @@ func (s *Service) Disconnect(ctx context.Context, userID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	for _, q := range []string{
 		`DELETE FROM google_calendar_pushed WHERE user_id = $1`,
 		`DELETE FROM google_calendar_events WHERE user_id = $1`,

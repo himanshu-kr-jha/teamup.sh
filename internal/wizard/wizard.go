@@ -152,7 +152,7 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	// SetupGuardMiddleware checks "is setup done?" outside the transaction, so
 	// two concurrent finalizes can both get past it. Serialise them here and

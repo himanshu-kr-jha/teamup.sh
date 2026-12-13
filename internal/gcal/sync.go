@@ -227,7 +227,7 @@ func (s *Service) pull(ctx context.Context, client *http.Client, orgID, userID u
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `DELETE FROM google_calendar_events WHERE user_id = $1`, userID); err != nil {
 		return fmt.Errorf("clear google events: %w", err)
 	}

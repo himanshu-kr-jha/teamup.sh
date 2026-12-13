@@ -338,7 +338,7 @@ func (s *Service) CreateStandingMeeting(ctx context.Context, orgID uuid.UUID, a 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	created, err := scanStanding(tx.QueryRow(ctx, `
 		INSERT INTO standing_meetings (org_id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, camera_required,
 		                               attend_before_min, attend_after_min, notes_on)
@@ -478,7 +478,7 @@ func (s *Service) UpdateStandingMeeting(ctx context.Context, orgID, id uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	updated, err := scanStanding(tx.QueryRow(ctx, `
 		UPDATE standing_meetings
 		SET name = $3, time_of_day = $4, time_zone = $5, weekdays = $6, duration_minutes = $7,
