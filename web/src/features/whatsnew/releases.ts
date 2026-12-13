@@ -26,7 +26,7 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-13-mine-first',
+    id: '2026-12-13-mine',
     date: '2026-12-13',
     title: 'Your own tasks come first',
     changes: [
