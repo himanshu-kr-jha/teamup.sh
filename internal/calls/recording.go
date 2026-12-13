@@ -335,8 +335,10 @@ func (s *Service) startRecording(ctx context.Context, orgID, callID uuid.UUID, b
 	egressID, err := s.mediaOf().StartRecording(ctx, &livekit.RoomCompositeEgressRequest{
 		RoomName: call.RoomName,
 		Layout:   "grid",
+		// File, which LiveKit marks deprecated for FileOutputs, still works with
+		// Egress for one MP4, and the tests read the key back from it.
 		Output: &livekit.RoomCompositeEgressRequest_File{
-			File: &livekit.EncodedFileOutput{
+			File: &livekit.EncodedFileOutput{ //nolint:staticcheck // see above
 				FileType: livekit.EncodedFileType_MP4,
 				Filepath: objectKey,
 				Output: &livekit.EncodedFileOutput_S3{

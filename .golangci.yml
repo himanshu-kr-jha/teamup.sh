@@ -25,6 +25,13 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+      # LiveKit marks RoomCompositeEgressRequest's File deprecated in favour of
+      # FileOutputs. A recording is still made with File (internal/calls/recording.go
+      # says why), and the tests read the file's key back the same way.
+      - path: internal/calls/.*_test\.go
+        linters:
+          - staticcheck
+        text: "GetFile is deprecated"
 
 formatters:
   enable:
