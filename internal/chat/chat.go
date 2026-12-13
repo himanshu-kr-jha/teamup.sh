@@ -989,7 +989,7 @@ func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	if name != nil {
 		tidy, err := s.claimChannelName(ctx, tx, orgID, channelID, *name)
