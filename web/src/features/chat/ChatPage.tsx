@@ -384,12 +384,14 @@ export function ChatPage() {
   const messagesRef = useRef<Message[]>([]);
   messagesRef.current = messages;
   const userMovedRef = useRef(false);
+  const startedKeyRef = useRef('');
   useEffect(() => {
-    if (!targetKey || handledKey === targetKey || !messagesResponse || !channelId || !targetId) return;
-    setHandledKey(targetKey);
+    if (!targetKey || startedKeyRef.current === targetKey || !messagesResponse || !channelId || !targetId) return;
+    startedKeyRef.current = targetKey;
     userMovedRef.current = false;
     if (messagesRef.current.some((m) => m.id === targetId)) {
       setFoundIds([targetId]);
+      setHandledKey(targetKey);
       return;
     }
     const gone = () => {
@@ -425,16 +427,22 @@ export function ChatPage() {
       } catch (err) {
         if ((err as { response?: { status?: number } })?.response?.status === 404) gone();
         else toast.error(apiErrorMessage(err, 'Could not open that message.'));
+      } finally {
+        // Until this settles the newest day is not where to be, nor is anything older.
+        setHandledKey(targetKey);
       }
     })();
     // The link is what decides this; the rest is read as it stands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, handledKey, messagesResponse]);
+  }, [targetKey, messagesResponse]);
 
   // The found message is scrolled to the middle of the list, focused so a
   // screen reader says it, and lit for a few seconds. Scrolling again as more
   // loads around it, until the reader scrolls themselves.
   const foundKey = foundIds.join(',');
+  // Read by the scroll to the newest, which must not undo the scroll to a found message.
+  const foundLitRef = useRef(false);
+  foundLitRef.current = foundIds.length > 0;
   const centredRef = useRef('');
   const foundTimerRef = useRef<number>();
   const quietUntilRef = useRef(0);
@@ -967,7 +975,7 @@ export function ChatPage() {
   const positionedChannelRef = useRef<string | null>(null);
   useEffect(() => {
     // Reading a found message, or about to open one, the newest is not where to be.
-    if (!newestMessageId || reading || targetPending) return;
+    if (!newestMessageId || reading || targetPending || foundLitRef.current) return;
     const opening = positionedChannelRef.current !== channelId;
     positionedChannelRef.current = channelId ?? null;
     messagesEndRef.current?.scrollIntoView({ behavior: opening ? 'auto' : 'smooth' });
