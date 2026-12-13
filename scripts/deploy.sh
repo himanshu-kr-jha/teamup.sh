@@ -195,8 +195,11 @@ fi
 
 # Nobody in a call: the app's record of who joined and has not left. A session
 # older than half a day is a leave that never arrived, not somebody talking.
+# A call being recorded holds the deploy too, even with nobody left in its room,
+# until its file is saved; the recording table is read only once a migration
+# has made it, so a deploy that brings that migration is not refused.
 in_calls() {
-  dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT count(DISTINCT s.user_id) FROM call_sessions s JOIN calls c ON c.id = s.call_id WHERE s.left_at IS NULL AND c.status = '"'"'active'"'"' AND s.joined_at > now() - interval '"'"'12 hours'"'"'"' 2>/dev/null | tr -d '[:space:]'
+  dc exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT count(DISTINCT s.user_id) + CASE WHEN to_regclass('"'"'call_recordings'"'"') IS NULL THEN 0 ELSE (xpath('"'"'/row/n/text()'"'"', query_to_xml('"'"'SELECT count(*) AS n FROM call_recordings WHERE status IN ('"'"''"'"'starting'"'"''"'"', '"'"''"'"'recording'"'"''"'"', '"'"''"'"'finalising'"'"''"'"')'"'"', false, true, '"'"''"'"')))[1]::text::int END FROM call_sessions s JOIN calls c ON c.id = s.call_id WHERE s.left_at IS NULL AND c.status = '"'"'active'"'"' AND s.joined_at > now() - interval '"'"'12 hours'"'"'"' 2>/dev/null | tr -d '[:space:]'
 }
 if [ "$DURING_CALLS" = 0 ]; then
   deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
@@ -205,12 +208,12 @@ if [ "$DURING_CALLS" = 0 ]; then
     case "$n" in
       ''|*[!0-9]*) echo "could not tell whether anybody is in a call (is the database up?); deploy with --during-calls to go anyway"; exit 3 ;;
     esac
-    [ "$n" = 0 ] && { echo "== nobody is in a call"; break; }
+    [ "$n" = 0 ] && { echo "== nobody is in a call and nothing is being recorded"; break; }
     if [ "$(date +%s)" -ge "$deadline" ]; then
-      echo "$n still in calls after $WAIT_MINUTES minutes; nothing was changed. Deploy later, or with --during-calls if it cannot wait"
+      echo "$n still in calls or being recorded after $WAIT_MINUTES minutes; nothing was changed. Deploy later, or with --during-calls if it cannot wait"
       exit 4
     fi
-    echo "== $n in calls at $(date +%H:%M); checking again in a minute"
+    echo "== $n in calls or being recorded at $(date +%H:%M); checking again in a minute"
     sleep 60
   done
 fi

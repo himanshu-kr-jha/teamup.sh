@@ -98,21 +98,32 @@ services:
 
   # Call recording. LiveKit Egress composites the room and writes the file
   # straight into MinIO, so the media never passes through the application.
-  # Without this service, starting a recording reports that it is unavailable.
+  # The same image and config shape as docker-compose.prod.yml, so development
+  # tests what ships. Without this service, starting a recording says the
+  # recorder is not running.
   livekit-egress:
-    image: livekit/egress:latest
+    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
     restart: unless-stopped
-    # Chromium inside the container needs these to render the room.
+    # Headless Chrome inside the container needs this to render the room.
     cap_add:
       - SYS_ADMIN
     environment:
       EGRESS_CONFIG_BODY: |
-        redis:
-          address: redis:6379
         api_key: devkey
         api_secret: devsecret
         ws_url: ws://livekit:7880
+        redis:
+          address: redis:6379
+        health_port: 9090
         insecure: true
+        cpu_cost:
+          max_cpu_utilization: 0.9
+          room_composite_cpu_cost: 1.5
+          web_cpu_cost: 1.5
+          track_composite_cpu_cost: 1.5
+          track_cpu_cost: 1.0
+    volumes:
+      - egress-tmp:/home/egress/tmp
     depends_on:
       redis:
         condition: service_healthy
@@ -138,6 +149,10 @@ services:
       TEAMUP_LIVEKIT_URL: http://livekit:7880
       TEAMUP_LIVEKIT_API_KEY: devkey
       TEAMUP_LIVEKIT_API_SECRET: devsecret
+      # The livekit-egress service above records; each organization still
+      # turns recording on in Organization settings.
+      TEAMUP_RECORDING_ENABLED: "true"
+      TEAMUP_RECORDER_HEALTH_URL: http://livekit-egress:9090/
       # Explicit, because pgx's own default is max(4, NumCPU) and a container
       # with a CPU limit gets four connections for the whole application.
       TEAMUP_DB_MAX_CONNS: "25"
@@ -168,3 +183,4 @@ volumes:
   postgres-data:
   redis-data:
   minio-data:
+  egress-tmp:

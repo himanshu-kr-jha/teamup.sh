@@ -163,6 +163,75 @@ services:
           cpus: '1'
           memory: 1G
 
+  # Call recording: LiveKit Egress composites a call's room into an MP4 and
+  # uploads it to the files bucket, with the credentials the app passes in each
+  # request, so no storage secret lives here. It is in the compose profile
+  # "recording", so a plain `docker compose up -d` (and so `make deploy`) never
+  # starts it: one 720p recording takes about 2 CPUs and 1 to 2 GB, which the
+  # 2 vCPU / 4 GB server cannot spare beside a call. Turn it on as
+  # docs/DEPLOYMENT.md, "Recording", says: COMPOSE_PROFILES=recording and
+  # TEAMUP_RECORDING_ENABLED=true in .env, on a server of 4 vCPU / 8 GB or more.
+  livekit-egress:
+    image: livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
+    profiles: ["recording"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # The only service with SYS_ADMIN: Egress renders the call in headless
+    # Chrome, whose sandbox needs it to make its namespaces. Every other
+    # service drops privileges; this one keeps no-new-privileges.
+    cap_add:
+      - SYS_ADMIN
+    environment:
+      # cpu_cost agrees with the 2 CPU limit below: one room composite costs
+      # 1.5 and Egress takes work up to 90% of 2 CPUs, so it records one call
+      # at a time and refuses a second (TEAMUP_RECORDING_MAX_CONCURRENT=1 stops
+      # the app asking first). The session limit is a backstop behind the
+      # app's own longest length (TEAMUP_RECORDING_MAX_MINUTES).
+      EGRESS_CONFIG_BODY: |
+        api_key: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in .env}"
+        api_secret: "${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in .env}"
+        ws_url: ws://livekit:7880
+        redis:
+          address: "redis:6379"
+          password: "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"
+        health_port: 9090
+        logging:
+          level: info
+          json: true
+        cpu_cost:
+          max_cpu_utilization: 0.9
+          max_memory: 3
+          room_composite_cpu_cost: 1.5
+          web_cpu_cost: 1.5
+          track_composite_cpu_cost: 1.5
+          track_cpu_cost: 1.0
+        session_limits:
+          file_output_max_duration: 3h10m
+    # Egress writes the MP4 here while it records and uploads it at the end:
+    # about 1.3 GB an hour at 720p.
+    volumes:
+      - egress-tmp:/home/egress/tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 3G
+          # Chrome and GStreamer start many threads.
+          pids: 1024
+        reservations:
+          cpus: '1'
+          memory: 1G
+
   # Applies pending migrations and exits. The server does not migrate on its
   # own, and on an empty database it exits at once, so it waits for this.
   # This is what makes `docker compose up -d` the whole upgrade.
@@ -244,6 +313,14 @@ services:
       # of these still fit inside PostgreSQL's default max_connections of 100.
       TEAMUP_DB_MAX_CONNS: "25"
       TEAMUP_MAX_CALL_PARTICIPANTS: "200"
+      # Call recording (docs/DEPLOYMENT.md, "Recording"). Off until the
+      # livekit-egress service above runs; then each organization still turns
+      # it on for itself. One call at a time, for at most three hours.
+      TEAMUP_RECORDING_ENABLED: ${TEAMUP_RECORDING_ENABLED:-false}
+      TEAMUP_RECORDING_MAX_CONCURRENT: ${TEAMUP_RECORDING_MAX_CONCURRENT:-1}
+      TEAMUP_RECORDING_MAX_MINUTES: ${TEAMUP_RECORDING_MAX_MINUTES:-180}
+      # For the status page; a separate recording server has its own address.
+      TEAMUP_RECORDER_HEALTH_URL: ${TEAMUP_RECORDER_HEALTH_URL:-http://livekit-egress:9090/}
       TEAMUP_PORT: "8080"
       TEAMUP_ENV: production
       TEAMUP_LOG_LEVEL: info
@@ -333,6 +410,7 @@ volumes:
   postgres-data:
   redis-data:
   minio-data:
+  egress-tmp:
 
 # Put into the container by Compose from .env when it creates it, so the
 # password still lives in .env alone. A password made as docs/DEPLOYMENT.md
