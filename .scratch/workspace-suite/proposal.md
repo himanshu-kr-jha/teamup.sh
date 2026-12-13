@@ -60,40 +60,108 @@ Plug a self-hosted office suite into Drive instead:
 
 ### 3. One sign-in for everything (build, and it is overdue)
 
-The office editor, and mail if it comes, should use TeamUp accounts so people sign in once.
+The office editor and TeamUp Mail (§4, built right after Drive) should use TeamUp accounts so people sign in once.
 TeamUp would act as the identity provider for them, and also accept sign-in from Google or Microsoft for organizations that already have it.
 OIDC sign-in is a stub today (README, Known gaps, #15), and the mobile app needs it too, so this is worth doing for its own sake.
 
-### 4. TeamUp Mail: our own mail server (a feature, last)
+### 4. TeamUp Mail: our own mail server (a feature, built right after Drive)
 
 Decision (owner, 14 November 2026): TeamUp gets its own mail server as a feature, so an organization running TeamUp hosts its people's mail itself.
-Connecting an outside provider (Google, Zoho, Microsoft) stays possible for organizations that already have one, but it is not the plan.
+Design settled with the owner on 13 December 2026; the two decisions that are hard to undo are in `docs/adr/0002-teamup-mail.md`, and the terms are in `CONTEXT.md`.
 
-How to build it:
+#### When and for whom
 
-- TeamUp owns everything a person and an administrator see: mailboxes made with the account, the mail screens in the web and phone apps, aliases and shared addresses such as `support@`, quotas, the DNS checks, and the admin settings.
-- The mail engine underneath (SMTP to send and receive, IMAP and JMAP for mail apps, spam filtering, DKIM signing, queues and retries) is a hard, security-sensitive area where mistakes lose mail or get it marked as spam.
-  Start from a proven open-source engine run as one more container that TeamUp drives over its API, with **Stalwart** the first candidate: one program, written in Rust, with SMTP, IMAP, JMAP, spam filtering and an admin API, and storage that can go in Postgres and the same bucket as Drive.
-  Writing parts of the engine ourselves is a later choice, made only where the bundled one gets in the way.
-- Mail in TeamUp: turn a mail into a task, share a mail into a conversation, and file attachments into Drive.
+- Mail is built right after Drive, before office editing and single sign-on: the shared quota and filing attachments into Drive need Drive first.
+- Self-hosted only for now: each customer's server carries mail for that customer's own domains.
+  The data model still gives each organization its own domains, so one server can later host mail for many organizations.
+- Mail is opt-in for each organization, never a requirement.
+  A startup can take the whole suite, mail included.
+  An organization already on Google Workspace or Microsoft 365 keeps its mail there and uses TeamUp for chat, tasks and calls, with nothing to switch on and nothing to move.
+- Connecting Google or Zoho mail into TeamUp is not the plan; organizations on them get Sign in with Google and Microsoft instead (stage 3).
+
+#### Identity and domains
+
+- A person signs in with their company address, wherever the company's mail lives: on TeamUp Mail, or on Google or Microsoft.
+  Password recovery goes to an address outside the mailbox, since a locked-out person cannot read it.
+- An organization can have several mail domains, one of them the primary domain; a person's main address is on the primary domain, and the others can carry aliases.
+- A domain is proved with a TXT record before any address exists on it, so no other organization can claim it.
+- Joining the organization by a verified domain is Off by default, and the admin can switch it to Admin approval.
+  There is no automatic joining, which is how contractors and leavers with a stray address would get in.
+
+#### Addresses
+
+- The admin sets an address pattern, such as `first.last` or `firstinitial.last`, and TeamUp fills each new person's address from it; the admin can edit any address, with a check for clashes.
+- A changed address stays forever as an alias that still delivers.
+- An address once used, by a leaver or as an old address, is reserved: it is never given to somebody else without the admin explicitly agreeing.
+- Kinds of address:
+  - a personal mailbox, made with the account;
+  - a shared inbox, such as `orders@`, `info@` or `support@`, with its own mail kept apart from personal inboxes;
+    access is granted to people or to teams (a team grant follows the team's members), each grant either read, or read and reply as the shared address, and the inbox shows who replied to or handled each message;
+  - an alias, which delivers to one or more people's own inboxes;
+  - a team address, such as `sales@`, that follows a TeamUp team's members with no separate list to keep;
+  - `noreply@`, send-only: once mail is on, TeamUp's own messages (invitations, reminders, leave approvals) come from `noreply@` on the organization's domain, signed with its DKIM key, and mail sent to it gets an automatic reply saying it is not read.
+
+#### Reading mail
+
+- In TeamUp's own mail screens on the web and in the phone app, designed for phone widths from the start.
+- In any mail app (Gmail, Outlook, iPhone Mail, Thunderbird) over IMAP and SMTP, signed in with an app password made in TeamUp, never the main password, until single sign-on exists.
+- Notifications: an unread count on a Mail tab, and desktop and phone notifications that each person sets to all mail, mail from inside the organization, or none.
+  A shared inbox notifies nobody until someone switches it on.
+  New-mail push on the phone comes with the phone app's push work, built once for chat, calls and mail.
+
+#### Mail and the rest of TeamUp (all in v1)
+
+- Make a task from a mail.
+- Share a mail into a conversation.
+- Save attachments to Drive.
+- Invitations from outside land on the TeamUp calendar; invitations to outside guests for a TeamUp meeting go out from the organizer's own address, and the guest's Accept or Decline lands there and updates who is coming.
+  Organizations without TeamUp Mail keep today's guest invitations.
+- Approved leave turns on an out-of-office reply for its dates; the person can change the wording or turn it off.
+
+#### Limits
+
+- Attachments up to 25 MB; a bigger file goes as a Drive link.
+- A daily sending cap for each person, 500 by default, so a stolen account cannot ruin the domain's reputation.
+- The mailbox counts against the person's one quota, shared with Drive.
+- The admin can change each of these for the organization.
+
+#### Safety and privacy
+
+- Spam goes to each person's Spam folder, emptied after 30 days; marking spam or not spam trains the filter, and the admin does not see anyone's spam.
+- Attachments are scanned for viruses by ClamAV in its own container, since Stalwart has no virus scanner.
+- An admin can read somebody else's mail only through an explicit action, behind its own permission, recorded in an audit log that cannot be deleted (as with Google Vault), for legal holds and investigations; the person is not told.
+- When someone leaves, the admin chooses what happens to the mailbox; the default forwards new mail to the manager with an automatic reply for 30 days, then keeps the mailbox read-only for the manager.
+
+#### The engine
+
+- TeamUp owns everything a person and an administrator see: accounts, mail screens, addresses, quotas, DNS checks and admin settings.
+- The mail engine underneath (SMTP, IMAP and JMAP, spam filtering, DKIM signing, queues and retries) is **Stalwart**, run unmodified in its own container and driven over its API (ADR 0002 has why, and the licence boundary).
+  Stalwart's own admin screens are not shown to customers.
+- Message metadata goes in TeamUp's Postgres and message bodies and attachments in the same bucket as Drive, so the existing backups cover mail with no second backup system.
+  The layout should allow restoring one person's mailbox later.
+- `internal/mail` today only sends TeamUp's own messages, such as invitations; it is not a mailbox.
+
+#### Setup and its checks
 
 Running a mail server is the part of a workspace most likely to go wrong: messages land in spam unless the server's address has a good reputation and DNS has SPF, DKIM and DMARC, and AWS blocks sending on port 25 until asked.
-The setup has to say so plainly, check the records, and offer a relay (below) from the start.
+The admin's setup screen therefore:
 
-`internal/mail` today only sends TeamUp's own messages, such as invitations; it is not a mailbox.
+1. adds a domain and proves it with the TXT record;
+2. shows the exact MX, SPF, DKIM and DMARC records, each with a live green or red check;
+3. tests whether the server can send on port 25, and if not, asks for a relay (Amazon SES or Postmark) on the same screen;
+4. says plainly that a new server's mail can land in spam for its first weeks;
+5. re-checks the records every day afterwards and tells the admin when one breaks.
 
-What it gives an organization that runs TeamUp, once built:
+What the organization has to bring: its own domain, and a server allowed to send mail or a relay.
 
-- Mail on the organization's own domain: adding a person makes their account and their mailbox, such as `ravi@acme.com`, in one step.
-- One sign-in for mail, in TeamUp or in any mail app on a phone.
-- The mailbox counts against the person's storage quota, beside their Drive.
-- The setup script lists the DNS records (MX, SPF, DKIM, DMARC) and checks them, as it already checks the domain for the site.
+#### Not in v1
 
-What the organization has to bring: its own domain, and a server allowed to send mail.
-Where port 25 is blocked, as on AWS and Lightsail until asked, or the address has no reputation yet, mail goes out through a relay such as Amazon SES or Postmark.
-A new server's mail can land in spam for its first weeks, and the setup should say so.
-
-Mail should be something an administrator turns on, not a default, since an organization with mail elsewhere may not want to move it.
+- Importing mail from Google or Microsoft over IMAP (later; import is only adding messages to a mailbox, so the design must stay ready for it).
+- Hosting mail for many organizations on one server (later).
+- Restoring one person's deleted mailbox (later).
+- Signed or encrypted mail (S/MIME, PGP).
+- Calendars and contacts for outside apps (CalDAV, CardDAV).
+- Never: bulk or marketing sending such as newsletters; one campaign can get the whole domain blocklisted, so customers are pointed at a newsletter service.
 
 ### 5. Later
 
@@ -105,9 +173,9 @@ Mail should be something an administrator turns on, not a default, since an orga
 ## Suggested order
 
 1. Drive with quotas.
-2. Office editing through ONLYOFFICE or Collabora, opened from Drive.
-3. Single sign-on, with TeamUp as the identity provider for the editor.
-4. TeamUp Mail, our own mail server.
+2. TeamUp Mail, our own mail server (moved up on 13 December 2026: it shares Drive's quota and files attachments into Drive).
+3. Office editing through ONLYOFFICE or Collabora, opened from Drive.
+4. Single sign-on, with TeamUp as the identity provider for the editor and mail apps, and Sign in with Google and Microsoft.
 
 Each stage is useful on its own, so the order can stop at any point.
 
