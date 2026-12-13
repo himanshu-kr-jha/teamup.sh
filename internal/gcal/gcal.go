@@ -318,7 +318,7 @@ func (s *Service) Disconnect(ctx context.Context, userID uuid.UUID) error {
 		if req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.revokeURL, strings.NewReader(form.Encode())); err == nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if res, err := s.http.Do(req); err == nil {
-				res.Body.Close()
+				_ = res.Body.Close() // a best-effort revoke
 			}
 		}
 	}
