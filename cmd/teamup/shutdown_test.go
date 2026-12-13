@@ -29,13 +29,20 @@ func TestSIGTERMDrainsInFlightRequestsAndClosesSessions(t *testing.T) {
 		grace        = 15 * time.Second
 	)
 
+	// The metrics listener (backend hardening, section 3) is started and
+	// stopped with the server, inside the same drain.
+	metricsAddr := "127.0.0.1:" + freePort(t)
 	srv := startServer(t, serverOptions{
 		autoSetup: true,
 		waitReady: true,
 		env: map[string]string{
 			"TEAMUP_SHUTDOWN_GRACE": grace.String(),
+			"TEAMUP_METRICS_ADDR":   metricsAddr,
 		},
 	})
+	if refusesConnections(metricsAddr) {
+		t.Errorf("the metrics listener on TEAMUP_METRICS_ADDR (%s) was not up before SIGTERM", metricsAddr)
+	}
 
 	token := srv.login()
 	userID, orgID := tokenSubject(t, token)
@@ -105,11 +112,22 @@ func TestSIGTERMDrainsInFlightRequestsAndClosesSessions(t *testing.T) {
 		beforeExit := exitAfter - afterSignal
 		t.Logf("session %d closed %s after SIGTERM (%s before the process exited): %v",
 			s.index, afterSignal.Round(time.Millisecond), beforeExit.Round(time.Millisecond), s.readErr)
+		// Backend hardening, section 7, criterion 1: the client is told the
+		// server is going away (1001), not left to see the socket drop (1006).
+		if status := websocket.CloseStatus(s.readErr); status != websocket.StatusGoingAway {
+			t.Errorf("session %d closed with %v (%v), want 1001 going away", s.index, status, s.readErr)
+		}
 		if beforeExit < 500*time.Millisecond {
 			t.Errorf("session %d was dropped by the process exiting (closed %s after SIGTERM, process exited at %s), "+
 				"not closed by the shutdown sequence",
 				s.index, afterSignal.Round(time.Millisecond), exitAfter.Round(time.Millisecond))
 		}
+	}
+
+	// Backend hardening, section 3, criterion 4: the metrics listener is
+	// closed before runServer returns.
+	if !refusesConnections(metricsAddr) {
+		t.Errorf("the metrics port %s still accepts connections after the process exited", metricsAddr)
 	}
 
 	// 5. And closing them early is what makes the hub's unregister possible:

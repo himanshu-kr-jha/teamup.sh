@@ -114,7 +114,8 @@ func TestFinalizeSetupCreatesOrgAdminAndRoles(t *testing.T) {
 		t.Errorf("admin should be assigned the owner role, got %d assignments", linked)
 	}
 
-	for _, key := range []string{"oidc", "minio", "livekit", "vapid", "setup_complete"} {
+	// No "oidc" row: section 6 of the December hardening stopped writing it.
+	for _, key := range []string{"minio", "livekit", "vapid", "setup_complete"} {
 		var n int
 		if err := pool.QueryRow(ctx,
 			`SELECT COUNT(*) FROM org_configs WHERE org_id = $1 AND key = $2`, orgID, key,
