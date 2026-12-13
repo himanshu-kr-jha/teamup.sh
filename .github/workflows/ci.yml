@@ -496,6 +496,10 @@ jobs:
       - name: helm lint
         run: helm lint helm/teamup
 
+      # The scraper reaches /metrics on its own port, never the app port.
+      - name: metrics is scraped on its own port
+        run: helm template helm/teamup --set monitoring.serviceMonitor.enabled=true | grep -q 'port: metrics'
+
   # ── Browser tests ───────────────────────────────────────────────────────
   # Every Playwright spec against the real stack, exactly as `make e2e` runs
   # them locally: Postgres, Redis, MinIO, LiveKit and Mailpit in throwaway
