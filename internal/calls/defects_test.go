@@ -629,13 +629,11 @@ func TestARecordingIsSignedForTheBucketsRegion(t *testing.T) {
 		if len(media.recorded) != 1 {
 			t.Fatalf("got %d recordings", len(media.recorded))
 		}
-		out, ok := media.recorded[0].Output.(*livekit.RoomCompositeEgressRequest_File)
-		if !ok {
-			t.Fatalf("the recording is not written to a file: %T", media.recorded[0].Output)
+		outputs := media.recorded[0].GetFileOutputs()
+		if len(outputs) != 1 {
+			t.Fatalf("the recording is not written to one file: %d outputs", len(outputs))
 		}
-		// The same field StartRecording fills; LiveKit marks it deprecated in favour
-		// of FileOutputs, which this server does not use yet.
-		if got := out.File.GetS3().GetRegion(); got != tc.want { //nolint:staticcheck // see above
+		if got := outputs[0].GetS3().GetRegion(); got != tc.want {
 			t.Errorf("region %q: Egress was given %q, want %q", tc.region, got, tc.want)
 		}
 	}

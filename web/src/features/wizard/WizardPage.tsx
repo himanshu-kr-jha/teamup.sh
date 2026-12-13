@@ -482,7 +482,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
 
   return (
     <div className="flex min-h-viewport bg-background">
-      <div className="flex-1 max-w-3xl mx-auto py-12 px-4">
+      <div className="min-w-0 flex-1 max-w-3xl mx-auto py-12 px-4">
         {/* Progress indicator */}
         <div className="mb-8">
           <div className="flex items-center justify-between mb-4">
@@ -509,7 +509,11 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
               </React.Fragment>
             ))}
           </div>
-          <div className="flex justify-between text-sm text-muted-foreground">
+          {/* Five labels of this width do not fit a phone: it names the current step instead. */}
+          <p className="text-center text-sm font-medium sm:hidden">
+            Step {currentStep} of {TOTAL_STEPS}: {stepTitles[currentStep - 1]}
+          </p>
+          <div className="hidden justify-between text-sm text-muted-foreground sm:flex">
             {stepTitles.map((title, i) => (
               <span key={i} className={cn(
                 'w-20 text-center',

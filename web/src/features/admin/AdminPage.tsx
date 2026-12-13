@@ -906,9 +906,9 @@ export function ImportResultDialog({
 
   const headline = [
     `${created.length} added`,
-    reissued.length > 0 ? `${reissued.length} given a new password` : '',
+    reissued.length > 0 ? `${reissued.length} with a new password` : '',
     notAttempted.length > 0 ? `${notAttempted.length} not attempted` : '',
-    failed.length > 0 ? `${failed.length} not` : '',
+    failed.length > 0 ? `${failed.length} not added` : '',
   ]
     .filter(Boolean)
     .join(', ');
