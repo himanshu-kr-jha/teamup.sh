@@ -667,6 +667,8 @@ export interface GuestMeeting {
   /** The note-taker transcribes it; it is being recorded. What joining agrees to. */
   notes: boolean;
   recording: boolean;
+  /** Who started the recording running now, for the prompt a guest coming in sees. */
+  recordingStartedBy?: string;
   /**
    * Who from the organization is invited, by name, how many more, and how many
    * guests from outside; who is in while it is on. Only on a link that needs no
@@ -722,12 +724,49 @@ export interface CallToken {
 }
 
 /** One message in a meeting's own chat. senderId is the sender's identity in the room. */
+/** The recording a call has running, in the call's own JSON. */
+export interface CallRecordingNow {
+  active: boolean;
+  startedBy: string;
+  startedByName: string;
+  startedAt: string;
+}
+
+/** One recording of a call, as somebody who may watch it sees it. */
+export interface CallRecording {
+  id: string;
+  status: 'starting' | 'recording' | 'finalising' | 'ready' | 'failed';
+  startedBy: string | null;
+  startedByName: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationMs: number | null;
+  sizeBytes: number | null;
+  error: string | null;
+  /** When it is deleted by itself; null keeps it until somebody deletes it. */
+  expiresAt: string | null;
+  mayDelete: boolean;
+}
+
+/** An organization's recording setting (internal/calls/recording.go). */
+export interface RecordingSettings {
+  enabled: boolean;
+  /** 30, 90, 180 or 365; null keeps recordings until somebody deletes them. */
+  retentionDays: number | null;
+  /** Whether whoever asked may change it. */
+  mayChange: boolean;
+  /** Whether this server can record at all. */
+  available: boolean;
+}
+
 export interface MeetingChatMessage {
   id: string;
   callId: string;
   senderId: string;
   senderName: string;
   guest: boolean;
+  /** A line from TeamUp itself, such as a recording starting, from nobody in the call. */
+  system?: boolean;
   content: string;
   createdAt: string;
 }
@@ -764,7 +803,23 @@ export const callsApi = {
    */
   getToken: (id: string, device?: CallDevice) =>
     api.post<CallToken>(`/calls/${id}/token`, device ? { device } : undefined),
-  startRecording: (id: string) => api.post(`/calls/${id}/record`),
+  /** Starts recording the call, for somebody who may record it; answers the call, recording included. */
+  startRecording: (id: string) => api.post<{ recording: CallRecordingNow | null }>(`/calls/${id}/record`),
+  /** Stops the call's recording, for anybody who may record it. */
+  stopRecording: (id: string) => api.delete(`/calls/${id}/record`),
+  /** The call's recordings this person may watch. */
+  recordings: (id: string) => api.get<{ recordings: CallRecording[] }>(`/calls/${id}/recordings`),
+  /** A link to play a recording in place, or to download it, that works for 15 minutes. */
+  recordingUrl: (id: string, recordingId: string, download = false) =>
+    api.get<{ url: string; expiresAt: string }>(`/calls/${id}/recordings/${recordingId}/url`, {
+      params: download ? { download: 1 } : undefined,
+    }),
+  /** Deletes a recording for good, for whoever started it or an organization admin. */
+  deleteRecording: (id: string, recordingId: string) => api.delete(`/calls/${id}/recordings/${recordingId}`),
+  /** Whether the organization records calls, for how long it keeps them, and whether this server can. */
+  recordingSettings: () => api.get<RecordingSettings>('/recording-settings'),
+  setRecordingSettings: (data: { enabled: boolean; retentionDays: number | null }) =>
+    api.put<RecordingSettings>('/recording-settings', data),
   /** Ends the call if nobody else, on any device, is in it; device is the one asking. */
   end: (id: string, device?: CallDevice) => api.post(`/calls/${id}/end`, device ? { device } : undefined),
   /** Quietens somebody's microphone. Only the media server can do this, and

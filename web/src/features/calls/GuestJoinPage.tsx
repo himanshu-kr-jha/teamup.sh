@@ -26,6 +26,7 @@ import {
   type ChatTransport,
 } from "./MeetingChat";
 import { NotesBanner, guestNotes } from "./notetaker";
+import { RecordingNotice, RecordingProvider } from "./Recording";
 import { CameraBackground } from "./BackgroundPicker";
 import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
@@ -76,7 +77,7 @@ export function GuestJoinPage() {
   let body: React.ReactNode;
   let wide = false;
   if (joined) {
-    return <GuestRoom joined={joined} onLeft={onLeft} />;
+    return <GuestRoom joined={joined} meeting={meeting} onLeft={onLeft} />;
   } else if (isPending) {
     body = (
       <Loader2
@@ -230,9 +231,12 @@ function AfterLeaving({
 /** The meeting itself, filling the window. */
 function GuestRoom({
   joined,
+  meeting,
   onLeft,
 }: {
   joined: Joined;
+  /** The meeting as the guest page last read it, for whether it is being recorded. */
+  meeting: GuestMeeting | undefined;
   onLeft: (reason: Left["reason"]) => void;
 }) {
   const [problem, setProblem] = useState("");
@@ -278,6 +282,7 @@ function GuestRoom({
         device={thisDevice().kind}
       >
       <MeetingChatProvider transport={chatTransport}>
+      <GuestRecording meeting={meeting}>
       {/* A guest sees hands go up, but has no account to raise one with. */}
         <HandsProvider callId="" asGuest>
           {/* A guest has the same call keys as everybody else, and nothing more. */}
@@ -307,6 +312,7 @@ function GuestRoom({
           <BlockedAudioPrompt compact={false} />
           <LowConnectionBanner />
           <NotesBanner asGuest source={notes} />
+          <RecordingNotice />
           {problem && (
             <p className="border-b border-border bg-destructive/10 p-2 text-center text-sm text-destructive">
               {problem}
@@ -324,12 +330,26 @@ function GuestRoom({
             <ShareUnavailableNote />
           </div>
         </HandsProvider>
+      </GuestRecording>
       </MeetingChatProvider>
       </LowConnectionProvider>
       <RoomAudioRenderer />
       <CameraBackground />
       <StopTracksOnLeave />
     </LiveKitRoom>
+  );
+}
+
+/** A guest is told when the meeting is recorded as everybody else is, and may leave from the prompt. */
+function GuestRecording({ meeting, children }: { meeting: GuestMeeting | undefined; children: React.ReactNode }) {
+  const room = useRoomContext();
+  const initial = meeting?.recording
+    ? { active: true, startedBy: "", startedByName: meeting.recordingStartedBy ?? "", startedAt: "" }
+    : null;
+  return (
+    <RecordingProvider callId="" initial={initial} onLeave={() => void room.disconnect()}>
+      {children}
+    </RecordingProvider>
   );
 }
 

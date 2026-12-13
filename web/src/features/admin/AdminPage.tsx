@@ -24,6 +24,7 @@ import {
   Palmtree,
   Search,
   X,
+  Video,
 } from 'lucide-react';
 import { filtering, memberMatches, type MemberFilter } from './memberSearch';
 import { byName, indexBy, personFacts, rankBy, search, teamFacts } from '@/shared/utils/peopleSearch';
@@ -33,6 +34,7 @@ import { SearchSelect, usePersonOptions, useTeamOptions } from '@/shared/compone
 import { MailSettingsTab, mailProblemText } from './MailSettingsTab';
 import { AppearanceTab } from './AppearanceTab';
 import { NotetakerTab } from './NotetakerTab';
+import { CallRecordingTab } from './CallRecordingTab';
 import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
@@ -120,6 +122,7 @@ export function AdminPage() {
           )}
           {may.settings && <TabsTrigger value="email"><Mail className="mr-2 h-4 w-4" />Email</TabsTrigger>}
           {may.settings && <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>}
+          {may.settings && <TabsTrigger value="calls"><Video className="mr-2 h-4 w-4" />Calls</TabsTrigger>}
           {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
           <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
           {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
@@ -161,6 +164,11 @@ export function AdminPage() {
         {may.settings && (
           <TabsContent value="appearance" className="p-4 md:p-6">
             <AppearanceTab />
+          </TabsContent>
+        )}
+        {may.settings && (
+          <TabsContent value="calls" className="p-4 md:p-6">
+            <CallRecordingTab />
           </TabsContent>
         )}
         {may.notes && (

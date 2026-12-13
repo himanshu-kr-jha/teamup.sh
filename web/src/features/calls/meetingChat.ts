@@ -28,6 +28,7 @@ export function chatFromPacket(
       senderId: m.senderId,
       senderName: String(m.senderName ?? ''),
       guest: !!m.guest,
+      ...(m.system ? { system: true } : {}),
       content: m.content,
       createdAt: m.createdAt,
     };
@@ -52,9 +53,12 @@ export function mergeChat(known: MeetingChatMessage[], arrived: MeetingChatMessa
   return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-/** How many messages from other people came after the ones already seen. */
+/**
+ * How many messages from other people came after the ones already seen. A line
+ * from TeamUp itself is not news from somebody: the call says it another way.
+ */
 export function unreadCount(messages: MeetingChatMessage[], seen: ReadonlySet<string>, me: string): number {
-  return messages.filter((m) => m.senderId !== me && !seen.has(m.id)).length;
+  return messages.filter((m) => !m.system && m.senderId !== me && !seen.has(m.id)).length;
 }
 
 /**
@@ -62,6 +66,6 @@ export function unreadCount(messages: MeetingChatMessage[], seen: ReadonlySet<st
  * after a pause, which is when it is worth saying who and when again.
  */
 export function startsGroup(prev: MeetingChatMessage | undefined, m: MeetingChatMessage): boolean {
-  if (!prev || prev.senderId !== m.senderId) return true;
+  if (!prev || prev.system || prev.senderId !== m.senderId) return true;
   return new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() > 5 * 60_000;
 }

@@ -33,6 +33,7 @@ import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
 import { endsTheCallForYou } from './addPeople';
 import { CallLogDialog } from './CallLogDialog';
+import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
@@ -1107,6 +1108,8 @@ function CallFrame({
                   <CompactCallControls />
                 </>
               )}
+              {/* The notice does not fit the corner window, the popped-out one or a second camera. */}
+              {(!big || companion) && <RecMark />}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
               {/* Not on a phone, which has no floating window, and where the name
@@ -1146,6 +1149,7 @@ function CallFrame({
 
   return (
     <MeetingChatProvider transport={chatTransport}>
+      <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
@@ -1247,6 +1251,7 @@ function CallFrame({
           </DialogContent>
         </Dialog>
       </HandsProvider>
+      </RecordingProvider>
     </MeetingChatProvider>
   );
 }
@@ -1285,6 +1290,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       <LowConnectionBanner hidden={compact} />
 
       {!compact && <NotesBanner source={memberNotes(callId)} />}
+      {!compact && <RecordingNotice />}
 
       <div className="min-h-0 flex-1">
         {compact ? (
@@ -1303,6 +1309,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
           <CallControls>
             <MeetingChatButton />
             <NotesButton callId={callId} />
+            <RecordButton callId={callId} />
           </CallControls>
           <ShareUnavailableNote />
         </div>

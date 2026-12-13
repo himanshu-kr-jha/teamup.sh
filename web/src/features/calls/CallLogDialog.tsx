@@ -8,6 +8,7 @@ import { formatDate, formatTime } from '@/shared/utils/cn';
 import { describeEvent, formatMinutes, orderEvents, peopleFromSessions } from './callLog';
 import { callName } from './callTitle';
 import { ChatTranscript } from './MeetingChat';
+import { CallRecordings } from './Recording';
 
 /**
  * Who asked to join, who let them in, who came, when they left, who shared. The
@@ -89,6 +90,8 @@ export function CallLogDialog({
           </div>
         ) : (
           <div className="min-w-0 space-y-4">
+            <CallRecordings callId={callId} />
+
             {!data.attendanceRecorded && (
               <p className="rounded-md border border-border bg-muted/50 p-3 text-sm" role="note">
                 <span className="font-medium">No attendance data for this call.</span>{' '}
