@@ -4,6 +4,7 @@ package scripts
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/testsupport"
 )
 
 // lockRun runs with-test-lock.sh with a lock of its own, so the test never
@@ -74,5 +79,65 @@ func TestTheLockIsTakenAgainFromInsideWithoutWaiting(t *testing.T) {
 	out, err := lockRun(ctx, lock, "./with-test-lock.sh", "./with-test-lock.sh", "sh", "-c", "echo inside").CombinedOutput()
 	if err != nil || strings.TrimSpace(string(out)) != "inside" {
 		t.Fatalf("nested: %v %q", err, out)
+	}
+}
+
+// inCallsQuery is the SQL deploy.sh's in_calls runs, read out of the script:
+// the one psql -c "..." in the function, with the shell's '"'"' quoting undone.
+func inCallsQuery(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("deploy.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	start := strings.Index(text, "in_calls() {")
+	if start < 0 {
+		t.Fatal("deploy.sh has no in_calls function")
+	}
+	body := text[start:]
+	body = body[:strings.Index(body, "\n}")]
+	body = strings.ReplaceAll(body, `'"'"'`, `'`)
+	q := strings.Index(body, `-c "`)
+	if q < 0 {
+		t.Fatalf("in_calls runs one psql -c \"...\": %s", body)
+	}
+	query := body[q+4:]
+	return query[:strings.Index(query, `"`)]
+}
+
+// F6 (call recording, .scratch/call-recording-live/spec.md): a running
+// recording holds a deploy as a person in a call does, even when nobody is left
+// in the room (a recording stops by itself only after two minutes).
+func TestAnActiveRecordingHoldsTheDeploy(t *testing.T) {
+	query := inCallsQuery(t)
+	pool := testsupport.DB(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	count := func() string {
+		var n any
+		if err := pool.QueryRow(ctx, query).Scan(&n); err != nil {
+			t.Fatalf("in_calls query %q: %v", query, err)
+		}
+		return strings.TrimSpace(fmt.Sprint(n))
+	}
+	if got := count(); got != "0" {
+		t.Fatalf("an empty test database has nobody in a call: %s", got)
+	}
+
+	callID := uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO calls (id, org_id, room_name, call_type, status, created_by, started_at)
+		VALUES ($1, $2, $3, 'video', 'active', $4, NOW())`, callID, org.ID, "room-"+callID.String(), org.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO call_recordings (org_id, call_id, egress_id, object_key, status, started_by, started_at)
+		VALUES ($1, $2, 'EG_deploy', $3, 'recording', $4, NOW())`,
+		org.ID, callID, "org-"+org.ID.String()+"/recordings/"+callID.String()+"/x.mp4", org.OwnerID); err != nil {
+		t.Fatalf("a call_recordings row (migration 0065): %v", err)
+	}
+	if got := count(); got == "0" || got == "" {
+		t.Errorf("a running recording holds the deploy, as a person in a call does: in_calls says %q", got)
 	}
 }

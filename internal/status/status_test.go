@@ -333,3 +333,47 @@ func TestDownNowIsDownEvenIfTheMinuteStartedFine(t *testing.T) {
 		t.Fatalf("an ongoing outage: %+v", files)
 	}
 }
+
+// F4 (call recording, .scratch/call-recording-live/spec.md): the recorder is
+// on the status page as "Recording", up, down or off, and the recorder alone
+// being down never makes the page an outage. Readiness is not fed by it: an
+// instance whose recorder is down still takes traffic for everything else.
+func TestStatusShowsTheRecorderWithoutFailingReadiness(t *testing.T) {
+	var recorder *Component
+	for i, c := range Components {
+		if c.Key == "recorder" {
+			recorder = &Components[i]
+		}
+	}
+	if recorder == nil || recorder.Name != "Recording" || recorder.Description == "" {
+		t.Fatalf("a Recording component on the page: %+v", Components)
+	}
+
+	w := newWorld()
+	w.up["recorder"] = true
+	if r := w.svc.Report(context.Background()); row(t, r, "recorder").Status != "operational" || r.Overall != "operational" {
+		t.Errorf("up: %+v", r)
+	}
+
+	w.up["recorder"] = false
+	r := w.svc.Report(context.Background())
+	if row(t, r, "recorder").Status != "outage" {
+		t.Errorf("down shows as down: %+v", row(t, r, "recorder"))
+	}
+	if r.Overall == "outage" {
+		t.Errorf("the recorder alone down is not an outage of everything: %s", r.Overall)
+	}
+	for _, key := range []string{"app", "database", "livekit"} {
+		if row(t, r, key).Status != "operational" {
+			t.Errorf("%s is untouched by the recorder: %+v", key, row(t, r, key))
+		}
+	}
+
+	// Off: a server that does not record does not show it at all.
+	delete(w.up, "recorder")
+	for _, c := range w.svc.Report(context.Background()).Components {
+		if c.Key == "recorder" {
+			t.Errorf("recording is off here, so not shown")
+		}
+	}
+}

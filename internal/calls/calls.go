@@ -49,6 +49,13 @@ type Config struct {
 	// is created, and one more than how many people a channel call rings.
 	// Zero means DefaultMaxCallParticipants.
 	MaxCallParticipants int
+
+	// TODO(impl): S3, A3, E1, E2, C4, F5. Whether this server can record at all
+	// (TEAMUP_RECORDING_ENABLED), how many calls it records at once (0 means 1)
+	// and the longest a recording may run, in minutes (0 means 180).
+	RecordingEnabled       bool
+	RecordingMaxConcurrent int
+	RecordingMaxMinutes    int
 }
 
 // ErrCallOver is somebody asking to join a call that has ended and cannot reopen.
