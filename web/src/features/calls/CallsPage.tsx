@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
@@ -7,9 +7,10 @@ import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import { Badge } from '@/shared/components/ui/badge';
 import { formatDate, formatTime } from '@/shared/utils/cn';
-import { useQuery } from '@tanstack/react-query';
-import { callsApi } from '@/shared/api/client';
-import { Link, useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { callsApi, channelsApi } from '@/shared/api/client';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useWebSocket } from '@/features/websocket/WSProvider';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { JOIN_EARLY_MINUTES, meetingMissed, meetingStillOn } from '@/features/calendar/layout';
@@ -89,11 +90,61 @@ export function CallsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [createOpen, setCreateOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const { on } = useWebSocket();
+
+  // The conversation the list is narrowed to lives in the address, so a reload
+  // or a link keeps it. Direct messages are left out: a DM's call is already
+  // named after the person.
+  const [params, setParams] = useSearchParams();
+  const channelParam = params.get('channel') ?? '';
+  const { data: channelsData, isSuccess: channelsLoaded } = useQuery({
+    queryKey: ['channels'],
+    queryFn: () => channelsApi.list(),
+  });
+  const channels = useMemo(
+    () =>
+      ((channelsData?.data ?? []) as { id: string; name?: string; type: string }[])
+        .filter((c) => c.type !== 'dm' && c.name)
+        .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
+    [channelsData]
+  );
+  // An id that is not one of the reader's conversations is the same as none.
+  const channelFilter = channelParam && channels.some((c) => c.id === channelParam) ? channelParam : '';
+  const chooseChannel = (id: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('channel', id);
+        else next.delete('channel');
+        return next;
+      },
+      { replace: true }
+    );
 
   const { data: callsResponse, isLoading, error, refetch } = useQuery({
-    queryKey: ['calls', { search: searchQuery, status: statusFilter }],
-    queryFn: () => callsApi.list({ status: statusFilter !== 'all' ? statusFilter : undefined }),
+    queryKey: ['calls', { status: statusFilter, channel: channelFilter }],
+    queryFn: () =>
+      callsApi.list({
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        channelId: channelFilter || undefined,
+      }),
+    // Wait for the reader's conversations before asking for one named in the address.
+    enabled: !channelParam || channelsLoaded,
+    // A list of calls goes stale as they end: it is read again whenever it opens.
+    staleTime: 0,
+    refetchOnMount: 'always',
+    // A channel member who was never in a call is told nothing when it ends, so
+    // while one is on, the list asks again.
+    refetchInterval: (q) => (q.state.data?.data.some((c: { status: string }) => c.status === 'active') ? 30_000 : false),
   });
+
+  // The call a person is in, or was rung for, ending or being renamed changes the list.
+  useEffect(() => {
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: ['calls'] });
+    const stops = [on('call.ended', refresh), on('call.renamed', refresh)];
+    return () => stops.forEach((stop) => stop());
+  }, [on, queryClient]);
 
   const calls = callsResponse?.data || [];
 
@@ -103,6 +154,37 @@ export function CallsPage() {
     // The status was filtered by the server, which knows what counts as missed.
     return true;
   });
+
+  const filters = (
+    <>
+      <select
+        value={statusFilter}
+        onChange={(e) => setStatusFilter(e.target.value)}
+        aria-label="Filter calls by status"
+        className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-2 text-sm sm:flex-none md:px-3"
+      >
+        <option value="all">All Status</option>
+        <option value="scheduled">Scheduled</option>
+        <option value="missed">Missed</option>
+        <option value="active">Active</option>
+        <option value="ended">Ended</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
+      <select
+        value={channelFilter}
+        onChange={(e) => chooseChannel(e.target.value)}
+        aria-label="Filter calls by channel"
+        className="min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 py-2 text-sm sm:max-w-48 sm:flex-none md:px-3"
+      >
+        <option value="">All conversations</option>
+        {channels.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </>
+  );
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -121,22 +203,12 @@ export function CallsPage() {
               className="pl-10 w-64"
             />
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter calls by status"
-            className="min-w-0 rounded-md border border-input bg-background px-2 py-2 text-sm md:px-3"
-          >
-            <option value="all">All Status</option>
-            <option value="scheduled">Scheduled</option>
-            <option value="missed">Missed</option>
-            <option value="active">Active</option>
-            <option value="ended">Ended</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
+          {/* On a phone the filters are a row of their own, under the header. */}
+          <div className="hidden items-center gap-2 sm:flex md:gap-4">{filters}</div>
           <Button className="shrink-0" onClick={() => setCreateOpen(true)}>New Call</Button>
         </div>
       </div>
+      <div className="flex shrink-0 gap-2 border-b border-border px-4 py-2 sm:hidden">{filters}</div>
 
       {/* The sidebar has it on a computer; a phone's bottom bar has no room. */}
       {notesVisible && (
@@ -236,6 +308,11 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
                 <span className="flex items-center gap-1">
                   <Users className="h-3 w-3" />
                   {call.channelName}
+                </span>
+              )}
+              {call.createdByName && (
+                <span>
+                  {call.scheduledStart ? 'Organized by' : 'Started by'} {call.createdBy === user?.id ? 'you' : call.createdByName}
                 </span>
               )}
               <span>

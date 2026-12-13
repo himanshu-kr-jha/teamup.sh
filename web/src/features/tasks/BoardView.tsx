@@ -37,6 +37,8 @@ import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type DragData } from './boardDrag';
 import { BlockedOnDialog, blockedOnWords } from './BlockedOnDialog';
 import type { BlockedOn } from '@/shared/types/dashboard';
+import { PresenceDot } from '@/features/presence/PresenceDot';
+import { usePresence } from '@/features/presence/usePresence';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 
@@ -97,6 +99,8 @@ const columns = [
  */
 export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
   const queryClient = useQueryClient();
+  // Read once for the whole board and handed to the cards, so a card asks for nothing.
+  const presence = usePresence();
   const toast = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -505,7 +509,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
               ) : (
                 onPhone.map((task) => (
                   <DraggableTask key={task.id} surface="phone" data={dragData(task)} disabled={task.can?.edit === false}>
-                    <TaskCard task={task} onUpdate={changeTask} showMine={showMine} />
+                    <TaskCard task={task} onUpdate={changeTask} showMine={showMine} presence={presence} />
                   </DraggableTask>
                 ))
               )}
@@ -530,7 +534,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
                     <div className={cn('min-h-[6rem] flex-1 overflow-y-auto rounded-b-lg p-2 space-y-2', column.body)}>
                       {filteredTasks.filter((t) => t.status === column.id).map((task) => (
                         <DraggableTask key={task.id} surface="wide" data={dragData(task)} disabled={task.can?.edit === false}>
-                          <TaskCard task={task} onUpdate={changeTask} showMine={showMine} />
+                          <TaskCard task={task} onUpdate={changeTask} showMine={showMine} presence={presence} />
                         </DraggableTask>
                       ))}
                       {countIn(column.id) === 0 && (
@@ -547,7 +551,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
             ) : (
               <div className="hidden space-y-4 md:block">
                 {filteredTasks.map((task) => (
-                  <TaskCard key={task.id} task={task} onUpdate={changeTask} showMine={showMine} />
+                  <TaskCard key={task.id} task={task} onUpdate={changeTask} showMine={showMine} presence={presence} />
                 ))}
               </div>
             )}
@@ -559,7 +563,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
       <DragOverlay dropAnimation={null} modifiers={[centreOnPointer]}>
         {draggedTask ? (
           <div className="w-64 max-w-[75vw] rotate-1 cursor-grabbing opacity-95 shadow-xl md:w-72">
-            <TaskCard task={draggedTask} onUpdate={() => {}} />
+            <TaskCard task={draggedTask} onUpdate={() => {}} presence={presence} />
           </div>
         ) : null}
       </DragOverlay>
@@ -572,12 +576,16 @@ function TaskCard({
   task,
   onUpdate,
   showMine = false,
+  presence,
 }: {
   task: Task;
   onUpdate: (data: { id: string; data: any }) => void;
   /** Say on the card how it is yours: on "All of mine", where that is the question. */
   showMine?: boolean;
+  /** The one roster the board reads, so no card asks for it again. */
+  presence?: ReturnType<typeof usePresence>;
 }) {
+  const assignee = presence?.personOf(task.assigneeId);
   // The footer used to be drawn whether or not it held anything, so a task with
   // nobody on it and no date ended in an empty bordered strip; on a phone that
   // is a row of the screen spent on nothing.
@@ -685,7 +693,17 @@ function TaskCard({
         <div className="flex items-center gap-2">
           {task.assigneeName && (
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+              <span className="relative inline-flex shrink-0">
+                <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+                {/* The avatar is decorative, so the dot carries the label. */}
+                {assignee && (
+                  <PresenceDot
+                    status={assignee.status}
+                    note={assignee.note}
+                    className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card"
+                  />
+                )}
+              </span>
               <span className="truncate">{task.assigneeName}</span>
             </div>
           )}

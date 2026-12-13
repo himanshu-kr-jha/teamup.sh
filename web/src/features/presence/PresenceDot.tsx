@@ -1,3 +1,4 @@
+import { format, parseISO } from 'date-fns';
 import { cn } from '@/shared/utils/cn';
 import type { PresenceStatus } from './usePresence';
 
@@ -27,6 +28,18 @@ const labels: Record<string, string> = {
 export function presenceLabel(status: PresenceStatus, note?: string) {
   const label = labels[status] ?? 'Away';
   return note ? `${label} — ${note}` : label;
+}
+
+/**
+ * Somebody's status in words: "Away", "Busy - heads down", "On leave until 18 Dec".
+ * For where a dot alone is easy to miss.
+ */
+export function presenceWords(status: PresenceStatus, note?: string, until?: string): string {
+  if (status === 'on_leave' && until) {
+    const back = parseISO(until.slice(0, 10));
+    if (!Number.isNaN(back.getTime())) return `On leave until ${format(back, 'd MMM')}`;
+  }
+  return presenceLabel(status, note);
 }
 
 /** A small status dot, sized to sit on the corner of an avatar. */

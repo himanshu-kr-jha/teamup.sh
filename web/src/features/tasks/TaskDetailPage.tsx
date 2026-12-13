@@ -21,6 +21,8 @@ import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { MentionTextarea } from '@/features/chat/MentionTextarea';
 import { MessageText } from '@/features/chat/MentionUI';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
+import { PresenceDot, presenceWords } from '@/features/presence/PresenceDot';
+import { usePresence } from '@/features/presence/usePresence';
 import { DevelopmentCard } from './DevelopmentCard';
 import { ProjectCard } from './ProjectCard';
 import { LabelBadge } from './LabelBadge';
@@ -159,6 +161,7 @@ function TaskDetailView() {
   });
 
   const task = taskResponse?.data;
+  const assigneePresence = usePresence().personOf(task?.assigneeId);
   // Opening a task is reading what you were told about it.
   useReadTaskWhileOpen(task?.id);
 
@@ -441,16 +444,30 @@ function TaskDetailView() {
                   <CardContent className="space-y-3">
                     {task.assigneeName && (
                       <div className="flex items-center gap-3">
-                        <PersonAvatar
-                          userId={task.assigneeId}
-                          name={task.assigneeName}
-                          src={task.assigneeAvatar}
-                          className="h-10 w-10"
-                          fallbackClassName="bg-primary/10 text-sm font-medium text-primary"
-                        />
-                        <div>
-                          <p className="font-medium">{task.assigneeName}</p>
-                          <p className="text-sm text-muted-foreground">Assignee</p>
+                        <span className="relative inline-flex shrink-0">
+                          <PersonAvatar
+                            userId={task.assigneeId}
+                            name={task.assigneeName}
+                            src={task.assigneeAvatar}
+                            className="h-10 w-10"
+                            fallbackClassName="bg-primary/10 text-sm font-medium text-primary"
+                          />
+                          {assigneePresence && (
+                            <PresenceDot
+                              status={assigneePresence.status}
+                              note={assigneePresence.note}
+                              className="absolute -bottom-0.5 -right-0.5 ring-card"
+                            />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="break-anywhere font-medium">{task.assigneeName}</p>
+                          {/* A dot alone is easy to miss, so the status is said too. */}
+                          <p className="break-anywhere text-sm text-muted-foreground">
+                            {assigneePresence
+                              ? presenceWords(assigneePresence.status, assigneePresence.note, assigneePresence.until)
+                              : 'Assignee'}
+                          </p>
                         </div>
                       </div>
                     )}
