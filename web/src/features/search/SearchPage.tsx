@@ -183,7 +183,7 @@ export function SearchPage() {
       </div>
 
       <Dialog open={phone && filtersOpen} onOpenChange={setFiltersOpen}>
-        <DialogContent className="top-auto bottom-0 translate-y-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Filters</DialogTitle>
             <DialogDescription>Narrow the results by conversation, person and day.</DialogDescription>

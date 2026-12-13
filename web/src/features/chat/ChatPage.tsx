@@ -1426,10 +1426,21 @@ export function ChatPage() {
           <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
-            className="flex-1 space-y-1 overflow-y-auto p-4"
+            // Room under the last message for the button that goes back to the newest.
+            className={cn('flex-1 space-y-1 overflow-y-auto p-4', reading && 'pb-16')}
             // The reader taking over from the scroll that put a found message in the middle.
-            onWheel={() => (userMovedRef.current = true)}
-            onTouchMove={() => (userMovedRef.current = true)}
+            // Reaching for more at the very end of a stretch of the past asks for the next day,
+            // though a list already at its end has nothing left to scroll, so no scroll event says so.
+            onWheel={(e) => {
+              userMovedRef.current = true;
+              const el = e.currentTarget;
+              if (reading && e.deltaY > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadNewer();
+            }}
+            onTouchMove={(e) => {
+              userMovedRef.current = true;
+              const el = e.currentTarget;
+              if (reading && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadNewer();
+            }}
             onKeyDown={() => (userMovedRef.current = true)}
             onScroll={(e) => {
               const el = e.currentTarget;
