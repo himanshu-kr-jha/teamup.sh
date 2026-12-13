@@ -401,8 +401,10 @@ you write a test that touches org-scoped data, put a second organisation in it
 ### Not built at all
 
 Federation between instances · end-to-end encryption · native mobile apps (the
-PWA is the mobile story) · guest/external access · message retention and
-compliance export · i18n · AI features · Grafana dashboards and alert
+PWA is the mobile story) · guest access beyond meetings · message retention and
+compliance export · two-factor sign-in · self-service account deletion
+([deferred on purpose](adr/0003-two-factor-and-account-deletion-deferred.md)) ·
+i18n · AI features · Grafana dashboards and alert
 rules (the `ServiceMonitor` ships; the dashboards do not) · a Helm chart
 verified against a real cluster (templates render and `kubeconform` validates,
 but nobody has installed it live).

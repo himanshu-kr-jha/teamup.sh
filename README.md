@@ -161,8 +161,10 @@ ones are tracked as
 
 ### Not built
 
-Federation · end-to-end encryption · native mobile apps · guest access ·
-retention policies and compliance export · i18n
+Federation · end-to-end encryption · native mobile apps · guest access beyond meetings ·
+retention policies and compliance export · i18n ·
+two-factor sign-in · self-service account deletion
+([deferred on purpose](docs/adr/0003-two-factor-and-account-deletion-deferred.md))
 
 Planned: a self-hosted workspace suite, with a Drive and storage quotas for each
 person, office documents edited together in the browser, single sign-on and mail
