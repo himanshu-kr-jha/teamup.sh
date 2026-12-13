@@ -870,10 +870,12 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		Description *string `json:"description"`
 		ManagerID   *string `json:"managerId"`
 		// Raw, because *string cannot tell `{"parentId": null}` from a body
-		// that never mentioned parentId — and those mean opposite things here:
+		// that never mentioned parentId - and those mean opposite things here:
 		// the first lifts the team to the top level, the second leaves it where
-		// it is. Decoded to a pointer only once we know which was sent.
-		ParentID *json.RawMessage `json:"parentId"`
+		// it is. A plain RawMessage, not a pointer: encoding/json leaves a
+		// pointer nil on null without calling the unmarshaler, so null would
+		// read as "not sent". A RawMessage keeps the literal null instead.
+		ParentID json.RawMessage `json:"parentId"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -887,8 +889,8 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	// Distinguish "parentId was not mentioned" from "parentId was cleared":
 	// only the second should move the team to the top level.
 	var parentRef **uuid.UUID
-	if req.ParentID != nil {
-		parentID, err := parentFromJSON(*req.ParentID)
+	if len(req.ParentID) > 0 {
+		parentID, err := parentFromJSON(req.ParentID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid parentId"})
 			return
