@@ -1609,6 +1609,10 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 	}
 
 	outcomes := make([]ImportOutcome, 0, len(rows))
+	// Addresses this file has already given a password to. A second row for the
+	// same address is a plain duplicate: reissuing it would cancel the password
+	// the first row just handed out.
+	handedOut := map[string]bool{}
 	for _, r := range rows {
 		outcome := ImportOutcome{Row: r.line, Name: r.name, Email: r.email}
 
@@ -1657,8 +1661,9 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 		member, password, err := s.AddMember(ctx, orgID, r.name, r.email, r.roleName)
-		if err != nil && importStatusFor(err) == ImportDuplicate {
+		if err != nil && importStatusFor(err) == ImportDuplicate && !handedOut[strings.ToLower(r.email)] {
 			if reissued, ok := s.reissueUnusedAccount(ctx, orgID, r.email, held); ok {
+				handedOut[strings.ToLower(r.email)] = true
 				outcome.Status = ImportReissued
 				outcome.Message = "this account already existed and nobody has signed in to it, so it has a new temporary password"
 				outcome.TemporaryPassword = reissued.password
@@ -1674,6 +1679,7 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 
+		handedOut[strings.ToLower(r.email)] = true
 		outcome.Status = ImportCreated
 		outcome.TemporaryPassword = password
 		outcome.UserID = &member.ID
