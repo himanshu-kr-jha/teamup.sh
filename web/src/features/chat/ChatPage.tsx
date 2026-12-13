@@ -389,7 +389,9 @@ export function ChatPage() {
     if (!targetKey || startedKeyRef.current === targetKey || !messagesResponse || !channelId || !targetId) return;
     startedKeyRef.current = targetKey;
     userMovedRef.current = false;
-    if (messagesRef.current.some((m) => m.id === targetId)) {
+    const loaded = messagesRef.current.find((m) => m.id === targetId);
+    // A message that is on screen is scrolled to, unless it is only the mark that it was deleted.
+    if (loaded && !loaded.deletedAt) {
       setFoundIds([targetId]);
       setHandledKey(targetKey);
       return;
@@ -405,6 +407,11 @@ export function ChatPage() {
         { replace: true }
       );
     };
+    if (loaded) {
+      gone();
+      setHandledKey(targetKey);
+      return;
+    }
     void (async () => {
       try {
         const page = await channelsApi.getMessagesAround(channelId, targetId);
@@ -467,15 +474,12 @@ export function ChatPage() {
   }, [foundKey, messages]);
   useEffect(() => () => window.clearTimeout(foundTimerRef.current), []);
 
-  // With the found message in the middle, there should be as much below it as
-  // above: the next days come in until half a window lies beneath.
+  // A stretch of the past too short to scroll gives nobody a way down, so the
+  // next days come in until it does, or until the reader takes over.
   useEffect(() => {
     const el = scrollRef.current;
     if (!reading || !el || loadingNewer || userMovedRef.current || foundIds.length === 0) return;
-    const found = el.querySelector<HTMLElement>(`[data-message-id="${foundIds[0]}"]`);
-    if (!found) return;
-    const below = el.scrollHeight - (found.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop);
-    if (below < el.clientHeight / 2) void loadNewer();
+    if (el.scrollHeight <= el.clientHeight + 48) void loadNewer();
   }, [reading, messages, loadingNewer, foundIds, loadNewer]);
 
   /**
@@ -524,8 +528,10 @@ export function ChatPage() {
   // conversation started from a dialog is waited for: the dialog hands focus
   // back to its button as it closes, after this would have run.
   useEffect(() => {
-    if (!channelId || openThreadId || !typesOnOpen()) return;
+    // Not on the way to a found message, which takes the focus itself.
+    if (!channelId || openThreadId || !typesOnOpen() || targetId) return;
     return focusWhenFree(() => composerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, openThreadId]);
 
   // Who is being named, while an @-word is typed.
@@ -2619,8 +2625,10 @@ function ThreadPanel({
   const replyRef = useRef<HTMLTextAreaElement>(null);
   const suggestions = useWordSuggestions(replyRef, draft, setDraft);
   useEffect(() => {
-    if (!typesOnOpen()) return;
+    // A thread opened at a found reply leaves the focus on that reply.
+    if (!typesOnOpen() || foundId) return;
     return focusWhenFree(() => replyRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootId]);
   const { data, isLoading, error } = useQuery({
     queryKey: ['thread', rootId],
