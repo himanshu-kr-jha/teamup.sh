@@ -485,6 +485,24 @@ export const channelsApi = {
     });
     return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore };
   },
+  /**
+   * The day that holds a message, or its thread root's when it is a reply,
+   * with whether older and newer days exist. Rejects with a 404 for a message
+   * that is gone or that this reader may not see.
+   */
+  getMessagesAround: async (id: string, messageId: string) => {
+    const res = await api.get<{ messages: unknown[]; hasMore: boolean; hasNewer: boolean }>(`/channels/${id}/messages`, {
+      params: { unit: 'day', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, around: messageId },
+    });
+    return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore, hasNewer: !!res.data?.hasNewer };
+  },
+  /** The next day with anything in it after the cursor, oldest first. */
+  getMessagesAfter: async (id: string, cursor: { after: string; afterId: string }) => {
+    const res = await api.get<{ messages: unknown[]; hasMore: boolean; hasNewer: boolean }>(`/channels/${id}/messages`, {
+      params: { unit: 'day', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...cursor },
+    });
+    return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore, hasNewer: !!res.data?.hasNewer };
+  },
   sendMessage: (id: string, data: { content: string; tempId: string; replyTo?: string; attachmentIds?: string[] }) =>
     api.post(`/channels/${id}/messages`, data),
   editMessage: (messageId: string, content: string) => api.patch(`/messages/${messageId}`, { content }),
@@ -493,6 +511,32 @@ export const channelsApi = {
   removeReaction: (messageId: string, emoji: string) => api.delete(`/messages/${messageId}/reactions/${emoji}`),
 };
 
+export interface SearchParams {
+  q: string;
+  channelId?: string;
+  userId?: string;
+  /** An instant: the start of the first day, in the reader's time zone. */
+  dateFrom?: string;
+  /** An instant: the end of the last day, in the reader's time zone. */
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** A message that matched a search. */
+export interface SearchHit {
+  id: string;
+  channelId: string;
+  channelName: string;
+  userId: string;
+  userName: string;
+  content: string;
+  highlight: string;
+  createdAt: string;
+  /** The thread's root, when the hit is a reply. */
+  threadRootId?: string;
+}
+
 export const messagesApi = {
   /** Passes a message on to other conversations, marked forwarded, files and all. */
   forward: (messageId: string, channelIds: string[]) =>
@@ -500,8 +544,12 @@ export const messagesApi = {
   /** Passes several messages on together, arriving in the order they were written. */
   forwardMany: (messageIds: string[], channelIds: string[]) =>
     api.post<{ messages: unknown[] }>('/messages/forward', { messageIds, channelIds }),
-  search: (params: { q: string; channelId?: string; userId?: string; dateFrom?: string; dateTo?: string; limit?: number; offset?: number }) =>
-    getList('/search/messages', 'results', params),
+  search: (params: SearchParams) => getList<SearchHit>('/search/messages', 'results', params),
+  /** A page of results, and whether more come after it. */
+  searchPage: async (params: SearchParams) => {
+    const res = await api.get<{ results: SearchHit[] | null; hasMore: boolean }>('/search/messages', { params });
+    return { results: res.data?.results ?? [], hasMore: !!res.data?.hasMore };
+  },
   /** Files shared in channels the caller can read, matched on name. */
   searchFiles: (params: { q: string; channelId?: string; limit?: number; offset?: number }) =>
     getList<{

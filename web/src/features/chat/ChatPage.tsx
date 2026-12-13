@@ -1,10 +1,10 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import {
   Hash, Send, Paperclip, Smile, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, MoreVertical, Pencil, Trash2, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
-  MessagesSquare, X, Download, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
+  MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
 } from 'lucide-react';
 import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/composer';
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
@@ -118,6 +118,9 @@ interface Message {
  */
 const READ_MARKER_DELAY_MS = 1500;
 
+/** How long a found message stays lit. */
+const FOUND_LIT_MS = 3000;
+
 export function ChatPage() {
   const narrowComposer = useMediaQuery('(max-width: 639px)');
   const { user } = useAuth();
@@ -126,6 +129,10 @@ export function ChatPage() {
   const queryClient = useQueryClient();
   const { activeChannelId, setActiveChannelId } = useUIStore();
   const params = useParams<{ channelId?: string }>();
+  // A message found by search, or linked to: /chat/:channelId?message=<id>.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const targetId = searchParams.get('message');
   const [message, setMessage] = useState('');
   // There is not room for the list and the conversation at once on a phone,
   // so it shows one: the list until you pick something, the conversation after.
@@ -217,6 +224,28 @@ export function ChatPage() {
   const newestDayIsAll = messagesResponse ? (messagesResponse as { hasMore?: boolean }).hasMore === false : false;
   const reachedTheStart = atStart || (older.length === 0 && newestDayIsAll);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * Reading history from a found message: what is on screen is a stretch of
+   * the past, not the newest page. Messages that arrive meanwhile wait in the
+   * newest page behind "Jump to the newest", and scrolling down loads newer
+   * days until the stretch meets it.
+   */
+  const [reading, setReading] = useState(false);
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  // For the socket's handler, which outlives the render it was made in.
+  const readingRef = useRef(false);
+  readingRef.current = reading;
+  /** The newest page's messages as they stood when reading began; what came after is what waits. */
+  const [baseline, setBaseline] = useState<Set<string> | null>(null);
+  /** The message found, and the thread root above it, while they are lit. */
+  const [foundIds, setFoundIds] = useState<string[]>([]);
+  /** A reply found: lit in the thread. */
+  const [foundReplyId, setFoundReplyId] = useState<string | null>(null);
+  /** Which link (channel, message, and navigation) has been dealt with. */
+  const [handledKey, setHandledKey] = useState('');
+  const targetKey = channelId && targetId ? `${channelId}:${targetId}:${location.key}` : '';
+  const targetPending = !!targetKey && handledKey !== targetKey;
   // The scroll height just before a prepend, so the position afterwards is
   // arithmetic rather than a guess.
   const heightBeforePrependRef = useRef<number | null>(null);
@@ -239,9 +268,15 @@ export function ChatPage() {
     // do with.
     setOpenThreadId(null);
     countedRepliesRef.current = new Set();
+    setReading(false);
+    setLoadingNewer(false);
+    setBaseline(null);
+    setFoundIds([]);
+    setFoundReplyId(null);
   }, [channelId]);
 
-  const allMessages = useMemo(() => mergeOlder(older, recent), [older, recent]);
+  // Reading a stretch of the past, the newest page is not on screen, only waiting.
+  const allMessages = useMemo(() => mergeOlder(older, reading ? [] : recent), [older, recent, reading]);
   /**
    * The channel timeline, with anything threaded taken out of it.
    *
@@ -283,6 +318,158 @@ export function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId, loadingOlder, reachedTheStart, messages]);
 
+  /** Reads the next day after what is on screen, while reading history. */
+  const loadNewer = useCallback(async () => {
+    if (!channelId || loadingNewer || !reading) return;
+    const last = [...messages].reverse().find((m) => !m.pending);
+    if (!last) return;
+    setLoadingNewer(true);
+    try {
+      const page = await channelsApi.getMessagesAfter(channelId, { after: last.createdAt, afterId: last.id });
+      const rows = (page.data ?? []) as Message[];
+      if (rows.length > 0) setOlder((all) => mergeOlder(all, rows));
+      // Met the newest page: what is on screen and what is live are one list again.
+      if (!page.hasNewer) {
+        setReading(false);
+        setBaseline(null);
+      }
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not load newer messages.'));
+    } finally {
+      setLoadingNewer(false);
+    }
+    // toast is rebuilt every render; the rest is what actually decides this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId, loadingNewer, reading, messages]);
+
+  // What waits behind "Jump to the newest" is what the newest page gained since reading began.
+  useEffect(() => {
+    if (reading && !baseline && messagesResponse) setBaseline(new Set(recent.map((m) => m.id)));
+  }, [reading, baseline, messagesResponse, recent]);
+  const waiting = reading && baseline ? recent.filter((m) => !baseline.has(m.id) && !m.pending).length : 0;
+
+  /** Back to the newest, dropping the stretch of the past: the days between would be a gap. */
+  const jumpToNewest = () => {
+    setOlder([]);
+    setAtStart(false);
+    setReading(false);
+    setBaseline(null);
+    setFoundIds([]);
+    setFoundReplyId(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('message');
+        return next;
+      },
+      { replace: true }
+    );
+    void queryClient.invalidateQueries({ queryKey: ['messages', channelId] });
+  };
+
+  // Leaving reading, however it ends, puts the newest message in view.
+  const wasReading = useRef(false);
+  useEffect(() => {
+    if (wasReading.current && !reading) messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    wasReading.current = reading;
+  }, [reading]);
+
+  /**
+   * Opens a message found by search or linked to: scrolled to, lit, and focused.
+   * One already on screen is just scrolled to; otherwise the day it was written
+   * is read in place of what is on screen, so an old message costs one request
+   * rather than one per day since. A reply is found in its thread, which opens
+   * beside the conversation.
+   */
+  const messagesRef = useRef<Message[]>([]);
+  messagesRef.current = messages;
+  const userMovedRef = useRef(false);
+  useEffect(() => {
+    if (!targetKey || handledKey === targetKey || !messagesResponse || !channelId || !targetId) return;
+    setHandledKey(targetKey);
+    userMovedRef.current = false;
+    if (messagesRef.current.some((m) => m.id === targetId)) {
+      setFoundIds([targetId]);
+      return;
+    }
+    const gone = () => {
+      toast.toast('That message is no longer there.');
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('message');
+          return next;
+        },
+        { replace: true }
+      );
+    };
+    void (async () => {
+      try {
+        const page = await channelsApi.getMessagesAround(channelId, targetId);
+        const rows = (page.data ?? []) as Message[];
+        setOlder(rows);
+        setAtStart(!page.hasMore);
+        setReading(page.hasNewer);
+        setBaseline(null);
+        if (rows.some((m) => m.id === targetId)) {
+          setFoundIds([targetId]);
+          return;
+        }
+        // A reply: its thread opens beside the conversation, and its root is lit in it.
+        const thread = await channelsApi.thread(targetId);
+        const rootId = (thread.data?.root as Message | undefined)?.id;
+        if (!rootId) return gone();
+        setFoundIds([rootId]);
+        setFoundReplyId(targetId);
+        setOpenThreadId(rootId);
+      } catch (err) {
+        if ((err as { response?: { status?: number } })?.response?.status === 404) gone();
+        else toast.error(apiErrorMessage(err, 'Could not open that message.'));
+      }
+    })();
+    // The link is what decides this; the rest is read as it stands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, handledKey, messagesResponse]);
+
+  // The found message is scrolled to the middle of the list, focused so a
+  // screen reader says it, and lit for a few seconds. Scrolling again as more
+  // loads around it, until the reader scrolls themselves.
+  const foundKey = foundIds.join(',');
+  const centredRef = useRef('');
+  const foundTimerRef = useRef<number>();
+  const quietUntilRef = useRef(0);
+  useEffect(() => {
+    if (foundIds.length === 0) {
+      centredRef.current = '';
+      return;
+    }
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${foundIds[0]}"]`);
+    if (!el) return;
+    const first = centredRef.current !== foundKey;
+    if (!first && userMovedRef.current) return;
+    // Our own scrolling is not the reader reaching for older messages.
+    quietUntilRef.current = performance.now() + 800;
+    el.scrollIntoView({ block: 'center' });
+    if (!first) return;
+    centredRef.current = foundKey;
+    el.focus({ preventScroll: true });
+    window.clearTimeout(foundTimerRef.current);
+    foundTimerRef.current = window.setTimeout(() => setFoundIds([]), FOUND_LIT_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foundKey, messages]);
+  useEffect(() => () => window.clearTimeout(foundTimerRef.current), []);
+
+  // With the found message in the middle, there should be as much below it as
+  // above: the next days come in until half a window lies beneath.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!reading || !el || loadingNewer || userMovedRef.current || foundIds.length === 0) return;
+    const found = el.querySelector<HTMLElement>(`[data-message-id="${foundIds[0]}"]`);
+    if (!found) return;
+    const below = el.scrollHeight - (found.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop);
+    if (below < el.clientHeight / 2) void loadNewer();
+  }, [reading, messages, loadingNewer, foundIds, loadNewer]);
+
   /**
    * Keeps the reader where they were when older messages arrive above them.
    *
@@ -303,9 +490,10 @@ export function ChatPage() {
   // it does or there is nothing left.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || messagesLoading || loadingOlder || reachedTheStart || messages.length === 0) return;
+    // Not while reading a found message: it is meant to stay where it was written.
+    if (!el || messagesLoading || loadingOlder || reachedTheStart || messages.length === 0 || reading || targetPending) return;
     if (el.scrollHeight <= el.clientHeight + 48) void loadOlder();
-  }, [messages, messagesLoading, loadingOlder, reachedTheStart, loadOlder]);
+  }, [messages, messagesLoading, loadingOlder, reachedTheStart, loadOlder, reading, targetPending]);
 
   const activeChannel = channels.find((c) => c.id === channelId);
   const { statusOf, personOf } = usePresence();
@@ -689,7 +877,7 @@ export function ChatPage() {
 
       // You are reading it, so it is already read. In a hidden tab you are not:
       // the effect on the last message below marks it when you come back.
-      if (incoming.channelId === channelId && document.visibilityState === 'visible') {
+      if (incoming.channelId === channelId && document.visibilityState === 'visible' && !readingRef.current) {
         markChannelRead(incoming.channelId, incoming.id);
       }
       // Anything for another channel is counted by ChatNotifications, which
@@ -778,16 +966,18 @@ export function ChatPage() {
   const newestMessageId = messages[messages.length - 1]?.id;
   const positionedChannelRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!newestMessageId) return;
+    // Reading a found message, or about to open one, the newest is not where to be.
+    if (!newestMessageId || reading || targetPending) return;
     const opening = positionedChannelRef.current !== channelId;
     positionedChannelRef.current = channelId ?? null;
     messagesEndRef.current?.scrollIntoView({ behavior: opening ? 'auto' : 'smooth' });
-  }, [newestMessageId, channelId]);
+  }, [newestMessageId, channelId, reading, targetPending]);
 
   // Reading a conversation marks it read. Nothing used to call this, so
   // last_read_at was never set and every message ever sent stayed unread.
   useEffect(() => {
-    if (!channelId || messages.length === 0) return;
+    // A stretch of the past is not the newest: reading it reads nothing newer.
+    if (!channelId || messages.length === 0 || reading) return;
     const latest = messages[messages.length - 1];
     if (!latest?.id || latest.pending) return;
     return whenVisible(document, () => markChannelRead(channelId, latest.id));
@@ -800,7 +990,7 @@ export function ChatPage() {
     // clearing, it left the flag above unchanged and the badge stuck. So every
     // list that arrives is checked again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId, messages[messages.length - 1]?.id, openConversationShowsUnread, channelsUpdatedAt]);
+  }, [channelId, messages[messages.length - 1]?.id, openConversationShowsUnread, channelsUpdatedAt, reading]);
 
   /**
    * Records how far somebody has read.
@@ -1219,14 +1409,24 @@ export function ChatPage() {
           </div>
 
           {/* Messages */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             className="flex-1 space-y-1 overflow-y-auto p-4"
+            // The reader taking over from the scroll that put a found message in the middle.
+            onWheel={() => (userMovedRef.current = true)}
+            onTouchMove={() => (userMovedRef.current = true)}
+            onKeyDown={() => (userMovedRef.current = true)}
             onScroll={(e) => {
+              const el = e.currentTarget;
+              // Scrolling that put a found message in the middle is not somebody reading backwards.
+              if (performance.now() < quietUntilRef.current) return;
               // Near the top means somebody is reading backwards. Fetching
               // before they hit the very top means the next page is usually
               // already there when they get to it.
-              if (e.currentTarget.scrollTop < 200) void loadOlder();
+              if (el.scrollTop < 200) void loadOlder();
+              // And near the bottom of a stretch of the past, forwards.
+              if (reading && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadNewer();
             }}
           >
             {messagesLoading ? (
@@ -1314,13 +1514,48 @@ export function ChatPage() {
                         onOpenThread={() => setOpenThreadId(threadIdOf(msg))}
                         onToggleReaction={toggleReaction}
                         onPatch={patchMessage}
+                        found={foundIds.includes(msg.id)}
                       />
                     </div>
                   );
                 })}
+                {/* A stretch of the past has a way on, as it has one back, for a
+                    list too short to scroll. And room to scroll, so that scrolling
+                    down is what loads the next day. */}
+                {reading && (
+                  <div className="flex h-12 shrink-0 items-center justify-center" style={{ minHeight: '4rem' }}>
+                    {loadingNewer ? (
+                      <p className="text-xs text-muted-foreground">Loading newer messages…</p>
+                    ) : (
+                      <Button variant="ghost" size="sm" className="text-xs" onClick={() => void loadNewer()}>
+                        Load newer messages
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </>
             )}
+          </div>
+          {reading && (
+            <Button
+              type="button"
+              size="sm"
+              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-lg"
+              onClick={jumpToNewest}
+            >
+              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              Jump to the newest
+              {waiting > 0 && (
+                <span
+                  className="ml-0.5 rounded-full bg-primary-foreground/25 px-1.5 text-xs tabular-nums"
+                  aria-label={`${waiting} new`}
+                >
+                  {waiting}
+                </span>
+              )}
+            </Button>
+          )}
           </div>
 
           {selecting ? (
@@ -1613,7 +1848,11 @@ export function ChatPage() {
             onToggleReaction={toggleReaction}
             onPatch={patchMessage}
             onSend={(content) => sendReply(openThreadId, content)}
-            onClose={() => setOpenThreadId(null)}
+            onClose={() => {
+              setOpenThreadId(null);
+              setFoundReplyId(null);
+            }}
+            foundId={foundReplyId ?? undefined}
           />
         )}
       </div>
@@ -1731,7 +1970,10 @@ function MessageBubble({
   onToggleReaction,
   onPatch,
   selection,
+  found = false,
 }: {
+  /** Found by search or linked to: lit for a few seconds, and focusable so it is announced. */
+  found?: boolean;
   /**
    * Picking several messages to forward together. Absent in a thread, which
    * has no picking of its own.
@@ -1846,8 +2088,13 @@ function MessageBubble({
 
   const row = (
       <div
+        data-message-id={message.id}
+        data-found={found ? 'true' : undefined}
+        tabIndex={found ? -1 : undefined}
         className={cn(
-          'group flex w-full items-end gap-2',
+          // The rule is always there, transparent, so lighting a message moves nothing.
+          'group -ml-1 flex w-full items-end gap-2 rounded-md border-l-4 border-l-transparent transition-colors duration-700 focus:outline-none',
+          found && 'border-l-primary bg-primary/10',
           isOwn ? 'justify-end' : 'justify-start',
           grouped ? 'mt-0.5' : 'mt-3',
           picking && 'pointer-events-none'
@@ -2344,7 +2591,10 @@ function ThreadPanel({
   onPatch,
   onSend,
   onClose,
+  foundId,
 }: {
+  /** A reply found by search: the thread opens at it, and it is lit for a few seconds. */
+  foundId?: string;
   rootId: string;
   currentUserId?: string;
   statusOf: (userId: string) => PresenceStatus;
@@ -2375,9 +2625,31 @@ function ThreadPanel({
   // A thread is read from the top — the question is the point of it — but a
   // reply arriving while you are in it should be visible without scrolling.
   const newestReplyId = replies[replies.length - 1]?.id;
+  // A reply found by search is where the thread opens, rather than at its newest.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [lit, setLit] = useState<string | null>(foundId ?? null);
+  const shownFoundRef = useRef<string | null>(null);
+  useEffect(() => setLit(foundId ?? null), [foundId]);
   useEffect(() => {
-    if (newestReplyId) endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [newestReplyId]);
+    if (!foundId || shownFoundRef.current === foundId) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${foundId}"]`);
+    if (!el) return;
+    shownFoundRef.current = foundId;
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+    const t = window.setTimeout(() => setLit(null), FOUND_LIT_MS);
+    return () => window.clearTimeout(t);
+  }, [foundId, replies]);
+  const stayedAtFoundRef = useRef(false);
+  useEffect(() => {
+    if (!newestReplyId) return;
+    // The first time it has replies, a thread opened at a found reply stays there.
+    if (foundId && !stayedAtFoundRef.current) {
+      stayedAtFoundRef.current = true;
+      return;
+    }
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [newestReplyId, foundId]);
 
   // One still on its way out has no id the server knows yet.
   const newestSentId = useMemo(() => replies.filter((m) => !m.pending).pop()?.id, [replies]);
@@ -2418,7 +2690,7 @@ function ThreadPanel({
         </Button>
       </div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto p-4">
+      <div ref={listRef} className="flex-1 space-y-1 overflow-y-auto p-4">
         {isLoading && <p className="text-sm text-muted-foreground">Loading thread…</p>}
         {error && (
           <p className="text-sm text-muted-foreground">
@@ -2468,6 +2740,7 @@ function ThreadPanel({
                   nameOf={nameOf}
                   onToggleReaction={onToggleReaction}
                   onPatch={onPatch}
+                  found={lit === reply.id}
                 />
               );
             })}
