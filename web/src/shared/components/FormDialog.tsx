@@ -59,7 +59,11 @@ export function FormDialog({
   // After a failed submit, the first field with something to fix takes focus.
   useEffect(() => {
     if (failures === 0) return;
-    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const invalid = form.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    invalid?.focus({ preventScroll: true });
+    // In the middle of the dialog, with its label above and its message below,
+    // rather than against the top edge of a dialog taller than the screen.
+    invalid?.scrollIntoView({ block: 'center' });
   }, [failures]);
 
   const handleSubmit = async (e: FormEvent) => {
