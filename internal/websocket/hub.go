@@ -281,7 +281,9 @@ func (h *Hub) Register(conn *Connection) {
 		}
 	}
 
-	h.presenceService.SetOnline(conn.UserID(), conn.OrgID())
+	if err := h.presenceService.SetOnline(conn.UserID(), conn.OrgID()); err != nil {
+		h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person online")
+	}
 	h.broadcastPresence(conn.OrgID(), conn.UserID(), "online", "")
 
 	// Anybody who called while they were away may still be waiting, so their
@@ -294,6 +296,49 @@ func (h *Hub) Register(conn *Connection) {
 				h.calls.DeliverPendingInvitations(ctx, userID)
 			}()
 		}
+	}
+}
+
+// CloseAll tells every socket this process holds why it is being closed, and
+// returns once they have answered or the context has run out, whichever comes
+// first.
+//
+// The close frame goes out before anything is cancelled: cancelling a
+// connection's context makes the websocket library tear it down, and the
+// client then sees an abnormal closure (1006) with no reason, which it
+// handles as a crash and reconnects to wherever it can. The frames are sent
+// concurrently, so one client that never answers cannot hold the rest up.
+func (h *Hub) CloseAll(ctx context.Context, status websocket.StatusCode, reason string) {
+	h.mu.RLock()
+	var conns []*Connection
+	for _, perUser := range h.userConns {
+		for _, conn := range perUser {
+			if conn.WS != nil {
+				conns = append(conns, conn)
+			}
+		}
+	}
+	h.mu.RUnlock()
+
+	var wg sync.WaitGroup
+	for _, conn := range conns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Close waits for the client's own close frame, which a dead client
+			// never sends; the library gives up on its own after a few seconds.
+			_ = conn.WS.Close(status, reason)
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		h.logger.Warn().Int("connections", len(conns)).Msg("not every socket answered the close in time")
 	}
 }
 
@@ -380,7 +425,9 @@ func (h *Hub) Unregister(conn *Connection) {
 	}
 
 	if lastAnywhere {
-		h.presenceService.SetOffline(conn.UserID(), conn.OrgID())
+		if err := h.presenceService.SetOffline(conn.UserID(), conn.OrgID()); err != nil {
+			h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person offline")
+		}
 		h.broadcastPresence(conn.OrgID(), conn.UserID(), "offline", "")
 	}
 }
@@ -897,8 +944,6 @@ func (c *Connection) handleMessage(msg *protocol.Message) {
 		c.hub.services.HandleCallAccept(ctx, c, msg)
 	case protocol.TypeCallDecline:
 		c.hub.services.HandleCallDecline(ctx, c, msg)
-	case protocol.TypeCallSignaling:
-		c.hub.services.HandleCallSignaling(ctx, c, msg)
 	case protocol.TypeCallPending:
 		if c.hub.calls != nil {
 			c.hub.calls.DeliverPendingInvitationsTo(ctx, c)
@@ -1048,8 +1093,10 @@ func WSHandler(hub *Hub, authService AuthServiceInterface, allowedOrigins []stri
 			if remaining := time.Until(claims.ExpiresAt); remaining > 0 {
 				expiry := time.AfterFunc(remaining, func() {
 					conn.logger.Debug().Str("user", conn.UserID()).Msg("closing socket: access token expired")
-					conn.cancel()
+					// Close first: cancelling tears the connection down, and the
+					// client would then see an abnormal 1006 instead of the reason.
 					_ = wsConn.Close(websocket.StatusPolicyViolation, "token expired")
+					conn.cancel()
 				})
 				// A socket closed sooner must not stay referenced until then.
 				defer expiry.Stop()

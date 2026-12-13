@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,6 +63,9 @@ func runMigrate(cmd *cobra.Command, args []string) error {
 	cfg := migrateConfig{}
 	if err := env.Parse(&cfg); err != nil {
 		return fmt.Errorf("config parse: %w", err)
+	}
+	if !slices.Contains(environments, cfg.Environment) {
+		return fmt.Errorf("TEAMUP_ENV %q is not one of %s", cfg.Environment, strings.Join(environments, ", "))
 	}
 
 	// Use absolute path for migrations in container, relative for local development

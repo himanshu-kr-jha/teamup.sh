@@ -9,7 +9,7 @@ export type WSMessageType =
   // Outbound only: somebody was added to a channel, so the channel list is out of date.
   | 'chat.membership.changed'
   | 'presence.update' | 'presence.changed' | 'presence.sync'
-  | 'call.invite' | 'call.invited' | 'call.pending' | 'call.accept' | 'call.decline' | 'call.ended' | 'call.reach' | 'call.missed' | 'call.signaling' | 'call.signaling.relay'
+  | 'call.invite' | 'call.invited' | 'call.pending' | 'call.accept' | 'call.decline' | 'call.ended' | 'call.reach' | 'call.missed' | 'call.signaling.relay'
   // Outbound only: somebody asks to join a private call; the answer, to them; and
   // the prompt clearing for every other member once somebody has answered.
   | 'call.knock' | 'call.knock.result' | 'call.knock.resolved'

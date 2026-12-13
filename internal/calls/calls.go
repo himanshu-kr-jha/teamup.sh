@@ -975,16 +975,6 @@ func (s *Service) HandleCallDecline(ctx context.Context, conn websocket.WSConnec
 	}
 }
 
-func (s *Service) HandleCallSignaling(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message) {
-	var payload protocol.CallSignalingPayload
-	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
-		return
-	}
-
-	// In a real implementation, this would relay signaling to LiveKit
-	_ = payload
-}
-
 type ParticipantModel struct {
 	UserID   uuid.UUID  `json:"userId"`
 	UserName string     `json:"userName"`

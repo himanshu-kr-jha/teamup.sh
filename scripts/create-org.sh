@@ -122,8 +122,6 @@ storage = {
 steps = {
     "step1": {"orgName": owner["orgName"], "orgSubdomain": owner["orgSubdomain"]},
     "step2": {k: owner[k] for k in ("adminName", "adminEmail", "adminPassword")},
-    # Password sign-in is the real path; the provider is a required field.
-    "step3": {"oidcProvider": "custom"},
     "step4": {
         **storage,
         "livekitUrl": "http://livekit:7880",

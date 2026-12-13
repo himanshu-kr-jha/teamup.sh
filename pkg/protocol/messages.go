@@ -45,7 +45,6 @@ const (
 	TypeCallAccept         = "call.accept"
 	TypeCallDecline        = "call.decline"
 	TypeCallEnded          = "call.ended"
-	TypeCallSignaling      = "call.signaling"
 	TypeCallSignalingRelay = "call.signaling.relay"
 	// Somebody is at the door of a private call.
 	TypeCallKnock = "call.knock"
@@ -331,12 +330,6 @@ type CallEndedPayload struct {
 	Reason string `json:"reason,omitempty"`
 	// DeclinedBy names who turned it down, for the caller's benefit.
 	DeclinedBy string `json:"declinedBy,omitempty"`
-}
-
-type CallSignalingPayload struct {
-	RoomName          string           `json:"roomName"`
-	TargetParticipant string           `json:"targetParticipant"`
-	Payload           SignalingPayload `json:"payload"`
 }
 
 type CallSignalingRelayPayload struct {

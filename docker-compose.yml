@@ -151,7 +151,6 @@ services:
       TEAMUP_SETUP_ORG_SUBDOMAIN: "demo"
       TEAMUP_SETUP_ADMIN_EMAIL: "admin@demo.local"
       TEAMUP_SETUP_ADMIN_PASSWORD: "admin123456789"
-      TEAMUP_SETUP_OIDC_PROVIDER: "custom"
     depends_on:
       postgres:
         condition: service_healthy
