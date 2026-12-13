@@ -879,6 +879,20 @@ func (s *Service) CreateChannel(ctx context.Context, orgID, userID uuid.UUID, na
 	}
 	defer tx.Rollback(ctx)
 
+	if channelType == "dm" {
+		name = nil
+	} else {
+		var given string
+		if name != nil {
+			given = *name
+		}
+		tidy, err := s.claimChannelName(ctx, tx, orgID, uuid.Nil, given)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
+
 	var c Channel
 	err = tx.QueryRow(ctx, `
 		INSERT INTO channels (id, org_id, team_id, name, type, description, created_by, is_private, created_at, updated_at)
@@ -971,7 +985,20 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
-	tag, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	if name != nil {
+		tidy, err := s.claimChannelName(ctx, tx, orgID, channelID, *name)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
+	tag, err := tx.Exec(ctx, `
 		UPDATE channels SET name = COALESCE($3, name), description = COALESCE($4, description),
 		                    is_private = COALESCE($5, is_private), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -982,7 +1009,51 @@ func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID,
 	if tag.RowsAffected() == 0 {
 		return nil, apperrors.ErrNotFound
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("update channel: %w", err)
+	}
 	return s.GetChannel(ctx, orgID, channelID)
+}
+
+// MaxChannelNameLength is the longest a channel's name may be.
+const MaxChannelNameLength = 80
+
+// claimChannelName tidies a channel's name (outer spaces gone, inner runs of
+// spaces made one) and checks it: it must be there, fit, and not be the name of
+// another channel of the organization, whoever may see that channel and
+// whatever kind it is. The check holds a per-organization lock until the
+// transaction ends, so two people choosing the same name at once get one
+// channel and one refusal. exceptID is the channel being renamed, which may keep
+// its own name in another case; uuid.Nil for a new channel.
+//
+// Channels that already share a name are left alone: the rule is for new names.
+func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, exceptID uuid.UUID, name string) (string, error) {
+	tidy := strings.Join(strings.Fields(name), " ")
+	if tidy == "" {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
+	}
+	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
+		return "", apperrors.Field(apperrors.CodeValidation, "name",
+			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
+	}
+	if _, err := tx.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "channel-name:"+orgID.String()); err != nil {
+		return "", fmt.Errorf("lock channel names: %w", err)
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM channels
+			WHERE org_id = $1 AND deleted_at IS NULL AND type <> 'dm'
+			  AND id <> $2 AND lower(name) = lower($3))
+	`, orgID, exceptID, tidy).Scan(&taken); err != nil {
+		return "", fmt.Errorf("check channel name: %w", err)
+	}
+	if taken {
+		return "", apperrors.Field(apperrors.CodeConflict, "name",
+			fmt.Sprintf("There is already a channel called “%s”.", tidy))
+	}
+	return tidy, nil
 }
 
 func (s *Service) ArchiveChannel(ctx context.Context, orgID, channelID uuid.UUID) error {

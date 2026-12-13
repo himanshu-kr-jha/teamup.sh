@@ -3,22 +3,106 @@
 package httpx
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strings"
+
 	"github.com/gin-gonic/gin"
+	"github.com/go-playground/validator/v10"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // Error writes err with the status its code implies. Client errors carry their
-// own message; server errors are replaced by fallback so internal detail —
-// constraint names, driver text — never reaches the caller.
+// own message, and the sentence per field when they have one; server errors are
+// replaced by fallback so internal detail - constraint names, driver text -
+// never reaches the caller.
 func Error(c *gin.Context, err error, fallback string) {
 	status := apperrors.HTTPStatus(err)
-	c.JSON(status, gin.H{"error": apperrors.PublicMessage(err, fallback)})
+	body := gin.H{"error": apperrors.PublicMessage(err, fallback)}
+	if fields := apperrors.GetFields(err); len(fields) > 0 && status < http.StatusInternalServerError {
+		body["fields"] = fields
+	}
+	c.JSON(status, body)
 }
 
 // Bind reads the request's JSON body into req, and answers 400 itself when it
-// cannot, returning false.
-// TODO(impl): product-gaps-dec section 2, criterion 2 - validator errors as fields keyed by JSON name.
+// cannot, returning false. A field that fails its binding tags is named by its
+// JSON name with a plain sentence; a body that is not JSON is one sentence.
 func Bind(c *gin.Context, req any) bool {
+	err := c.ShouldBindJSON(req)
+	if err == nil {
+		return true
+	}
+	var verrs validator.ValidationErrors
+	if errors.As(err, &verrs) {
+		fields := make(map[string]string, len(verrs))
+		for _, fe := range verrs {
+			name := jsonName(req, fe.StructField())
+			if _, seen := fields[name]; !seen {
+				fields[name] = fieldSentence(fe)
+			}
+		}
+		Error(c, apperrors.Fields(apperrors.CodeValidation, fields), "That request could not be read.")
+		return false
+	}
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) && typeErr.Field != "" {
+		name := typeErr.Field
+		if i := strings.LastIndex(name, "."); i >= 0 {
+			name = name[i+1:]
+		}
+		Error(c, apperrors.Field(apperrors.CodeValidation, name, "That is not the kind of value this field takes."), "")
+		return false
+	}
+	Error(c, apperrors.New(apperrors.CodeValidation, "That request could not be read."), "")
 	return false
+}
+
+// jsonName is the JSON name of the struct field of req called structField, or
+// the Go name with a lower-case first letter when it cannot be found.
+func jsonName(req any, structField string) string {
+	t := reflect.TypeOf(req)
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t != nil && t.Kind() == reflect.Struct {
+		if f, ok := t.FieldByName(structField); ok {
+			if tag := strings.Split(f.Tag.Get("json"), ",")[0]; tag != "" && tag != "-" {
+				return tag
+			}
+		}
+	}
+	if structField == "" {
+		return structField
+	}
+	return strings.ToLower(structField[:1]) + structField[1:]
+}
+
+// fieldSentence turns one failed binding rule into a sentence for a person.
+func fieldSentence(fe validator.FieldError) string {
+	switch fe.Tag() {
+	case "required":
+		return "Give it a name."
+	case "max":
+		if fe.Kind() == reflect.String {
+			return fmt.Sprintf("At most %s characters.", fe.Param())
+		}
+		return fmt.Sprintf("At most %s.", fe.Param())
+	case "min":
+		if fe.Kind() == reflect.String {
+			return fmt.Sprintf("At least %s characters.", fe.Param())
+		}
+		return fmt.Sprintf("At least %s.", fe.Param())
+	case "oneof":
+		return "Choose one of: " + strings.Join(strings.Fields(fe.Param()), ", ") + "."
+	case "email":
+		return "Enter an email address."
+	case "uuid", "uuid4":
+		return "That is not a valid choice."
+	}
+	return "That value is not right."
 }

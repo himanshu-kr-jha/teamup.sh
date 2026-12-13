@@ -239,8 +239,7 @@ func (h *Handler) CreateChannel(c *gin.Context) {
 		Description *string `json:"description"`
 		TeamID      *string `json:"teamId"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 
@@ -367,8 +366,7 @@ func (h *Handler) UpdateChannel(c *gin.Context) {
 		Description *string `json:"description"`
 		IsPrivate   *bool   `json:"isPrivate"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	channel, err := h.service.UpdateChannel(c.Request.Context(), cl.OrgID, channelID,
