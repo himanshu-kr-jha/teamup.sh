@@ -27,13 +27,15 @@ export function tabsForScope(scope: DashboardScope): TabId[] {
 
 /**
  * The tab to show for what the address asks. With the scope still unknown a real
- * tab is honoured, so a reload of a manager's deep link does not bounce to Overview.
+ * tab is honoured, so a reload of a manager's deep link does not bounce to the Board.
+ * Anything else lands on the Board, with your own work on top (the owner's
+ * decision of 13 December 2026); Overview is a tab away.
  */
 export function resolveTab(requested: string | null, scope: DashboardScope | undefined): TabId {
-  if (!requested || !(requested in TAB_LABELS)) return 'overview';
+  if (!requested || !(requested in TAB_LABELS)) return 'board';
   const tab = requested as TabId;
   if (!scope) return tab;
-  return tabsForScope(scope).includes(tab) ? tab : 'overview';
+  return tabsForScope(scope).includes(tab) ? tab : 'board';
 }
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };

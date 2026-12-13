@@ -6,8 +6,8 @@ export type Mine = 'assigned' | 'created' | 'added';
 export type DueFilter = 'any' | 'overdue' | 'week' | 'none';
 export type PriorityFilter = 'any' | 'low' | 'medium' | 'high' | 'urgent';
 
-/** What each way a task can be yours is called on its card. */
-export const MINE_WORDS: Record<Mine, string> = { assigned: 'Assigned', created: 'Created', added: 'Added' };
+/** What each way a task can be yours is called, the same words everywhere a task says so. */
+export const MINE_WORDS: Record<Mine, string> = { assigned: 'Assigned to you', created: 'Created by you', added: 'Following' };
 
 interface Filterable {
   key?: string;
@@ -66,22 +66,66 @@ export function rememberMineAs(userId: string | undefined, value: MineAs) {
 export type BoardScope = 'mine' | 'team' | 'all';
 
 /**
- * Orders one column's tasks so the viewer's own come first: assigned to them,
- * then followed, then everybody else's, each group in the order given.
- * TODO(impl): criterion 10 of .scratch/my-tasks-first/spec.md.
+ * How a task is yours on a board that mixes your work with everybody else's:
+ * assigned to you, or followed. Work you created for somebody else is theirs,
+ * so it is left out (the owner listed exactly these two kinds, 13 December 2026).
  */
-export function ownFirst<T extends { mine?: Mine[] | null }>(tasks: T[]): T[] {
-  return [...tasks];
+export function ownKinds(mine: readonly Mine[] | null | undefined): Mine[] {
+  const kinds = mine ?? [];
+  return (['assigned', 'added'] as const).filter((k) => kinds.includes(k));
 }
 
 /**
- * The board's scope: the address first, then what this person chose last, then All tasks.
- * TODO(impl): criterion 11 of .scratch/my-tasks-first/spec.md.
+ * Orders one column's tasks so the viewer's own come first: assigned to them,
+ * then followed, then everybody else's, each group in the order given.
  */
-export function resolveBoardScope(_from: {
+export function ownFirst<T extends { mine?: Mine[] | null }>(tasks: T[]): T[] {
+  const rank = (t: T) => {
+    const kinds = ownKinds(t.mine);
+    return kinds.includes('assigned') ? 0 : kinds.includes('added') ? 1 : 2;
+  };
+  // Array.prototype.sort is stable, so each group keeps the server's order.
+  return [...tasks].sort((a, b) => rank(a) - rank(b));
+}
+
+const SCOPES: readonly BoardScope[] = ['mine', 'team', 'all'];
+
+/**
+ * The board's scope: the address first, then what this person chose last, then
+ * All tasks. Team tasks is only for somebody who manages somebody; asked for by
+ * anybody else, it is All tasks.
+ */
+export function resolveBoardScope({
+  address,
+  remembered,
+  managesSomebody,
+}: {
   address: string | null;
   remembered: string | null;
   managesSomebody: boolean;
 }): BoardScope {
-  return 'mine';
+  const allowed = (s: string | null): s is BoardScope =>
+    !!s && (SCOPES as readonly string[]).includes(s) && (s !== 'team' || managesSomebody);
+  const known = (s: string | null) => !!s && (SCOPES as readonly string[]).includes(s);
+  if (known(address)) return allowed(address) ? address : 'all';
+  if (allowed(remembered)) return remembered;
+  return 'all';
+}
+
+/** Which scope somebody last picked on the board, kept on this device. */
+export function rememberedBoardScope(userId: string | undefined): string | null {
+  try {
+    return localStorage.getItem(`teamup.tasks.scope.${userId ?? ''}`);
+  } catch {
+    // Storage may be off; the default is fine.
+    return null;
+  }
+}
+
+export function rememberBoardScope(userId: string | undefined, value: BoardScope) {
+  try {
+    localStorage.setItem(`teamup.tasks.scope.${userId ?? ''}`, value);
+  } catch {
+    // Not remembered, then.
+  }
 }
