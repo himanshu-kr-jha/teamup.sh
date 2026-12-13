@@ -115,8 +115,8 @@ line-by-line detail.
 - **Calls and meetings** — LiveKit SFU, multi-party audio/video, screen share,
   voice calls from any conversation, knock to join, standing meetings for
   everybody or for chosen teams and people (made by admins, or by managers for
-  their own teams), with attendance from LiveKit's own webhooks, recording to
-  object storage
+  their own teams), with attendance from LiveKit's own webhooks, and recording
+  to object storage that everybody in the call is told about, guests included
 - **Guests** - people from outside the organization join a meeting by its
   link, with their name and a passcode, and the organizer can remove them
 - **Meeting notes** — a visible note-taker in every call while an administrator
@@ -152,7 +152,7 @@ Being straight about these, because discovering them yourself is worse:
 | **Offline mode is aspirational** | Installable service worker, yes; IndexedDB outbox, no ([#29](https://github.com/himanshu-kr-jha/teamup.sh/issues/29)) |
 | **`/metrics` is unauthenticated** | Fine on a laptop, do not publish it. The shipped `nginx.conf` refuses it from outside ([#20](https://github.com/himanshu-kr-jha/teamup.sh/issues/20)) |
 | **No login rate limit in the app** | The shipped `nginx.conf` applies one. Anything else in front of TeamUp has to bring its own |
-| **Recording is not in the production stack** | `docker-compose.prod.yml` has no LiveKit Egress service, so calls work and recording does not |
+| **Recording is off in production until a bigger server** | `docker-compose.prod.yml` has a LiveKit Egress service in the `recording` profile, which a 2 vCPU / 4 GB server cannot carry beside a call; [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#recording) says how to turn it on |
 
 Nothing here is architectural — most are small, well-scoped fixes. The open
 ones are tracked as
@@ -436,7 +436,9 @@ read markers
 attachments, labels, watchers
 
 **Calls** — `GET|POST /api/calls`, `GET /api/calls/:id/token`,
-`POST /api/calls/:id/record`
+`POST|DELETE /api/calls/:id/record`, `GET /api/calls/:id/recordings`,
+`GET /api/calls/:id/recordings/:rid/url`, `DELETE /api/calls/:id/recordings/:rid`,
+`GET|PUT /api/recording-settings`
 
 **Files** — `POST /api/files/upload-url`, `GET /api/files/download-url`,
 `POST /api/files/record`
