@@ -1,5 +1,5 @@
-import { useState, FormEvent, ReactNode } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState, FormEvent, ReactNode } from "react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -7,14 +7,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
-import { apiErrorMessage } from '@/shared/api/errors';
+} from "@/shared/components/ui/dialog";
+import { Button } from "@/shared/components/ui/button";
+import { FieldErrorsProvider, useFieldErrors } from "./FieldErrors";
 
 /** Thrown from onSubmit to keep the dialog open without an error: nothing was attempted. */
 export class KeepOpen extends Error {
   constructor() {
-    super('kept open');
+    super("kept open");
   }
 }
 
@@ -51,20 +51,33 @@ export function FormDialog({
   children,
 }: FormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
+  const fields = useFieldErrors();
+  const form = useRef<HTMLFormElement>(null);
+  const [failures, setFailures] = useState(0);
+
+  // After a failed submit, the first field with something to fix takes focus.
+  useEffect(() => {
+    if (failures === 0) return;
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [failures]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return; // guards the double-submit
     setSubmitting(true);
-    setError('');
+    setError("");
+    fields.reset();
     try {
       await onSubmit();
       onOpenChange(false);
     } catch (err) {
       // Stopped on purpose, as when a question it asked was answered Cancel.
       if (err instanceof KeepOpen) return;
-      setError(apiErrorMessage(err, `Could not ${submitLabel.toLowerCase()}.`));
+      // What the server tied to a field shows under it; the banner holds only
+      // what no field on this form claimed.
+      setError(fields.apply(err, `Could not ${submitLabel.toLowerCase()}.`));
+      setFailures((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -75,38 +88,57 @@ export function FormDialog({
       open={open}
       onOpenChange={(next) => {
         // Cancelling discards the attempt, including any error from last time.
-        if (!next) setError('');
+        if (!next) {
+          setError("");
+          fields.reset();
+        }
         onOpenChange(next);
       }}
     >
       <DialogContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            {description && <DialogDescription>{description}</DialogDescription>}
-          </DialogHeader>
+        <form ref={form} onSubmit={handleSubmit} className="space-y-4">
+          <FieldErrorsProvider api={fields.api}>
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              {description && (
+                <DialogDescription>{description}</DialogDescription>
+              )}
+            </DialogHeader>
 
-          {error && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          {children && <div className="space-y-4">{children}</div>}
+            {children && <div className="space-y-4">{children}</div>}
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
-              Cancel
-            </Button>
-            <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={submitting || !!disabledReason} title={disabledReason}>
-              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {submitLabel}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={submitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant={destructive ? "destructive" : "default"}
+                disabled={submitting || !!disabledReason}
+                title={disabledReason}
+              >
+                {submitting && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
+                {submitLabel}
+              </Button>
+            </DialogFooter>
+          </FieldErrorsProvider>
         </form>
       </DialogContent>
     </Dialog>

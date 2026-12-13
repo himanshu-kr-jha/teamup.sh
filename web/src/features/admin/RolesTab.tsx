@@ -8,6 +8,7 @@ import { Badge } from '@/shared/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
+import { FormField } from '@/shared/components/FormField';
 import { orgApi, type PermissionInfo, type Role } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -199,10 +200,9 @@ function RoleEditor({
         toast.success(existing ? `The ${body.name} role was saved.` : `The ${body.name} role was created. Give it to people under Members.`);
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor="roleName">Name</Label>
+      <FormField name="name" label="Name">
         <Input id="roleName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Office manager" maxLength={60} />
-      </div>
+      </FormField>
       <div className="space-y-2">
         <Label htmlFor="roleDescription">What it is for</Label>
         <Input

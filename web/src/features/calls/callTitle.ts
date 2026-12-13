@@ -49,12 +49,18 @@ export const CALL_TITLE_TOPIC = 'teamup.call-title';
 /**
  * The new name a packet carries, or null when it is not a rename the guest
  * room should believe: only the server's packets, on their own topic, count.
- * TODO(impl): product-gaps-dec section 6, criterion 3.
+ * The server sends with no sender, so a packet from any participant is ignored.
  */
 export function callTitlePacket(
-  _payload: Uint8Array,
-  _from: { identity: string } | undefined,
-  _topic: string | undefined
+  payload: Uint8Array,
+  from: { identity: string } | undefined,
+  topic: string | undefined
 ): string | null {
-  return null;
+  if (topic !== CALL_TITLE_TOPIC || from) return null;
+  try {
+    const title = (JSON.parse(new TextDecoder().decode(payload)) as { title?: unknown }).title;
+    return typeof title === 'string' && title.trim() ? title : null;
+  } catch {
+    return null;
+  }
 }

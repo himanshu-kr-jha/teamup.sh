@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { FormField } from '@/shared/components/FormField';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
@@ -9,6 +10,9 @@ import { channelsApi, orgApi } from '@/shared/api/client';
 import { PeoplePicker, addEach } from '@/shared/components/PeoplePicker';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
+
+/** The longest a channel's name may be; the server holds the same number. */
+const MAX_NAME = 80;
 
 interface Props {
   open: boolean;
@@ -28,6 +32,8 @@ export function CreateChannelDialog({ open, onOpenChange, onCreated }: Props) {
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers(), enabled: open });
   const others = (usersData?.data ?? []).filter((u: any) => u.id !== user?.id);
 
+  const nameProblem = [...name.trim().replace(/\s+/g, ' ')].length > MAX_NAME ? `At most ${MAX_NAME} characters.` : '';
+
   const reset = () => {
     setName('');
     setType('group');
@@ -46,7 +52,7 @@ export function CreateChannelDialog({ open, onOpenChange, onCreated }: Props) {
       title="New channel"
       description="Channels are where conversations happen. Public channels can be read by anyone in your organization."
       submitLabel={createdId ? 'Try again' : 'Create channel'}
-      disabledReason={!name.trim() ? 'Give the channel a name' : undefined}
+      disabledReason={nameProblem || (!name.trim() ? 'Give the channel a name' : undefined)}
       onSubmit={async () => {
         let id = createdId;
         if (!id) {
@@ -75,8 +81,7 @@ export function CreateChannelDialog({ open, onOpenChange, onCreated }: Props) {
         reset();
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor="channelName">Name</Label>
+      <FormField name="name" label="Name" error={nameProblem}>
         <Input
           id="channelName"
           value={name}
@@ -84,7 +89,7 @@ export function CreateChannelDialog({ open, onOpenChange, onCreated }: Props) {
           placeholder="deployments"
           autoFocus
         />
-      </div>
+      </FormField>
 
       <div className="space-y-2">
         <Label htmlFor="channelType">Visibility</Label>

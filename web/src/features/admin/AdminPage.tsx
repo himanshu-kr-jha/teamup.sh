@@ -57,6 +57,8 @@ import {
   DialogTitle,
 } from '@/shared/components/ui/dialog';
 import { FormDialog } from '@/shared/components/FormDialog';
+import { FormField } from '@/shared/components/FormField';
+import { limitProblem } from '@/shared/utils/nameLimit';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
 import { leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -1071,6 +1073,9 @@ function eligibleParents(teams: any[], teamId?: string, within?: Set<string>): a
   return teams.filter((t) => !banned.has(String(t.id)) && (!within || within.has(String(t.id))));
 }
 
+/** The longest a team's name may be; the server holds the same number. */
+const MAX_TEAM_NAME = 100;
+
 function TeamsTab({
   isAdmin,
   managedTeamIds,
@@ -1095,6 +1100,9 @@ function TeamsTab({
   const [viewing, setViewing] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<any | null>(null);
   const [managerId, setManagerId] = useState('');
+  const [renaming, setRenaming] = useState<any | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renameDescription, setRenameDescription] = useState('');
 
   const { data, isLoading } = useQuery({ queryKey: ['teams'], queryFn: () => orgApi.listTeams() });
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
@@ -1211,6 +1219,17 @@ function TeamsTab({
               {(isAdmin || managedTeamIds.has(t.id)) && (
                 // Wraps, or on a phone the last two buttons ran off the screen.
                 <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setRenaming(t);
+                      setRenameName(t.name);
+                      setRenameDescription(t.description ?? '');
+                    }}
+                  >
+                    Rename
+                  </Button>
                   {isAdmin && (
                     <Button variant="outline" size="sm" onClick={() => setManagerFor(t)}>Set manager</Button>
                   )}
@@ -1297,6 +1316,32 @@ function TeamsTab({
       </FormDialog>
 
       <FormDialog
+        open={!!renaming}
+        onOpenChange={(o) => {
+          if (!o) setRenaming(null);
+        }}
+        title={renaming ? `Rename ${renaming.name}` : 'Rename team'}
+        submitLabel="Rename"
+        disabledReason={limitProblem(renameName, MAX_TEAM_NAME) || (!renameName.trim() ? 'Give the team a name' : undefined)}
+        onSubmit={async () => {
+          await orgApi.updateTeam(renaming.id, { name: renameName.trim(), description: renameDescription.trim() });
+          // The new name shows in the team list, the people pickers and the task filter.
+          queryClient.invalidateQueries({ queryKey: ['teams'] });
+          queryClient.invalidateQueries({ queryKey: ['managed-teams'] });
+          queryClient.invalidateQueries({ queryKey: ['users'] });
+          setRenaming(null);
+          toast.success('Team renamed.');
+        }}
+      >
+        <FormField name="name" label="Name" error={limitProblem(renameName, MAX_TEAM_NAME)}>
+          <Input id="renameTeamName" value={renameName} onChange={(e) => setRenameName(e.target.value)} />
+        </FormField>
+        <FormField name="description" label="Description (optional)">
+          <Input id="renameTeamDescription" value={renameDescription} onChange={(e) => setRenameDescription(e.target.value)} />
+        </FormField>
+      </FormDialog>
+
+      <FormDialog
         open={!!deleting}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={`Delete ${deleting?.name ?? 'this team'}?`}
@@ -1358,13 +1403,14 @@ function TeamsTab({
         description="Teams nest: put one under another and whoever runs the parent runs it too."
         submitLabel="Create team"
         disabledReason={
-          !name.trim()
+          limitProblem(name, MAX_TEAM_NAME) ||
+          (!name.trim()
             ? 'Give the team a name'
             : // A lead's team has to sit under one of theirs; the top level is
               // not one of the options they are offered.
               !newParentId
               ? 'Choose which team it sits under'
-              : undefined
+              : undefined)
         }
         onSubmit={async () => {
           await orgApi.createTeam({
@@ -1379,14 +1425,12 @@ function TeamsTab({
           setNewParentId(defaultParentChoice);
         }}
       >
-        <div className="space-y-2">
-          <Label htmlFor="teamName">Name</Label>
+        <FormField name="name" label="Name" error={limitProblem(name, MAX_TEAM_NAME)}>
           <Input id="teamName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Platform" />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="teamDescription">Description (optional)</Label>
+        </FormField>
+        <FormField name="description" label="Description (optional)">
           <Input id="teamDescription" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
+        </FormField>
         <div className="space-y-2">
           <Label htmlFor="newTeamParent">{isAdmin ? 'Sits under (optional)' : 'Sits under'}</Label>
           {/* Only an administrator starts a new branch of the organization. */}
