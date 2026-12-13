@@ -57,6 +57,10 @@ type Config struct {
 	RecordingEnabled       bool
 	RecordingMaxConcurrent int
 	RecordingMaxMinutes    int
+	// RecordingStorageEndpoint is where the recorder reaches the bucket, when
+	// that is not where this server does (TEAMUP_RECORDING_STORAGE_ENDPOINT):
+	// a URL such as http://minio:9000. Empty means the same place.
+	RecordingStorageEndpoint string
 }
 
 // ErrCallOver is somebody asking to join a call that has ended and cannot reopen.
@@ -940,6 +944,9 @@ type CallModel struct {
 	// CanRename says whether whoever asked may give the call a new name while it
 	// is going on (mayRename). Set with CanReadLog, not stored.
 	CanRename *bool `json:"canRename,omitempty"`
+	// Recorded says whether the call has a recording whoever asked may watch,
+	// for the mark in call history. Set by the list of calls.
+	Recorded bool `json:"recorded,omitempty"`
 
 	// MissedReason says why a call between two people never happened:
 	// no_answer, declined, or busy (they were in another call). Nil otherwise.

@@ -196,6 +196,9 @@ type Config struct {
 	RecordingEnabled       bool `env:"TEAMUP_RECORDING_ENABLED" envDefault:"false"`
 	RecordingMaxConcurrent int  `env:"TEAMUP_RECORDING_MAX_CONCURRENT" envDefault:"1"`
 	RecordingMaxMinutes    int  `env:"TEAMUP_RECORDING_MAX_MINUTES" envDefault:"180"`
+	// Where the recorder uploads to, when it reaches the bucket at another
+	// address than this server, as a URL. Empty: the same address.
+	RecordingStorageEndpoint string `env:"TEAMUP_RECORDING_STORAGE_ENDPOINT"`
 	// Where the recorder (LiveKit Egress) answers its health check, for the
 	// status page. Empty leaves the recorder off the page.
 	RecorderHealthURL string `env:"TEAMUP_RECORDER_HEALTH_URL"`
@@ -345,6 +348,8 @@ func (c *Config) CallsConfig() calls.Config {
 		RecordingEnabled:       c.RecordingEnabled,
 		RecordingMaxConcurrent: c.RecordingMaxConcurrent,
 		RecordingMaxMinutes:    c.RecordingMaxMinutes,
+
+		RecordingStorageEndpoint: c.RecordingStorageEndpoint,
 	}
 }
 

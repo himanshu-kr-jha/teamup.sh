@@ -134,6 +134,10 @@ func (h *Handler) ListCalls(c *gin.Context) {
 		}
 		calls[i].CanReadLog = &readable
 	}
+	if err := h.service.markRecorded(c.Request.Context(), orgID, viewerID, isAdmin(c), calls); err != nil {
+		httpx.Error(c, err, "failed to list calls")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"calls": calls})
 }
 
@@ -431,6 +435,8 @@ func (s *Service) callAsSeenBy(ctx context.Context, orgID uuid.UUID, call *CallM
 	}
 	limited := gin.H{"id": call.ID, "status": call.Status, "callType": call.CallType, "canKnock": !mayJoin, "canReadLog": false}
 	if mayJoin {
+		// Whoever may come in is told, before they do, that it is being recorded.
+		limited["recording"] = call.Recording
 		// Everybody may be in a standing meeting, but only attendance's rule says
 		// who may see who else came: a name made of people is not for them.
 		limited["title"] = call.Title

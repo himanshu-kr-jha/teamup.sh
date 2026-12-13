@@ -192,6 +192,15 @@ func (s *Service) recorderConfigured() bool {
 	return s.cfg.RecordingEnabled && (s.media != nil || s.egressService != nil)
 }
 
+// recorderStorageURL is where Egress uploads a recording: the bucket as this
+// server reaches it, unless the recorder reaches it elsewhere.
+func (s *Service) recorderStorageURL() string {
+	if s.cfg.RecordingStorageEndpoint != "" {
+		return s.cfg.RecordingStorageEndpoint
+	}
+	return s.storageEndpointURL()
+}
+
 func (s *Service) maxConcurrentRecordings() int {
 	if s.cfg.RecordingMaxConcurrent <= 0 {
 		return 1
@@ -334,7 +343,7 @@ func (s *Service) startRecording(ctx context.Context, orgID, callID uuid.UUID, b
 					S3: &livekit.S3Upload{
 						AccessKey:      s.cfg.StorageAccessKey,
 						Secret:         s.cfg.StorageSecretKey,
-						Endpoint:       s.storageEndpointURL(),
+						Endpoint:       s.recorderStorageURL(),
 						Bucket:         s.cfg.StorageBucket,
 						ForcePathStyle: true,
 						Region:         s.storageRegion(),
@@ -1035,6 +1044,44 @@ func (s *Service) maySeeCall(ctx context.Context, orgID uuid.UUID, call *CallMod
 		return readable, err
 	}
 	return s.MayJoin(ctx, orgID, call.ID, userID)
+}
+
+// markRecorded marks the calls in a list that have a recording this person may
+// watch. Only calls with any recording at all are looked at closely.
+func (s *Service) markRecorded(ctx context.Context, orgID, userID uuid.UUID, isOrgAdmin bool, calls []CallModel) error {
+	if len(calls) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(calls))
+	for i := range calls {
+		ids[i] = calls[i].ID
+	}
+	rows, err := s.db.Query(ctx, recordingColumns+`
+		WHERE r.org_id = $1 AND r.call_id = ANY($2) AND r.status <> 'deleted'`, orgID, ids)
+	if err != nil {
+		return fmt.Errorf("find recordings: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Recording, error) { return scanRecording(row) })
+	if err != nil {
+		return fmt.Errorf("find recordings: %w", err)
+	}
+	byCall := map[uuid.UUID][]Recording{}
+	for _, r := range all {
+		byCall[r.callID] = append(byCall[r.callID], r)
+	}
+	for i := range calls {
+		for _, r := range byCall[calls[i].ID] {
+			may, err := s.mayWatch(ctx, orgID, &calls[i], r, userID, isOrgAdmin)
+			if err != nil {
+				return err
+			}
+			if may {
+				calls[i].Recorded = true
+				break
+			}
+		}
+	}
+	return nil
 }
 
 // recordingFor is one recording of a call that this person may watch; anything

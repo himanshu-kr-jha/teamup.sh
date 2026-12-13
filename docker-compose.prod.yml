@@ -319,6 +319,9 @@ services:
       TEAMUP_RECORDING_ENABLED: ${TEAMUP_RECORDING_ENABLED:-false}
       TEAMUP_RECORDING_MAX_CONCURRENT: ${TEAMUP_RECORDING_MAX_CONCURRENT:-1}
       TEAMUP_RECORDING_MAX_MINUTES: ${TEAMUP_RECORDING_MAX_MINUTES:-180}
+      # Where Egress uploads, when not where the app reaches the bucket: with
+      # the minio container, http://minio:9000. Empty for an outside bucket.
+      TEAMUP_RECORDING_STORAGE_ENDPOINT: ${TEAMUP_RECORDING_STORAGE_ENDPOINT:-}
       # For the status page; a separate recording server has its own address.
       TEAMUP_RECORDER_HEALTH_URL: ${TEAMUP_RECORDER_HEALTH_URL:-http://livekit-egress:9090/}
       TEAMUP_PORT: "8080"

@@ -886,6 +886,7 @@ A second small VM (2 vCPU / 4 GB, about the same price as the t3.medium) runs on
 | `TEAMUP_RECORDING_ENABLED` | `false` | Whether this server offers recording at all. |
 | `TEAMUP_RECORDING_MAX_CONCURRENT` | `1` | How many calls the whole server records at once. |
 | `TEAMUP_RECORDING_MAX_MINUTES` | `180` | The longest a recording runs before it stops by itself. |
+| `TEAMUP_RECORDING_STORAGE_ENDPOINT` | empty | Where Egress uploads, as a URL, when it reaches the bucket somewhere else than the app does: `http://minio:9000` with the MinIO container. Empty for an outside bucket such as S3. |
 | `TEAMUP_RECORDER_HEALTH_URL` | `http://livekit-egress:9090/` | Egress's health port, for the status page's "Recording" row. |
 | `COMPOSE_PROFILES` | unset | `recording` starts the `livekit-egress` service. |
 
