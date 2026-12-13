@@ -459,7 +459,7 @@ blocks, `POST|PATCH|DELETE /api/meetings/:id`, standing meetings and attendance
 
 **Wizard** — `GET /api/wizard/status`, `POST /api/wizard/step1` … `step5`
 
-**Ops** — `GET /healthz`, `GET /readyz`, `GET /metrics`
+**Ops** - `GET /healthz`, `GET /readyz`; `GET /metrics` is served on its own listener, `TEAMUP_METRICS_ADDR` (default `127.0.0.1:9091`), not on the app port
 
 </details>
 

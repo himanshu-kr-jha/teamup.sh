@@ -366,12 +366,13 @@ export const orgApi = {
   importMembers: (csv: string) =>
     api.post<{
       created: number;
+      reissued: number;
       failed: number;
       outcomes: Array<{
         row: number;
         name: string;
         email: string;
-        status: 'created' | 'duplicate' | 'invalid' | 'failed';
+        status: 'created' | 'reissued' | 'not_attempted' | 'duplicate' | 'invalid' | 'failed';
         message?: string;
         temporaryPassword?: string;
         emailed?: boolean;
