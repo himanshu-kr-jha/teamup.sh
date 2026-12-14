@@ -96,7 +96,7 @@ export function CreateChannelDialog({ open, onOpenChange, onCreated }: Props) {
         <Select value={type} onValueChange={setType}>
           <SelectTrigger id="channelType"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="group">Private — only invited members</SelectItem>
+            <SelectItem value="group">Private - only invited members</SelectItem>
             <SelectItem value="public">Public — anyone in the organization</SelectItem>
             {/* Everybody is in an announcement channel and hears each post, so only those who administer channels make one. */}
             {can(user, PERMS.channelsAll) && <SelectItem value="announcement">Announcements</SelectItem>}

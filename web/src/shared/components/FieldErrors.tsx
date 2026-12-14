@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
   type ReactNode,
-} from "react";
-import { apiErrorMessage, apiFieldErrors } from "@/shared/api/errors";
+} from 'react';
+import { apiErrorMessage, apiFieldErrors } from '@/shared/api/errors';
 
 /**
  * What a form shares with its fields: the sentence the server gave for each
@@ -29,11 +29,7 @@ export function FieldErrorsProvider({
   api: FieldErrorsApi;
   children: ReactNode;
 }) {
-  return (
-    <FieldErrorsContext.Provider value={api}>
-      {children}
-    </FieldErrorsContext.Provider>
-  );
+  return <FieldErrorsContext.Provider value={api}>{children}</FieldErrorsContext.Provider>;
 }
 
 /** The form's field errors, or null for a field used outside any form that keeps them. */
@@ -80,12 +76,12 @@ export function useFieldErrors() {
     const unclaimed = entries
       .filter(([name]) => !names.current.has(name))
       .map(([, message]) => message);
-    return unclaimed.join(" ");
+    return unclaimed.join(' ');
   }, []);
 
   const api = useMemo<FieldErrorsApi>(
     () => ({ errors, clear, register }),
-    [errors, clear, register],
+    [errors, clear, register]
   );
   return { api, errors, apply, reset, clear };
 }

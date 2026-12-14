@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
 
 export function presenceLabel(status: PresenceStatus, note?: string) {
   const label = labels[status] ?? 'Away';
-  return note ? `${label} — ${note}` : label;
+  return note ? `${label} - ${note}` : label;
 }
 
 /**

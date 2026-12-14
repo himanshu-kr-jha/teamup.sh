@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, FormEvent, ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -7,14 +7,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/shared/components/ui/dialog";
-import { Button } from "@/shared/components/ui/button";
-import { FieldErrorsProvider, useFieldErrors } from "./FieldErrors";
+} from '@/shared/components/ui/dialog';
+import { Button } from '@/shared/components/ui/button';
+import { FieldErrorsProvider, useFieldErrors } from './FieldErrors';
 
 /** Thrown from onSubmit to keep the dialog open without an error: nothing was attempted. */
 export class KeepOpen extends Error {
   constructor() {
-    super("kept open");
+    super('kept open');
   }
 }
 
@@ -51,7 +51,7 @@ export function FormDialog({
   children,
 }: FormDialogProps) {
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const fields = useFieldErrors();
   const form = useRef<HTMLFormElement>(null);
   const [failures, setFailures] = useState(0);
@@ -70,7 +70,7 @@ export function FormDialog({
     e.preventDefault();
     if (submitting) return; // guards the double-submit
     setSubmitting(true);
-    setError("");
+    setError('');
     fields.reset();
     try {
       await onSubmit();
@@ -93,7 +93,7 @@ export function FormDialog({
       onOpenChange={(next) => {
         // Cancelling discards the attempt, including any error from last time.
         if (!next) {
-          setError("");
+          setError('');
           fields.reset();
         }
         onOpenChange(next);
@@ -104,9 +104,7 @@ export function FormDialog({
           <FieldErrorsProvider api={fields.api}>
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
-              {description && (
-                <DialogDescription>{description}</DialogDescription>
-              )}
+              {description && <DialogDescription>{description}</DialogDescription>}
             </DialogHeader>
 
             {error && (
@@ -123,7 +121,7 @@ export function FormDialog({
 
             {/* Stays at the bottom of a dialog taller than a phone's screen, so the
               button is there to press without scrolling past the whole form. */}
-          <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 bg-background px-6 pb-6 pt-3">
+            <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 bg-background px-6 pb-6 pt-3">
               <Button
                 type="button"
                 variant="outline"
@@ -134,13 +132,11 @@ export function FormDialog({
               </Button>
               <Button
                 type="submit"
-                variant={destructive ? "destructive" : "default"}
+                variant={destructive ? 'destructive' : 'default'}
                 disabled={submitting || !!disabledReason}
                 title={disabledReason}
               >
-                {submitting && (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                )}
+                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {submitLabel}
               </Button>
             </DialogFooter>

@@ -7,9 +7,9 @@ import {
   type FormEvent,
   type ReactElement,
   type ReactNode,
-} from "react";
-import { Label } from "@/shared/components/ui/label";
-import { useFieldErrorsContext } from "./FieldErrors";
+} from 'react';
+import { Label } from '@/shared/components/ui/label';
+import { useFieldErrorsContext } from './FieldErrors';
 
 export interface FormFieldProps {
   /** The request's JSON field name this field answers for, as the server names it in `fields`. */
@@ -30,13 +30,7 @@ export interface FormFieldProps {
  * colour, and the control is marked `aria-invalid` and described by it. Editing
  * the control clears the server's message.
  */
-export function FormField({
-  name,
-  label,
-  hint,
-  error,
-  children,
-}: FormFieldProps) {
+export function FormField({ name, label, hint, error, children }: FormFieldProps) {
   const fieldErrors = useFieldErrorsContext();
   const fallbackId = useId();
   const register = fieldErrors?.register;
@@ -46,28 +40,22 @@ export function FormField({
     ? (children as ReactElement<Record<string, unknown>>)
     : null;
   const id = (control?.props.id as string | undefined) ?? fallbackId;
-  const message = error || fieldErrors?.errors[name] || "";
+  const message = error || fieldErrors?.errors[name] || '';
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = message ? `${id}-error` : undefined;
-  const describedBy = [
-    control?.props["aria-describedby"] as string | undefined,
-    hintId,
-    errorId,
-  ]
+  const describedBy = [control?.props['aria-describedby'] as string | undefined, hintId, errorId]
     .filter(Boolean)
-    .join(" ");
+    .join(' ');
 
   const forget = () => fieldErrors?.clear(name);
   const shown = control
     ? cloneElement(control, {
         id,
-        "aria-invalid": message ? true : control.props["aria-invalid"],
-        "aria-describedby": describedBy || undefined,
+        'aria-invalid': message ? true : control.props['aria-invalid'],
+        'aria-describedby': describedBy || undefined,
         onChange: (e: ChangeEvent) => {
           forget();
-          (control.props.onChange as ((e: ChangeEvent) => void) | undefined)?.(
-            e,
-          );
+          (control.props.onChange as ((e: ChangeEvent) => void) | undefined)?.(e);
         },
         onInput: (e: FormEvent) => {
           forget();
