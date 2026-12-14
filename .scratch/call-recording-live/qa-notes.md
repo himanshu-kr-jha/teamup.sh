@@ -76,3 +76,23 @@ Proposal: seed rows as `ready`, `finalising` or `failed` where the test does not
 Both read `recordedCallId`, a module variable that "start, then stop" sets.
 Playwright starts a new worker after a failed test, which loses it, so in a run with failures they are skipped.
 Run after "start, then stop" (`-g "start, then stop|no secret is logged"`), F9 passes.
+
+## QA's answer to these notes (15 Dec 2026)
+
+Test integrity: no Go, Vitest or Playwright assertion written before the build was weakened, skipped or deleted by the builder.
+`git diff ab01af3 HEAD` over every acceptance test file shows no change.
+The builder's own edits to `calls_test.go` and `status_test.go` are agreed: both pinned what the spec removes or adds, and each now asserts the same thing in the new terms.
+The `.golangci.yml` exclusion for "GetFile is deprecated" in `internal/calls/*_test.go` is agreed.
+
+Browser tests that could not pass as written: QA agrees they were defects in the tests, not in the product, and has changed them.
+The assertions are the same or stricter.
+What changed in `web/e2e/meetings.y-recording.spec.ts`:
+
+- E1 "without Egress the button explains": `.first()`, since Radix repeats a toast's text in a live region.
+- H3 "the player fits a phone": the history card's button is named "Show the log of <call>" since #190.
+- B11 "everybody is told when recording stops": nobody can end a call for everybody else, so the stop nobody pressed is the last person leaving (C2). The test now has Mia leave, checks Alice still sees the notice, then Alice leaves, and the recording becomes ready. It also waits for the recorder to be really recording first (Egress needs somebody publishing, so Mia turns her camera on). A new test, "a host stopping it from elsewhere tells everybody", covers a stop from outside the call, and asserts the toast and the notice going within 3 seconds.
+- H2 "the notice reads in light and dark": both people stay in until both themes are checked.
+- Rings: every call is made with `quietCall`, which backdates the call's start so its invitation no longer rings (an invitation rings while the call is under 45 seconds old; only somebody in the call may cancel a ring through the API). B7, B2 and H1 also invite only the person who joins.
+- Seeded rows: a seeded recording has no egress id, because the server's minute sweep asks LiveKit about every recording that has one and fails a made-up one. A `beforeEach` marks any seeded "running" row failed, so it cannot take the server's one place from a later real start.
+
+Left as the builder proposed: `POST /calls/:id/end` answers 200 `{"ended": false}` where somebody else is still in the call. No page relies on the old 409.

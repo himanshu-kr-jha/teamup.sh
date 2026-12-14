@@ -28,7 +28,11 @@ async function setRecording(enabled: boolean, retentionDays: number | null = 90)
   await owner.dispose();
 }
 
-/** A recording's row, as the server would have written it, for setup the UI cannot do without a recorder. */
+/**
+ * A recording's row, as the server would have written it, for setup the UI cannot do without a recorder.
+ * It has no egress id: the server's sweep asks LiveKit about every recording that has one, and would mark
+ * a made-up one lost within a minute. The row is also what an unfinished start looks like.
+ */
 function seedRecording(
   callId: string,
   startedBy: string,
@@ -39,7 +43,7 @@ function seedRecording(
   const out = sql(`
     INSERT INTO call_recordings (org_id, call_id, egress_id, object_key, status, started_by, started_at, ended_at,
       duration_ms, size_bytes, error, expires_at)
-    SELECT c.org_id, c.id, 'EG_seed_' || gen_random_uuid(),
+    SELECT c.org_id, c.id, NULL,
       'org-' || c.org_id || '/recordings/' || c.id || '/seed-' || gen_random_uuid() || '.mp4',
       '${status}', '${startedBy}', now() - interval '10 minutes', ${ended},
       ${status === 'ready' ? 540000 : 'NULL'}, ${status === 'ready' ? 52428800 : 'NULL'},
@@ -88,6 +92,34 @@ async function waitForReady(callId: string, timeout = 180_000) {
   }
 }
 
+/**
+ * A call with its people invited, but not ringing: a ring lasts 45 seconds whether or not anybody joins, and
+ * would show "Incoming video call" over the next test's page for the same person.
+ */
+async function quietCall(owner: Awaited<ReturnType<typeof apiAs>>, title: string, invitees: string[]) {
+  const call = await createCall(owner, title, invitees);
+  // Only somebody in the call may cancel a ring through the API, and an invitation rings while the call is
+  // under 45 seconds old (RingWindow, PendingInvitationsFor), so the call is made older where it is kept.
+  sql(`UPDATE calls SET started_at = now() - interval '5 minutes' WHERE id = '${call.id}'`);
+  return call;
+}
+
+/** Waits until the recorder has really begun (it needs somebody publishing), so a stop is not sent to a job that is still starting. */
+async function waitForRecording(callId: string, timeout = 60_000) {
+  const owner = await apiAs('owner');
+  try {
+    await expect
+      .poll(async () => ((await owner.get(`/calls/${callId}/recordings`)).recordings ?? []).map((r: { status: string }) => r.status).join(','), {
+        timeout,
+        intervals: [1_000],
+        message: 'the recorder is recording',
+      })
+      .toMatch(/recording/);
+  } finally {
+    await owner.dispose();
+  }
+}
+
 function overlaps(a: { x: number; y: number; width: number; height: number } | null, b: { x: number; y: number; width: number; height: number } | null) {
   if (!a || !b) return false;
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -129,6 +161,12 @@ function egress(action: 'stop' | 'start') {
 let recordedCallId = '';
 
 test.describe('call recording', () => {
+  test.beforeEach(() => {
+    // A seeded recording that is still "running" would use up the server's one place for a real start.
+    sql(`UPDATE call_recordings SET status = 'failed', error = 'test cleanup', ended_at = now(), expires_at = now() + interval '1 day'
+         WHERE egress_id IS NULL AND status IN ('starting', 'recording')`);
+  });
+
   test.afterAll(async () => {
     // Later specs' calls are not recorded, and the organization is as it was.
     await setRecording(false);
@@ -188,7 +226,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(false);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Not recorded ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Not recorded ${Date.now()}`, [idOf('mia')]);
     const mia = await as('mia');
     const olivia = await as('owner');
     await joinCall(mia.page, call.id);
@@ -209,7 +247,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Can record ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Can record ${Date.now()}`, [idOf('mia')]);
     const mia = await as('mia');
     await joinCall(mia.page, call.id);
     const button = mia.page.getByRole('button', { name: 'Start recording' });
@@ -225,7 +263,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `No button ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `No button ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     const mia = await as('mia');
     const alice = await as('alice');
     await joinCall(mia.page, call.id);
@@ -246,7 +284,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Cannot record ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Cannot record ${Date.now()}`, [idOf('mia')]);
     const mia = await as('mia');
     await mia.page.route('**/api/recording-settings', (route) =>
       route.fulfill({ json: { enabled: true, retentionDays: 90, mayChange: false, available: false } })
@@ -266,7 +304,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Cancelled ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Cancelled ${Date.now()}`, [idOf('mia')]);
     const mia = await as('mia');
     const asked: string[] = [];
     mia.page.on('request', (r) => {
@@ -292,7 +330,7 @@ test.describe('call recording', () => {
     await setRecording(true);
     const owner = await apiAs('owner');
     const title = `Recorded ${Date.now()}`;
-    const call = await createCall(owner, title, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, title, [idOf('mia'), idOf('alice')]);
     recordedCallId = call.id;
     const mia = await as('mia');
     const alice = await as('alice');
@@ -345,8 +383,9 @@ test.describe('call recording', () => {
     const call = await owner.get(`/calls/${recordedCallId}`);
     await owner.dispose();
     const heading = mia.page.getByRole('heading', { name: call.displayTitle ?? call.title, level: 3 });
-    const logButton = mia.page.getByRole('button', { name: 'Show the call log' });
-    await mia.page.locator('div').filter({ has: heading }).filter({ has: logButton }).last().getByRole('button', { name: 'Show the call log' }).click();
+    const logName = `Show the log of ${call.displayTitle ?? call.title}`;
+    const logButton = mia.page.getByRole('button', { name: logName });
+    await mia.page.locator('div').filter({ has: heading }).filter({ has: logButton }).last().getByRole('button', { name: logName }).click();
     const list = mia.page.getByRole('dialog', { name: 'Call log' }).getByTestId('call-recordings');
     await list.getByRole('button', { name: 'Play' }).first().click();
     const video = list.locator('video');
@@ -361,7 +400,7 @@ test.describe('call recording', () => {
     test.setTimeout(240_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Everybody told ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Everybody told ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     const mia = await as('mia');
     const alice = await as('alice');
     await joinCall(mia.page, call.id);
@@ -402,7 +441,7 @@ test.describe('call recording', () => {
     test.setTimeout(240_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Announced ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Announced ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     const mia = await as('mia');
     const alice = await as('alice');
     await joinCall(mia.page, call.id);
@@ -432,20 +471,48 @@ test.describe('call recording', () => {
     test.setTimeout(240_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Stopped by itself ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Stopped by itself ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     const mia = await as('mia');
     const alice = await as('alice');
     await joinCall(mia.page, call.id);
     await joinCall(alice.page, call.id);
+    await mia.page.getByRole('button', { name: 'Turn your camera on' }).click().catch(() => undefined);
     await startRecording(mia.page);
     await expect(notice(alice.page)).toBeVisible({ timeout: 10_000 });
-    const api = await apiAs('owner');
-    await api.post(`/calls/${call.id}/end`);
+    await waitForRecording(call.id);
+    // Nobody can end a call for everybody else, so the stop nobody pressed is the
+    // last person leaving (C2): while one person is left it goes on.
+    await leaveCall(mia.page);
+    await alice.page.waitForTimeout(3_000);
+    await expect(notice(alice.page)).toBeVisible();
+    await leaveCall(alice.page);
+    await waitForReady(call.id);
+    await owner.dispose();
+  });
+
+  test('a host stopping it from elsewhere tells everybody', async ({ as }) => {
+    // B11 for a stop pressed by somebody who is not in the call (real stack).
+    test.setTimeout(240_000);
+    await setRecording(true);
+    const owner = await apiAs('owner');
+    const call = await quietCall(owner, `Stopped from elsewhere ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const mia = await as('mia');
+    const alice = await as('alice');
+    await joinCall(mia.page, call.id);
+    await joinCall(alice.page, call.id);
+    await mia.page.getByRole('button', { name: 'Turn your camera on' }).click().catch(() => undefined);
+    await startRecording(mia.page);
+    await expect(notice(alice.page)).toBeVisible({ timeout: 10_000 });
+    await waitForRecording(call.id);
+    await owner.del(`/calls/${call.id}/record`);
     for (const page of [mia.page, alice.page]) {
+      await expect(page.getByText('Recording stopped').first()).toBeVisible({ timeout: 3_000 });
       await expect(notice(page)).toHaveCount(0, { timeout: 3_000 });
+      await expect(recMark(page)).toHaveCount(0);
     }
     await waitForReady(call.id);
-    await api.dispose();
+    await leaveCall(alice.page);
+    await leaveCall(mia.page);
     await owner.dispose();
   });
 
@@ -454,7 +521,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Already recorded ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Already recorded ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const alice = await as('alice');
     await alice.page.goto(`/calls/${call.id}`);
@@ -468,7 +535,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Guest told ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Guest told ${Date.now()}`, [idOf('mia')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const { guest } = await guestInto(as, call.id, 'Pat Partner');
     await expect(guest.page.getByText(GUEST_LINE)).toBeVisible();
@@ -480,7 +547,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Joined later ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Joined later ${Date.now()}`, [idOf('alice')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const alice = await as('alice');
     await joinCall(alice.page, call.id);
@@ -498,7 +565,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `OK or leave ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `OK or leave ${Date.now()}`, [idOf('alice')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const alice = await as('alice');
     await joinCall(alice.page, call.id);
@@ -519,7 +586,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `REC mark ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `REC mark ${Date.now()}`, [idOf('mia')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const mia = await as('mia');
     await joinCall(mia.page, call.id);
@@ -544,7 +611,7 @@ test.describe('call recording', () => {
     test.setTimeout(120_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Saving and failed ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `Saving and failed ${Date.now()}`, [idOf('mia')]);
     seedRecording(call.id, idOf('mia'), 'finalising');
     seedRecording(call.id, idOf('mia'), 'failed', 'Chrome crashed');
     const mia = await as('mia');
@@ -564,7 +631,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Delete one ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Delete one ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     seedRecording(call.id, idOf('mia'), 'ready');
     const alice = await as('alice');
     await joinCall(alice.page, call.id);
@@ -595,8 +662,8 @@ test.describe('call recording', () => {
     await setRecording(true);
     const owner = await apiAs('owner');
     const stamp = Date.now();
-    const recorded = await createCall(owner, `History recorded ${stamp}`, [idOf('mia'), idOf('alice')]);
-    const plain = await createCall(owner, `History plain ${stamp}`, [idOf('mia'), idOf('alice')]);
+    const recorded = await quietCall(owner, `History recorded ${stamp}`, [idOf('mia'), idOf('alice')]);
+    const plain = await quietCall(owner, `History plain ${stamp}`, [idOf('mia'), idOf('alice')]);
     seedRecording(recorded.id, idOf('mia'), 'ready');
     for (const id of [recorded.id, plain.id]) sql(`UPDATE calls SET status = 'ended', ended_at = now() WHERE id = '${id}'`);
     const mark = (page: Page, title: string) => page.getByRole('heading', { name: title, level: 3 }).locator('xpath=..').getByLabel('Recorded');
@@ -616,7 +683,7 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Phone recording ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Phone recording ${Date.now()}`, [idOf('mia')]);
     seedRecording(call.id, idOf('mia'), 'recording');
     const mia = await as('mia', { width: 375, height: 812 });
     await joinCall(mia.page, call.id);
@@ -647,19 +714,22 @@ test.describe('call recording', () => {
     test.setTimeout(150_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `Light and dark ${Date.now()}`, [idOf('mia'), idOf('alice')]);
+    const call = await quietCall(owner, `Light and dark ${Date.now()}`, [idOf('mia'), idOf('alice')]);
     seedRecording(call.id, idOf('mia'), 'recording');
+    // Both stay in until both have been checked: the last person out ends the call.
+    const sessions: Session[] = [];
     for (const theme of ['light', 'dark'] as const) {
       const who = theme === 'light' ? 'mia' : 'alice';
       const s = await as(who, { theme });
+      sessions.push(s);
       await joinCall(s.page, call.id);
       await prompt(s.page).getByRole('button', { name: 'OK' }).click({ timeout: 10_000 });
       await expect(notice(s.page)).toBeVisible();
       const ratio = await contrast(notice(s.page).getByText('This call is being recorded'));
       expect(ratio, `${theme}: the notice's text against its background`).toBeGreaterThanOrEqual(4.5);
       await s.page.screenshot({ path: `test-results/recording-notice-${theme}.png` });
-      await leaveCall(s.page);
     }
+    for (const s of sessions) await leaveCall(s.page);
     await owner.dispose();
   });
 
@@ -668,14 +738,14 @@ test.describe('call recording', () => {
     test.setTimeout(180_000);
     await setRecording(true);
     const owner = await apiAs('owner');
-    const call = await createCall(owner, `No recorder ${Date.now()}`, [idOf('mia')]);
+    const call = await quietCall(owner, `No recorder ${Date.now()}`, [idOf('mia')]);
     const mia = await as('mia');
     await joinCall(mia.page, call.id);
     egress('stop');
     try {
       await startRecording(mia.page);
       await expect(
-        mia.page.getByText('The recorder is not running right now, so this call cannot be recorded. Try again in a few minutes.')
+        mia.page.getByText('The recorder is not running right now, so this call cannot be recorded. Try again in a few minutes.').first()
       ).toBeVisible({ timeout: 30_000 });
       await expect(mia.page.getByRole('button', { name: 'Start recording' })).toHaveAttribute('aria-pressed', 'false');
       await expect(notice(mia.page)).toHaveCount(0);
