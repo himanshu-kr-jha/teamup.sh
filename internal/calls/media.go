@@ -34,9 +34,10 @@ type mediaServer interface {
 	// StopRecording stops one recording job by its id. A job LiveKit does not
 	// know, or one already over, is not an error.
 	StopRecording(ctx context.Context, egressID string) error
-	// EgressRunning says whether LiveKit still has a recording job going: starting,
-	// recording or uploading its file.
-	EgressRunning(ctx context.Context, egressID string) (bool, error)
+	// EgressInfo is what LiveKit says about a recording job now: starting,
+	// recording, uploading its file, or how it ended. A job LiveKit does not
+	// know is nil, not an error.
+	EgressInfo(ctx context.Context, egressID string) (*livekit.EgressInfo, error)
 	// SendData delivers a packet from the server to everybody in a room, on a
 	// topic. A room that does not exist is not an error.
 	SendData(ctx context.Context, room, topic string, data []byte) error
@@ -60,6 +61,9 @@ type mediaServer interface {
 type Connection struct {
 	Identity   string
 	Attributes map[string]string
+	// Publishing is whether they have a camera, microphone or screen on: a
+	// recorder has nothing to record until somebody does.
+	Publishing bool
 }
 
 // liveKit is the real server.
@@ -114,24 +118,23 @@ func (l liveKit) StopRecording(ctx context.Context, egressID string) error {
 	return err
 }
 
-func (l liveKit) EgressRunning(ctx context.Context, egressID string) (bool, error) {
+func (l liveKit) EgressInfo(ctx context.Context, egressID string) (*livekit.EgressInfo, error) {
 	if l.s.egressService == nil {
-		return false, errNoMedia
+		return nil, errNoMedia
 	}
 	res, err := l.s.egressService.ListEgress(ctx, &livekit.ListEgressRequest{EgressId: egressID})
 	if twirpNotFound(err) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for _, info := range res.GetItems() {
-		switch info.GetStatus() {
-		case livekit.EgressStatus_EGRESS_STARTING, livekit.EgressStatus_EGRESS_ACTIVE, livekit.EgressStatus_EGRESS_ENDING:
-			return true, nil
+		if info.GetEgressId() == egressID {
+			return info, nil
 		}
 	}
-	return false, nil
+	return nil, nil
 }
 
 func (l liveKit) SendData(ctx context.Context, room, topic string, data []byte) error {
@@ -186,7 +189,7 @@ func (l liveKit) Connections(ctx context.Context, room string) ([]Connection, er
 		if p.GetState() == livekit.ParticipantInfo_DISCONNECTED || p.GetIdentity() == "" {
 			continue
 		}
-		out = append(out, Connection{Identity: p.GetIdentity(), Attributes: p.GetAttributes()})
+		out = append(out, Connection{Identity: p.GetIdentity(), Attributes: p.GetAttributes(), Publishing: len(p.GetTracks()) > 0})
 	}
 	return out, nil
 }

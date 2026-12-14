@@ -463,6 +463,15 @@ func (h *Handler) mayRecord(c *gin.Context) (orgID, userID, id uuid.UUID, ok boo
 		return orgID, userID, id, false
 	}
 	if isAdmin(c) {
+		// An admin may record any call of theirs, but only one that is there.
+		if _, err := h.service.GetCall(c.Request.Context(), orgID, id); err != nil {
+			if errors.Is(err, apperrors.ErrNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "call not found"})
+			} else {
+				httpx.Error(c, err, "failed to load call")
+			}
+			return orgID, userID, id, false
+		}
 		return orgID, userID, id, true
 	}
 	mayJoin, err := h.service.MayJoin(c.Request.Context(), orgID, id, userID)

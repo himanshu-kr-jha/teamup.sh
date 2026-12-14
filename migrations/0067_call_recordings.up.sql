@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS recording_settings (
 -- egress_id is LiveKit's job, set once Egress has taken the job. The file is
 -- object_key in the organization's bucket, which never leaves the server.
 -- empty_since is when the sweep first saw nobody in the room, for stopping a
--- recording of an empty room.
+-- recording of an empty room. confirmed_at is when Egress first said it was
+-- recording, so a recording stopped before then is known to hold nothing.
 CREATE TABLE IF NOT EXISTS call_recordings (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id      UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -33,7 +34,8 @@ CREATE TABLE IF NOT EXISTS call_recordings (
     error       TEXT,
     expires_at  TIMESTAMPTZ,
     deleted_at  TIMESTAMPTZ,
-    empty_since TIMESTAMPTZ
+    empty_since TIMESTAMPTZ,
+    confirmed_at TIMESTAMPTZ
 );
 
 -- A call is recorded once at a time.

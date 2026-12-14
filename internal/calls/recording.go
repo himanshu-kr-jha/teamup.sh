@@ -70,7 +70,25 @@ const (
 	reasonNoStart   = "The recording did not start. Try again."
 	reasonCallEnded = "The call ended"
 	reasonRecorder  = "The recorder stopped"
+	// reasonNothingPublished is a start given up on because nobody had
+	// anything on for the recorder to record.
+	reasonNothingPublished = "The recording did not start: nobody has a camera, microphone or screen on."
 )
+
+// What a recording that saved nothing says, in the list of recordings.
+const (
+	errNothingPublished   = "Nobody had a camera, microphone or screen on, so there was nothing to record."
+	errStoppedBeforeStart = "It was stopped before the recorder had joined the call, so nothing was recorded."
+)
+
+// egressGoing is a job that is starting, recording or uploading its file.
+func egressGoing(status livekit.EgressStatus) bool {
+	switch status {
+	case livekit.EgressStatus_EGRESS_STARTING, livekit.EgressStatus_EGRESS_ACTIVE, livekit.EgressStatus_EGRESS_ENDING:
+		return true
+	}
+	return false
+}
 
 // The refusals of a start, each a sentence somebody can act on.
 var (
@@ -473,10 +491,11 @@ func (s *Service) stopRecording(ctx context.Context, orgID, callID uuid.UUID, by
 		return fmt.Errorf("find recording: %w", err)
 	}
 	// Egress throws away a job stopped before its recorder has joined the room,
-	// which takes a few seconds, so somebody who presses Stop that soon would
-	// get a failed recording rather than a short one. Their stop waits for Egress
-	// to say it is recording (handleEgress), and the room is told now.
-	stopLater := status == "starting" && reason == ""
+	// which takes a few seconds, so a stop that soon would leave a failed
+	// recording rather than a short one. Every stop, pressed or not (the call
+	// ending, say), waits for Egress to say it is recording (handleEgress), and
+	// the room is told now. One Egress never starts is given up by the sweep.
+	stopLater := status == "starting"
 	// This recording's own egress, not every egress in the room.
 	if egressID != nil && !stopLater {
 		if err := s.mediaOf().StopRecording(ctx, *egressID); err != nil && !errors.Is(err, errNoMedia) {
@@ -526,6 +545,8 @@ func stopLine(reason, at string) string {
 	switch {
 	case reason == reasonNoStart:
 		return "The recording did not start (" + at + ")"
+	case reason == reasonNothingPublished:
+		return "The recording did not start (" + at + "): nobody had a camera, microphone or screen on"
 	case strings.HasPrefix(reason, "Recording stopped"):
 		return "Recording stopped at " + at + strings.TrimPrefix(reason, "Recording stopped")
 	case reason == "":
@@ -608,9 +629,14 @@ func (s *Service) handleEgress(ctx context.Context, event *livekit.WebhookEvent)
 	}
 	switch info.GetStatus() {
 	case livekit.EgressStatus_EGRESS_ACTIVE:
+		// A recording stopped while it started (finalising) is confirmed too, so
+		// that what it saved is known to be something.
 		if _, err := s.db.Exec(ctx, `
-			UPDATE call_recordings SET status = 'recording' WHERE egress_id = $1 AND status = 'starting'
-		`, info.GetEgressId()); err != nil {
+			UPDATE call_recordings
+			SET status = CASE WHEN status = 'starting' THEN 'recording' ELSE status END,
+			    confirmed_at = COALESCE(confirmed_at, $2)
+			WHERE egress_id = $1 AND status IN ('starting', 'finalising')
+		`, info.GetEgressId(), s.clock()); err != nil {
 			return fmt.Errorf("confirm recording: %w", err)
 		}
 		return s.stopIfStoppedEarly(ctx, info.GetEgressId())
@@ -655,12 +681,13 @@ func (s *Service) egressEnded(ctx context.Context, info *livekit.EgressInfo) err
 	var orgID, callID, id uuid.UUID
 	var startedBy *uuid.UUID
 	var startedAt time.Time
+	var confirmedAt *time.Time
 	var was, room string
 	err := s.db.QueryRow(ctx, `
-		SELECT r.id, r.org_id, r.call_id, r.started_by, r.started_at, r.status, c.room_name
+		SELECT r.id, r.org_id, r.call_id, r.started_by, r.started_at, r.confirmed_at, r.status, c.room_name
 		FROM call_recordings r JOIN calls c ON c.id = r.call_id
 		WHERE r.egress_id = $1 AND r.status IN ('starting', 'recording', 'finalising')
-	`, info.GetEgressId()).Scan(&id, &orgID, &callID, &startedBy, &startedAt, &was, &room)
+	`, info.GetEgressId()).Scan(&id, &orgID, &callID, &startedBy, &startedAt, &confirmedAt, &was, &room)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s.removeLateFile(ctx, info, saved)
 	}
@@ -695,7 +722,12 @@ func (s *Service) egressEnded(ctx context.Context, info *livekit.EgressInfo) err
 		`, id, ended, duration, size, expires)
 	} else {
 		why := info.GetError()
-		if why == "" {
+		switch {
+		case was == "finalising" && confirmedAt == nil:
+			// Stopped before the recorder joined: Egress's "Start signal not
+			// received" means nothing to anybody.
+			why = errStoppedBeforeStart
+		case why == "":
 			why = "The recorder stopped without saving the recording."
 		}
 		tag, err = s.db.Exec(ctx, `
@@ -804,11 +836,16 @@ type openRecording struct {
 	startedAt         time.Time
 	endedAt           *time.Time
 	emptySince        *time.Time
+	confirmedAt       *time.Time
 }
+
+// confirmed is whether Egress has said it is recording, so the file holds
+// something.
+func (r openRecording) confirmed() bool { return r.status == "recording" || r.confirmedAt != nil }
 
 func (s *Service) sweepOpenRecordings(ctx context.Context) error {
 	rows, err := s.db.Query(ctx, `
-		SELECT r.id, r.org_id, r.call_id, r.egress_id, r.status, c.room_name, r.started_by, r.started_at, r.ended_at, r.empty_since
+		SELECT r.id, r.org_id, r.call_id, r.egress_id, r.status, c.room_name, r.started_by, r.started_at, r.ended_at, r.empty_since, r.confirmed_at
 		FROM call_recordings r JOIN calls c ON c.id = r.call_id
 		WHERE r.status IN ('starting', 'recording', 'finalising')
 		ORDER BY r.started_at
@@ -818,36 +855,36 @@ func (s *Service) sweepOpenRecordings(ctx context.Context) error {
 	}
 	open, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (openRecording, error) {
 		var r openRecording
-		err := row.Scan(&r.id, &r.orgID, &r.callID, &r.egressID, &r.status, &r.room, &r.startedBy, &r.startedAt, &r.endedAt, &r.emptySince)
+		err := row.Scan(&r.id, &r.orgID, &r.callID, &r.egressID, &r.status, &r.room, &r.startedBy, &r.startedAt, &r.endedAt, &r.emptySince, &r.confirmedAt)
 		return r, err
 	})
 	if err != nil {
 		return fmt.Errorf("find open recordings: %w", err)
 	}
 	now := s.clock()
-	media := s.mediaOf()
 	for _, r := range open {
-		// A recorder restarted under a recording forgets it, and no webhook will
-		// ever say how it ended. A stopped one is given time to upload first.
-		if r.egressID != nil && (r.status != "finalising" || r.endedAt == nil || now.Sub(*r.endedAt) >= finaliseGrace) {
-			running, err := media.EgressRunning(ctx, *r.egressID)
-			if err == nil && !running {
-				s.failRecording(ctx, r, "The recorder lost this recording.", reasonProblem, now)
+		// A stopped recording is given time to upload before LiveKit is asked
+		// about it; one stopped before Egress started is asked about at once.
+		if r.egressID != nil && (r.status != "finalising" || !r.confirmed() || r.endedAt == nil || now.Sub(*r.endedAt) >= finaliseGrace) {
+			if s.sweepEgress(ctx, r, now) {
 				continue
-			}
-			if err != nil && !errors.Is(err, errNoMedia) {
-				s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not ask LiveKit about a recording")
 			}
 		}
 		switch r.status {
 		case "starting":
 			if now.Sub(r.startedAt) >= startConfirmLimit {
-				if r.egressID != nil {
-					if err := media.StopRecording(ctx, *r.egressID); err != nil && !errors.Is(err, errNoMedia) {
-						s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not stop a recording that never started")
-					}
+				s.stopEgress(ctx, r)
+				why, reason := "The recorder never confirmed the start.", reasonNoStart
+				if !s.anybodyPublishing(ctx, r.room) {
+					why, reason = errNothingPublished, reasonNothingPublished
 				}
-				s.failRecording(ctx, r, "The recorder never confirmed the start.", reasonNoStart, now)
+				s.failRecording(ctx, r, why, reason, now)
+			}
+		case "finalising":
+			// Stopped while it started, and Egress never did: nothing to save.
+			if !r.confirmed() && now.Sub(r.startedAt) >= startConfirmLimit {
+				s.stopEgress(ctx, r)
+				s.failRecording(ctx, r, errStoppedBeforeStart, reasonNoStart, now)
 			}
 		case "recording":
 			if limit := s.maxRecordingLength(); now.Sub(r.startedAt) >= limit {
@@ -858,6 +895,62 @@ func (s *Service) sweepOpenRecordings(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// sweepEgress settles a recording by what LiveKit says about its job, for the
+// webhooks that never came: a recorder restarted under it forgets it (lost),
+// one that ended is finished as its "ended" webhook would have, and one
+// recording is confirmed as its "started" webhook would have. It says whether
+// the recording was settled.
+func (s *Service) sweepEgress(ctx context.Context, r openRecording, now time.Time) bool {
+	info, err := s.mediaOf().EgressInfo(ctx, *r.egressID)
+	if err != nil {
+		if !errors.Is(err, errNoMedia) {
+			s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not ask LiveKit about a recording")
+		}
+		return false
+	}
+	switch {
+	case info == nil:
+		s.failRecording(ctx, r, "The recorder lost this recording.", reasonProblem, now)
+		return true
+	case !egressGoing(info.GetStatus()):
+		if err := s.egressEnded(ctx, info); err != nil {
+			s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not finish a recording LiveKit says has ended")
+		}
+		return true
+	case info.GetStatus() == livekit.EgressStatus_EGRESS_ACTIVE && !r.confirmed():
+		if err := s.handleEgress(ctx, &livekit.WebhookEvent{EgressInfo: info}); err != nil {
+			s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not confirm a recording LiveKit says is recording")
+		}
+		return true
+	}
+	return false
+}
+
+// stopEgress asks Egress to stop a recording's job, if it has one.
+func (s *Service) stopEgress(ctx context.Context, r openRecording) {
+	if r.egressID == nil {
+		return
+	}
+	if err := s.mediaOf().StopRecording(ctx, *r.egressID); err != nil && !errors.Is(err, errNoMedia) {
+		s.logger.Warn().Err(err).Str("egress", *r.egressID).Msg("could not stop a recording that never started")
+	}
+}
+
+// anybodyPublishing says whether a person in the room has a camera, microphone
+// or screen on, which Egress needs before it records. Not knowing is yes.
+func (s *Service) anybodyPublishing(ctx context.Context, room string) bool {
+	conns, err := s.mediaOf().Connections(ctx, room)
+	if err != nil {
+		return true
+	}
+	for _, c := range conns {
+		if c.Publishing && participant.Person(c.Identity) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // sweepEmptyRoom stops a recording of a room nobody has been in for two
