@@ -69,7 +69,9 @@ test.beforeAll(async () => {
   keep('dragMe', await mia.post('/tasks', { title: T.dragMe, assigneeId: idOf('mia'), status: 'todo' }));
   keep('miaInProgress', await mia.post('/tasks', { title: T.miaInProgress, assigneeId: idOf('mia'), status: 'in_progress' }));
   keep('madeForAlice', await mia.post('/tasks', { title: T.madeForAlice, assigneeId: idOf('alice'), status: 'todo' }));
-  keep('alices', await alice.post('/tasks', { title: T.alices, assigneeId: idOf('alice'), status: 'todo', priority: 'low', labels: [label] }));
+  // Tasks take label ids, not names, so the label is made first (there is no way to delete one, and a stamped name is harmless).
+  const made_label = await owner.post('/labels', { name: label });
+  keep('alices', await alice.post('/tasks', { title: T.alices, assigneeId: idOf('alice'), status: 'todo', priority: 'low', labels: [made_label.id] }));
   keep('sams', await sam.post('/tasks', { title: T.sams, assigneeId: idOf('sam'), status: 'todo' }));
   keep('handedToMia', await owner.post('/tasks', { title: T.handedToMia, assigneeId: idOf('alice'), status: 'todo' }));
   keep('followLater', await owner.post('/tasks', { title: T.followLater, assigneeId: idOf('alice'), status: 'todo' }));

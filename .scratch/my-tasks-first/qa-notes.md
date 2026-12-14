@@ -9,3 +9,10 @@ This is a defect in the test, not in the feature.
 
 Proposal: in `beforeAll`, create the label first, `const made = await owner.post('/labels', { name: label })`, pass `labels: [made.label.id]` (check the response shape), and delete it in `afterAll` with the other things the spec made.
 Nothing else in the test needs to change.
+
+## QA verdict on the builder's note (2026-12-15)
+
+Agreed.
+The test seeded a label by name where `POST /tasks` takes ids, so it could not pass; the fix creates the label first and passes its id, and changes no assertion.
+It is in the working tree and goes in with the QA commit.
+Test integrity: every other test file of the acceptance commit is byte-identical at HEAD, except `dashboard.spec.ts`, `meetings.spec.ts`, `meetings.y-fixes.spec.ts` and `meetings.y-search.spec.ts`, where the builder only changed `openTasks(page)` to `openTasks(page, '?tab=overview')` and two Overview fallbacks to the Board, exactly as criterion 25 allows.
