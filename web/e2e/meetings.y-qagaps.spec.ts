@@ -39,7 +39,7 @@ test.describe('reading history from a found message', () => {
 });
 
 test.describe('team rows on a phone', () => {
-  test('the rest of a team row sits behind a menu, and Rename works from it', async ({ as }) => {
+  test('the actions of a team row take two lines, not three', async ({ as }) => {
     const owner = await apiAs('owner');
     const team = await owner.post('/teams', { name: `Phoneteam ${stamp()}`, description: '' });
     try {
@@ -49,16 +49,15 @@ test.describe('team rows on a phone', () => {
       await page.getByRole('tab', { name: 'Teams' }).click();
       const row = page.getByText(team.name, { exact: true }).first().locator('xpath=../..');
       await row.scrollIntoViewIfNeeded();
-      // Two buttons and the menu fit one line.
-      const heights = await Promise.all(
-        ['Add member', 'Members'].map(async (n) => (await row.getByRole('button', { name: n, exact: true }).boundingBox())!.y)
-      );
-      expect(heights[0]).toBe(heights[1]);
-      expect(await row.getByRole('button', { name: 'Rename', exact: true }).count()).toBe(0);
-      await row.getByRole('button', { name: `More for the team ${team.name}` }).click();
-      await page.getByRole('menuitem', { name: 'Rename' }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await expect(page.getByRole('dialog').getByLabel('Name')).toHaveValue(team.name);
+      const tops = new Set<number>();
+      for (const name of ['Rename', 'Set manager', 'Move', 'Add member', 'Members', `Delete the team ${team.name}`]) {
+        const box = await row.getByRole('button', { name, exact: true }).boundingBox();
+        expect(box, `${name} is on screen`).not.toBeNull();
+        expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+        tops.add(Math.round(box!.y));
+      }
+      // The icon buttons share a line, and the words and the bin share the next.
+      expect(tops.size).toBeLessThanOrEqual(2);
     } finally {
       await owner.del(`/teams/${team.id}`).catch(() => undefined);
       await owner.dispose();

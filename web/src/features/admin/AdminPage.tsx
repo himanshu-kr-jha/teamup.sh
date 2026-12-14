@@ -15,7 +15,8 @@ import {
   Download,
   Upload,
   CornerDownRight,
-  MoreVertical,
+  Pencil,
+  UserCog,
   Mail,
   Palette,
   NotebookPen,
@@ -39,7 +40,6 @@ import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -1231,21 +1231,50 @@ function TeamsTab({
                 </p>
               </div>
               {(isAdmin || managedTeamIds.has(t.id)) && (
-                <>
-                  {/* From a tablet up every action is a button. */}
-                  <div className="hidden flex-wrap gap-2 sm:flex">
-                    <Button variant="outline" size="sm" onClick={() => startRename(t)}>
-                      Rename
+                // Two tidy rows on a phone, one run from a tablet up: the
+                // single-word actions are icons there, still named for a screen
+                // reader and a tooltip, and the two with a noun keep their words.
+                <div className="flex flex-wrap gap-2">
+                  <div className="flex gap-2 sm:contents">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="max-sm:w-9 max-sm:px-0"
+                      aria-label="Rename"
+                      title="Rename"
+                      onClick={() => startRename(t)}
+                    >
+                      <Pencil className="h-4 w-4 sm:hidden" />
+                      <span className="max-sm:hidden">Rename</span>
                     </Button>
                     {isAdmin && (
-                      <Button variant="outline" size="sm" onClick={() => setManagerFor(t)}>Set manager</Button>
-                    )}
-                    {canMove(t) && (
-                      <Button variant="outline" size="sm" onClick={() => startMove(t)}>
-                        <CornerDownRight className="mr-1 h-4 w-4" />
-                        Move
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="max-sm:w-9 max-sm:px-0"
+                        aria-label="Set manager"
+                        title="Set manager"
+                        onClick={() => setManagerFor(t)}
+                      >
+                        <UserCog className="h-4 w-4 sm:hidden" />
+                        <span className="max-sm:hidden">Set manager</span>
                       </Button>
                     )}
+                    {canMove(t) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="max-sm:w-9 max-sm:px-0"
+                        aria-label="Move"
+                        title="Move"
+                        onClick={() => startMove(t)}
+                      >
+                        <CornerDownRight className="h-4 w-4 sm:mr-1" />
+                        <span className="max-sm:hidden">Move</span>
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex gap-2 sm:contents">
                     <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
                     <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
                     {isAdmin && (
@@ -1261,29 +1290,7 @@ function TeamsTab({
                       </Button>
                     )}
                   </div>
-                  {/* On a phone the two things done most stay, in one row, and the rest sit behind a menu. */}
-                  <div className="flex items-center gap-2 sm:hidden">
-                    <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
-                    <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`More for the team ${t.name}`}>
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => startRename(t)}>Rename</DropdownMenuItem>
-                        {isAdmin && <DropdownMenuItem onSelect={() => setManagerFor(t)}>Set manager</DropdownMenuItem>}
-                        {canMove(t) && <DropdownMenuItem onSelect={() => startMove(t)}>Move</DropdownMenuItem>}
-                        {isAdmin && (
-                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(t)}>
-                            Delete team
-                          </DropdownMenuItem>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </>
+                </div>
               )}
             </div>
           ))}
