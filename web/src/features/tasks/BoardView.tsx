@@ -116,23 +116,27 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
   const { user } = useAuth();
   // Which tasks: All tasks at first, with your own on top (the owner's request
   // of 13 December 2026). The address wins, so a link opens a given scope; then
-  // what this person picked last on this device. While it is not known yet
-  // whether they manage anybody, a Team tasks link is taken at its word.
+  // what this person picked last on this device. Team tasks is on offer only
+  // once it is known they manage somebody: until then a link to it is All tasks.
   const [params, setParams] = useSearchParams();
   const [rememberedScope, setRememberedScope] = useState(() => rememberedBoardScope(user?.id));
   const scope = resolveBoardScope({
     address: params.get('scope'),
     remembered: rememberedScope,
-    managesSomebody: managesSomebody ?? true,
+    managesSomebody: managesSomebody === true,
   });
   const setScope = (value: BoardScope) => {
     setRememberedScope(value);
     rememberBoardScope(user?.id, value);
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('scope', value);
-      return next;
-    });
+    // Replace, so Back leaves the page rather than stepping through every scope tried.
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set('scope', value);
+        return next;
+      },
+      { replace: true },
+    );
   };
   const [mineAs, setMineAsState] = useState<MineAs>(() => rememberedMineAs(user?.id));
   const setMineAs = (value: MineAs) => {
@@ -343,7 +347,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
         <Tabs value={scope} onValueChange={(v) => setScope(v as BoardScope)} className="min-w-0 flex-1 md:flex-none">
           <TabsList className="h-9 w-full justify-start overflow-x-auto scrollbar-hide md:w-auto">
             <TabsTrigger value="mine" className="py-1 text-xs sm:text-sm">My tasks</TabsTrigger>
-            {(managesSomebody || scope === 'team') && <TabsTrigger value="team" className="py-1 text-xs sm:text-sm">Team tasks</TabsTrigger>}
+            {managesSomebody === true && <TabsTrigger value="team" className="py-1 text-xs sm:text-sm">Team tasks</TabsTrigger>}
             <TabsTrigger value="all" className="py-1 text-xs sm:text-sm">All tasks</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -630,7 +634,7 @@ function EveryoneElse() {
     <div
       role="separator"
       aria-label="Everyone else"
-      className="flex items-center gap-2 pt-1 text-xs font-medium text-muted-foreground"
+      className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
     >
       <span className="h-px flex-1 bg-border" aria-hidden />
       Everyone else

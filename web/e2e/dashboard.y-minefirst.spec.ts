@@ -380,6 +380,52 @@ test.describe('my tasks first on the board', () => {
     await expect(scopeTab(page, 'Team tasks')).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('picking a scope does not add a history entry', async ({ as }) => {
+    const { page } = await as('mia');
+    await openBoard(page);
+    const before = await page.evaluate(() => history.length);
+    await scopeTab(page, 'My tasks').click();
+    await expect(page).toHaveURL(/[?&]scope=mine\b/);
+    await scopeTab(page, 'All tasks').click();
+    await expect(page).toHaveURL(/[?&]scope=all\b/);
+    expect(await page.evaluate(() => history.length), 'two picks, no new entries').toBe(before);
+  });
+
+  test('a Team tasks link is not trusted for somebody who manages nobody, even while the dashboard loads', async ({ as }) => {
+    const { page } = await as('sam');
+    const teamAsked: string[] = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (url.pathname === '/api/tasks' && url.searchParams.get('scope') === 'team') teamAsked.push(r.url());
+    });
+    // Hold the dashboard back, so the page is in the "not known yet" state for a while.
+    await page.route('**/tasks/dashboard**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await openTasks(page, '?tab=board&scope=team');
+    await expect(scopeTab(page, 'Team tasks')).toHaveCount(0);
+    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
+    await expect(cardIn(page, T.alices)).toBeVisible();
+    await expect(scopeTab(page, 'Team tasks')).toHaveCount(0);
+    expect(teamAsked, 'no scope=team request was sent').toEqual([]);
+  });
+
+  test('the Everyone else divider sits evenly between the cards around it', async ({ as }) => {
+    const { page } = await as('mia');
+    await openBoard(page);
+    const divider = column(page, 'To Do').getByRole('separator').filter({ hasText: 'Everyone else' });
+    await expect(divider).toHaveCount(1);
+    const gaps = await divider.evaluate((el) => {
+      const above = el.previousElementSibling!.getBoundingClientRect();
+      const below = el.nextElementSibling!.getBoundingClientRect();
+      const line = el.querySelector('span')!.getBoundingClientRect();
+      const middle = line.top + line.height / 2; // the rule itself, not the box around it
+      return { above: middle - above.bottom, below: below.top - middle };
+    });
+    expect(Math.abs(gaps.above - gaps.below), `above ${gaps.above}px, below ${gaps.below}px`).toBeLessThanOrEqual(1);
+  });
+
   test('the Tasks tab opens on the Board, and Overview is a tab away', async ({ as }) => {
     for (const who of ['alice', 'mia'] as const) {
       const { page } = await as(who);

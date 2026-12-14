@@ -117,6 +117,10 @@ describe('the board scope', () => {
     // Team tasks for somebody who manages nobody is not on offer.
     expect(resolveBoardScope({ address: 'team', remembered: null, managesSomebody: false })).toBe('all');
     expect(resolveBoardScope({ address: null, remembered: 'team', managesSomebody: false })).toBe('all');
+    // Until it is known whether they manage anybody, nobody is taken at their word for Team tasks.
+    expect(resolveBoardScope({ address: 'team', remembered: null, managesSomebody: undefined })).toBe('all');
+    expect(resolveBoardScope({ address: null, remembered: 'team', managesSomebody: undefined })).toBe('all');
+    expect(resolveBoardScope({ address: 'mine', remembered: null, managesSomebody: undefined })).toBe('mine');
     // Nonsense in either place is ignored.
     expect(resolveBoardScope({ address: 'nonsense', remembered: 'mine', managesSomebody: false })).toBe('mine');
     expect(resolveBoardScope({ address: null, remembered: 'nonsense', managesSomebody: false })).toBe('all');
