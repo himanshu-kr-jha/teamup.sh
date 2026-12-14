@@ -65,7 +65,7 @@ The fake LiveKit in `internal/calls/defects_test.go` gained `StopRecording(ctx, 
 | F3 | scripts/compose_test.go: TestEgressConfigTakesSecretsFromEnvOnly | check (go) | yes: no livekit-egress in docker-compose.prod.yml | green |
 | F4 | internal/status/status_test.go: TestStatusShowsTheRecorderWithoutFailingReadiness; the healthcheck in TestProductionComposeRunsAPinnedLimitedEgress | go | yes: no "Recording" component on the status page | green |
 | F5 | scripts/compose_test.go: TestRecordingSettingsAreInComposeAndOffByDefault; internal/calls/recording_test.go: TestRecordingAvailabilityIsReportedInTheRecordingSettings | check (go), go | yes: no TEAMUP_RECORDING_* in compose or .env.example | green |
-| F6 | scripts/scripts_test.go: TestAnActiveRecordingHoldsTheDeploy | go | yes: no call_recordings table (migration 0065) | green |
+| F6 | scripts/scripts_test.go: TestAnActiveRecordingHoldsTheDeploy | go | yes: no call_recordings table (migration 0067) | green |
 | F7 | scripts/compose_test.go: TestDevAndProdComposeUseTheSameEgressImage | check (go) | yes: no livekit-egress in docker-compose.prod.yml | green |
 | F8 | scripts/compose_test.go: TestAPlainDeployDoesNotStartTheRecorder | check (go) | yes: no livekit-egress in docker-compose.prod.yml | green |
 | F9 | web/e2e/meetings.y-recording.spec.ts: "no secret is logged" (real stack) | e2e | yes: beforeEach PUT /api/recording-settings is 404 | green |

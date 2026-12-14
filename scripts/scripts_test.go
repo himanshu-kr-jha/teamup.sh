@@ -135,7 +135,7 @@ func TestAnActiveRecordingHoldsTheDeploy(t *testing.T) {
 		INSERT INTO call_recordings (org_id, call_id, egress_id, object_key, status, started_by, started_at)
 		VALUES ($1, $2, 'EG_deploy', $3, 'recording', $4, NOW())`,
 		org.ID, callID, "org-"+org.ID.String()+"/recordings/"+callID.String()+"/x.mp4", org.OwnerID); err != nil {
-		t.Fatalf("a call_recordings row (migration 0065): %v", err)
+		t.Fatalf("a call_recordings row (migration 0067): %v", err)
 	}
 	if got := count(); got == "0" || got == "" {
 		t.Errorf("a running recording holds the deploy, as a person in a call does: in_calls says %q", got)

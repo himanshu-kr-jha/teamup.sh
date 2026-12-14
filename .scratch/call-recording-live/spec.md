@@ -112,7 +112,7 @@ How to turn it on later (written into `docs/DEPLOYMENT.md`, criterion F11):
 
 ### Server
 
-- New table `call_recordings` (migration `0065_call_recordings`): `id`, `org_id`, `call_id`, `egress_id` (unique), `object_key`, `status` (`starting`, `recording`, `finalising`, `ready`, `failed`, `deleted`), `started_by`, `stopped_by`, `started_at`, `ended_at`, `duration_ms`, `size_bytes`, `error`, `expires_at`, `deleted_at`.
+- New table `call_recordings` (migration `0067_call_recordings`): `id`, `org_id`, `call_id`, `egress_id` (unique), `object_key`, `status` (`starting`, `recording`, `finalising`, `ready`, `failed`, `deleted`), `started_by`, `stopped_by`, `started_at`, `ended_at`, `duration_ms`, `size_bytes`, `error`, `expires_at`, `deleted_at`.
   A call has any number of recordings, and at most one in `starting` or `recording` at a time (partial unique index).
 - `calls.recording_status` and `calls.recording_url` stop being written.
   Everything that read them (`guests.go:374`, `guest_email.go:74`, the call JSON) reads "is a recording running" from `call_recordings` instead, and the call JSON gets `recording: { active, startedBy, startedByName, startedAt } | null` and never an object key.
