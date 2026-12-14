@@ -225,7 +225,7 @@ export function SearchPage() {
           </div>
         ) : (
           <>
-            <ul aria-label="Search results" className="mx-auto max-w-3xl divide-y divide-border rounded-lg border border-border">
+            <ul aria-label="Search results" className="divide-y divide-border rounded-lg border border-border">
               {hits.map((hit) => (
                 <li key={hit.id}>
                   <Link to={messageLink(hit)} className="block min-w-0 p-3 hover:bg-accent focus:bg-accent focus:outline-none">
@@ -242,7 +242,7 @@ export function SearchPage() {
                 </li>
               ))}
             </ul>
-            <div className="mx-auto mt-4 flex max-w-3xl justify-center">
+            <div className="mt-4 flex justify-center">
               {results.hasNextPage ? (
                 <Button variant="outline" disabled={results.isFetchingNextPage} onClick={() => void results.fetchNextPage()}>
                   {results.isFetchingNextPage && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}

@@ -15,6 +15,7 @@ import {
   Download,
   Upload,
   CornerDownRight,
+  MoreVertical,
   Mail,
   Palette,
   NotebookPen,
@@ -38,6 +39,7 @@ import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -1130,6 +1132,18 @@ function TeamsTab({
   // as well, so the button is simply not offered.
   const canMove = (t: any) =>
     isAdmin || (managedTeamIds.has(String(t.id)) && eligibleParents(teams, String(t.id), canParent).length > 0);
+  const startRename = (t: any) => {
+    setRenaming(t);
+    setRenameName(t.name);
+    setRenameDescription(t.description ?? '');
+  };
+  const startMove = (t: any) => {
+    setMovingTeam(t);
+    // A lead's current parent is often above their reach, and the top level is
+    // never theirs to choose, so they start with nothing selected and have to pick.
+    const current = t.parentId ? String(t.parentId) : TOP_LEVEL;
+    setMoveToId(isAdmin || managedTeamIds.has(current) ? current : '');
+  };
   const topLevel = isAdmin ? [{ value: TOP_LEVEL, label: 'Nothing, top level' }] : [];
   const moveParents = useMemo(
     () => eligibleParents(teams, movingTeam?.id, canParent).map((t: any) => ({ id: String(t.id), name: t.name })),
@@ -1217,54 +1231,59 @@ function TeamsTab({
                 </p>
               </div>
               {(isAdmin || managedTeamIds.has(t.id)) && (
-                // Wraps, or on a phone the last two buttons ran off the screen.
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setRenaming(t);
-                      setRenameName(t.name);
-                      setRenameDescription(t.description ?? '');
-                    }}
-                  >
-                    Rename
-                  </Button>
-                  {isAdmin && (
-                    <Button variant="outline" size="sm" onClick={() => setManagerFor(t)}>Set manager</Button>
-                  )}
-                  {canMove(t) && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setMovingTeam(t);
-                        // A lead's current parent is often above their reach,
-                        // and the top level is never theirs to choose, so they
-                        // start with nothing selected and have to pick.
-                        const current = t.parentId ? String(t.parentId) : TOP_LEVEL;
-                        setMoveToId(isAdmin || managedTeamIds.has(current) ? current : '');
-                      }}
-                    >
-                      <CornerDownRight className="mr-1 h-4 w-4" />
-                      Move
+                <>
+                  {/* From a tablet up every action is a button. */}
+                  <div className="hidden flex-wrap gap-2 sm:flex">
+                    <Button variant="outline" size="sm" onClick={() => startRename(t)}>
+                      Rename
                     </Button>
-                  )}
-                  <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
-                  <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
-                  {isAdmin && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleting(t)}
-                      aria-label={`Delete the team ${t.name}`}
-                      title="Delete team"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
+                    {isAdmin && (
+                      <Button variant="outline" size="sm" onClick={() => setManagerFor(t)}>Set manager</Button>
+                    )}
+                    {canMove(t) && (
+                      <Button variant="outline" size="sm" onClick={() => startMove(t)}>
+                        <CornerDownRight className="mr-1 h-4 w-4" />
+                        Move
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
+                    <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
+                    {isAdmin && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => setDeleting(t)}
+                        aria-label={`Delete the team ${t.name}`}
+                        title="Delete team"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  {/* On a phone the two things done most stay, in one row, and the rest sit behind a menu. */}
+                  <div className="flex items-center gap-2 sm:hidden">
+                    <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
+                    <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`More for the team ${t.name}`}>
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => startRename(t)}>Rename</DropdownMenuItem>
+                        {isAdmin && <DropdownMenuItem onSelect={() => setManagerFor(t)}>Set manager</DropdownMenuItem>}
+                        {canMove(t) && <DropdownMenuItem onSelect={() => startMove(t)}>Move</DropdownMenuItem>}
+                        {isAdmin && (
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setDeleting(t)}>
+                            Delete team
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </>
               )}
             </div>
           ))}

@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures';
-import { idOf, sql } from './support/meetings';
+import { apiAs, idOf, sql } from './support/meetings';
 import { readState } from './support/people';
 
 // product-gaps-dec QA, gaps found by reading the diff that the written acceptance tests do not cover.
@@ -35,5 +35,33 @@ test.describe('reading history from a found message', () => {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     // Either the list goes to the newest and shows it, or it shows it where it is: it must not vanish.
     await expect(page.getByText(mine).first(), 'what I just sent is on screen').toBeVisible({ timeout: 5_000 });
+  });
+});
+
+test.describe('team rows on a phone', () => {
+  test('the rest of a team row sits behind a menu, and Rename works from it', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const team = await owner.post('/teams', { name: `Phoneteam ${stamp()}`, description: '' });
+    try {
+      const olivia = await as('owner', { width: 375, height: 812, phone: 'android' });
+      const page = olivia.page;
+      await page.goto('/organization');
+      await page.getByRole('tab', { name: 'Teams' }).click();
+      const row = page.getByText(team.name, { exact: true }).first().locator('xpath=../..');
+      await row.scrollIntoViewIfNeeded();
+      // Two buttons and the menu fit one line.
+      const heights = await Promise.all(
+        ['Add member', 'Members'].map(async (n) => (await row.getByRole('button', { name: n, exact: true }).boundingBox())!.y)
+      );
+      expect(heights[0]).toBe(heights[1]);
+      expect(await row.getByRole('button', { name: 'Rename', exact: true }).count()).toBe(0);
+      await row.getByRole('button', { name: `More for the team ${team.name}` }).click();
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog').getByLabel('Name')).toHaveValue(team.name);
+    } finally {
+      await owner.del(`/teams/${team.id}`).catch(() => undefined);
+      await owner.dispose();
+    }
   });
 });
