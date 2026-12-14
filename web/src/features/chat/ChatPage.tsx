@@ -349,7 +349,7 @@ export function ChatPage() {
   const waiting = reading && baseline ? recent.filter((m) => !baseline.has(m.id) && !m.pending).length : 0;
 
   /** Back to the newest, dropping the stretch of the past: the days between would be a gap. */
-  const jumpToNewest = () => {
+  const jumpToNewest = (refetch = true) => {
     setOlder([]);
     setAtStart(false);
     setReading(false);
@@ -364,7 +364,7 @@ export function ChatPage() {
       },
       { replace: true }
     );
-    void queryClient.invalidateQueries({ queryKey: ['messages', channelId] });
+    if (refetch) void queryClient.invalidateQueries({ queryKey: ['messages', channelId] });
   };
 
   // Leaving reading, however it ends, puts the newest message in view.
@@ -1053,13 +1053,24 @@ export function ChatPage() {
     // attached.
     if (!message.trim() && staged.length === 0) return;
     const tempId = `temp-${Date.now()}`;
-    sendMessageMutation.mutate({
-      channelId,
-      // A suggested word brings a space after it.
-      content: message.trimEnd(),
-      tempId,
-      attachmentIds: staged.map((f) => f.id),
-    });
+    // What you say goes to the end of the conversation, so you go there too: a
+    // message sent while reading a stretch of the past would otherwise not show.
+    // The newest page is read again once the send is over, not before, or it
+    // would come back without the message that is still on its way.
+    const wasReading = reading;
+    if (wasReading) jumpToNewest(false);
+    sendMessageMutation.mutate(
+      {
+        channelId,
+        // A suggested word brings a space after it.
+        content: message.trimEnd(),
+        tempId,
+        attachmentIds: staged.map((f) => f.id),
+      },
+      wasReading
+        ? { onSettled: () => void queryClient.invalidateQueries({ queryKey: ['messages', channelId] }) }
+        : undefined
+    );
     setMessage('');
     setStaged([]);
     typing.stopped();
@@ -1567,7 +1578,7 @@ export function ChatPage() {
               type="button"
               size="sm"
               className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-lg"
-              onClick={jumpToNewest}
+              onClick={() => jumpToNewest()}
             >
               <ArrowDown className="h-4 w-4" aria-hidden="true" />
               Jump to the newest
