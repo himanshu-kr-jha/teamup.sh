@@ -1026,7 +1026,8 @@ const MaxChannelNameLength = 80
 // channel and one refusal. exceptID is the channel being renamed, which may keep
 // its own name in another case; uuid.Nil for a new channel.
 //
-// Channels that already share a name are left alone: the rule is for new names.
+// Channels that already share a name are left alone: the rule is for new names,
+// so a channel keeping its own (tidied) name is not checked again.
 func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, exceptID uuid.UUID, name string) (string, error) {
 	tidy := strings.Join(strings.Fields(name), " ")
 	if tidy == "" {
@@ -1035,6 +1036,17 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
 		return "", apperrors.Field(apperrors.CodeValidation, "name",
 			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
+	}
+	if exceptID != uuid.Nil {
+		// Sending the channel's own name back is not a rename, so it is not
+		// checked: it may be one of the old names that are shared.
+		var current string
+		err := tx.QueryRow(ctx,
+			`SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
+			exceptID, orgID).Scan(&current)
+		if err == nil && current == tidy {
+			return tidy, nil
+		}
 	}
 	if _, err := tx.Exec(ctx,
 		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "channel-name:"+orgID.String()); err != nil {

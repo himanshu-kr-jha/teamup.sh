@@ -86,7 +86,7 @@ func jsonName(req any, structField string) string {
 func fieldSentence(fe validator.FieldError) string {
 	switch fe.Tag() {
 	case "required":
-		return "Give it a name."
+		return requiredSentence(fe.StructField())
 	case "max":
 		if fe.Kind() == reflect.String {
 			return fmt.Sprintf("At most %s characters.", fe.Param())
@@ -105,4 +105,20 @@ func fieldSentence(fe validator.FieldError) string {
 		return "That is not a valid choice."
 	}
 	return "That value is not right."
+}
+
+// requiredSentence is what a missing field says. Only a field that is a name
+// is asked for as one; the rest get a sentence that is true for any of them.
+func requiredSentence(structField string) string {
+	switch strings.ToLower(structField) {
+	case "name", "title", "orgname":
+		return "Give it a name."
+	case "content", "body", "text", "message":
+		return "Write something."
+	case "email":
+		return "Enter an email address."
+	case "password", "newpassword":
+		return "Enter a password."
+	}
+	return "This is required."
 }

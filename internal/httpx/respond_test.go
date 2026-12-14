@@ -199,3 +199,44 @@ func TestMalformedJSONIsOneSentence(t *testing.T) {
 		t.Errorf("malformed JSON has no fields: %v", raw)
 	}
 }
+
+// A missing field says something true for that field, not "Give it a name."
+// for every one of them.
+func TestARequiredFieldSaysSomethingRightForTheField(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.POST("/", func(c *gin.Context) {
+		var req struct {
+			Name     string `json:"name" binding:"required"`
+			Title    string `json:"title" binding:"required"`
+			Content  string `json:"content" binding:"required"`
+			Email    string `json:"email" binding:"required,email"`
+			Password string `json:"password" binding:"required"`
+			Emoji    string `json:"emoji" binding:"required"`
+			UserID   string `json:"userId" binding:"required"`
+		}
+		if !Bind(c, &req) {
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+	w := postRaw(r, `{}`)
+	var body errorBody
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]string{
+		"name":     "Give it a name.",
+		"title":    "Give it a name.",
+		"content":  "Write something.",
+		"email":    "Enter an email address.",
+		"password": "Enter a password.",
+		"emoji":    "This is required.",
+		"userId":   "This is required.",
+	}
+	for field, sentence := range want {
+		if body.Fields[field] != sentence {
+			t.Errorf("%s: got %q, want %q", field, body.Fields[field], sentence)
+		}
+	}
+}

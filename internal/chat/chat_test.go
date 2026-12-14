@@ -2133,3 +2133,42 @@ func TestTwoPeopleCreatingTheSameNameAtOnceGetOneChannel(t *testing.T) {
 		}
 	}
 }
+
+// Channels that already share a name are left alone: resending a channel's own
+// name (or only its spacing and case) is not a rename, so it is not refused.
+func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+
+	first, second := "Design", "Other"
+	a, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &first, "group", nil, nil)
+	if err != nil {
+		t.Fatalf("create a: %v", err)
+	}
+	b, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &second, "group", nil, nil)
+	if err != nil {
+		t.Fatalf("create b: %v", err)
+	}
+	// Old data: b now shares a's name.
+	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'Design' WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("seed duplicate: %v", err)
+	}
+
+	same := "  Design "
+	desc := "about design"
+	if _, err := svc.UpdateChannel(ctx, org.ID, b.ID, &same, &desc, nil); err != nil {
+		t.Fatalf("resending its own name should pass: %v", err)
+	}
+	// A real rename onto another channel's name is still refused.
+	other := "design"
+	third := "Third"
+	c, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &third, "group", nil, nil)
+	if err != nil {
+		t.Fatalf("create c: %v", err)
+	}
+	if _, err := svc.UpdateChannel(ctx, org.ID, c.ID, &other, nil, nil); err == nil {
+		t.Error("renaming onto a taken name should be refused")
+	}
+	_ = a
+}
