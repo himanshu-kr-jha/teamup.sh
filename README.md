@@ -138,7 +138,7 @@ line-by-line detail.
   the app while something is down
 - **App on your phone** - installs to an Android or iPhone home screen and opens full screen; Android installs from a suggestion or Settings at a tap, an iPhone is shown the Share, Add to Home Screen steps (where notifications on an iPhone have to come from); icons drawn by `web/scripts/make-icons.mjs`
 - **Welcome tour** - a look around at first sign-in, a spotlight on each place, then turning on notifications and a welcome; once per person, kept by the server, and shown again from Settings
-- **Ops** — structured logs with a request id that matches nginx's, Prometheus
+- **Ops** - structured logs with a request id that matches nginx's, Prometheus
   metrics on a port of their own, an honest `/readyz`, graceful shutdown that
   drains in-flight requests and tells every socket the server is going away
 

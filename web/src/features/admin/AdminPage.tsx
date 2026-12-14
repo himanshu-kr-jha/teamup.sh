@@ -940,9 +940,9 @@ export function ImportResultDialog({
             <li key={`${o.row}-${o.email}`} className="flex items-start gap-2 rounded-md border border-border p-2">
               <span className="w-8 shrink-0 text-xs text-muted-foreground">{o.row}</span>
               <div className="min-w-0 flex-1">
-                <p className="truncate">{o.email || o.name || '(blank row)'}</p>
+                <p className="break-all">{o.email || o.name || '(blank row)'}</p>
                 {o.temporaryPassword ? (
-                  <p className="truncate font-mono text-xs text-muted-foreground">{o.temporaryPassword}</p>
+                  <p className="break-all font-mono text-xs text-muted-foreground">{o.temporaryPassword}</p>
                 ) : null}
                 {o.message || !o.temporaryPassword ? (
                   <p

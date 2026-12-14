@@ -382,7 +382,7 @@ binary. For day-to-day work run Vite's dev server instead
 | **Task updates** | Deletion is now gated on authority over the reporter, but **any member can still retitle or restatus any task**. That is arguably the product's model — a shared board — and unlike deletion, every field change writes an activity row naming the actor. `RemoveLabel` is the one mutation that is both ungated and untraced. |
 | **PWA offline** | Installable with a service worker, but the offline half is aspirational: no IndexedDB, no outbox, no BackgroundSync. `idb` is a dependency that is imported nowhere; `OfflineBanner` hard-codes 0. Runtime caching rules are anchored to `^https://` so none match on localhost. |
 
-### Placeholders — present in the code, not actually implemented
+### Placeholders - present in the code, not actually implemented
 
 | Thing | Reality |
 | --- | --- |
