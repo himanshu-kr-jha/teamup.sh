@@ -7,6 +7,11 @@ export interface ToastMessage {
   title?: string;
   description: string;
   variant: ToastVariant;
+  /**
+   * A change in what is going on, kept where a screen reader finds it
+   * (role="status") for as long as it shows, not only announced in passing.
+   */
+  status?: boolean;
 }
 
 interface ToastState {
@@ -39,6 +44,7 @@ export function useToast() {
   return {
     toast: (description: string, title?: string) => push({ description, title, variant: 'default' }),
     success: (description: string, title?: string) => push({ description, title, variant: 'success' }),
+    status: (description: string, title?: string) => push({ description, title, variant: 'default', status: true }),
     error: (description: string, title = 'Something went wrong') =>
       push({ description, title, variant: 'destructive' }),
     dismiss,

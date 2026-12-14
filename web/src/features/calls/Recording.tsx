@@ -110,7 +110,7 @@ export function RecordingProvider({
       serverRef.current = next;
       setServer(next);
       if (!next.active) setRoomRecording(false);
-      if (was && !next.active) toast.toast(stoppedText(stop ?? {}));
+      if (was && !next.active) toast.status(stoppedText(stop ?? {}));
       if (callId) {
         queryClient.setQueryData(['call', callId], (d: Record<string, unknown> | undefined) =>
           d
@@ -514,9 +514,10 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
     try {
       await callsApi.deleteRecording(callId, r.id);
       setAsking(false);
+      // The row going is the answer. A toast would also take the next Escape,
+      // which is meant to close the call log this list is in.
       queryClient.setQueryData<CallRecording[]>(['call-recordings', callId], (list) => list?.filter((x) => x.id !== r.id));
       void queryClient.invalidateQueries({ queryKey: ['calls'] });
-      toast.success('Recording deleted.');
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not delete the recording.'));
     } finally {
