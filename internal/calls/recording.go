@@ -459,21 +459,26 @@ func (s *Service) StopRecordingBy(ctx context.Context, orgID, callID, userID uui
 func (s *Service) stopRecording(ctx context.Context, orgID, callID uuid.UUID, by *uuid.UUID, reason string) error {
 	var id uuid.UUID
 	var egressID *string
-	var room string
+	var room, status string
 	var startedBy *uuid.UUID
 	err := s.db.QueryRow(ctx, `
-		SELECT r.id, r.egress_id, c.room_name, r.started_by
+		SELECT r.id, r.egress_id, c.room_name, r.started_by, r.status
 		FROM call_recordings r JOIN calls c ON c.id = r.call_id
 		WHERE r.call_id = $1 AND r.org_id = $2 AND r.status IN ('starting', 'recording')
-	`, callID, orgID).Scan(&id, &egressID, &room, &startedBy)
+	`, callID, orgID).Scan(&id, &egressID, &room, &startedBy, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("find recording: %w", err)
 	}
+	// Egress throws away a job stopped before its recorder has joined the room,
+	// which takes a few seconds, so somebody who presses Stop that soon would
+	// get a failed recording rather than a short one. Their stop waits for Egress
+	// to say it is recording (handleEgress), and the room is told now.
+	stopLater := status == "starting" && reason == ""
 	// This recording's own egress, not every egress in the room.
-	if egressID != nil {
+	if egressID != nil && !stopLater {
 		if err := s.mediaOf().StopRecording(ctx, *egressID); err != nil && !errors.Is(err, errNoMedia) {
 			s.logger.Warn().Err(err).Str("egress", *egressID).Msg("could not stop a recording")
 			return ErrRecorderDown
@@ -608,10 +613,31 @@ func (s *Service) handleEgress(ctx context.Context, event *livekit.WebhookEvent)
 		`, info.GetEgressId()); err != nil {
 			return fmt.Errorf("confirm recording: %w", err)
 		}
-		return nil
+		return s.stopIfStoppedEarly(ctx, info.GetEgressId())
 	case livekit.EgressStatus_EGRESS_COMPLETE, livekit.EgressStatus_EGRESS_LIMIT_REACHED,
 		livekit.EgressStatus_EGRESS_FAILED, livekit.EgressStatus_EGRESS_ABORTED:
 		return s.egressEnded(ctx, info)
+	}
+	return nil
+}
+
+// stopIfStoppedEarly stops an egress that has just started recording when
+// somebody pressed Stop while it was still starting (stopRecording): its row
+// is already finalising.
+func (s *Service) stopIfStoppedEarly(ctx context.Context, egressID string) error {
+	var stopped bool
+	err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM call_recordings WHERE egress_id = $1 AND status = 'finalising')
+	`, egressID).Scan(&stopped)
+	if err != nil {
+		return fmt.Errorf("find recording: %w", err)
+	}
+	if !stopped {
+		return nil
+	}
+	if err := s.mediaOf().StopRecording(ctx, egressID); err != nil && !errors.Is(err, errNoMedia) {
+		// Egress ends it at the longest length, or the room's end, if not now.
+		s.logger.Warn().Err(err).Str("egress", egressID).Msg("could not stop a recording stopped while it started")
 	}
 	return nil
 }
