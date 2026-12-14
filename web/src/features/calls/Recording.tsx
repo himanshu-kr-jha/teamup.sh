@@ -5,7 +5,6 @@
  * (.scratch/call-recording-live/spec.md). The plain logic is in recording.ts.
  */
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { format } from 'date-fns';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
@@ -25,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shar
 import { useToast } from '@/shared/hooks/useToast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
-import { cn, formatDate } from '@/shared/utils/cn';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   afterStartFailed,
@@ -265,7 +264,7 @@ export function RecordingNotice() {
   const rec = useCallRecording();
   const narrow = useNarrow();
   if (!rec?.shown) return null;
-  const since = rec.at && !Number.isNaN(Date.parse(rec.at)) ? format(new Date(rec.at), 'HH:mm') : '';
+  const since = rec.at && !Number.isNaN(Date.parse(rec.at)) ? formatTime(rec.at) : '';
   return (
     <div
       role="status"
@@ -536,7 +535,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-medium tabular-nums">
-            {formatDate(r.startedAt)} at {format(new Date(r.startedAt), 'HH:mm')}
+            {formatDate(r.startedAt)} at {formatTime(r.startedAt)}
           </p>
           {facts.length > 0 && <p className="break-anywhere text-xs text-muted-foreground tabular-nums">{facts.join(' · ')}</p>}
           {r.status === 'ready' && <p className="text-xs text-muted-foreground">{keptText(r)}</p>}
