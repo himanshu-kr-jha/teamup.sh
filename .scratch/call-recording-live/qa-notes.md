@@ -70,3 +70,9 @@ Proposal: seed rows as `ready`, `finalising` or `failed` where the test does not
 - A Stop pressed while Egress is still starting waits until Egress says it is recording, then stops it, so the file is saved. Before, Egress threw the job away ("Stop called before pipeline could start").
 - The stop toast is `role="status"` for as long as it shows (B10). Deleting a recording no longer shows a toast, which took the next Escape away from the call log.
 - `scripts/test-services.sh` runs the test recorder on the host's network. Inside LiveKit's network namespace it never reached LiveKit's media, and every test recording failed "Start signal not received".
+
+### "no secret is logged" (F9) and "the player fits a phone" (H3) are skipped after any failure
+
+Both read `recordedCallId`, a module variable that "start, then stop" sets.
+Playwright starts a new worker after a failed test, which loses it, so in a run with failures they are skipped.
+Run after "start, then stop" (`-g "start, then stop|no secret is logged"`), F9 passes.
