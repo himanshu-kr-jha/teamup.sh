@@ -665,6 +665,10 @@ func (h *Handler) EndCall(c *gin.Context) {
 	// on everybody else, so this closes the record only once the room is empty
 	// apart from whoever is asking, from the device asking: their phone still
 	// in the call keeps it going.
+	//
+	// The page asks this as it leaves when it sees nobody else, and somebody
+	// who joined a moment ago may not have reached it yet. That is not an
+	// error: they left, and the call goes on.
 	me := deviceOf(c).identityFor(user.UserID)
 	occupied, err := h.service.StillOccupiedBySomebodyElse(c.Request.Context(), call.RoomName, me)
 	if err != nil {
@@ -672,9 +676,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 		return
 	}
 	if occupied {
-		c.JSON(http.StatusConflict, gin.H{
-			"error": "somebody else is still in this call; leave it instead",
-		})
+		c.JSON(http.StatusOK, gin.H{"message": "somebody else is still in this call, so it goes on", "ended": false})
 		return
 	}
 
