@@ -92,7 +92,7 @@ test.describe('renaming a team', () => {
       const olivia = await as('owner');
       const page = olivia.page;
       await openTeams(page);
-      await teamRow(page, first).getByRole('button', { name: 'Rename' }).click();
+      await teamRow(page, first).getByRole('button', { name: 'Rename', exact: true }).click();
       let dialog = page.getByRole('dialog');
       await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue(first);
       await dialog.getByLabel('Name', { exact: true }).fill(renamed);
@@ -111,7 +111,7 @@ test.describe('renaming a team', () => {
 
       // A taken name is said under the field.
       await openTeams(page);
-      await teamRow(page, renamed).getByRole('button', { name: 'Rename' }).click();
+      await teamRow(page, renamed).getByRole('button', { name: 'Rename', exact: true }).click();
       dialog = page.getByRole('dialog');
       const name = dialog.getByLabel('Name', { exact: true });
       await name.fill('Backend');
@@ -132,9 +132,9 @@ test.describe('renaming a team', () => {
     const mia = await as('mia');
     const page = mia.page;
     await openTeams(page);
-    await expect(teamRow(page, 'Backend').getByRole('button', { name: 'Rename' })).toBeVisible();
-    await expect(teamRow(page, 'Platform').getByRole('button', { name: 'Rename' })).toBeVisible();
-    await expect(teamRow(page, 'Sales').getByRole('button', { name: 'Rename' })).toHaveCount(0);
+    await expect(teamRow(page, 'Backend').getByRole('button', { name: 'Rename', exact: true })).toBeVisible();
+    await expect(teamRow(page, 'Platform').getByRole('button', { name: 'Rename', exact: true })).toBeVisible();
+    await expect(teamRow(page, 'Sales').getByRole('button', { name: 'Rename', exact: true })).toHaveCount(0);
   });
 
   test('renaming on a phone, dark', async ({ as }) => {
@@ -164,7 +164,7 @@ test.describe('renaming a team', () => {
       await page.screenshot({ path: `${SHOTS}/organization-card-phone-dark.png` });
 
       await openTeams(page);
-      await teamRow(page, throwaway.name).getByRole('button', { name: 'Rename' }).click();
+      await teamRow(page, throwaway.name).getByRole('button', { name: 'Rename', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill('T'.repeat(100));
       await expect(dialog.getByRole('button', { name: /^(Rename|Save)/ })).toBeInViewport();

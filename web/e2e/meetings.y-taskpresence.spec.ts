@@ -105,7 +105,8 @@ test.describe('presence on task assignees', () => {
       const page = olivia.page;
       let roster = 0;
       page.on('request', (r) => {
-        if (new URL(r.url()).pathname.startsWith('/api/presence/')) roster++;
+        // The roster only: the app also PUTs the time zone once per page load, by design.
+        if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/presence/availability') roster++;
       });
       await page.goto('/chat');
       await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
@@ -136,7 +137,7 @@ test.describe('presence on task assignees', () => {
       await expect(dot).toBeVisible();
 
       // On the avatar's bottom right corner, with a ring against the card.
-      const avatar = card.locator('span, div').filter({ has: dot }).first();
+      const avatar = dot.locator('xpath=..'); // the avatar's wrapper
       const [d, a] = [await dot.boundingBox(), await avatar.boundingBox()];
       expect(d!.width).toBeLessThanOrEqual(9);
       expect(d!.x + d!.width).toBeGreaterThanOrEqual(a!.x + a!.width - 3);
@@ -144,13 +145,15 @@ test.describe('presence on task assignees', () => {
       const ring = await dot.evaluate((el) => getComputedStyle(el).boxShadow);
       expect(ring, 'a ring separates the dot from the card').not.toBe('none');
 
-      // The footer is no taller than a card's footer without a dot.
-      const footer = (title: string) =>
-        boardCard(page, title).locator('div.border-t').first().evaluate((el) => el.getBoundingClientRect().height);
-      const lone = boardCard(page, unassigned.title);
-      await lone.scrollIntoViewIfNeeded();
-      expect(await footer(assigned.title)).toBeLessThanOrEqual((await footer(unassigned.title)) + 0.5);
-      await card.scrollIntoViewIfNeeded();
+      // The dot does not grow the footer: the same footer, measured with the dot and without it.
+      // (A card with nobody on it is no baseline: the avatar alone is taller than its date.)
+      const footerHeight = () => card.locator('div.border-t').first().evaluate((el) => el.getBoundingClientRect().height);
+      const withDot = await footerHeight();
+      const dotNode = (await dot.elementHandle())!; // a hidden dot leaves the role query, so keep the node
+      await dotNode.evaluate((el) => ((el as HTMLElement).style.display = 'none'));
+      const withoutDot = await footerHeight();
+      expect(withDot).toBeLessThanOrEqual(withoutDot + 0.5);
+      await dotNode.evaluate((el) => ((el as HTMLElement).style.display = ''));
       await card.screenshot({ path: `${SHOTS}/card-phone-dark.png` });
 
       await page.goto(`/tasks/${assigned.id}`);

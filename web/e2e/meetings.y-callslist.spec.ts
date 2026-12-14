@@ -129,6 +129,9 @@ test.describe('the calls list', () => {
     try {
       const olivia = await as('owner');
       const page = olivia.page;
+      // Olivia is in the call (as the spec says), so it is answered and ends as "ended",
+      // not "Missed", which is what a call nobody joined ends as.
+      await joinCall(page, call.id);
       await page.goto('/calls');
       await expect(card(page, title).getByTestId('call-status')).toHaveText(/active/i);
 

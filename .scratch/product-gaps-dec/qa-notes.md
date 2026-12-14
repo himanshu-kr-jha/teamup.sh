@@ -41,3 +41,17 @@ The implementation puts the dot in a wrapper the size of the avatar, 8 pixels, a
 
 Two older tests pinned the old wording of a refused team name, which section 2 changes to "There is already a team called “NAME”." under the Name field:
 `internal/org/team_names_test.go` (the sentence, with curly quotes) and `web/e2e/meetings.y-fixes.spec.ts` (looks for the sentence in the dialog, not in a banner).
+
+## QA review of these notes (2026-12-15)
+
+Test integrity: diffed against the acceptance-test commit 4f78295, no assertion was weakened, skipped or deleted by the builder.
+The only two older tests the build touched (`internal/org/team_names_test.go`, `web/e2e/meetings.y-fixes.spec.ts`) were changed for the new wording and field placement of a refused team name, which section 2 of the spec requires.
+I agree with both changes.
+
+I agree with all four entries above.
+Each was a flaw in my test, and I fixed the tests:
+
+- 3.6: Olivia now joins the call before Pat ends it, which is what the spec says ("a call Olivia was in").
+- 4.6: the Rename button is found with `exact: true`.
+- 5.4: only `GET /api/presence/availability` is counted.
+- 5.5: the avatar is the dot's parent, and the "footer does not grow" check now measures the same card with and without the dot (the old baseline, a card with nobody on it, is shorter by the avatar itself).
