@@ -150,14 +150,15 @@ func CountPeople(identities []string) int {
 }
 
 // AnybodyBut says whether any connection other than this one is still in the
-// room, the note-taker apart. Another device of the same person counts: a call
-// does not end while any device of anyone is in it.
+// room, counting people only: not the note-taker, nor the recorder (an egress),
+// which would otherwise keep a recorded call going after its last person left.
+// Another device of the same person counts: a call does not end while any
+// device of anyone is in it.
 func AnybodyBut(identities []string, me string) bool {
 	for _, id := range identities {
-		if id == me || Parse(id).Kind == NoteTaker {
-			continue
+		if id != me && Person(id) != "" {
+			return true
 		}
-		return true
 	}
 	return false
 }
