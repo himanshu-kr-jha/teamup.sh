@@ -821,7 +821,9 @@ export const callsApi = {
   setRecordingSettings: (data: { enabled: boolean; retentionDays: number | null }) =>
     api.put<RecordingSettings>('/recording-settings', data),
   /** Ends the call if nobody else, on any device, is in it; device is the one asking. */
-  end: (id: string, device?: CallDevice) => api.post(`/calls/${id}/end`, device ? { device } : undefined),
+  /** Ends a call its last person is leaving. `ended: false` is somebody else still in it, so it goes on: not an error. */
+  end: (id: string, device?: CallDevice) =>
+    api.post<{ message: string; ended?: boolean }>(`/calls/${id}/end`, device ? { device } : undefined),
   /** Quietens somebody's microphone. Only the media server can do this, and
    *  it is one way - nobody turns another person's microphone back on. */
   muteParticipant: (callId: string, identity: string) =>

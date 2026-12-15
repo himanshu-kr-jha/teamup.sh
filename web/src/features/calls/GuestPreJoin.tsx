@@ -23,6 +23,7 @@ import {
   useMicrophone,
 } from './PreJoinScreen';
 import { rememberName, rememberedName, saveJoin, savedJoin } from './guestSession';
+import { RecordingConsent } from './Recording';
 import { consentLine, countdown, invitedLine, zoneName, type Countdown } from './guestWaiting';
 
 /** What a guest goes into the meeting with. */
@@ -357,7 +358,6 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
     meeting.invitedMore ?? 0,
     meeting.guestsInvited ?? 0
   );
-  const consent = consentLine(meeting.notes, meeting.recording);
 
   return (
     <section aria-label="The meeting" className="min-w-0 lg:col-start-2 lg:row-start-1">
@@ -452,13 +452,33 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
         )}
       </dl>
 
-      {consent && (
-        <p className="mt-5 flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground" data-testid="guest-consent">
-          <FileText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{consent}</span>
-        </p>
-      )}
+      <GuestConsent notes={meeting.notes} recording={meeting.recording} className="mt-5" />
     </section>
+  );
+}
+
+/**
+ * What a guest agrees to by joining: in the same red note a member is shown
+ * when the meeting is recorded, and a quiet one when it is only transcribed.
+ */
+export function GuestConsent({ notes, recording, className }: { notes: boolean; recording: boolean; className?: string }) {
+  const consent = consentLine(notes, recording);
+  if (!consent) return null;
+  if (recording) {
+    return (
+      <RecordingConsent className={className} testId="guest-consent">
+        {consent}
+      </RecordingConsent>
+    );
+  }
+  return (
+    <p
+      className={cn('flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground', className)}
+      data-testid="guest-consent"
+    >
+      <FileText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{consent}</span>
+    </p>
   );
 }
 

@@ -39,7 +39,7 @@ import {
 import { NoiseSwitch } from './NoiseControls';
 import { WhoIsHere } from './WhoIsHere';
 import { callName } from './callTitle';
-import { RecDot } from './Recording';
+import { RecordingConsent } from './Recording';
 
 /** What the screen shows of the call it is in front of. */
 export interface PreJoinCall {
@@ -295,13 +295,9 @@ export function PreJoinScreen({
 
           {call?.recording?.active && (
             // Joining a call that is being recorded is agreeing to be in it, as for a guest.
-            <p
-              role="note"
-              className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
-            >
-              <RecDot className="mt-1.5 h-2 w-2" />
+            <RecordingConsent className="mt-4">
               This call is being recorded. By joining you agree to be recorded.
-            </p>
+            </RecordingConsent>
           )}
 
           <div className="mt-6 flex flex-wrap gap-2">

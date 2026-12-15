@@ -885,6 +885,9 @@ function CallFrame({
         // Nobody is left, so the call is over rather than merely empty. Left
         // open it would sit "active" in everybody's history until the room
         // timed out.
+        // The answer is not waited on for anything: "ended": false means
+        // somebody joined a moment ago and the call goes on without us, which
+        // is leaving all the same.
         await callsApi.end(callId, thisDevice()).catch(() => {
           // The room's own timeout closes it if this does not.
         });
@@ -1108,8 +1111,9 @@ function CallFrame({
                   <CompactCallControls />
                 </>
               )}
-              {/* The notice does not fit the corner window, the popped-out one or a second camera. */}
-              {(!big || companion) && <RecMark />}
+              {/* The notice does not fit a second camera; the corner and popped-out windows
+                  show the mark over the video, since their name needs all the room here. */}
+              {big && companion && <RecMark />}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
               {/* Not on a phone, which has no floating window, and where the name
@@ -1141,7 +1145,8 @@ function CallFrame({
             {soundOff && big && <CompanionNote kind={here} />}
             <RingingStrip rings={rings} compact={!big} />
 
-            <div className="min-h-0 flex-1">
+            <div className="relative min-h-0 flex-1">
+              {!big && <RecMark overlay />}
               <CallTiles callId={callId} compact={!big} />
             </div>
           </div>

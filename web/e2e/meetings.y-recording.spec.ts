@@ -626,6 +626,32 @@ test.describe('call recording', () => {
     await owner.dispose();
   });
 
+  test("on a phone, a failed recording's Delete sits at the right like a saving one's", async ({ as }) => {
+    // QA finding 6: a long reason pushed Delete onto a line of its own.
+    test.setTimeout(120_000);
+    await setRecording(true);
+    const owner = await apiAs('owner');
+    const call = await quietCall(owner, `Phone delete ${Date.now()}`, [idOf('mia')]);
+    seedRecording(call.id, idOf('mia'), 'finalising');
+    seedRecording(call.id, idOf('mia'), 'failed', 'It was stopped before the recorder had joined the call, so nothing was recorded.');
+    const mia = await as('mia', { width: 375, height: 812 });
+    await joinCall(mia.page, call.id);
+    await mia.page.getByRole('button', { name: 'Show the call log' }).click();
+    const list = mia.page.getByRole('dialog', { name: 'Call log' }).getByTestId('call-recordings');
+    const saving = list.getByRole('listitem').filter({ hasText: 'Saving...' });
+    const failed = list.getByRole('listitem').filter({ hasText: 'Not saved' });
+    await expect(failed).toBeVisible();
+    const savingDelete = await saving.getByRole('button', { name: 'Delete' }).boundingBox();
+    const failedDelete = await failed.getByRole('button', { name: 'Delete' }).boundingBox();
+    const reason = await failed.getByText('Not saved', { exact: false }).boundingBox();
+    const sameEdge = !!savingDelete && !!failedDelete && Math.abs(savingDelete.x + savingDelete.width - (failedDelete.x + failedDelete.width)) <= 1;
+    expect(sameEdge, `the same right edge: ${JSON.stringify([savingDelete, failedDelete])}`).toBe(true);
+    expect(!!failedDelete && !!reason && failedDelete.y < reason.y, `beside the words, not under them: ${JSON.stringify([failedDelete, reason])}`).toBe(true);
+    await mia.page.keyboard.press('Escape');
+    await leaveCall(mia.page);
+    await owner.dispose();
+  });
+
   test('the starter can delete a recording', async ({ as }) => {
     // D9.
     test.setTimeout(150_000);

@@ -4,7 +4,7 @@
  * notice does not fit, and the call's list of recordings afterwards
  * (.scratch/call-recording-live/spec.md). The plain logic is in recording.ts.
  */
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
@@ -237,8 +237,38 @@ function RecordingPrompt({
 }
 
 /** The red dot that means recording, as on a camera. */
+const DOT = 'inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-600 motion-safe:animate-pulse';
+
 export function RecDot({ className }: { className?: string }) {
-  return <span className={cn('inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-600 motion-safe:animate-pulse', className)} aria-hidden="true" />;
+  return <span className={cn(DOT, className)} aria-hidden="true" />;
+}
+
+/**
+ * What somebody agrees to by joining a recorded call, before they join: the
+ * same red note for a member and a guest.
+ */
+export function RecordingConsent({
+  children,
+  className,
+  testId,
+}: {
+  children: ReactNode;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <p
+      role="note"
+      data-testid={testId}
+      className={cn(
+        'flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100',
+        className
+      )}
+    >
+      <RecDot className="mt-1.5 h-2 w-2" />
+      <span>{children}</span>
+    </p>
+  );
 }
 
 /** Whether the screen is a phone's width, where the notice says only "Recording". */
@@ -290,15 +320,28 @@ export function RecordingNotice() {
 }
 
 /** "REC" in a title bar, where the notice does not fit: the corner window, the popped-out one, a second camera. */
-export function RecMark() {
+export function RecMark({ overlay = false }: { overlay?: boolean }) {
   const rec = useCallRecording();
   if (!rec?.shown) return null;
+  return <RecMarkView overlay={overlay} />;
+}
+
+/**
+ * The mark itself: "REC" in red. In a compact window, where the call's name
+ * needs all the title bar, it sits over the top middle of the video instead,
+ * where the video always is, however the window is shaped.
+ */
+export function RecMarkView({ overlay = false }: { overlay?: boolean }) {
   return (
     <span
       data-testid="rec-mark"
       title="This call is being recorded"
-      className="inline-flex h-5 shrink-0 items-center rounded bg-red-600 px-1.5 text-[10px] font-bold leading-none tracking-wide text-white"
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-[10px] font-bold leading-none tracking-wide text-white',
+        overlay && 'pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 shadow-md'
+      )}
     >
+      {overlay && <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" />}
       REC
     </span>
   );
@@ -532,12 +575,25 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
 
   return (
     <li className="min-w-0 rounded-lg border border-border bg-card p-3 text-sm">
+      {/* The words take what room is left, so a long reason wraps beside Delete
+          rather than pushing it onto a line of its own. */}
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-40 flex-1 basis-0">
           <p className="font-medium tabular-nums">
             {formatDate(r.startedAt)} at {formatTime(r.startedAt)}
           </p>
-          {facts.length > 0 && <p className="break-anywhere text-xs text-muted-foreground tabular-nums">{facts.join(' · ')}</p>}
+          {facts.length > 0 && (
+            // Each fact whole, so a narrow row breaks between them, not inside a name.
+            <p className="break-anywhere text-xs text-muted-foreground tabular-nums">
+              {facts.map((f, i) => (
+                <Fragment key={f}>
+                  {/* The dot stays with the fact before it; the line may break after it. */}
+                  {i > 0 && '\u00a0· '}
+                  <span className="whitespace-nowrap">{f}</span>
+                </Fragment>
+              ))}
+            </p>
+          )}
           {r.status === 'ready' && <p className="text-xs text-muted-foreground">{keptText(r)}</p>}
           {(r.status === 'finalising' || r.status === 'starting' || r.status === 'recording') && (
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
