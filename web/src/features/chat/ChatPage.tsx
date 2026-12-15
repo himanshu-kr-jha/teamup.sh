@@ -369,8 +369,13 @@ export function ChatPage() {
 
   // Leaving reading, however it ends, puts the newest message in view.
   const wasReading = useRef(false);
+  /** Until when a picture finishing loading keeps the newest message in view, after leaving reading. */
+  const pinToEndUntilRef = useRef(0);
   useEffect(() => {
-    if (wasReading.current && !reading) messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    if (wasReading.current && !reading) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+      pinToEndUntilRef.current = performance.now() + 3000;
+    }
     wasReading.current = reading;
   }, [reading]);
 
@@ -1444,15 +1449,27 @@ export function ChatPage() {
             // though a list already at its end has nothing left to scroll, so no scroll event says so.
             onWheel={(e) => {
               userMovedRef.current = true;
+              pinToEndUntilRef.current = 0;
               const el = e.currentTarget;
               if (reading && e.deltaY > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadNewer();
             }}
             onTouchMove={(e) => {
               userMovedRef.current = true;
+              pinToEndUntilRef.current = 0;
               const el = e.currentTarget;
               if (reading && el.scrollHeight - el.scrollTop - el.clientHeight < 200) void loadNewer();
             }}
-            onKeyDown={() => (userMovedRef.current = true)}
+            onKeyDown={() => {
+              userMovedRef.current = true;
+              pinToEndUntilRef.current = 0;
+            }}
+            // A picture that finishes loading below grows the list after the jump to the newest
+            // has been made, which would leave the newest message off the bottom of the screen.
+            onLoadCapture={() => {
+              if (performance.now() < pinToEndUntilRef.current) {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+              }
+            }}
             onScroll={(e) => {
               const el = e.currentTarget;
               // Scrolling that put a found message in the middle is not somebody reading backwards.
