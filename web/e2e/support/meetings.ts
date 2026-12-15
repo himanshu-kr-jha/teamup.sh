@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { connect } from 'node:net';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { Api } from './api';
 import { OWNER, PEOPLE, readState, type Person, type PersonKey } from './people';
@@ -24,6 +25,38 @@ export function sql(statement: string): string {
   const url = process.env.E2E_DATABASE_URL;
   if (!url) throw new Error('E2E_DATABASE_URL is not set; run through web/e2e/run.sh or run-meetings.sh');
   return execFileSync('psql', [url, '-At', '-v', 'ON_ERROR_STOP=1', '-c', statement], { encoding: 'utf8' }).trim();
+}
+
+/** Sends one command to the Redis database the server under test uses, and returns its raw answer. */
+function redisCommand(args: string[]): Promise<string> {
+  const url = process.env.E2E_REDIS_URL ?? '';
+  const m = url.match(/^redis:\/\/([^:/@]+):(\d+)\/([1-9]\d*)$/);
+  // Only a numbered e2e database, as run.sh only ever empties one.
+  if (!m) throw new Error(`E2E_REDIS_URL is not an e2e Redis database: '${url}'`);
+  const encode = (parts: string[]) => `*${parts.length}\r\n${parts.map((a) => `$${Buffer.byteLength(a)}\r\n${a}\r\n`).join('')}`;
+  return new Promise((resolve, reject) => {
+    const socket = connect(Number(m[2]), m[1]);
+    let answer = '';
+    socket.on('data', (d) => (answer += d.toString()));
+    socket.on('error', reject);
+    socket.on('end', () => resolve(answer));
+    socket.write(encode(['SELECT', m[3]]) + encode(args) + encode(['QUIT']));
+  });
+}
+
+/**
+ * Gives the seeded people back their hourly allowance of new calls and recording starts (cmd/teamup/limits.go:
+ * 120 calls and 30 starts an hour each), and nothing else. A spec that makes many calls as the same few people
+ * calls it before and after itself, so that neither it nor a spec after it in the same run is turned away with a
+ * 429 because of the calls the run made before. The limits themselves are tested in Go.
+ */
+export async function restoreCallAllowance(): Promise<void> {
+  const ids = Object.values(readState().ids);
+  const patterns = ids.flatMap((id) => [`rl:new-call:u:${id}:*`, `rl:record:u:${id}:*`]);
+  const script =
+    "local n = 0 for _, p in ipairs(ARGV) do for _, k in ipairs(redis.call('KEYS', p)) do n = n + redis.call('UNLINK', k) end end return n";
+  const answer = await redisCommand(['EVAL', script, '0', ...patterns]);
+  if (answer.includes('-ERR')) throw new Error(`could not restore the call allowance: ${answer}`);
 }
 
 const extraIds: Record<string, string> = {};

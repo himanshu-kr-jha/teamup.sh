@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, sql } from './support/meetings';
+import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, restoreCallAllowance, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
 
 // Call recording, acceptance tests written before the build from
@@ -161,6 +161,10 @@ function egress(action: 'stop' | 'start') {
 let recordedCallId = '';
 
 test.describe('call recording', () => {
+  // A call or two per test, as the same few people: the calls the run made before this spec must not use up
+  // their hourly allowance for it, nor this spec's calls the allowance of the specs after it.
+  test.beforeAll(restoreCallAllowance);
+
   test.beforeEach(() => {
     // A seeded recording that is still "running" would use up the server's one place for a real start.
     sql(`UPDATE call_recordings SET status = 'failed', error = 'test cleanup', ended_at = now(), expires_at = now() + interval '1 day'
@@ -170,6 +174,7 @@ test.describe('call recording', () => {
   test.afterAll(async () => {
     // Later specs' calls are not recorded, and the organization is as it was.
     await setRecording(false);
+    await restoreCallAllowance();
   });
 
   test('an admin turns recording on in Organization settings', async ({ as }) => {
