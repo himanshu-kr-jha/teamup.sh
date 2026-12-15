@@ -92,7 +92,9 @@ test.describe('presence on task assignees', () => {
         await expect(dotIn(boardCard(olivia.page, title))).toHaveAccessibleName(/^On leave/, { timeout: 15_000 });
       }
     } finally {
-      await sam.del(`/leave/${leave.id}`).catch(() => undefined);
+      // Not Sam's to withdraw: his own approved leave that has begun stays (ErrStarted),
+      // and it would leave him on leave for every call after this spec. His manager removes it.
+      await max.del(`/leave/${leave.id}`);
       await Promise.all([sam.dispose(), max.dispose()]);
     }
   });
