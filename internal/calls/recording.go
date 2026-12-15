@@ -881,8 +881,8 @@ func (s *Service) sweepOpenRecordings(ctx context.Context) error {
 				s.failRecording(ctx, r, why, reason, now)
 			}
 		case "finalising":
-			// Stopped while it started, and Egress never did: nothing to save.
-			if !r.confirmed() && now.Sub(r.startedAt) >= startConfirmLimit {
+			// Stopped while its job started, and Egress never did: nothing to save.
+			if r.egressID != nil && !r.confirmed() && now.Sub(r.startedAt) >= startConfirmLimit {
 				s.stopEgress(ctx, r)
 				s.failRecording(ctx, r, errStoppedBeforeStart, reasonNoStart, now)
 			}
