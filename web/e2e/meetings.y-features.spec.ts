@@ -213,7 +213,9 @@ test.describe('appearance', () => {
     const preview = olivia.page.getByRole('group', { name: 'Preview' });
     await expect(preview.getByRole('button', { name: 'Send' })).toHaveCSS('background-color', 'rgb(13, 148, 136)');
 
-    await olivia.page.getByRole('button', { name: 'Save' }).click();
+    // The organization's name has its own card and its own Save above this one.
+    const appearanceCard = olivia.page.locator('div.rounded-lg', { has: olivia.page.getByRole('heading', { name: 'Appearance', exact: true, level: 3 }) }).first();
+    await appearanceCard.getByRole('button', { name: 'Save' }).click();
     await expect(olivia.page.getByText('Appearance saved.', { exact: false }).first()).toBeVisible();
     await expect.poll(() => primary(olivia.page)).toBe('174.7 83.9% 31.6%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toBeVisible();
@@ -233,7 +235,7 @@ test.describe('appearance', () => {
 
     // Back to TeamUp's own.
     await olivia.page.getByRole('button', { name: "Back to TeamUp's look" }).click();
-    await olivia.page.getByRole('button', { name: 'Save' }).click();
+    await appearanceCard.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => primary(olivia.page)).toBe('239 84% 67%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toHaveCount(0);
   });
