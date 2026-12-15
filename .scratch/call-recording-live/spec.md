@@ -128,7 +128,10 @@ How to turn it on later (written into `docs/DEPLOYMENT.md`, criterion F11):
   The browser shows the notice when either the server says so or LiveKit's own `room.isRecording` is true, so a missed packet can only over-announce, never under-announce.
 - Stopping by itself: when the call ends, when nobody but the recorder has been in the room for 2 minutes, when Egress never confirms a start within 30 seconds, or when the recording reaches the maximum length (3 hours by default, `TEAMUP_RECORDING_MAX_MINUTES`).
   The person who started it leaving does not stop it.
-  `Service.SweepRecordings(ctx)` does the timed parts (empty room, maximum length, unconfirmed start, rows whose egress LiveKit no longer knows, expired recordings); it runs once at server start and then every minute.
+  Every stop, pressed or not, waits while Egress is still starting and is sent once it records, since Egress throws away a job stopped before its recorder joined; a short call keeps a short file.
+  A recording stopped before the recorder joined, which Egress then never records or gives up on, says "It was stopped before the recorder had joined the call, so nothing was recorded."
+  Egress records only once somebody has a camera, microphone or screen on, so a start in a call where nobody has is given up after 30 seconds saying exactly that.
+  `Service.SweepRecordings(ctx)` does the timed parts (empty room, maximum length, unconfirmed start, rows whose egress LiveKit no longer knows, jobs LiveKit says ended or started whose webhook never came, expired recordings); it runs once at server start and then every minute.
 - Watching: `GET /calls/:id/recordings` lists them as `{"recordings": [...]}` (never with an object key); `GET /calls/:id/recordings/:rid/url` answers `{url, expiresAt}` with a short-lived presigned URL (15 minutes) for playing inline, and with `?download=1` one that downloads with a readable file name.
   `DELETE /calls/:id/recordings/:rid` removes one.
 - Who may watch or download a recording (`MayWatchRecording`): whoever may read the call's log (`MayReadLog`, `internal/calls/webhook.go:429`), plus anybody who was connected to the call at any time while that recording ran, plus whoever started it.
@@ -309,7 +312,7 @@ Given the person who started the recording leaves while others stay, then the re
 Proof: `TestTheStarterLeavingDoesNotStopTheRecording` (`internal/calls/recording_test.go`); `meetings.y-recording.spec.ts` "the recording outlives its starter leaving" (real stack).
 
 C2.
-Given a call being recorded, when the call ends (last person out or ended by a host), then the recording is stopped and becomes `ready` once Egress reports the upload.
+Given a call being recorded, when the call ends, which is when the last person leaves (nobody can end a call for everybody else), then the recording is stopped and becomes `ready` once Egress reports the upload.
 Proof: `TestEndingACallStopsAndFinalisesItsRecording` (`internal/calls/recording_test.go`).
 
 C3.

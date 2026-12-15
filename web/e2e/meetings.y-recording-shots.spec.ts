@@ -44,12 +44,10 @@ for (const [size, dims] of Object.entries(sizes)) {
       await shot(mia0.page, 'confirm');
       await mia0.page.getByRole('button', { name: 'Cancel' }).click();
       await shot(mia0.page, 'call-idle');
-      if (size === 'desktop') {
-        await mia0.page.getByRole('button', { name: 'Minimise the call' }).click();
-        await expect(mia0.page.getByTestId('call-window')).toBeVisible();
-        await shot(mia0.page, 'corner-idle');
-        await mia0.page.getByRole('button', { name: 'Expand the call' }).click();
-      }
+      await mia0.page.getByRole('button', { name: 'Minimise the call' }).click();
+      await expect(mia0.page.getByTestId('call-window')).toBeVisible();
+      await shot(mia0.page, 'corner-idle');
+      await mia0.page.getByRole('button', { name: 'Expand the call' }).click();
       await leaveCall(mia0.page);
 
       // A recorded call: pre-join, prompt, notice, log, delete, corner window.
@@ -57,7 +55,7 @@ for (const [size, dims] of Object.entries(sizes)) {
       sql(`UPDATE calls SET started_at = now() - interval '5 minutes' WHERE id = '${call.id}'`);
       seed(call.id, idOf('mia'), 'ready');
       seed(call.id, idOf('mia'), 'finalising');
-      seed(call.id, idOf('mia'), 'failed', 'The recorder lost this recording.');
+      seed(call.id, idOf('mia'), 'failed', 'It was stopped before the recorder had joined the call, so nothing was recorded.');
       seed(call.id, idOf('mia'), 'recording');
       const mia = await as('mia', { ...dims, theme });
       await mia.page.goto(`/calls/${call.id}`);
@@ -80,11 +78,9 @@ for (const [size, dims] of Object.entries(sizes)) {
       await expect(log.getByRole('button', { name: 'Delete' }).first()).toBeVisible();
       await mia.page.keyboard.press('Escape');
       await expect(log).toBeHidden();
-      if (size === 'desktop') {
-        await mia.page.getByRole('button', { name: 'Minimise the call' }).click();
-        await expect(mia.page.getByTestId('call-window')).toBeVisible();
-        await shot(mia.page, 'corner');
-      }
+      await mia.page.getByRole('button', { name: 'Minimise the call' }).click();
+      await expect(mia.page.getByTestId('call-window')).toBeVisible();
+      await shot(mia.page, 'corner');
       await mia.page.goto('/calls');
       await shot(mia.page, 'history');
 
