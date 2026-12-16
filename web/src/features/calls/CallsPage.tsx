@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat } from 'lucide-react';
+import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
 import { Button } from '@/shared/components/ui/button';
@@ -43,6 +43,8 @@ interface Call {
   startedAt?: string;
   endedAt?: string;
   durationSeconds?: number;
+  /** Whether it has a recording you may watch. */
+  recorded?: boolean;
   /** Why a call between two people never happened. */
   missedReason?: 'no_answer' | 'declined' | 'busy' | 'on_leave';
   participants?: { userId: string; userName: string; userAvatar?: string; role: string }[];
@@ -121,6 +123,8 @@ export function CallsPage() {
       },
       { replace: true }
     );
+  // A recording that is ready, from the bell, opens its call's log, where it plays.
+  const logOf = params.get('log');
 
   const { data: callsResponse, isLoading, error, refetch } = useQuery({
     queryKey: ['calls', { status: statusFilter, channel: channelFilter }],
@@ -247,6 +251,15 @@ export function CallsPage() {
           </div>
         )}
       </div>
+      {logOf && (
+        <CallLogDialog
+          callId={logOf}
+          open
+          onOpenChange={(open) => {
+            if (!open) setParams((p) => (p.delete('log'), p), { replace: true });
+          }}
+        />
+      )}
       <CreateCallDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
@@ -293,6 +306,16 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
           <div className="flex-1 min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               <h3 className="min-w-0 break-anywhere text-lg font-semibold">{callName(call)}</h3>
+              {call.recorded && (
+                <span
+                  role="img"
+                  aria-label="Recorded"
+                  title="Recorded. The call log has the recording."
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+                >
+                  <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              )}
               <Badge variant="secondary" className={mark ? mark.color : config.color} data-testid="call-status">
                 {mark ? <mark.icon className="mr-1 h-3 w-3" aria-hidden="true" /> : <config.icon className="mr-1 h-3 w-3" />}
                 {mark ? mark.label : status}

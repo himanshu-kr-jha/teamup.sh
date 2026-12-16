@@ -356,8 +356,8 @@ func TestStartRecordingWithoutEgressReportsUnavailable(t *testing.T) {
 	}
 
 	loaded, _ := svc.GetCall(ctx, org.ID, call.ID)
-	if loaded.RecordingStatus != nil {
-		t.Errorf("a failed start must leave the call untouched, got %v", *loaded.RecordingStatus)
+	if loaded.Recording != nil {
+		t.Errorf("a failed start must leave the call untouched, got %+v", *loaded.Recording)
 	}
 }
 

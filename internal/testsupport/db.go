@@ -45,7 +45,7 @@ var tablesToClean = []string{
 	"attendance_reviews", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
 	"notifications", "push_subscriptions", "user_presence",
-	"call_notes_changes", "call_events", "call_sessions", "call_knock_requests", "call_participants", "calls",
+	"call_recordings", "recording_settings", "call_notes_changes", "call_events", "call_sessions", "call_knock_requests", "call_participants", "calls",
 	"meeting_series_guest_invites", "meeting_series_invitees", "meeting_series", "meeting_series_guest_links", "standing_meeting_schedules", "standing_meeting_teams", "standing_meeting_people", "standing_meetings", "backup_runs", "calendar_blocks",
 	"scrum_people_orders", "scrum_task_orders", "scrum_entries", "scrum_participants", "scrums",
 	"sprint_tasks", "task_branches", "task_key_aliases", "task_activities", "task_watchers", "task_attachments",

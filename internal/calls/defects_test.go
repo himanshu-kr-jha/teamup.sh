@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -39,6 +40,18 @@ type fakeMedia struct {
 	sent    []sentData
 	// attrs is each participant's attributes, keyed as present is.
 	attrs map[string]map[string]string
+	// startErr is what LiveKit answers a start with, when it refuses.
+	startErr error
+	// stopped is every egress asked to stop, by id; gone is every egress
+	// LiveKit no longer knows (the recorder restarted under it).
+	stopped []string
+	gone    map[string]bool
+	// jobs is what LiveKit says about an egress when asked, where a test has
+	// set it: one that finished while its webhook was lost, say.
+	jobs map[string]*livekit.EgressInfo
+	// silent is who is in a room, as present is keyed, with no camera,
+	// microphone or screen on. Everybody else present is publishing.
+	silent map[string]bool
 }
 
 func (f *fakeMedia) Attributes(_ context.Context, room, identity string) (map[string]string, bool, error) {
@@ -117,7 +130,7 @@ func (f *fakeMedia) Connections(_ context.Context, room string) ([]Connection, e
 		for k, v := range f.attrs[key] {
 			attrs[k] = v
 		}
-		out = append(out, Connection{Identity: id, Attributes: attrs})
+		out = append(out, Connection{Identity: id, Attributes: attrs, Publishing: !f.silent[key]})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Identity < out[j].Identity })
 	return out, nil
@@ -150,8 +163,70 @@ func (f *fakeMedia) RemoveParticipant(_ context.Context, room, identity string) 
 func (f *fakeMedia) StartRecording(_ context.Context, req *livekit.RoomCompositeEgressRequest) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.startErr != nil {
+		return "", f.startErr
+	}
 	f.recorded = append(f.recorded, req)
-	return "EG_test", nil
+	return fmt.Sprintf("EG_test_%d", len(f.recorded)), nil
+}
+
+// StopRecording stops one egress by its id. One LiveKit does not know is not an error.
+func (f *fakeMedia) StopRecording(_ context.Context, egressID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, egressID)
+	return nil
+}
+
+// EgressInfo is what LiveKit says about an egress it started: what a test set
+// in jobs, else still going (starting, as far as the sweep is concerned) until
+// it is stopped. One stopped or gone is one LiveKit no longer knows.
+func (f *fakeMedia) EgressInfo(_ context.Context, egressID string) (*livekit.EgressInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if info, ok := f.jobs[egressID]; ok {
+		return info, nil
+	}
+	if f.gone[egressID] {
+		return nil, nil
+	}
+	for _, s := range f.stopped {
+		if s == egressID {
+			return nil, nil
+		}
+	}
+	if !strings.HasPrefix(egressID, "EG_test_") {
+		return nil, nil
+	}
+	return &livekit.EgressInfo{EgressId: egressID, Status: livekit.EgressStatus_EGRESS_STARTING}, nil
+}
+
+// job sets what LiveKit says about an egress from now on.
+func (f *fakeMedia) job(info *livekit.EgressInfo) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jobs == nil {
+		f.jobs = map[string]*livekit.EgressInfo{}
+	}
+	f.jobs[info.GetEgressId()] = info
+}
+
+func (f *fakeMedia) stops() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.stopped...)
+}
+
+func (f *fakeMedia) packets(topic string) []sentData {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []sentData{}
+	for _, d := range f.sent {
+		if d.topic == topic {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func (f *fakeMedia) removals() []string {
@@ -598,6 +673,11 @@ func recordingEnv(t *testing.T) (*lkEnv, *fakeMedia) {
 	media := &fakeMedia{}
 	e.svc.media = media
 	e.svc.cfg.StorageBucket = "recordings"
+	// This server records, and the organization has turned recording on
+	// (owner decision 1: off until an admin turns it on). Before the setting
+	// exists the PUT is a 404, and these tests ran without it.
+	e.svc.cfg.RecordingEnabled = true
+	doJSON(t, e.asOwner(t), http.MethodPut, "/api/recording-settings", `{"enabled":true,"retentionDays":90}`)
 	return e, media
 }
 

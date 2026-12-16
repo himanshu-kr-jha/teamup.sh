@@ -110,6 +110,12 @@ func TestAnybodyButKeepsTheCallWhileAnyDeviceIsIn(t *testing.T) {
 	if AnybodyBut(nil, laptop) {
 		t.Fatal("an empty room")
 	}
+	if AnybodyBut([]string{laptop, "EG_recording", notes}, laptop) {
+		t.Fatal("alone with the recorder is alone, so the call ends and its recording stops")
+	}
+	if !AnybodyBut([]string{laptop, GuestPrefix + guest.String()}, laptop) {
+		t.Fatal("a guest is somebody")
+	}
 }
 
 func TestDevicesOf(t *testing.T) {

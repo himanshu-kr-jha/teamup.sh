@@ -302,15 +302,17 @@ func (f *migrateFixture) schemaSnapshot() string {
 	return strings.Join(lines, "\n")
 }
 
-// headVersion is the highest migration on disk, read from the directory rather
-// than hardcoded so adding a migration does not silently stop being covered.
-func headVersion(t *testing.T) int64 {
+// versionsOnDisk is every migration's version, lowest first, read from the
+// directory. Numbers may skip one: a branch that merges after another took its
+// numbers keeps its own higher ones, and every step down is to the version
+// before it on disk, not to one less.
+func versionsOnDisk(t *testing.T) []int64 {
 	t.Helper()
 	entries, err := os.ReadDir(testMigrationsDir)
 	if err != nil {
 		t.Fatalf("read %s: %v", testMigrationsDir, err)
 	}
-	var head int64
+	var versions []int64
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasSuffix(name, ".up.sql") {
@@ -321,14 +323,35 @@ func headVersion(t *testing.T) int64 {
 		if err != nil {
 			t.Fatalf("migration %q has no numeric version prefix", name)
 		}
-		if v > head {
-			head = v
-		}
+		versions = append(versions, v)
 	}
-	if head == 0 {
+	if len(versions) == 0 {
 		t.Fatalf("no migrations found in %s", testMigrationsDir)
 	}
-	return head
+	sort.Slice(versions, func(i, j int) bool { return versions[i] < versions[j] })
+	return versions
+}
+
+// headVersion is the highest migration on disk, read from the directory rather
+// than hardcoded so adding a migration does not silently stop being covered.
+func headVersion(t *testing.T) int64 {
+	t.Helper()
+	versions := versionsOnDisk(t)
+	return versions[len(versions)-1]
+}
+
+// versionBefore is the migration one step down from v leaves the database at,
+// or noVersion below the first.
+func versionBefore(t *testing.T, v int64) int64 {
+	t.Helper()
+	before := noVersion
+	for _, w := range versionsOnDisk(t) {
+		if w >= v {
+			break
+		}
+		before = w
+	}
+	return before
 }
 
 func requireContains(t *testing.T, got string, wants ...string) {
@@ -356,10 +379,11 @@ func TestMigrateDownStepsBackExactlyOneMigration(t *testing.T) {
 	atHead := f.schemaSnapshot()
 
 	out := f.mustRun("down")
-	f.assertAt(head - 1)
+	before := versionBefore(t, head)
+	f.assertAt(before)
 
 	// Silence here is how somebody runs it twice by accident.
-	requireContains(t, out, strconv.FormatInt(head, 10), strconv.FormatInt(head-1, 10))
+	requireContains(t, out, strconv.FormatInt(head, 10), strconv.FormatInt(before, 10))
 
 	if tables := f.applicationTables(); len(tables) == 0 {
 		t.Fatalf("one step down emptied the schema; it rolled back everything")
@@ -378,9 +402,7 @@ func TestMigrateDownStepsBackExactlyOneMigration(t *testing.T) {
 func TestEmailMigrationRollsBackPastARejoinedMember(t *testing.T) {
 	f := newMigrateFixture(t)
 	f.mustRun("up")
-	for v := headVersion(t); v > 16; v-- {
-		f.mustRun("down")
-	}
+	f.downTo(16)
 
 	ctx := context.Background()
 	conn := f.conn()
@@ -415,10 +437,7 @@ func TestScrumsMigrationBackfillsCompletedAtOnFinishedTasks(t *testing.T) {
 
 	f := newMigrateFixture(t)
 	f.mustRun("up")
-	for v := headVersion(t); v >= scrumsVersion; v-- {
-		f.mustRun("down")
-	}
-	f.assertAt(scrumsVersion - 1)
+	f.downTo(scrumsVersion - 1)
 
 	ctx := context.Background()
 	conn := f.conn()
@@ -474,10 +493,7 @@ func TestScrumAddedToMigrationKeepsSavedScrumsReadable(t *testing.T) {
 
 	f := newMigrateFixture(t)
 	f.mustRun("up")
-	for v := headVersion(t); v >= addedToVersion; v-- {
-		f.mustRun("down")
-	}
-	f.assertAt(addedToVersion - 1)
+	f.downTo(addedToVersion - 1)
 
 	ctx := context.Background()
 	conn := f.conn()
@@ -542,10 +558,7 @@ func TestRollingBackStandingMeetingsDropsMeetingsNeverHeldAndKeepsCalls(t *testi
 
 	f := newMigrateFixture(t)
 	f.mustRun("up")
-	for v := headVersion(t); v > standingVersion; v-- {
-		f.mustRun("down")
-	}
-	f.assertAt(standingVersion)
+	f.downTo(standingVersion)
 
 	ctx := context.Background()
 	conn := f.conn()
@@ -592,9 +605,10 @@ func TestMigrateDownTwiceStepsBackTwice(t *testing.T) {
 
 	f.mustRun("up")
 	f.mustRun("down")
-	f.assertAt(head - 1)
+	once := versionBefore(t, head)
+	f.assertAt(once)
 	f.mustRun("down")
-	f.assertAt(head - 2)
+	f.assertAt(versionBefore(t, once))
 }
 
 // --- every migration in the chain --------------------------------------
@@ -612,13 +626,15 @@ func TestEveryDownMigrationStepsBackCleanly(t *testing.T) {
 	f.assertAt(head)
 	atHead := f.schemaSnapshot()
 
-	for v := head; v >= 1; v-- {
+	versions := versionsOnDisk(t)
+	for i := len(versions) - 1; i >= 0; i-- {
+		v := versions[i]
 		out, err := f.run("down")
 		if err != nil {
 			t.Fatalf("down from version %d: %v\noutput:\n%s", v, err, out)
 		}
-		if v > 1 {
-			f.assertAt(v - 1)
+		if i > 0 {
+			f.assertAt(versions[i-1])
 			continue
 		}
 		got, dirty, present := f.recorded()

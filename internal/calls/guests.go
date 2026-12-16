@@ -114,6 +114,9 @@ type GuestMeeting struct {
 	// is being recorded. Both are what joining agrees to.
 	Notes     bool `json:"notes"`
 	Recording bool `json:"recording"`
+	// RecordingStartedBy is who started the recording running now, for the
+	// prompt a guest who comes in during it sees.
+	RecordingStartedBy string `json:"recordingStartedBy,omitempty"`
 	// Who is invited and who is in, by name, on a link that needs no
 	// passcode: a link that asks for one says nothing about the people
 	// until it is given. Members of the organization are named (the
@@ -371,7 +374,10 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 	m := &GuestMeeting{Title: "Meeting", StartsAt: call.ScheduledStart, EndsAt: call.ScheduledEnd,
 		State: s.guestState(call), PasscodeRequired: link.passcode != nil && !link.direct,
 		Organizer: call.CreatedByName, Cancelled: call.Status == "cancelled", Repeats: call.Repeats,
-		Recording: call.RecordingStatus != nil && *call.RecordingStatus == "recording"}
+		Recording: call.Recording != nil}
+	if call.Recording != nil {
+		m.RecordingStartedBy = call.Recording.StartedByName
+	}
 	if name, err := callname.ForGuest(ctx, s.db, link.orgID, call.ID); err == nil {
 		m.Title = name
 	}

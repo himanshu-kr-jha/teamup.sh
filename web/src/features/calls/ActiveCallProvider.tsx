@@ -33,6 +33,7 @@ import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
 import { endsTheCallForYou } from './addPeople';
 import { CallLogDialog } from './CallLogDialog';
+import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
@@ -888,6 +889,9 @@ function CallFrame({
         // Nobody is left, so the call is over rather than merely empty. Left
         // open it would sit "active" in everybody's history until the room
         // timed out.
+        // The answer is not waited on for anything: "ended": false means
+        // somebody joined a moment ago and the call goes on without us, which
+        // is leaving all the same.
         await callsApi.end(callId, thisDevice()).catch(() => {
           // The room's own timeout closes it if this does not.
         });
@@ -1111,6 +1115,9 @@ function CallFrame({
                   <CompactCallControls />
                 </>
               )}
+              {/* The notice does not fit a second camera; the corner and popped-out windows
+                  show the mark over the video, since their name needs all the room here. */}
+              {big && companion && <RecMark />}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
               {/* Not on a phone, which has no floating window, and where the name
@@ -1142,7 +1149,8 @@ function CallFrame({
             {soundOff && big && <CompanionNote kind={here} />}
             <RingingStrip rings={rings} compact={!big} />
 
-            <div className="min-h-0 flex-1">
+            <div className="relative min-h-0 flex-1">
+              {!big && <RecMark overlay />}
               <CallTiles callId={callId} compact={!big} />
             </div>
           </div>
@@ -1150,6 +1158,7 @@ function CallFrame({
 
   return (
     <MeetingChatProvider transport={chatTransport}>
+      <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
@@ -1251,6 +1260,7 @@ function CallFrame({
           </DialogContent>
         </Dialog>
       </HandsProvider>
+      </RecordingProvider>
     </MeetingChatProvider>
   );
 }
@@ -1289,6 +1299,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       <LowConnectionBanner hidden={compact} />
 
       {!compact && <NotesBanner source={memberNotes(callId)} />}
+      {!compact && <RecordingNotice />}
 
       <div className="min-h-0 flex-1">
         {compact ? (
@@ -1307,6 +1318,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
           <CallControls>
             <MeetingChatButton />
             <NotesButton callId={callId} />
+            <RecordButton callId={callId} />
           </CallControls>
           <ShareUnavailableNote />
         </div>

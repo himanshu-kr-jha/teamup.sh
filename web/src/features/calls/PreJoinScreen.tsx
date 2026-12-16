@@ -39,6 +39,7 @@ import {
 import { NoiseSwitch } from './NoiseControls';
 import { WhoIsHere } from './WhoIsHere';
 import { callName } from './callTitle';
+import { RecordingConsent } from './Recording';
 
 /** What the screen shows of the call it is in front of. */
 export interface PreJoinCall {
@@ -51,6 +52,8 @@ export interface PreJoinCall {
   participants?: CallPerson[];
   /** Whether the details include who is on the call; a limited view does not. */
   canReadLog?: boolean;
+  /** The recording running now, if the call is being recorded. */
+  recording?: { active: boolean } | null;
 }
 
 /** The sound "Test speaker" plays: short, and already on every install. */
@@ -288,6 +291,13 @@ export function PreJoinScreen({
               You are in another call. Joining this one leaves it. Your camera and microphone stay with that call until then, so
               they are not shown here.
             </p>
+          )}
+
+          {call?.recording?.active && (
+            // Joining a call that is being recorded is agreeing to be in it, as for a guest.
+            <RecordingConsent className="mt-4">
+              This call is being recorded. By joining you agree to be recorded.
+            </RecordingConsent>
           )}
 
           <div className="mt-6 flex flex-wrap gap-2">

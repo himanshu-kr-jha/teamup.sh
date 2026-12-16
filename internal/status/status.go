@@ -37,6 +37,9 @@ var Components = []Component{
 	{Key: "redis", Name: "Live updates", Description: "New messages arriving without a refresh, and who is online"},
 	{Key: "minio", Name: "File sharing", Description: "Sending, opening and downloading files"},
 	{Key: "livekit", Name: "Calls", Description: "Voice and video calls and meetings"},
+	// Only on a server that records calls. Down, it leaves the page degraded,
+	// never an outage: everything else still works.
+	{Key: "recorder", Name: "Recording", Description: "Recording calls and meetings"},
 }
 
 // Window is how far back the history goes.

@@ -115,6 +115,7 @@ What `scripts/deploy.sh` does:
 4. Copies the tree to the server, keeping the server's `.env`, `certs/`, `backups/` and `backup.sh`.
 5. On the server: downloads the image GitHub built for the commit, `ghcr.io/<repository>:sha-<commit>` (`.github/workflows/image.yml`, after `main`'s checks pass), and tags it `teamup:<commit>`.
 6. Waits until nobody is in a call, checking once a minute for up to 30 minutes (`--wait`), and gives up, changing nothing, rather than cut a call short; `--during-calls` skips the wait.
+   A call being recorded holds the deploy the same way until its file is saved, even when nobody is left in its room, so a deploy waits for a running recording as it waits for a call.
    On 16 November a deploy during a call made a shared screen stutter and voices break: building the image took both of the server's CPUs from the call server for four minutes, and the restart made everybody reconnect at once.
 7. Runs `./backup.sh` if the server has one, unless you pass `--no-backup`; builds the image on the server only if none was downloaded; starts it (migrations first, the server only if they pass); then reloads nginx, which lets open connections finish where a restart dropped them.
 8. Waits for the server to report healthy, then checks `/`, `/healthz` and `/api/status` answer over HTTPS.

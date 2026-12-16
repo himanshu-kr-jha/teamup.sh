@@ -101,7 +101,8 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
       if (!m) return;
       setMessages((known) => mergeChat(known, [m]));
       if (openRef.current) markSeen([m]);
-      else if (personOf(m.senderId) !== personOf(room.localParticipant.identity)) setPreview(m);
+      // A recording starting or stopping is said by the call itself, not previewed as news.
+      else if (!m.system && personOf(m.senderId) !== personOf(room.localParticipant.identity)) setPreview(m);
     };
     room.on(RoomEvent.Connected, onConnected);
     room.on(RoomEvent.Reconnected, onReconnected);
@@ -437,6 +438,14 @@ function ChatBubble({
   mine: boolean;
   testId?: string;
 }) {
+  if (m.system) {
+    // From TeamUp itself, such as a recording starting: across the chat, not a bubble.
+    return (
+      <li className={cn('px-2 text-center text-xs text-muted-foreground', prev && 'pt-2')} data-testid={testId} data-system="true">
+        {m.content}
+      </li>
+    );
+  }
   const head = startsGroup(prev, m);
   return (
     <li className={cn('flex min-w-0 flex-col', mine ? 'items-end' : 'items-start', head && prev && 'pt-2')} data-testid={testId}>

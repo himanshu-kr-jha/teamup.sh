@@ -196,6 +196,20 @@ type Config struct {
 	// calls.DefaultMaxCallParticipants for why this is not a media limit.
 	MaxCallParticipants int `env:"TEAMUP_MAX_CALL_PARTICIPANTS" envDefault:"200"`
 
+	// Call recording. Off unless this server runs LiveKit Egress (see
+	// docs/DEPLOYMENT.md, "Recording"); each organization then turns it on for
+	// itself. At most this many calls are recorded at once, each for at most
+	// this many minutes.
+	RecordingEnabled       bool `env:"TEAMUP_RECORDING_ENABLED" envDefault:"false"`
+	RecordingMaxConcurrent int  `env:"TEAMUP_RECORDING_MAX_CONCURRENT" envDefault:"1"`
+	RecordingMaxMinutes    int  `env:"TEAMUP_RECORDING_MAX_MINUTES" envDefault:"180"`
+	// Where the recorder uploads to, when it reaches the bucket at another
+	// address than this server, as a URL. Empty: the same address.
+	RecordingStorageEndpoint string `env:"TEAMUP_RECORDING_STORAGE_ENDPOINT"`
+	// Where the recorder (LiveKit Egress) answers its health check, for the
+	// status page. Empty leaves the recorder off the page.
+	RecorderHealthURL string `env:"TEAMUP_RECORDER_HEALTH_URL"`
+
 	// Auth
 	AuthIssuer   string `env:"TEAMUP_AUTH_ISSUER" envDefault:"teamup"`
 	AuthAudience string `env:"TEAMUP_AUTH_AUDIENCE" envDefault:"teamup-api"`
@@ -354,6 +368,12 @@ func (c *Config) CallsConfig() calls.Config {
 		StorageRegion:    c.MinIORegion,
 
 		MaxCallParticipants: c.MaxCallParticipants,
+
+		RecordingEnabled:       c.RecordingEnabled,
+		RecordingMaxConcurrent: c.RecordingMaxConcurrent,
+		RecordingMaxMinutes:    c.RecordingMaxMinutes,
+
+		RecordingStorageEndpoint: c.RecordingStorageEndpoint,
 	}
 }
 
@@ -542,6 +562,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
+	// A recording's file is the calls service's to hand out and delete: it
+	// decides who may watch one, and the files service holds the bucket.
+	filesService.SetRecordingAccess(callsService)
+	callsService.SetRecordingStore(filesService)
 	notificationsService := notifications.NewService(dbPool, redisClient, cfg.NotificationsConfig())
 	presenceService := presence.NewService(redisClient)
 	presenceService.SetDB(dbPool)
@@ -782,12 +806,23 @@ func runServer(cmd *cobra.Command, args []string) error {
 	readiness := observability.NewReadiness(readyDeps...)
 	readyHandler := readiness.Handler
 
+	// The recorder is on the status page of a server that records, but not in
+	// readiness: an instance whose recorder is down still serves everything else.
+	var recorder *observability.Readiness
+	if cfg.RecordingEnabled && cfg.RecorderHealthURL != "" {
+		recorder = observability.NewReadiness(observability.HTTPCheck("recorder", cfg.RecorderHealthURL))
+	}
+
 	// The public status page reads the same checks, and keeps a day of them.
 	statusService := status.NewService(func(ctx context.Context) map[string]bool {
 		resp, _ := readiness.Evaluate(ctx)
-		out := make(map[string]bool, len(resp.Checks))
+		out := make(map[string]bool, len(resp.Checks)+1)
 		for name, check := range resp.Checks {
 			out[name] = check.Status == "pass"
+		}
+		if recorder != nil {
+			_, up := recorder.Evaluate(ctx)
+			out["recorder"] = up
 		}
 		return out
 	}, status.NewRedisStore(redisClient), logger)
@@ -1028,6 +1063,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go callsService.RunVanishedRoomSweep(sweepCtx, 5*time.Minute)
 	// A ring into a call that a restart cut short still ends as unanswered.
 	go callsService.RunExpiredRingSweep(sweepCtx, 15*time.Second)
+	// Recordings of empty rooms, too long or never confirmed stop by themselves,
+	// lost ones are marked failed, and expired ones are deleted. One replica
+	// at a time.
+	go callsService.RunRecordingSweep(sweepCtx, time.Minute)
 	// Stand-ups ring everybody they are for as they start.
 	go callsService.RunStandingRings(sweepCtx, 15*time.Second)
 	// What the status page shows for the last day. Every replica records four

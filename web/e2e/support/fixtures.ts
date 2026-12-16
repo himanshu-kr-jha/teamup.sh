@@ -77,6 +77,9 @@ const EXPECTED_NOISE = [
   // belongs to, as when somebody rejoins under the same identity at once. The track is set up
   // again once the participant is known: meetings.y-guests.spec.ts checks the sound arrives.
   /Tried to add a track for a participant, that's not present/,
+  // meetings.y-recording.spec.ts starts a recording with the recorder stopped on purpose (503),
+  // and a second start on a call already recorded is refused with 409; the page says why.
+  /status of (503|409) .*\/api\/calls\/[^/]+\/record/,
 ];
 // Asking "who am I?" before signing in is answered 401 by design, and the browser logs every 401.
 const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh)\b/;

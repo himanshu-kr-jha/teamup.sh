@@ -65,8 +65,11 @@ type ChatMessage struct {
 	SenderID   string    `json:"senderId"`
 	SenderName string    `json:"senderName"`
 	Guest      bool      `json:"guest"`
-	Content    string    `json:"content"`
-	CreatedAt  time.Time `json:"createdAt"`
+	// System is a line from TeamUp itself, such as a recording starting, from
+	// nobody in the call.
+	System    bool      `json:"system,omitempty"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // chatSender is who is writing.
@@ -244,7 +247,7 @@ func (s *Service) guestInMeeting(ctx context.Context, token, rejoinKey string) (
 
 func (s *Service) chatOf(ctx context.Context, callID uuid.UUID) ([]ChatMessage, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, call_id, sender_user_id, sender_guest_id, sender_name, content, created_at
+		SELECT id, call_id, sender_user_id, sender_guest_id, sender_name, content, created_at, system
 		FROM (
 			SELECT * FROM call_messages WHERE call_id = $1
 			ORDER BY created_at DESC, id DESC LIMIT $2
@@ -259,7 +262,7 @@ func (s *Service) chatOf(ctx context.Context, callID uuid.UUID) ([]ChatMessage, 
 	for rows.Next() {
 		var m ChatMessage
 		var userID, guestID *uuid.UUID
-		if err := rows.Scan(&m.ID, &m.CallID, &userID, &guestID, &m.SenderName, &m.Content, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.CallID, &userID, &guestID, &m.SenderName, &m.Content, &m.CreatedAt, &m.System); err != nil {
 			return nil, fmt.Errorf("read meeting chat: %w", err)
 		}
 		m.CreatedAt = m.CreatedAt.UTC()

@@ -828,10 +828,132 @@ Unread counts are kept whatever is chosen.
 
 ### Recording
 
-Recording is not available in this stack, because `docker-compose.prod.yml` has no LiveKit Egress service.
-Trying it fails with "failed to start recording".
-`docker-compose.yml`, the development stack, shows how Egress is wired in.
-Adding it is untested here, and it needs a publicly trusted certificate, because it uploads to the public address.
+People in a call can record it: a Start recording button in the call bar, for whoever holds the "Record calls" permission (owners, admins and managers by default).
+LiveKit Egress, a separate service, joins the call's room unseen, renders it in headless Chrome as a grid at 720p, encodes an MP4 and uploads it to the files bucket under `org-<organization>/recordings/<call>/`.
+The media never passes through the app.
+Everybody in the call, guests included, is told the moment a recording starts, with a prompt, a notice at the top of the call and a line in the meeting chat, and people who join later are told as they join.
+Recordings are listed on the call's page and in its call log, for whoever may read the call's log, whoever was in the call while it was recorded, and whoever started it.
+
+#### Off until you turn it on, and why
+
+Recording is off in two places, and both have to be on.
+
+- On the server: `TEAMUP_RECORDING_ENABLED` is `false` by default, and the `livekit-egress` service of `docker-compose.prod.yml` is in the compose profile `recording`, so a plain `docker compose up -d`, and so `make deploy`, never starts it.
+  While it is off, the button in a call is shown disabled with "Recording is not available on this server yet".
+- In each organization: an admin turns on "Record calls" in Organization settings, Calls.
+  Until then members and managers see no button, and admins see it disabled with "Turn on recording in Organization settings".
+
+The recorder is off on a 2 vCPU / 4 GB server such as the t3.medium, on purpose.
+One 720p recording takes about 1.5 to 2.5 CPUs and 1 to 2 GB of memory for Chrome and the encoder.
+LiveKit alone uses about 1 CPU in a 50-camera meeting, and the app and PostgreSQL up to 1 CPU each under load, so recording a busy call on the same 2 vCPUs would starve the call being recorded, and Chrome's memory beside LiveKit's makes the out-of-memory killer likely, which drops every call.
+A t3.medium's baseline is 0.4 vCPU, so every hour of recording is billed as surplus CPU credits too.
+Egress also writes the MP4 to disk while it records, about 1.3 GB an hour, on the `egress-tmp` volume, and uploads it at the end.
+
+#### Turning it on: a bigger server (option A)
+
+1. Resize the VM to 4 vCPU / 8 GB or more, for example `c7i-flex.xlarge` or `m7i-flex.xlarge` (stop the instance, Actions, Instance settings, Change instance type, start it).
+   On-demand in ap-south-1 that is roughly USD 65 to 80 a month against roughly USD 33 for the t3.medium; check the current price on the AWS pricing page before you resize.
+2. Give the disk room for recordings in progress: 50 GB of gp3 or more.
+3. In the server's `.env`, add:
+
+   ```bash
+   COMPOSE_PROFILES=recording
+   TEAMUP_RECORDING_ENABLED=true
+   TEAMUP_RECORDING_MAX_CONCURRENT=1
+   TEAMUP_RECORDING_MAX_MINUTES=180
+   ```
+
+4. Start it, when nobody is in a call: `sudo docker compose -f docker-compose.prod.yml up -d` (the next `make deploy` does the same).
+   `COMPOSE_PROFILES=recording` is what starts `livekit-egress`; `scripts/deploy.sh` never adds `--profile recording` itself.
+5. Check it as below.
+
+Egress is limited to 2 CPUs and 3 GB (`deploy.resources.limits`), so LiveKit keeps its own 2 CPUs.
+Its `cpu_cost` agrees with that limit: one room recording costs 1.5 and Egress takes work up to 90% of its 2 CPUs, so it records one call at a time and refuses a second.
+The app asks first: with `TEAMUP_RECORDING_MAX_CONCURRENT=1` a second call's start is answered "Another call is being recorded. This server records one call at a time." without asking Egress.
+Raise both together, and only on a server with the CPUs for it.
+
+#### Turning it on: a separate recording server (option B)
+
+A second small VM (2 vCPU / 4 GB, about the same price as the t3.medium) runs only Egress, so a recording can never take CPU from a call.
+
+1. Launch it in the same VPC and subnet as the TeamUp server, with Docker, and a security group that lets it reach the TeamUp server on 6379 and 7880, and lets the TeamUp server reach it on 9090.
+2. On the TeamUp server, publish Redis and LiveKit's 7880 on the private address only, in a `docker-compose.override.yml` next to `docker-compose.prod.yml`, for example `ports: ["10.0.1.10:6379:6379"]` on `redis` and `ports: ["10.0.1.10:7880:7880"]` on `livekit`, where `10.0.1.10` is the TeamUp server's private address.
+   Never publish them on the public address.
+3. On the recording server, run the `livekit-egress` service from `docker-compose.prod.yml` alone, with `ws_url: ws://10.0.1.10:7880`, `redis.address: 10.0.1.10:6379` and the same `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `REDIS_PASSWORD` as the TeamUp server, and with `9090:9090` published on its private address.
+4. On the TeamUp server, set `TEAMUP_RECORDING_ENABLED=true` and `TEAMUP_RECORDER_HEALTH_URL=http://<recording server's private address>:9090/` in `.env`, leave `COMPOSE_PROFILES` unset, and start it as in option A.
+
+#### Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `TEAMUP_RECORDING_ENABLED` | `false` | Whether this server offers recording at all. |
+| `TEAMUP_RECORDING_MAX_CONCURRENT` | `1` | How many calls the whole server records at once. |
+| `TEAMUP_RECORDING_MAX_MINUTES` | `180` | The longest a recording runs before it stops by itself. |
+| `TEAMUP_RECORDING_STORAGE_ENDPOINT` | empty | Where Egress uploads, as a URL, when it reaches the bucket somewhere else than the app does: `http://minio:9000` with the MinIO container. Empty for an outside bucket such as S3. |
+| `TEAMUP_RECORDER_HEALTH_URL` | `http://livekit-egress:9090/` | Egress's health port, for the status page's "Recording" row. |
+| `COMPOSE_PROFILES` | unset | `recording` starts the `livekit-egress` service. |
+
+A recording also stops by itself when the call ends, after 2 minutes with nobody left in the room, and when Egress has not confirmed a start within 30 seconds.
+A running recording holds a deploy as a person in a call does (`scripts/deploy.sh`).
+
+#### Turning it off again
+
+To stop offering it on the server, set `TEAMUP_RECORDING_ENABLED=false`, remove `COMPOSE_PROFILES=recording` from `.env`, and run `sudo docker compose -f docker-compose.prod.yml up -d --remove-orphans` when nobody is recording.
+To stop one organization recording, an admin turns off "Record calls" in Organization settings; recordings already made are kept.
+
+#### Where the files go, and how long they are kept
+
+Files go to the same bucket as every other file (`FILES_BUCKET`, or the MinIO container), under `org-<organization>/recordings/<call>/`.
+Egress is given the bucket's credentials by the app in each request, so no storage secret is in its configuration.
+A recording is kept for 90 days after it ends, unless an organization admin chooses 30, 180 or 365 days, or "Keep forever", in Organization settings, Calls.
+A shorter choice never deletes anything sooner than 7 days after the change, so a mistake can be undone.
+Every minute the server deletes recordings past their date, and anybody who started a recording, or an organization admin, can delete one sooner.
+
+#### Deleting a recording for good: the bucket user's permissions (AWS)
+
+The production bucket `teamup-cognecto-files` has versioning on, so a plain delete only hides a file behind a delete marker and keeps paying for it.
+The app deletes every version of a recording, which needs two permissions the IAM user `teamup-files` does not have yet.
+Without them a deleted recording is still hidden from everybody and its link refused, and the app logs a warning naming `s3:ListBucketVersions` and `s3:DeleteObjectVersion`.
+
+1. Open the AWS console, IAM, Users, and choose `teamup-files`.
+2. Permissions, Add permissions, Create inline policy, and switch the editor to JSON.
+3. Paste this policy, which allows listing versions only under `org-*/recordings/*` and deleting versions only of recordings:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ListRecordingVersions",
+         "Effect": "Allow",
+         "Action": "s3:ListBucketVersions",
+         "Resource": "arn:aws:s3:::teamup-cognecto-files",
+         "Condition": { "StringLike": { "s3:prefix": "org-*/recordings/*" } }
+       },
+       {
+         "Sid": "DeleteRecordingVersions",
+         "Effect": "Allow",
+         "Action": "s3:DeleteObjectVersion",
+         "Resource": "arn:aws:s3:::teamup-cognecto-files/org-*/recordings/*"
+       }
+     ]
+   }
+   ```
+
+4. Next, name it `teamup-recordings-delete`, and Create policy.
+5. Check it worked: record a short call, wait for it to be ready, delete it from the call's Recordings, then in the S3 console open the bucket, turn on "Show versions", and go to `org-<organization>/recordings/<call>/`: the file and all its versions are gone, with no delete marker.
+   If a version is still there, the app's log has a warning saying which permission was missing.
+
+#### How to check it works
+
+1. The status page (`/status`) shows "Recording" as operational.
+2. `sudo docker compose -f docker-compose.prod.yml ps livekit-egress` says healthy.
+3. Two people and a guest in a call, record for 2 minutes and stop: everybody saw the prompt and the notice, the meeting chat has the start and stop lines, and the call's Recordings plays the file.
+4. The object is in the bucket under `org-<organization>/recordings/`.
+5. `sudo docker stats` during the recording keeps `livekit-egress` and `livekit` within their limits.
+
+Egress reaches LiveKit over the compose network, but LiveKit advertises its public address (`use_external_ip: true`) for media.
+If a recording ends at once as failed with a connection error, the media path from inside Docker to the public address is blocked; add the compose network's address as an internal candidate in LiveKit's `rtc` configuration and try again.
 
 ### Trying it on a local network
 

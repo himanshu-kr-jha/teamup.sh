@@ -93,6 +93,8 @@ export function NotificationBell() {
     else if (n.type.startsWith('meeting.')) navigate(calendarLink(n.data?.startsAt));
     else if (n.type === 'call.knock' && n.data?.callId) navigate(`/calls/${n.data.callId}`);
     else if (n.type.startsWith('minutes.') && n.data?.callId) navigate(`/calls/${n.data.callId}/minutes`);
+    // A recording ready, or failed: the call's log, where its recordings are.
+    else if (n.type.startsWith('recording.') && n.data?.callId) navigate(`/calls?log=${n.data.callId}`);
     // Access to a project is asked for, given and taken away under Projects.
     else if (n.type.startsWith('access.')) navigate('/projects');
     // A manager or administrator wrote your leave.
