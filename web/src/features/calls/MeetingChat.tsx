@@ -7,20 +7,42 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type ReactNode,
 } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
-import { MessageSquareText, SendHorizontal, X } from 'lucide-react';
-import type { MeetingChatMessage } from '@/shared/api/client';
+import { Loader2, MessageSquareText, Paperclip, SendHorizontal, X } from 'lucide-react';
+import {
+  callsApi,
+  type MeetingChat,
+  type MeetingChatFile,
+  type MeetingChatMessage,
+  type NewMeetingFile,
+  type PreparedMeetingFile,
+} from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
+import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
+import { filesFrom, pastedAttachments } from '@/features/files/pasted';
+import { putBlob } from '@/features/files/useUpload';
 import { Button } from '@/shared/components/ui/button';
 import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
-import { MAX_CHAT_MESSAGE, chatFromPacket, mergeChat, startsGroup, unreadCount } from './meetingChat';
+import {
+  MAX_CHAT_MESSAGE,
+  canSend,
+  chatFromPacket,
+  fileRefusal,
+  mergeChat,
+  previewText,
+  startsGroup,
+  unreadCount,
+} from './meetingChat';
 import { personOf } from './devices';
 
 /**
@@ -32,20 +54,46 @@ import { personOf } from './devices';
 
 /** How the page reaches the chat: a member through their session, a guest with their key. */
 export interface ChatTransport {
-  load: () => Promise<MeetingChatMessage[]>;
-  send: (content: string) => Promise<MeetingChatMessage>;
+  load: () => Promise<MeetingChat>;
+  /** A message: words, the ids of files already put in storage, or both. */
+  send: (content: string, files: string[]) => Promise<MeetingChatMessage>;
+  /** Somewhere to put a file about to be shared. */
+  prepareFile: (file: NewMeetingFile) => Promise<PreparedMeetingFile>;
+  /** Throws away a file that was added and not sent. */
+  discardFile: (id: string) => Promise<unknown>;
+  /** A short-lived address for a file in the chat, to show in place (inline) or to save. */
+  fileLink: (id: string, inline: boolean) => Promise<string>;
+}
+
+/** A member's way to the chat of a call, by its id. */
+export function memberChatTransport(callId: string): ChatTransport {
+  return {
+    load: async () => (await callsApi.chat(callId)).data,
+    send: async (content, files) => (await callsApi.sendChat(callId, content, files)).data,
+    prepareFile: async (file) => (await callsApi.prepareChatFile(callId, file)).data,
+    discardFile: (id) => callsApi.discardChatFile(callId, id),
+    fileLink: async (id, inline) => (await callsApi.chatFileLink(callId, id, inline)).data.url,
+  };
+}
+
+/** How the files in a meeting's chat are opened: through the meeting, by their id. */
+function linksOf(transport: () => ChatTransport): FileLinks {
+  return (file, inline) => transport().fileLink(file.objectKey, inline);
 }
 
 interface ChatState {
   messages: MeetingChatMessage[];
   loaded: boolean;
+  /** The largest file the chat takes; 0 when this server cannot keep files. */
+  maxFileBytes: number;
+  transport: () => ChatTransport;
   me: string;
   open: boolean;
   setOpen: (open: boolean) => void;
   unread: number;
   preview: MeetingChatMessage | null;
   dismissPreview: () => void;
-  send: (content: string) => Promise<void>;
+  send: (content: string, files: string[]) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatState | null>(null);
@@ -57,6 +105,7 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
   const room = useRoomContext();
   const [messages, setMessages] = useState<MeetingChatMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [maxFileBytes, setMaxFileBytes] = useState(0);
   const [open, setOpenState] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [preview, setPreview] = useState<MeetingChatMessage | null>(null);
@@ -80,7 +129,9 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
 
   const load = useCallback(async () => {
     try {
-      const list = await transportRef.current.load();
+      const chat = await transportRef.current.load();
+      const list = chat.messages;
+      setMaxFileBytes(chat.maxFileBytes ?? 0);
       setMessages((known) => mergeChat(known, list));
       // What was written before you came in is there to read, not news.
       if (firstLoad.current) markSeen(list);
@@ -131,8 +182,8 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
   }, []);
 
   const send = useCallback(
-    async (content: string) => {
-      const m = await transportRef.current.send(content);
+    async (content: string, files: string[]) => {
+      const m = await transportRef.current.send(content, files);
       markSeen([m]);
       setMessages((known) => mergeChat(known, [m]));
     },
@@ -140,10 +191,14 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
   );
 
   const identity = me || personOf(room.localParticipant.identity);
+  const currentTransport = useCallback(() => transportRef.current, []);
+  const links = useMemo(() => linksOf(currentTransport), [currentTransport]);
   const value = useMemo<ChatState>(
     () => ({
       messages,
       loaded,
+      maxFileBytes,
+      transport: currentTransport,
       me: identity,
       open,
       setOpen,
@@ -152,9 +207,13 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
       dismissPreview: () => setPreview(null),
       send,
     }),
-    [messages, loaded, identity, open, setOpen, seen, preview, send]
+    [messages, loaded, maxFileBytes, currentTransport, identity, open, setOpen, seen, preview, send]
   );
-  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+  return (
+    <ChatContext.Provider value={value}>
+      <FileLinksContext.Provider value={links}>{children}</FileLinksContext.Provider>
+    </ChatContext.Provider>
+  );
 }
 
 function useChat(): ChatState | null {
@@ -252,7 +311,7 @@ function ChatPreview({ message, onOpen, onDismiss }: { message: MeetingChatMessa
           {message.senderName}
           {message.guest && <span className="font-normal text-muted-foreground"> (guest)</span>}
         </span>
-        <span className="line-clamp-2 break-anywhere text-sm text-muted-foreground">{message.content}</span>
+        <span className="line-clamp-2 break-anywhere text-sm text-muted-foreground">{previewText(message)}</span>
       </button>
       <button
         type="button"
@@ -266,12 +325,117 @@ function ChatPreview({ message, onOpen, onDismiss }: { message: MeetingChatMessa
   );
 }
 
+/** Files being added to the message about to be sent. */
+interface Uploads {
+  /** Whether files can be shared here at all. */
+  enabled: boolean;
+  staged: StagedFile[];
+  /** The file going up now, and how far it has got. */
+  uploading: { name: string; percent: number } | null;
+  /** Why the last file could not be added, in plain words. */
+  problem: string;
+  add: (files: File[]) => Promise<void>;
+  remove: (file: StagedFile) => void;
+  /** Forgets the staged files once they are sent with a message. */
+  sent: () => void;
+  dismissProblem: () => void;
+}
+
+/**
+ * Adds files to the next message: each is refused here if it is too large,
+ * then put straight into storage, one after another, so each shows its own
+ * progress. A file staged and then removed, or left behind when the chat is
+ * closed, is thrown away rather than left for the sweep.
+ */
+function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploads {
+  const [staged, setStaged] = useState<StagedFile[]>([]);
+  const [uploading, setUploading] = useState<Uploads['uploading']>(null);
+  const [problem, setProblem] = useState('');
+  const stagedRef = useRef(staged);
+  stagedRef.current = staged;
+  const mounted = useRef(true);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      for (const f of stagedRef.current) transport().discardFile(f.id).catch(() => {});
+    };
+  }, [transport]);
+
+  const upload = useCallback(
+    async (files: File[]) => {
+      setProblem('');
+      for (const file of files) {
+        const refusal = fileRefusal(file, maxFileBytes, stagedRef.current.length);
+        if (refusal) {
+          setProblem(refusal);
+          continue;
+        }
+        const contentType = file.type || 'application/octet-stream';
+        setUploading({ name: file.name, percent: 0 });
+        try {
+          const prepared = await transport().prepareFile({ filename: file.name, contentType, size: file.size });
+          await putBlob(prepared.uploadUrl, file, prepared.headers, (loaded) =>
+            setUploading({ name: file.name, percent: Math.min(100, Math.round((loaded / file.size) * 100)) })
+          );
+          const added: StagedFile = { id: prepared.id, objectKey: prepared.id, filename: file.name, contentType, size: file.size, local: file };
+          if (!mounted.current) {
+            transport().discardFile(added.id).catch(() => {});
+            return;
+          }
+          stagedRef.current = [...stagedRef.current, added];
+          setStaged(stagedRef.current);
+        } catch (err) {
+          if (mounted.current) setProblem(`Could not add ${file.name}. ${apiErrorMessage(err, 'Try again in a moment.')}`);
+        } finally {
+          if (mounted.current) setUploading(null);
+        }
+      }
+    },
+    [transport, maxFileBytes]
+  );
+
+  // One file after another, however they come: a paste or a drop while
+  // something is still going up waits its turn.
+  const add = useCallback(
+    (files: File[]) => {
+      queue.current = queue.current.then(() => upload(files));
+      return queue.current;
+    },
+    [upload]
+  );
+
+  const remove = useCallback(
+    (file: StagedFile) => {
+      stagedRef.current = stagedRef.current.filter((f) => f.id !== file.id);
+      setStaged(stagedRef.current);
+      transport().discardFile(file.id).catch(() => {
+        // Best effort: the sweep collects it either way.
+      });
+    },
+    [transport]
+  );
+
+  const sent = useCallback(() => {
+    stagedRef.current = [];
+    setStaged([]);
+  }, []);
+
+  return { enabled: maxFileBytes > 0, staged, uploading, problem, add, remove, sent, dismissProblem: () => setProblem('') };
+}
+
 function ChatPanel({ chat }: { chat: ChatState }) {
   const { messages, loaded, me, setOpen } = chat;
   const list = useRef<HTMLOListElement>(null);
   const panel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   const stuckToBottom = useRef(true);
+  const uploads = useUploads(chat.transport, chat.maxFileBytes);
+  // Files dragged over the panel; counted, as each element inside says it is left.
+  const [dragDepth, setDragDepth] = useState(0);
+  const carriesFiles = (e: DragEvent) => uploads.enabled && Array.from(e.dataTransfer.types).includes('Files');
 
   // Toasts keep clear of the chat: beside it when it is a column, above where
   // you type when it covers the video.
@@ -287,6 +451,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
+    // Files waiting to be sent make where you type taller.
+    if (composer.current) observer.observe(composer.current);
     window.addEventListener('resize', place);
     return () => {
       observer.disconnect();
@@ -319,39 +485,71 @@ function ChatPanel({ chat }: { chat: ChatState }) {
       <p className="shrink-0 border-b border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
         Everyone in the call can see these, guests included. They stay with the call afterwards.
       </p>
-      <ol
-        ref={list}
-        className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
-        aria-live="polite"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stuckToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      <div
+        className="relative flex min-h-0 flex-1 flex-col"
+        onDragEnter={(e) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          setDragDepth((n) => n + 1);
+        }}
+        onDragOver={(e) => {
+          if (carriesFiles(e)) e.preventDefault();
+        }}
+        onDragLeave={(e) => {
+          if (carriesFiles(e)) setDragDepth((n) => Math.max(0, n - 1));
+        }}
+        onDrop={(e) => {
+          setDragDepth(0);
+          const dropped = filesFrom(e.dataTransfer);
+          if (!uploads.enabled || dropped.length === 0) return;
+          e.preventDefault();
+          void uploads.add(dropped);
         }}
       >
-        {messages.length === 0 && (
-          <li className="py-8 text-center text-sm text-muted-foreground">{loaded ? 'No messages yet.' : 'Loading…'}</li>
+        {dragDepth > 0 && (
+          <div
+            className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 px-6 text-center text-sm font-medium text-primary"
+            data-testid="meeting-chat-drop"
+          >
+            Drop to share with everyone in the call
+          </div>
         )}
-        {messages.map((m, i) => (
-          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={m.senderId === me} testId="meeting-chat-message" />
-        ))}
-      </ol>
-      <div ref={composer} className="shrink-0">
-        <Composer
-          onSend={async (text) => {
-            stuckToBottom.current = true;
-            await chat.send(text);
+        <ol
+          ref={list}
+          className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
+          aria-live="polite"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stuckToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
           }}
-        />
+        >
+          {messages.length === 0 && (
+            <li className="py-8 text-center text-sm text-muted-foreground">{loaded ? 'No messages yet.' : 'Loading…'}</li>
+          )}
+          {messages.map((m, i) => (
+            <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={m.senderId === me} testId="meeting-chat-message" />
+          ))}
+        </ol>
+        <div ref={composer} className="shrink-0">
+          <Composer
+            uploads={uploads}
+            onSend={async (text, files) => {
+              stuckToBottom.current = true;
+              await chat.send(text, files);
+            }}
+          />
+        </div>
       </div>
     </aside>
   );
 }
 
-function Composer({ onSend }: { onSend: (text: string) => Promise<void> }) {
+function Composer({ uploads, onSend }: { uploads: Uploads; onSend: (text: string, files: string[]) => Promise<void> }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     box.current?.focus();
@@ -362,12 +560,14 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<void> }) {
 
   const trimmed = text.trim();
   const tooLong = trimmed.length > MAX_CHAT_MESSAGE;
+  const ready = canSend(text, uploads.staged.length, uploads.uploading !== null) && !sending;
   const submit = async () => {
-    if (!trimmed || tooLong || sending) return;
+    if (!ready) return;
     setSending(true);
     try {
-      await onSend(trimmed);
+      await onSend(trimmed, uploads.staged.map((f) => f.id));
       setText('');
+      uploads.sent();
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not send the message.'));
     } finally {
@@ -384,13 +584,72 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<void> }) {
         void submit();
       }}
     >
-      <div className="flex items-end gap-2 rounded-md border border-input bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+      {uploads.staged.length > 0 && (
+        <StagedFiles className="mb-2 px-0.5" files={uploads.staged} onRemove={uploads.remove} />
+      )}
+      {uploads.uploading && (
+        <div
+          role="status"
+          className="mb-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5"
+          data-testid="meeting-chat-uploading"
+        >
+          <div className="flex items-center gap-2 text-xs">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate" title={uploads.uploading.name}>
+              Uploading {uploads.uploading.name}
+            </span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{uploads.uploading.percent}%</span>
+          </div>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${uploads.uploading.percent}%` }} />
+          </div>
+        </div>
+      )}
+      <div className="flex items-end gap-1.5 rounded-md border border-input bg-background px-1.5 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+        {uploads.enabled && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              className="hidden"
+              aria-label="Attach a picture or file"
+              data-testid="meeting-chat-file-input"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (picked.length) void uploads.add(picked);
+              }}
+            />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+              disabled={uploads.uploading !== null}
+              aria-label="Attach a picture or file"
+              title="Attach a picture or file"
+              onClick={() => picker.current?.click()}
+            >
+              <Paperclip className="h-4 w-4" />
+            </Button>
+          </>
+        )}
         <textarea
           ref={box}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onPaste={formatting.onPaste}
+          onPaste={(e) => {
+            // A screenshot on the clipboard is attached, ready to send.
+            const pasted = uploads.enabled ? pastedAttachments(e.clipboardData) : [];
+            if (pasted.length > 0) {
+              e.preventDefault();
+              void uploads.add(pasted);
+              return;
+            }
+            formatting.onPaste(e);
+          }}
           onKeyDown={(e) => {
             if (formatting.onFormatKey(e)) return;
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -400,14 +659,14 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<void> }) {
           }}
           placeholder="Send a message to everyone"
           aria-label="Message to everyone in the call"
-          className="max-h-[120px] min-h-[24px] flex-1 resize-none bg-transparent py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="max-h-[120px] min-h-[24px] min-w-0 flex-1 resize-none self-center bg-transparent px-0.5 py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />
         <Button
           type="submit"
           size="icon"
           variant="ghost"
           className="h-7 w-7 shrink-0 text-primary"
-          disabled={!trimmed || tooLong || sending}
+          disabled={!ready}
           aria-label="Send"
         >
           <SendHorizontal className="h-4 w-4" />
@@ -416,6 +675,19 @@ function Composer({ onSend }: { onSend: (text: string) => Promise<void> }) {
       {tooLong && (
         <p className="mt-1 text-xs text-destructive" role="alert">
           {trimmed.length - MAX_CHAT_MESSAGE} characters over the limit of {MAX_CHAT_MESSAGE}.
+        </p>
+      )}
+      {uploads.problem && (
+        <p className="mt-1 flex items-start gap-1 text-xs text-destructive" role="alert" data-testid="meeting-chat-file-problem">
+          <span className="min-w-0 flex-1 break-anywhere">{uploads.problem}</span>
+          <button
+            type="button"
+            className="-m-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="Dismiss"
+            onClick={uploads.dismissProblem}
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+          </button>
         </p>
       )}
     </form>
@@ -462,7 +734,8 @@ function ChatBubble({
           head && (mine ? 'rounded-tr-md' : 'rounded-tl-md')
         )}
       >
-        <RichText text={m.content} onPrimary={mine} />
+        {m.content && <RichText text={m.content} onPrimary={mine} />}
+        {!!m.files?.length && <ChatFiles files={m.files} spaced={!!m.content} />}
         <time
           dateTime={m.createdAt}
           title={formatDate(m.createdAt)}
@@ -475,13 +748,37 @@ function ChatBubble({
   );
 }
 
-/** The chat of a call that is over, read back where its log is. */
-export function ChatTranscript({ messages }: { messages: MeetingChatMessage[] }) {
+/**
+ * The pictures and files a message carries, as a channel's are shown: a
+ * picture shows itself and opens larger, a PDF opens to be read, anything
+ * else is a card to download.
+ */
+function ChatFiles({ files, spaced }: { files: MeetingChatFile[]; spaced: boolean }) {
   return (
-    <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2">
-      {messages.map((m, i) => (
-        <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} />
+    <div className={cn('flex min-w-0 flex-col items-start gap-1.5', spaced && 'mt-1.5')} data-testid="meeting-chat-files">
+      {files.map((f) => (
+        <AttachmentChip
+          key={f.id}
+          attachment={{ id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes }}
+        />
       ))}
-    </ol>
+    </div>
+  );
+}
+
+/** The chat of a call that is over, read back where its log is, its files opened through the call. */
+export function ChatTranscript({ callId, messages }: { callId: string; messages: MeetingChatMessage[] }) {
+  const links = useMemo(() => {
+    const transport = memberChatTransport(callId);
+    return linksOf(() => transport);
+  }, [callId]);
+  return (
+    <FileLinksContext.Provider value={links}>
+      <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
+        {messages.map((m, i) => (
+          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} testId="call-log-chat-message" />
+        ))}
+      </ol>
+    </FileLinksContext.Provider>
   );
 }

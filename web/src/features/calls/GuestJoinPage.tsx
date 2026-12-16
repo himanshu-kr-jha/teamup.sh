@@ -247,10 +247,17 @@ function GuestRoom({
   useToastsAbove(controls, true);
   const chatTransport = useMemo<ChatTransport>(
     () => ({
-      load: async () =>
-        (await guestApi.chat(joined.link, joined.key)).data.messages,
-      send: async (content) =>
-        (await guestApi.sendChat(joined.link, joined.key, content)).data,
+      load: async () => (await guestApi.chat(joined.link, joined.key)).data,
+      send: async (content, files) =>
+        (await guestApi.sendChat(joined.link, joined.key, content, files))
+          .data,
+      prepareFile: async (file) =>
+        (await guestApi.prepareChatFile(joined.link, joined.key, file)).data,
+      discardFile: (id) =>
+        guestApi.discardChatFile(joined.link, joined.key, id),
+      fileLink: async (id, inline) =>
+        (await guestApi.chatFileLink(joined.link, joined.key, id, inline))
+          .data.url,
     }),
     [joined.link, joined.key],
   );

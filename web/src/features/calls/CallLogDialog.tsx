@@ -144,7 +144,7 @@ export function CallLogDialog({
             {!!chat?.length && (
               <section>
                 <h3 className="mb-1 text-sm font-medium">Chat</h3>
-                <ChatTranscript messages={chat} />
+                <ChatTranscript callId={callId} messages={chat} />
               </section>
             )}
           </div>

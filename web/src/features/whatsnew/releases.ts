@@ -26,6 +26,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-16-mfiles',
+    date: '2026-12-16',
+    title: 'Pictures and files in a meeting',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Share pictures and files in a call',
+        body: 'In a call, open the chat and press the paperclip, paste a screenshot, or drop files on the chat. Everybody in the call sees a picture in place and opens it larger, opens a PDF to read it, and downloads anything else. Guests can share and open files too, while the call is on. A file can be up to 16 MB.',
+      },
+      {
+        area: 'meetings',
+        title: 'Files stay with the call',
+        body: 'After the call, the people who were invited to it or joined it still open its files from the call log, beside the chat. Nobody else can, and guests cannot once the call has ended.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
     id: '2026-12-13-search',
     date: '2026-12-13',
     title: 'Search that opens the message',
