@@ -27,7 +27,7 @@ RUN pnpm build
 # GOARCH. Building `--platform linux/arm64` the ordinary way would run this
 # stage under QEMU, which is slow, and the hardcoded `GOARCH=amd64` it used to
 # carry would then have put an amd64 binary inside an arm64 image.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:b82b693a5d1505a9addd21e8ffdd78df3911b2d2189f355418aa5cd13f3a7031 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
 # Supplied by buildx, one value per requested platform.
 ARG TARGETARCH
