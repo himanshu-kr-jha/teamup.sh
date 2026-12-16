@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Download, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { downloadAttachment } from './download';
+import { useFileLinks } from './fileLinks';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 
@@ -28,6 +29,7 @@ export function ImageLightbox({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const links = useFileLinks();
 
   // Escape closes it, and the page behind must not scroll while it is open.
   useEffect(() => {
@@ -48,7 +50,7 @@ export function ImageLightbox({
 
   const download = async () => {
     try {
-      await downloadAttachment(image.objectKey, image.filename);
+      await downloadAttachment(image.objectKey, image.filename, links);
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not download that file.'));
     }

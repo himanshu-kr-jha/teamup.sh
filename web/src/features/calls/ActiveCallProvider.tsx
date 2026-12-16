@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom';
 import { CallStage } from './CallStage';
 import { PopOutButton, PoppedOutNote, useCallPopout } from './CallPopout';
 import { ROOM_OPTIONS } from './roomOptions';
-import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, type ChatTransport } from './MeetingChat';
+import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, memberChatTransport } from './MeetingChat';
 import { NotesBanner, NotesButton, isNotetaker, memberNotes, useOtherConnections, useOtherPeople } from './notetaker';
 import { countPeople, movedMessage, samePerson, thisDevice } from './devices';
 import { CompanionChoice, CompanionNote, DeviceMoves, SoundToggle, type CompanionAnswer } from './Companion';
@@ -832,13 +832,7 @@ function CallFrame({
   // Everybody may be in a standing meeting's room, and most of them may not read its
   // log, so nobody is offered a button whose only answer is a refusal.
   const canReadLog = details?.canReadLog === true;
-  const chatTransport = useMemo<ChatTransport>(
-    () => ({
-      load: async () => (await callsApi.chat(callId)).data.messages,
-      send: async (content) => (await callsApi.sendChat(callId, content)).data,
-    }),
-    [callId]
-  );
+  const chatTransport = useMemo(() => memberChatTransport(callId), [callId]);
 
   // Above the bottom navigation on a phone, where the corner would cover it.
   const [frame, setFrame] = useState(() =>

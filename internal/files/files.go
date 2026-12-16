@@ -9,7 +9,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -411,24 +410,7 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 		return "", apperrors.New(apperrors.CodeNotFound, "that file was deleted")
 	}
 
-	reqParams := make(url.Values)
-	if filename == "" {
-		filename = path.Base(objectKey)
-	}
-	// What a file is served as is decided here, never by whoever uploaded it:
-	// storage keeps the Content-Type the uploader sent, and files are served
-	// from the app's own address, so a page or an SVG shown in place would run
-	// with the session of whoever opened the link. Only kinds that cannot
-	// carry script are shown in place; everything else is a download.
-	if shown := inlineType(objectKey); inline && shown != "" {
-		reqParams.Set("response-content-type", shown)
-		reqParams.Set("response-content-disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename}))
-	} else {
-		reqParams.Set("response-content-type", "application/octet-stream")
-		reqParams.Set("response-content-disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
-	}
-
-	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, reqParams)
+	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, servingParams(objectKey, filename, inline))
 	if err != nil {
 		return "", fmt.Errorf("presign download: %w", err)
 	}

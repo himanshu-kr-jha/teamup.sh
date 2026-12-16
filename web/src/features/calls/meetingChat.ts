@@ -1,10 +1,26 @@
-import type { MeetingChatMessage } from '@/shared/api/client';
+import type { MeetingChatFile, MeetingChatMessage } from '@/shared/api/client';
+import { humanSize } from '@/features/files/size';
 
 /** The LiveKit data topic a meeting's chat travels on (internal/calls). */
 export const MEETING_CHAT_TOPIC = 'teamup.meeting-chat';
 
 /** The longest message the server takes, in characters. */
 export const MAX_CHAT_MESSAGE = 2000;
+
+/** The most files one message carries (internal/calls maxFilesPerChatMessage). */
+export const MAX_FILES_PER_MESSAGE = 10;
+
+function fileFrom(raw: unknown): MeetingChatFile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const f = raw as Partial<MeetingChatFile>;
+  if (typeof f.id !== 'string' || typeof f.filename !== 'string') return null;
+  return {
+    id: f.id,
+    filename: f.filename,
+    contentType: typeof f.contentType === 'string' ? f.contentType : '',
+    sizeBytes: typeof f.sizeBytes === 'number' ? f.sizeBytes : 0,
+  };
+}
 
 /**
  * A chat message from a packet in the room, or null for anything else. Only the
@@ -22,6 +38,7 @@ export function chatFromPacket(
     if (typeof m.id !== 'string' || typeof m.content !== 'string' || typeof m.senderId !== 'string' || typeof m.createdAt !== 'string') {
       return null;
     }
+    const files = Array.isArray(m.files) ? m.files.map(fileFrom).filter((f): f is MeetingChatFile => f !== null) : [];
     return {
       id: m.id,
       callId: String(m.callId ?? ''),
@@ -30,6 +47,7 @@ export function chatFromPacket(
       guest: !!m.guest,
       ...(m.system ? { system: true } : {}),
       content: m.content,
+      ...(files.length ? { files } : {}),
       createdAt: m.createdAt,
     };
   } catch {
@@ -68,4 +86,38 @@ export function unreadCount(messages: MeetingChatMessage[], seen: ReadonlySet<st
 export function startsGroup(prev: MeetingChatMessage | undefined, m: MeetingChatMessage): boolean {
   if (!prev || prev.system || prev.senderId !== m.senderId) return true;
   return new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() > 5 * 60_000;
+}
+
+const isPicture = (f: MeetingChatFile) => f.contentType.startsWith('image/');
+
+/**
+ * A message in one line, where only a line fits, such as over the video while
+ * the chat is closed: its words, or what it sent when it is only files.
+ */
+export function previewText(m: MeetingChatMessage): string {
+  if (m.content) return m.content;
+  const files = m.files ?? [];
+  if (files.length === 0) return '';
+  if (files.every(isPicture)) return files.length === 1 ? 'Sent a picture' : `Sent ${files.length} pictures`;
+  return files.length === 1 ? `Sent ${files[0].filename}` : `Sent ${files.length} files`;
+}
+
+/**
+ * Why a file cannot be added to the message, in plain words, or '' when it
+ * can. Said before anything is sent, rather than after the bytes have gone up;
+ * the server still refuses anything over its limit.
+ */
+export function fileRefusal(file: { name: string; size: number }, maxBytes: number, alreadyAttached: number): string {
+  if (maxBytes <= 0) return 'Sharing files is not set up on this server.';
+  if (alreadyAttached >= MAX_FILES_PER_MESSAGE) return `A message can carry up to ${MAX_FILES_PER_MESSAGE} files.`;
+  if (file.size <= 0) return `${file.name} is empty.`;
+  if (file.size > maxBytes) return `${file.name} is ${humanSize(file.size)}. Files in a meeting can be up to ${humanSize(maxBytes)}.`;
+  return '';
+}
+
+/** Whether a message can go: words or files, within the limit, with nothing still uploading. */
+export function canSend(text: string, files: number, uploading: boolean): boolean {
+  const trimmed = text.trim();
+  if (uploading || trimmed.length > MAX_CHAT_MESSAGE) return false;
+  return trimmed.length > 0 || files > 0;
 }

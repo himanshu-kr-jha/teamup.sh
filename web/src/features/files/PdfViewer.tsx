@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Minus, Plus, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/shared/components/ui/button';
-import { filesApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { downloadAttachment } from './download';
+import { useFileLinks } from './fileLinks';
 
 export interface ViewedPdf {
   objectKey: string;
   filename: string;
+  /** The copy it was picked from, when it has not been sent yet: read from here, not from storage. */
+  local?: File;
 }
 
 /**
@@ -38,6 +40,7 @@ const MAX_ZOOM = 3;
  */
 export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: () => void }) {
   const toast = useToast();
+  const links = useFileLinks();
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState('');
   const [zoom, setZoom] = useState(1);
@@ -63,16 +66,14 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
     if (!file) return;
     let cancelled = false;
     let opened: PDFDocumentProxy | null = null;
+    const localUrl = file.local ? URL.createObjectURL(file.local) : '';
     setDoc(null);
     setFailed('');
     setZoom(1);
     (async () => {
       try {
-        const [{ data }, pdfjs] = await Promise.all([
-          filesApi.getDownloadUrl(file.objectKey, file.filename, true),
-          loadPdfJs(),
-        ]);
-        opened = await pdfjs.getDocument({ url: data.downloadUrl }).promise;
+        const [url, pdfjs] = await Promise.all([localUrl || links(file, true), loadPdfJs()]);
+        opened = await pdfjs.getDocument({ url }).promise;
         if (cancelled) {
           void opened.destroy();
           return;
@@ -85,8 +86,9 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
     return () => {
       cancelled = true;
       void opened?.destroy();
+      if (localUrl) URL.revokeObjectURL(localUrl);
     };
-  }, [file]);
+  }, [file, links]);
 
   // Pages fit the width available, which changes when a phone turns round.
   useEffect(() => {
@@ -102,11 +104,21 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
   const download = useCallback(async () => {
     if (!file) return;
     try {
-      await downloadAttachment(file.objectKey, file.filename);
+      if (file.local) {
+        // Not sent yet: it is already on this device.
+        const url = URL.createObjectURL(file.local);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+        return;
+      }
+      await downloadAttachment(file.objectKey, file.filename, links);
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not download that file.'));
     }
-  }, [file, toast]);
+  }, [file, toast, links]);
 
   if (!file) return null;
 

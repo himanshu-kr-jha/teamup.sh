@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, File as FileIcon, FileAudio, FileText, Loader2, Play, Trash2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
-import { humanSize } from './AttachmentChip';
+import { humanSize } from './size';
 import { isPdf } from './download';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import type { UploadedFile } from './useUpload';
@@ -67,7 +67,7 @@ export function StagedFiles({
 
   const preview = (index: number) => {
     const file = files[index];
-    if (kindOf(file) === 'pdf') setReading({ objectKey: file.objectKey, filename: file.filename });
+    if (kindOf(file) === 'pdf') setReading({ objectKey: file.objectKey, filename: file.filename, local: file.local });
     else setOpen(index);
   };
 

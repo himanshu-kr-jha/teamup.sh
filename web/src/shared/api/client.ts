@@ -739,9 +739,21 @@ export const guestApi = {
     ),
   /** The meeting's chat, for a guest in it. The rejoin key is who they are. */
   chat: (token: string, key: string) =>
-    api.get<{ messages: MeetingChatMessage[] }>(`/guest/${encodeURIComponent(token)}/chat`, { headers: { 'X-Guest-Key': key } }),
-  sendChat: (token: string, key: string, content: string) =>
-    api.post<MeetingChatMessage>(`/guest/${encodeURIComponent(token)}/chat`, { content }, { headers: { 'X-Guest-Key': key } }),
+    api.get<MeetingChat>(`/guest/${encodeURIComponent(token)}/chat`, { headers: { 'X-Guest-Key': key } }),
+  sendChat: (token: string, key: string, content: string, files: string[] = []) =>
+    api.post<MeetingChatMessage>(`/guest/${encodeURIComponent(token)}/chat`, { content, files }, { headers: { 'X-Guest-Key': key } }),
+  /** Somewhere to put a file a guest is about to share in the meeting's chat. */
+  prepareChatFile: (token: string, key: string, file: NewMeetingFile) =>
+    api.post<PreparedMeetingFile>(`/guest/${encodeURIComponent(token)}/chat/files`, file, { headers: { 'X-Guest-Key': key } }),
+  /** A short-lived link to a file in the meeting's chat, while the guest is in it. */
+  chatFileLink: (token: string, key: string, fileId: string, inline: boolean) =>
+    api.get<{ url: string }>(`/guest/${encodeURIComponent(token)}/chat/files/${fileId}`, {
+      params: inline ? { inline: 1 } : undefined,
+      headers: { 'X-Guest-Key': key },
+    }),
+  /** Throws away a file the guest added and did not send. */
+  discardChatFile: (token: string, key: string, fileId: string) =>
+    api.delete(`/guest/${encodeURIComponent(token)}/chat/files/${fileId}`, { headers: { 'X-Guest-Key': key } }),
   /** Why a guest's video is paused, or '' now it is not (low-connection mode). */
   setVideoPaused: (token: string, key: string, reason: 'weak' | 'audioOnly' | '') =>
     api.put(`/guest/${encodeURIComponent(token)}/video-paused`, { reason }, { headers: { 'X-Guest-Key': key } }),
@@ -817,13 +829,53 @@ export interface MeetingChatMessage {
   /** A line from TeamUp itself, such as a recording starting, from nobody in the call. */
   system?: boolean;
   content: string;
+  /** Pictures and files sent with it, in the order they were chosen. */
+  files?: MeetingChatFile[];
   createdAt: string;
+}
+
+/** A picture or file in a meeting's chat. Where it is kept is never sent. */
+export interface MeetingChatFile {
+  id: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/** A meeting's chat, and the largest file it takes (0: files cannot be shared on this server). */
+export interface MeetingChat {
+  messages: MeetingChatMessage[];
+  maxFileBytes?: number;
+}
+
+/** A file about to be shared in a meeting's chat. */
+export interface NewMeetingFile {
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
+/** Where to put a new meeting file's bytes: one PUT, with exactly the size declared. */
+export interface PreparedMeetingFile {
+  id: string;
+  uploadUrl: string;
+  headers: Record<string, string>;
+  expiresAt: string;
+  maxBytes: number;
 }
 
 export const callsApi = {
   /** The meeting's chat: while it is on for whoever may join, afterwards for whoever may read its log. */
-  chat: (id: string) => api.get<{ messages: MeetingChatMessage[] }>(`/calls/${id}/chat`),
-  sendChat: (id: string, content: string) => api.post<MeetingChatMessage>(`/calls/${id}/chat`, { content }),
+  chat: (id: string) => api.get<MeetingChat>(`/calls/${id}/chat`),
+  sendChat: (id: string, content: string, files: string[] = []) =>
+    api.post<MeetingChatMessage>(`/calls/${id}/chat`, { content, files }),
+  /** Somewhere to put a file about to be shared in the meeting's chat. */
+  prepareChatFile: (id: string, file: NewMeetingFile) => api.post<PreparedMeetingFile>(`/calls/${id}/chat/files`, file),
+  /** A short-lived link to a file in the meeting's chat, for whoever may read the chat. */
+  chatFileLink: (id: string, fileId: string, inline: boolean) =>
+    api.get<{ url: string }>(`/calls/${id}/chat/files/${fileId}`, { params: inline ? { inline: 1 } : undefined }),
+  /** Throws away a file added to the chat and not sent. */
+  discardChatFile: (id: string, fileId: string) => api.delete(`/calls/${id}/chat/files/${fileId}`),
   guestLink: (id: string) => api.get<GuestLink>(`/calls/${id}/guest-link`),
   /** passcode: a new one, '' for none, or left out to keep it. */
   setGuestLink: (id: string, data: { enabled: boolean; passcode?: string; newLink?: boolean }) =>
