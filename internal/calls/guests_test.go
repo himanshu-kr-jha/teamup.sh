@@ -144,7 +144,7 @@ func TestAGuestComesInByNameAndPasscodeOnlyWhileTheMeetingIsOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	grants, err := verifier.Verify(lkSecret)
+	_, grants, err := verifier.Verify(lkSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
