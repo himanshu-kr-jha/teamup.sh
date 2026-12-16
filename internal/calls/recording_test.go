@@ -814,7 +814,7 @@ func TestCallJSONNeverCarriesARecordingKey(t *testing.T) {
 	}
 	start := startRec(t, e.as(t, boss, "manager"), call.ID)
 	wantCode(t, start, http.StatusOK)
-	key := media.recorded[0].GetFile().GetFilepath()
+	key := media.recorded[0].GetFileOutputs()[0].GetFilepath()
 	if key == "" {
 		t.Fatal("no key")
 	}
@@ -847,7 +847,7 @@ func TestRecordingURLsAreShortLivedAndNamed(t *testing.T) {
 	wantCode(t, stopRec(t, e.as(t, a.boss, "manager"), a.call.ID), http.StatusOK)
 	e.mustDeliver(t, egressEndedEv(egressOf(1), a.call.RoomName, livekit.EgressStatus_EGRESS_COMPLETE, t0, t0.Add(time.Minute), 2048, ""))
 	rec := mustOneRecording(t, e.asOwner(t), a.call.ID)
-	key := media.recorded[0].GetFile().GetFilepath()
+	key := media.recorded[0].GetFileOutputs()[0].GetFilepath()
 
 	w := doJSON(t, e.as(t, a.boss, "manager"), http.MethodGet, callPath(a.call.ID, "/recordings/"+rec.ID+"/url"), "")
 	wantCode(t, w, http.StatusOK)
@@ -913,7 +913,7 @@ func TestDeletingARecordingRemovesEveryVersion(t *testing.T) {
 	e.exec(t, `INSERT INTO call_participants (call_id, user_id, role) VALUES ($1, $2, 'participant')`, a.call.ID, other)
 	wantCode(t, stopRec(t, e.as(t, a.boss, "manager"), a.call.ID), http.StatusOK)
 	e.mustDeliver(t, egressEndedEv(egressOf(1), a.call.RoomName, livekit.EgressStatus_EGRESS_COMPLETE, start, time.Now(), 2048, ""))
-	key := media.recorded[0].GetFile().GetFilepath()
+	key := media.recorded[0].GetFileOutputs()[0].GetFilepath()
 	rec := mustOneRecording(t, e.as(t, a.boss, "manager"), a.call.ID)
 	if !rec.MayDelete {
 		t.Errorf("the starter may delete it: %+v", rec)
@@ -1114,7 +1114,7 @@ func TestTheSweepDeletesExpiredRecordingsWithEveryVersion(t *testing.T) {
 	t0 := time.Now().Truncate(time.Second)
 	move := fixedClock(e, t0)
 	a, rec := readyRecording(t, e, media, t0, "Old news")
-	key := media.recorded[0].GetFile().GetFilepath()
+	key := media.recorded[0].GetFileOutputs()[0].GetFilepath()
 
 	move(89 * 24 * time.Hour)
 	_ = e.svc.SweepRecordings(context.Background())

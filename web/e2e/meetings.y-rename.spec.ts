@@ -102,8 +102,9 @@ test.describe('renaming a team', () => {
       await expect(teamRow(page, renamed)).toContainText('Does the renaming');
       await expect(page.getByText(first, { exact: true })).toHaveCount(0);
 
-      // The task board's team filter has the new name.
-      await openTasks(page);
+      // The task overview's team filter has the new name. Tasks opens on the
+      // board, which shows a team filter only to somebody running two teams.
+      await openTasks(page, '?tab=overview');
       await page.getByRole('combobox', { name: 'Filter by team' }).click();
       await page.getByRole('combobox', { name: 'Search teams' }).fill(renamed);
       await expect(page.getByRole('option', { name: renamed })).toBeVisible();

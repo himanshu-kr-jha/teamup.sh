@@ -33,7 +33,7 @@ func TestAnotherOrganizationCannotReachARecording(t *testing.T) {
 	if rec.Status != "ready" {
 		t.Fatalf("setup: %+v", rec)
 	}
-	key := media.recorded[0].GetFile().GetFilepath() //nolint:staticcheck // the tests read the key the same way elsewhere
+	key := media.recorded[0].GetFileOutputs()[0].GetFilepath()
 
 	// Not the list, nor a link to watch or download, nor deleting it.
 	wantCode(t, doJSON(t, foreign, http.MethodGet, callPath(a.call.ID, "/recordings"), ""), http.StatusNotFound)
