@@ -5,11 +5,10 @@ import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { cn } from '@/shared/utils/cn';
 import { api } from '@/shared/api/client';
 
-const TOTAL_STEPS = 6;
+const TOTAL_STEPS = 5;
 
 const MAX_LOGO_BYTES = 1024 * 1024;
 
@@ -17,10 +16,11 @@ const MAX_LOGO_BYTES = 1024 * 1024;
 // '/wizard/stepN', which matched no route, so Next led to a blank page.
 const stepPath = (step: number) => `/wizard/step/${step}`;
 
-// Screen 1 is the welcome text and screen 6 is the summary; neither submits.
-// The four screens in between map onto the backend's step1..step4, which is
-// the off-by-one that made "Next" on the welcome screen POST an empty
-// organization to /api/wizard/step1 and fail with a validation error.
+// Screen 1 is the welcome text and screen 5 is the summary; neither submits.
+// The three screens in between map onto the backend's step1, step2 and step4
+// (step3 was the authentication step and is gone), which is the off-by-one
+// that made "Next" on the welcome screen POST an empty organization to
+// /api/wizard/step1 and fail with a validation error.
 // Setup asks for a code the server prints in its log, so only whoever runs the
 // server can set it up. It arrives in the link (?setup=) or is typed on the
 // welcome screen, and goes with every step.
@@ -38,15 +38,17 @@ function initialSetupCode(): string {
 const stepEndpoint: Record<number, string> = {
   2: '/wizard/step1', // Organization
   3: '/wizard/step2', // Admin user
-  4: '/wizard/step3', // Authentication
-  5: '/wizard/step4', // Services
+  4: '/wizard/step4', // Services
 };
+
+// The screen that collects each backend step, for sending somebody back to one
+// the server says it is still missing.
+const screenForServerStep: Record<number, number> = { 1: 2, 2: 3, 4: 4 };
 
 const stepTitles = [
   'Welcome',
   'Organization',
   'Admin User',
-  'Authentication',
   'Services',
   'Complete',
 ];
@@ -74,15 +76,6 @@ interface FormData {
   adminName: string;
   adminEmail: string;
   adminPassword: string;
-  oidcProvider: string;
-  googleClientId: string;
-  googleClientSecret: string;
-  entraClientId: string;
-  entraClientSecret: string;
-  entraTenantId: string;
-  customIssuer: string;
-  customClientId: string;
-  customClientSecret: string;
   minioEndpoint: string;
   minioAccessKey: string;
   minioSecretKey: string;
@@ -104,15 +97,6 @@ const initialFormData: FormData = {
   adminName: '',
   adminEmail: '',
   adminPassword: '',
-  oidcProvider: 'custom',
-  googleClientId: '',
-  googleClientSecret: '',
-  entraClientId: '',
-  entraClientSecret: '',
-  entraTenantId: '',
-  customIssuer: '',
-  customClientId: '',
-  customClientSecret: '',
   minioEndpoint: '',
   minioAccessKey: '',
   minioSecretKey: '',
@@ -245,7 +229,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
       const missing: number[] | undefined = err.response?.data?.missingSteps;
       if (missing?.length) {
         setError('Your setup session expired. Please re-confirm the remaining details.');
-        navigate(stepPath(missing[0] + 1));
+        navigate(stepPath(screenForServerStep[missing[0]] ?? 2));
         return;
       }
       setError(err.response?.data?.error || 'Failed to complete setup. Please try again.');
@@ -286,7 +270,6 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
               {[
                 'Configure your organization',
                 'Create an admin account',
-                'Set up authentication (OIDC)',
                 'Connect external services (MinIO, LiveKit)',
                 'Start collaborating!'
               ].map((item, i) => (
@@ -389,49 +372,6 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
           <form onSubmit={handleSubmit} className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Authentication Provider</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="oidcProvider">Provider</Label>
-                  <Select value={formData.oidcProvider} onValueChange={v => setFormData({...formData, oidcProvider: v})}>
-                    <SelectTrigger id="oidcProvider" aria-label="Provider"><SelectValue placeholder="Select provider" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="google">Google Workspace</SelectItem>
-                      <SelectItem value="entra">Microsoft Entra ID</SelectItem>
-                      <SelectItem value="custom">Custom OIDC</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                {formData.oidcProvider === 'google' && (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <Field id="googleClientId" label="Client ID" value={formData.googleClientId} onChange={e => setFormData({...formData, googleClientId: e.target.value})} />
-                    <Field id="googleClientSecret" label="Client Secret" type="password" value={formData.googleClientSecret} onChange={e => setFormData({...formData, googleClientSecret: e.target.value})} />
-                  </div>
-                )}
-                {formData.oidcProvider === 'entra' && (
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <Field id="entraClientId" label="Client ID" value={formData.entraClientId} onChange={e => setFormData({...formData, entraClientId: e.target.value})} />
-                    <Field id="entraClientSecret" label="Client Secret" type="password" value={formData.entraClientSecret} onChange={e => setFormData({...formData, entraClientSecret: e.target.value})} />
-                    <Field id="entraTenantId" label="Tenant ID" value={formData.entraTenantId} onChange={e => setFormData({...formData, entraTenantId: e.target.value})} />
-                  </div>
-                )}
-                {formData.oidcProvider === 'custom' && (
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <Field id="customIssuer" label="Issuer URL" value={formData.customIssuer} onChange={e => setFormData({...formData, customIssuer: e.target.value})} />
-                    <Field id="customClientId" label="Client ID" value={formData.customClientId} onChange={e => setFormData({...formData, customClientId: e.target.value})} />
-                    <Field id="customClientSecret" label="Client Secret" type="password" value={formData.customClientSecret} onChange={e => setFormData({...formData, customClientSecret: e.target.value})} />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </form>
-        );
-      case 5:
-        return (
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <Card>
-              <CardHeader>
                 <CardTitle>MinIO (File Storage)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -497,7 +437,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
             </Card>
           </form>
         );
-      case 6:
+      case 5:
         return (
           <div className="space-y-8">
             <div className="text-center space-y-2">
@@ -520,7 +460,6 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                     ['Subdomain', formData.orgSubdomain],
                     ['Admin', formData.adminName],
                     ['Admin email', formData.adminEmail],
-                    ['Auth provider', formData.oidcProvider],
                     ['MinIO endpoint', formData.minioEndpoint],
                     ['MinIO bucket', formData.minioBucket],
                     ['LiveKit URL', formData.livekitUrl],
@@ -543,7 +482,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
 
   return (
     <div className="flex min-h-viewport bg-background">
-      <div className="flex-1 max-w-3xl mx-auto py-12 px-4">
+      <div className="min-w-0 flex-1 max-w-3xl mx-auto py-12 px-4">
         {/* Progress indicator */}
         <div className="mb-8">
           <div className="flex items-center justify-between mb-4">
@@ -570,7 +509,11 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
               </React.Fragment>
             ))}
           </div>
-          <div className="flex justify-between text-sm text-muted-foreground">
+          {/* Five labels of this width do not fit a phone: it names the current step instead. */}
+          <p className="text-center text-sm font-medium sm:hidden">
+            Step {currentStep} of {TOTAL_STEPS}: {stepTitles[currentStep - 1]}
+          </p>
+          <div className="hidden justify-between text-sm text-muted-foreground sm:flex">
             {stepTitles.map((title, i) => (
               <span key={i} className={cn(
                 'w-20 text-center',

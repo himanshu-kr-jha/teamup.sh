@@ -97,7 +97,7 @@ Fix:
 The wizard's `upsertConfig` goes through the same sealing.
 `internal/fieldwork` and `internal/calls/guest_email.go` read non-secret keys directly and are untouched.
 At boot, after migrations, a one-shot pass reseals every `is_secret` row that is still plain, logging how many it sealed.
-Without `TEAMUP_AUTH_SECRET`, values are stored plain as today and `TEAMUP_ENV=production` logs one Warn at boot naming the variable.
+Without `TEAMUP_AUTH_SECRET`, values are stored plain as today outside production; `TEAMUP_ENV=production` refuses to boot without it (owner decision 1).
 A new migration drops the three token columns from `linked_identities`; the SSO rebuild stores the provider subject only.
 
 1. Given `TEAMUP_AUTH_SECRET` is set, when an admin saves note-taker settings with an LLM key, then the `org_configs` row's raw `value` does not contain the key as a substring, and `GET` of the settings still reports a key is saved without returning it.
@@ -112,6 +112,8 @@ A new migration drops the three token columns from `linked_identities`; the SSO 
    Proven by a new assertion in internal/wizard/finalize_test.go and a new `TestStoredVAPIDKeysLoadWhenSealed` in cmd/teamup.
 6. Given the new migration, when it runs up and down, then `linked_identities` loses and regains the three token columns and no other column changes.
    Proven by the existing `TestEveryDownMigrationStepsBackCleanly` (cmd/teamup/migrate_test.go:607), which walks every migration, plus a new `TestLinkedIdentitiesKeepNoProviderTokens` asserting the columns are gone after up; the auth test that wrote tokens (internal/auth/auth_test.go:398-426) is updated to the new shape.
+7. Given `TEAMUP_ENV=production` and no `TEAMUP_AUTH_SECRET`, when the server starts, then it refuses to boot and the error names `TEAMUP_AUTH_SECRET` (owner decision 1).
+   Proven by a new case in `TestServerConfigRejectsUnusableValues` and, end to end, in `TestServerRefusesToBootOnAnUnusableProductionSetting`.
 
 ## 5. Configuration validated per environment (ticket 46)
 
@@ -337,7 +339,7 @@ Fix: rewrite each stale row to what the code does, replace `file.go:NNN` referen
 - Section 1: the handler keeps accepting `""` for "make this a root", so the web admin page needs no change.
 - Section 2: org-scoping is done by adding an `orgID` parameter, not by a separate lookup, because every caller already holds the org.
 - Section 3: metrics move to a second listener on `127.0.0.1:9091` by default rather than gaining a token, so nothing scrapes it on the single-VM deploy until an operator opts in; Helm opts in on `0.0.0.0:9091` inside the cluster.
-- Section 4: without `TEAMUP_AUTH_SECRET` secrets stay plain with a production Warn, rather than refusing to store them, so no existing install loses its note-taker or SMTP settings on upgrade (see the question below).
+- Section 4: without `TEAMUP_AUTH_SECRET` secrets stay plain outside production, rather than refusing to store them; production refuses to boot without it (owner decision 1).
 - Section 4: the `linked_identities` token columns are dropped, not sealed, because nothing writes them and a login-only SSO does not need provider tokens.
 - Section 4: existing `oidc` rows are resealed, not deleted, so the data is protected and nothing is destroyed.
 - Section 5: accepted `TEAMUP_ENV` values are `development`, `test` and `production`; there is no `staging`, because no file in the repo uses one.
@@ -349,13 +351,17 @@ Fix: rewrite each stale row to what the code does, replace `file.go:NNN` referen
 - Section 12: the CI lint gate is a step in the existing `lint` job with the action's cache, not a new job.
 - Section 14: correlation IDs are wired, not deleted, and `X-Request-ID` from outside is trusted only when it is short and plain.
 
-## Questions for the owner
+## Owner decisions
 
-1. Should `TEAMUP_ENV=production` refuse to boot without `TEAMUP_AUTH_SECRET`?
-   `setup.sh` generates one and GitHub integrations already need it, so the live server almost certainly has it, but a customer install made another way might not, and once set it can never be removed.
-   The spec's default is a Warn, not a refusal.
-2. Is the `TEAMUP_BASE_URL` must-be-`https` rule on production right for every customer, or does any install terminate TLS somewhere that makes the app's own base URL `http`?
-   The spec's default refuses `http` on production.
+Recorded 2026-12-13.
+They answer the questions this spec asked and change sections 4 and 5 where they differed from the defaults.
+
+1. `TEAMUP_ENV=production` refuses to boot without `TEAMUP_AUTH_SECRET`.
+   The error names the variable and how to generate one.
+   This replaces the Warn the spec proposed in section 4, and adds criterion 4.7.
+2. `TEAMUP_ENV=production` refuses a plain-http `TEAMUP_BASE_URL`, and one whose host is `localhost`, `127.0.0.1` or `::1`.
+   This is the rule in section 5 as written.
+3. Everything else follows the spec's own defaults, listed under "Defaults chosen without asking".
 
 ## Out of scope
 

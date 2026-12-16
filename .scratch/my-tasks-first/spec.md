@@ -16,7 +16,7 @@ Today `mine` is only filled when the caller asked for `scope=mine`; the "All tas
 Followers are rows in `task_watchers`; the detail page calls this "Follow this task" / "Stop following", and the board calls it "Added".
 The list is capped at `maxListedTasks = 1000`, chosen open work first, then the most recent finished work, with no paging.
 On a phone the board shows one column at a time, picked from pills with counts.
-Theme tokens live in `web/src/index.css` (`--primary: 239 84% 67%` in both themes, `--card`, `--muted-foreground`, `--border`), and dark mode is the `dark` class (`tailwind.config.ts` `darkMode: 'class'`).
+Theme tokens live in `web/src/styles/globals.css` (`--primary: 239 84% 67%` in both themes, `--card`, `--muted-foreground`, `--border`), and dark mode is the `dark` class (`tailwind.config.ts` `darkMode: 'class'`).
 
 ## Owner decisions
 
@@ -32,6 +32,14 @@ Quoted from the owner's request of 2026-12-13 (lightly cleaned):
 
 This settles ticket 33: an unscoped `GET /api/tasks` returning the whole organization, and any member opening any task, are the intended product, not a bug.
 
+Decided by the owner on 2026-12-13, answering the open question about where the Tasks tab lands:
+
+- The Tasks tab itself opens on the Board, scope "All tasks", with the person's own tasks on top and styled as theirs (the design below).
+  Overview stays reachable as a tab (`?tab=overview`) but is no longer the landing page.
+  This holds for everybody, an employee (`self` scope) and a manager alike, and an unknown or not-allowed `tab` falls back to the Board too.
+- Every member may see and open every task in their organization (as above).
+- Everything else follows this spec's own defaults ("Defaults chosen without asking").
+
 ## Design
 
 ### Where it applies
@@ -42,7 +50,7 @@ The scope you pick is kept per person on this device, the same way "Which of my 
 The board also reads and writes the scope in the address, `?tab=board&scope=mine|team|all`, so a link or a test can open a given scope; the address wins over the remembered choice.
 "Yours first" and the "yours" styling apply on "All tasks" and on "Team tasks", the two scopes that mix your work with other people's.
 "My tasks" is unchanged: every card there is yours, so painting every card would say nothing; its chips keep saying how each is yours on "All of mine".
-The Tasks page itself still opens on Overview (see "Defaults chosen without asking" and the open question).
+The Tasks page itself now opens on the Board (owner decision 2026-12-13): `/tasks` with no `tab` shows the Board on "All tasks"; Overview is the first tab still, reached with a click or `?tab=overview`.
 
 ### What counts as yours
 
@@ -132,7 +140,8 @@ Every criterion names the test that proves it; a new test name is the one to cre
 
 1. Given Alice, a member who manages nobody and is not an organization admin, and a task between two other people in her organization,
    When she calls `GET /api/tasks` with no scope and `GET /api/tasks/:id` for that task,
-   Then the list contains the task and the read answers 200, each with `can.edit` false.
+   Then the list contains the task and the read answers 200, each carrying `can` with `delete` and `reassign` false (she has no authority over its people).
+   `can.edit` stays true as today: any member may change a task's own fields (`attachAbilities`), and this work does not change that.
    Test: `TestEveryMemberMayListAndOpenEveryTaskInTheirOrganization` (`internal/tasks/routes_test.go`).
 2. Given the same task,
    When a member of another organization lists tasks or asks for it by id,
@@ -210,8 +219,9 @@ Every criterion names the test that proves it; a new test name is the one to cre
     Then her cards come first across the whole list, followed by the "Everyone else" divider and the rest.
     Test: `the list layout puts yours first too` (`web/e2e/dashboard.y-minefirst.spec.ts`).
 18. Given Mia on "Team tasks",
-    When the board shows her team's work and one task of the team is assigned to her,
-    Then that card is first in its column, striped and chipped, as on "All tasks".
+    When the board shows her team's work and one task of the team (assigned to Alice) is one she follows,
+    Then that card is first in its column, striped and chipped "Following", as on "All tasks".
+    (The e2e seed has Mia manage Backend without being a member of it, so a team task cannot be assigned to her there; "assigned" on Team tasks is proven by criterion 5.)
     Test: `Team tasks puts yours first too` (`web/e2e/dashboard.y-minefirst.spec.ts`).
 19. Given Mia on "My tasks" with "All of mine",
     When the board shows,
@@ -246,21 +256,36 @@ Every criterion names the test that proves it; a new test name is the one to cre
 
 25. Given the existing board, dashboard and task specs,
     When `make check` runs,
-    Then they pass; a spec that asserted the counts or contents of the old default ("My tasks") is changed only to open `?tab=board&scope=mine`, with its assertions otherwise unchanged.
+    Then they pass; a spec that asserted the counts or contents of the old default ("My tasks") is changed only to open `?tab=board&scope=mine`, and a spec that relied on `/tasks` landing on Overview is changed only to open `?tab=overview`, with their assertions otherwise unchanged.
     Tests: `web/e2e/dashboard.spec.ts` sections 5a and 7, `web/e2e/dashboard.y-blockedon.spec.ts`, `web/e2e/meetings.y-mytasks.spec.ts`, `web/e2e/meetings.y-tasknews.spec.ts`, `web/e2e/meetings.y-tasklong.spec.ts`, `web/e2e/meetings.y-ux.spec.ts`, `web/e2e/meetings.y-shortcuts.spec.ts`, `web/e2e/responsive.spec.ts`, and all of `go test ./internal/tasks/...`.
 26. Given the Overview, By person, Scrum, History and Contribution tabs,
     When this ships,
-    Then they are unchanged, and `GET /tasks/dashboard` still limits an employee to their own work.
+    Then they are unchanged once opened by their `tab` (Overview now by `?tab=overview`), and `GET /tasks/dashboard` still limits an employee to their own work.
     Test: `web/e2e/dashboard.spec.ts` section 1 (`Alice: two tabs, her tasks, nobody else` and `asking the API for somebody else's work shows nothing of theirs`) and `internal/tasks/dashboard_test.go`, unchanged and passing.
 27. Given the new spec runs alongside the others on one seeded server,
     When it creates tasks,
     Then it names them with a timestamp, finds cards by those names rather than by counts of the whole organization, and deletes what it made in `afterAll`, as `meetings.y-mytasks.spec.ts` does.
     Test: review of `web/e2e/dashboard.y-minefirst.spec.ts`, and it passing three times in a row with `--repeat-each=3`.
 
+### Tasks page lands on the Board (owner decision 2026-12-13)
+
+28. Given an address with no `tab`, an unknown `tab`, or a `tab` the person's scope does not allow,
+    When the Tasks page resolves which tab to show,
+    Then it is the Board; a known, allowed `tab` (including `overview`) is still honoured, and with the scope still unknown a real tab is honoured.
+    Test: `opens on the Board` in `web/src/features/tasks/dashboard/logic.test.ts` (replacing the old `opens on Overview`), plus the existing resolveTab cases there updated from `overview` to `board` as the fallback.
+29. Given Alice, an employee, and Mia, a manager, with nothing remembered,
+    When each opens `/tasks` with no query,
+    Then the "Task views" tab strip has "Board" selected, the Board's "All tasks" scope is selected, Mia's own task is first in its column with its chip, and "Overview" is still a tab that, when clicked, shows the Overview and puts `tab=overview` in the address.
+    Test: `the Tasks tab opens on the Board, and Overview is a tab away` (`web/e2e/dashboard.y-minefirst.spec.ts`).
+30. Given the phone (`as('mia', { phone: 'android' })`),
+    When she opens `/tasks` with no query,
+    Then the Board with "All tasks" is what she sees, with no horizontal scroll.
+    Test: same test as 23 (it opens `/tasks` with no query).
+
 ## Defaults chosen without asking
 
 - The Board opens on "All tasks" (it was "My tasks"), and the choice is remembered per person per device.
-- The Tasks page still lands on Overview; only the Board's first view changes.
+- (Superseded by the owner decision of 2026-12-13: the Tasks page lands on the Board, not Overview.)
 - "Created by you for somebody else" is not yours for ordering and colour on "All tasks" and "Team tasks"; follow it to bring it up.
 - "Assigned to you" includes a task you raised that nobody is assigned to yet, as "My tasks" already does.
 - Yours first and the colour apply on "All tasks" and "Team tasks", not on "My tasks".

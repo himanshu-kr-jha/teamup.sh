@@ -28,7 +28,7 @@ async function pickOption(page: Page, trigger: Locator, option: string) {
 test.describe('1. employee sees only their own work', () => {
   test('Alice: two tabs, her tasks, nobody else', async ({ as }) => {
     const { page } = await as('alice');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
 
     await expect(tabNames(page)).toHaveText(['Overview', 'Board']);
     await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
@@ -49,15 +49,15 @@ test.describe('1. employee sees only their own work', () => {
     await expect(page.getByLabel('Filter by team')).toHaveCount(0);
   });
 
-  test('Alice: a deep link to the scrum tab falls back to Overview', async ({ as }) => {
+  test('Alice: a deep link to the scrum tab falls back to the Board', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/tasks?tab=scrum');
     await expect(tabNames(page)).toHaveText(['Overview', 'Board']);
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toHaveCount(0);
     for (const tab of ['person', 'history', 'contribution']) {
       await page.goto(`/tasks?tab=${tab}`);
-      await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
     }
   });
 
@@ -100,7 +100,7 @@ test.describe('1. employee sees only their own work', () => {
 test.describe('2. manager sees the people on their teams', () => {
   test('Mia: six tabs; Alice, Ann and Pat but not Sam', async ({ as }) => {
     const { page } = await as('mia');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(tabNames(page)).toHaveText(SIX_TABS);
 
     await expect(overviewRow(page, 'Alice Archer')).toBeVisible();
@@ -121,7 +121,7 @@ test.describe('2. manager sees the people on their teams', () => {
 
   test('Mia: the team filter includes the nested team and narrows to it', async ({ as }) => {
     const { page } = await as('mia');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     const filter = page.getByLabel('Filter by team');
     await filter.click();
     await expect(page.getByRole('option')).toHaveText(['All teams', 'Backend', 'Platform']);
@@ -179,7 +179,7 @@ test.describe('3. the scrum summary is live', () => {
     await expect(scrumCard(mia.page, 'Alice Archer')).toBeVisible();
 
     const title = `Alice live task ${Date.now()}`;
-    await openTasks(alice.page);
+    await openTasks(alice.page, '?tab=overview');
     await createTaskInUi(alice.page, { title, assignee: PEOPLE.alice.name });
     await expect(alice.page.getByRole('link', { name: title })).toBeVisible();
 
@@ -221,7 +221,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     await alice.page.getByRole('menuitem', { name: 'Mark Done' }).click();
     expect((await saved).ok()).toBe(true);
 
-    await openTasks(alice.page);
+    await openTasks(alice.page, '?tab=overview');
     await expect(alice.page.getByRole('heading', { name: /^Completed/ })).toBeVisible();
     expect((await tileCounts(alice.page)).completed).toBe(1);
     // An employee's completed work is the last 7 days, whatever scrums exist.
@@ -298,7 +298,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     await expect(scrumCard(mia.page, 'Alice Archer')).toBeVisible();
 
     const title = `Alice after scrum ${Date.now()}`;
-    await openTasks(alice.page);
+    await openTasks(alice.page, '?tab=overview');
     await createTaskInUi(alice.page, { title, assignee: PEOPLE.alice.name });
 
     const fresh = scrumCard(mia.page, 'Alice Archer').locator('td', { hasText: title });
@@ -365,7 +365,7 @@ test.describe('5b. contribution', () => {
 test.describe('6. owner sees the whole organization', () => {
   test('org view with the team filter', async ({ as }) => {
     const { page } = await as('owner');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(tabNames(page)).toHaveText(SIX_TABS);
     for (const name of ['Alice Archer', 'Ann Idle', 'Pat Platform', 'Sam Sales']) {
       await expect(overviewRow(page, name)).toBeVisible();
@@ -455,7 +455,7 @@ test.describe('7. board', () => {
 test.describe('8. audit items that never met a real browser', () => {
   test('30: logging out lands on /login, stays signed out, and leaves nothing of the last person', async ({ as }) => {
     const { page, context } = await as('alice');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: TASKS.aliceSpec })).toBeVisible();
 
     await page.getByRole('button', { name: 'User menu' }).click();
@@ -465,7 +465,7 @@ test.describe('8. audit items that never met a real browser', () => {
     // Reload and a direct visit: still signed out.
     await page.reload();
     await expect(page).toHaveURL(/\/login/);
-    await page.goto('/tasks');
+    await page.goto('/tasks?tab=overview');
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByText(TASKS.aliceSpec)).toHaveCount(0);
     // Back does not resurrect the page.
@@ -493,7 +493,7 @@ test.describe('8. audit items that never met a real browser', () => {
     await page.getByRole('button', { name: /^sign in$/i }).click();
     // The last address asked for while signed out was /tasks, so that is where sign-in goes.
     await expect(page).toHaveURL(/\/tasks/);
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: TASKS.samCalls })).toBeVisible();
     await expect(page.getByText(TASKS.aliceSpec)).toHaveCount(0);
     await expect(page.getByText('Alice Archer')).toHaveCount(0);
@@ -626,7 +626,7 @@ test.describe('8. audit items that never met a real browser', () => {
     });
 
     // Pat is on the tasks page, so the conversation is not in front of her.
-    await openTasks(pat.page);
+    await openTasks(pat.page, '?tab=overview');
     await alice.page.goto(`/chat/${channelId}`);
     const original = `typo ${Date.now()}`;
     const composer = alice.page.getByLabel('Message', { exact: true });
@@ -695,7 +695,7 @@ test.describe('9. due today is not overdue', () => {
     await signIn(page, { email: `tess${stamp}@e2e.test`, password: PEOPLE.alice.password });
 
     const title = `Due today ${stamp}`;
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await createTaskInUi(page, { title, assignee: `Tess Today ${stamp}`, dueDay: localDay(0) });
 
     // The card on the board.
@@ -706,7 +706,7 @@ test.describe('9. due today is not overdue', () => {
     await expect.soft(card).toContainText(/Due /);
 
     // The dashboard count and the row.
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: title }).first()).toBeVisible();
     expect.soft((await tileCounts(page)).overdue, 'Overdue tile').toBe(0);
     await expect.soft(page.getByRole('heading', { name: /^Overdue/ })).toHaveCount(0);
@@ -734,7 +734,7 @@ test.describe('52. a due date set on the task page', () => {
     await signIn(page, { email: `dana${stamp}@e2e.test`, password: PEOPLE.alice.password });
 
     const title = `No date yet ${stamp}`;
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await createTaskInUi(page, { title, assignee: `Dana Day ${stamp}` });
     await page.getByRole('link', { name: title }).first().click();
 
@@ -745,7 +745,7 @@ test.describe('52. a due date set on the task page', () => {
     await page.reload();
     await expect(page.getByTestId('due-date')).toHaveText(today);
 
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: title }).first()).toBeVisible();
     expect((await tileCounts(page)).overdue).toBe(0);
     await expect(page.locator('li', { hasText: title }).first()).not.toContainText(/overdue/i);
@@ -759,7 +759,7 @@ test.describe('53. a due date can be changed and removed', () => {
   test('change it, remove it, and somebody who may not edit sees it read-only', async ({ as }) => {
     const { page } = await as('alice');
     const title = `Movable date ${Date.now()}`;
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await createTaskInUi(page, { title, assignee: PEOPLE.alice.name, dueDay: localDay(2) });
     await page.getByRole('link', { name: title }).first().click();
     await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(2)));
@@ -813,7 +813,7 @@ test.describe('51. the chosen theme', () => {
 
   test('the header toggle starts from the theme on screen, and a click saves the new choice', async ({ as }) => {
     const { page } = await as('alice', { theme: 'dark' });
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
 
@@ -840,7 +840,7 @@ test.describe('polish. the tab strip on a phone', () => {
 
   test('says there is more, and every tab can be reached', async ({ as }) => {
     const { page } = await as('mia', { width: 375, height: 812 });
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(tabNames(page)).toHaveText(SIX_TABS);
     await expect(fade(page, 'right')).toBeVisible();
     await expect(fade(page, 'left')).toHaveCount(0);
@@ -865,7 +865,7 @@ test.describe('polish. the tab strip on a phone', () => {
 
   test('nothing is drawn on a screen where all the tabs fit', async ({ as }) => {
     const { page } = await as('mia');
-    await openTasks(page);
+    await openTasks(page, '?tab=overview');
     await expect(fade(page, 'right')).toHaveCount(0);
     await expect(fade(page, 'left')).toHaveCount(0);
   });
@@ -913,7 +913,7 @@ test.describe('54. forgotten password', () => {
     await member.page.getByLabel('Password').fill(temporary);
     await member.page.getByRole('button', { name: /^sign in$/i }).click();
     await expect(member.page).toHaveURL(/\/change-password/);
-    await member.page.goto('/tasks');
+    await member.page.goto('/tasks?tab=overview');
     await expect(member.page).toHaveURL(/\/change-password/);
     await member.page.getByLabel('Temporary password').fill(temporary);
     await member.page.getByLabel('New password', { exact: true }).fill(newPassword);

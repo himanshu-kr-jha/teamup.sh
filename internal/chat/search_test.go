@@ -2,10 +2,16 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/testsupport"
@@ -93,6 +99,16 @@ func TestSearchOnlyReturnsReadableChannels(t *testing.T) {
 	if len(theirs) != 0 {
 		t.Errorf("a non-member must not find a private channel's messages, got %d", len(theirs))
 	}
+
+	// Section 1, criterion 20: the same with a date range set.
+	from, to := todayRange()
+	dated := url.Values{"q": {"runway"}, "dateFrom": {from}, "dateTo": {to}}
+	if got := searchHTTP(t, asMember(t, svc, org.ID.String(), org.OwnerID.String()), dated); len(got.Results) != 1 {
+		t.Errorf("with dates, a member should still find it, got %d", len(got.Results))
+	}
+	if got := searchHTTP(t, asMember(t, svc, org.ID.String(), outsider.String()), dated); len(got.Results) != 0 {
+		t.Errorf("with dates, a non-member found a private channel's message: %+v", got.Results)
+	}
 }
 
 func TestSearchIncludesPublicChannelsForNonMembers(t *testing.T) {
@@ -136,6 +152,14 @@ func TestSearchNeverCrossesOrganizations(t *testing.T) {
 	}
 	if len(results) != 0 {
 		t.Errorf("search leaked another organization's messages: %+v", results)
+	}
+
+	// Section 1, criterion 20: the same with a date range set.
+	from, to := todayRange()
+	got := searchHTTP(t, asMember(t, svc, mine.ID.String(), mine.OwnerID.String()),
+		url.Values{"q": {"secret"}, "dateFrom": {from}, "dateTo": {to}})
+	if len(got.Results) != 0 {
+		t.Errorf("with dates, search leaked another organization's messages: %+v", got.Results)
 	}
 }
 
@@ -235,6 +259,38 @@ func TestSearchIsPaged(t *testing.T) {
 		t.Error("the second page should not repeat the first")
 	}
 	_ = uuid.Nil
+
+	// Section 1, criterion 4: thirty matches, read 25 at a time, say whether
+	// more exist and never repeat one.
+	for i := 5; i < 30; i++ {
+		if _, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "repeated keyword here", nil, nil, false); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	r := asMember(t, svc, org.ID.String(), org.OwnerID.String())
+	first := searchHTTP(t, r, url.Values{"q": {"keyword"}, "limit": {"25"}})
+	if len(first.Results) != 25 {
+		t.Errorf("first page: got %d results, want 25", len(first.Results))
+	}
+	if first.HasMore == nil || !*first.HasMore {
+		t.Errorf("first page: hasMore should be true, got %v", first.HasMore)
+	}
+	rest := searchHTTP(t, r, url.Values{"q": {"keyword"}, "limit": {"25"}, "offset": {"25"}})
+	if len(rest.Results) != 5 {
+		t.Errorf("second page: got %d results, want 5", len(rest.Results))
+	}
+	if rest.HasMore == nil || *rest.HasMore {
+		t.Errorf("second page: hasMore should be false, got %v", rest.HasMore)
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, r := range first.Results {
+		seen[r.ID] = true
+	}
+	for _, r := range rest.Results {
+		if seen[r.ID] {
+			t.Errorf("message %s is on both pages", r.ID)
+		}
+	}
 }
 
 // ts_headline does not escape the content it highlights, so HTML delimiters
@@ -262,6 +318,17 @@ func TestSearchHighlightDoesNotEmitHTML(t *testing.T) {
 	}
 	if !strings.Contains(results[0].Highlight, HighlightStart) {
 		t.Errorf("expected the sentinel delimiter, got %q", results[0].Highlight)
+	}
+
+	// Section 1, criterion 20: the same with a date range set.
+	from, to := todayRange()
+	got := searchHTTP(t, asMember(t, svc, org.ID.String(), org.OwnerID.String()),
+		url.Values{"q": {"deployment"}, "dateFrom": {from}, "dateTo": {to}})
+	if len(got.Results) != 1 {
+		t.Fatalf("with dates: expected one result, got %d", len(got.Results))
+	}
+	if strings.Contains(got.Results[0].Highlight, "<mark>") || !strings.Contains(got.Results[0].Highlight, HighlightStart) {
+		t.Errorf("with dates the highlight must still be the sentinel, not HTML: %q", got.Results[0].Highlight)
 	}
 }
 
@@ -449,5 +516,191 @@ func TestFileSearchNeverCrossesOrganizations(t *testing.T) {
 	}
 	if len(results) != 0 {
 		t.Errorf("found another organization's file: %+v", results)
+	}
+}
+
+// ── Product gaps, December: search opens the message (section 1) ─────────
+
+type searchHit struct {
+	ID           uuid.UUID  `json:"id"`
+	ChannelID    uuid.UUID  `json:"channelId"`
+	Content      string     `json:"content"`
+	Highlight    string     `json:"highlight"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ThreadRootID *uuid.UUID `json:"threadRootId"`
+}
+
+type searchAnswer struct {
+	Results []searchHit `json:"results"`
+	HasMore *bool       `json:"hasMore"`
+	raw     map[string]any
+}
+
+// searchRaw asks GET /api/search/messages as the router's caller.
+func searchRaw(t *testing.T, r *gin.Engine, q url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/search/messages?"+q.Encode(), nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func searchHTTP(t *testing.T, r *gin.Engine, q url.Values) searchAnswer {
+	t.Helper()
+	w := searchRaw(t, r, q)
+	if w.Code != http.StatusOK {
+		t.Fatalf("search %v: got %d %s", q, w.Code, w.Body.String())
+	}
+	var out searchAnswer
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode %s: %v", w.Body.String(), err)
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out.raw)
+	return out
+}
+
+// todayRange is a range around now, as the client sends a "today" filter.
+func todayRange() (string, string) {
+	now := time.Now().UTC()
+	return now.Add(-24 * time.Hour).Format(time.RFC3339Nano), now.Add(24 * time.Hour).Format(time.RFC3339Nano)
+}
+
+// Section 1, criterion 1.
+func TestSearchSaysWhichThreadAReplyIsIn(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
+
+	root, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "the zeppelin plan", nil, nil, false)
+	if err != nil {
+		t.Fatalf("root: %v", err)
+	}
+	reply, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "a zeppelin reply", &root.ID, nil, false)
+	if err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+
+	got := searchHTTP(t, asMember(t, svc, org.ID.String(), org.OwnerID.String()), url.Values{"q": {"zeppelin"}})
+	if len(got.Results) != 2 {
+		t.Fatalf("want the root and the reply, got %d", len(got.Results))
+	}
+	var rawResults []map[string]any
+	if rs, ok := got.raw["results"].([]any); ok {
+		for _, r := range rs {
+			if m, ok := r.(map[string]any); ok {
+				rawResults = append(rawResults, m)
+			}
+		}
+	}
+	for i, hit := range got.Results {
+		switch hit.ID {
+		case reply.ID:
+			if hit.ThreadRootID == nil || *hit.ThreadRootID != root.ID {
+				t.Errorf("the reply should carry threadRootId %s, got %v", root.ID, hit.ThreadRootID)
+			}
+		case root.ID:
+			if i < len(rawResults) {
+				if _, has := rawResults[i]["threadRootId"]; has {
+					t.Errorf("a top-level hit carries no threadRootId, got %v", rawResults[i]["threadRootId"])
+				}
+			}
+		default:
+			t.Errorf("an unexpected hit: %+v", hit)
+		}
+	}
+}
+
+// Section 1, criterion 2.
+func TestSearchCanBeNarrowedToADateRange(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
+
+	middle := time.Now().UTC().AddDate(0, 0, -5).Truncate(24 * time.Hour)
+	from := middle                                    // start of the middle day
+	to := middle.Add(24*time.Hour - time.Millisecond) // end of the middle day
+	at := func(content string, when time.Time) uuid.UUID {
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO messages (org_id, channel_id, user_id, content, created_at)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id`, org.ID, ch, org.OwnerID, content, when).Scan(&id); err != nil {
+			t.Fatalf("seed %q: %v", content, err)
+		}
+		return id
+	}
+	at("marmalade on the day before", middle.AddDate(0, 0, -1).Add(12*time.Hour))
+	at("marmalade on the day after", middle.AddDate(0, 0, 1).Add(12*time.Hour))
+	justBefore := at("marmalade one millisecond early", from.Add(-time.Millisecond))
+	justAfter := at("marmalade one millisecond late", to.Add(time.Millisecond))
+	inside := map[uuid.UUID]bool{
+		at("marmalade at the first instant", from):        true,
+		at("marmalade at noon", middle.Add(12*time.Hour)): true,
+		at("marmalade at the last instant", to):           true,
+	}
+
+	r := asMember(t, svc, org.ID.String(), org.OwnerID.String())
+	all := searchHTTP(t, r, url.Values{"q": {"marmalade"}})
+	if len(all.Results) != 7 {
+		t.Fatalf("precondition: all seven match without dates, got %d", len(all.Results))
+	}
+	got := searchHTTP(t, r, url.Values{
+		"q":        {"marmalade"},
+		"dateFrom": {from.Format("2006-01-02T15:04:05.000Z07:00")},
+		"dateTo":   {to.Format("2006-01-02T15:04:05.000Z07:00")},
+	})
+	if len(got.Results) != len(inside) {
+		t.Errorf("want only the middle day's %d messages, got %d", len(inside), len(got.Results))
+	}
+	for _, hit := range got.Results {
+		if !inside[hit.ID] {
+			t.Errorf("outside the range: %q at %s", hit.Content, hit.CreatedAt)
+		}
+		if hit.ID == justBefore || hit.ID == justAfter {
+			t.Errorf("a message one millisecond outside a bound came back: %q", hit.Content)
+		}
+	}
+}
+
+// Section 1, criterion 3.
+func TestSearchRefusesAnImpossibleDateRange(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	r := asMember(t, svc, org.ID.String(), org.OwnerID.String())
+
+	fields := func(w *httptest.ResponseRecorder) map[string]string {
+		var body struct {
+			Error  string            `json:"error"`
+			Fields map[string]string `json:"fields"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		return body.Fields
+	}
+
+	w := searchRaw(t, r, url.Values{"q": {"anything"}, "dateFrom": {"last tuesday"}})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("a malformed dateFrom: want 400, got %d %s", w.Code, w.Body.String())
+	}
+	if fields(w)["dateFrom"] == "" {
+		t.Errorf("a malformed dateFrom should be named in fields.dateFrom: %s", w.Body.String())
+	}
+
+	w = searchRaw(t, r, url.Values{"q": {"anything"}, "dateTo": {"2026-13-45"}})
+	if w.Code != http.StatusBadRequest || fields(w)["dateTo"] == "" {
+		t.Errorf("a malformed dateTo: want 400 with fields.dateTo, got %d %s", w.Code, w.Body.String())
+	}
+
+	w = searchRaw(t, r, url.Values{
+		"q":        {"anything"},
+		"dateFrom": {"2026-12-10T00:00:00Z"},
+		"dateTo":   {"2026-12-01T23:59:59.999Z"},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("dateFrom after dateTo: want 400, got %d %s", w.Code, w.Body.String())
+	}
+	f := fields(w)
+	if f["dateFrom"] == "" && f["dateTo"] == "" {
+		t.Errorf("dateFrom after dateTo should name dateFrom or dateTo: %s", w.Body.String())
 	}
 }

@@ -2,6 +2,7 @@ package calls
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -223,6 +224,99 @@ func TestListCallsFiltersByStatusAndChannel(t *testing.T) {
 	}
 	if len(byChannel) != 1 || byChannel[0].ID != inChannel.ID {
 		t.Errorf("channel filter wrong: %+v", byChannel)
+	}
+
+	// Section 3, criterion 1 of product-gaps-dec: calls in two channels the
+	// reader is in, and one in a channel they are not in.
+	reader := testsupport.SeedUser(t, pool, org, "calls-reader@example.test", "member")
+	alpha := testsupport.SeedChannel(t, pool, org, "alpha", org.OwnerID, reader)
+	beta := testsupport.SeedChannel(t, pool, org, "beta", org.OwnerID, reader)
+	closed := testsupport.SeedChannel(t, pool, org, "closed", org.OwnerID)
+	inAlpha, err := svc.CreateCall(ctx, org.ID, reader, nil, "video", &alpha, nil)
+	if err != nil {
+		t.Fatalf("call in alpha: %v", err)
+	}
+	inBeta, err := svc.CreateCall(ctx, org.ID, reader, nil, "video", &beta, nil)
+	if err != nil {
+		t.Fatalf("call in beta: %v", err)
+	}
+	if _, err := svc.CreateCall(ctx, org.ID, org.OwnerID, nil, "video", &closed, nil); err != nil {
+		t.Fatalf("call in closed: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		channel uuid.UUID
+		want    uuid.UUID
+	}{{"alpha", alpha, inAlpha.ID}, {"beta", beta, inBeta.ID}} {
+		got, err := svc.ListCalls(ctx, org.ID, reader, "", &tc.channel)
+		if err != nil {
+			t.Fatalf("list %s: %v", tc.name, err)
+		}
+		if len(got) != 1 || got[0].ID != tc.want {
+			t.Errorf("%s: want only its call, got %+v", tc.name, got)
+		}
+	}
+	unreadable, err := svc.ListCalls(ctx, org.ID, reader, "", &closed)
+	if err != nil {
+		t.Fatalf("list closed: %v", err)
+	}
+	if len(unreadable) != 0 {
+		t.Errorf("a channel the reader is not in listed %d calls", len(unreadable))
+	}
+}
+
+// Section 3, criterion 2 of product-gaps-dec: every listed call says who started it.
+func TestListedCallsSayWhoStartedThem(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	pat := testsupport.SeedUser(t, pool, org, "pat-starter@example.test", "member")
+	if _, err := pool.Exec(ctx, `UPDATE users SET name = 'Pat Platform' WHERE id = $1`, pat); err != nil {
+		t.Fatal(err)
+	}
+	channel := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID, pat)
+	byPat, err := svc.CreateCall(ctx, org.ID, pat, nil, "video", &channel, []string{org.OwnerID.String()})
+	if err != nil {
+		t.Fatalf("pat's call: %v", err)
+	}
+	byOwner, err := svc.CreateCall(ctx, org.ID, org.OwnerID, nil, "audio", nil, []string{pat.String()})
+	if err != nil {
+		t.Fatalf("owner's call: %v", err)
+	}
+	var ownerName string
+	if err := pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, org.OwnerID).Scan(&ownerName); err != nil {
+		t.Fatal(err)
+	}
+
+	r := routerFor(t, svc, org.ID, pat, "member")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/calls", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Calls []map[string]any `json:"calls"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{
+		byPat.ID.String():   {pat.String(), "Pat Platform"},
+		byOwner.ID.String(): {org.OwnerID.String(), ownerName},
+	}
+	found := 0
+	for _, c := range body.Calls {
+		w, ok := want[fmt.Sprint(c["id"])]
+		if !ok {
+			continue
+		}
+		found++
+		if c["createdBy"] != w[0] || c["createdByName"] != w[1] {
+			t.Errorf("call %v: createdBy %v / createdByName %v, want %s / %s", c["id"], c["createdBy"], c["createdByName"], w[0], w[1])
+		}
+	}
+	if found != 2 {
+		t.Errorf("want both calls listed, found %d of 2: %s", found, w.Body.String())
 	}
 }
 

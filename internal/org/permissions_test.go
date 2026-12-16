@@ -223,3 +223,60 @@ func TestAddingAMemberGivesNoRoleBeyondYourOwn(t *testing.T) {
 		t.Errorf("importing an admin: %d %s", got.Code, got.Body.String())
 	}
 }
+
+// Section 4, criterion 3 of product-gaps-dec: whoever runs a team, or one
+// above it, may rename it; nobody else may.
+//
+//	Backend   (managed by the lead)
+//	└── Platform
+//	Sales
+func TestATeamIsRenamedByWhoeverRunsIt(t *testing.T) {
+	w := newPermissionWorld(t)
+	ctx := context.Background()
+	lead := testsupport.SeedUser(t, w.pool, w.org, "backend-lead@example.test", "member")
+	admin := testsupport.SeedUser(t, w.pool, w.org, "rename-admin@example.test", "admin")
+	asAdmin := w.as(t, admin)
+
+	created := func(body map[string]any) uuid.UUID {
+		t.Helper()
+		rec := w.do(t, asAdmin, http.MethodPost, "/api/teams", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %v: %d %s", body["name"], rec.Code, rec.Body.String())
+		}
+		var team struct {
+			ID uuid.UUID `json:"id"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &team)
+		return team.ID
+	}
+	backend := created(map[string]any{"name": "Backend", "managerId": lead.String()})
+	platform := created(map[string]any{"name": "Platform", "parentId": backend.String()})
+	sales := created(map[string]any{"name": "Sales"})
+
+	nameOf := func(id uuid.UUID) string {
+		teams, err := w.svc.ListTeams(ctx, w.org.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tm := range teams {
+			if tm.ID == id {
+				return tm.Name
+			}
+		}
+		return ""
+	}
+
+	asLead := w.as(t, lead)
+	if rec := w.do(t, asLead, http.MethodPatch, "/api/teams/"+platform.String(), map[string]any{"name": "Platform Core"}); rec.Code != http.StatusOK {
+		t.Errorf("the lead renaming Platform, under Backend: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	if got := nameOf(platform); got != "Platform Core" {
+		t.Errorf("Platform is called %q", got)
+	}
+	if rec := w.do(t, asLead, http.MethodPatch, "/api/teams/"+sales.String(), map[string]any{"name": "Not Sales"}); rec.Code != http.StatusForbidden {
+		t.Errorf("the lead renaming Sales: want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+	if got := nameOf(sales); got != "Sales" {
+		t.Errorf("a refused rename changed Sales to %q", got)
+	}
+}

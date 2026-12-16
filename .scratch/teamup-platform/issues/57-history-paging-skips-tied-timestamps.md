@@ -69,3 +69,5 @@ Test: TestPagingDoesNotSkipMessagesSharingATimestamp (internal/chat/history_inde
 Still missing: a malformed `before` or `beforeId` is still silently ignored rather than answered with 400 (internal/chat/routes.go:503-515).
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 10.
+
+2026-12-13, built in the December backend hardening batch (section 10): a malformed `before`, a malformed `beforeId`, or a `beforeId` without a `before` answers 400.

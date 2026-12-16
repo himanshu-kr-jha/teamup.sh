@@ -216,6 +216,47 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 			c.Environment = "production"
 			c.LiveKitAPISecret = "short-but-not-the-example"
 		}, "TEAMUP_LIVEKIT_API_SECRET"},
+
+		// Backend hardening, December 2026, section 5 and the owner's
+		// decisions of 2026-12-13. Each starts from a production setup that is
+		// otherwise right, so the one thing wrong is what the error must name.
+		{"production on the localhost default base URL", func(c *Config) {
+			productionDoneProperly(c)
+			c.BaseURL = "http://localhost:8080"
+		}, "TEAMUP_BASE_URL"},
+		{"production on a plain-http base URL", func(c *Config) {
+			productionDoneProperly(c)
+			c.BaseURL = "http://teamup.example.com"
+		}, "TEAMUP_BASE_URL"},
+		{"production on https localhost", func(c *Config) {
+			productionDoneProperly(c)
+			c.BaseURL = "https://localhost"
+		}, "TEAMUP_BASE_URL"},
+		{"production on https 127.0.0.1", func(c *Config) {
+			productionDoneProperly(c)
+			c.BaseURL = "https://127.0.0.1:8443"
+		}, "TEAMUP_BASE_URL"},
+		{"production on https ::1", func(c *Config) {
+			productionDoneProperly(c)
+			c.BaseURL = "https://[::1]"
+		}, "TEAMUP_BASE_URL"},
+		{"production with no auth secret", func(c *Config) {
+			productionDoneProperly(c)
+			c.AuthSecret = ""
+		}, "TEAMUP_AUTH_SECRET"},
+		{"an environment called prod", func(c *Config) { c.Environment = "prod" }, "TEAMUP_ENV"},
+		{"an environment called Production", func(c *Config) { c.Environment = "Production" }, "TEAMUP_ENV"},
+		{"an environment called staging", func(c *Config) { c.Environment = "staging" }, "TEAMUP_ENV"},
+		{"a websocket origin that is not a pattern", func(c *Config) {
+			c.AllowedWSOrigins = []string{"app.example.com", "[bad"}
+		}, "[bad"},
+		{"a websocket origin with a path", func(c *Config) {
+			c.AllowedWSOrigins = []string{"app.example.com/socket"}
+		}, "TEAMUP_ALLOWED_WS_ORIGINS"},
+		{"any websocket origin in production", func(c *Config) {
+			productionDoneProperly(c)
+			c.AllowedWSOrigins = []string{"*"}
+		}, "TEAMUP_ALLOWED_WS_ORIGINS"},
 	}
 
 	for _, tc := range tests {
@@ -270,6 +311,24 @@ func TestServerConfigAcceptsUsableValues(t *testing.T) {
 			c.AuthSecret = strings.Repeat("a1b2c3d4", 8)
 			c.LiveKitAPISecret = strings.Repeat("f00dcafe", 8)
 		}},
+
+		// Backend hardening, December 2026, section 5.
+		{"the test environment", func(c *Config) { c.Environment = "test" }},
+		{"development on the localhost default", func(c *Config) {
+			c.Environment = "development"
+			c.BaseURL = "http://localhost:8080"
+		}},
+		{"websocket origins that are patterns", func(c *Config) {
+			c.AllowedWSOrigins = []string{"app.example.com", "*.example.com", "localhost:5173"}
+		}},
+		{"any websocket origin in development", func(c *Config) {
+			c.Environment = "development"
+			c.AllowedWSOrigins = []string{"*"}
+		}},
+		{"production with explicit websocket origins", func(c *Config) {
+			productionDoneProperly(c)
+			c.AllowedWSOrigins = []string{"app.example.com"}
+		}},
 	}
 
 	for _, tc := range tests {
@@ -282,6 +341,16 @@ func TestServerConfigAcceptsUsableValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// productionDoneProperly is a production setup with nothing wrong in it, for
+// cases that then break exactly one thing.
+func productionDoneProperly(c *Config) {
+	c.Environment = "production"
+	c.BaseURL = "https://teamup.example.com"
+	c.AuthSecret = strings.Repeat("a1b2c3d4", 8)
+	c.LiveKitAPISecret = strings.Repeat("f00dcafe", 8)
+	c.InsecureCookies = false
 }
 
 // Validation is worth nothing if runServer never asks for it. This drives the

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { FormField } from '@/shared/components/FormField';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
@@ -15,6 +16,9 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   onCreated?: (taskId: string) => void;
 }
+
+/** The longest a task's title may be; the server holds the same number. */
+const MAX_TITLE = 500;
 
 const UNASSIGNED = 'unassigned';
 const NO_PROJECT = 'none';
@@ -44,6 +48,8 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
   );
   const assigneeOptions = usePersonOptions(users, { extra: [{ value: UNASSIGNED, label: 'Unassigned' }] });
 
+  const titleProblem = title.length > MAX_TITLE ? `At most ${MAX_TITLE} characters.` : '';
+
   const reset = () => {
     setTitle('');
     setDescription('');
@@ -64,7 +70,7 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
       title="New task"
       description="Only a title is required."
       submitLabel="Create task"
-      disabledReason={!title.trim() ? 'Give the task a title' : undefined}
+      disabledReason={titleProblem || (!title.trim() ? 'Give the task a title' : undefined)}
       onSubmit={async () => {
         const res = await tasksApi.create({
           title: title.trim(),
@@ -82,10 +88,9 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
         reset();
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor="taskTitle">Title</Label>
+      <FormField name="title" label="Title" error={titleProblem}>
         <Input id="taskTitle" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-      </div>
+      </FormField>
 
       <div className="space-y-2">
         <Label htmlFor="taskDescription">Description (optional)</Label>
@@ -145,10 +150,9 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
           />
         </div>
 
-        <div className="space-y-2">
-          <Label htmlFor="taskDueDate">Due date</Label>
+        <FormField name="dueDate" label="Due date">
           <Input id="taskDueDate" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
-        </div>
+        </FormField>
       </div>
     </FormDialog>
   );

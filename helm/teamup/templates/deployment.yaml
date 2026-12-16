@@ -56,6 +56,10 @@ spec:
             - name: http
               containerPort: {{ .Values.config.port }}
               protocol: TCP
+            # Prometheus metrics, on a port of their own that no Ingress routes to.
+            - name: metrics
+              containerPort: {{ .Values.config.metricsPort }}
+              protocol: TCP
           {{- with .Values.startupProbe }}
           startupProbe:
             {{- toYaml . | nindent 12 }}

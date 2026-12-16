@@ -45,6 +45,72 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-13-search',
+    date: '2026-12-13',
+    title: 'Search that opens the message',
+    changes: [
+      {
+        area: 'chat',
+        title: 'A search result opens the message itself',
+        body: 'Pick a message in the search box and the conversation opens at that message, scrolled to the middle and lit for a moment, however long ago it was written. A reply opens its thread beside the conversation at that reply. Scroll down to read on, or press Jump to the newest to go back; messages that arrive meanwhile wait behind that button and are counted on it.',
+      },
+      {
+        area: 'chat',
+        title: 'A search page with filters',
+        body: 'The last row of the search box, See all results, opens a page with every match. Narrow it by channel, person and day, show more results 25 at a time, and keep the filters in the address so Back and a reload find them again. On a phone the filters fold behind a Filters button.',
+        link: '/search',
+      },
+      {
+        area: 'chat',
+        title: 'Channel names are one of a kind',
+        body: 'A new channel cannot take the name of another one in your organization, whatever the case and whether or not you can see it, and a name is at most 80 characters. The form says what is wrong right under the Name field.',
+      },
+      {
+        area: 'meetings',
+        title: 'The calls list by channel, and fresh when a call ends',
+        body: 'Filter the calls list by channel, see who started each call, and watch a call turn to ended without reloading. A guest who joined by link sees the call renamed at once.',
+        link: '/calls',
+      },
+      {
+        area: 'tasks',
+        title: 'Who is around, on a task',
+        body: 'The person a task is assigned to wears a status dot on the board and on the task page, which also says it in words, such as Away or On leave until 18 Dec.',
+        link: '/tasks',
+      },
+      {
+        area: 'app',
+        title: 'Rename the organization and a team',
+        body: 'Organization, then Appearance, has the organization name, with its subdomain shown beside it. Each team has a Rename button, for administrators and for whoever runs the team.',
+        link: '/organization',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-mine',
+    date: '2026-12-13',
+    title: 'Your own tasks come first',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Tasks opens on the board, with your work on top',
+        body: 'The Tasks page now opens on the board, on All tasks. In every column the tasks assigned to you come first, then the ones you follow, then a line saying "Everyone else" and the rest. Yours have a coloured stripe and a tint, and say why they are yours, "Assigned to you" or "Following". Pick My tasks and TeamUp remembers it next time. Overview is still a tab away.',
+        link: '/tasks',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-import',
+    date: '2026-12-13',
+    title: 'Importing people, made safe to repeat',
+    changes: [
+      {
+        area: 'app',
+        title: 'If an import is cut short, import the same file again',
+        body: 'When you add people from a spreadsheet and the import runs out of time, the rows it did not reach are marked "not attempted", and importing the same file again adds them. If the answer never reached you, importing the same file again gives everybody who has not signed in yet a new temporary password, marked "reissued", and people who have already signed in are left alone.',
+      },
+    ],
+  },
+  {
     id: '2026-12-04-popout',
     date: '2026-12-04',
     title: 'A call that floats over everything',

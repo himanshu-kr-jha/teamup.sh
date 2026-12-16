@@ -24,7 +24,7 @@ func TestADeletedTeamsNameCanBeUsedAgainAndALiveOneIsAConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = svc.CreateTeam(ctx, org.ID, adminActor, "Installations", "", nil, nil)
-	if apperrors.HTTPStatus(err) != 409 || !strings.HasSuffix(err.Error(), `there is already a team called "Installations"`) {
+	if apperrors.HTTPStatus(err) != 409 || !strings.HasSuffix(err.Error(), `There is already a team called “Installations”.`) {
 		t.Errorf("a live team's name: want a 409 that says so, got %v", err)
 	}
 

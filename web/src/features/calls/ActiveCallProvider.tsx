@@ -329,6 +329,7 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { on } = useWebSocket();
   const activeCallIdRef = useRef<string | null>(null);
   activeCallIdRef.current = activeCall?.callId ?? null;
@@ -461,7 +462,10 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
       return null;
     });
     setFailure(null);
-  }, [navigate]);
+    // The list of calls is read again on the way, so a call this ended shows as
+    // ended the moment it is on screen.
+    void queryClient.invalidateQueries({ queryKey: ['calls'] });
+  }, [navigate, queryClient]);
 
   // "Busy" can come from either of two frames, depending on which arrives
   // first; it is said once per person per call.

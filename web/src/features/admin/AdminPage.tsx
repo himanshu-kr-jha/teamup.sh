@@ -15,6 +15,8 @@ import {
   Download,
   Upload,
   CornerDownRight,
+  Pencil,
+  UserCog,
   Mail,
   Palette,
   NotebookPen,
@@ -59,6 +61,8 @@ import {
   DialogTitle,
 } from '@/shared/components/ui/dialog';
 import { FormDialog } from '@/shared/components/FormDialog';
+import { FormField } from '@/shared/components/FormField';
+import { limitProblem } from '@/shared/utils/nameLimit';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
 import { leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -783,7 +787,7 @@ type ImportOutcome = {
   row: number;
   name: string;
   email: string;
-  status: 'created' | 'duplicate' | 'invalid' | 'failed';
+  status: 'created' | 'reissued' | 'not_attempted' | 'duplicate' | 'invalid' | 'failed';
   message?: string;
   temporaryPassword?: string;
   emailed?: boolean;
@@ -873,7 +877,7 @@ function BulkImportDialog({
  * single-member dialog: the passwords are hashed on the server and exist
  * nowhere else, so this is the only chance to keep them.
  */
-function ImportResultDialog({
+export function ImportResultDialog({
   outcomes,
   mailProblem,
   onClose,
@@ -882,15 +886,21 @@ function ImportResultDialog({
   mailProblem?: string;
   onClose: () => void;
 }) {
-  const created = (outcomes ?? []).filter((o) => o.status === 'created');
-  const emailed = created.filter((o) => o.emailed).length;
-  const failed = (outcomes ?? []).filter((o) => o.status !== 'created');
+  const all = outcomes ?? [];
+  // A re-imported account that nobody had used gets a new password, so it is
+  // handed over like a new one: the old password no longer works.
+  const withPassword = all.filter((o) => (o.status === 'created' || o.status === 'reissued') && o.temporaryPassword);
+  const created = all.filter((o) => o.status === 'created');
+  const reissued = all.filter((o) => o.status === 'reissued');
+  const notAttempted = all.filter((o) => o.status === 'not_attempted');
+  const emailed = withPassword.filter((o) => o.emailed).length;
+  const failed = all.filter((o) => !['created', 'reissued', 'not_attempted'].includes(o.status));
 
   const downloadCredentials = () => {
     const signIn = `${window.location.origin}/login`;
     const rows = [
       ['Name', 'Email', 'Temporary password', 'Sign in at'],
-      ...created.map((o) => [o.name, o.email, o.temporaryPassword ?? '', signIn]),
+      ...withPassword.map((o) => [o.name, o.email, o.temporaryPassword ?? '', signIn]),
     ];
     const csv = rows
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -906,46 +916,74 @@ function ImportResultDialog({
     URL.revokeObjectURL(url);
   };
 
+  const headline = [
+    `${created.length} added`,
+    reissued.length > 0 ? `${reissued.length} with a new password` : '',
+    notAttempted.length > 0 ? `${notAttempted.length} not attempted` : '',
+    failed.length > 0 ? `${failed.length} not added` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   return (
     <Dialog open={!!outcomes} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {created.length} added{failed.length > 0 ? `, ${failed.length} not` : ''}
-          </DialogTitle>
+          <DialogTitle>{headline}</DialogTitle>
           <DialogDescription>
-            {emailed > 0 && `${emailed} of ${created.length} were emailed their sign-in details. `}
+            {emailed > 0 && `${emailed} of ${withPassword.length} were emailed their sign-in details. `}
             Download the passwords before closing. They are stored hashed and cannot be shown again.
           </DialogDescription>
-          {created.length > emailed && (
+          {withPassword.length > emailed && (
             <p role="status" className="text-sm text-muted-foreground">
               {mailProblemText(mailProblem)} Pass the rest on yourself.
+            </p>
+          )}
+          {notAttempted.length > 0 && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Time ran out before every row was reached. Import the same file again: the people already added are
+              recognised, and the rest are added.
             </p>
           )}
         </DialogHeader>
 
         <ul className="max-h-72 space-y-1 overflow-y-auto text-sm">
-          {(outcomes ?? []).map((o) => (
+          {all.map((o) => (
             <li key={`${o.row}-${o.email}`} className="flex items-start gap-2 rounded-md border border-border p-2">
               <span className="w-8 shrink-0 text-xs text-muted-foreground">{o.row}</span>
               <div className="min-w-0 flex-1">
-                <p className="truncate">{o.email || o.name || '(blank row)'}</p>
-                {o.status === 'created' ? (
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {o.temporaryPassword}
+                <p className="break-all">{o.email || o.name || '(blank row)'}</p>
+                {o.temporaryPassword ? (
+                  <p className="break-all font-mono text-xs text-muted-foreground">{o.temporaryPassword}</p>
+                ) : null}
+                {o.message || !o.temporaryPassword ? (
+                  <p
+                    className={`break-words text-xs ${
+                      o.status === 'reissued' || o.status === 'not_attempted' || o.status === 'created'
+                        ? 'text-muted-foreground'
+                        : 'text-destructive'
+                    }`}
+                  >
+                    {o.message || o.status}
                   </p>
-                ) : (
-                  <p className="truncate text-xs text-destructive">{o.message || o.status}</p>
-                )}
+                ) : null}
               </div>
-              {o.status === 'created' && o.emailed && <Badge variant="outline">emailed</Badge>}
-              <Badge variant={o.status === 'created' ? 'secondary' : 'destructive'}>{o.status}</Badge>
+              {o.emailed && <Badge variant="outline">emailed</Badge>}
+              <Badge
+                variant={
+                  o.status === 'created' || o.status === 'reissued' || o.status === 'not_attempted'
+                    ? 'secondary'
+                    : 'destructive'
+                }
+              >
+                {o.status.replace('_', ' ')}
+              </Badge>
             </li>
           ))}
         </ul>
 
         <DialogFooter className="gap-2 sm:justify-between">
-          <Button variant="outline" onClick={downloadCredentials} disabled={created.length === 0}>
+          <Button variant="outline" onClick={downloadCredentials} disabled={withPassword.length === 0}>
             <Download className="mr-2 h-4 w-4" />
             Download passwords
           </Button>
@@ -1079,6 +1117,9 @@ function eligibleParents(teams: any[], teamId?: string, within?: Set<string>): a
   return teams.filter((t) => !banned.has(String(t.id)) && (!within || within.has(String(t.id))));
 }
 
+/** The longest a team's name may be; the server holds the same number. */
+const MAX_TEAM_NAME = 100;
+
 function TeamsTab({
   isAdmin,
   managedTeamIds,
@@ -1103,6 +1144,9 @@ function TeamsTab({
   const [viewing, setViewing] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<any | null>(null);
   const [managerId, setManagerId] = useState('');
+  const [renaming, setRenaming] = useState<any | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renameDescription, setRenameDescription] = useState('');
 
   const { data, isLoading } = useQuery({ queryKey: ['teams'], queryFn: () => orgApi.listTeams() });
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
@@ -1130,6 +1174,18 @@ function TeamsTab({
   // as well, so the button is simply not offered.
   const canMove = (t: any) =>
     isAdmin || (managedTeamIds.has(String(t.id)) && eligibleParents(teams, String(t.id), canParent).length > 0);
+  const startRename = (t: any) => {
+    setRenaming(t);
+    setRenameName(t.name);
+    setRenameDescription(t.description ?? '');
+  };
+  const startMove = (t: any) => {
+    setMovingTeam(t);
+    // A lead's current parent is often above their reach, and the top level is
+    // never theirs to choose, so they start with nothing selected and have to pick.
+    const current = t.parentId ? String(t.parentId) : TOP_LEVEL;
+    setMoveToId(isAdmin || managedTeamIds.has(current) ? current : '');
+  };
   const topLevel = isAdmin ? [{ value: TOP_LEVEL, label: 'Nothing, top level' }] : [];
   const moveParents = useMemo(
     () => eligibleParents(teams, movingTeam?.id, canParent).map((t: any) => ({ id: String(t.id), name: t.name })),
@@ -1217,42 +1273,65 @@ function TeamsTab({
                 </p>
               </div>
               {(isAdmin || managedTeamIds.has(t.id)) && (
-                // Wraps, or on a phone the last two buttons ran off the screen.
+                // Two tidy rows on a phone, one run from a tablet up: the
+                // single-word actions are icons there, still named for a screen
+                // reader and a tooltip, and the two with a noun keep their words.
                 <div className="flex flex-wrap gap-2">
-                  {isAdmin && (
-                    <Button variant="outline" size="sm" onClick={() => setManagerFor(t)}>Set manager</Button>
-                  )}
-                  {canMove(t) && (
+                  <div className="flex gap-2 sm:contents">
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setMovingTeam(t);
-                        // A lead's current parent is often above their reach,
-                        // and the top level is never theirs to choose, so they
-                        // start with nothing selected and have to pick.
-                        const current = t.parentId ? String(t.parentId) : TOP_LEVEL;
-                        setMoveToId(isAdmin || managedTeamIds.has(current) ? current : '');
-                      }}
+                      className="max-sm:w-9 max-sm:px-0"
+                      aria-label="Rename"
+                      title="Rename"
+                      onClick={() => startRename(t)}
                     >
-                      <CornerDownRight className="mr-1 h-4 w-4" />
-                      Move
+                      <Pencil className="h-4 w-4 sm:hidden" />
+                      <span className="max-sm:hidden">Rename</span>
                     </Button>
-                  )}
-                  <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
-                  <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
-                  {isAdmin && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleting(t)}
-                      aria-label={`Delete the team ${t.name}`}
-                      title="Delete team"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
+                    {isAdmin && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="max-sm:w-9 max-sm:px-0"
+                        aria-label="Set manager"
+                        title="Set manager"
+                        onClick={() => setManagerFor(t)}
+                      >
+                        <UserCog className="h-4 w-4 sm:hidden" />
+                        <span className="max-sm:hidden">Set manager</span>
+                      </Button>
+                    )}
+                    {canMove(t) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="max-sm:w-9 max-sm:px-0"
+                        aria-label="Move"
+                        title="Move"
+                        onClick={() => startMove(t)}
+                      >
+                        <CornerDownRight className="h-4 w-4 sm:mr-1" />
+                        <span className="max-sm:hidden">Move</span>
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex gap-2 sm:contents">
+                    <Button variant="outline" size="sm" onClick={() => setAddTo(t)}>Add member</Button>
+                    <Button variant="outline" size="sm" onClick={() => setViewing(t)}>Members</Button>
+                    {isAdmin && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => setDeleting(t)}
+                        aria-label={`Delete the team ${t.name}`}
+                        title="Delete team"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1302,6 +1381,32 @@ function TeamsTab({
             {!isAdmin && ' You can only move it to another team you run.'}
           </p>
         </div>
+      </FormDialog>
+
+      <FormDialog
+        open={!!renaming}
+        onOpenChange={(o) => {
+          if (!o) setRenaming(null);
+        }}
+        title={renaming ? `Rename ${renaming.name}` : 'Rename team'}
+        submitLabel="Rename"
+        disabledReason={limitProblem(renameName, MAX_TEAM_NAME) || (!renameName.trim() ? 'Give the team a name' : undefined)}
+        onSubmit={async () => {
+          await orgApi.updateTeam(renaming.id, { name: renameName.trim(), description: renameDescription.trim() });
+          // The new name shows in the team list, the people pickers and the task filter.
+          queryClient.invalidateQueries({ queryKey: ['teams'] });
+          queryClient.invalidateQueries({ queryKey: ['managed-teams'] });
+          queryClient.invalidateQueries({ queryKey: ['users'] });
+          setRenaming(null);
+          toast.success('Team renamed.');
+        }}
+      >
+        <FormField name="name" label="Name" error={limitProblem(renameName, MAX_TEAM_NAME)}>
+          <Input id="renameTeamName" value={renameName} onChange={(e) => setRenameName(e.target.value)} />
+        </FormField>
+        <FormField name="description" label="Description (optional)">
+          <Input id="renameTeamDescription" value={renameDescription} onChange={(e) => setRenameDescription(e.target.value)} />
+        </FormField>
       </FormDialog>
 
       <FormDialog
@@ -1366,13 +1471,14 @@ function TeamsTab({
         description="Teams nest: put one under another and whoever runs the parent runs it too."
         submitLabel="Create team"
         disabledReason={
-          !name.trim()
+          limitProblem(name, MAX_TEAM_NAME) ||
+          (!name.trim()
             ? 'Give the team a name'
             : // A lead's team has to sit under one of theirs; the top level is
               // not one of the options they are offered.
               !newParentId
               ? 'Choose which team it sits under'
-              : undefined
+              : undefined)
         }
         onSubmit={async () => {
           await orgApi.createTeam({
@@ -1387,14 +1493,12 @@ function TeamsTab({
           setNewParentId(defaultParentChoice);
         }}
       >
-        <div className="space-y-2">
-          <Label htmlFor="teamName">Name</Label>
+        <FormField name="name" label="Name" error={limitProblem(name, MAX_TEAM_NAME)}>
           <Input id="teamName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Platform" />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="teamDescription">Description (optional)</Label>
+        </FormField>
+        <FormField name="description" label="Description (optional)">
           <Input id="teamDescription" value={description} onChange={(e) => setDescription(e.target.value)} />
-        </div>
+        </FormField>
         <div className="space-y-2">
           <Label htmlFor="newTeamParent">{isAdmin ? 'Sits under (optional)' : 'Sits under'}</Label>
           {/* Only an administrator starts a new branch of the organization. */}

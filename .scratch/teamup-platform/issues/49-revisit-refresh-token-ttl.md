@@ -34,3 +34,5 @@ See [[35-persist-jwt-signing-key]].
 Code and map.md agree on 30 days (cmd/teamup/main.go:310 `RefreshTokenTTL: 30 * 24 * time.Hour`), but no decision is recorded, it is still compiled in rather than configurable, and neither docs/ARCHITECTURE.md nor docs/DEPLOYMENT.md states the lifetime.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 11.
+
+2026-12-13, decision: 2026-12-13: keep 30 days, and make it `TEAMUP_REFRESH_TOKEN_TTL` (default `720h`, bounded to 1h-2160h). It stays an idle limit, because every refresh issues a full lifetime. Documented in docs/DEPLOYMENT.md and docs/ARCHITECTURE.md; an absolute session cap is out of scope.

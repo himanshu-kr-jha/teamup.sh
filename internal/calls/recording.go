@@ -389,7 +389,7 @@ func (s *Service) startRecording(ctx context.Context, orgID, callID uuid.UUID, b
 	state := recordingState{CallID: callID.String(), Active: true, At: now.UTC().Format(time.RFC3339)}
 	line := "Recording started at " + now.UTC().Format("15:04")
 	if by != nil {
-		state.StartedBy, state.StartedByName = by.String(), s.DisplayName(ctx, *by)
+		state.StartedBy, state.StartedByName = by.String(), s.DisplayName(ctx, orgID, *by)
 		line = fmt.Sprintf("Recording started by %s at %s", state.StartedByName, s.clockFor(ctx, *by, now))
 	}
 	s.announceRecording(ctx, call.RoomName, state)
@@ -522,12 +522,12 @@ func (s *Service) stopRecording(ctx context.Context, orgID, callID uuid.UUID, by
 func (s *Service) toldStopped(ctx context.Context, orgID, callID uuid.UUID, room string, startedBy, by *uuid.UUID, reason string, at time.Time) {
 	p := recordingState{CallID: callID.String(), Active: false, At: at.UTC().Format(time.RFC3339), Reason: reason}
 	if startedBy != nil {
-		p.StartedBy, p.StartedByName = startedBy.String(), s.DisplayName(ctx, *startedBy)
+		p.StartedBy, p.StartedByName = startedBy.String(), s.DisplayName(ctx, orgID, *startedBy)
 	}
 	var line string
 	switch {
 	case by != nil:
-		p.StoppedBy, p.StoppedByName = by.String(), s.DisplayName(ctx, *by)
+		p.StoppedBy, p.StoppedByName = by.String(), s.DisplayName(ctx, orgID, *by)
 		line = fmt.Sprintf("Recording stopped by %s at %s", p.StoppedByName, s.clockFor(ctx, *by, at))
 	case startedBy != nil:
 		line = stopLine(reason, s.clockFor(ctx, *startedBy, at))

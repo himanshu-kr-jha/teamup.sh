@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -15,6 +18,18 @@ import (
 // setup.sh generates one at random and docs/DEPLOYMENT.md asks for 64 hex
 // characters, so nothing this project produces is anywhere near the limit.
 const minAuthSecretLength = 32
+
+// The refresh lifetime is bounded so that a typo cannot make sessions last a
+// few minutes or for years.
+const (
+	minRefreshTokenTTL     = time.Hour
+	maxRefreshTokenTTL     = 90 * 24 * time.Hour
+	defaultRefreshTokenTTL = 30 * 24 * time.Hour
+)
+
+// environments are the values TEAMUP_ENV may take. Anything else, "prod" or
+// "Production" included, would otherwise skip every production check.
+var environments = []string{"development", "test", "production"}
 
 // Validate checks that the settings the server was handed can actually be
 // used, and names the variable that cannot.
@@ -45,8 +60,18 @@ func (c Config) Validate() error {
 		report("TEAMUP_REDIS_URL is not a usable Redis URL: %v", err)
 	}
 
+	production := c.Environment == "production"
+	if !slices.Contains(environments, c.Environment) {
+		report("TEAMUP_ENV %q is not one of %s; any other value would silently turn off every production check",
+			c.Environment, strings.Join(environments, ", "))
+	}
+
 	if err := checkWebURL(c.BaseURL, "http", "https"); err != nil {
 		report("TEAMUP_BASE_URL %v; it is the base for OIDC redirects and for the links in outbound email", err)
+	} else if production {
+		if err := checkPublicHTTPS(c.BaseURL); err != nil {
+			report("TEAMUP_BASE_URL %v; on TEAMUP_ENV=production it is what every emailed link and the WebSocket origin check are built from", err)
+		}
 	}
 	// Written as a websocket or an http address depending on who wrote it;
 	// liveKitProxyTarget accepts either and silently gives up on anything else,
@@ -94,12 +119,40 @@ func (c Config) Validate() error {
 			len(secret), minAuthSecretLength)
 	}
 
+	// Sealing every stored secret needs a key; a production server that quietly
+	// stored them in the clear would carry working API keys in every backup.
+	if production && strings.TrimSpace(c.AuthSecret) == "" {
+		report("TEAMUP_AUTH_SECRET is required on TEAMUP_ENV=production; it seals the stored signing key and every secret setting (generate one with `openssl rand -hex 32`)")
+	}
+
 	// The call server's secret signs every call token; the example one, or
 	// anything short, lets whoever guesses it join any call as anybody.
 	if c.Environment == "production" && !c.WeakLiveKitSecretForTests {
 		lk := strings.TrimSpace(c.LiveKitAPISecret)
 		if len(lk) < 32 || strings.Contains(strings.ToLower(lk), "devsecret") || strings.Contains(strings.ToLower(lk), "changeme") {
 			report("TEAMUP_LIVEKIT_API_SECRET must be at least 32 characters and not an example value on TEAMUP_ENV=production (generate one with `openssl rand -hex 32`)")
+		}
+	}
+
+	if ttl, err := time.ParseDuration(strings.TrimSpace(c.RefreshTokenTTLText)); err != nil {
+		report("TEAMUP_REFRESH_TOKEN_TTL %q is not a duration such as 720h; it must be between %s and %s",
+			c.RefreshTokenTTLText, minRefreshTokenTTL, maxRefreshTokenTTL)
+	} else if ttl < minRefreshTokenTTL || ttl > maxRefreshTokenTTL {
+		report("TEAMUP_REFRESH_TOKEN_TTL %s is outside the range %s to %s", ttl, minRefreshTokenTTL, maxRefreshTokenTTL)
+	}
+
+	// A host may be left out (":9091" listens everywhere); a port may not.
+	if host, port, err := net.SplitHostPort(c.MetricsAddr); err != nil {
+		report("TEAMUP_METRICS_ADDR %q must be a host and port, such as 127.0.0.1:9091", c.MetricsAddr)
+	} else if portNumber, convErr := strconv.Atoi(port); convErr != nil || portNumber < 0 || portNumber > 65535 {
+		report("TEAMUP_METRICS_ADDR %q has a port that is not 0-65535", c.MetricsAddr)
+	} else if strings.ContainsAny(host, " /") {
+		report("TEAMUP_METRICS_ADDR %q has no usable host", c.MetricsAddr)
+	}
+
+	for _, origin := range c.AllowedWSOrigins {
+		if err := checkWSOrigin(origin, production); err != nil {
+			report("TEAMUP_ALLOWED_WS_ORIGINS entry %q %v", origin, err)
 		}
 	}
 
@@ -168,6 +221,41 @@ func checkPort(raw string) error {
 	}
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("%d is outside the range 1-65535", port)
+	}
+	return nil
+}
+
+// checkPublicHTTPS requires an https URL whose host is not this machine.
+func checkPublicHTTPS(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("is not a URL: %v", err)
+	}
+	if parsed.Scheme != "https" {
+		return fmt.Errorf("%q must use https", raw)
+	}
+	switch strings.ToLower(parsed.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return fmt.Errorf("%q points at this machine, not at where people reach TeamUp", raw)
+	}
+	return nil
+}
+
+// checkWSOrigin validates one allowed WebSocket origin: a host pattern as
+// path.Match reads it, with no path of its own. A lone "*" lets any site open a
+// socket, so production refuses it.
+func checkWSOrigin(origin string, production bool) error {
+	if strings.TrimSpace(origin) == "" {
+		return fmt.Errorf("is empty")
+	}
+	if strings.Contains(origin, "/") {
+		return fmt.Errorf("must be a host pattern with no path")
+	}
+	if _, err := path.Match(origin, ""); err != nil {
+		return fmt.Errorf("is not a valid pattern: %v", err)
+	}
+	if origin == "*" && production {
+		return fmt.Errorf("would accept a WebSocket from any site; list the hosts instead")
 	}
 	return nil
 }

@@ -51,7 +51,7 @@ export E2E_PORT="$PORT"
 # specs then used people that were not in its organization.
 export E2E_STATE_FILE="${E2E_STATE_FILE:-${TMPDIR:-/tmp}/teamup-e2e-state-$DB_NAME-$PORT.json}"
 export TEAMUP_OUTBOUND_ALLOW="127.0.0.1,::1,localhost"
-export TEAMUP_PORT="$PORT" TEAMUP_BASE_URL="http://localhost:$PORT" TEAMUP_ENV=development TEAMUP_LOG_LEVEL=${E2E_LOG_LEVEL:-info}
+export TEAMUP_PORT="$PORT" TEAMUP_BASE_URL="http://localhost:$PORT" TEAMUP_ENV=development TEAMUP_METRICS_ADDR=127.0.0.1:0 TEAMUP_LOG_LEVEL=${E2E_LOG_LEVEL:-info}
 export TEAMUP_DATABASE_URL="postgres://$PG_USER:$PG_PASSWORD@$PG_HOST:$PG_PORT/$DB_NAME?sslmode=disable"
 export TEAMUP_REDIS_URL="$REDIS_URL"
 export TEAMUP_MINIO_ENDPOINT="${E2E_MINIO_ENDPOINT:-localhost:9000}" TEAMUP_MINIO_ACCESS_KEY=minioadmin TEAMUP_MINIO_SECRET_KEY=minioadmin
@@ -80,7 +80,6 @@ export E2E_GEOCODER_PORT="${E2E_GEOCODER_PORT:-18094}"
 export TEAMUP_GEOCODER_URL="http://127.0.0.1:$E2E_GEOCODER_PORT"
 # Phones, faked by meetings.y-push.spec.ts on this machine: the only push service it may deliver to.
 export TEAMUP_PUSH_SERVICE_HOSTS=127.0.0.1
-export TEAMUP_SETUP_OIDC_PROVIDER=google TEAMUP_SETUP_GOOGLE_CLIENT_ID=e2e.apps.googleusercontent.com TEAMUP_SETUP_GOOGLE_CLIENT_SECRET=unused
 
 cd "$ROOT"
 "$ROOT/bin/teamup" migrate up

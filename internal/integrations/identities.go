@@ -112,7 +112,7 @@ func (s *Service) GitHubIdentityDone(ctx context.Context, state, nonce, code str
 	if err != nil {
 		return fmt.Errorf("reach github: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	if err := decodeJSON(res, &tok); err != nil {
 		return err
 	}

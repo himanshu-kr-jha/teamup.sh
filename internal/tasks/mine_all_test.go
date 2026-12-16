@@ -85,3 +85,105 @@ func TestAllOfMineHasEveryKindAndSaysWhichEachIs(t *testing.T) {
 		}
 	}
 }
+
+// "My tasks first on the board" (13 December 2026): the whole board, and a
+// manager's team board, say on every card how it is the viewer's, so the
+// client can put the viewer's own work on top and colour it.
+func TestTheWholeBoardSaysWhichTasksAreTheViewers(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	mia := testsupport.SeedUser(t, pool, org, "mia-viewer@example.test", "member")
+	alice := testsupport.SeedUser(t, pool, org, "alice-on-mias-team@example.test", "member")
+	// Mia manages a team she is also on, with Alice.
+	testsupport.SeedTeam(t, pool, org, "mia's team", &mia, nil, mia, alice)
+
+	create := func(title string, reporter uuid.UUID, assignee *uuid.UUID) *Task {
+		t.Helper()
+		task, err := svc.CreateTask(ctx, org.ID, reporter, title, "", "", "", "", nil, assignee, nil, nil, nil, true)
+		if err != nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		return task
+	}
+	follow := func(task *Task) {
+		t.Helper()
+		if _, err := svc.AddWatcher(ctx, org.ID, task.ID, mia, org.OwnerID); err != nil {
+			t.Fatalf("follow %s: %v", task.Title, err)
+		}
+	}
+	assigned := create("Assigned to Mia", org.OwnerID, &mia)
+	raised := create("Raised by Mia, nobody on it", mia, nil)
+	followed := create("Mia follows Alice's", org.OwnerID, &alice)
+	follow(followed)
+	both := create("Mia's and followed", org.OwnerID, &mia)
+	follow(both)
+	handedOut := create("Mia made it for Alice", mia, &alice)
+	unrelated := create("Nothing to do with Mia", org.OwnerID, &alice)
+
+	want := map[string][]string{
+		assigned.Title:  {MineIsAssigned},
+		raised.Title:    {MineIsAssigned},
+		followed.Title:  {MineIsAdded},
+		both.Title:      {MineIsAssigned, MineIsAdded},
+		handedOut.Title: {MineIsCreated},
+		unrelated.Title: nil,
+	}
+	check := func(t *testing.T, list []Task, expect map[string]bool) {
+		t.Helper()
+		seen := map[string]int{}
+		for _, task := range list {
+			seen[task.Title]++
+			kinds, known := want[task.Title]
+			if !known {
+				continue
+			}
+			if len(kinds) == 0 {
+				if len(task.Mine) != 0 {
+					t.Errorf("%q is not Mia's, yet carries %v", task.Title, task.Mine)
+				}
+				continue
+			}
+			if !slices.Equal(task.Mine, kinds) {
+				t.Errorf("%q: want %v, got %v", task.Title, kinds, task.Mine)
+			}
+		}
+		for title, should := range expect {
+			switch {
+			case should && seen[title] != 1:
+				t.Errorf("%q: listed %d times, want once", title, seen[title])
+			case !should && seen[title] != 0:
+				t.Errorf("%q: listed though it is not on this board", title)
+			}
+		}
+	}
+
+	t.Run("all tasks", func(t *testing.T) {
+		list, err := svc.ListTasks(ctx, org.ID, Filters{Viewer: &mia})
+		if err != nil {
+			t.Fatal(err)
+		}
+		every := map[string]bool{}
+		for title := range want {
+			every[title] = true
+		}
+		check(t, list, every)
+	})
+
+	t.Run("team tasks", func(t *testing.T) {
+		list, err := svc.ListTasks(ctx, org.ID, Filters{Viewer: &mia, ManagedBy: &mia})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The team board is the work of Mia's team: everything assigned to Mia
+		// or Alice. The task nobody is on yet is not team work.
+		check(t, list, map[string]bool{
+			assigned.Title:  true,
+			followed.Title:  true,
+			both.Title:      true,
+			handedOut.Title: true,
+			unrelated.Title: true,
+			raised.Title:    false,
+		})
+	})
+}

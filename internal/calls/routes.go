@@ -221,7 +221,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	ringCtx := context.WithoutCancel(ctx)
 	name := callerName(user)
 	if id, err := uuid.Parse(user.UserID); err == nil {
-		if display := h.service.DisplayName(ctx, id); display != "" {
+		if display := h.service.DisplayName(ctx, orgID, id); display != "" {
 			name = display
 		}
 	}
@@ -552,7 +552,7 @@ func (h *Handler) GetCallToken(c *gin.Context) {
 	// The name here is what labels their panel in the call, so it has to be
 	// the person's name rather than their address — initials taken from an
 	// address read as the domain rather than the person.
-	displayName := h.service.DisplayName(ctx, userID)
+	displayName := h.service.DisplayName(ctx, orgID, userID)
 	if displayName == "" {
 		displayName = user.Email
 	}

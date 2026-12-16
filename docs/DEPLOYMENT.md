@@ -138,7 +138,14 @@ The first two lines mean a plain `docker compose` uses the production file and a
 Compose stops with a message naming any setting that is missing.
 
 **Copy `.env` somewhere other than this VM now.**
-`AUTH_SECRET` decrypts the key TeamUp signs sessions with, and a database backup is of no use without it.
+`AUTH_SECRET` decrypts the key TeamUp signs sessions with and the secret settings stored in the database (the mail password, the note-taker's API keys, the push private key), and a database backup is of no use without it.
+The server refuses to start in production without it.
+
+Sessions last as follows.
+An access token lasts 15 minutes and is renewed in the background.
+A refresh token lasts 30 days by default, set with `TEAMUP_REFRESH_TOKEN_TTL` (a Go duration such as `720h`, from `1h` to `2160h`).
+Every refresh issues a new refresh token with the full lifetime, so this is an idle limit: a session used at least once in that time never ends by itself.
+Presenting a refresh token twice more than 30 seconds apart ends the whole session, on the assumption it was stolen.
 
 ### 6. Get a certificate
 
@@ -217,7 +224,6 @@ The code stops working once setup is done.
 | --- | --- |
 | Organization | Your company's name and a subdomain |
 | Admin User | Your name, your email and a password of at least 12 characters. This is the owner account. |
-| Authentication | Leave the provider as it is and leave its fields empty. A provider has to be selected, but OIDC is a stub and password sign-in is the real path. |
 | Services: MinIO | Endpoint `minio:9000`, bucket `teamup-files`, and `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` from `.env` |
 | Services: LiveKit | URL `http://livekit:7880`, and `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` from `.env` |
 | Services: SMTP | Optional, and it can be set up later under **Organization**, **Email**. Without it, new members' passwords appear on screen for you to pass on. |
@@ -635,19 +641,16 @@ Each item here is true of this code, and most were checked against the running s
 - [ ] **Complete the wizard soon after the stack is up.**
       It needs the setup code from the server's log, so nobody else can, but there is no reason to leave it open.
 - [ ] **Keep `/metrics` private.**
-      It has no authentication.
-      The shipped `nginx.conf` answers 404 for `/metrics` and for the readiness endpoints, which name internal hosts and the version, and the app's own port is not published.
-      To scrape it, run Prometheus on the compose network and use `http://teamup:8080/metrics`.
+      It has no authentication, so the app does not serve it on its main port at all.
+      It is served on its own address, `TEAMUP_METRICS_ADDR`, which is `127.0.0.1:9091` inside the container and so reachable by nobody.
+      The shipped `nginx.conf` also answers 404 for `/metrics` and for the readiness endpoints, which name internal hosts and the version, and the app's own port is not published.
+      To scrape it, run Prometheus on the compose network, set `TEAMUP_METRICS_ADDR=0.0.0.0:9091` for the `teamup` service, and use `http://teamup:9091/metrics`.
 - [ ] **Use password sign-in.**
-      OIDC is a stub that creates a fabricated in-memory user, so do not configure a provider's client ID.
-      The login page therefore offers password sign-in only.
-      They cannot yet be hidden.
-- [ ] **Know that login is rate limited only at nginx.**
-      The app has no limit of its own.
-      `nginx.conf` allows a burst of 50 attempts per address and then one every 6 seconds.
-      In a test, 70 quick failed attempts gave 52 rejections from the app and then 18 `429`s from nginx.
+      Sign-in through Google, Microsoft or a custom provider was removed until single sign-on is rebuilt, so there is nothing to configure and the login page offers passwords only.
+- [ ] **Know how login is rate limited.**
+      The app limits repeated wrong passwords itself and answers `429`, and `nginx.conf` adds a limit per address on top: a burst of 50 attempts, then one every 6 seconds.
       The login page shows those as "Login failed".
-      If you put anything else in front of the app, you need your own limit.
+      If you put anything else in front of the app, keep the limit in the app and add your own in front.
 - [ ] **Check the address nginx sees.**
       The limit is per client address.
       Run `docker compose logs nginx | tail` after signing in, and confirm it shows real client addresses.
@@ -967,6 +970,7 @@ It sets `TEAMUP_INSECURE_COOKIES=true`, which sends the session token in clear t
 
 For HTTPS without touching DNS, `cloudflared tunnel --url http://localhost:8080` gives you a temporary public address.
 Set `TEAMUP_BASE_URL` to it and leave `TEAMUP_INSECURE_COOKIES` off.
+With `TEAMUP_ENV=production` the base URL has to be `https` and cannot be `localhost`, `127.0.0.1` or `::1`; the server refuses to start otherwise, naming the setting.
 The address is public while the tunnel is open, so stop it when you are done.
 
 ## What has not been verified

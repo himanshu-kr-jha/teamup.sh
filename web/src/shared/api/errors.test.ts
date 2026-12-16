@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { apiErrorMessage, isClientError } from './errors';
+import { apiErrorMessage, apiFieldErrors, isClientError } from './errors';
 
 function axiosError(status: number, data?: unknown) {
   return { isAxiosError: true, response: { status, data } } as any;
@@ -43,5 +43,23 @@ describe('isClientError', () => {
 
   it('is false when there is no response', () => {
     expect(isClientError({ isAxiosError: true } as any)).toBe(false);
+  });
+});
+
+// product-gaps-dec section 2, criterion 14: fields only ever come from a 4xx.
+describe('apiFieldErrors', () => {
+  it('reads the fields of a client error', () => {
+    expect(apiFieldErrors(axiosError(409, { error: 'taken', fields: { name: 'taken' } }))).toEqual({ name: 'taken' });
+  });
+
+  it('is empty for a server error, even one that carries fields', () => {
+    expect(apiFieldErrors(axiosError(500, { error: 'boom', fields: { name: 'pq: duplicate key' } }))).toEqual({});
+    expect(apiFieldErrors(axiosError(503, { fields: { title: 'x' } }))).toEqual({});
+  });
+
+  it('is empty when the answer has no fields, or there is no answer', () => {
+    expect(apiFieldErrors(axiosError(400, { error: 'bad' }))).toEqual({});
+    expect(apiFieldErrors({ isAxiosError: true } as any)).toEqual({});
+    expect(apiFieldErrors(new Error('boom'))).toEqual({});
   });
 });

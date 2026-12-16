@@ -14,7 +14,7 @@ Delete them rather than build them. Where the capability does exist behind the s
 - [ ] Update Password is either wired to a working change-password flow or removed — not left inert
 - [ ] Manage Sessions is either wired to the existing session listing and revocation or removed
 - [ ] No remaining control in Settings is a no-op
-- [ ] Anything removed is recorded as deferred, so it is a decision rather than a disappearance
+- [x] Anything removed is recorded as deferred, so it is a decision rather than a disappearance
 
 ## Comments
 
@@ -25,3 +25,6 @@ Still missing: the removals are not all recorded as deferred.
 Compliance export is listed under "Not built" (README.md:163-165, docs/ARCHITECTURE.md:401-407), but two-factor authentication and self-service account deletion are not written down anywhere.
 
 2026-12-13, spec: Criteria in .scratch/product-gaps-dec/spec.md section 8.
+
+2026-12-13, built: two-factor authentication and self-service account deletion are recorded as deferred in docs/adr/0003-two-factor-and-account-deletion-deferred.md, and in the "Not built" lists of README.md and docs/ARCHITECTURE.md.
+"Guest access" in those lists now reads "guest access beyond meetings", because meeting guests by link are live.

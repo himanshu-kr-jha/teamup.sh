@@ -992,15 +992,15 @@ test.describe('8. tasks you were added to', () => {
   test('Mia adds Ann to her task: Ann sees it under Added to and is told; the manager and the admin see it in every view', async ({ as }) => {
     const ann = await as('ann');
     const mia = await as('mia');
-    await openTasks(mia.page);
+    await openTasks(mia.page, '?tab=overview');
     await createTaskInUi(mia.page, { title: PLAN, assignee: NAME('mia') });
-    await openTasks(ann.page);
+    await openTasks(ann.page, '?tab=overview');
     await expect(ann.page.getByRole('heading', { name: /Added to/ })).toHaveCount(0);
 
     await addToTaskInUi(mia.page, PLAN, NAME('ann'));
 
     // Ann does nothing: it shows under Added to, apart from her own work, and she is notified.
-    await openTasks(ann.page);
+    await openTasks(ann.page, '?tab=overview');
     const added = ann.page.getByRole('heading', { name: /Added to/ });
     await expect(added).toBeVisible();
     await expect(ann.page.getByRole('link', { name: PLAN })).toBeVisible();
@@ -1065,7 +1065,7 @@ test.describe('8. tasks you were added to', () => {
     const mia = await as('mia');
     const ann = await as('ann');
     const title = 'Quarterly report owned by Mia';
-    await openTasks(mia.page);
+    await openTasks(mia.page, '?tab=overview');
     await createTaskInUi(mia.page, { title, assignee: NAME('mia') });
     await addToTaskInUi(mia.page, title, NAME('ann'));
 
@@ -1077,7 +1077,7 @@ test.describe('8. tasks you were added to', () => {
     const told = (await annApi.get('/notifications?limit=50')).notifications.filter((n: any) => n.type === 'task.added' && JSON.stringify(n).includes(title));
     expect(told, 'told once however often she was added').toHaveLength(1);
 
-    await openTasks(ann.page);
+    await openTasks(ann.page, '?tab=overview');
     await expect(ann.page.getByRole('link', { name: title })).toBeVisible();
 
     // The org chart that limits whom an employee may assign to limits whom they may put on a task.
@@ -1088,7 +1088,7 @@ test.describe('8. tasks you were added to', () => {
 
     await mia.page.getByRole('button', { name: `Remove ${NAME('ann')}` }).click();
     await expect(mia.page.getByRole('button', { name: `Remove ${NAME('ann')}` })).toHaveCount(0);
-    await openTasks(ann.page);
+    await openTasks(ann.page, '?tab=overview');
     await expect(ann.page.getByRole('link', { name: title })).toHaveCount(0);
     const dash = await annApi.get('/tasks/dashboard');
     expect(dash.people[0].tasks.addedTo.some((t: any) => t.title === title)).toBe(false);

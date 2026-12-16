@@ -112,7 +112,7 @@ func (s *Service) SendChatMessage(ctx context.Context, orgID, callID, userID uui
 	if !may {
 		return nil, ErrNoChat
 	}
-	return s.sendChat(ctx, call, chatSender{userID: &userID, name: s.DisplayName(ctx, userID)}, content)
+	return s.sendChat(ctx, call, chatSender{userID: &userID, name: s.DisplayName(ctx, orgID, userID)}, content)
 }
 
 // SendGuestChatMessage is a guest writing in the chat of the meeting behind

@@ -154,3 +154,55 @@ func TestATokenInTheAddressIsNotAccepted(t *testing.T) {
 		t.Fatalf("got %v, want 401", res)
 	}
 }
+
+// shortLivedAuth hands out a token that expires two seconds after the
+// handshake.
+type shortLivedAuth struct{}
+
+func (shortLivedAuth) ValidateAccessToken(_ context.Context, token string) (*Claims, error) {
+	if token != "good" {
+		return nil, errors.New("bad token")
+	}
+	return &Claims{UserID: "user-1", OrgID: "org-1", ExpiresAt: time.Now().Add(2 * time.Second)}, nil
+}
+
+// Backend hardening, section 7, criterion 2: when the token behind a socket
+// expires, the client is told why (1008, "token expired") so it renews its
+// session before reconnecting, rather than seeing the socket drop (1006).
+func TestAnExpiredTokenClosesTheSocketWithPolicyViolation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	hub := NewHub(nil, stubPresence{}, nil, zerolog.Nop())
+	r := gin.New()
+	r.GET("/ws", WSHandler(hub, shortLivedAuth{}, nil))
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	header := http.Header{}
+	header.Set("Authorization", "Bearer good")
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws",
+		&websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer client.CloseNow()
+
+	for {
+		_, _, err := client.Read(ctx)
+		if err == nil {
+			continue
+		}
+		var ce websocket.CloseError
+		if !errors.As(err, &ce) {
+			t.Fatalf("the socket ended without a close frame (%v); want 1008 token expired", err)
+		}
+		if ce.Code != websocket.StatusPolicyViolation {
+			t.Errorf("closed with %v, want 1008 policy violation", ce.Code)
+		}
+		if ce.Reason != "token expired" {
+			t.Errorf("close reason %q, want %q", ce.Reason, "token expired")
+		}
+		return
+	}
+}

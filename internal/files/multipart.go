@@ -203,7 +203,7 @@ func (s *Service) InitiateMultipart(ctx context.Context, req UploadRequest) (*Mu
 	if s.presigner == nil || s.multipart == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
-	if err := s.validateAccess(ctx, req); err != nil {
+	if err := s.authorizeUpload(ctx, "multipart_start", req); err != nil {
 		return nil, err
 	}
 	if req.Size <= 0 {
@@ -271,7 +271,7 @@ func (s *Service) InitiateMultipart(ctx context.Context, req UploadRequest) (*Mu
 // The entitlement is re-checked on every call rather than trusted from
 // initiate: somebody removed from a channel between starting an upload and
 // finishing it must not be able to carry on writing into it.
-func (s *Service) loadUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*MultipartUpload, error) {
+func (s *Service) loadUpload(ctx context.Context, action string, orgID, userID, id uuid.UUID) (*MultipartUpload, error) {
 	if s.db == nil {
 		return nil, apperrors.New(apperrors.CodeInternal, "file access control unavailable")
 	}
@@ -292,7 +292,7 @@ func (s *Service) loadUpload(ctx context.Context, orgID, userID, id uuid.UUID) (
 		}
 		return nil, fmt.Errorf("load multipart upload: %w", err)
 	}
-	if err := s.validateObjectAccess(ctx, up.OrgID.String(), userID.String(), up.ObjectKey); err != nil {
+	if err := s.authorizeObject(ctx, action, up.OrgID.String(), userID.String(), up.ObjectKey); err != nil {
 		return nil, err
 	}
 	return &up, nil
@@ -305,7 +305,7 @@ func (s *Service) SignParts(ctx context.Context, orgID, userID, id uuid.UUID, pa
 	if s.presigner == nil || s.multipart == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
-	up, err := s.loadUpload(ctx, orgID, userID, id)
+	up, err := s.loadUpload(ctx, "multipart_parts", orgID, userID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +374,7 @@ func (s *Service) SignParts(ctx context.Context, orgID, userID, id uuid.UUID, pa
 // is what makes a reload survivable: the tab remembers nothing, and everything
 // it needs is here.
 func (s *Service) MultipartStatus(ctx context.Context, orgID, userID, id uuid.UUID) (*MultipartStatus, error) {
-	up, err := s.loadUpload(ctx, orgID, userID, id)
+	up, err := s.loadUpload(ctx, "multipart_status", orgID, userID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +429,7 @@ func (s *Service) landedParts(ctx context.Context, up *MultipartUpload) ([]Uploa
 // client cannot name a part it did not upload, and a browser that reloaded
 // mid-upload does not have to have remembered anything.
 func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.UUID) (*Attachment, error) {
-	up, err := s.loadUpload(ctx, orgID, userID, id)
+	up, err := s.loadUpload(ctx, "multipart_complete", orgID, userID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +486,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		s.logger.Warn().Int64("measured", info.Size).Int64("declared", up.TotalBytes).
 			Str("object", up.ObjectKey).Msg("assembled object is not the size that was planned")
 		s.removeObject(ctx, up.ObjectKey)
-		s.forgetUpload(ctx, up.ID)
+		s.dropUploadRecord(ctx, up.ID)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "that upload did not assemble to the size it declared")
 	}
 
@@ -507,7 +507,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 	if err != nil {
 		// An object with no row is unreachable and would never be reclaimed.
 		s.removeObject(ctx, up.ObjectKey)
-		s.forgetUpload(ctx, up.ID)
+		s.dropUploadRecord(ctx, up.ID)
 		return nil, err
 	}
 
@@ -522,7 +522,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 
 // AbortMultipart gives up on an upload and reclaims its parts.
 func (s *Service) AbortMultipart(ctx context.Context, orgID, userID, id uuid.UUID) error {
-	up, err := s.loadUpload(ctx, orgID, userID, id)
+	up, err := s.loadUpload(ctx, "multipart_abort", orgID, userID, id)
 	if err != nil {
 		return err
 	}
@@ -626,6 +626,15 @@ func (s *Service) abortQuietly(ctx context.Context, objectKey, storageUploadID s
 	}
 	if err := s.multipart.AbortMultipartUpload(ctx, s.bucketName, objectKey, storageUploadID); err != nil && !isNoSuchUpload(err) {
 		s.logger.Warn().Err(err).Str("object", objectKey).Msg("could not abort multipart upload")
+	}
+}
+
+// dropUploadRecord forgets an upload that has already failed, for a caller that
+// is about to return its own error: if this fails too the row is left for the
+// sweep, and the only thing worth doing is saying so.
+func (s *Service) dropUploadRecord(ctx context.Context, id uuid.UUID) {
+	if err := s.forgetUpload(ctx, id); err != nil {
+		s.logger.Warn().Err(err).Str("upload", id.String()).Msg("could not forget a failed upload; it is left for the sweep")
 	}
 }
 
