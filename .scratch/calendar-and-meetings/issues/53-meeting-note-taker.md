@@ -1,6 +1,6 @@
 # A note-taker in meetings that sends minutes to everybody
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium
 Asked for by: the user, "can we have our own meeting note taker, which can be present in any meeting and provide minutes of meeting to each person in that meet?"
 
@@ -41,3 +41,8 @@ One clip was refused by Sarvam as over 30 seconds: the recorder held packets fro
 Clips are now cut and measured by RTP timestamp, held packets older than 400 ms are dropped, and late packets are skipped (`TestAClipAfterAMuteIsOnlyAsLongAsWhatWasSaid` failed on the old recorder with 81.2 s).
 New: the Meeting notes page (`/meeting-notes`, sidebar, and a link at the top of Calls on a phone), `GET /api/meeting-notes` (yours, or `scope=all` for administrators, with search), `POST /api/calls/:id/minutes/retry`, a `minutes.failed` notification, and the minutes page showing why they failed, the transcript, and **Write the minutes again**.
 Verified: Go tests for the retired model, the fallback, retry and the list across two organizations; `meetings.y-notes.spec.ts` now goes through a failed model, the list, retry and search on the real LiveKit.
+
+2026-12-13, audit: done.
+`internal/notetaker` (recorder, providers, minutes, delivery, `routes.go:22` retry and `:23` `GET /meeting-notes`), `web/src/features/calls/MinutesPage.tsx`, `MeetingNotesPage.tsx`, `notetaker.tsx`, and `web/src/features/admin/NotetakerTab.tsx`.
+Tests: `internal/notetaker/recorder_test.go:133` (TestAClipAfterAMuteIsOnlyAsLongAsWhatWasSaid), `minutes_retry_test.go`, `providers_test.go`, `service_test.go`, and `web/e2e/meetings.y-notes.spec.ts` and `meetings.y-notesonoff.spec.ts`.
+Real Sarvam and NVIDIA on the live server were since fixed and confirmed (minutes generated, commit 22c7e79).

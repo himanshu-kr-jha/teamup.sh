@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: fill a connection's buffer past 256, assert the drop is counted/logged rather than invisible
 - [x] Increment a Prometheus counter and log at warn on drop
@@ -79,3 +79,7 @@ either way, so `/metrics` serves it. Worth folding in with the others later.
 reconnect path the client already has, and a new message type would need client
 work to be worth anything. `internal/calls` and `internal/chat` were not
 touched; they benefit automatically, since they all deliver through `Enqueue`.
+
+2026-12-13, audit: done.
+Enqueue (internal/websocket/hub.go:117) calls dropMessage (:141) on a full buffer, which increments teamup_ws_messages_dropped_total (internal/websocket/metrics.go:18), logs at warn, and closes the socket after dropsBeforeClose (32) consecutive drops (metrics.go:77).
+Tests: internal/websocket/backpressure_test.go:52, :77 and :103.

@@ -6,8 +6,8 @@
 
 **Status:** open
 
-- [ ] Decide the mechanism: bind metrics to a separate port, require auth, or restrict by network policy
-- [ ] Ensure the Helm chart's default ingress does not publish it
+- [x] Decide the mechanism: bind metrics to a separate port, require auth, or restrict by network policy
+- [x] Ensure the Helm chart's default ingress does not publish it
 - [ ] Add a test asserting an unauthenticated request is refused
 
 **Type:** task
@@ -29,3 +29,15 @@ It is also a reconnaissance aid: error-rate and latency histograms per route rev
 Serving metrics on a separate port bound to the cluster network is the usual answer and works cleanly with the `ServiceMonitor` the chart already renders — Prometheus scrapes the pod directly, so the endpoint never needs to be on the public ingress at all. That likely means the chart should stop routing it rather than the application starting to authenticate it.
 
 Found while building the Helm chart ([[47-helm-chart-has-no-templates]]). See also [[10-observability]].
+
+## Comments
+
+2026-12-13, audit: partly done.
+Mechanism chosen: keep it off the public edge rather than authenticate it.
+nginx.conf:311 returns 404 for /metrics, /readyz and /healthz/ready, and the Helm ingress routes ingress.blockedPaths (helm/teamup/values.yaml:102-105) to a Service nothing creates (helm/teamup/templates/ingress.yaml).
+Still missing: no test asserts an outside request for /metrics is refused.
+The app itself still serves /metrics with no auth to anyone who reaches the port (cmd/teamup/main.go:778), so any deployment that bypasses nginx or the chart's ingress exposes it.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 3.
+
+2026-12-13, built in the December backend hardening batch (section 3): `/metrics` is served on `TEAMUP_METRICS_ADDR` (default `127.0.0.1:9091`), not on the app port, and the Helm chart scrapes the `metrics` port.

@@ -17,8 +17,9 @@ import (
 )
 
 // Step numbers as persisted in State.CompletedSteps. The UI shows a welcome
-// screen first and a summary screen last, neither of which submits data, so
-// these are the four steps that actually carry payloads.
+// screen first and a summary screen last, neither of which submits data. Step 3
+// was the authentication step; it is gone, and its number stays so that older
+// scripts posting to /step3 and sessions in flight keep their numbering.
 const (
 	StepOrganization = 1
 	StepAdmin        = 2
@@ -70,8 +71,10 @@ type AdminStep struct {
 	AdminPassword string `json:"adminPassword" binding:"required,min=12"`
 }
 
+// AuthStep is what the removed authentication step used to collect. It is kept
+// so a client that still posts it gets an answer; see ApplyAuth.
 type AuthStep struct {
-	OIDCProvider       string `json:"oidcProvider" binding:"required,oneof=google entra custom"`
+	OIDCProvider       string `json:"oidcProvider" binding:"omitempty,oneof=google entra custom"`
 	GoogleClientID     string `json:"googleClientId,omitempty"`
 	GoogleClientSecret string `json:"googleClientSecret,omitempty"`
 	EntraClientID      string `json:"entraClientId,omitempty"`
@@ -121,16 +124,10 @@ func (s *State) ApplyAdmin(in AdminStep) {
 	s.markComplete(StepAdmin)
 }
 
-func (s *State) ApplyAuth(in AuthStep) {
-	s.Data.OIDCProvider = in.OIDCProvider
-	s.Data.GoogleClientID = in.GoogleClientID
-	s.Data.GoogleClientSecret = in.GoogleClientSecret
-	s.Data.EntraClientID = in.EntraClientID
-	s.Data.EntraClientSecret = in.EntraClientSecret
-	s.Data.EntraTenantID = in.EntraTenantID
-	s.Data.CustomIssuer = in.CustomIssuer
-	s.Data.CustomClientID = in.CustomClientID
-	s.Data.CustomClientSecret = in.CustomClientSecret
+// ApplyAuth answers the authentication step that setup no longer has. Older
+// provisioning scripts still post it, so it is accepted and nothing it carries is
+// kept: no sign-in provider is stored until SSO is rebuilt.
+func (s *State) ApplyAuth(AuthStep) {
 	s.markComplete(StepAuth)
 }
 
@@ -154,7 +151,7 @@ func (s *State) ApplyServices(in ServicesStep) {
 // can be sent back to the right screen instead of finalizing a partial setup.
 func (s *State) MissingSteps() []int {
 	var missing []int
-	for _, step := range []int{StepOrganization, StepAdmin, StepAuth, StepServices} {
+	for _, step := range []int{StepOrganization, StepAdmin, StepServices} {
 		if !s.CompletedSteps[step] {
 			missing = append(missing, step)
 		}
@@ -179,7 +176,6 @@ func (d Data) Validate() error {
 	require("adminName", d.AdminName)
 	require("adminEmail", d.AdminEmail)
 	require("adminPassword", d.AdminPassword)
-	require("oidcProvider", d.OIDCProvider)
 	require("minioEndpoint", d.MinIOEndpoint)
 	require("minioAccessKey", d.MinIOAccessKey)
 	require("minioSecretKey", d.MinIOSecretKey)

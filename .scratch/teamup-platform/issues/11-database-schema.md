@@ -2,7 +2,7 @@
 
 Design the core database schema: organizations, users, roles (RBAC with custom permissions), teams/departments (hierarchy), channels (DM, group, public), messages (with search vector), tasks (Jira-like: status, priority, assignee, reporter, sprint, labels, comments, attachments), calls (LiveKit room mapping, participants, recording ref), presence, push subscriptions, audit log. Define indexes, foreign keys, and migration strategy (golang-migrate).
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -601,4 +601,8 @@ CREATE POLICY users_org_isolation ON users
 - **CDC** (Change Data Capture) for real-time sync — v2
 - **Multi-region** database — v3
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built.
+The schema starts in `migrations/0001_initial_schema.up.sql` (organizations, users, roles, teams, channels, messages with search vector, tasks, calls, presence, push subscriptions, attachments, notifications, configs, audit log) and has grown to migration 0064.
+Migrations run with golang-migrate through `teamup migrate` (`cmd/teamup/migrate.go`) and the Helm `migration-job.yaml`.

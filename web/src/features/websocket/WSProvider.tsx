@@ -134,7 +134,10 @@ export function WSProvider({ children }: { children: ReactNode }) {
       // how to renew it. Asking who you are renews it (or, if the session is
       // over, goes to sign-in), so the next attempt gets in. Without this a tab
       // left alone said Reconnecting for good while every other call worked.
-      if (!opened) {
+      // The same goes for a socket the server closed with 1008: it expired
+      // with the access token (or the token was refused), and connecting again
+      // on the same cookie would only be refused again.
+      if (!opened || e.code === 1008) {
         authApi.me().catch(() => {
           // Offline or the server is away; the next attempt asks again.
         });

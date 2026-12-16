@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Deployment for the TeamUp binary (image, replicas, probes against `/healthz` and `/readyz`, resources)
 - [x] Service + optional Ingress
@@ -186,3 +186,7 @@ The second step is the one that matters. `helm lint` passing is exactly what let
 - `PodDisruptionBudget`, `NetworkPolicy`, `PrometheusRule` — out of scope. `monitoring.prometheusRule` was dropped from `values.yaml` rather than left describing rules that do not exist.
 - No `preStop` hook. The distroless image has no shell for the usual `sleep`, and `lifecycle.sleep` needs Kubernetes 1.30+. `terminationGracePeriodSeconds: 40` covers the server's 30s drain.
 - Nothing under `internal/`, `cmd/` or `pkg/` was touched.
+
+2026-12-13, audit: done.
+helm/teamup/templates has _helpers.tpl, configmap, deployment (probes from values.yaml:138-155), hpa, ingress, migration-job, NOTES.txt, secret, service, serviceaccount and servicemonitor.
+helm is not installed on this machine, so the render count was not re-run; CI's helm job runs only `helm lint` (.github/workflows/ci.yml:496-497), not the render-count or kubeconform steps proposed above.

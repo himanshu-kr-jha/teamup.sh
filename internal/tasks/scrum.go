@@ -116,7 +116,7 @@ func (s *Service) SaveScrum(ctx context.Context, orgID, callerID uuid.UUID, isOr
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	last, err := lastScrumAt(ctx, tx, orgID, callerID, a.Scope, teamID)
 	if err != nil {

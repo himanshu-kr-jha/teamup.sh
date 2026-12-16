@@ -1,6 +1,6 @@
 # Recording ignores who may read a call, and a reopened call overwrites its recording
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium where an Egress service is deployed, Low otherwise
 
 `docker-compose.prod.yml` has no Egress service, so in that stack `StartRoomCompositeEgress` fails and both of these wait until one is added. `docker-compose.yml` has it.
@@ -36,3 +36,9 @@ Suggested minimal fix: add a timestamp or the egress id to the key.
 (b) The object key now has a timestamp.
 Verified with a fake LiveKit: `TestAManagerWithNoLinkToAPrivateCallCannotRecordIt`, `TestAManagerOnTheCallAndAnAdminMayRecordIt`, `TestAManagerRecordingAStandingMeetingGetsOnlyWhatTheyMayRead`, `TestRecordingAReopenedCallDoesNotOverwriteTheFirstFile`.
 Not verified against a real Egress service, which is not in the test services or `docker-compose.prod.yml`.
+
+2026-12-13, audit: done.
+(a) `mayRecord` at `internal/calls/routes.go:443` requires the record permission and then org admin or `MayJoin`, else 404; start and stop both use it (`:584`, `:603`), and start answers with `callAsSeenBy` (`:594`, defined at `:409`).
+(b) The object key carries a timestamp: `internal/calls/calls.go:693`.
+Tests: `TestAManagerWithNoLinkToAPrivateCallCannotRecordIt` (`internal/calls/defects_test.go:604`), `TestAManagerOnTheCallAndAnAdminMayRecordIt` (`:644`), `TestAManagerRecordingAStandingMeetingGetsOnlyWhatTheyMayRead` (`:659`), `TestRecordingAReopenedCallDoesNotOverwriteTheFirstFile` (`:676`).
+Still not run against a real Egress service.

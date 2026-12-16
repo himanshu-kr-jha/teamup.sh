@@ -390,7 +390,7 @@ func (s *Service) syncRepositories(ctx context.Context, c *connection) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `UPDATE code_repositories SET present = FALSE WHERE connection_id = $1`, c.ID); err != nil {
 		return err
 	}
@@ -461,7 +461,7 @@ func (s *Service) Disconnect(ctx context.Context, orgID uuid.UUID, provider stri
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `DELETE FROM code_identities WHERE org_id = $1 AND provider = $2`, orgID, provider); err != nil {
 		return err
 	}
@@ -511,7 +511,7 @@ func (s *Service) SetProjectRepositories(ctx context.Context, orgID, projectID u
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL)`,
 		projectID, orgID).Scan(&exists); err != nil {

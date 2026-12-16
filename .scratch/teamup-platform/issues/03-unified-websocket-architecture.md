@@ -2,7 +2,7 @@
 
 Design the unified WebSocket architecture: single persistent connection per client carrying chat messages, presence updates (online/away/busy/in-call), and call signaling (offer/answer/ICE candidates). Define message protocol (JSON schema), connection lifecycle, reconnection strategy, backpressure handling, and how the Go backend routes call signaling to LiveKit vs. handling chat/presence locally.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -391,4 +391,12 @@ func (h *Hub) BroadcastToChannel(channelID string, msg *OutgoingMessage, exclude
 - Horizontal scaling: Redis pub/sub for cross-node broadcasts (when >1 Go replica)
 - Offline message queue persistence (Redis streams) — v2
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, built with one change to the decision.
+One socket per client at `GET /ws` (`cmd/teamup/main.go:845`), hub in `internal/websocket/hub.go`, JSON envelope in `pkg/protocol`.
+Each connection has a 256-message send buffer (`internal/websocket/hub.go:1018`), dropped messages are counted (`internal/websocket/metrics.go`), and stale sockets are reaped.
+Cross-replica fan-out goes through Redis (`internal/websocket/fanout.go`).
+The browser reconnects with exponential backoff and jitter (`web/src/features/websocket/backoff.ts`).
+Changed: call media signaling is not relayed through Go; the browser gets a LiveKit token and talks to LiveKit directly.
+`HandleCallSignaling` in `internal/calls/calls.go:978` is a leftover no-op and can be deleted.

@@ -1,6 +1,6 @@
 # Attendance marks people absent from days it could not know about
 
-Status: ready-for-human
+Status: resolved
 Severity: Low to Medium
 
 Absent is derived on read from the meeting as it is now (`internal/calls/standing.go:384` to `430`), so these show false absences.
@@ -42,3 +42,9 @@ A slot earlier than the moment its schedule was set has nobody absent.
 Verified: `TestAMeetingCreatedAfterTheDaysSlotMarksNobodyAbsent`, `TestEditingTheWeekdaysDoesNotRewriteHistory`, `TestSomebodyEarlyDoesNotMakeEverybodyElseAbsentBeforeTheStart`, Vitest on `defaultAttendanceRange`.
 `newScrumWorld` now fixes its clock, because (c) showed those tests passed or failed by the time of day they ran.
 The calendar still draws past standing slots from the current schedule. It is outside this ticket and states nothing about absence.
+
+2026-12-13, audit: done.
+(a) and (b) `migrations/0024_standing_meeting_schedules.up.sql`; attendance reads the schedule in force per date (`internal/calls/standing.go:155`) and a schedule row is written on each change (`:400`).
+(c) Before a held day's start only people who came are listed (covered by the test below).
+(d) `defaultAttendanceRange(now, timeZone)` at `web/src/features/calls/standing/standing.ts:276`, called with `meeting?.timeZone` in `AttendancePage.tsx:85`.
+Tests: `TestAMeetingCreatedAfterTheDaysSlotMarksNobodyAbsent` (`internal/calls/defects_test.go:501`), `TestEditingTheWeekdaysDoesNotRewriteHistory` (`:520`), `TestSomebodyEarlyDoesNotMakeEverybodyElseAbsentBeforeTheStart` (`:562`), Vitest in `web/src/features/calls/standing/standing.test.ts:116`.

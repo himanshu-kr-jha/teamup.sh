@@ -4,7 +4,7 @@
 
 **Blocked by:** 25, 26, 27, 28 — All previous main.go fixes
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Initialize services with their specific Config types (converted from unified Config)
 - [x] Set up combinedService with chatService and callsService
@@ -15,3 +15,8 @@
 - [x] Set up WebSocket endpoint with wsHub and authService
 
 **Type:** task
+
+## Comments
+
+2026-12-13, audit: done.
+`cmd/teamup/main.go` builds `combinedService` from chat and calls (line 568), gives `wsHub` to chat, calls, notifications and tasks as broadcaster (lines 609-666), registers every route group and serves `/ws` with `websocket.WSHandler(wsHub, authService, ...)` (line 845).

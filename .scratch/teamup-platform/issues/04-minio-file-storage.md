@@ -2,7 +2,7 @@
 
 Specify MinIO integration: bucket structure (org-scoped? user-scoped?), presigned URL generation for uploads/downloads, multipart upload for large files, retention policies, virus scanning hook (optional), and client-side upload flow (direct to MinIO via presigned URL vs. proxied through backend).
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -415,4 +415,12 @@ minio:
 - Immutable writes (WORM) for compliance — v2
 - Server-side encryption (SSE-S3, SSE-KMS) — MinIO supports, enable in prod
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, built in a different shape, with retention and thumbnails left to build.
+Changed: one bucket from `TEAMUP_MINIO_BUCKET` with an `org-<orgId>/<category>/<refId>/` key prefix (`internal/files/files.go:362`) instead of a bucket per organization.
+Production can point at S3 or any S3-compatible store; the compose file ships a Chainguard MinIO image.
+Browsers upload straight to storage with presigned PUTs (`internal/files/files.go:320`) and download through presigned GETs (`internal/files/files.go:428`).
+Multipart is resumable and starts at 16 MB, not 50 MB (`internal/files/multipart.go:80`, `web/src/features/files/useUpload.ts`).
+Not built: retention per category (chat 1 year, tasks 3 years, recordings 30 days) and thumbnails (`GenerateThumbnail` in `internal/files/files.go:612` returns nothing).
+Virus scanning stays deferred, as decided.

@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed — product decision taken (read-only); tracked as GitHub #47.
+**Status:** resolved
 
 - [x] Decide the rule once: is an org administrator who sits on a managed team visible to that team's manager, actionable by them, or neither? — **visible, not actionable**, and the board now says so
 - [x] Express it in one place both the `ManagedBy` filter and `hasAuthorityOver` read
@@ -133,3 +133,6 @@ they manage. Justified in the comment on the `ManagedBy` branch in `ListTasks`.
 - `internal/tasks/tasks.go:ListTasks` still filters `scope=team` on `assignee_id`, so an
   unassigned task on a managed team appears on nobody's team board. Pre-existing, out of
   scope.
+
+2026-12-13, audit: done.
+Tests exist for every claim: TestTheBoardAndHasAuthorityOverNeverDisagree (internal/tasks/tasks_test.go:1362), TestAManagerSeesAnAdminsWorkOnTheirTeamBoardButCannotActOnIt (:1452), TestTheBoardsDeleteFlagPredictsWhatDeletingDoes (:1502), TestAnAdminWhoManagesNoTeamStillHasATeamBoard (:1546), TestReassigningNeedsAuthorityOverWhoeverHoldsTheWork (:1602), TestABoardResolvesItsAbilitiesInOnePassNotOnePerCard (:1657), and TestTheListAndTheDeleteGiveTheSameAnswer (internal/tasks/routes_test.go:284).

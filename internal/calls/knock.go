@@ -67,7 +67,7 @@ func (s *Service) Knock(ctx context.Context, orgID, callID, userID uuid.UUID) (*
 		}
 	}
 
-	req := &KnockRequest{UserID: userID, Status: "pending", UserName: s.DisplayName(ctx, userID), CreatedAt: now}
+	req := &KnockRequest{UserID: userID, Status: "pending", UserName: s.DisplayName(ctx, orgID, userID), CreatedAt: now}
 	created := false
 	err = s.inCallTx(ctx, callID, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `

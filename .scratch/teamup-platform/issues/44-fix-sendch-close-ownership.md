@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately (but see sequencing)
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test under `-race`: broadcast to a connection concurrently with its `ReadLoop` terminating, looped until it trips
 - [x] Stop closing `SendCh` from `ReadLoop`; let `WriteLoop` exit on `ctx.Done()`
@@ -112,3 +112,7 @@ it is for a slow consumer, and the connection is collected. Making it impossible
 would need a per-connection lock taken on every broadcast, which is a real cost
 for no benefit. The guarantee this fix makes is that a send after cleanup cannot
 panic, not that it cannot happen.
+
+2026-12-13, audit: done.
+SendCh is never closed; Enqueue returns once c.ctx is done (internal/websocket/hub.go:117-129), and Connection.finish only cancels and closes the socket (hub.go:773).
+Test: TestBroadcastingToAConnectionThatIsClosing (internal/websocket/hub_test.go:415).

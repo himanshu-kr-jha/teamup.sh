@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: readiness with an unreachable MinIO endpoint returns 503 and names the failing dependency
 - [x] Extend `ReadyHandler` to probe MinIO and LiveKit
@@ -157,3 +157,7 @@ Note the process still hard-fails at boot if Postgres or Redis are unreachable (
 
 - The cache TTL and probe timeout are not configurable through the environment. Two seconds is right for a probe every 5s and there is nothing yet asking for another value; `WithCacheTTL`/`WithProbeTimeout` are there when there is.
 - SMTP is not a readiness dependency. It is optional and asynchronous, and gating traffic on a mail server would be wrong.
+
+2026-12-13, audit: done.
+Readiness probes database, redis, minio (files.Service.Ping, internal/files/files.go:252) and livekit (observability.HTTPCheck) at cmd/teamup/main.go:736-745, and /healthz stays on LiveHandler (main.go:774).
+Tests: internal/observability/readiness_test.go (TestReadinessNamesTheDependencyThatFailed :43, TestLivenessDoesNotConsultDependencies :226 and others) and cmd/teamup/readiness_test.go:18, :39, :63.

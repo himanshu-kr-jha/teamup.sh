@@ -194,8 +194,11 @@ func startServer(t *testing.T, opts serverOptions) *testServer {
 	port := freePort(t)
 
 	env := map[string]string{
-		"TEAMUP_PORT":               port,
-		"TEAMUP_ENV":                "production",
+		"TEAMUP_PORT": port,
+		// "test", not "production": production refuses a plain-http or
+		// localhost base URL (backend hardening, section 5, owner decision of
+		// 2026-12-13), and the harness serves plain HTTP on 127.0.0.1.
+		"TEAMUP_ENV":                "test",
 		"TEAMUP_LOG_LEVEL":          "info",
 		"TEAMUP_DATABASE_URL":       harnessDatabaseURL(t),
 		"TEAMUP_REDIS_URL":          envOr("TEAMUP_TEST_REDIS_URL", "redis://localhost:6379"),

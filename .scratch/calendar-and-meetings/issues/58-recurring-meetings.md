@@ -1,6 +1,6 @@
 # Recurring meetings
 
-Status: ready-for-human
+Status: resolved
 
 ## What
 
@@ -38,3 +38,7 @@ Verified: Go tests for the rule (daylight saving, the 31st, weekdays, count, unt
 Web: `recurrence.test.ts`.
 Browser: `web/e2e/meetings.y-recurring.spec.ts`, and the whole suite with `make check`.
 Looked at on a computer and a phone, light and dark: the Repeats control, the scope question, the calendar, the event dialog, the call list, the guest waiting room and the invitation email.
+
+2026-12-13, audit: done, and live since e514dc9 (3 December).
+`internal/recurrence`, `internal/calendar/series.go` (`ScheduleSeries:145`, `updateSeries:375`, `cancelSeries:586`, `SweepSeries:698`, run hourly from `cmd/teamup/main.go:966`), `internal/calls/series_guests.go`, `internal/mail/ics.go` (RRULE, VTIMEZONE, RECURRENCE-ID, EXDATE), `internal/gcal/sync.go:265-280`, migration `0063_meeting_series`, and `web/src/features/calendar/RepeatControl.tsx`, `ScopeDialog.tsx`, `recurrence.ts`.
+Tests: `internal/recurrence/recurrence_test.go`, `internal/calendar/series_test.go` (TestAWeeklyMeetingIsOnEveryCalendarEveryWeekForAYear, TestTenOClockStaysTenOClockAcrossTheClocksChanging, TestEditingAndCancellingOneFollowingOrAll, TestTheSweepKeepsAYearAhead, TestThisAndFollowingMovedToAnotherDayMovesTheDays and others), `web/src/features/calendar/recurrence.test.ts`, `web/e2e/meetings.y-recurring.spec.ts`.

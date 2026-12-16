@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: register a connection that never responds, advance the reaper, assert it is unregistered and the user goes offline
 - [x] Record a last-seen timestamp per connection, updated on every inbound frame
@@ -143,3 +143,8 @@ return the same key more than once).
 - Ticket 03 specifies that the server sends `presence.sync` after `conn.ack`.
   It still does not. Nothing was regressed here, but the handshake is not yet
   complete against that spec.
+
+2026-12-13, audit: done.
+cleanupStaleConnections (internal/websocket/hub.go:728) reaps connections whose lastSeen is older than staleAfter (95s, hub.go:99), conn.pong is handled (hub.go:857), and presence keys carry presenceTTL (internal/presence/presence.go:42).
+The follow-up noted above is also closed: Hub.Run has a stop channel (hub.go:225, Stop at :240) and runServer now calls wsHub.Stop() at the end of the drain (cmd/teamup/main.go:1065).
+Tests: internal/websocket/reaper_test.go:81, :109, :131, :162 and internal/presence/expiry_test.go:28 to :142.

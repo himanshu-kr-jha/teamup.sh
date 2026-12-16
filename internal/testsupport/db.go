@@ -123,7 +123,7 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect maintenance database: %w", err)
 	}
-	defer admin.Close(context.Background())
+	defer func() { _ = admin.Close(context.Background()) }() // a test helper at the end of its life
 
 	ctx := context.Background()
 	// FORCE drops any connection left behind by an interrupted run.

@@ -51,7 +51,7 @@ func (s *Service) moveByCode(ctx context.Context, orgID, taskID uuid.UUID, to, s
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	var from, title string
 	err = tx.QueryRow(ctx, `SELECT status, title FROM tasks WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL FOR UPDATE`,

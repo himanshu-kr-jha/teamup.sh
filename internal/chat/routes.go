@@ -499,19 +499,33 @@ func (h *Handler) ListMessages(c *gin.Context) {
 			limit = parsed
 		}
 	}
+	// The cursor is a time and, optionally, the id of the message at that time.
+	// One that cannot be read is refused rather than ignored: serving the newest
+	// page instead looks, to a client with a bug, like duplicate history.
 	var before *time.Time
 	if b := c.Query("before"); b != "" {
-		if parsed, err := time.Parse(time.RFC3339Nano, b); err == nil {
-			before = &parsed
+		parsed, err := time.Parse(time.RFC3339Nano, b)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "before must be a time such as 2026-12-13T10:00:00Z"})
+			return
 		}
+		before = &parsed
 	}
 	// The id half of the cursor. Optional: a client that sends only `before`
-	// still pages, it just cannot separate messages sharing a timestamp.
+	// still pages, it just cannot separate messages sharing a timestamp. On its
+	// own it means nothing, so it is refused.
 	var beforeID *uuid.UUID
 	if b := c.Query("beforeId"); b != "" {
-		if parsed, err := uuid.Parse(b); err == nil {
-			beforeID = &parsed
+		parsed, err := uuid.Parse(b)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "beforeId must be a message id"})
+			return
 		}
+		if before == nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "beforeId needs before as well"})
+			return
+		}
+		beforeID = &parsed
 	}
 
 	// A day at a time, as the reader counts days: what the chat page asks for.

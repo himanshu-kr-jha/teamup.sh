@@ -6,7 +6,7 @@ The setup wizard already creates the four default roles and makes the first admi
 
 **Blocked by:** 03 — Organization profile and configuration.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] An admin can list the organization's members with their current roles
 - [ ] An admin can assign a role to a member, and the member's effective permissions change accordingly
@@ -15,3 +15,14 @@ The setup wizard already creates the four default roles and makes the first admi
 - [ ] A member cannot assign roles or change team membership
 - [ ] A user can be looked up by email within the organization, and the lookup does not cross organization boundaries
 - [ ] An action gated on a permission is refused before the change and allowed after it
+
+## Comments
+
+2026-12-13, audit: done.
+Members with roles: GET /users (internal/org/routes.go:74) and ListUsers (internal/org/org.go:229), test TestListUsersReportsRoles.
+Assigning and removing roles: routes.go:90-91 gated on roles.manage, AssignRole org.go:599 is idempotent (TestAssignRoleIsIdempotentAndScoped).
+Permissions are read from the database on every request, not from the token (internal/auth/permissions.go:147 PermissionsOf, used by internal/auth/auth.go:637), so a change takes effect on the next request (TestTakingARoleAwayTakesItsPermissionsAway, TestAMadeUpRoleDoesExactlyWhatItsPermissionsSay in internal/org/permissions_test.go).
+Teams and membership: routes.go:93-110, tests TestTeamLifecycleAndMembership, TestAddTeamMemberRefusesAnotherOrganizationsUser.
+A member is refused: TestNobodyGrantsMoreThanTheyHold, TestUpdateTeamEndpointRefusesANonAdministrator (internal/org/routes_test.go).
+Email lookup is scoped: GetUserByEmail org.go:224, TestGetUserByEmailDoesNotCrossOrganizations.
+The UI is the Organization page (web/src/features/admin/AdminPage.tsx, RolesTab.tsx), with e2e coverage in web/e2e/meetings.y-roles.spec.ts.

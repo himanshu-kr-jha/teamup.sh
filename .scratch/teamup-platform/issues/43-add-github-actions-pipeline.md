@@ -4,7 +4,7 @@
 
 **Blocked by:** 33, 34, 35 — a pipeline that goes green over the current WebSocket and auth defects would certify a broken build
 
-**Status:** completed — but see "What is unproven", the workflows have never been executed by GitHub
+**Status:** resolved
 
 - [x] `.github/workflows/ci.yml`: lint → tests with a Postgres service container → integration-tagged tests
 - [x] Fail CI when database-backed tests skip, so an unset `TEAMUP_TEST_DATABASE_URL` cannot turn into a green run
@@ -230,6 +230,12 @@ But `helm/teamup` contains only `Chart.yaml` and `values.yaml` — **no `templat
 - **`docker.yml` (scheduled builds) and `helm.yml` (chart publishing)** from decision 08's file listing. Not in this ticket's checklist and neither has a consumer yet. The optional OCI chart push to GHCR is also omitted.
 - **An e2e job.** `make test-e2e` runs `pnpm playwright install && pnpm test:e2e`, but there is no `playwright.config.*` and no e2e spec anywhere in `web/`. A job for it would fail immediately or, worse, be made to pass by ignoring the error.
 - **Trivy / gosec security scanning** from decision 08 §2. Deferred — neither tool is configured in the repository and a first run on this codebase would need triage that does not belong in this ticket.
+
+2026-12-13, audit: done.
+.github/workflows/ci.yml, release.yml and image.yml exist and CI has run on main since.
+ci.yml runs the Go suite with -race over ./internal/... ./pkg/... ./cmd/... (ci.yml:314-315), with the skip guard (:324) and MIN_EXPECTED_TESTS floor of 480 (:213, :338).
+release.yml builds amd64 and arm64 (:79, :162), packages the chart (:205) and publishes a GitHub Release (:232).
+Note: the lint job in CI is now gofmt and go vet only; golangci-lint moved to `make lint-go` on the developer's machine (see ticket 50).
 
 ## What was verified locally, and what was not
 

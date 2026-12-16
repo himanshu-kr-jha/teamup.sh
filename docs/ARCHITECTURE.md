@@ -67,11 +67,12 @@ project's life — the most surprising thing in the codebase.
 
 ```
 browser
-  → gin router                  cmd/teamup/main.go:480    Recovery → GinLogger → GinMetrics
-  → /api group                  cmd/teamup/main.go:542
-  → auth middleware             internal/auth/auth.go:488  RS256 JWT from the "at" cookie;
+  → gin router                  runServer (cmd/teamup)     Recovery → CorrelationIDMiddleware → GinLogger → GinMetrics
+  → /api group                  runServer (cmd/teamup)
+  → auth middleware             AuthMiddleware (internal/auth)  RS256 JWT from the "at" cookie;
                                                            silently refreshes from "rt" if expired;
-                                                           puts user_id / org_id / roles, and the roles' permissions read fresh from the database, in context
+                                                           puts user_id / org_id / roles, and the roles' permissions read fresh from the database, in context;
+                                                           adds user_id and org_id to every log line of the request
   → handler                     internal/<domain>/routes.go
   → service                     internal/<domain>/<domain>.go   rules, authorization, SQL
   → PostgreSQL (pgx/v5)
@@ -140,8 +141,8 @@ flush on `conn.ack` had been written all along — it was simply unreachable.
 What that leaves today:
 
 - `chat.send` over the socket now works, though the shipped UI still uses REST
-- `chat.typing` is unblocked on the wire, but **nothing in the UI sends or
-  renders it yet** — the server handler has been correct throughout
+- `chat.typing` works end to end: the UI sends it while somebody types and
+  shows who is typing (`web/src/features/chat/typing.ts`)
 - Connections carry a last-heard-from stamp, and the client answers
   `conn.ping` with `conn.pong`, which is what makes reaping safe
 
@@ -236,7 +237,7 @@ TeamUp to try only chat. What differs is what happens when one dies afterwards.
 
 | Service | Used for | If it goes down at runtime |
 | --- | --- | --- |
-| **PostgreSQL** | Everything durable: accounts, messages, tasks, file metadata, notifications, refresh tokens, and the JWT signing key | Total outage. Boot also fails hard (`main.go:370`, `main.go:388`). |
+| **PostgreSQL** | Everything durable: accounts, messages, tasks, file metadata, notifications, refresh tokens, and the JWT signing key | Total outage. Boot also fails hard when the pool cannot be opened or the signing key cannot be loaded (`runServer`). |
 | **Redis** | Only two things: presence hashes and the wizard's setup session. `auth`, `chat` and `notifications` hold a client they never use. | Presence dots and the online list stop; an in-progress wizard loses its session. **Chat, tasks, calls and notifications keep working.** |
 | **MinIO** (or any S3) | Attachments, avatars, call recordings | `/readyz` goes 503; uploads and downloads fail. Messages, tasks, calls and search carry on. |
 | **LiveKit** (+ Egress) | WebRTC SFU for audio, video, screen share | `/readyz` goes 503; calls can be created and ring, but joining fails. Everything else unaffected. |
@@ -310,16 +311,27 @@ start creates the key under a `pg_advisory_xact_lock` and re-reads inside the
 transaction, so ten replicas booting at once against an empty database still
 agree on one key.
 
-> **`TEAMUP_AUTH_SECRET` is not decorative.** Lose it and the stored key cannot
-> be decrypted: every session dies and the key must be regenerated. Back it up
-> with the same care as the database.
+> **`TEAMUP_AUTH_SECRET` is not decorative, and production will not start
+> without it.** It also seals every stored secret setting (the mail password,
+> the note-taker's API keys, the Web Push private key) in `org_configs`, so a
+> database backup does not carry them in the clear. Lose it and the stored key
+> cannot be decrypted: every session dies and the key must be regenerated, and
+> the sealed settings have to be entered again. Back it up with the same care as
+> the database.
+
+**Token lifetimes.** An access token lasts 15 minutes. A refresh token lasts
+`TEAMUP_REFRESH_TOKEN_TTL` (30 days by default, between 1 hour and 90 days).
+Every refresh issues a new refresh token with the full lifetime, so this is an
+*idle* limit: a session used at least once in that time never ends by itself.
 
 Refresh tokens rotate on use with reuse detection per the OAuth 2.0 Security
 BCP — presenting an already-used token invalidates the whole family, on the
-assumption it was stolen. A short grace path handles the loser of a concurrent
-refresh (`auth.go:373`).
+assumption it was stolen. A 30-second grace window handles the loser of a
+concurrent refresh (`RotateRefreshToken` in `internal/auth`).
 
-**Password login is the only working sign-in.** See the status table below.
+**Password login is the only sign-in.** Sign-in through Google, Microsoft or a
+custom OIDC provider was removed, and comes back with the single sign-on work.
+The provider plumbing in `internal/auth` stays for that.
 
 ---
 
@@ -333,7 +345,7 @@ Vite writes to `cmd/teamup/web/dist`, and `make build` then compiles the binary
 with `//go:embed all:web/dist` — the SPA ships *inside* the executable. No
 static file server to configure, and no version skew between API and UI: they
 are the same artifact. The binary refuses to start if that directory has no
-`index.html` (`main.go:533`), so you get a loud error rather than a blank page.
+`index.html` (`runServer`), so you get a loud error rather than a blank page.
 
 One consequence: **changing frontend code needs a Go rebuild** to see it in the
 binary. For day-to-day work run Vite's dev server instead
@@ -368,29 +380,21 @@ binary. For day-to-day work run Vite's dev server instead
 | --- | --- |
 | **Web push** | Real delivery, keys auto-generated by the wizard. Silently no-ops without keys; HTTPS-only in the browser. |
 | **Task updates** | Deletion is now gated on authority over the reporter, but **any member can still retitle or restatus any task**. That is arguably the product's model — a shared board — and unlike deletion, every field change writes an activity row naming the actor. `RemoveLabel` is the one mutation that is both ungated and untraced. |
-| **Multipart upload** | Fictional. `InitiateMultipart` forwards to `GetUploadURL`; `CompleteMultipartUpload` is a no-op. Large files still work via a single presigned PUT. |
-| **Correlation IDs** | Helpers exist; no middleware calls them. No request carries one. |
-| **Typing indicators** | Unblocked on the wire now that the handshake completes, and the server handler is correct — but no UI sends or renders them. |
 | **PWA offline** | Installable with a service worker, but the offline half is aspirational: no IndexedDB, no outbox, no BackgroundSync. `idb` is a dependency that is imported nowhere; `OfflineBanner` hard-codes 0. Runtime caching rules are anchored to `^https://` so none match on localhost. |
-| **Wizard OIDC step** | Settings are written to `org_configs` but the auth service only reads providers from **environment variables at boot**. Configuring OIDC in the wizard does not enable it. |
 
-### Stubs — present in the UI or API, not actually implemented
+### Placeholders - present in the code, not actually implemented
 
 | Thing | Reality |
 | --- | --- |
-| **OIDC sign-in** (Google / Entra / custom) | The OAuth round-trip completes, but `findOrCreateUser` (`internal/auth/routes.go:442`) returns a **fabricated in-memory user** with `uuid.New()` for both ID and OrgID. You get a valid session for a user that exists nowhere and every screen is empty. Use password login. |
-| **Back-channel logout** | Parses the JWT **without verifying the signature**, revokes nothing, returns 200 |
-| **WS call signalling** | `HandleCallSignaling` unmarshals the payload and discards it. Real signalling is browser↔LiveKit direct. |
 | **Thumbnails** | `GenerateThumbnail` returns `"", nil` and has no callers |
-| **Threads** | `replyTo` is stored and round-tripped, but there is no thread endpoint and no thread view |
 
 ### Security items to know about
 
-- `/metrics` is unauthenticated and outside every auth group (`main.go:507`).
-  Fine on a laptop; **do not publish it** — it exposes user counts, message and
-  call volumes, and per-route error rates.
-- Back-channel logout parses its token **without verifying the signature**,
-  revokes nothing, and returns 200.
+- `/metrics` is unauthenticated, so it is not on the app port at all. It is
+  served on `TEAMUP_METRICS_ADDR` (`127.0.0.1:9091` by default), and the Helm
+  chart opens that port inside the cluster for the scraper only. It exposes user
+  counts, message and call volumes, and per-route error rates, so keep that port
+  off the internet.
 
 Recently closed, and worth knowing as a pattern: cross-org call invites minted
 LiveKit tokens for users in other organisations, and task deletion was gated on
@@ -401,8 +405,8 @@ you write a test that touches org-scoped data, put a second organisation in it
 ### Not built at all
 
 Federation between instances · end-to-end encryption · native mobile apps (the
-PWA is the mobile story) · guest/external access · message retention and
-compliance export · i18n · AI features · Grafana dashboards and alert
+PWA is the mobile story) · message retention and
+compliance export · i18n · Grafana dashboards and alert
 rules (the `ServiceMonitor` ships; the dashboards do not) · a Helm chart
 verified against a real cluster (templates render and `kubeconform` validates,
 but nobody has installed it live).
@@ -464,19 +468,15 @@ how much work each option is.
 
 Good pieces of work, in rough order of value for effort:
 
-1. **Wire up typing indicators** — the socket handshake and the server handler
-   are both done; only the UI is missing. Small and visible.
-2. **Make OIDC real** ([#15](https://github.com/himanshu-kr-jha/teamup.sh/issues/15))
-   — replace the mock `findOrCreateUser` with genuine provisioning, and read
-   provider config from `org_configs` rather than only the environment
-   ([#31](https://github.com/himanshu-kr-jha/teamup.sh/issues/31)). Larger, and
-   the single biggest gap between what TeamUp claims and what it does.
-3. **Populate correlation IDs** ([#21](https://github.com/himanshu-kr-jha/teamup.sh/issues/21))
-   — the helpers exist and nothing calls them.
-4. **Decide the multipart question** ([#26](https://github.com/himanshu-kr-jha/teamup.sh/issues/26))
-   — implement it, or remove the endpoints and document the single-PUT limit.
-   The current state is the worst of both, because a client can reasonably
-   assume resumability that is not there.
+1. **Single sign-on.** Google, Microsoft and custom OIDC sign-in were removed.
+   Rebuilding them means real account provisioning and linking, and reading the
+   provider settings from `org_configs`. Larger, and the biggest feature gap.
+2. **Offline mode.** The service worker installs, but there is no IndexedDB
+   outbox and no background sync.
+3. **Thumbnails.** `GenerateThumbnail` is a stub, so images are served at full
+   size.
+4. **Recording in the production stack.** `docker-compose.prod.yml` has no
+   LiveKit Egress service.
 
 The full list is on
 [GitHub](https://github.com/himanshu-kr-jha/teamup.sh/issues); anything

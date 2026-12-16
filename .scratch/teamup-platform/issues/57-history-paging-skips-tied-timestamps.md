@@ -4,10 +4,10 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed — the cursor is now (created_at, id) (commit f9b3088). Note the trigger is rarer than it first appears: created_at is set from Go per statement, so it needs two messages inside one microsecond AND a page boundary between them.
+**Status:** open (partly done, see the 2026-12-13 audit below). Earlier note: the cursor is now (created_at, id) (commit f9b3088). Note the trigger is rarer than it first appears: created_at is set from Go per statement, so it needs two messages inside one microsecond AND a page boundary between them.
 
-- [ ] Page on a tuple (`created_at`, `id`) rather than `created_at` alone, or use a monotonic cursor
-- [ ] Add a test that seeds a run of messages with an identical timestamp and walks past it
+- [x] Page on a tuple (`created_at`, `id`) rather than `created_at` alone, or use a monotonic cursor
+- [x] Add a test that seeds a run of messages with an identical timestamp and walks past it
 - [ ] Reject a malformed `before` instead of silently ignoring it (see below)
 
 **Type:** bug
@@ -60,3 +60,14 @@ if b := c.Query("before"); b != "" {
 ```
 
 A `before` that does not parse is discarded, and the endpoint returns the newest page instead. A client that formats its cursor wrong gets page 1 forever and its "load older" button never advances — with no error to point at. A 400 would say what happened.
+
+## Comments
+
+2026-12-13, audit: partly done.
+GetMessages pages on `(m.created_at, m.id) < ($2, $4)` (internal/chat/chat.go:1486), the route reads `beforeId` (internal/chat/routes.go:510-515), and the web client sends it (web/src/features/chat/history.ts:39-41).
+Test: TestPagingDoesNotSkipMessagesSharingATimestamp (internal/chat/history_index_test.go:81).
+Still missing: a malformed `before` or `beforeId` is still silently ignored rather than answered with 400 (internal/chat/routes.go:503-515).
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 10.
+
+2026-12-13, built in the December backend hardening batch (section 10): a malformed `before`, a malformed `beforeId`, or a `beforeId` without a `before` answers 400.

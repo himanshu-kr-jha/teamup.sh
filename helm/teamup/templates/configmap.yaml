@@ -8,6 +8,8 @@ data:
   TEAMUP_ENV: {{ .Values.config.env | quote }}
   TEAMUP_PORT: {{ .Values.config.port | quote }}
   TEAMUP_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  TEAMUP_METRICS_ADDR: {{ printf "0.0.0.0:%v" .Values.config.metricsPort | quote }}
+  TEAMUP_REFRESH_TOKEN_TTL: {{ .Values.config.auth.refreshTokenTTL | quote }}
   TEAMUP_BASE_URL: {{ .Values.config.baseURL | quote }}
   TEAMUP_INSECURE_COOKIES: {{ .Values.config.insecureCookies | quote }}
   TEAMUP_AUTH_ISSUER: {{ .Values.config.auth.issuer | quote }}

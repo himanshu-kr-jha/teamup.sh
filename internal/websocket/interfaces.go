@@ -28,7 +28,6 @@ type ServiceInterface interface {
 	HandleCallInvite(ctx context.Context, conn WSConnection, msg *protocol.Message)
 	HandleCallAccept(ctx context.Context, conn WSConnection, msg *protocol.Message)
 	HandleCallDecline(ctx context.Context, conn WSConnection, msg *protocol.Message)
-	HandleCallSignaling(ctx context.Context, conn WSConnection, msg *protocol.Message)
 }
 
 // PresenceServiceInterface defines the interface for presence service

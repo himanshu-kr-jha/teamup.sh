@@ -318,7 +318,7 @@ func (s *Service) Disconnect(ctx context.Context, userID uuid.UUID) error {
 		if req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.revokeURL, strings.NewReader(form.Encode())); err == nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if res, err := s.http.Do(req); err == nil {
-				res.Body.Close()
+				_ = res.Body.Close() // a best-effort revoke
 			}
 		}
 	}
@@ -326,7 +326,7 @@ func (s *Service) Disconnect(ctx context.Context, userID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	for _, q := range []string{
 		`DELETE FROM google_calendar_pushed WHERE user_id = $1`,
 		`DELETE FROM google_calendar_events WHERE user_id = $1`,
@@ -375,7 +375,7 @@ func (s *Service) withClient(ctx context.Context) context.Context {
 
 // errReconnect means Google no longer accepts the token: the person has to
 // connect again, which nothing done here can do for them.
-var errReconnect = errors.New("Google Calendar needs to be connected again")
+var errReconnect = errors.New("the Google Calendar connection needs to be made again")
 
 // client is an HTTP client acting as this person in Google, with a fresh
 // access token, the refreshed token stored for next time.

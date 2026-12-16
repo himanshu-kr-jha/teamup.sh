@@ -145,7 +145,7 @@ func TestSomebodyIsNotOfflineWhileTheyHaveASocketOnAnotherProcess(t *testing.T) 
 	if pres.wasMarkedOffline("user-1") {
 		t.Error("they were published as offline while still connected to another replica")
 	}
-	if !b.IsConnected("user-1") {
+	if !b.IsConnected("org-1", "user-1") {
 		t.Error("the replica still holding their socket stopped seeing them")
 	}
 }
@@ -176,20 +176,20 @@ func TestReachabilityIsAskedOfTheWholeCluster(t *testing.T) {
 	pres := newClusterPresence()
 	a, b := twoHubsSharing(pres)
 
-	if a.IsConnected("user-1") {
+	if a.IsConnected("org-1", "user-1") {
 		t.Error("nobody has connected anywhere yet")
 	}
 
 	phone := testConnection(b, "conn-phone", "user-1", "org-1")
 	b.Register(phone)
 
-	if !a.IsConnected("user-1") {
+	if !a.IsConnected("org-1", "user-1") {
 		t.Error("a replica with none of their sockets reported them unreachable, so their phone never rings and they get a duplicate push")
 	}
 
 	b.Unregister(phone)
 
-	if a.IsConnected("user-1") {
+	if a.IsConnected("org-1", "user-1") {
 		t.Error("their last socket has gone and they are still reported as reachable")
 	}
 }
@@ -248,7 +248,7 @@ func TestTwoTabsOnOneReplicaAreTwoSessions(t *testing.T) {
 	if pres.wasMarkedOffline("user-1") {
 		t.Error("closing one tab marked them offline while the other was open")
 	}
-	if !a.IsConnected("user-1") {
+	if !a.IsConnected("org-1", "user-1") {
 		t.Error("their other tab stopped counting")
 	}
 }
