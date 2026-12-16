@@ -126,6 +126,9 @@ type Service struct {
 	media mediaServer
 	// recordings is where recordings' files are read and deleted; see recording.go.
 	recordings RecordingStore
+	// meetingFiles is where files shared in a meeting's chat are kept; see
+	// meeting_files.go. Nil means files cannot be shared, and text still can.
+	meetingFiles MeetingFileStore
 }
 
 // Serialised straight onto the wire by the create handler, so the tags have to

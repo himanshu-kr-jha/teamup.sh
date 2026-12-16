@@ -67,9 +67,11 @@ type ChatMessage struct {
 	Guest      bool      `json:"guest"`
 	// System is a line from TeamUp itself, such as a recording starting, from
 	// nobody in the call.
-	System    bool      `json:"system,omitempty"`
-	Content   string    `json:"content"`
-	CreatedAt time.Time `json:"createdAt"`
+	System  bool   `json:"system,omitempty"`
+	Content string `json:"content"`
+	// Files are the pictures and files sent with it, in the order chosen.
+	Files     []ChatFile `json:"files,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // chatSender is who is writing.
@@ -87,10 +89,10 @@ func (c chatSender) identity() string {
 }
 
 // cleanChatMessage is the message as it is kept: trimmed, and refused when
-// empty or too long.
-func cleanChatMessage(content string) (string, error) {
+// too long, or empty with no files to carry.
+func cleanChatMessage(content string, withFiles bool) (string, error) {
 	content = strings.TrimSpace(strings.ToValidUTF8(content, ""))
-	if content == "" {
+	if content == "" && !withFiles {
 		return "", ErrEmptyChatMessage
 	}
 	if utf8.RuneCountInString(content) > maxChatMessage {
@@ -99,8 +101,9 @@ func cleanChatMessage(content string) (string, error) {
 	return content, nil
 }
 
-// SendChatMessage is a member writing in the chat of a meeting they are in.
-func (s *Service) SendChatMessage(ctx context.Context, orgID, callID, userID uuid.UUID, content string) (*ChatMessage, error) {
+// SendChatMessage is a member writing in the chat of a meeting they are in,
+// with the files they added to it, if any (meeting_files.go).
+func (s *Service) SendChatMessage(ctx context.Context, orgID, callID, userID uuid.UUID, content string, fileIDs ...string) (*ChatMessage, error) {
 	call, err := s.GetCall(ctx, orgID, callID)
 	if err != nil {
 		return nil, err
@@ -112,21 +115,21 @@ func (s *Service) SendChatMessage(ctx context.Context, orgID, callID, userID uui
 	if !may {
 		return nil, ErrNoChat
 	}
-	return s.sendChat(ctx, call, chatSender{userID: &userID, name: s.DisplayName(ctx, orgID, userID)}, content)
+	return s.sendChat(ctx, call, chatSender{userID: &userID, name: s.DisplayName(ctx, orgID, userID)}, content, fileIDs)
 }
 
 // SendGuestChatMessage is a guest writing in the chat of the meeting behind
 // their link. The rejoin key they were given on joining is who they are.
-func (s *Service) SendGuestChatMessage(ctx context.Context, token, rejoinKey, content string) (*ChatMessage, error) {
+func (s *Service) SendGuestChatMessage(ctx context.Context, token, rejoinKey, content string, fileIDs ...string) (*ChatMessage, error) {
 	call, guestID, name, err := s.guestInMeeting(ctx, token, rejoinKey)
 	if err != nil {
 		return nil, err
 	}
-	return s.sendChat(ctx, call, chatSender{guestID: &guestID, name: name}, content)
+	return s.sendChat(ctx, call, chatSender{guestID: &guestID, name: name}, content, fileIDs)
 }
 
-func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender, content string) (*ChatMessage, error) {
-	content, err := cleanChatMessage(content)
+func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender, content string, fileIDs []string) (*ChatMessage, error) {
+	content, err := cleanChatMessage(content, len(fileIDs) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -134,14 +137,8 @@ func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender
 		return nil, ErrCallOver
 	}
 	// Being allowed in is not being in: the chat is for the people in the room.
-	// Without a media server there is nobody to ask, and the rule above stands.
-	in, err := s.mediaOf().InRoom(ctx, call.RoomName, from.identity())
-	switch {
-	case errors.Is(err, errNoMedia):
-	case err != nil:
-		return nil, fmt.Errorf("ask the media server who is in the meeting: %w", err)
-	case !in:
-		return nil, ErrNotInMeeting
+	if err := s.requireInRoom(ctx, call, from); err != nil {
+		return nil, err
 	}
 
 	var recent int
@@ -155,6 +152,10 @@ func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender
 	if recent >= chatBurst {
 		return nil, ErrChatTooFast
 	}
+	sending, err := s.claimChatFiles(ctx, call, from, fileIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	msg := &ChatMessage{
 		ID:         uuid.New(),
@@ -166,11 +167,21 @@ func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender
 		// As the database keeps it, so the message sent and the one read back agree.
 		CreatedAt: s.clock().UTC().Truncate(time.Microsecond),
 	}
-	if _, err := s.db.Exec(ctx, `
-		INSERT INTO call_messages (id, call_id, sender_user_id, sender_guest_id, sender_name, content, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, msg.ID, msg.CallID, from.userID, from.guestID, truncateRunes(from.name, 120), msg.Content, msg.CreatedAt); err != nil {
-		return nil, fmt.Errorf("save chat message: %w", err)
+	for _, f := range sending {
+		msg.Files = append(msg.Files, f.ChatFile)
+	}
+	// The message and its files are saved together, or neither is.
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO call_messages (id, call_id, sender_user_id, sender_guest_id, sender_name, content, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, msg.ID, msg.CallID, from.userID, from.guestID, truncateRunes(from.name, 120), msg.Content, msg.CreatedAt); err != nil {
+			return fmt.Errorf("save chat message: %w", err)
+		}
+		return attachChatFiles(ctx, tx, msg.ID, sending)
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	// Saved is sent: somebody whose packet is lost reads it on opening the chat.
@@ -188,19 +199,28 @@ func (s *Service) ChatMessages(ctx context.Context, orgID, callID, userID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	may, err := s.MayReadLog(ctx, orgID, call, userID, isOrgAdmin)
+	may, err := s.mayReadChat(ctx, orgID, call, userID, isOrgAdmin)
 	if err != nil {
 		return nil, err
-	}
-	if !may && call.Status == "active" {
-		if may, err = s.MayJoin(ctx, orgID, callID, userID); err != nil {
-			return nil, err
-		}
 	}
 	if !may {
 		return nil, ErrNoChat
 	}
 	return s.chatOf(ctx, call.ID)
+}
+
+// mayReadChat is who may read a meeting's chat, and open the files in it:
+// anybody who may join the meeting while it is on, and whoever may read its
+// log afterwards.
+func (s *Service) mayReadChat(ctx context.Context, orgID uuid.UUID, call *CallModel, userID uuid.UUID, isOrgAdmin bool) (bool, error) {
+	may, err := s.MayReadLog(ctx, orgID, call, userID, isOrgAdmin)
+	if err != nil || may {
+		return may, err
+	}
+	if call.Status == "active" {
+		return s.MayJoin(ctx, orgID, call.ID, userID)
+	}
+	return false, nil
 }
 
 // GuestChatMessages is the chat of the meeting behind a guest's link, while
@@ -274,7 +294,18 @@ func (s *Service) chatOf(ctx context.Context, callID uuid.UUID) ([]ChatMessage, 
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read meeting chat: %w", err)
+	}
+	rows.Close()
+	attached, err := s.filesOf(ctx, callID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Files = attached[out[i].ID]
+	}
+	return out, nil
 }
 
 func truncateRunes(s string, n int) string {
@@ -302,7 +333,13 @@ func (h *Handler) listChat(c *gin.Context) {
 		httpx.Error(c, err, "failed to read the meeting chat")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"messages": messages})
+	c.JSON(http.StatusOK, gin.H{"messages": messages, "maxFileBytes": h.service.meetingFileLimit()})
+}
+
+// chatRequest is a message as a page sends it: words, files it added, or both.
+type chatRequest struct {
+	Content string   `json:"content"`
+	Files   []string `json:"files"`
 }
 
 func (h *Handler) sendChat(c *gin.Context) {
@@ -314,14 +351,12 @@ func (h *Handler) sendChat(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Content string `json:"content"`
-	}
+	var req chatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
-	msg, err := h.service.SendChatMessage(c.Request.Context(), orgID, id, userID, req.Content)
+	msg, err := h.service.SendChatMessage(c.Request.Context(), orgID, id, userID, req.Content, req.Files...)
 	if err != nil {
 		httpx.Error(c, err, "failed to send the message")
 		return
@@ -336,18 +371,16 @@ func (h *Handler) listGuestChat(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"messages": messages})
+	c.JSON(http.StatusOK, gin.H{"messages": messages, "maxFileBytes": h.service.meetingFileLimit()})
 }
 
 func (h *Handler) sendGuestChat(c *gin.Context) {
-	var req struct {
-		Content string `json:"content"`
-	}
+	var req chatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
-	msg, err := h.service.SendGuestChatMessage(c.Request.Context(), c.Param("token"), c.GetHeader(GuestKeyHeader), req.Content)
+	msg, err := h.service.SendGuestChatMessage(c.Request.Context(), c.Param("token"), c.GetHeader(GuestKeyHeader), req.Content, req.Files...)
 	if err != nil {
 		httpx.Error(c, err, "failed to send the message")
 		return

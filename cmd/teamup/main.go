@@ -566,6 +566,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// decides who may watch one, and the files service holds the bucket.
 	filesService.SetRecordingAccess(callsService)
 	callsService.SetRecordingStore(filesService)
+	// So are the pictures and files shared in a meeting's chat: guests share
+	// them too, and the calls service decides who may open one.
+	callsService.SetMeetingFileStore(filesService)
 	notificationsService := notifications.NewService(dbPool, redisClient, cfg.NotificationsConfig())
 	presenceService := presence.NewService(redisClient)
 	presenceService.SetDB(dbPool)
@@ -1041,10 +1044,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 				removed, err := filesService.SweepAbandonedUploads(sweepCtx, keepFor)
 				if err != nil {
 					logger.Warn().Err(err).Msg("could not sweep abandoned uploads")
-					continue
-				}
-				if removed > 0 {
+				} else if removed > 0 {
 					logger.Info().Int("count", removed).Msg("removed uploads that were never sent")
+				}
+				// Files added to a meeting's chat and never sent, likewise.
+				removed, err = callsService.SweepUnsentMeetingFiles(sweepCtx, keepFor)
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not sweep unsent meeting files")
+				} else if removed > 0 {
+					logger.Info().Int("count", removed).Msg("removed meeting files that were never sent")
 				}
 			}
 		}

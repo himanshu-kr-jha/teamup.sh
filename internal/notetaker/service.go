@@ -787,12 +787,22 @@ func (s *Service) guestNames(ctx context.Context, callID uuid.UUID) ([]string, e
 }
 
 // chatLines is the meeting's chat as lines of the transcript, each marked as
-// written in the chat so the minutes can tell typing from talking.
+// written in the chat so the minutes can tell typing from talking. Files
+// shared with a message are named in its line, so a message of only files is
+// not an empty one.
 func (s *Service) chatLines(ctx context.Context, callID uuid.UUID) ([]Segment, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT sender_name || CASE WHEN sender_guest_id IS NOT NULL THEN ' (guest)' ELSE '' END || ' (in the chat)',
-		       created_at, content
-		FROM call_messages WHERE call_id = $1 ORDER BY created_at, id`, callID)
+		SELECT m.sender_name || CASE WHEN m.sender_guest_id IS NOT NULL THEN ' (guest)' ELSE '' END || ' (in the chat)',
+		       m.created_at,
+		       CASE WHEN f.names IS NULL THEN m.content
+		            WHEN m.content = '' THEN 'Shared ' || f.names
+		            ELSE m.content || ' (shared ' || f.names || ')' END
+		FROM call_messages m
+		LEFT JOIN LATERAL (
+			SELECT string_agg(filename, ', ' ORDER BY position) AS names
+			FROM call_message_files WHERE message_id = m.id
+		) f ON TRUE
+		WHERE m.call_id = $1 ORDER BY m.created_at, m.id`, callID)
 	if err != nil {
 		return nil, err
 	}
