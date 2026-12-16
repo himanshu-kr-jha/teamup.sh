@@ -679,9 +679,16 @@ test.describe('call recording', () => {
     await list.getByRole('button', { name: 'Delete' }).click();
     const sure = mia.page.getByRole('alertdialog', { name: 'Delete this recording?' }).or(mia.page.getByRole('dialog', { name: 'Delete this recording?' }));
     await sure.getByRole('button', { name: 'Delete' }).click();
+    await expect(sure).toHaveCount(0);
     await expect(list.getByRole('button', { name: 'Play' })).toHaveCount(0);
     expect((await owner.get(`/calls/${call.id}/recordings`)).recordings).toEqual([]);
-    await mia.page.keyboard.press('Escape');
+    // An Escape pressed while the question is still closing can be lost, and the
+    // open log then hides the Leave button, so press it until the log is gone.
+    const log = mia.page.getByRole('dialog', { name: 'Call log' });
+    await expect(async () => {
+      await mia.page.keyboard.press('Escape');
+      await expect(log).toHaveCount(0, { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     await leaveCall(mia.page);
     await leaveCall(alice.page);
     await owner.dispose();
