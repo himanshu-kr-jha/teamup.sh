@@ -58,7 +58,7 @@ func grantsOf(t *testing.T, token string) *auth.ClaimGrants {
 	if err != nil {
 		t.Fatalf("parse token: %v", err)
 	}
-	grants, err := v.Verify(lkSecret)
+	_, grants, err := v.Verify(lkSecret)
 	if err != nil {
 		t.Fatalf("verify token: %v", err)
 	}

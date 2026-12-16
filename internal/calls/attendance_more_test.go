@@ -335,7 +335,7 @@ func grantOf(t *testing.T, token string) *auth.VideoGrant {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claims, err := verifier.Verify(lkSecret)
+	_, claims, err := verifier.Verify(lkSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
