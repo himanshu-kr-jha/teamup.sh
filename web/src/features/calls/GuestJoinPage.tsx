@@ -7,7 +7,8 @@ import {
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
-import { DisconnectReason } from "livekit-client";
+import { DisconnectReason, RoomEvent, type RemoteParticipant } from "livekit-client";
+import { callTitlePacket } from "./callTitle";
 import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
@@ -286,7 +287,7 @@ function GuestRoom({
           </ShortcutsProvider>
           <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {joined.title}
+              <GuestTitle link={joined.link} initial={joined.title} />
               <GuestCount />
             </span>
             <span className="hidden rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground sm:inline">
@@ -331,6 +332,40 @@ function GuestRoom({
       <StopTracksOnLeave />
     </LiveKitRoom>
   );
+}
+
+/**
+ * The meeting's name in the bar. A rename reaches a guest as a packet the
+ * server sends into the room (a guest has no socket); after a reconnect the
+ * name is read again, so a rename made while the connection was down is caught
+ * up.
+ */
+function GuestTitle({ link, initial }: { link: string; initial: string }) {
+  const room = useRoomContext();
+  const [title, setTitle] = useState(initial);
+  useEffect(() => {
+    const onData = (payload: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      const next = callTitlePacket(payload, from, topic);
+      if (next) setTitle(next);
+    };
+    let live = true;
+    const onReconnected = () => {
+      guestApi
+        .meeting(link)
+        .then((res) => {
+          if (live && res.data.title) setTitle(res.data.title);
+        })
+        .catch(() => undefined);
+    };
+    room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.Reconnected, onReconnected);
+    return () => {
+      live = false;
+      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.Reconnected, onReconnected);
+    };
+  }, [room, link]);
+  return <>{title}</>;
 }
 
 function GuestCount() {

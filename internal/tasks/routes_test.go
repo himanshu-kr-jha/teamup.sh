@@ -416,6 +416,59 @@ func TestAMalformedListFilterIsRefusedRatherThanIgnored(t *testing.T) {
 	}
 }
 
+// Section 2, criterion 7 of product-gaps-dec: a refused new task says which
+// field is wrong in `fields`, keyed by its JSON name.
+func TestCreatingATaskNamesTheFieldThatIsWrong(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	r := asOwner(t, svc, org)
+
+	cases := []struct {
+		name, body, field string
+	}{
+		{"no title", `{}`, "title"},
+		{"a title of only spaces", `{"title":"   "}`, "title"},
+		{"a title of 501 characters", `{"title":"` + strings.Repeat("t", 501) + `"}`, "title"},
+		{"a due date of tomorrow", `{"title":"Fine","dueDate":"tomorrow"}`, "dueDate"},
+		{"a due date before its start date", `{"title":"Fine","startDate":"2026-12-10","dueDate":"2026-12-01"}`, "dueDate"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+			}
+			var got struct {
+				Error  string            `json:"error"`
+				Fields map[string]string `json:"fields"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatalf("decode %q: %v", w.Body.String(), err)
+			}
+			if got.Fields[tc.field] == "" {
+				t.Errorf("fields.%s should say what is wrong, got %s", tc.field, w.Body.String())
+			}
+			for _, goText := range []string{"Key:", "Error:Field", "Title", "tag"} {
+				if strings.Contains(w.Body.String(), goText) {
+					t.Errorf("the answer holds Go text %q: %s", goText, w.Body.String())
+				}
+			}
+		})
+	}
+
+	// 500 characters is still a title.
+	req := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(`{"title":"`+strings.Repeat("t", 500)+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Errorf("a title of 500 characters: want 201, got %d %s", w.Code, w.Body.String())
+	}
+}
+
 // Ticket 33, settled by the owner on 13 December 2026: every member may list
 // and open every task in their organization, without the authority to delete
 // or reassign it when its people are not theirs to manage. Nothing of it reaches another organization.

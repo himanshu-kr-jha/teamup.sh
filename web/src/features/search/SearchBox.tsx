@@ -1,43 +1,18 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Loader2, Paperclip, X } from 'lucide-react';
+import { AlertTriangle, Search, Loader2, Paperclip, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
-import { messagesApi } from '@/shared/api/client';
+import { messagesApi, type SearchHit } from '@/shared/api/client';
+import { messageLink, renderHighlight } from './highlight';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 
-interface Result {
-  id: string;
-  channelId: string;
-  channelName: string;
-  userName: string;
-  content: string;
-  highlight: string;
-  createdAt: string;
-}
-
-// The server delimits matches with control characters rather than markup:
-// Postgres does not escape the message it highlights, so returning HTML would
-// hand user-authored markup straight to the browser. Rendered as React nodes,
-// never as innerHTML.
-const HIGHLIGHT_START = '\u0002';
-const HIGHLIGHT_END = '\u0003';
-
-function renderHighlight(snippet: string) {
-  return snippet.split(HIGHLIGHT_START).flatMap((chunk, i) => {
-    if (i === 0) return [<span key={`t${i}`}>{chunk}</span>];
-    const [match, ...rest] = chunk.split(HIGHLIGHT_END);
-    return [
-      <mark key={`m${i}`} className="bg-yellow-200 text-inherit dark:bg-yellow-700">
-        {match}
-      </mark>,
-      <span key={`t${i}`}>{rest.join(HIGHLIGHT_END)}</span>,
-    ];
-  });
-}
+/** How many of each the box shows; the search page has the rest. */
+const BOX_MESSAGES = 8;
+const BOX_FILES = 6;
 
 /**
  * The header search box was decorative and the endpoint behind it did not
@@ -91,23 +66,32 @@ export function SearchBox() {
     return () => document.removeEventListener('mousedown', onClickAway);
   }, []);
 
-  const { data, isFetching } = useQuery({
+  // A quick look: the best few. The whole list, with filters and paging, is the search page.
+  const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['search', debounced],
-    queryFn: () => messagesApi.search({ q: debounced, limit: 12 }),
+    queryFn: () => messagesApi.search({ q: debounced, limit: BOX_MESSAGES }),
     enabled: debounced.length > 1,
+    retry: false,
   });
   // Files are matched by name from the same box: looking for something
   // somebody shared is the same act as looking for what they said about it.
   const { data: fileData, isFetching: fetchingFiles } = useQuery({
     queryKey: ['search-files', debounced],
-    queryFn: () => messagesApi.searchFiles({ q: debounced, limit: 6 }),
+    queryFn: () => messagesApi.searchFiles({ q: debounced, limit: BOX_FILES }),
     enabled: debounced.length > 1,
   });
 
-  const results: Result[] = data?.data ?? [];
+  const results: SearchHit[] = data?.data ?? [];
   const files = fileData?.data ?? [];
   const searching = isFetching || fetchingFiles;
   const nothing = results.length === 0 && files.length === 0;
+  // Everything the box found, with room for filters and more, on the page of its own.
+  const seeAll = () => {
+    const q = term.trim();
+    if (q.length < 2) return;
+    finish();
+    navigate(`/search?q=${encodeURIComponent(q)}`);
+  };
 
   return (
     <>
@@ -132,6 +116,7 @@ export function SearchBox() {
       )}
       onKeyDown={(e) => {
         if (e.key === 'Escape') finish();
+        if (e.key === 'Enter' && e.target === inputRef.current) seeAll();
       }}
     >
       <div className="relative min-w-0 flex-1">
@@ -161,7 +146,16 @@ export function SearchBox() {
 
       {open && debounced.length > 1 && (
         <div className="absolute left-0 right-0 top-full z-50 mx-2 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover shadow-lg md:mx-0 md:max-h-96">
-          {nothing && !searching && (
+          {isError && !searching && (
+            <div role="alert" className="flex flex-col items-center gap-2 p-4 text-center text-sm">
+              <AlertTriangle className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+              <p>Search is not working right now.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {nothing && !searching && !isError && (
             <p className="p-4 text-sm text-muted-foreground">Nothing matches “{debounced}”.</p>
           )}
 
@@ -201,7 +195,7 @@ export function SearchBox() {
               key={r.id}
               onClick={() => {
                 finish();
-                navigate(`/chat/${r.channelId}`);
+                navigate(messageLink(r));
               }}
               className={cn(
                 'block w-full border-b border-border p-3 text-left last:border-0',
@@ -214,6 +208,15 @@ export function SearchBox() {
               <p className="mt-0.5 text-sm">{renderHighlight(r.highlight || r.content)}</p>
             </button>
           ))}
+          {!isError && !nothing && (
+            <button
+              onClick={seeAll}
+              className="flex w-full items-center gap-2 border-t border-border p-3 text-left text-sm font-medium text-primary hover:bg-accent focus:bg-accent focus:outline-none"
+            >
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 truncate">See all results for “{debounced}”</span>
+            </button>
+          )}
         </div>
       )}
     </div>

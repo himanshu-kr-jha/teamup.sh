@@ -29,10 +29,16 @@ export function apiErrorMessage(err: unknown, fallback = 'Something went wrong. 
   return message;
 }
 
-/** Field-level validation errors keyed by field name, when the API sends them. */
+/**
+ * Field-level validation errors keyed by the request's JSON field name, when
+ * the API sends them. Only a client error's fields are believed: a server
+ * error's say nothing a person can fix.
+ */
 export function apiFieldErrors(err: unknown): Record<string, string> {
   const axiosErr = err as AxiosError<{ fields?: Record<string, string> }>;
-  return axiosErr?.response?.data?.fields ?? {};
+  const status = axiosErr?.response?.status;
+  if (typeof status !== 'number' || status < 400 || status >= 500) return {};
+  return axiosErr.response?.data?.fields ?? {};
 }
 
 /** True when the failure is the caller's fault and worth showing inline on a form. */

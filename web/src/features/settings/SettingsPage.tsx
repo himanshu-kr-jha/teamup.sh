@@ -17,6 +17,9 @@ import { authApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { FormDialog } from '@/shared/components/FormDialog';
+import { FieldErrorsProvider, useFieldErrors } from '@/shared/components/FieldErrors';
+import { FormField } from '@/shared/components/FormField';
+import { limitProblem } from '@/shared/utils/nameLimit';
 import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
@@ -46,6 +49,8 @@ export function SettingsPage() {
   const [jobTitle, setJobTitle] = useState(user?.jobTitle || '');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'system');
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const fields = useFieldErrors();
+  const nameTooLong = limitProblem(name, 100);
 
   // The user may still be loading on a hard refresh; without this the name
   // field stays empty and Save is disabled even once it arrives.
@@ -62,13 +67,16 @@ export function SettingsPage() {
   const handleSave = async () => {
     if (!user?.id) return;
     setSaving(true);
+    fields.reset();
     try {
-      await orgApi.updateUser(user.id, { name, jobTitle });
+      await orgApi.updateUser(user.id, { name: name.trim(), jobTitle });
       await queryClient.invalidateQueries({ queryKey: ['users'] });
       await refreshUser();
       toast.success('Your profile has been saved.');
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not save your profile.'));
+      // What the server tied to a field shows under it; anything else is a toast.
+      const unclaimed = fields.apply(err, 'Could not save your profile.');
+      if (unclaimed) toast.error(unclaimed);
     } finally {
       setSaving(false);
     }
@@ -78,12 +86,13 @@ export function SettingsPage() {
     <div className="flex h-full flex-col bg-background">
       <div className="flex h-16 items-center justify-between px-4 md:px-6 border-b border-border">
         <h1 className="text-2xl font-bold">Settings</h1>
-        <Button onClick={handleSave} disabled={saving || !name.trim()}>
+        <Button onClick={handleSave} disabled={saving || !name.trim() || !!nameTooLong} title={nameTooLong || undefined}>
           {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
           Save Changes
         </Button>
       </div>
 
+      <FieldErrorsProvider api={fields.api}>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 overflow-auto">
         <div className="border-b border-border px-4 py-3 md:px-6">
         <ScrollTabsList value={activeTab} aria-label="Settings sections">
@@ -99,12 +108,14 @@ export function SettingsPage() {
             <CardHeader><CardTitle>Profile</CardTitle></CardHeader>
             <CardContent className="space-y-4">
               <ProfilePicture />
-              <div className="space-y-2">
-                <Label htmlFor="profileName">Display name</Label>
+              <FormField name="name" label="Display name" error={nameTooLong}>
                 <Input id="profileName" value={name} onChange={(e) => setName(e.target.value)} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profileJobTitle">Company role</Label>
+              </FormField>
+              <FormField
+                name="jobTitle"
+                label="Company role"
+                hint="What you do here. Everyone in your organization sees it beside your name."
+              >
                 <Input
                   id="profileJobTitle"
                   value={jobTitle}
@@ -112,8 +123,7 @@ export function SettingsPage() {
                   placeholder="For example, AI/ML Engineer"
                   onChange={(e) => setJobTitle(e.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">What you do here. Everyone in your organization sees it beside your name.</p>
-              </div>
+              </FormField>
               <div className="space-y-2">
                 <Label htmlFor="profileEmail">Email</Label>
                 <Input id="profileEmail" value={user?.email || ''} disabled />
@@ -191,6 +201,7 @@ export function SettingsPage() {
           <ShortcutSettings />
         </TabsContent>
       </Tabs>
+      </FieldErrorsProvider>
 
       <ChangePasswordDialog
         open={passwordOpen}

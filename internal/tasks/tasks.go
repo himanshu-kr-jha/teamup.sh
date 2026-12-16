@@ -659,8 +659,8 @@ func (s *Service) attachLabels(ctx context.Context, tasks []Task) ([]Task, error
 
 func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*Task, error) {
 	title = strings.TrimSpace(title)
-	if !validTitle(title) {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "invalid title")
+	if err := checkTitle(title); err != nil {
+		return nil, err
 	}
 	if assigneeID != nil {
 		// Only UpdateTask used to confine the assignee to the organization, so
@@ -673,7 +673,7 @@ func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, t
 			return nil, fmt.Errorf("check assignee: %w", err)
 		}
 		if !exists {
-			return nil, apperrors.New(apperrors.CodeNotFound, "assignee not found in this organization")
+			return nil, apperrors.Field(apperrors.CodeValidation, "assigneeId", "Choose somebody from this organization.")
 		}
 		mayAssign, err := s.MayAssign(ctx, orgID, reporterID, *assigneeID, isOrgAdmin)
 		if err != nil {
@@ -757,7 +757,7 @@ func nextTaskKey(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, projectID *uui
 		err := tx.QueryRow(ctx, `SELECT key FROM projects WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
 			*projectID, orgID).Scan(&prefix)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", apperrors.New(apperrors.CodeNotFound, "project not found")
+			return "", apperrors.Field(apperrors.CodeValidation, "projectId", "Choose a project of this organization.")
 		}
 		if err != nil {
 			return "", fmt.Errorf("find project: %w", err)
@@ -826,7 +826,19 @@ const titleMaxLength = 500
 
 // validTitle is the one rule for a task's title, on create and on update.
 func validTitle(title string) bool {
-	return strings.TrimSpace(title) != "" && len(title) <= titleMaxLength
+	return checkTitle(title) == nil
+}
+
+// checkTitle is validTitle that says what is wrong, as a field error.
+func checkTitle(title string) error {
+	if strings.TrimSpace(title) == "" {
+		return apperrors.Field(apperrors.CodeValidation, "title", "Give it a name.")
+	}
+	if utf8.RuneCountInString(title) > titleMaxLength {
+		return apperrors.Field(apperrors.CodeValidation, "title",
+			fmt.Sprintf("At most %d characters.", titleMaxLength))
+	}
+	return nil
 }
 
 // allowedStatuses and allowedPriorities mirror the binding tags on create.

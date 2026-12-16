@@ -26,6 +26,47 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-13-search',
+    date: '2026-12-13',
+    title: 'Search that opens the message',
+    changes: [
+      {
+        area: 'chat',
+        title: 'A search result opens the message itself',
+        body: 'Pick a message in the search box and the conversation opens at that message, scrolled to the middle and lit for a moment, however long ago it was written. A reply opens its thread beside the conversation at that reply. Scroll down to read on, or press Jump to the newest to go back; messages that arrive meanwhile wait behind that button and are counted on it.',
+      },
+      {
+        area: 'chat',
+        title: 'A search page with filters',
+        body: 'The last row of the search box, See all results, opens a page with every match. Narrow it by channel, person and day, show more results 25 at a time, and keep the filters in the address so Back and a reload find them again. On a phone the filters fold behind a Filters button.',
+        link: '/search',
+      },
+      {
+        area: 'chat',
+        title: 'Channel names are one of a kind',
+        body: 'A new channel cannot take the name of another one in your organization, whatever the case and whether or not you can see it, and a name is at most 80 characters. The form says what is wrong right under the Name field.',
+      },
+      {
+        area: 'meetings',
+        title: 'The calls list by channel, and fresh when a call ends',
+        body: 'Filter the calls list by channel, see who started each call, and watch a call turn to ended without reloading. A guest who joined by link sees the call renamed at once.',
+        link: '/calls',
+      },
+      {
+        area: 'tasks',
+        title: 'Who is around, on a task',
+        body: 'The person a task is assigned to wears a status dot on the board and on the task page, which also says it in words, such as Away or On leave until 18 Dec.',
+        link: '/tasks',
+      },
+      {
+        area: 'app',
+        title: 'Rename the organization and a team',
+        body: 'Organization, then Appearance, has the organization name, with its subdomain shown beside it. Each team has a Rename button, for administrators and for whoever runs the team.',
+        link: '/organization',
+      },
+    ],
+  },
+  {
     id: '2026-12-13-mine',
     date: '2026-12-13',
     title: 'Your own tasks come first',

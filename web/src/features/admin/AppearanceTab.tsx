@@ -12,6 +12,7 @@ import { BRAND_PRESETS, DEFAULT_BRAND_HEX, isHexColor, textOn, tokensFor } from 
 import { cn } from '@/shared/utils/cn';
 import { BRANDING_QUERY_KEY, useBranding } from '@/features/branding/useBranding';
 import { CallBackgroundsCard } from './CallBackgroundsCard';
+import { OrganizationCard } from './OrganizationCard';
 import { CallPicturesCard } from './CallPicturesCard';
 
 /** The largest logo the server takes. */
@@ -108,6 +109,7 @@ export function AppearanceTab() {
 
   return (
     <div className="space-y-6">
+      <OrganizationCard />
       <Card>
         <CardHeader>
           <CardTitle>Appearance</CardTitle>

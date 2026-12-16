@@ -158,9 +158,37 @@ func (s *Service) GetOrganizationBySubdomain(ctx context.Context, subdomain stri
 		`SELECT `+orgColumns+` FROM organizations WHERE subdomain = $1 AND deleted_at IS NULL`, subdomain))
 }
 
+// Longest names, in characters.
+const (
+	MaxOrgName  = 100
+	MaxTeamName = 100
+	MaxUserName = 100
+	MaxRoleName = 60
+)
+
+// tidyName trims a name and makes every run of spaces one, then checks it is
+// there and fits. The answer names the "name" field, for a form to mark.
+func tidyName(name string, limit int) (string, error) {
+	tidy := strings.Join(strings.Fields(name), " ")
+	if tidy == "" {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
+	}
+	if utf8.RuneCountInString(tidy) > limit {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", fmt.Sprintf("At most %d characters.", limit))
+	}
+	return tidy, nil
+}
+
 // UpdateOrganization applies only the fields that were supplied, so a partial
 // PATCH cannot blank out the rest of the profile.
 func (s *Service) UpdateOrganization(ctx context.Context, id uuid.UUID, name, logoURL *string, settings map[string]interface{}) (*Organization, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxOrgName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	var settingsJSON []byte
 	if settings != nil {
 		var err error
@@ -285,10 +313,17 @@ func (s *Service) addTeams(ctx context.Context, orgID uuid.UUID, users []User) e
 const MaxJobTitle = 80
 
 func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name, avatarURL, jobTitle *string) (*User, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxUserName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	if jobTitle != nil {
 		t := strings.Join(strings.Fields(*jobTitle), " ")
 		if utf8.RuneCountInString(t) > MaxJobTitle {
-			return nil, apperrors.New(apperrors.CodeValidation, fmt.Sprintf("a company role is at most %d characters", MaxJobTitle))
+			return nil, apperrors.Field(apperrors.CodeValidation, "jobTitle", fmt.Sprintf("At most %d characters.", MaxJobTitle))
 		}
 		jobTitle = &t
 	}
@@ -504,11 +539,11 @@ func (s *Service) RoleNameWithin(ctx context.Context, orgID uuid.UUID, name stri
 // CreateRole makes a role with permissions from the list, each held by
 // whoever makes it.
 func (s *Service) CreateRole(ctx context.Context, orgID uuid.UUID, name, description string, permissions, held []string) (*Role, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 60 {
-		return nil, apperrors.New(apperrors.CodeValidation, "a role needs a name of at most 60 characters")
+	name, err := tidyName(name, MaxRoleName)
+	if err != nil {
+		return nil, err
 	}
-	permissions, err := checkGrant(permissions, held)
+	permissions, err = checkGrant(permissions, held)
 	if err != nil {
 		return nil, err
 	}
@@ -525,7 +560,7 @@ func (s *Service) CreateRole(ctx context.Context, orgID uuid.UUID, name, descrip
 		&r.Permissions, &r.IsSystem, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperrors.New(apperrors.CodeConflict, "there is already a role with that name")
+			return nil, roleNameTaken(name)
 		}
 		return nil, fmt.Errorf("create role: %w", err)
 	}
@@ -540,11 +575,11 @@ func (s *Service) UpdateRole(ctx context.Context, orgID, roleID uuid.UUID, name,
 		return nil, err
 	}
 	if name != nil {
-		trimmed := strings.TrimSpace(*name)
-		if trimmed == "" || len(trimmed) > 60 {
-			return nil, apperrors.New(apperrors.CodeValidation, "a role needs a name of at most 60 characters")
+		tidy, err := tidyName(*name, MaxRoleName)
+		if err != nil {
+			return nil, err
 		}
-		name = &trimmed
+		name = &tidy
 	}
 	var perms []byte
 	if permissions != nil {
@@ -571,6 +606,9 @@ func (s *Service) UpdateRole(ctx context.Context, orgID, roleID uuid.UUID, name,
 		if err == pgx.ErrNoRows {
 			// Either it does not exist here, or it is a system role.
 			return nil, apperrors.New(apperrors.CodeForbidden, "role cannot be modified")
+		}
+		if name != nil && strings.Contains(err.Error(), "duplicate key") {
+			return nil, roleNameTaken(*name)
 		}
 		return nil, fmt.Errorf("update role: %w", err)
 	}
@@ -682,6 +720,10 @@ type Actor struct {
 }
 
 func (s *Service) CreateTeam(ctx context.Context, orgID uuid.UUID, actor Actor, name, description string, parentID, managerID *uuid.UUID) (*Team, error) {
+	name, err := tidyName(name, MaxTeamName)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.requireSameOrgUser(ctx, orgID, managerID); err != nil {
 		return nil, err
 	}
@@ -739,7 +781,11 @@ func nameTaken(err error) bool {
 }
 
 func teamNameTaken(name string) error {
-	return apperrors.New(apperrors.CodeConflict, fmt.Sprintf("there is already a team called %q", name))
+	return apperrors.Field(apperrors.CodeConflict, "name", fmt.Sprintf("There is already a team called “%s”.", name))
+}
+
+func roleNameTaken(name string) error {
+	return apperrors.Field(apperrors.CodeConflict, "name", fmt.Sprintf("There is already a role called “%s”.", name))
 }
 
 func (s *Service) ListTeams(ctx context.Context, orgID uuid.UUID) ([]Team, error) {
@@ -807,6 +853,13 @@ func (s *Service) managesTeam(ctx context.Context, q querier, orgID, teamID, use
 // *uuid.UUID could not say "make this a root" — which is why re-parenting was
 // missing from the update path entirely.
 func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor Actor, name, description *string, managerID *uuid.UUID, parentID **uuid.UUID) (*Team, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxTeamName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	if err := s.requireSameOrgUser(ctx, orgID, managerID); err != nil {
 		return nil, err
 	}

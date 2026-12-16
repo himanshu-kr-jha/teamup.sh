@@ -8,6 +8,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { WizardPage } from '@/features/wizard/WizardPage';
 import { ChatPage } from '@/features/chat/ChatPage';
 import { CallsPage } from '@/features/calls/CallsPage';
+import { SearchPage } from '@/features/search/SearchPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { AdminPage } from '@/features/admin/AdminPage';
@@ -127,6 +128,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="/chat" replace /> },
       { path: 'chat', element: <ChatPage /> },
       { path: 'chat/:channelId', element: <ChatPage /> },
+      { path: 'search', element: <SearchPage /> },
       { path: 'calls', element: <CallsPage /> },
       { path: 'calls/:roomName', element: <CallViewPage /> },
       { path: 'calls/:callId/minutes', element: <MinutesPage /> },

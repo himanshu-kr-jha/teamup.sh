@@ -40,9 +40,9 @@ test.describe('a meeting nobody started', () => {
     await expect(card.getByText(/^Was due .* at .*, nobody joined$/)).toBeVisible();
 
     // The Scheduled filter is for what is still to come; Missed finds it.
-    await page.getByRole('combobox').selectOption('scheduled');
+    await page.getByRole('combobox', { name: 'Filter calls by status' }).selectOption('scheduled');
     await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0);
-    await page.getByRole('combobox').selectOption('missed');
+    await page.getByRole('combobox', { name: 'Filter calls by status' }).selectOption('missed');
     await expect(cardOf(page, title).getByTestId('call-status')).toHaveText('Missed');
 
     // A link to it says so, and offers nothing to press.

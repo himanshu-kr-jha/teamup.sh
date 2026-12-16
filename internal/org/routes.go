@@ -231,8 +231,7 @@ func (h *Handler) UpdateOrganization(c *gin.Context) {
 		LogoURL  *string                `json:"logoUrl"`
 		Settings map[string]interface{} `json:"settings"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	org, err := h.service.UpdateOrganization(c.Request.Context(), orgID, req.Name, req.LogoURL, req.Settings)
@@ -270,8 +269,7 @@ func (h *Handler) AddMember(c *gin.Context) {
 		Email string `json:"email" binding:"required,email"`
 		Role  string `json:"role" binding:"omitempty"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 
@@ -337,8 +335,7 @@ func (h *Handler) ImportMembers(c *gin.Context) {
 		var req struct {
 			CSV string `json:"csv" binding:"required"`
 		}
-		if err := c.ShouldBindJSON(&req); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		if !httpx.Bind(c, &req) {
 			return
 		}
 		if len(req.CSV) > maxImportBytes {
@@ -482,8 +479,7 @@ func (h *Handler) UpdateMailSettings(c *gin.Context) {
 		Password string `json:"password"`
 		From     string `json:"from"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	saved, ok := h.savedMail(c, orgID)
@@ -594,8 +590,7 @@ func (h *Handler) UpdateUser(c *gin.Context) {
 		AvatarURL *string `json:"avatarUrl"`
 		JobTitle  *string `json:"jobTitle"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	if req.AvatarURL != nil && !validAvatarURL(*req.AvatarURL) {
@@ -695,8 +690,7 @@ func (h *Handler) CreateRole(c *gin.Context) {
 		Description string   `json:"description"`
 		Permissions []string `json:"permissions"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	role, err := h.service.CreateRole(c.Request.Context(), orgID, req.Name, req.Description, req.Permissions, auth.GetUserFromContext(c).Held())
@@ -721,8 +715,7 @@ func (h *Handler) UpdateRole(c *gin.Context) {
 		Description *string  `json:"description"`
 		Permissions []string `json:"permissions"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	role, err := h.service.UpdateRole(c.Request.Context(), orgID, roleID, req.Name, req.Description, req.Permissions, auth.GetUserFromContext(c).Held())
@@ -761,8 +754,7 @@ func (h *Handler) AssignRole(c *gin.Context) {
 	var req struct {
 		RoleID string `json:"roleId" binding:"required,uuid"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	roleID, err := uuid.Parse(req.RoleID)
@@ -831,8 +823,7 @@ func (h *Handler) CreateTeam(c *gin.Context) {
 		ParentID    *string `json:"parentId"`
 		ManagerID   *string `json:"managerId"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 
@@ -906,8 +897,7 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		// read as "not sent". A RawMessage keeps the literal null instead.
 		ParentID json.RawMessage `json:"parentId"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	managerID, err := optionalUUID(req.ManagerID)
@@ -980,8 +970,7 @@ func (h *Handler) AddTeamMember(c *gin.Context) {
 	var req struct {
 		UserID string `json:"userId" binding:"required,uuid"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if !httpx.Bind(c, &req) {
 		return
 	}
 	userID, err := uuid.Parse(req.UserID)

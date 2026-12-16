@@ -878,6 +878,21 @@ func (s *Service) CreateChannel(ctx context.Context, orgID, userID uuid.UUID, na
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+
+	if channelType == "dm" {
+		name = nil
+	} else {
+		var given string
+		if name != nil {
+			given = *name
+		}
+		tidy, err := s.claimChannelName(ctx, tx, orgID, uuid.Nil, given)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
+
 	var c Channel
 	err = tx.QueryRow(ctx, `
 		INSERT INTO channels (id, org_id, team_id, name, type, description, created_by, is_private, created_at, updated_at)
@@ -970,7 +985,20 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
-	tag, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if name != nil {
+		tidy, err := s.claimChannelName(ctx, tx, orgID, channelID, *name)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
+	tag, err := tx.Exec(ctx, `
 		UPDATE channels SET name = COALESCE($3, name), description = COALESCE($4, description),
 		                    is_private = COALESCE($5, is_private), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -981,7 +1009,63 @@ func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID,
 	if tag.RowsAffected() == 0 {
 		return nil, apperrors.ErrNotFound
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("update channel: %w", err)
+	}
 	return s.GetChannel(ctx, orgID, channelID)
+}
+
+// MaxChannelNameLength is the longest a channel's name may be.
+const MaxChannelNameLength = 80
+
+// claimChannelName tidies a channel's name (outer spaces gone, inner runs of
+// spaces made one) and checks it: it must be there, fit, and not be the name of
+// another channel of the organization, whoever may see that channel and
+// whatever kind it is. The check holds a per-organization lock until the
+// transaction ends, so two people choosing the same name at once get one
+// channel and one refusal. exceptID is the channel being renamed, which may keep
+// its own name in another case; uuid.Nil for a new channel.
+//
+// Channels that already share a name are left alone: the rule is for new names,
+// so a channel keeping its own (tidied) name is not checked again.
+func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, exceptID uuid.UUID, name string) (string, error) {
+	tidy := strings.Join(strings.Fields(name), " ")
+	if tidy == "" {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
+	}
+	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
+		return "", apperrors.Field(apperrors.CodeValidation, "name",
+			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
+	}
+	if exceptID != uuid.Nil {
+		// Sending the channel's own name back is not a rename, so it is not
+		// checked: it may be one of the old names that are shared.
+		var current string
+		err := tx.QueryRow(ctx,
+			`SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
+			exceptID, orgID).Scan(&current)
+		if err == nil && current == tidy {
+			return tidy, nil
+		}
+	}
+	if _, err := tx.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "channel-name:"+orgID.String()); err != nil {
+		return "", fmt.Errorf("lock channel names: %w", err)
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM channels
+			WHERE org_id = $1 AND deleted_at IS NULL AND type <> 'dm'
+			  AND id <> $2 AND lower(name) = lower($3))
+	`, orgID, exceptID, tidy).Scan(&taken); err != nil {
+		return "", fmt.Errorf("check channel name: %w", err)
+	}
+	if taken {
+		return "", apperrors.Field(apperrors.CodeConflict, "name",
+			fmt.Sprintf("There is already a channel called “%s”.", tidy))
+	}
+	return tidy, nil
 }
 
 func (s *Service) ArchiveChannel(ctx context.Context, orgID, channelID uuid.UUID) error {
@@ -2406,8 +2490,12 @@ type SearchQuery struct {
 	Text      string
 	ChannelID *uuid.UUID
 	UserID    *uuid.UUID
-	Limit     int
-	Offset    int
+	// DateFrom and DateTo bound the time a message was written, both inclusive.
+	// Either may be nil.
+	DateFrom *time.Time
+	DateTo   *time.Time
+	Limit    int
+	Offset   int
 }
 
 // SearchResult is a matching message with enough context to render a row and
@@ -2421,6 +2509,9 @@ type SearchResult struct {
 	Content     string    `json:"content"`
 	Highlight   string    `json:"highlight"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// ThreadRootID is the message this one replies to; absent for a message
+	// that is not a reply.
+	ThreadRootID *uuid.UUID `json:"threadRootId,omitempty"`
 }
 
 // HighlightStart and HighlightEnd delimit a match inside SearchResult.
@@ -2480,7 +2571,7 @@ var searchMessagesSQL = `
 		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, u.name, m.content,
 		       ts_headline('english', m.content, websearch_to_tsquery('english', $2),
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
-		       m.created_at,
+		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
 		FROM visible c
 		JOIN messages m ON m.channel_id = c.id
@@ -2494,6 +2585,8 @@ var searchMessagesSQL = `
 		      )
 		  AND ($4::uuid IS NULL OR m.channel_id = $4)
 		  AND ($5::uuid IS NULL OR m.user_id = $5)
+		  AND ($9::timestamptz IS NULL OR m.created_at >= $9)
+		  AND ($10::timestamptz IS NULL OR m.created_at <= $10)
 		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
 		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
 		         word_similarity($2, m.content) DESC,
@@ -2507,9 +2600,18 @@ var searchMessagesSQL = `
 // from a search box, and never errors on malformed input the way plainto_ or
 // to_tsquery can.
 func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, error) {
+	results, _, err := s.SearchMessagesPage(ctx, orgID, userID, q)
+	return results, err
+}
+
+// SearchMessagesPage is SearchMessages that also says whether more results
+// exist past this page. It reads one row more than asked for to know, so it
+// needs no count of the whole result set. Past maxSearchOffset there is never
+// more: the paging stops there.
+func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, bool, error) {
 	text := strings.TrimSpace(q.Text)
 	if text == "" {
-		return []SearchResult{}, nil
+		return []SearchResult{}, false, nil
 	}
 	if q.Limit <= 0 || q.Limit > 100 {
 		q.Limit = 25
@@ -2518,7 +2620,7 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		q.Offset = 0
 	}
 	if q.Offset > maxSearchOffset {
-		return []SearchResult{}, nil
+		return []SearchResult{}, false, nil
 	}
 
 	// Whole-word matching first, then trigram similarity for everything it
@@ -2530,18 +2632,19 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 	// connection's — a pooled connection is handed to whatever runs next.
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
+		return nil, false, fmt.Errorf("search messages: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx,
 		fmt.Sprintf("SET LOCAL pg_trgm.word_similarity_threshold = %v", searchTrigramThreshold)); err != nil {
-		return nil, fmt.Errorf("set search similarity threshold: %w", err)
+		return nil, false, fmt.Errorf("set search similarity threshold: %w", err)
 	}
 
 	rows, err := tx.Query(ctx, searchMessagesSQL,
-		orgID, text, userID, q.ChannelID, q.UserID, q.Limit, q.Offset, containsPattern(text))
+		orgID, text, userID, q.ChannelID, q.UserID, q.Limit+1, q.Offset, containsPattern(text),
+		q.DateFrom, q.DateTo)
 	if err != nil {
-		return nil, fmt.Errorf("search messages: %w", err)
+		return nil, false, fmt.Errorf("search messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -2550,8 +2653,8 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		var r SearchResult
 		var exact bool
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.UserID, &r.UserName,
-			&r.Content, &r.Highlight, &r.CreatedAt, &exact); err != nil {
-			return nil, fmt.Errorf("scan search result: %w", err)
+			&r.Content, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
+			return nil, false, fmt.Errorf("scan search result: %w", err)
 		}
 		// ts_headline only marks up what the query actually matched, so an
 		// approximate hit comes back with nothing highlighted. Show the message
@@ -2561,7 +2664,15 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 		}
 		results = append(results, r)
 	}
-	return results, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	// The extra row only says there is a next page; it is not part of this one.
+	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
+	if len(results) > q.Limit {
+		results = results[:q.Limit]
+	}
+	return results, hasMore, nil
 }
 
 // NotifyLevels are what a member may choose to hear about from a conversation:
