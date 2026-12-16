@@ -165,7 +165,7 @@ func (s *Service) bbToken(ctx context.Context, sec bitbucketSecrets, form url.Va
 	if err != nil {
 		return nil, fmt.Errorf("reach bitbucket: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	var tok bbToken
 	if err := decodeJSON(res, &tok); err != nil {
 		return nil, fmt.Errorf("read bitbucket's answer: %w", err)
@@ -203,7 +203,7 @@ func (s *Service) bbDo(ctx context.Context, token, method, path string, body, ou
 	if err != nil {
 		return fmt.Errorf("reach bitbucket: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }() // nothing to recover if closing fails
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return err
@@ -455,7 +455,7 @@ func (s *Service) syncBitbucketRepositories(ctx context.Context, c *connection) 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `UPDATE code_repositories SET present = FALSE WHERE connection_id = $1`, c.ID); err != nil {
 		return err
 	}

@@ -698,7 +698,7 @@ func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, t
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	key, err := nextTaskKey(ctx, tx, orgID, projectID)
 	if err != nil {
@@ -1260,7 +1260,7 @@ func (s *Service) UpdateTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	tag, err := tx.Exec(ctx, fmt.Sprintf(
 		`UPDATE tasks SET %s WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
@@ -1465,7 +1465,7 @@ func (s *Service) AddComment(ctx context.Context, orgID, taskID, userID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	var c TaskComment
 	err = tx.QueryRow(ctx, `

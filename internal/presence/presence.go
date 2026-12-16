@@ -529,5 +529,7 @@ func (s *Service) HandlePresenceUpdate(ctx context.Context, conn websocket.WSCon
 	userID := conn.UserID()
 	orgID := conn.OrgID()
 
-	s.UpdateStatus(userID, orgID, payload.Status, payload.CustomStatus, payload.CustomStatusEmoji)
+	if err := s.UpdateStatus(userID, orgID, payload.Status, payload.CustomStatus, payload.CustomStatusEmoji); err != nil {
+		s.logger.Warn().Err(err).Str("user", userID).Msg("could not save a presence update")
+	}
 }

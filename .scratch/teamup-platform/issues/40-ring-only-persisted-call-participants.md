@@ -69,3 +69,5 @@ Test: TestRingSkipsSomebodyFromAnotherOrganization (internal/calls/ws_inbound_te
 Still missing, as defence in depth: DisplayName has no org_id predicate (internal/calls/calls.go:1789-1792), getSubscriptions has none (internal/notifications/notifications.go:347-350), and Hub.IsConnected is not org-scoped (internal/websocket/hub.go:401).
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 2.
+
+2026-12-13, built in the December backend hardening batch (section 2): `DisplayName`, `SendToUser`, `getSubscriptions` and `IsConnected` all take the organization, and the shared session registry is keyed by organization and person.

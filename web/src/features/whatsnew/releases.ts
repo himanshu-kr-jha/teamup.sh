@@ -39,6 +39,18 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-13-import',
+    date: '2026-12-13',
+    title: 'Importing people, made safe to repeat',
+    changes: [
+      {
+        area: 'app',
+        title: 'If an import is cut short, import the same file again',
+        body: 'When you add people from a spreadsheet and the import runs out of time, the rows it did not reach are marked "not attempted", and importing the same file again adds them. If the answer never reached you, importing the same file again gives everybody who has not signed in yet a new temporary password, marked "reissued", and people who have already signed in are left alone.',
+      },
+    ],
+  },
+  {
     id: '2026-12-04-popout',
     date: '2026-12-04',
     title: 'A call that floats over everything',

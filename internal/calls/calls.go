@@ -485,7 +485,7 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 	names := s.namesFor(ctx, call.OrgID, call.ID, invitees)
 	for _, invitee := range invitees {
 		// Their own name, so the panel they arrive on is labelled properly.
-		token, err := s.GenerateToken(ctx, call.RoomName, invitee.String(), s.DisplayName(ctx, invitee), true, true)
+		token, err := s.GenerateToken(ctx, call.RoomName, invitee.String(), s.DisplayName(ctx, call.OrgID, invitee), true, true)
 		if err != nil {
 			s.logger.Warn().Err(err).Msg("could not mint a token for a call invitee")
 			continue
@@ -510,7 +510,7 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 		s.broadcaster.BroadcastToUser(callerID, protocol.NewMessage("call.reach", map[string]any{
 			"callId":    call.ID.String(),
 			"userId":    invitee.String(),
-			"reachable": s.isReachable(invitee.String()),
+			"reachable": s.isReachable(call.OrgID, invitee.String()),
 		}))
 	}
 }
@@ -694,22 +694,20 @@ func (s *Service) StartRecording(ctx context.Context, orgID, callID uuid.UUID) (
 	egressID, err := s.mediaOf().StartRecording(ctx, &livekit.RoomCompositeEgressRequest{
 		RoomName: call.RoomName,
 		Layout:   "grid",
-		Output: &livekit.RoomCompositeEgressRequest_File{
-			File: &livekit.EncodedFileOutput{
-				FileType: livekit.EncodedFileType_MP4,
-				Filepath: objectKey,
-				Output: &livekit.EncodedFileOutput_S3{
-					S3: &livekit.S3Upload{
-						AccessKey:      s.cfg.StorageAccessKey,
-						Secret:         s.cfg.StorageSecretKey,
-						Endpoint:       s.storageEndpointURL(),
-						Bucket:         s.cfg.StorageBucket,
-						ForcePathStyle: true,
-						Region:         s.storageRegion(),
-					},
+		FileOutputs: []*livekit.EncodedFileOutput{{
+			FileType: livekit.EncodedFileType_MP4,
+			Filepath: objectKey,
+			Output: &livekit.EncodedFileOutput_S3{
+				S3: &livekit.S3Upload{
+					AccessKey:      s.cfg.StorageAccessKey,
+					Secret:         s.cfg.StorageSecretKey,
+					Endpoint:       s.storageEndpointURL(),
+					Bucket:         s.cfg.StorageBucket,
+					ForcePathStyle: true,
+					Region:         s.storageRegion(),
 				},
 			},
-		},
+		}},
 	})
 	if err != nil {
 		// Leave the call untouched: a failed start must surface a real error
@@ -891,7 +889,7 @@ func (s *Service) HandleCallInvite(ctx context.Context, conn websocket.WSConnect
 	if s.broadcaster != nil {
 		for _, invitee := range invitees {
 			inviteeToken, _ := s.GenerateToken(ctx, call.RoomName, invitee.String(),
-				s.DisplayName(ctx, invitee), true, true)
+				s.DisplayName(ctx, orgID, invitee), true, true)
 			s.broadcaster.BroadcastToUser(invitee.String(), protocol.NewMessage(protocol.TypeCallInvited, protocol.CallInvitedPayload{
 				RoomName:   call.RoomName,
 				CallerID:   conn.UserID(),
@@ -946,7 +944,7 @@ func (s *Service) HandleCallAccept(ctx context.Context, conn websocket.WSConnect
 		return
 	}
 
-	token, _ := s.GenerateToken(ctx, call.RoomName, conn.UserID(), s.DisplayName(ctx, userID), true, true)
+	token, _ := s.GenerateToken(ctx, call.RoomName, conn.UserID(), s.DisplayName(ctx, orgID, userID), true, true)
 	s.notePickedUp(ctx, call, userID)
 	if call.StandingMeetingID != nil {
 		s.markAskedToJoin(ctx, call.ID)
@@ -973,16 +971,6 @@ func (s *Service) HandleCallDecline(ctx context.Context, conn websocket.WSConnec
 			Duration: 0,
 		}))
 	}
-}
-
-func (s *Service) HandleCallSignaling(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message) {
-	var payload protocol.CallSignalingPayload
-	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
-		return
-	}
-
-	// In a real implementation, this would relay signaling to LiveKit
-	_ = payload
 }
 
 type ParticipantModel struct {
@@ -1228,7 +1216,7 @@ const RingWindow = 45 * time.Second
 // "ringing" when they do and "calling" when they do not — the difference
 // between a phone making a noise somewhere and a message left in the air.
 type Reachable interface {
-	IsConnected(userID string) bool
+	IsConnected(orgID, userID string) bool
 }
 
 // SetReachability wires the check. Without it everybody is treated as
@@ -1581,7 +1569,7 @@ func (s *Service) NoteIfMissed(ctx context.Context, callID uuid.UUID, reason str
 			"reason":    reason,
 			// Who it was, for "Asha is in another call": that one arrives before
 			// the caller's screen has even shown the call.
-			"name": s.DisplayName(ctx, callees[0]),
+			"name": s.DisplayName(ctx, orgID, callees[0]),
 		}))
 	}
 }
@@ -1613,11 +1601,11 @@ func missedReason(reason string) string {
 	return "no_answer"
 }
 
-func (s *Service) isReachable(userID string) bool {
+func (s *Service) isReachable(orgID uuid.UUID, userID string) bool {
 	if s.reachable == nil {
 		return true
 	}
-	return s.reachable.IsConnected(userID)
+	return s.reachable.IsConnected(orgID.String(), userID)
 }
 
 // PendingInvitation is a call still trying to reach somebody.
@@ -1724,7 +1712,7 @@ func (s *Service) pendingRings(ctx context.Context, userID uuid.UUID) []protocol
 	}
 	rings := make([]protocol.CallInvitedPayload, 0, len(pending))
 	for _, p := range pending {
-		token, err := s.GenerateToken(ctx, p.RoomName, userID.String(), s.DisplayName(ctx, userID), true, true)
+		token, err := s.GenerateToken(ctx, p.RoomName, userID.String(), s.DisplayName(ctx, p.OrgID, userID), true, true)
 		if err != nil {
 			continue
 		}
@@ -1742,7 +1730,7 @@ func (s *Service) pendingRings(ctx context.Context, userID uuid.UUID) []protocol
 		}
 		if p.Ongoing {
 			payload.Ongoing = true
-			payload.With = s.othersInCall(ctx, p.CallID, p.CallerID, userID)
+			payload.With = s.othersInCall(ctx, p.OrgID, p.CallID, p.CallerID, userID)
 		}
 		rings = append(rings, payload)
 	}
@@ -1786,11 +1774,17 @@ func (s *Service) MarkAnswered(ctx context.Context, callID uuid.UUID) error {
 // the address only when there is no name, because a call full of email
 // addresses tells you very little — and initials taken from one read as the
 // domain rather than the person.
-func (s *Service) DisplayName(ctx context.Context, userID uuid.UUID) string {
+//
+// Scoped to the organization: somebody in another one has no name here.
+func (s *Service) DisplayName(ctx context.Context, orgID, userID uuid.UUID) string {
 	var name, email string
 	if err := s.db.QueryRow(ctx,
-		`SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1`,
-		userID).Scan(&name, &email); err != nil {
+		`SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1 AND org_id = $2`,
+		userID, orgID).Scan(&name, &email); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.logger.Debug().Str("user", userID.String()).Msg("no such person in this organization")
+			return ""
+		}
 		s.logger.Warn().Err(err).Msg("could not load a name for a call participant")
 		return ""
 	}

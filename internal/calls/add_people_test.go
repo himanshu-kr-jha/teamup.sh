@@ -141,7 +141,7 @@ func TestRingingIntoACallFollowsTheRules(t *testing.T) {
 	}
 	for _, who := range []uuid.UUID{w.asha, w.ravi} {
 		if len(w.sent(who, "call.adding")) != 1 {
-			t.Errorf("%s should see Sam being rung", w.svc.DisplayName(ctx, who))
+			t.Errorf("%s should see Sam being rung", w.svc.DisplayName(ctx, w.org.ID, who))
 		}
 	}
 	// Rung twice at once is refused; it is still ringing.

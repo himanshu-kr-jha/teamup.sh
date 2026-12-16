@@ -218,6 +218,11 @@ func (h *Hub) NodeID() string { return h.nodeID }
 // writing the same registry.
 func (h *Hub) sessionID(conn *Connection) string { return h.nodeID + ":" + conn.ID }
 
+// sessionSubject is what the shared registry files a person's sockets under.
+// It carries the organization, so a question about somebody asked from another
+// organization finds nothing.
+func sessionSubject(orgID, userID string) string { return orgID + ":" + userID }
+
 // Run reaps dead connections until Stop is called.
 //
 // The stop channel is what lets the goroutine end: this used to be a for/select
@@ -269,14 +274,16 @@ func (h *Hub) Register(conn *Connection) {
 	// so that a concurrent unregister on another replica counting what is left
 	// can already see it.
 	if h.sessions != nil {
-		if err := h.sessions.AddSession(conn.UserID(), h.sessionID(conn)); err != nil {
+		if err := h.sessions.AddSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn)); err != nil {
 			h.logger.Warn().Err(err).
 				Str("user", conn.UserID()).
 				Msg("could not record the session: the other replicas may not see this person as reachable")
 		}
 	}
 
-	h.presenceService.SetOnline(conn.UserID(), conn.OrgID())
+	if err := h.presenceService.SetOnline(conn.UserID(), conn.OrgID()); err != nil {
+		h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person online")
+	}
 	h.broadcastPresence(conn.OrgID(), conn.UserID(), "online", "")
 
 	// Anybody who called while they were away may still be waiting, so their
@@ -289,6 +296,49 @@ func (h *Hub) Register(conn *Connection) {
 				h.calls.DeliverPendingInvitations(ctx, userID)
 			}()
 		}
+	}
+}
+
+// CloseAll tells every socket this process holds why it is being closed, and
+// returns once they have answered or the context has run out, whichever comes
+// first.
+//
+// The close frame goes out before anything is cancelled: cancelling a
+// connection's context makes the websocket library tear it down, and the
+// client then sees an abnormal closure (1006) with no reason, which it
+// handles as a crash and reconnects to wherever it can. The frames are sent
+// concurrently, so one client that never answers cannot hold the rest up.
+func (h *Hub) CloseAll(ctx context.Context, status websocket.StatusCode, reason string) {
+	h.mu.RLock()
+	var conns []*Connection
+	for _, perUser := range h.userConns {
+		for _, conn := range perUser {
+			if conn.WS != nil {
+				conns = append(conns, conn)
+			}
+		}
+	}
+	h.mu.RUnlock()
+
+	var wg sync.WaitGroup
+	for _, conn := range conns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// Close waits for the client's own close frame, which a dead client
+			// never sends; the library gives up on its own after a few seconds.
+			_ = conn.WS.Close(status, reason)
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		h.logger.Warn().Int("connections", len(conns)).Msg("not every socket answered the close in time")
 	}
 }
 
@@ -343,7 +393,7 @@ func (h *Hub) Unregister(conn *Connection) {
 	// cleanupStaleConnections for the other half of that rule.
 	lastAnywhere := wentOffline
 	if h.sessions != nil {
-		remaining, err := h.sessions.RemoveSession(conn.UserID(), h.sessionID(conn))
+		remaining, err := h.sessions.RemoveSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn))
 		if err != nil {
 			// Fall back to the local answer, which is what this did before the
 			// registry existed. Redis being unreachable means SetOffline below
@@ -375,7 +425,9 @@ func (h *Hub) Unregister(conn *Connection) {
 	}
 
 	if lastAnywhere {
-		h.presenceService.SetOffline(conn.UserID(), conn.OrgID())
+		if err := h.presenceService.SetOffline(conn.UserID(), conn.OrgID()); err != nil {
+			h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person offline")
+		}
 		h.broadcastPresence(conn.OrgID(), conn.UserID(), "offline", "")
 	}
 }
@@ -398,19 +450,32 @@ func (h *Hub) SetCallInviteDeliverer(c CallInviteDeliverer) { h.calls = c }
 // only asked about people this process cannot see. It fails towards "not
 // connected", which is what the callers already fail towards: a duplicate
 // notification rather than a missing one.
-func (h *Hub) IsConnected(userID string) bool {
-	local := h.hasLocalConnections(userID)
+func (h *Hub) IsConnected(orgID, userID string) bool {
+	local := h.hasLocalConnectionsIn(orgID, userID)
 	if local || h.sessions == nil {
 		return local
 	}
 
-	connected, err := h.sessions.AnySession(userID)
+	connected, err := h.sessions.AnySession(sessionSubject(orgID, userID))
 	if err != nil {
 		h.logger.Warn().Err(err).Str("user", userID).
 			Msg("could not ask whether they are connected elsewhere; assuming not")
 		return false
 	}
 	return connected
+}
+
+// hasLocalConnectionsIn is hasLocalConnections for one organization: a socket
+// opened under another organization's claims does not count.
+func (h *Hub) hasLocalConnectionsIn(orgID, userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, conn := range h.userConns[userID] {
+		if conn.OrgID() == orgID {
+			return true
+		}
+	}
+	return false
 }
 
 // hasLocalConnections reports whether this process still holds a socket for
@@ -774,7 +839,7 @@ func (c *Connection) finish() {
 	c.CloseOnce.Do(func() {
 		c.cancel()
 		if c.WS != nil {
-			c.WS.Close(websocket.StatusNormalClosure, "")
+			_ = c.WS.Close(websocket.StatusNormalClosure, "") // the peer may be gone already
 		}
 	})
 }
@@ -879,8 +944,6 @@ func (c *Connection) handleMessage(msg *protocol.Message) {
 		c.hub.services.HandleCallAccept(ctx, c, msg)
 	case protocol.TypeCallDecline:
 		c.hub.services.HandleCallDecline(ctx, c, msg)
-	case protocol.TypeCallSignaling:
-		c.hub.services.HandleCallSignaling(ctx, c, msg)
 	case protocol.TypeCallPending:
 		if c.hub.calls != nil {
 			c.hub.calls.DeliverPendingInvitationsTo(ctx, c)
@@ -936,7 +999,7 @@ func (c *Connection) heartbeat() error {
 	// as connected for ever, on every other replica, with nobody left to
 	// correct it.
 	if c.hub.sessions != nil {
-		if err := c.hub.sessions.TouchSession(c.userID, c.hub.sessionID(c)); err != nil {
+		if err := c.hub.sessions.TouchSession(sessionSubject(c.orgID, c.userID), c.hub.sessionID(c)); err != nil {
 			c.logger.Debug().Err(err).Str("conn", c.ID).Msg("could not refresh the session claim")
 		}
 	}
@@ -1030,8 +1093,10 @@ func WSHandler(hub *Hub, authService AuthServiceInterface, allowedOrigins []stri
 			if remaining := time.Until(claims.ExpiresAt); remaining > 0 {
 				expiry := time.AfterFunc(remaining, func() {
 					conn.logger.Debug().Str("user", conn.UserID()).Msg("closing socket: access token expired")
-					conn.cancel()
+					// Close first: cancelling tears the connection down, and the
+					// client would then see an abnormal 1006 instead of the reason.
 					_ = wsConn.Close(websocket.StatusPolicyViolation, "token expired")
+					conn.cancel()
 				})
 				// A socket closed sooner must not stay referenced until then.
 				defer expiry.Stop()

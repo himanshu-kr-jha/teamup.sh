@@ -88,10 +88,9 @@ func (p *stubPresenceService) GetAllOnline(string) ([]websocket.Presence, error)
 // the call handlers live in another package and are not what these tests drive.
 type wsServices struct{ *Service }
 
-func (wsServices) HandleCallInvite(context.Context, websocket.WSConnection, *protocol.Message)    {}
-func (wsServices) HandleCallAccept(context.Context, websocket.WSConnection, *protocol.Message)    {}
-func (wsServices) HandleCallDecline(context.Context, websocket.WSConnection, *protocol.Message)   {}
-func (wsServices) HandleCallSignaling(context.Context, websocket.WSConnection, *protocol.Message) {}
+func (wsServices) HandleCallInvite(context.Context, websocket.WSConnection, *protocol.Message)  {}
+func (wsServices) HandleCallAccept(context.Context, websocket.WSConnection, *protocol.Message)  {}
+func (wsServices) HandleCallDecline(context.Context, websocket.WSConnection, *protocol.Message) {}
 
 type wsHarness struct {
 	svc    *Service

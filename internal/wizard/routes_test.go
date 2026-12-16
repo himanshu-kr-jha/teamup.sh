@@ -177,8 +177,10 @@ func TestStep5RefusesToFinalizeIncompleteSetup(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(resp.MissingSteps) != 3 {
-		t.Errorf("should report the 3 outstanding steps, got %v", resp.MissingSteps)
+	// Steps 2 and 4: the authentication step is gone (December hardening,
+	// section 6), so it is never outstanding.
+	if len(resp.MissingSteps) != 2 || resp.MissingSteps[0] != 2 || resp.MissingSteps[1] != 4 {
+		t.Errorf("should report the 2 outstanding steps, 2 and 4, got %v", resp.MissingSteps)
 	}
 }
 

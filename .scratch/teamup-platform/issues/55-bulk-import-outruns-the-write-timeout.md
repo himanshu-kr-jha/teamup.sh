@@ -60,3 +60,5 @@ Still missing: the work is bounded by row count only, not by time.
 The Status line above says completed, but three of four items are not done.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 8.
+
+2026-12-13, built in the December backend hardening batch (section 8): the import stops at half the write timeout and reports the rest as `not_attempted`, emails stop at 80%, and importing the same file again gives accounts nobody has used a new password (`reissued`).
