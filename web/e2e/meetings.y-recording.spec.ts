@@ -77,6 +77,21 @@ async function startRecording(page: Page) {
   await ask.getByRole('button', { name: 'Start recording' }).click();
 }
 
+async function waitForStatus(callId: string, status: RegExp, timeout = 60_000) {
+  const owner = await apiAs('owner');
+  try {
+    await expect
+      .poll(async () => ((await owner.get(`/calls/${callId}/recordings`)).recordings ?? []).map((r: { status: string }) => r.status).join(','), {
+        timeout,
+        intervals: [1_000],
+        message: `the recording's status matches ${status}`,
+      })
+      .toMatch(status);
+  } finally {
+    await owner.dispose();
+  }
+}
+
 async function waitForReady(callId: string, timeout = 180_000) {
   const owner = await apiAs('owner');
   try {
@@ -348,6 +363,9 @@ test.describe('call recording', () => {
     await expect(stop).toBeVisible({ timeout: 15_000 });
     await expect(stop).toHaveAttribute('aria-pressed', 'true');
     await expect(notice(mia.page)).toContainText('This call is being recorded');
+    // Everybody is told at once, but the recorder can take seconds to join on a
+    // slow machine: count the seconds from when it is really recording.
+    await waitForStatus(call.id, /recording/);
     await mia.page.waitForTimeout(8_000);
     await stop.click();
     await expect(mia.page.getByText('Recording stopped').first()).toBeVisible({ timeout: 10_000 });
