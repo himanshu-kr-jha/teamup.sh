@@ -1822,3 +1822,153 @@ func TestTypingALabelAgainFindsTheOneAlreadyMade(t *testing.T) {
 		t.Errorf("one label after all that, got %d", len(labels))
 	}
 }
+
+// "My tasks first on the board" (13 December 2026): the viewer's own work is
+// put on top of the board, so the 1000-row cap must not be what drops it. Among
+// open work, the viewer's survives first; finished work still never pushes out
+// open work, the viewer's included.
+func TestTheTaskListCapKeepsTheViewersOpenWorkFirst(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+
+	seed := func(org *testsupport.Org, count int, title, status, age string, assignee *uuid.UUID, completed bool) {
+		t.Helper()
+		completedAt := "NULL"
+		if completed {
+			completedAt = "NOW() - $6::interval"
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO tasks (org_id, reporter_id, assignee_id, title, status, created_at, completed_at)
+			SELECT $1, $2, $7, $3, $4, NOW() - $6::interval - (i * interval '1 second'), `+completedAt+`
+			FROM generate_series(1, $5::int) i
+		`, org.ID, org.OwnerID, title, status, count, age, assignee); err != nil {
+			t.Fatalf("seed %s: %v", title, err)
+		}
+	}
+	idOf := func(org *testsupport.Org, title string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := pool.QueryRow(ctx, `SELECT id FROM tasks WHERE org_id = $1 AND title = $2`, org.ID, title).Scan(&id); err != nil {
+			t.Fatalf("find %s: %v", title, err)
+		}
+		return id
+	}
+
+	org := testsupport.SeedOrg(t, pool)
+	mia := testsupport.SeedUser(t, pool, org, "mia-capped@example.test", "member")
+	someone := testsupport.SeedUser(t, pool, org, "someone-capped@example.test", "member")
+
+	// Mia's two open tasks are older than every one of the other 1000.
+	seed(org, 1, "Mia's old open task", "todo", "2 years", &mia, false)
+	seed(org, 1, "An old task Mia follows", "in_progress", "2 years", &someone, false)
+	if _, err := svc.AddWatcher(ctx, org.ID, idOf(org, "An old task Mia follows"), mia, org.OwnerID); err != nil {
+		t.Fatalf("follow: %v", err)
+	}
+	seed(org, maxListedTasks, "somebody else's newer work", "todo", "1 day", &someone, false)
+
+	list, err := svc.ListTasks(ctx, org.ID, Filters{Viewer: &mia})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(list) != maxListedTasks {
+		t.Fatalf("listed %d tasks, want the cap of %d", len(list), maxListedTasks)
+	}
+	kept := map[string]bool{}
+	for _, task := range list {
+		kept[task.Title] = true
+	}
+	for _, title := range []string{"Mia's old open task", "An old task Mia follows"} {
+		if !kept[title] {
+			t.Errorf("the cap dropped %q, open work of the viewer's, for somebody else's newer work", title)
+		}
+	}
+
+	// Finished work of Mia's, however recent, does not push out open work.
+	other := testsupport.SeedOrg(t, pool)
+	max := testsupport.SeedUser(t, pool, other, "max-capped@example.test", "member")
+	seed(other, maxListedTasks, "open work", "todo", "1 year", &other.OwnerID, false)
+	seed(other, 5, "Max finished it", "done", "1 minute", &max, true)
+	list, err = svc.ListTasks(ctx, other.ID, Filters{Viewer: &max})
+	if err != nil {
+		t.Fatalf("list other: %v", err)
+	}
+	if len(list) != maxListedTasks {
+		t.Fatalf("listed %d tasks, want the cap of %d", len(list), maxListedTasks)
+	}
+	for _, task := range list {
+		if task.Status == "done" {
+			t.Fatalf("finished work of the viewer's (%q) pushed out open work", task.Title)
+		}
+	}
+}
+
+// Saying on every card whether it is the viewer's is one statement for the
+// whole page, never one per card: a board of 400 costs what a board of 40 does,
+// and at most one statement more than the abilities alone cost before.
+func TestTheWholeBoardSaysWhichAreMineWithoutAStatementPerCard(t *testing.T) {
+	ctx := context.Background()
+
+	cost := map[int]int{}
+	for _, cards := range []int{40, 400} {
+		// Each size on an emptied database, so the two are alike but for size.
+		_, pool := newService(t)
+		c := seedBoardChart(t, pool)
+		bob := c.people[2]
+		ids := make([]uuid.UUID, len(c.people))
+		for i, p := range c.people {
+			ids[i] = p.id
+		}
+		// Every fifth card is Bob's, every seventh one he follows, the rest
+		// spread over everybody else.
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO tasks (org_id, reporter_id, assignee_id, title, status)
+			SELECT $1, $2, ($3::uuid[])[1 + i % array_length($3::uuid[], 1)], 'card ' || i, 'todo'
+			FROM generate_series(1, $4::int) i
+		`, c.org.ID, c.org.OwnerID, ids, cards); err != nil {
+			t.Fatalf("seed %d cards: %v", cards, err)
+		}
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO task_watchers (task_id, user_id, added_by)
+			SELECT id, $2, $2 FROM tasks
+			WHERE org_id = $1 AND substring(title from 6)::int % 7 = 0
+		`, c.org.ID, bob.id); err != nil {
+			t.Fatalf("seed followers: %v", err)
+		}
+
+		tracer := &countingTracer{}
+		cfg := pool.Config()
+		cfg.ConnConfig.Tracer = tracer
+		traced, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatalf("open a traced pool onto the same database: %v", err)
+		}
+
+		board, err := NewService(traced).ListTasks(ctx, c.org.ID, Filters{Viewer: &bob.id})
+		traced.Close()
+		if err != nil {
+			t.Fatalf("list %d: %v", cards, err)
+		}
+		if len(board) != cards {
+			t.Fatalf("expected %d cards, got %d", cards, len(board))
+		}
+		marked := 0
+		for _, task := range board {
+			if len(task.Mine) > 0 {
+				marked++
+			}
+		}
+		if marked == 0 {
+			t.Fatalf("a %d-card board with Bob as viewer marked none of his cards as his", cards)
+		}
+
+		// The rows, their labels, the authority facts, and who follows what.
+		const budget = 5
+		cost[cards] = tracer.count()
+		if cost[cards] > budget {
+			t.Errorf("a %d-card board cost %d statements (budget %d): something is resolved per card", cards, cost[cards], budget)
+		}
+	}
+	if cost[40] != cost[400] {
+		t.Errorf("a 40-card board cost %d statements and a 400-card one %d: the cost grows with the board", cost[40], cost[400])
+	}
+}

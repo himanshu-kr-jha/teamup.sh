@@ -149,7 +149,7 @@ test('teams: found by name or by somebody on them, on Organization and in the ta
 
   // The task dashboard's team filter: type, Enter.
   const mia = await as('mia');
-  await openTasks(mia.page);
+  await openTasks(mia.page, '?tab=overview');
   await mia.page.getByRole('combobox', { name: 'Filter by team' }).click();
   const box = mia.page.getByRole('combobox', { name: 'Search teams' });
   await box.fill('plat');
