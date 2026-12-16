@@ -484,15 +484,15 @@ func TestTheHubKnowsWhoIsConnected(t *testing.T) {
 	hub := NewHub(nil, stubPresence{}, nil, zerolog.Nop())
 	conn := testConnection(hub, "conn-1", "user-1", "org-1")
 
-	if hub.IsConnected("user-1") {
+	if hub.IsConnected("org-1", "user-1") {
 		t.Error("nobody has connected yet")
 	}
 	hub.Register(conn)
-	if !hub.IsConnected("user-1") {
+	if !hub.IsConnected("org-1", "user-1") {
 		t.Error("somebody with a session open is reachable")
 	}
 	hub.Unregister(conn)
-	if hub.IsConnected("user-1") {
+	if hub.IsConnected("org-1", "user-1") {
 		t.Error("their session is gone, so they are not reachable")
 	}
 }

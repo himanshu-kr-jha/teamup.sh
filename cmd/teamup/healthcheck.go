@@ -27,7 +27,7 @@ func probeReady(url string) error {
 	if err != nil {
 		return fmt.Errorf("not ready: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("not ready: %s answered %d", url, resp.StatusCode)
 	}

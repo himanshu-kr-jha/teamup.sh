@@ -877,7 +877,7 @@ func (s *Service) CreateChannel(ctx context.Context, orgID, userID uuid.UUID, na
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	if channelType == "dm" {
 		name = nil
@@ -1164,8 +1164,7 @@ func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	var c Channel
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO channels (id, org_id, name, type, created_by, is_private, created_at, updated_at)
@@ -1468,8 +1467,7 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, channelID, userID uui
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM channel_members cm USING channels c
 		WHERE cm.channel_id = c.id AND cm.channel_id = $1 AND cm.user_id = $2 AND c.org_id = $3
@@ -2636,8 +2634,7 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 	if err != nil {
 		return nil, false, fmt.Errorf("search messages: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx,
 		fmt.Sprintf("SET LOCAL pg_trgm.word_similarity_threshold = %v", searchTrigramThreshold)); err != nil {
 		return nil, false, fmt.Errorf("set search similarity threshold: %w", err)

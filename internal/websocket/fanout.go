@@ -399,8 +399,7 @@ func (f *Fanout) subscribeLoop() {
 // reports whether the subscription was ever established.
 func (f *Fanout) session() bool {
 	pubsub := f.redis.Subscribe(f.ctx, f.channel)
-	defer pubsub.Close()
-
+	defer func() { _ = pubsub.Close() }() // nothing to recover if closing fails
 	// Anything heard from Redis, including the answer to a ping, proves the
 	// subscription is alive. Written by this goroutine, read by the watchdog.
 	var lastHeard atomic.Int64

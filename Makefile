@@ -211,12 +211,11 @@ test-services:
 test-services-down:
 	@scripts/test-services.sh down
 
-# The same linter, version and rule GitHub runs on a pull request: only what
-# this branch adds against main counts, so old findings do not block it.
+# The same linter and version the CI lint job runs, over the whole tree: the
+# tree has no findings, so any finding is new and blocks.
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 lint-go:
-	@git fetch --quiet origin main 2>/dev/null || true
-	@$(TEST_ENV) $(GOLANGCI_LINT) run --new-from-rev=origin/main ./...
+	@$(TEST_ENV) $(GOLANGCI_LINT) run ./...
 
 test-go:
 	@$(TEST_ENV) gofmt -l cmd internal pkg | (! grep .) || { echo "gofmt wants these formatted"; exit 1; }

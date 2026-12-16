@@ -45,7 +45,8 @@ export function useTabParams() {
     update,
     linkTo,
     selectTab: useCallback(
-      (tab: string) => update({ tab, person: null, scrum: null, from: null, to: null }),
+      // The board's scope belongs to the board: back on it, what was picked last applies.
+      (tab: string) => update({ tab, person: null, scrum: null, from: null, to: null, scope: null }),
       [update]
     ),
   };

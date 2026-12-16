@@ -229,7 +229,7 @@ for (const viewport of VIEWPORTS) {
       await leaveCall(owner.page);
 
       // Added to, for the person added and the people who manage them.
-      await ann.page.goto('/tasks');
+      await ann.page.goto('/tasks?tab=overview');
       await expect(ann.page.getByRole('heading', { name: /Added to/ })).toBeVisible();
       await idle(ann.page);
       await shoot(ann, 'employee', 'tasks-added-to');

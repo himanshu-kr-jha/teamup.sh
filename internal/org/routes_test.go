@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -478,6 +479,76 @@ func TestUpdateTeamEndpointMovesATeamAroundTheTree(t *testing.T) {
 	decode(w)
 	if got.ParentID != nil {
 		t.Errorf("team should be back at the top level, parent is %v", *got.ParentID)
+	}
+
+	// listedParent reads the team back the way any client would, so the
+	// answer to the PATCH cannot disagree with what was stored.
+	listedParent := func(t *testing.T) *uuid.UUID {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/teams", nil)
+		lw := httptest.NewRecorder()
+		r.ServeHTTP(lw, req)
+		if lw.Code != http.StatusOK {
+			t.Fatalf("list teams: want 200, got %d: %s", lw.Code, lw.Body.String())
+		}
+		var listed struct {
+			Teams []struct {
+				ID       uuid.UUID  `json:"id"`
+				ParentID *uuid.UUID `json:"parentId"`
+			} `json:"teams"`
+		}
+		if err := json.Unmarshal(lw.Body.Bytes(), &listed); err != nil {
+			t.Fatalf("decode list: %v", err)
+		}
+		for _, tm := range listed.Teams {
+			if tm.ID == child.ID {
+				return tm.ParentID
+			}
+		}
+		t.Fatalf("team %s missing from the list", child.ID)
+		return nil
+	}
+	fileUnderTop := func(t *testing.T) {
+		t.Helper()
+		w := patchTeam(t, r, child.ID, map[string]any{"parentId": top.ID.String()})
+		if w.Code != http.StatusOK {
+			t.Fatalf("refile under top: want 200, got %d: %s", w.Code, w.Body.String())
+		}
+	}
+
+	// Section 1, criterion 1: `null` is the JSON way to say "no parent", and
+	// it must not be read as "parentId was not mentioned".
+	t.Run("a null parentId makes it a root", func(t *testing.T) {
+		fileUnderTop(t)
+		w := patchTeam(t, r, child.ID, map[string]any{"parentId": nil})
+		if w.Code != http.StatusOK {
+			t.Fatalf("null parent: want 200, got %d: %s", w.Code, w.Body.String())
+		}
+		decode(w)
+		if got.ParentID != nil {
+			t.Errorf("PATCH {\"parentId\": null} left the team under %v", *got.ParentID)
+		}
+		if p := listedParent(t); p != nil {
+			t.Errorf("after PATCH {\"parentId\": null} the stored parent is still %v", *p)
+		}
+	})
+
+	// Section 1, criterion 4: something that is neither null, "" nor an id is
+	// refused, and the team stays where it was.
+	for _, bad := range []any{42, "not-a-uuid"} {
+		t.Run(fmt.Sprintf("a parentId of %v is refused", bad), func(t *testing.T) {
+			fileUnderTop(t)
+			w := patchTeam(t, r, child.ID, map[string]any{"parentId": bad})
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("want 400, got %d: %s", w.Code, w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), "invalid parentId") {
+				t.Errorf("error should say invalid parentId, got %s", w.Body.String())
+			}
+			if p := listedParent(t); p == nil || *p != top.ID {
+				t.Errorf("a refused parentId moved the team: parent now %v", p)
+			}
+		})
 	}
 }
 

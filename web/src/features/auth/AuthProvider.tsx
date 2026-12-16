@@ -25,7 +25,6 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (provider: string) => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -57,10 +56,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  const login = (provider: string) => {
-    window.location.href = `/api/auth/login/${provider}`;
-  };
-
   const logout = async () => {
     try {
       await api.post('/auth/logout');
@@ -70,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

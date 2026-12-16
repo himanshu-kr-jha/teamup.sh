@@ -67,3 +67,5 @@ Fix: make the field a plain `json.RawMessage` and test `len(req.ParentID) > 0`, 
 The Status line above says completed, which is wrong.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 1.
+
+2026-12-13, built in the December backend hardening batch (section 1): `{"parentId": null}` now lifts the team to the top level.

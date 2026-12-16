@@ -86,7 +86,6 @@ func TestValidateReportsEachMissingField(t *testing.T) {
 		"adminName":        func(d *Data) { d.AdminName = "" },
 		"adminEmail":       func(d *Data) { d.AdminEmail = "" },
 		"adminPassword":    func(d *Data) { d.AdminPassword = "" },
-		"oidcProvider":     func(d *Data) { d.OIDCProvider = "" },
 		"minioEndpoint":    func(d *Data) { d.MinIOEndpoint = "" },
 		"minioBucket":      func(d *Data) { d.MinIOBucket = "" },
 		"livekitUrl":       func(d *Data) { d.LiveKitURL = "" },

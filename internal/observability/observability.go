@@ -204,7 +204,11 @@ func GinLogger(logger zerolog.Logger) gin.HandlerFunc {
 		status := c.Writer.Status()
 		latency := time.Since(start)
 
-		logger.Info().
+		event := logger.Info()
+		if id := CorrelationID(c.Request.Context()); id != "" {
+			event = event.Str("correlation_id", id)
+		}
+		event.
 			Str("method", method).
 			Str("path", path).
 			Int("status", status).

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -32,10 +33,25 @@ type Handler struct {
 	service *Service
 	mailer  Mailer
 	logger  zerolog.Logger
+	// writeTimeout is how long the server lets a handler take to answer.
+	writeTimeout time.Duration
 }
 
+// defaultWriteTimeout is the server's own WriteTimeout, assumed when the
+// handler is not told otherwise.
+const defaultWriteTimeout = 30 * time.Second
+
 func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+	return &Handler{service: service, writeTimeout: defaultWriteTimeout}
+}
+
+// SetWriteTimeout tells the handler how long the server gives it to answer, so
+// the bulk import can size its work from that rather than from a copy of the
+// number.
+func (h *Handler) SetWriteTimeout(d time.Duration) {
+	if d > 0 {
+		h.writeTimeout = d
+	}
 }
 
 // SetMailer wires outgoing mail. Without it nothing is posted and the
@@ -329,28 +345,40 @@ func (h *Handler) ImportMembers(c *gin.Context) {
 		file = req.CSV
 	}
 
-	outcomes, err := h.service.ImportMembers(c.Request.Context(), orgID, auth.GetUserFromContext(c).Held(), file)
+	// The response has to arrive before the server's WriteTimeout, or the
+	// administrator never sees the passwords of accounts that exist. The rows
+	// get half of it, and the welcome emails run until 80%.
+	started := time.Now()
+	rowsCtx, cancelRows := context.WithTimeout(c.Request.Context(), h.writeTimeout/2)
+	defer cancelRows()
+	outcomes, err := h.service.ImportMembers(rowsCtx, orgID, auth.GetUserFromContext(c).Held(), file)
 	if err != nil {
 		httpx.Error(c, err, "failed to import members")
 		return
 	}
 
-	created := 0
+	created, reissued := 0, 0
 	for _, o := range outcomes {
-		if o.Status == ImportCreated {
+		switch o.Status {
+		case ImportCreated:
 			created++
+		case ImportReissued:
+			reissued++
 		}
 	}
+
+	mailCtx, cancelMail := context.WithDeadline(c.Request.Context(), started.Add(h.writeTimeout*8/10))
+	defer cancelMail()
 
 	// Everybody created gets their details by email too. A server that fails once
 	// is not tried for the rest, so a broken one costs one timeout and not fifty.
 	mailProblem := ""
 	for i := range outcomes {
 		o := &outcomes[i]
-		if o.Status != ImportCreated || o.UserID == nil || mailProblem != "" {
+		if (o.Status != ImportCreated && o.Status != ImportReissued) || o.UserID == nil || mailProblem != "" {
 			continue
 		}
-		problem := h.sendWelcome(c.Request.Context(), orgID, &User{ID: *o.UserID, Name: o.Name, Email: o.Email}, o.TemporaryPassword)
+		problem := h.sendWelcome(mailCtx, orgID, &User{ID: *o.UserID, Name: o.Name, Email: o.Email}, o.TemporaryPassword)
 		if problem != "" {
 			mailProblem = problem
 			continue
@@ -363,7 +391,8 @@ func (h *Handler) ImportMembers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"outcomes":    outcomes,
 		"created":     created,
-		"failed":      len(outcomes) - created,
+		"reissued":    reissued,
+		"failed":      len(outcomes) - created - reissued,
 		"mailProblem": mailProblem,
 	})
 }
@@ -861,10 +890,12 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 		Description *string `json:"description"`
 		ManagerID   *string `json:"managerId"`
 		// Raw, because *string cannot tell `{"parentId": null}` from a body
-		// that never mentioned parentId — and those mean opposite things here:
+		// that never mentioned parentId - and those mean opposite things here:
 		// the first lifts the team to the top level, the second leaves it where
-		// it is. Decoded to a pointer only once we know which was sent.
-		ParentID *json.RawMessage `json:"parentId"`
+		// it is. A plain RawMessage, not a pointer: encoding/json leaves a
+		// pointer nil on null without calling the unmarshaler, so null would
+		// read as "not sent". A RawMessage keeps the literal null instead.
+		ParentID json.RawMessage `json:"parentId"`
 	}
 	if !httpx.Bind(c, &req) {
 		return
@@ -877,8 +908,8 @@ func (h *Handler) UpdateTeam(c *gin.Context) {
 	// Distinguish "parentId was not mentioned" from "parentId was cleared":
 	// only the second should move the team to the top level.
 	var parentRef **uuid.UUID
-	if req.ParentID != nil {
-		parentID, err := parentFromJSON(*req.ParentID)
+	if len(req.ParentID) > 0 {
+		parentID, err := parentFromJSON(req.ParentID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid parentId"})
 			return

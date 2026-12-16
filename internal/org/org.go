@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/secretbox"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -33,6 +34,8 @@ type Service struct {
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
+	// Seals secret settings at rest; nil stores them plain. See config_seal.go.
+	configBox *secretbox.Box
 }
 
 type Organization struct {
@@ -345,8 +348,7 @@ func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET is_active = FALSE, deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -743,8 +745,7 @@ func (s *Service) CreateTeam(ctx context.Context, orgID uuid.UUID, actor Actor, 
 	if err != nil {
 		return nil, fmt.Errorf("create team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if !actor.IsAdmin {
 		if err := lockTeamTree(ctx, tx, orgID); err != nil {
 			return nil, err
@@ -893,8 +894,7 @@ func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor
 	if err != nil {
 		return nil, fmt.Errorf("update team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// A non-administrator needs the lock whatever they are changing, because
 	// whatever they are changing is gated on a subtree read from this same
 	// tree. An administrator needs it only for a move.
@@ -1076,8 +1076,7 @@ func (s *Service) DeleteTeam(ctx context.Context, orgID, teamID uuid.UUID) error
 	if err != nil {
 		return fmt.Errorf("delete team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// Locked, so a re-parent landing between the graft and the delete cannot
 	// leave a child hanging off the deleted row.
 	var grandparent *uuid.UUID
@@ -1260,6 +1259,11 @@ func (s *Service) SetConfig(ctx context.Context, orgID uuid.UUID, key string, va
 	if err != nil {
 		return apperrors.New(apperrors.CodeBadRequest, "config value is not serialisable")
 	}
+	if isSecret {
+		if raw, err = s.sealConfig(raw); err != nil {
+			return fmt.Errorf("set config %s: %w", key, err)
+		}
+	}
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO org_configs (org_id, key, value, is_secret, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, NOW(), NOW())
@@ -1282,6 +1286,10 @@ func (s *Service) GetConfig(ctx context.Context, orgID uuid.UUID, key string) (i
 		}
 		return nil, fmt.Errorf("get config %s: %w", key, err)
 	}
+	raw, err = s.openConfig(key, raw)
+	if err != nil {
+		return nil, err
+	}
 	var value interface{}
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return nil, fmt.Errorf("decode config %s: %w", key, err)
@@ -1299,6 +1307,10 @@ func (s *Service) GetConfigInto(ctx context.Context, orgID uuid.UUID, key string
 			return apperrors.ErrNotFound
 		}
 		return fmt.Errorf("get config %s: %w", key, err)
+	}
+	raw, err = s.openConfig(key, raw)
+	if err != nil {
+		return err
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("decode config %s: %w", key, err)
@@ -1381,8 +1393,7 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	if err != nil {
 		return nil, "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// The role has to exist in this organization, or the member signs in and
 	// can do nothing — the trap of creating a user by hand.
 	var roleID uuid.UUID
@@ -1479,8 +1490,7 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_hash = $3, must_change_password = TRUE, updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -1527,6 +1537,11 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 // 50 rows is roughly 7s, which leaves room for a loaded box, and a company of
 // 50-60 people onboards in one or two batches. Raising this means raising
 // WriteTimeout with it, or moving the work off the request.
+//
+// The row count is not the only bound: the handler gives ImportMembers a
+// deadline of half the WriteTimeout, rows not started by then are reported as
+// not attempted, and importing the same file again finishes the job (see
+// ImportReissued).
 const maxImportRows = 50
 
 // Outcomes of one imported row. A failure is per-row and reported, never fatal
@@ -1537,6 +1552,13 @@ const (
 	ImportDuplicate = "duplicate"
 	ImportInvalid   = "invalid"
 	ImportFailed    = "failed"
+	// ImportNotAttempted is a row the time budget ran out before. Nothing was
+	// done for it; importing the file again picks it up.
+	ImportNotAttempted = "not_attempted"
+	// ImportReissued is an account that an earlier import created and that
+	// nobody has signed in to since: the response carrying its password may
+	// never have arrived, so it gets a fresh temporary password.
+	ImportReissued = "reissued"
 )
 
 // ImportOutcome is what happened to a single line of the file. Row is the
@@ -1640,8 +1662,21 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 	}
 
 	outcomes := make([]ImportOutcome, 0, len(rows))
+	// Addresses this file has already given a password to. A second row for the
+	// same address is a plain duplicate: reissuing it would cancel the password
+	// the first row just handed out.
+	handedOut := map[string]bool{}
 	for _, r := range rows {
 		outcome := ImportOutcome{Row: r.line, Name: r.name, Email: r.email}
+
+		// Out of time: this row and every one after it is left alone, so the
+		// response still arrives and nothing is half done.
+		if ctx.Err() != nil {
+			outcome.Status = ImportNotAttempted
+			outcome.Message = "time ran out; import the file again to add the rest"
+			outcomes = append(outcomes, outcome)
+			continue
+		}
 
 		// The add-member form rejects a malformed address before it reaches
 		// AddMember, which only insists on something non-empty. Checking here
@@ -1679,6 +1714,17 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 		member, password, err := s.AddMember(ctx, orgID, r.name, r.email, r.roleName)
+		if err != nil && importStatusFor(err) == ImportDuplicate && !handedOut[strings.ToLower(r.email)] {
+			if reissued, ok := s.reissueUnusedAccount(ctx, orgID, r.email, held); ok {
+				handedOut[strings.ToLower(r.email)] = true
+				outcome.Status = ImportReissued
+				outcome.Message = "this account already existed and nobody has signed in to it, so it has a new temporary password"
+				outcome.TemporaryPassword = reissued.password
+				outcome.UserID = &reissued.id
+				outcomes = append(outcomes, outcome)
+				continue
+			}
+		}
 		if err != nil {
 			outcome.Status = importStatusFor(err)
 			outcome.Message = apperrors.PublicMessage(err, "could not be added")
@@ -1686,6 +1732,7 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 
+		handedOut[strings.ToLower(r.email)] = true
 		outcome.Status = ImportCreated
 		outcome.TemporaryPassword = password
 		outcome.UserID = &member.ID
@@ -1699,6 +1746,42 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 		outcomes = append(outcomes, outcome)
 	}
 	return outcomes, nil
+}
+
+type reissue struct {
+	id       uuid.UUID
+	password string
+}
+
+// reissueUnusedAccount gives a new temporary password to the account with this
+// address when it has never been signed in to and the importer may act on it.
+//
+// An import whose response is lost leaves accounts whose only password was in
+// that response. Importing the same file again would report each of them as a
+// duplicate and the password could never be recovered. An account somebody has
+// signed in to, or one that outranks the importer, is left alone.
+func (s *Service) reissueUnusedAccount(ctx context.Context, orgID uuid.UUID, email string, held []string) (reissue, bool) {
+	var id uuid.UUID
+	err := s.db.QueryRow(ctx, `
+		SELECT u.id FROM users u
+		WHERE u.org_id = $1 AND lower(u.email) = lower($2) AND u.deleted_at IS NULL
+		  AND u.must_change_password
+		  AND NOT EXISTS (SELECT 1 FROM refresh_tokens rt WHERE rt.user_id = u.id)
+	`, orgID, email).Scan(&id)
+	if err != nil {
+		return reissue{}, false
+	}
+	if err := s.MayActOn(ctx, orgID, id, held); err != nil {
+		return reissue{}, false
+	}
+	// MayActOn has already checked the importer outranks them, so the owner
+	// rule inside the reset has nothing left to add.
+	password, err := s.ResetMemberPassword(ctx, orgID, id, true)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("could not issue a new temporary password on re-import")
+		return reissue{}, false
+	}
+	return reissue{id: id, password: password}, true
 }
 
 func importStatusFor(err error) string {

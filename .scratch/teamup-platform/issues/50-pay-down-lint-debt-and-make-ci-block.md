@@ -37,3 +37,5 @@ The only golangci-lint gate is `make lint-go`, which still judges only new issue
 The full-repo finding count was not re-measured in this audit.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 12.
+
+2026-12-13, built in the December backend hardening batch (section 12): the 42 findings are cleared, `make lint-go` judges the whole tree, and the CI lint job runs golangci-lint v2.15.0 through the pinned action. Record the first main run and its duration here once it is green.

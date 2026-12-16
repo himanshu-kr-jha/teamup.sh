@@ -135,7 +135,7 @@ func (s *Service) TurnedDown(ctx context.Context, orgID uuid.UUID, call *CallMod
 	}
 	// Whoever started it, not everybody: one person not coming does not end
 	// the call for the rest.
-	s.AnnounceCallOver(ctx, call, reason, s.DisplayName(ctx, userID), []string{call.CreatedBy.String()})
+	s.AnnounceCallOver(ctx, call, reason, s.DisplayName(ctx, orgID, userID), []string{call.CreatedBy.String()})
 
 	waiting, err := s.AnybodyLeftToAnswer(ctx, call.ID, call.CreatedBy)
 	if err != nil || waiting {

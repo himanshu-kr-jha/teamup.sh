@@ -779,7 +779,7 @@ type ImportOutcome = {
   row: number;
   name: string;
   email: string;
-  status: 'created' | 'duplicate' | 'invalid' | 'failed';
+  status: 'created' | 'reissued' | 'not_attempted' | 'duplicate' | 'invalid' | 'failed';
   message?: string;
   temporaryPassword?: string;
   emailed?: boolean;
@@ -869,7 +869,7 @@ function BulkImportDialog({
  * single-member dialog: the passwords are hashed on the server and exist
  * nowhere else, so this is the only chance to keep them.
  */
-function ImportResultDialog({
+export function ImportResultDialog({
   outcomes,
   mailProblem,
   onClose,
@@ -878,15 +878,21 @@ function ImportResultDialog({
   mailProblem?: string;
   onClose: () => void;
 }) {
-  const created = (outcomes ?? []).filter((o) => o.status === 'created');
-  const emailed = created.filter((o) => o.emailed).length;
-  const failed = (outcomes ?? []).filter((o) => o.status !== 'created');
+  const all = outcomes ?? [];
+  // A re-imported account that nobody had used gets a new password, so it is
+  // handed over like a new one: the old password no longer works.
+  const withPassword = all.filter((o) => (o.status === 'created' || o.status === 'reissued') && o.temporaryPassword);
+  const created = all.filter((o) => o.status === 'created');
+  const reissued = all.filter((o) => o.status === 'reissued');
+  const notAttempted = all.filter((o) => o.status === 'not_attempted');
+  const emailed = withPassword.filter((o) => o.emailed).length;
+  const failed = all.filter((o) => !['created', 'reissued', 'not_attempted'].includes(o.status));
 
   const downloadCredentials = () => {
     const signIn = `${window.location.origin}/login`;
     const rows = [
       ['Name', 'Email', 'Temporary password', 'Sign in at'],
-      ...created.map((o) => [o.name, o.email, o.temporaryPassword ?? '', signIn]),
+      ...withPassword.map((o) => [o.name, o.email, o.temporaryPassword ?? '', signIn]),
     ];
     const csv = rows
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -902,46 +908,74 @@ function ImportResultDialog({
     URL.revokeObjectURL(url);
   };
 
+  const headline = [
+    `${created.length} added`,
+    reissued.length > 0 ? `${reissued.length} with a new password` : '',
+    notAttempted.length > 0 ? `${notAttempted.length} not attempted` : '',
+    failed.length > 0 ? `${failed.length} not added` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   return (
     <Dialog open={!!outcomes} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {created.length} added{failed.length > 0 ? `, ${failed.length} not` : ''}
-          </DialogTitle>
+          <DialogTitle>{headline}</DialogTitle>
           <DialogDescription>
-            {emailed > 0 && `${emailed} of ${created.length} were emailed their sign-in details. `}
+            {emailed > 0 && `${emailed} of ${withPassword.length} were emailed their sign-in details. `}
             Download the passwords before closing. They are stored hashed and cannot be shown again.
           </DialogDescription>
-          {created.length > emailed && (
+          {withPassword.length > emailed && (
             <p role="status" className="text-sm text-muted-foreground">
               {mailProblemText(mailProblem)} Pass the rest on yourself.
+            </p>
+          )}
+          {notAttempted.length > 0 && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Time ran out before every row was reached. Import the same file again: the people already added are
+              recognised, and the rest are added.
             </p>
           )}
         </DialogHeader>
 
         <ul className="max-h-72 space-y-1 overflow-y-auto text-sm">
-          {(outcomes ?? []).map((o) => (
+          {all.map((o) => (
             <li key={`${o.row}-${o.email}`} className="flex items-start gap-2 rounded-md border border-border p-2">
               <span className="w-8 shrink-0 text-xs text-muted-foreground">{o.row}</span>
               <div className="min-w-0 flex-1">
-                <p className="truncate">{o.email || o.name || '(blank row)'}</p>
-                {o.status === 'created' ? (
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {o.temporaryPassword}
+                <p className="break-all">{o.email || o.name || '(blank row)'}</p>
+                {o.temporaryPassword ? (
+                  <p className="break-all font-mono text-xs text-muted-foreground">{o.temporaryPassword}</p>
+                ) : null}
+                {o.message || !o.temporaryPassword ? (
+                  <p
+                    className={`break-words text-xs ${
+                      o.status === 'reissued' || o.status === 'not_attempted' || o.status === 'created'
+                        ? 'text-muted-foreground'
+                        : 'text-destructive'
+                    }`}
+                  >
+                    {o.message || o.status}
                   </p>
-                ) : (
-                  <p className="truncate text-xs text-destructive">{o.message || o.status}</p>
-                )}
+                ) : null}
               </div>
-              {o.status === 'created' && o.emailed && <Badge variant="outline">emailed</Badge>}
-              <Badge variant={o.status === 'created' ? 'secondary' : 'destructive'}>{o.status}</Badge>
+              {o.emailed && <Badge variant="outline">emailed</Badge>}
+              <Badge
+                variant={
+                  o.status === 'created' || o.status === 'reissued' || o.status === 'not_attempted'
+                    ? 'secondary'
+                    : 'destructive'
+                }
+              >
+                {o.status.replace('_', ' ')}
+              </Badge>
             </li>
           ))}
         </ul>
 
         <DialogFooter className="gap-2 sm:justify-between">
-          <Button variant="outline" onClick={downloadCredentials} disabled={created.length === 0}>
+          <Button variant="outline" onClick={downloadCredentials} disabled={withPassword.length === 0}>
             <Download className="mr-2 h-4 w-4" />
             Download passwords
           </Button>

@@ -39,3 +39,5 @@ Still missing: no test asserts an outside request for /metrics is refused.
 The app itself still serves /metrics with no auth to anyone who reaches the port (cmd/teamup/main.go:778), so any deployment that bypasses nginx or the chart's ingress exposes it.
 
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 3.
+
+2026-12-13, built in the December backend hardening batch (section 3): `/metrics` is served on `TEAMUP_METRICS_ADDR` (default `127.0.0.1:9091`), not on the app port, and the Helm chart scrapes the `metrics` port.

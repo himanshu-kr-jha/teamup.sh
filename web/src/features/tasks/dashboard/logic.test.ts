@@ -58,18 +58,25 @@ describe('tabs', () => {
     expect(tabsForScope('org')).toEqual(all);
   });
 
-  it('opens on Overview', () => {
-    expect(resolveTab(null, 'team')).toBe('overview');
-    expect(resolveTab('nonsense', 'team')).toBe('overview');
+  // The owner's decision of 13 December 2026: the Tasks tab lands on the Board,
+  // with your own work on top; Overview is a tab away.
+  it('opens on the Board', () => {
+    expect(resolveTab(null, 'team')).toBe('board');
+    expect(resolveTab(null, 'self')).toBe('board');
+    expect(resolveTab(null, 'org')).toBe('board');
+    expect(resolveTab(null, undefined)).toBe('board');
+    expect(resolveTab('nonsense', 'team')).toBe('board');
   });
 
   it('keeps a deep link', () => {
     expect(resolveTab('history', 'org')).toBe('history');
     expect(resolveTab('board', 'self')).toBe('board');
+    expect(resolveTab('overview', 'self')).toBe('overview');
+    expect(resolveTab('overview', 'team')).toBe('overview');
   });
 
   it('turns an employee away from a manager tab', () => {
-    expect(resolveTab('scrum', 'self')).toBe('overview');
+    expect(resolveTab('scrum', 'self')).toBe('board');
   });
 
   it('does not bounce a deep link before the server has said who this is', () => {

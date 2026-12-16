@@ -468,3 +468,79 @@ func TestCreatingATaskNamesTheFieldThatIsWrong(t *testing.T) {
 		t.Errorf("a title of 500 characters: want 201, got %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Ticket 33, settled by the owner on 13 December 2026: every member may list
+// and open every task in their organization, without the authority to delete
+// or reassign it when its people are not theirs to manage. Nothing of it reaches another organization.
+func TestEveryMemberMayListAndOpenEveryTaskInTheirOrganization(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	alice := testsupport.SeedUser(t, pool, org, "alice-reads-all@example.test", "member")
+	bob := testsupport.SeedUser(t, pool, org, "bob-raises@example.test", "member")
+	carol := testsupport.SeedUser(t, pool, org, "carol-holds@example.test", "member")
+
+	between, err := svc.CreateTask(ctx, org.ID, bob, "Between Bob and Carol", "", "", "", "", nil, &carol, nil, nil, nil, true)
+	if err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	type listed struct {
+		ID  string     `json:"id"`
+		Can *abilities `json:"can"`
+	}
+
+	// Alice manages nobody and is not an organization admin.
+	asAlice := asUser(t, svc, org.ID, alice, "member")
+	w := getJSON(t, asAlice, "/api/tasks")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list: want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var board struct {
+		Tasks []listed `json:"tasks"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &board); err != nil {
+		t.Fatalf("decode list %q: %v", w.Body.String(), err)
+	}
+	var found *listed
+	for i := range board.Tasks {
+		if board.Tasks[i].ID == between.ID.String() {
+			found = &board.Tasks[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("a member's board left out a task of her organization: %s", w.Body.String())
+	}
+	// She has no authority over either person on it, so she may not delete or
+	// reassign it. Changing its own fields is open to every member, as today.
+	if found.Can == nil || found.Can.Delete || found.Can.Reassign {
+		t.Errorf("the list should say Alice may not delete or reassign somebody else's task, got %+v", found.Can)
+	}
+
+	detail := getJSON(t, asAlice, "/api/tasks/"+between.ID.String())
+	if detail.Code != http.StatusOK {
+		t.Fatalf("read: want 200, got %d: %s", detail.Code, detail.Body.String())
+	}
+	var one listed
+	if err := json.Unmarshal(detail.Body.Bytes(), &one); err != nil {
+		t.Fatalf("decode detail %q: %v", detail.Body.String(), err)
+	}
+	if one.Can == nil || one.Can.Delete || one.Can.Reassign {
+		t.Errorf("the detail should say Alice may not delete or reassign somebody else's task, got %+v", one.Can)
+	}
+
+	// A member of another organization neither lists it nor opens it.
+	elsewhere := testsupport.SeedOrg(t, pool)
+	outsider := testsupport.SeedUser(t, pool, elsewhere, "outsider@example.test", "member")
+	asOutsider := asUser(t, svc, elsewhere.ID, outsider, "member")
+	foreignList := getJSON(t, asOutsider, "/api/tasks")
+	if foreignList.Code != http.StatusOK {
+		t.Fatalf("foreign list: want 200, got %d: %s", foreignList.Code, foreignList.Body.String())
+	}
+	if strings.Contains(foreignList.Body.String(), between.ID.String()) {
+		t.Errorf("another organization's board listed the task: %s", foreignList.Body.String())
+	}
+	if got := getJSON(t, asOutsider, "/api/tasks/"+between.ID.String()); got.Code != http.StatusNotFound {
+		t.Errorf("another organization read the task: want 404, got %d: %s", got.Code, got.Body.String())
+	}
+}

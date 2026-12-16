@@ -1027,7 +1027,7 @@ func (s *Service) ScheduleMeeting(ctx context.Context, orgID, organizer uuid.UUI
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	m := &Meeting{ID: uuid.New(), Title: title, StartsAt: start, EndsAt: end, Status: "scheduled", OrganizerID: organizer, InviteeIDs: invitees}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO calls (id, org_id, room_name, title, call_type, status, created_by, scheduled_start, scheduled_end)
@@ -1186,7 +1186,7 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE calls
 		SET title = $2, scheduled_start = $3, scheduled_end = $4, updated_at = NOW(),

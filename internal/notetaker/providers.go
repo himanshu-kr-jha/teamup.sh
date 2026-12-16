@@ -255,7 +255,7 @@ func (o OpenAICompatible) Write(ctx context.Context, system, prompt string) (str
 		}
 		return "", fmt.Errorf("writing the minutes: %w", unreachable(req.URL.Host, err))
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 	if resp.StatusCode/100 != 2 {
 		return "", fmt.Errorf("writing the minutes: %w", refusal(req.URL.Host, resp))
 	}
@@ -511,7 +511,7 @@ func do(req *http.Request, out any) error {
 	if err != nil {
 		return unreachable(req.URL.Host, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 	if resp.StatusCode/100 != 2 {
 		return refusal(req.URL.Host, resp)
 	}

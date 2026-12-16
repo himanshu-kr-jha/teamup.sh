@@ -212,11 +212,13 @@ func (s *Service) DeleteSubscriptionByEndpoint(ctx context.Context, userID, endp
 	return nil
 }
 
-func (s *Service) SendToUser(ctx context.Context, userID string, payload PushPayload) error {
+// SendToUser pushes to every device a person has registered in the given
+// organization. Somebody else's organization is not asked about.
+func (s *Service) SendToUser(ctx context.Context, orgID, userID string, payload PushPayload) error {
 	if !s.HasVAPIDKeys() {
 		return nil // push not configured; in-app notification still stands
 	}
-	subs, err := s.getSubscriptions(ctx, userID)
+	subs, err := s.getSubscriptions(ctx, orgID, userID)
 	if err != nil {
 		return err
 	}
@@ -320,7 +322,7 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 		return
 	}
 	// The body has to be drained and closed or every push leaks a connection.
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	// Anything else that is not accepted is a push that never arrives, and
@@ -339,16 +341,20 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 	}
 }
 
-func (s *Service) getSubscriptions(ctx context.Context, userID string) ([]PushSubscription, error) {
+func (s *Service) getSubscriptions(ctx context.Context, orgID, userID string) ([]PushSubscription, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, apperrors.New(apperrors.CodeBadRequest, "invalid user")
 	}
+	oid, err := uuid.Parse(orgID)
+	if err != nil {
+		return nil, apperrors.New(apperrors.CodeBadRequest, "invalid organization")
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT id, org_id, user_id, endpoint, p256dh, auth,
 		       COALESCE(user_agent, ''), COALESCE(device_name, ''), created_at
-		FROM push_subscriptions WHERE user_id = $1
-	`, uid)
+		FROM push_subscriptions WHERE user_id = $1 AND org_id = $2
+	`, uid, oid)
 	if err != nil {
 		return nil, fmt.Errorf("list push subscriptions: %w", err)
 	}
@@ -594,7 +600,7 @@ func (s *Service) Notify(ctx context.Context, orgID, userID uuid.UUID, kind, tit
 	go func() {
 		pushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		if err := s.SendToUser(pushCtx, userID.String(), PushPayload{
+		if err := s.SendToUser(pushCtx, orgID.String(), userID.String(), PushPayload{
 			Title: title, Body: body, Tag: kind, Data: data,
 		}); err != nil {
 			s.logger.Warn().Err(err).Str("user", userID.String()).Msg("web push delivery failed")

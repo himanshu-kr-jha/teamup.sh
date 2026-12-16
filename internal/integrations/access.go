@@ -378,7 +378,7 @@ func (s *Service) grant(ctx context.Context, orgID, projectID, userID, adminID u
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `UPDATE project_access_grants SET revoked_at = NOW(), revoked_by = $3 WHERE project_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
 		projectID, userID, adminID); err != nil {
 		return nil, err

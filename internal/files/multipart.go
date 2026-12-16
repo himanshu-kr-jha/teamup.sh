@@ -486,7 +486,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		s.logger.Warn().Int64("measured", info.Size).Int64("declared", up.TotalBytes).
 			Str("object", up.ObjectKey).Msg("assembled object is not the size that was planned")
 		s.removeObject(ctx, up.ObjectKey)
-		s.forgetUpload(ctx, up.ID)
+		s.dropUploadRecord(ctx, up.ID)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "that upload did not assemble to the size it declared")
 	}
 
@@ -507,7 +507,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 	if err != nil {
 		// An object with no row is unreachable and would never be reclaimed.
 		s.removeObject(ctx, up.ObjectKey)
-		s.forgetUpload(ctx, up.ID)
+		s.dropUploadRecord(ctx, up.ID)
 		return nil, err
 	}
 
@@ -626,6 +626,15 @@ func (s *Service) abortQuietly(ctx context.Context, objectKey, storageUploadID s
 	}
 	if err := s.multipart.AbortMultipartUpload(ctx, s.bucketName, objectKey, storageUploadID); err != nil && !isNoSuchUpload(err) {
 		s.logger.Warn().Err(err).Str("object", objectKey).Msg("could not abort multipart upload")
+	}
+}
+
+// dropUploadRecord forgets an upload that has already failed, for a caller that
+// is about to return its own error: if this fails too the row is left for the
+// sweep, and the only thing worth doing is saying so.
+func (s *Service) dropUploadRecord(ctx context.Context, id uuid.UUID) {
+	if err := s.forgetUpload(ctx, id); err != nil {
+		s.logger.Warn().Err(err).Str("upload", id.String()).Msg("could not forget a failed upload; it is left for the sweep")
 	}
 }
 
