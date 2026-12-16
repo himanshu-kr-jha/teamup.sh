@@ -6,7 +6,7 @@
 # docs/DEPLOYMENT.md.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     container_name: teamup-postgres
     environment:
       POSTGRES_USER: teamup
