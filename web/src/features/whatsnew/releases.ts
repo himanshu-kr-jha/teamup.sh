@@ -26,25 +26,6 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-13-recording',
-    date: '2026-12-13',
-    title: 'Record a call',
-    changes: [
-      {
-        area: 'meetings',
-        title: 'Start recording, and everybody is told',
-        body: 'Owners, admins and managers can press Start recording among the call buttons. Everybody in the call, guests included, sees "This call is now being recorded" with who started it, and can press OK or Leave call, and a red notice stays at the top of the call until it stops. Somebody who joins later is told as they join, and the meeting chat notes each start and stop. Recording is off until an administrator turns it on in Organization settings, Calls, and the server has to have its recorder running; until then the button says why it cannot be used.',
-        link: '/organization?tab=calls',
-      },
-      {
-        area: 'meetings',
-        title: 'Watch it afterwards',
-        body: 'A recording is in the call log, with its length and size, to play or download, and the calls list marks a recorded call. Whoever started it is told in the bell when it is ready. It is kept for 90 days unless your administrator chooses otherwise, and whoever started it can delete it sooner.',
-        link: '/calls',
-      },
-    ],
-  },
-  {
     id: '2026-12-13-search',
     date: '2026-12-13',
     title: 'Search that opens the message',
@@ -82,6 +63,25 @@ export const RELEASES: Release[] = [
         title: 'Rename the organization and a team',
         body: 'Organization, then Appearance, has the organization name, with its subdomain shown beside it. Each team has a Rename button, for administrators and for whoever runs the team.',
         link: '/organization',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-recording',
+    date: '2026-12-13',
+    title: 'Record a call',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Start recording, and everybody is told',
+        body: 'Owners, admins and managers can press Start recording among the call buttons. Everybody in the call, guests included, sees "This call is now being recorded" with who started it, and can press OK or Leave call, and a red notice stays at the top of the call until it stops. Somebody who joins later is told as they join, and the meeting chat notes each start and stop. Recording is off until an administrator turns it on in Organization settings, Calls, and the server has to have its recorder running; until then the button says why it cannot be used.',
+        link: '/organization?tab=calls',
+      },
+      {
+        area: 'meetings',
+        title: 'Watch it afterwards',
+        body: 'A recording is in the call log, with its length and size, to play or download, and the calls list marks a recorded call. Whoever started it is told in the bell when it is ready. It is kept for 90 days unless your administrator chooses otherwise, and whoever started it can delete it sooner.',
+        link: '/calls',
       },
     ],
   },
