@@ -310,7 +310,9 @@ func TestAFullSizeImportFitsHalfTheWriteTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	if took > writeTimeout/2 {
+	// The race detector makes bcrypt many times slower, so the budget is a
+	// production figure only a plain build can measure.
+	if took > writeTimeout/2 && !raceDetector {
 		t.Errorf("a full import took %s, over half the WriteTimeout", took)
 	}
 	for _, o := range outcomes {
