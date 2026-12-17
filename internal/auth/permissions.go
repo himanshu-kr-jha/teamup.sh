@@ -29,6 +29,7 @@ const (
 	PermMembers       = "members.manage"
 	PermRoles         = "roles.manage"
 	PermTeams         = "teams.manage"
+	PermStorage       = "storage.manage"
 	PermTasksAll      = "tasks.all"
 	PermChannelsAll   = "channels.all"
 	PermMeetingsAll   = "meetings.all"
@@ -55,6 +56,7 @@ var Catalog = []Permission{
 	{PermMembers, "Organization", "Manage members", "Add, import, edit and remove members, reset their passwords and change their pictures."},
 	{PermRoles, "Organization", "Manage roles", "Create and change roles, and give people roles. Nobody can grant a permission they do not have."},
 	{PermTeams, "Organization", "Manage all teams", "Delete teams and change who is on any team, not only teams they run."},
+	{PermStorage, "Organization", "Manage storage", "How much each person and the organization may store, everybody's usage, the size of every team folder, and changing the organization folder."},
 	{PermTasksAll, "Work", "See and change everybody's tasks", "Every task in the organization, and the whole organization's dashboard."},
 	{PermChannelsAll, "Work", "Administer every channel", "Manage any channel and post where only its administrators can."},
 	{PermMeetingsAll, "Meetings", "Manage everybody's meetings", "Change or cancel anybody's meeting, let guests in, end or mute in any call, and read any call's log and attendance."},

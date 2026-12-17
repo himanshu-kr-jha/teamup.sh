@@ -31,6 +31,8 @@ func HTTPStatus(err error) int {
 		return http.StatusServiceUnavailable
 	case CodeNotImplemented:
 		return http.StatusNotImplemented
+	case CodeQuotaExceeded:
+		return http.StatusRequestEntityTooLarge
 	default:
 		return http.StatusInternalServerError
 	}

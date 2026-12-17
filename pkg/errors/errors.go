@@ -17,6 +17,9 @@ const (
 	CodeValidation     = "VALIDATION"
 	CodeRateLimited    = "RATE_LIMITED"
 	CodeNotImplemented = "NOT_IMPLEMENTED"
+	// CodeQuotaExceeded refuses an upload that would pass a storage quota.
+	// Its Details carry usedBytes, quotaBytes and scope.
+	CodeQuotaExceeded = "QUOTA_EXCEEDED"
 )
 
 var (
