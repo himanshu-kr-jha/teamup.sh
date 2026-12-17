@@ -26,6 +26,23 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-guestrefresh',
+    date: '2026-12-17',
+    title: 'Guests stay in a meeting through a refresh',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'A guest who refreshes the page is back in at once',
+        body: 'A guest who joined by link and reloads the page, by accident or to get past a stuck screen, goes straight back into the meeting with the same name, microphone, camera and background, and everybody else sees them drop for a moment rather than a second guest arriving. A guest who left, or whom the organizer removed, is not let back in by a reload, and a meeting that ended meanwhile says so.',
+      },
+      {
+        area: 'meetings',
+        title: 'Back asks a guest before leaving',
+        body: 'On a phone, the Back gesture during a meeting asks a guest whether to leave instead of dropping them out, and closing the tab asks first too.',
+      },
+    ],
+  },
+  {
     id: '2026-12-17-drop',
     date: '2026-12-17',
     title: 'Drag and drop files',

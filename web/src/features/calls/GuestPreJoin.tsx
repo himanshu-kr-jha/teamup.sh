@@ -34,9 +34,13 @@ export type JoinedGuest = {
   camera: boolean;
   audioInput?: string;
   videoInput?: string;
+  /** The speaker chosen in the meeting, when it is gone back into after a reload. */
+  audioOutput?: string;
   /** The guest link's token and this guest's key: how the meeting's chat knows them. */
   link: string;
   key: string;
+  /** Gone back into after a reload, rather than joined from the page before it. */
+  resumed?: boolean;
 };
 
 /** The time now, again every few seconds, for a countdown. */

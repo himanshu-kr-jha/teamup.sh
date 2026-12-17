@@ -178,8 +178,9 @@ test.describe('guests', () => {
       await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(olivia.page.getByText('Chris Client (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
 
-      // Back from the same browser after closing the page: one click, as the same guest.
-      await guest.page.reload();
+      // Back from the same browser by opening the link again: one click, as the
+      // same guest. (A reload goes straight back in: meetings.y-guestrefresh.)
+      await guest.page.goto(direct);
       await expect(guest.page.getByTestId('guest-rejoin')).toContainText('Chris Client');
       await guest.page.getByRole('button', { name: 'Join again' }).click();
       await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });

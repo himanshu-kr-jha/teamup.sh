@@ -61,6 +61,9 @@ var (
 	ErrTooManyTries = apperrors.New(apperrors.CodeRateLimited, "too many wrong passcodes; try again in a few minutes")
 	// ErrNotStarted is a meeting nobody from the organization has opened yet.
 	ErrNotStarted = apperrors.New(apperrors.CodeConflict, "the meeting has not started yet")
+	// ErrGuestRemoved is a guest coming back to a meeting they were put out of,
+	// or whose way back in is unknown: they are told so, not let in as somebody new.
+	ErrGuestRemoved = apperrors.New(apperrors.CodeForbidden, "you are no longer in this meeting")
 )
 
 // GuestLink is a meeting's guest link as a member of the meeting sees it.
@@ -497,6 +500,51 @@ func (s *Service) JoinAsGuest(ctx context.Context, token, name, passcode, rejoin
 			id, call.ID, name, s.clock(), hashKey(rejoinKey)); err != nil {
 			return nil, fmt.Errorf("record guest: %w", err)
 		}
+	}
+	identity := GuestIdentityPrefix + id.String()
+	lkToken, err := s.guestToken(call.RoomName, identity, name)
+	if err != nil {
+		return nil, err
+	}
+	return &GuestJoin{Token: lkToken, RoomName: call.RoomName, Identity: identity, Name: name, RejoinKey: rejoinKey}, nil
+}
+
+// RejoinAsGuest lets a guest whose page was reloaded back into the meeting as
+// the same guest, under the same name and identity, so the others see a blip
+// and not somebody new. Unlike JoinAsGuest it never falls back to joining as a
+// new guest: a meeting that ended says so, and a guest who was removed meanwhile
+// (or whose key is unknown) is told they are no longer in it.
+func (s *Service) RejoinAsGuest(ctx context.Context, token, rejoinKey string) (*GuestJoin, error) {
+	link, err := s.guestLink(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	call, err := s.GetCall(ctx, link.orgID, link.callID)
+	if err != nil {
+		return nil, ErrNoGuestLink
+	}
+	// The meeting first: one that ended puts its guests out too, and that is
+	// the meeting ending, not this guest being removed.
+	switch s.guestState(call) {
+	case "ended":
+		return nil, ErrCallOver
+	case "waiting":
+		return nil, ErrNotStarted
+	}
+	if rejoinKey == "" {
+		return nil, ErrGuestRemoved
+	}
+	var id uuid.UUID
+	var name string
+	err = s.db.QueryRow(ctx, `
+		SELECT id, name FROM call_guests
+		WHERE call_id = $1 AND rejoin_hash = $2 AND removed_at IS NULL
+		ORDER BY created_at DESC LIMIT 1`, call.ID, hashKey(rejoinKey)).Scan(&id, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrGuestRemoved
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find guest: %w", err)
 	}
 	identity := GuestIdentityPrefix + id.String()
 	lkToken, err := s.guestToken(call.RoomName, identity, name)

@@ -91,6 +91,10 @@ func (l liveKit) RemoveParticipant(ctx context.Context, room, identity string) e
 		return nil
 	}
 	_, err := l.s.roomService.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: room, Identity: identity})
+	if twirpNotFound(err) {
+		// Not in the room (a guest whose page is reloading, say): already out.
+		return nil
+	}
 	return err
 }
 
