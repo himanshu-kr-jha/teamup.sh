@@ -298,6 +298,14 @@ func (s *Service) loadUpload(ctx context.Context, action string, orgID, userID, 
 		}
 		return nil, fmt.Errorf("load multipart upload: %w", err)
 	}
+	// A Drive upload's key decides nothing: Drive is asked, every time,
+	// whether the caller may still upload into the folder it is going to.
+	if up.Category == DriveCategory {
+		if err := s.requireDriveUpload(ctx, up.OrgID, userID, up.RefID); err != nil {
+			return nil, err
+		}
+		return &up, nil
+	}
 	if err := s.authorizeObject(ctx, action, up.OrgID.String(), userID.String(), up.ObjectKey); err != nil {
 		return nil, err
 	}
@@ -439,61 +447,14 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 	if err != nil {
 		return nil, err
 	}
-	landed, err := s.landedParts(ctx, up)
+	// Only Drive's own completion records a Drive file, as an item rather
+	// than an attachment.
+	if up.Category == DriveCategory {
+		return nil, apperrors.New(apperrors.CodeForbidden, "a Drive upload is finished by Drive")
+	}
+	size, err := s.assemble(ctx, up)
 	if err != nil {
 		return nil, err
-	}
-
-	byNumber := make(map[int]UploadedPart, len(landed))
-	for _, p := range landed {
-		byNumber[p.PartNumber] = p
-	}
-
-	parts := make([]minio.CompletePart, 0, up.PartCount)
-	for n := 1; n <= up.PartCount; n++ {
-		p, ok := byNumber[n]
-		if !ok {
-			// Not an error to recover from by throwing the upload away — the
-			// client can still send this part. Leave everything where it is.
-			return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
-				"part %d of %d has not been uploaded yet", n, up.PartCount))
-		}
-		if want := partLength(up.TotalBytes, up.PartSize, up.PartCount, n); p.Size != want {
-			// Unreachable through a presigned URL, which binds the length.
-			// Checked anyway: it is the only thing standing between the plan
-			// and the object's real size if it ever became reachable. The part
-			// can be re-uploaded over itself, so nothing is discarded.
-			return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
-				"part %d is %d bytes but was signed for %d", n, p.Size, want))
-		}
-		parts = append(parts, minio.CompletePart{PartNumber: n, ETag: p.ETag})
-	}
-	if len(landed) > up.PartCount {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "this upload holds parts that are not in its plan")
-	}
-
-	if _, err := s.multipart.CompleteMultipartUpload(ctx, s.bucketName, up.ObjectKey, up.storageUploadID,
-		parts, minio.PutObjectOptions{}); err != nil {
-		return nil, fmt.Errorf("assemble multipart upload: %w", err)
-	}
-
-	// CompleteMultipartUpload reports Size 0 on MinIO — observed — so the
-	// assembled size can only come from a stat. Anything other than the total
-	// that was declared, planned and authorised does not get to stay.
-	if s.store == nil {
-		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
-	}
-	info, err := s.store.StatObject(ctx, s.bucketName, up.ObjectKey, minio.StatObjectOptions{})
-	if err != nil {
-		s.logger.Warn().Err(err).Str("object", up.ObjectKey).Msg("assembled object is not in storage")
-		return nil, apperrors.New(apperrors.CodeInternal, "that upload could not be assembled")
-	}
-	if info.Size != up.TotalBytes {
-		s.logger.Warn().Int64("measured", info.Size).Int64("declared", up.TotalBytes).
-			Str("object", up.ObjectKey).Msg("assembled object is not the size that was planned")
-		s.removeObject(ctx, up.ObjectKey)
-		s.dropUploadRecord(ctx, up.ID)
-		return nil, apperrors.New(apperrors.CodeBadRequest, "that upload did not assemble to the size it declared")
 	}
 
 	// One writer of attachment rows, so the measured-size and
@@ -508,7 +469,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		ObjectKey:   up.ObjectKey,
 		Filename:    up.Filename,
 		ContentType: up.ContentType,
-		SizeBytes:   info.Size,
+		SizeBytes:   size,
 	})
 	if err != nil {
 		// An object with no row is unreachable and would never be reclaimed.
@@ -524,6 +485,70 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		s.logger.Warn().Err(err).Str("upload", up.ID.String()).Msg("could not mark multipart upload complete")
 	}
 	return att, nil
+}
+
+// assemble puts an upload's landed parts together, checking each against the
+// plan, and answers the size storage then holds, which is exactly the size
+// that was declared or the object is removed.
+func (s *Service) assemble(ctx context.Context, up *MultipartUpload) (int64, error) {
+	landed, err := s.landedParts(ctx, up)
+	if err != nil {
+		return 0, err
+	}
+
+	byNumber := make(map[int]UploadedPart, len(landed))
+	for _, p := range landed {
+		byNumber[p.PartNumber] = p
+	}
+
+	parts := make([]minio.CompletePart, 0, up.PartCount)
+	for n := 1; n <= up.PartCount; n++ {
+		p, ok := byNumber[n]
+		if !ok {
+			// Not an error to recover from by throwing the upload away — the
+			// client can still send this part. Leave everything where it is.
+			return 0, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
+				"part %d of %d has not been uploaded yet", n, up.PartCount))
+		}
+		if want := partLength(up.TotalBytes, up.PartSize, up.PartCount, n); p.Size != want {
+			// Unreachable through a presigned URL, which binds the length.
+			// Checked anyway: it is the only thing standing between the plan
+			// and the object's real size if it ever became reachable. The part
+			// can be re-uploaded over itself, so nothing is discarded.
+			return 0, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
+				"part %d is %d bytes but was signed for %d", n, p.Size, want))
+		}
+		parts = append(parts, minio.CompletePart{PartNumber: n, ETag: p.ETag})
+	}
+	if len(landed) > up.PartCount {
+		return 0, apperrors.New(apperrors.CodeBadRequest, "this upload holds parts that are not in its plan")
+	}
+
+	if _, err := s.multipart.CompleteMultipartUpload(ctx, s.bucketName, up.ObjectKey, up.storageUploadID,
+		parts, minio.PutObjectOptions{}); err != nil {
+		return 0, fmt.Errorf("assemble multipart upload: %w", err)
+	}
+
+	// CompleteMultipartUpload reports Size 0 on MinIO — observed — so the
+	// assembled size can only come from a stat. Anything other than the total
+	// that was declared, planned and authorised does not get to stay.
+	if s.store == nil {
+		return 0, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
+	}
+	info, err := s.store.StatObject(ctx, s.bucketName, up.ObjectKey, minio.StatObjectOptions{})
+	if err != nil {
+		s.logger.Warn().Err(err).Str("object", up.ObjectKey).Msg("assembled object is not in storage")
+		return 0, apperrors.New(apperrors.CodeInternal, "that upload could not be assembled")
+	}
+	if info.Size != up.TotalBytes {
+		s.logger.Warn().Int64("measured", info.Size).Int64("declared", up.TotalBytes).
+			Str("object", up.ObjectKey).Msg("assembled object is not the size that was planned")
+		s.removeObject(ctx, up.ObjectKey)
+		s.dropUploadRecord(ctx, up.ID)
+		return 0, apperrors.New(apperrors.CodeBadRequest, "that upload did not assemble to the size it declared")
+	}
+
+	return info.Size, nil
 }
 
 // AbortMultipart gives up on an upload and reclaims its parts.

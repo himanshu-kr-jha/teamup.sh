@@ -512,6 +512,7 @@ It also ran with throwaway secrets, so `signing_keys` was replaced and the owner
 | --- | --- |
 | `0025_forwarded_messages_and_avatars` | Adds `messages.forwarded`, false for every existing message, and a new `user_avatars` table. Its down migration drops both and sets uploaded pictures back to initials. |
 | `0069_storage_quotas` | Adds the storage settings and per-person quota tables, the "removed by the sender" columns on `attachments` and `call_message_files`, and gives `storage.manage` to the built-in admin role. It deletes nothing: somebody already over 5 GB is simply full, with every file kept. Its down migration drops the tables and columns and takes `storage.manage` back. |
+| `0070_drive_items` | Adds Drive's `drive_items` (every file and folder in Drive) and `drive_uploads` (uploads asked for and not yet finished) tables. Existing files in chat, tasks and meetings are not moved or copied into Drive. Its down migration drops both tables, which forgets every Drive file and folder while their bytes stay in the bucket under `org-<org>/drive/`. |
 
 The status page's history lives in Redis, under `teamup:status:*`, and needs no migration.
 
@@ -747,6 +748,16 @@ Nothing is ever deleted because of a quota: lowering one below what somebody use
 A person frees space by removing a file they sent, from the file's menu in the conversation; its bytes are deleted from the bucket at once, and if storage refuses, the hourly sweep keeps trying.
 Usage is summed from the file rows each time it is asked for, not kept in a counter, so it cannot drift from what is stored.
 Every quota change is written to `audit_logs` with who made it, and the latest 50 show on the Storage tab.
+
+### Drive
+
+Every member has Drive, with My files of their own; nobody else sees what is in it, administrators included, and a meeting's guests have no Drive at all.
+Drive keeps its files in the same bucket as every other file, under `org-<org>/drive/<item>/`, and nothing needs setting in `.env`.
+Files in Drive count against the person who uploaded them, in the trash too, until they are deleted forever.
+Large files go up in resumable parts like every other upload, so the bucket's CORS rule above covers Drive too.
+Things in the trash are deleted forever, rows and bytes, by the hourly sweep 30 days after they were put there.
+The same sweep throws away an upload that was started and never finished after a day, with its bytes.
+If storage refuses to delete a file's bytes, the server logs `could not remove a Drive file's bytes` with the object's key, and the object is left in the bucket for you to remove by hand.
 
 ### Attendance: the LiveKit webhook
 
