@@ -26,7 +26,7 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-17-guestrefresh',
+    id: '2026-12-17-guests',
     date: '2026-12-17',
     title: 'Guests stay in a meeting through a refresh',
     changes: [
