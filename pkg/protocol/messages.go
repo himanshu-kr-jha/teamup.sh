@@ -172,12 +172,15 @@ type MessageData struct {
 
 type Attachment struct {
 	ID           string `json:"id"`
-	Filename     string `json:"filename"`
-	ContentType  string `json:"contentType"`
-	SizeBytes    int64  `json:"sizeBytes"`
+	Filename     string `json:"filename,omitempty"`
+	ContentType  string `json:"contentType,omitempty"`
+	SizeBytes    int64  `json:"sizeBytes,omitempty"`
 	URL          string `json:"url,omitempty"`
 	ThumbnailURL string `json:"thumbnailUrl,omitempty"`
-	ObjectKey    string `json:"objectKey"`
+	ObjectKey    string `json:"objectKey,omitempty"`
+	// Removed is a file its sender took away: only its id travels, so the
+	// message can say "File removed by the sender" in its place.
+	Removed bool `json:"removed,omitempty"`
 }
 
 type ChatEditPayload struct {

@@ -41,6 +41,7 @@ import (
 	"github.com/teamup/teamup/internal/observability"
 	"github.com/teamup/teamup/internal/org"
 	"github.com/teamup/teamup/internal/presence"
+	"github.com/teamup/teamup/internal/quota"
 	"github.com/teamup/teamup/internal/ratelimit"
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
@@ -575,6 +576,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 	tasksService := tasks.NewService(dbPool)
 	calendarService := calendar.NewService(dbPool)
 	leaveService := leave.NewService(dbPool, tasksService)
+	// Storage quotas: every path that stores a person's bytes asks the quota
+	// first, and a sender removing a file they sent is told to whoever shows
+	// its conversation.
+	quotaService := quota.NewService(dbPool)
+	filesService.SetQuota(quotaService)
+	chatService.SetQuota(quotaService)
+	callsService.SetQuota(quotaService)
+	filesService.AddRemovalListener(chatService)
+	filesService.AddRemovalListener(tasksService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
 	presenceService.SetLeave(leaveService)
@@ -904,6 +914,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			tasks.RegisterRoutes(protected, tasksService)
 			calendar.RegisterRoutes(protected, calendarService)
 			leave.RegisterRoutes(protected, leaveService)
+			quota.RegisterRoutes(protected, quotaService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)

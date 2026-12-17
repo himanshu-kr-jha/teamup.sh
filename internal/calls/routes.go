@@ -54,6 +54,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/calls/:id/chat/files", h.prepareChatFile)
 	rg.GET("/calls/:id/chat/files/:fileId", h.chatFileLink)
 	rg.DELETE("/calls/:id/chat/files/:fileId", h.discardChatFile)
+	rg.POST("/calls/:id/chat/files/:fileId/remove", h.removeChatFile)
 	rg.POST("/calls/:id/knock", h.Knock)
 	rg.GET("/calls/:id/requests", h.ListKnockRequests)
 	rg.POST("/calls/:id/requests/:rid/admit", h.AdmitKnock)

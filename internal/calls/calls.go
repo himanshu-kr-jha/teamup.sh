@@ -129,6 +129,8 @@ type Service struct {
 	// meetingFiles is where files shared in a meeting's chat are kept; see
 	// meeting_files.go. Nil means files cannot be shared, and text still can.
 	meetingFiles MeetingFileStore
+	// quota is the storage quota's check (internal/quota); nil checks nothing.
+	quota QuotaChecker
 }
 
 // Serialised straight onto the wire by the create handler, so the tags have to

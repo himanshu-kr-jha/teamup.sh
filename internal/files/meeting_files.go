@@ -112,6 +112,16 @@ func HumanBytes(n int64) string { return humanBytes(n) }
 // thrown away: a leftover object is wasted space, not a leak.
 func (s *Service) RemoveStored(ctx context.Context, key string) { s.removeObject(ctx, key) }
 
+// DeleteStored deletes the object under key and says whether storage
+// accepted, for a removal that has to know: a file its sender removed is
+// retried by the sweep until its bytes are really gone.
+func (s *Service) DeleteStored(ctx context.Context, key string) error {
+	if s.store == nil {
+		return apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
+	}
+	return s.store.RemoveObject(ctx, s.bucketName, key, minio.RemoveObjectOptions{})
+}
+
 // servingParams is what a stored file is served as. What a file is served as
 // is decided here, never by whoever uploaded it: storage keeps the
 // Content-Type the uploader sent, and files are served from the app's own

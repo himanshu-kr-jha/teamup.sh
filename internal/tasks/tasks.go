@@ -125,10 +125,13 @@ type TaskComment struct {
 // Attachment is a file shared on a comment.
 type Attachment struct {
 	ID          uuid.UUID `json:"id"`
-	Filename    string    `json:"filename"`
-	ContentType string    `json:"contentType"`
-	SizeBytes   int64     `json:"sizeBytes"`
-	ObjectKey   string    `json:"objectKey"`
+	Filename    string    `json:"filename,omitempty"`
+	ContentType string    `json:"contentType,omitempty"`
+	SizeBytes   int64     `json:"sizeBytes,omitempty"`
+	ObjectKey   string    `json:"objectKey,omitempty"`
+	// Removed is a file its sender took away. It keeps its place among the
+	// comment's files as {id, removed: true}, with nothing else.
+	Removed bool `json:"removed,omitempty"`
 }
 
 type TaskActivity struct {
@@ -1665,7 +1668,7 @@ func (s *Service) attachToComments(ctx context.Context, comments []TaskComment) 
 	}
 
 	rows, err := s.db.Query(ctx, `
-		SELECT comment_id, id, filename, content_type, size_bytes, object_key
+		SELECT comment_id, id, filename, content_type, size_bytes, object_key, removed_at IS NOT NULL
 		FROM attachments
 		WHERE comment_id = ANY($1) AND deleted_at IS NULL
 		ORDER BY created_at
@@ -1679,8 +1682,12 @@ func (s *Service) attachToComments(ctx context.Context, comments []TaskComment) 
 		var commentID uuid.UUID
 		var a Attachment
 		if err := rows.Scan(&commentID, &a.ID, &a.Filename, &a.ContentType,
-			&a.SizeBytes, &a.ObjectKey); err != nil {
+			&a.SizeBytes, &a.ObjectKey, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan comment attachment: %w", err)
+		}
+		// A file its sender removed keeps its place and nothing else.
+		if a.Removed {
+			a = Attachment{ID: a.ID, Removed: true}
 		}
 		if i, ok := at[commentID]; ok {
 			comments[i].Attachments = append(comments[i].Attachments, a)

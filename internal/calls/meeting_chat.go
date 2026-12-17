@@ -170,7 +170,11 @@ func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender
 	for _, f := range sending {
 		msg.Files = append(msg.Files, f.ChatFile)
 	}
-	// The message and its files are saved together, or neither is.
+	// The message and its files are saved together, or neither is. A member's
+	// files are checked against their storage with the sizes storage measured,
+	// under a lock on them, as each is bound; one that does not fit is thrown
+	// away, since nobody could ever open it.
+	var refused *pendingFile
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO call_messages (id, call_id, sender_user_id, sender_guest_id, sender_name, content, created_at)
@@ -178,9 +182,18 @@ func (s *Service) sendChat(ctx context.Context, call *CallModel, from chatSender
 		`, msg.ID, msg.CallID, from.userID, from.guestID, truncateRunes(from.name, 120), msg.Content, msg.CreatedAt); err != nil {
 			return fmt.Errorf("save chat message: %w", err)
 		}
-		return attachChatFiles(ctx, tx, msg.ID, sending)
+		return attachChatFiles(ctx, tx, msg.ID, sending, func(f pendingFile) error {
+			if err := s.checkStored(ctx, tx, call.OrgID, from, f); err != nil {
+				refused = &f
+				return err
+			}
+			return nil
+		})
 	})
 	if err != nil {
+		if refused != nil && apperrors.IsCode(err, apperrors.CodeQuotaExceeded) {
+			s.discardChatFile(ctx, refused.ID, refused.key)
+		}
 		return nil, err
 	}
 

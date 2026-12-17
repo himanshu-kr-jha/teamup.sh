@@ -87,9 +87,12 @@ var (
 // is kept is not part of it.
 type ChatFile struct {
 	ID          uuid.UUID `json:"id"`
-	Filename    string    `json:"filename"`
-	ContentType string    `json:"contentType"`
-	SizeBytes   int64     `json:"sizeBytes"`
+	Filename    string    `json:"filename,omitempty"`
+	ContentType string    `json:"contentType,omitempty"`
+	SizeBytes   int64     `json:"sizeBytes,omitempty"`
+	// Removed is a file its sender took away. It keeps its place in its
+	// message as {id, removed: true}, with nothing else.
+	Removed bool `json:"removed,omitempty"`
 }
 
 // PreparedChatFile is where a page puts a new file's bytes.
@@ -190,6 +193,12 @@ func (s *Service) prepareChatFile(ctx context.Context, call *CallModel, from cha
 		return nil, tooLarge(name, file.Size, limit)
 	}
 	contentType := truncateRunes(strings.TrimSpace(file.ContentType), 128)
+	// A member's file counts against them, a guest's against nobody but the
+	// organization's total; refused here, before any bytes move. A member's
+	// is checked again with its stored size when it is sent.
+	if err := s.checkDeclared(ctx, call.OrgID, from, name, file.Size); err != nil {
+		return nil, err
+	}
 
 	var waiting int
 	if err := s.db.QueryRow(ctx, `
@@ -316,8 +325,15 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 }
 
 // attachChatFiles binds the files to their message, in the order given.
-func attachChatFiles(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, fs []pendingFile) error {
+// check, when not nil, is asked about each file before it is bound, inside
+// the same transaction, so what was bound before it already counts.
+func attachChatFiles(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, fs []pendingFile, check func(pendingFile) error) error {
 	for i, f := range fs {
+		if check != nil {
+			if err := check(f); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE call_message_files SET message_id = $2, position = $3, size_bytes = $4
 			WHERE id = $1 AND message_id IS NULL
@@ -344,7 +360,7 @@ func (s *Service) discardChatFile(ctx context.Context, id uuid.UUID, key string)
 // filesOf is the files of a call's messages, by message, in the order sent.
 func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID][]ChatFile, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT message_id, id, filename, content_type, size_bytes FROM call_message_files
+		SELECT message_id, id, filename, content_type, size_bytes, removed_at IS NOT NULL FROM call_message_files
 		WHERE call_id = $1 AND message_id IS NOT NULL
 		ORDER BY message_id, position
 	`, callID)
@@ -356,8 +372,11 @@ func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID]
 	for rows.Next() {
 		var msg uuid.UUID
 		var f ChatFile
-		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes); err != nil {
+		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes, &f.Removed); err != nil {
 			return nil, fmt.Errorf("read meeting files: %w", err)
+		}
+		if f.Removed {
+			f = ChatFile{ID: f.ID, Removed: true}
 		}
 		out[msg] = append(out[msg], f)
 	}
@@ -396,15 +415,19 @@ func (s *Service) chatFileLink(ctx context.Context, call *CallModel, fileID uuid
 		return "", ErrNoMeetingFiles
 	}
 	var key, name string
+	var removed bool
 	err := s.db.QueryRow(ctx, `
-		SELECT object_key, filename FROM call_message_files
+		SELECT object_key, filename, removed_at IS NOT NULL FROM call_message_files
 		WHERE id = $1 AND call_id = $2 AND org_id = $3 AND message_id IS NOT NULL
-	`, fileID, call.ID, call.OrgID).Scan(&key, &name)
+	`, fileID, call.ID, call.OrgID).Scan(&key, &name, &removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNoChatFile
 	}
 	if err != nil {
 		return "", fmt.Errorf("find meeting file: %w", err)
+	}
+	if removed {
+		return "", files.ErrFileRemoved
 	}
 	return s.meetingFiles.PresignMeetingFileRead(ctx, key, name, inline, chatFileLinkFor)
 }
@@ -467,7 +490,9 @@ func (s *Service) SweepUnsentMeetingFiles(ctx context.Context, olderThan time.Du
 			s.meetingFiles.RemoveStored(ctx, key)
 		}
 	}
-	return len(keys), nil
+	// Files their senders removed whose bytes storage refused to delete then.
+	retried, err := s.sweepRemovedChatFiles(ctx)
+	return len(keys) + retried, err
 }
 
 // ── Routes ────────────────────────────────────────────────────────────────
@@ -543,6 +568,26 @@ func (h *Handler) discardChatFile(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) removeChatFile(c *gin.Context) {
+	orgID, userID, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	fileID, ok := pathID(c, "fileId")
+	if !ok {
+		return
+	}
+	if err := h.service.RemoveChatFile(c.Request.Context(), orgID, id, userID, fileID); err != nil {
+		httpx.Error(c, err, "failed to remove the file")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "removed"})
 }
 
 func (h *Handler) prepareGuestChatFile(c *gin.Context) {
