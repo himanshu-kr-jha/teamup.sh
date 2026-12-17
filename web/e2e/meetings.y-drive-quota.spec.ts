@@ -19,6 +19,8 @@ const QUINN = { key: 'quinn', name: 'Quinn Quota', email: 'quinn@e2e.test', pass
 const RITA = { key: 'rita', name: 'Rita Reader', email: 'rita@e2e.test', password: PASSWORD };
 const MORE_SPACE = ' Delete files in Drive or empty its trash, or ask an administrator for more space.';
 const REMOVED = 'File removed by the sender';
+// The spec's phone: the Android fixture at 375 by 812 pixels.
+const PHONE = { width: 375, height: 812 };
 
 /** Sizes as the server writes them (files.HumanBytes), to compare with the screen. */
 function formatBytes(n: number): string {
@@ -148,7 +150,7 @@ test.describe('Drive stage 1: storage', () => {
     await shot(page, 'settings-desktop-light');
 
     // On a phone, in the dark: the same facts, inside the screen.
-    const phone = await as(QUINN, { phone: 'android', theme: 'dark' });
+    const phone = await as(QUINN, { phone: 'android', theme: 'dark', ...PHONE });
     await phone.page.goto('/settings?tab=storage');
     await expect(storageCard(phone.page).getByTestId('storage-usage')).toHaveText(`${formatBytes(usage.usedBytes)} of 5 GB used`);
     await expect(storageCard(phone.page).getByRole('progressbar', { name: 'Storage used' })).toBeVisible();
@@ -330,7 +332,7 @@ test.describe('Drive stage 1: storage', () => {
   });
 
   test('Q-33: on a phone the People and Teams lists are cards with no scrolling sideways', async ({ as }) => {
-    const { page } = await as('owner', { phone: 'android' });
+    const { page } = await as('owner', { phone: 'android', ...PHONE });
     await page.goto('/organization?tab=storage');
     const cards = page.getByTestId('storage-person');
     await expect(cards.first()).toBeVisible();
@@ -389,7 +391,7 @@ test.describe('Drive stage 1: storage', () => {
     expect(after).toBe(before - 3000);
     await shot(sender.page, 'removed-desktop-light');
 
-    const phone = await as(RITA, { phone: 'android', theme: 'dark' });
+    const phone = await as(RITA, { phone: 'android', theme: 'dark', ...PHONE });
     await phone.page.goto(`/chat/${dmId}`);
     const onPhone = phone.page.getByText(`the report ${stamp}`).locator('xpath=ancestor::*[@data-message-id][1]');
     await expect(onPhone.getByTestId('attachment-removed')).toHaveText(REMOVED);
