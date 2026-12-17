@@ -139,7 +139,8 @@ test("files dropped on a task's comments open the comment box and are attached t
 
     await box.fill('the site, as I found it');
     await page.getByRole('button', { name: 'Post comment' }).click();
-    const comment = page.locator('li', { hasText: 'the site, as I found it' });
+    // The activity list repeats the comment's words, so look only among the comments.
+    const comment = comments.locator('li', { hasText: 'the site, as I found it' });
     await expect(comment.getByRole('button', { name: /^Open site-photo\.png$/ }).first()).toBeVisible({ timeout: 15_000 });
     await expect(comment).toContainText('measurements.txt');
   } finally {
