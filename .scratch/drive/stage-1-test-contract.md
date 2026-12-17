@@ -14,16 +14,16 @@ Anything the spec already fixes (routes in the stage 1 table, the refusal senten
 | File | What it covers |
 | --- | --- |
 | `internal/quota/rule_test.go` | The quota rule as pure functions: Q-1, Q-6, Q-7, Q-8, Q-9, Q-13, Q-15, Q-16, Q-17, Q-18 |
-| `internal/quota/quota_test.go` | Usage from the database, settings, people, teams, audit, migration 0069: Q-1 to Q-5, Q-15 to Q-20, Q-22 to Q-25, Q-34, Q-44 |
+| `internal/quota/quota_test.go` | Usage from the database, settings, people, teams, audit, migration 0069, the locked check: Q-1 to Q-5, Q-13, Q-15 to Q-20, Q-22 to Q-25, Q-34 |
 | `internal/quota/routes_test.go` | The `/api/storage/*` routes: Q-1, Q-19, Q-21, Q-22, Q-23, Q-25, input checks |
 | `internal/audit/audit_test.go` | The audit writer |
 | `internal/auth/storage_permission_test.go` | `storage.manage` on the Roles screen and in the admin defaults: Q-24 |
 | `internal/httpx/quota_error_test.go`, `pkg/errors/quota_test.go` | The 413 shape: Q-8 |
 | `internal/files/quota_test.go` | Upload refusal in `internal/files`: Q-7, Q-8, Q-9, Q-13, Q-14, Q-15, Q-16, Q-18 |
-| `internal/files/remove_test.go` | Removing a sent chat or task comment file: Q-34 to Q-39, Q-41, Q-43, Q-44 |
+| `internal/files/remove_test.go` | Removing a sent chat or task comment file, and the removal listeners: Q-34 to Q-39, Q-41 to Q-46 (server half), Q-44 |
 | `internal/chat/quota_test.go` | Forwarding and sending while full, removed files in history and search, the live event: Q-10, Q-11, Q-41, Q-42, Q-45 (server half) |
 | `internal/tasks/removed_files_test.go` | Removed files on task comments, the live event: Q-3, Q-10, Q-38, Q-42, Q-46 (server half) |
-| `internal/calls/quota_test.go` | Meeting chat: refusal, guests, removal: Q-5, Q-12, Q-16, Q-38, Q-39, Q-40, Q-43 |
+| `internal/calls/quota_test.go` | Meeting chat: refusal, guests, removal, the room's packet: Q-5, Q-12, Q-13, Q-16, Q-38, Q-39, Q-40, Q-43, Q-46 (server half) |
 | `web/src/features/storage/storage.test.ts` | Pure web logic: sizes, states, banner, quota labels, the quota field |
 | `web/e2e/meetings.y-drive-quota.spec.ts` | UI: Q-26 to Q-33, Q-45 to Q-47 |
 
@@ -258,7 +258,7 @@ func (s *Service) AddRemovalListener(l RemovalListener) // every listener added 
 - `func (s *Service) SetQuota(q QuotaChecker)`; `*quota.Service` satisfies `chat.QuotaChecker`.
 - `ForwardMessages` checks the total stored size of all the files it would copy, to every target, against the forwarder before copying anything; a refusal is the `QUOTA_EXCEEDED` error and nothing is copied or sent.
   A forward with no files is never checked.
-- `chat.Attachment` and `protocol.Attachment` gain `Removed bool` with `json:"removed,omitempty"`.
+- `chat.Attachment` and `protocol.Attachment` gain `Removed bool` with `json:"removed,omitempty"`, and their other fields become `omitempty`, so a removed file marshals as `{"id": "...", "removed": true}` and nothing else.
   History (`GetMessages`, `GetThread`) returns a removed file as `Attachment{ID: id, Removed: true}` with every other field empty, in its place among the message's files.
 - `SearchFiles` never returns a removed file.
 - A removed file is never forwarded: `ForwardMessages` copies only the files that are not removed, and a message whose only file was removed forwards as its text.
@@ -268,7 +268,7 @@ func (s *Service) AddRemovalListener(l RemovalListener) // every listener added 
 
 ## internal/tasks
 
-- `tasks.Attachment` gains `Removed bool` with `json:"removed,omitempty"`; `ListComments` returns a removed file as `{ID, Removed: true}` and every other field empty.
+- `tasks.Attachment` gains `Removed bool` with `json:"removed,omitempty"`, and its other fields become `omitempty`; `ListComments` returns a removed file as `{ID, Removed: true}` with every other field empty, in its place among the comment's files.
 - `tasks.Service` implements `files.RemovalListener`.
   For `Category == "tasks"` it sends `task.comment` with `{"taskId", "commentId", "userName"}` to everybody involved in the task, the remover included, as a new comment does, so open pages fetch the comments again.
 
@@ -309,7 +309,9 @@ export function usageLine(used: number, quota: number | null): string; // "1.2 G
 export function usedFraction(used: number, quota: number | null): number; // 0..1, clamped; 0 with no limit
 export function quotaLabel(quota: number | null, isDefault: boolean): string; // "5 GB (default)" | "20 GB" | "No limit"
 export function parseQuotaGB(input: string): { bytes: number } | { error: string };
-//   accepts 0 to 102400 with at most one decimal; the error is
+//   accepts a plain number (digits, at most one decimal place, surrounding spaces
+//   ignored) from 0 to 102400; bytes = Math.round(gb * GB); anything else,
+//   "1e3", "1,5" and "20 GB" included, is the error
 //   "Enter a number of GB from 0 to 102,400, with at most one decimal."
 export interface Banner { tone: 'amber' | 'red'; text: string; closable: boolean; scope: 'person' | 'organization' }
 export function bannerFor(me: StorageMe, opts: { canManage: boolean; orgUsedBytes?: number; dismissedAt: number | null; now: number }): Banner | null;
@@ -359,8 +361,18 @@ Organization, Storage (`/organization?tab=storage`, a tab `Storage` shown only w
   A bad number shows the `parseQuotaGB` error in `data-testid="quota-error"` next to the field, the field gets `aria-invalid="true"`, and nothing is sent.
 - On a phone (under 768 pixels wide) the people and teams lists are cards (`data-testid="storage-person"` and `data-testid="storage-team"` stay the same) and the page does not scroll sideways.
 
-Removing a file you sent (`AttachmentChip`, in chat, task comments and the meeting chat):
+Removing a file you sent (`AttachmentChip`, in chat, task comments and the meeting chat).
+The tests find a chat message by its existing `data-message-id` attribute, a task comment as an `li` inside `data-testid="task-comments"`, and a meeting chat message by the existing `data-testid="meeting-chat-message"`.
 
 - A button `More actions for <filename>` opens a menu; the sender's own sent file has the item `Remove file`; nobody else's file has it.
 - The confirm dialog: `role="alertdialog"` named `Remove <filename> from this conversation?`, with the words `Nobody will be able to open it, and it will no longer count towards your storage. This cannot be undone.`, and buttons `Remove` and `Cancel`.
 - A removed file shows in its place as `data-testid="attachment-removed"` with the text `File removed by the sender`, with no button to open or download it.
+- The other people looking at the conversation, the task or the meeting see that change without reloading: the chat through the `chat.message` partial, the task page through `task.comment`, the meeting chat through the data packet (see the server sections above).
+- The banner fetches `GET /storage/me` again after the person removes a file, so a person who was full and removed enough loses the red banner at once (Q-47).
+
+## The e2e spec's own people
+
+`web/e2e/meetings.y-drive-quota.spec.ts` adds two ordinary members with `ensureMember`: Quinn Quota (`quinn@e2e.test`) and Rita Reader (`rita@e2e.test`), and talks in a direct message between them, so no other spec's files change their usage.
+It sets Quinn's quota through `PUT /storage/people/:id` as the owner and puts Quinn back on the default after every test.
+It uploads files as the browser does: `POST /files/upload-url`, a `PUT` of the bytes to `uploadUrl` with `headers`, `POST /files/record`, then `POST /channels/:id/messages` with `attachmentIds` or `POST /tasks/:id/comments` with `attachmentIds`.
+Screenshots go to `test-results/drive-quota-*.png`.
