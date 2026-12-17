@@ -28,3 +28,14 @@ The 20 `errcheck` findings deserve individual attention rather than a blanket `/
 Note `golangci-lint` v1.64.8 refuses to run against a Go 1.25 target; v2.6.2 or later is required.
 
 See [[43-add-github-actions-pipeline]] and [[36-surface-dropped-messages-on-slow-consumers]].
+
+## Comments
+
+2026-12-13, audit: still open.
+Nothing shows the backlog was cleared, and CI no longer runs golangci-lint at all (.github/workflows/ci.yml:127-128).
+The only golangci-lint gate is `make lint-go`, which still judges only new issues with `--new-from-rev=origin/main` (Makefile:216-219).
+The full-repo finding count was not re-measured in this audit.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 12.
+
+2026-12-13, built in the December backend hardening batch (section 12): the 42 findings are cleared, `make lint-go` judges the whole tree, and the CI lint job runs golangci-lint v2.15.0 through the pinned action. Record the first main run and its duration here once it is green.

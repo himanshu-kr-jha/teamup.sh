@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Download, FileText, ImageIcon, Loader2 } from 'lucide-react';
-import { filesApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { ImageLightbox, type LightboxImage } from './ImageLightbox';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
+import { useFileLinks } from './fileLinks';
+import { humanSize } from './size';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
 
@@ -17,11 +18,7 @@ interface Attachment {
   sizeBytes: number;
 }
 
-export function humanSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+export { humanSize };
 
 /**
  * One stored file.
@@ -34,6 +31,7 @@ export function humanSize(bytes: number): string {
  */
 export function AttachmentChip({ attachment }: { attachment: Attachment }) {
   const toast = useToast();
+  const links = useFileLinks();
   const [busy, setBusy] = useState(false);
   const [thumbnail, setThumbnail] = useState('');
   const [enlarged, setEnlarged] = useState<LightboxImage | null>(null);
@@ -49,7 +47,7 @@ export function AttachmentChip({ attachment }: { attachment: Attachment }) {
 
   const download = async () => {
     try {
-      await downloadAttachment(attachment.objectKey, attachment.filename);
+      await downloadAttachment(attachment.objectKey, attachment.filename, links);
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not download that file.'));
     }
@@ -63,12 +61,8 @@ export function AttachmentChip({ attachment }: { attachment: Attachment }) {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await filesApi.getDownloadUrl(
-          attachment.objectKey,
-          attachment.filename,
-          true
-        );
-        if (!cancelled) setThumbnail(data.downloadUrl);
+        const url = await links({ objectKey: attachment.objectKey, filename: attachment.filename }, true);
+        if (!cancelled) setThumbnail(url);
       } catch {
         // Falls back to the row below, which can still be downloaded.
       }
@@ -76,7 +70,7 @@ export function AttachmentChip({ attachment }: { attachment: Attachment }) {
     return () => {
       cancelled = true;
     };
-  }, [isImage, playable, thumbnail, attachment.objectKey, attachment.filename]);
+  }, [isImage, playable, thumbnail, attachment.objectKey, attachment.filename, links]);
 
   const open = async () => {
     // Read where it was sent, rather than downloaded to be read somewhere else.
@@ -87,18 +81,17 @@ export function AttachmentChip({ attachment }: { attachment: Attachment }) {
     setBusy(true);
     try {
       if (isImage) {
-        const { data } = await filesApi.getDownloadUrl(attachment.objectKey, attachment.filename, true);
         setEnlarged({
           objectKey: attachment.objectKey,
           filename: attachment.filename,
-          url: data.downloadUrl,
+          url: await links(attachment, true),
         });
       } else {
         // Saved where you are rather than opened in a new tab: a tab opened
         // once the address has come back is no longer the click's, and
         // browsers, phones and the installed app above all, block it as a
         // popup without a word, so the file simply never arrived.
-        await downloadAttachment(attachment.objectKey, attachment.filename);
+        await downloadAttachment(attachment.objectKey, attachment.filename, links);
       }
     } catch (err) {
       toast.error(apiErrorMessage(err, isImage ? 'Could not open that file.' : 'Could not download that file.'));

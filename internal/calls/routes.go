@@ -39,6 +39,11 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/calls/:id/video-paused", h.putVideoPaused)
 	rg.PUT("/calls/:id/title", h.renameCall)
 	rg.DELETE("/calls/:id/record", h.StopRecording)
+	rg.GET("/calls/:id/recordings", h.listRecordings)
+	rg.GET("/calls/:id/recordings/:rid/url", h.recordingLink)
+	rg.DELETE("/calls/:id/recordings/:rid", h.deleteRecording)
+	rg.GET("/recording-settings", h.getRecordingSettings)
+	rg.PUT("/recording-settings", h.putRecordingSettings)
 
 	rg.GET("/calls/:id/log", h.GetCallLog)
 	rg.GET("/calls/:id/notes", h.getNotes)
@@ -46,6 +51,9 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.GET("/notes-default", h.notesDefault)
 	rg.GET("/calls/:id/chat", h.listChat)
 	rg.POST("/calls/:id/chat", h.sendChat)
+	rg.POST("/calls/:id/chat/files", h.prepareChatFile)
+	rg.GET("/calls/:id/chat/files/:fileId", h.chatFileLink)
+	rg.DELETE("/calls/:id/chat/files/:fileId", h.discardChatFile)
 	rg.POST("/calls/:id/knock", h.Knock)
 	rg.GET("/calls/:id/requests", h.ListKnockRequests)
 	rg.POST("/calls/:id/requests/:rid/admit", h.AdmitKnock)
@@ -128,6 +136,10 @@ func (h *Handler) ListCalls(c *gin.Context) {
 			return
 		}
 		calls[i].CanReadLog = &readable
+	}
+	if err := h.service.markRecorded(c.Request.Context(), orgID, viewerID, isAdmin(c), calls); err != nil {
+		httpx.Error(c, err, "failed to list calls")
+		return
 	}
 	c.JSON(http.StatusOK, gin.H{"calls": calls})
 }
@@ -212,7 +224,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	ringCtx := context.WithoutCancel(ctx)
 	name := callerName(user)
 	if id, err := uuid.Parse(user.UserID); err == nil {
-		if display := h.service.DisplayName(ctx, id); display != "" {
+		if display := h.service.DisplayName(ctx, orgID, id); display != "" {
 			name = display
 		}
 	}
@@ -426,6 +438,8 @@ func (s *Service) callAsSeenBy(ctx context.Context, orgID uuid.UUID, call *CallM
 	}
 	limited := gin.H{"id": call.ID, "status": call.Status, "callType": call.CallType, "canKnock": !mayJoin, "canReadLog": false}
 	if mayJoin {
+		// Whoever may come in is told, before they do, that it is being recorded.
+		limited["recording"] = call.Recording
 		// Everybody may be in a standing meeting, but only attendance's rule says
 		// who may see who else came: a name made of people is not for them.
 		limited["title"] = call.Title
@@ -442,7 +456,7 @@ func (s *Service) callAsSeenBy(ctx context.Context, orgID uuid.UUID, call *CallM
 // writes the refusal itself.
 func (h *Handler) mayRecord(c *gin.Context) (orgID, userID, id uuid.UUID, ok bool) {
 	if !auth.GetUserFromContext(c).Can(auth.PermCallsRecord) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "you may not record calls"})
+		recordingError(c, ErrMayNotRecord, "")
 		return orgID, userID, id, false
 	}
 	if orgID, userID, ok = caller(c); !ok {
@@ -452,6 +466,15 @@ func (h *Handler) mayRecord(c *gin.Context) (orgID, userID, id uuid.UUID, ok boo
 		return orgID, userID, id, false
 	}
 	if isAdmin(c) {
+		// An admin may record any call of theirs, but only one that is there.
+		if _, err := h.service.GetCall(c.Request.Context(), orgID, id); err != nil {
+			if errors.Is(err, apperrors.ErrNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "call not found"})
+			} else {
+				httpx.Error(c, err, "failed to load call")
+			}
+			return orgID, userID, id, false
+		}
 		return orgID, userID, id, true
 	}
 	mayJoin, err := h.service.MayJoin(c.Request.Context(), orgID, id, userID)
@@ -532,7 +555,7 @@ func (h *Handler) GetCallToken(c *gin.Context) {
 	// The name here is what labels their panel in the call, so it has to be
 	// the person's name rather than their address — initials taken from an
 	// address read as the domain rather than the person.
-	displayName := h.service.DisplayName(ctx, userID)
+	displayName := h.service.DisplayName(ctx, orgID, userID)
 	if displayName == "" {
 		displayName = user.Email
 	}
@@ -586,9 +609,9 @@ func (h *Handler) StartRecording(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	call, err := h.service.StartRecording(ctx, orgID, id)
+	call, err := h.service.StartRecordingBy(ctx, orgID, id, userID)
 	if err != nil {
-		httpx.Error(c, err, "failed to start recording")
+		recordingError(c, err, "failed to start recording")
 		return
 	}
 	view, err := h.service.callAsSeenBy(ctx, orgID, call, userID, isAdmin(c))
@@ -600,12 +623,12 @@ func (h *Handler) StartRecording(c *gin.Context) {
 }
 
 func (h *Handler) StopRecording(c *gin.Context) {
-	orgID, _, id, ok := h.mayRecord(c)
+	orgID, userID, id, ok := h.mayRecord(c)
 	if !ok {
 		return
 	}
-	if err := h.service.StopRecording(c.Request.Context(), orgID, id); err != nil {
-		httpx.Error(c, err, "failed to stop recording")
+	if err := h.service.StopRecordingBy(c.Request.Context(), orgID, id, userID); err != nil {
+		recordingError(c, err, "failed to stop recording")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "recording stopped"})
@@ -654,6 +677,10 @@ func (h *Handler) EndCall(c *gin.Context) {
 	// on everybody else, so this closes the record only once the room is empty
 	// apart from whoever is asking, from the device asking: their phone still
 	// in the call keeps it going.
+	//
+	// The page asks this as it leaves when it sees nobody else, and somebody
+	// who joined a moment ago may not have reached it yet. That is not an
+	// error: they left, and the call goes on.
 	me := deviceOf(c).identityFor(user.UserID)
 	occupied, err := h.service.StillOccupiedBySomebodyElse(c.Request.Context(), call.RoomName, me)
 	if err != nil {
@@ -661,9 +688,7 @@ func (h *Handler) EndCall(c *gin.Context) {
 		return
 	}
 	if occupied {
-		c.JSON(http.StatusConflict, gin.H{
-			"error": "somebody else is still in this call; leave it instead",
-		})
+		c.JSON(http.StatusOK, gin.H{"message": "somebody else is still in this call, so it goes on", "ended": false})
 		return
 	}
 

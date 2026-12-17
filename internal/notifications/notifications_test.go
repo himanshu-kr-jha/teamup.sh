@@ -200,6 +200,7 @@ func TestPushSubscriptionUpsertsPerDevice(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
+	orgID := org.ID.String()
 
 	sub := &PushSubscription{
 		Endpoint: "https://push.example.test/abc",
@@ -216,7 +217,7 @@ func TestPushSubscriptionUpsertsPerDevice(t *testing.T) {
 		t.Fatalf("resave: %v", err)
 	}
 
-	subs, err := svc.getSubscriptions(ctx, org.OwnerID.String())
+	subs, err := svc.getSubscriptions(ctx, orgID, org.OwnerID.String())
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
@@ -232,6 +233,7 @@ func TestUnsubscribeStopsDelivery(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
+	orgID := org.ID.String()
 
 	const endpoint = "https://push.example.test/gone"
 	if err := svc.SaveSubscription(ctx, org.OwnerID.String(), org.ID.String(), &PushSubscription{
@@ -243,7 +245,7 @@ func TestUnsubscribeStopsDelivery(t *testing.T) {
 		t.Fatalf("unsubscribe: %v", err)
 	}
 
-	subs, _ := svc.getSubscriptions(ctx, org.OwnerID.String())
+	subs, _ := svc.getSubscriptions(ctx, orgID, org.OwnerID.String())
 	if len(subs) != 0 {
 		t.Errorf("subscription should be gone, got %d", len(subs))
 	}
@@ -272,10 +274,11 @@ func TestSendToUserIsInertWithoutKeys(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
+	orgID := org.ID.String()
 
 	// No VAPID keys: the in-app notification still stands and push is skipped
 	// rather than erroring the action that triggered it.
-	if err := svc.SendToUser(ctx, org.OwnerID.String(), PushPayload{Title: "t"}); err != nil {
+	if err := svc.SendToUser(ctx, orgID, org.OwnerID.String(), PushPayload{Title: "t"}); err != nil {
 		t.Fatalf("push without keys should be a no-op, got: %v", err)
 	}
 }
@@ -354,6 +357,7 @@ func TestAPushIsDeliveredToTheEndpointTheBrowserGaveUs(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
+	orgID := org.ID.String()
 
 	received := make(chan *http.Request, 1)
 	var body []byte
@@ -375,7 +379,7 @@ func TestAPushIsDeliveredToTheEndpointTheBrowserGaveUs(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	if err := svc.SendToUser(ctx, org.OwnerID.String(), PushPayload{
+	if err := svc.SendToUser(ctx, orgID, org.OwnerID.String(), PushPayload{
 		Title: "QA Bob", Body: "are you around?", Tag: "chat-1",
 	}); err != nil {
 		t.Fatalf("send: %v", err)
@@ -406,6 +410,7 @@ func TestADeadSubscriptionIsForgotten(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
+	orgID := org.ID.String()
 
 	gone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusGone)
@@ -422,11 +427,11 @@ func TestADeadSubscriptionIsForgotten(t *testing.T) {
 		realSubscription(t, gone.URL+"/send")); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if err := svc.SendToUser(ctx, org.OwnerID.String(), PushPayload{Title: "x", Body: "y"}); err != nil {
+	if err := svc.SendToUser(ctx, orgID, org.OwnerID.String(), PushPayload{Title: "x", Body: "y"}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 
-	subs, _ := svc.getSubscriptions(ctx, org.OwnerID.String())
+	subs, _ := svc.getSubscriptions(ctx, orgID, org.OwnerID.String())
 	if len(subs) != 0 {
 		t.Errorf("a dead subscription should be dropped, got %d", len(subs))
 	}

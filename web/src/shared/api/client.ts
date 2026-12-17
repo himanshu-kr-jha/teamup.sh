@@ -366,12 +366,13 @@ export const orgApi = {
   importMembers: (csv: string) =>
     api.post<{
       created: number;
+      reissued: number;
       failed: number;
       outcomes: Array<{
         row: number;
         name: string;
         email: string;
-        status: 'created' | 'duplicate' | 'invalid' | 'failed';
+        status: 'created' | 'reissued' | 'not_attempted' | 'duplicate' | 'invalid' | 'failed';
         message?: string;
         temporaryPassword?: string;
         emailed?: boolean;
@@ -485,6 +486,24 @@ export const channelsApi = {
     });
     return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore };
   },
+  /**
+   * The day that holds a message, or its thread root's when it is a reply,
+   * with whether older and newer days exist. Rejects with a 404 for a message
+   * that is gone or that this reader may not see.
+   */
+  getMessagesAround: async (id: string, messageId: string) => {
+    const res = await api.get<{ messages: unknown[]; hasMore: boolean; hasNewer: boolean }>(`/channels/${id}/messages`, {
+      params: { unit: 'day', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, around: messageId },
+    });
+    return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore, hasNewer: !!res.data?.hasNewer };
+  },
+  /** The next day with anything in it after the cursor, oldest first. */
+  getMessagesAfter: async (id: string, cursor: { after: string; afterId: string }) => {
+    const res = await api.get<{ messages: unknown[]; hasMore: boolean; hasNewer: boolean }>(`/channels/${id}/messages`, {
+      params: { unit: 'day', tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...cursor },
+    });
+    return { data: (res.data?.messages ?? []) as any[], hasMore: !!res.data?.hasMore, hasNewer: !!res.data?.hasNewer };
+  },
   sendMessage: (id: string, data: { content: string; tempId: string; replyTo?: string; attachmentIds?: string[] }) =>
     api.post(`/channels/${id}/messages`, data),
   editMessage: (messageId: string, content: string) => api.patch(`/messages/${messageId}`, { content }),
@@ -493,6 +512,32 @@ export const channelsApi = {
   removeReaction: (messageId: string, emoji: string) => api.delete(`/messages/${messageId}/reactions/${emoji}`),
 };
 
+export interface SearchParams {
+  q: string;
+  channelId?: string;
+  userId?: string;
+  /** An instant: the start of the first day, in the reader's time zone. */
+  dateFrom?: string;
+  /** An instant: the end of the last day, in the reader's time zone. */
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** A message that matched a search. */
+export interface SearchHit {
+  id: string;
+  channelId: string;
+  channelName: string;
+  userId: string;
+  userName: string;
+  content: string;
+  highlight: string;
+  createdAt: string;
+  /** The thread's root, when the hit is a reply. */
+  threadRootId?: string;
+}
+
 export const messagesApi = {
   /** Passes a message on to other conversations, marked forwarded, files and all. */
   forward: (messageId: string, channelIds: string[]) =>
@@ -500,8 +545,12 @@ export const messagesApi = {
   /** Passes several messages on together, arriving in the order they were written. */
   forwardMany: (messageIds: string[], channelIds: string[]) =>
     api.post<{ messages: unknown[] }>('/messages/forward', { messageIds, channelIds }),
-  search: (params: { q: string; channelId?: string; userId?: string; dateFrom?: string; dateTo?: string; limit?: number; offset?: number }) =>
-    getList('/search/messages', 'results', params),
+  search: (params: SearchParams) => getList<SearchHit>('/search/messages', 'results', params),
+  /** A page of results, and whether more come after it. */
+  searchPage: async (params: SearchParams) => {
+    const res = await api.get<{ results: SearchHit[] | null; hasMore: boolean }>('/search/messages', { params });
+    return { results: res.data?.results ?? [], hasMore: !!res.data?.hasMore };
+  },
   /** Files shared in channels the caller can read, matched on name. */
   searchFiles: (params: { q: string; channelId?: string; limit?: number; offset?: number }) =>
     getList<{
@@ -667,6 +716,8 @@ export interface GuestMeeting {
   /** The note-taker transcribes it; it is being recorded. What joining agrees to. */
   notes: boolean;
   recording: boolean;
+  /** Who started the recording running now, for the prompt a guest coming in sees. */
+  recordingStartedBy?: string;
   /**
    * Who from the organization is invited, by name, how many more, and how many
    * guests from outside; who is in while it is on. Only on a link that needs no
@@ -688,9 +739,21 @@ export const guestApi = {
     ),
   /** The meeting's chat, for a guest in it. The rejoin key is who they are. */
   chat: (token: string, key: string) =>
-    api.get<{ messages: MeetingChatMessage[] }>(`/guest/${encodeURIComponent(token)}/chat`, { headers: { 'X-Guest-Key': key } }),
-  sendChat: (token: string, key: string, content: string) =>
-    api.post<MeetingChatMessage>(`/guest/${encodeURIComponent(token)}/chat`, { content }, { headers: { 'X-Guest-Key': key } }),
+    api.get<MeetingChat>(`/guest/${encodeURIComponent(token)}/chat`, { headers: { 'X-Guest-Key': key } }),
+  sendChat: (token: string, key: string, content: string, files: string[] = []) =>
+    api.post<MeetingChatMessage>(`/guest/${encodeURIComponent(token)}/chat`, { content, files }, { headers: { 'X-Guest-Key': key } }),
+  /** Somewhere to put a file a guest is about to share in the meeting's chat. */
+  prepareChatFile: (token: string, key: string, file: NewMeetingFile) =>
+    api.post<PreparedMeetingFile>(`/guest/${encodeURIComponent(token)}/chat/files`, file, { headers: { 'X-Guest-Key': key } }),
+  /** A short-lived link to a file in the meeting's chat, while the guest is in it. */
+  chatFileLink: (token: string, key: string, fileId: string, inline: boolean) =>
+    api.get<{ url: string }>(`/guest/${encodeURIComponent(token)}/chat/files/${fileId}`, {
+      params: inline ? { inline: 1 } : undefined,
+      headers: { 'X-Guest-Key': key },
+    }),
+  /** Throws away a file the guest added and did not send. */
+  discardChatFile: (token: string, key: string, fileId: string) =>
+    api.delete(`/guest/${encodeURIComponent(token)}/chat/files/${fileId}`, { headers: { 'X-Guest-Key': key } }),
   /** Why a guest's video is paused, or '' now it is not (low-connection mode). */
   setVideoPaused: (token: string, key: string, reason: 'weak' | 'audioOnly' | '') =>
     api.put(`/guest/${encodeURIComponent(token)}/video-paused`, { reason }, { headers: { 'X-Guest-Key': key } }),
@@ -722,20 +785,97 @@ export interface CallToken {
 }
 
 /** One message in a meeting's own chat. senderId is the sender's identity in the room. */
+/** The recording a call has running, in the call's own JSON. */
+export interface CallRecordingNow {
+  active: boolean;
+  startedBy: string;
+  startedByName: string;
+  startedAt: string;
+}
+
+/** One recording of a call, as somebody who may watch it sees it. */
+export interface CallRecording {
+  id: string;
+  status: 'starting' | 'recording' | 'finalising' | 'ready' | 'failed';
+  startedBy: string | null;
+  startedByName: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationMs: number | null;
+  sizeBytes: number | null;
+  error: string | null;
+  /** When it is deleted by itself; null keeps it until somebody deletes it. */
+  expiresAt: string | null;
+  mayDelete: boolean;
+}
+
+/** An organization's recording setting (internal/calls/recording.go). */
+export interface RecordingSettings {
+  enabled: boolean;
+  /** 30, 90, 180 or 365; null keeps recordings until somebody deletes them. */
+  retentionDays: number | null;
+  /** Whether whoever asked may change it. */
+  mayChange: boolean;
+  /** Whether this server can record at all. */
+  available: boolean;
+}
+
 export interface MeetingChatMessage {
   id: string;
   callId: string;
   senderId: string;
   senderName: string;
   guest: boolean;
+  /** A line from TeamUp itself, such as a recording starting, from nobody in the call. */
+  system?: boolean;
   content: string;
+  /** Pictures and files sent with it, in the order they were chosen. */
+  files?: MeetingChatFile[];
   createdAt: string;
+}
+
+/** A picture or file in a meeting's chat. Where it is kept is never sent. */
+export interface MeetingChatFile {
+  id: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/** A meeting's chat, and the largest file it takes (0: files cannot be shared on this server). */
+export interface MeetingChat {
+  messages: MeetingChatMessage[];
+  maxFileBytes?: number;
+}
+
+/** A file about to be shared in a meeting's chat. */
+export interface NewMeetingFile {
+  filename: string;
+  contentType: string;
+  size: number;
+}
+
+/** Where to put a new meeting file's bytes: one PUT, with exactly the size declared. */
+export interface PreparedMeetingFile {
+  id: string;
+  uploadUrl: string;
+  headers: Record<string, string>;
+  expiresAt: string;
+  maxBytes: number;
 }
 
 export const callsApi = {
   /** The meeting's chat: while it is on for whoever may join, afterwards for whoever may read its log. */
-  chat: (id: string) => api.get<{ messages: MeetingChatMessage[] }>(`/calls/${id}/chat`),
-  sendChat: (id: string, content: string) => api.post<MeetingChatMessage>(`/calls/${id}/chat`, { content }),
+  chat: (id: string) => api.get<MeetingChat>(`/calls/${id}/chat`),
+  sendChat: (id: string, content: string, files: string[] = []) =>
+    api.post<MeetingChatMessage>(`/calls/${id}/chat`, { content, files }),
+  /** Somewhere to put a file about to be shared in the meeting's chat. */
+  prepareChatFile: (id: string, file: NewMeetingFile) => api.post<PreparedMeetingFile>(`/calls/${id}/chat/files`, file),
+  /** A short-lived link to a file in the meeting's chat, for whoever may read the chat. */
+  chatFileLink: (id: string, fileId: string, inline: boolean) =>
+    api.get<{ url: string }>(`/calls/${id}/chat/files/${fileId}`, { params: inline ? { inline: 1 } : undefined }),
+  /** Throws away a file added to the chat and not sent. */
+  discardChatFile: (id: string, fileId: string) => api.delete(`/calls/${id}/chat/files/${fileId}`),
   guestLink: (id: string) => api.get<GuestLink>(`/calls/${id}/guest-link`),
   /** passcode: a new one, '' for none, or left out to keep it. */
   setGuestLink: (id: string, data: { enabled: boolean; passcode?: string; newLink?: boolean }) =>
@@ -764,9 +904,27 @@ export const callsApi = {
    */
   getToken: (id: string, device?: CallDevice) =>
     api.post<CallToken>(`/calls/${id}/token`, device ? { device } : undefined),
-  startRecording: (id: string) => api.post(`/calls/${id}/record`),
+  /** Starts recording the call, for somebody who may record it; answers the call, recording included. */
+  startRecording: (id: string) => api.post<{ recording: CallRecordingNow | null }>(`/calls/${id}/record`),
+  /** Stops the call's recording, for anybody who may record it. */
+  stopRecording: (id: string) => api.delete(`/calls/${id}/record`),
+  /** The call's recordings this person may watch. */
+  recordings: (id: string) => api.get<{ recordings: CallRecording[] }>(`/calls/${id}/recordings`),
+  /** A link to play a recording in place, or to download it, that works for 15 minutes. */
+  recordingUrl: (id: string, recordingId: string, download = false) =>
+    api.get<{ url: string; expiresAt: string }>(`/calls/${id}/recordings/${recordingId}/url`, {
+      params: download ? { download: 1 } : undefined,
+    }),
+  /** Deletes a recording for good, for whoever started it or an organization admin. */
+  deleteRecording: (id: string, recordingId: string) => api.delete(`/calls/${id}/recordings/${recordingId}`),
+  /** Whether the organization records calls, for how long it keeps them, and whether this server can. */
+  recordingSettings: () => api.get<RecordingSettings>('/recording-settings'),
+  setRecordingSettings: (data: { enabled: boolean; retentionDays: number | null }) =>
+    api.put<RecordingSettings>('/recording-settings', data),
   /** Ends the call if nobody else, on any device, is in it; device is the one asking. */
-  end: (id: string, device?: CallDevice) => api.post(`/calls/${id}/end`, device ? { device } : undefined),
+  /** Ends a call its last person is leaving. `ended: false` is somebody else still in it, so it goes on: not an error. */
+  end: (id: string, device?: CallDevice) =>
+    api.post<{ message: string; ended?: boolean }>(`/calls/${id}/end`, device ? { device } : undefined),
   /** Quietens somebody's microphone. Only the media server can do this, and
    *  it is one way - nobody turns another person's microphone back on. */
   muteParticipant: (callId: string, identity: string) =>

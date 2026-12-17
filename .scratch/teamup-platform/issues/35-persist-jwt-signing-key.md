@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Failing test: a token minted by one `auth.Service` validates in a second `auth.Service` built from the same configuration
 - [x] Source the key from config — a PEM private key, or derive/persist deterministically
@@ -115,3 +115,9 @@ RED before the fix: cross-replica and restart failed with `token signature is in
 **Also done:** `RefreshTokenTTL` raised from 7 to 30 days to match the OIDC decision. `README.md` and `docker-compose.prod.yml` now say what `TEAMUP_AUTH_SECRET` does.
 
 **Left alone:** key rotation (the schema carries `kid` and takes the oldest row, so a second key can be added later, but nothing rotates today and access tokens carry no `kid` header); the `.env.example` the README refers to, which does not exist in the repository.
+
+2026-12-13, audit: done.
+The key is loaded or created once per deployment by loadOrCreateSigningKey (internal/auth/signing_key.go:50), the rsa.GenerateKey error is handled (:99), and TEAMUP_AUTH_SECRET is wired through Config.AuthConfig as SigningKeySecret (cmd/teamup/main.go:311) and validated for length (cmd/teamup/config.go).
+Refresh rotation is transactional with FOR UPDATE and a grace window (internal/auth/auth.go:288).
+Tests: internal/auth/signing_key_test.go, from TestATokenFromOneReplicaValidatesOnAnother (:75) to TestSettingTheAuthSecretLaterEncryptsTheKeyInUse (:408).
+The unticked replicaCount item stays superseded as explained above: replicas can no longer disagree on the key.

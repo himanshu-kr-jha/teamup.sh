@@ -79,11 +79,10 @@ func TestAnOutboundMessageMarshalsItsPayloadInline(t *testing.T) {
 	}
 }
 
-// call.signaling carries a payload nested two deep and relays nothing
-// observable, so the envelope is the only place its decoding can be pinned
-// down.
+// call.signaling.relay carries a payload nested two deep, so the envelope is
+// the only place its decoding can be pinned down.
 func TestANestedSignalingPayloadDecodes(t *testing.T) {
-	frame := []byte(`{"type":"call.signaling","payload":{"roomName":"call-1","targetParticipant":"u-2",` +
+	frame := []byte(`{"type":"call.signaling.relay","payload":{"roomName":"call-1","fromParticipant":"u-2",` +
 		`"payload":{"type":"ice-candidate","candidate":"candidate:1 1 udp","sdpMid":"0","sdpMLineIndex":3}}}`)
 
 	var msg protocol.Message
@@ -91,11 +90,11 @@ func TestANestedSignalingPayloadDecodes(t *testing.T) {
 		t.Fatalf("decode frame: %v", err)
 	}
 
-	var payload protocol.CallSignalingPayload
+	var payload protocol.CallSignalingRelayPayload
 	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
 		t.Fatalf("a handler cannot decode the payload it was sent: %v", err)
 	}
-	if payload.RoomName != "call-1" || payload.TargetParticipant != "u-2" {
+	if payload.RoomName != "call-1" || payload.FromParticipant != "u-2" {
 		t.Errorf("outer payload: %+v", payload)
 	}
 	if payload.Payload.Type != "ice-candidate" || payload.Payload.SDPMLineIndex != 3 {

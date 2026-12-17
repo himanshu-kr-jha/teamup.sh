@@ -13,6 +13,8 @@ import {
   useCallBackgrounds,
   type CompanyTheme,
 } from '@/features/calls/companyBackground';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 /** The most the server takes, which is also the most any request may carry. */
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -46,7 +48,7 @@ export function CallBackgroundsCard() {
           ))}
         </div>
         <p className="mt-4 text-xs text-muted-foreground">
-          A 16:9 PNG, JPEG or WebP picture, at least 1280 x 720 and up to 2 MB. The preview shows your own name; everybody
+          A 16:9 PNG, JPEG or WebP picture, at least 1280 x 720 and up to 2 MB: choose one or drop it on its box. The preview shows your own name; everybody
           sees theirs.
         </p>
       </CardContent>
@@ -61,10 +63,15 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
-  const upload = async (e: ChangeEvent<HTMLInputElement>) => {
+  const upload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    drop.clearMessage();
+    if (file) void takeFile(file);
+  };
+
+  /** A picture chosen or dropped: checked here, then saved. */
+  const takeFile = async (file: File) => {
     if (!TYPES.includes(file.type)) {
       setProblem('The background must be a PNG, JPEG or WebP picture.');
       return;
@@ -93,6 +100,19 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
     }
   };
 
+  // A picture dragged onto this template is used as if it were chosen.
+  const drop = useFileDrop({
+    enabled: !busy && !loading,
+    accept: TYPES.join(','),
+    maxBytes: MAX_BYTES,
+    multiple: false,
+    what: 'a PNG, JPEG or WebP picture',
+    onFiles: ([file]) => {
+      setProblem('');
+      void takeFile(file);
+    },
+  });
+
   const remove = async () => {
     setBusy(true);
     setProblem('');
@@ -108,7 +128,8 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
   };
 
   return (
-    <section className="min-w-0 space-y-3" aria-label={`${label} call background`}>
+    <section className="relative min-w-0 space-y-3" aria-label={`${label} call background`} {...drop.zoneProps}>
+      <DropOverlay show={drop.dragging} label={`Drop the ${label.toLowerCase()} background here`} className="-inset-2" testId="call-background-drop" />
       <h3 className="text-sm font-medium">{label}</h3>
       <div className="relative aspect-video overflow-hidden rounded-lg border border-border bg-muted/40">
         {url ? (
@@ -149,6 +170,7 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
           {problem}
         </p>
       )}
+      <DropNotice message={drop.message} />
     </section>
   );
 }

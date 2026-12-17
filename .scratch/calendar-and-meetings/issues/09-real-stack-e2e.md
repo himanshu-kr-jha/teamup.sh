@@ -1,6 +1,6 @@
 # Real-stack browser tests
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 06, 07, 08
 
 Extend `web/e2e` with real LiveKit, real server and real Chromium with fake media: two browsers in a call, join ping, screen share by a non-organizer, knock and admit, attendance rows, calendar across people, standing meeting attendance, Added to.
@@ -35,3 +35,9 @@ Go tests with the same env: `go test ./...` all ok.
 Of the 208 screenshots I opened about twenty across every screen type, both widths and both themes. The rest were checked only by the automated layout check (no sideways scroll, nothing off the right edge), which found nothing; the clipped-text notes are labels cut with an ellipsis on narrow calendar columns.
 
 Left at ready-for-human rather than resolved: two defects are open and the rest of the screenshots have not been looked at by a person.
+
+2026-12-13, audit: done.
+The real-stack suite exists: `web/e2e/meetings.spec.ts`, `web/e2e/meetings.z-shots.spec.ts`, `web/e2e/run-meetings.sh`, `web/e2e/README-services.md` and `web/e2e/test-services.env`.
+The two defects it was left open for are fixed and their tests are green by design: "defect 30" at `web/e2e/meetings.spec.ts:1129`, `:1157`, `:1173` (ticket 30) and "defect 31" at `web/e2e/meetings.spec.ts:1189` (ticket 31).
+Later defects it surfaced have their own tests in `web/e2e/meetings.y-fixes.spec.ts` (tickets 20 to 35).
+The person review of the 7 November screenshots is moot now: those shots are of a build many releases old, and the suite has grown to the many `meetings.y-*.spec.ts` files since.

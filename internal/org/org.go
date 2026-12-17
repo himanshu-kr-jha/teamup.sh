@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/secretbox"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -33,6 +34,8 @@ type Service struct {
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
+	// Seals secret settings at rest; nil stores them plain. See config_seal.go.
+	configBox *secretbox.Box
 }
 
 type Organization struct {
@@ -155,9 +158,37 @@ func (s *Service) GetOrganizationBySubdomain(ctx context.Context, subdomain stri
 		`SELECT `+orgColumns+` FROM organizations WHERE subdomain = $1 AND deleted_at IS NULL`, subdomain))
 }
 
+// Longest names, in characters.
+const (
+	MaxOrgName  = 100
+	MaxTeamName = 100
+	MaxUserName = 100
+	MaxRoleName = 60
+)
+
+// tidyName trims a name and makes every run of spaces one, then checks it is
+// there and fits. The answer names the "name" field, for a form to mark.
+func tidyName(name string, limit int) (string, error) {
+	tidy := strings.Join(strings.Fields(name), " ")
+	if tidy == "" {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
+	}
+	if utf8.RuneCountInString(tidy) > limit {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", fmt.Sprintf("At most %d characters.", limit))
+	}
+	return tidy, nil
+}
+
 // UpdateOrganization applies only the fields that were supplied, so a partial
 // PATCH cannot blank out the rest of the profile.
 func (s *Service) UpdateOrganization(ctx context.Context, id uuid.UUID, name, logoURL *string, settings map[string]interface{}) (*Organization, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxOrgName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	var settingsJSON []byte
 	if settings != nil {
 		var err error
@@ -282,10 +313,17 @@ func (s *Service) addTeams(ctx context.Context, orgID uuid.UUID, users []User) e
 const MaxJobTitle = 80
 
 func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name, avatarURL, jobTitle *string) (*User, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxUserName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	if jobTitle != nil {
 		t := strings.Join(strings.Fields(*jobTitle), " ")
 		if utf8.RuneCountInString(t) > MaxJobTitle {
-			return nil, apperrors.New(apperrors.CodeValidation, fmt.Sprintf("a company role is at most %d characters", MaxJobTitle))
+			return nil, apperrors.Field(apperrors.CodeValidation, "jobTitle", fmt.Sprintf("At most %d characters.", MaxJobTitle))
 		}
 		jobTitle = &t
 	}
@@ -310,8 +348,7 @@ func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET is_active = FALSE, deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -502,11 +539,11 @@ func (s *Service) RoleNameWithin(ctx context.Context, orgID uuid.UUID, name stri
 // CreateRole makes a role with permissions from the list, each held by
 // whoever makes it.
 func (s *Service) CreateRole(ctx context.Context, orgID uuid.UUID, name, description string, permissions, held []string) (*Role, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 60 {
-		return nil, apperrors.New(apperrors.CodeValidation, "a role needs a name of at most 60 characters")
+	name, err := tidyName(name, MaxRoleName)
+	if err != nil {
+		return nil, err
 	}
-	permissions, err := checkGrant(permissions, held)
+	permissions, err = checkGrant(permissions, held)
 	if err != nil {
 		return nil, err
 	}
@@ -523,7 +560,7 @@ func (s *Service) CreateRole(ctx context.Context, orgID uuid.UUID, name, descrip
 		&r.Permissions, &r.IsSystem, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperrors.New(apperrors.CodeConflict, "there is already a role with that name")
+			return nil, roleNameTaken(name)
 		}
 		return nil, fmt.Errorf("create role: %w", err)
 	}
@@ -538,11 +575,11 @@ func (s *Service) UpdateRole(ctx context.Context, orgID, roleID uuid.UUID, name,
 		return nil, err
 	}
 	if name != nil {
-		trimmed := strings.TrimSpace(*name)
-		if trimmed == "" || len(trimmed) > 60 {
-			return nil, apperrors.New(apperrors.CodeValidation, "a role needs a name of at most 60 characters")
+		tidy, err := tidyName(*name, MaxRoleName)
+		if err != nil {
+			return nil, err
 		}
-		name = &trimmed
+		name = &tidy
 	}
 	var perms []byte
 	if permissions != nil {
@@ -569,6 +606,9 @@ func (s *Service) UpdateRole(ctx context.Context, orgID, roleID uuid.UUID, name,
 		if err == pgx.ErrNoRows {
 			// Either it does not exist here, or it is a system role.
 			return nil, apperrors.New(apperrors.CodeForbidden, "role cannot be modified")
+		}
+		if name != nil && strings.Contains(err.Error(), "duplicate key") {
+			return nil, roleNameTaken(*name)
 		}
 		return nil, fmt.Errorf("update role: %w", err)
 	}
@@ -680,6 +720,10 @@ type Actor struct {
 }
 
 func (s *Service) CreateTeam(ctx context.Context, orgID uuid.UUID, actor Actor, name, description string, parentID, managerID *uuid.UUID) (*Team, error) {
+	name, err := tidyName(name, MaxTeamName)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.requireSameOrgUser(ctx, orgID, managerID); err != nil {
 		return nil, err
 	}
@@ -701,8 +745,7 @@ func (s *Service) CreateTeam(ctx context.Context, orgID uuid.UUID, actor Actor, 
 	if err != nil {
 		return nil, fmt.Errorf("create team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if !actor.IsAdmin {
 		if err := lockTeamTree(ctx, tx, orgID); err != nil {
 			return nil, err
@@ -738,7 +781,11 @@ func nameTaken(err error) bool {
 }
 
 func teamNameTaken(name string) error {
-	return apperrors.New(apperrors.CodeConflict, fmt.Sprintf("there is already a team called %q", name))
+	return apperrors.Field(apperrors.CodeConflict, "name", fmt.Sprintf("There is already a team called “%s”.", name))
+}
+
+func roleNameTaken(name string) error {
+	return apperrors.Field(apperrors.CodeConflict, "name", fmt.Sprintf("There is already a role called “%s”.", name))
 }
 
 func (s *Service) ListTeams(ctx context.Context, orgID uuid.UUID) ([]Team, error) {
@@ -806,6 +853,13 @@ func (s *Service) managesTeam(ctx context.Context, q querier, orgID, teamID, use
 // *uuid.UUID could not say "make this a root" — which is why re-parenting was
 // missing from the update path entirely.
 func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor Actor, name, description *string, managerID *uuid.UUID, parentID **uuid.UUID) (*Team, error) {
+	if name != nil {
+		tidy, err := tidyName(*name, MaxTeamName)
+		if err != nil {
+			return nil, err
+		}
+		name = &tidy
+	}
 	if err := s.requireSameOrgUser(ctx, orgID, managerID); err != nil {
 		return nil, err
 	}
@@ -840,8 +894,7 @@ func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor
 	if err != nil {
 		return nil, fmt.Errorf("update team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// A non-administrator needs the lock whatever they are changing, because
 	// whatever they are changing is gated on a subtree read from this same
 	// tree. An administrator needs it only for a move.
@@ -1023,8 +1076,7 @@ func (s *Service) DeleteTeam(ctx context.Context, orgID, teamID uuid.UUID) error
 	if err != nil {
 		return fmt.Errorf("delete team: %w", err)
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// Locked, so a re-parent landing between the graft and the delete cannot
 	// leave a child hanging off the deleted row.
 	var grandparent *uuid.UUID
@@ -1207,6 +1259,11 @@ func (s *Service) SetConfig(ctx context.Context, orgID uuid.UUID, key string, va
 	if err != nil {
 		return apperrors.New(apperrors.CodeBadRequest, "config value is not serialisable")
 	}
+	if isSecret {
+		if raw, err = s.sealConfig(raw); err != nil {
+			return fmt.Errorf("set config %s: %w", key, err)
+		}
+	}
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO org_configs (org_id, key, value, is_secret, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, NOW(), NOW())
@@ -1229,6 +1286,10 @@ func (s *Service) GetConfig(ctx context.Context, orgID uuid.UUID, key string) (i
 		}
 		return nil, fmt.Errorf("get config %s: %w", key, err)
 	}
+	raw, err = s.openConfig(key, raw)
+	if err != nil {
+		return nil, err
+	}
 	var value interface{}
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return nil, fmt.Errorf("decode config %s: %w", key, err)
@@ -1246,6 +1307,10 @@ func (s *Service) GetConfigInto(ctx context.Context, orgID uuid.UUID, key string
 			return apperrors.ErrNotFound
 		}
 		return fmt.Errorf("get config %s: %w", key, err)
+	}
+	raw, err = s.openConfig(key, raw)
+	if err != nil {
+		return err
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("decode config %s: %w", key, err)
@@ -1328,8 +1393,7 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	if err != nil {
 		return nil, "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	// The role has to exist in this organization, or the member signs in and
 	// can do nothing — the trap of creating a user by hand.
 	var roleID uuid.UUID
@@ -1426,8 +1490,7 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
-
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	tag, err := tx.Exec(ctx, `
 		UPDATE users SET password_hash = $3, must_change_password = TRUE, updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -1474,6 +1537,11 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 // 50 rows is roughly 7s, which leaves room for a loaded box, and a company of
 // 50-60 people onboards in one or two batches. Raising this means raising
 // WriteTimeout with it, or moving the work off the request.
+//
+// The row count is not the only bound: the handler gives ImportMembers a
+// deadline of half the WriteTimeout, rows not started by then are reported as
+// not attempted, and importing the same file again finishes the job (see
+// ImportReissued).
 const maxImportRows = 50
 
 // Outcomes of one imported row. A failure is per-row and reported, never fatal
@@ -1484,6 +1552,13 @@ const (
 	ImportDuplicate = "duplicate"
 	ImportInvalid   = "invalid"
 	ImportFailed    = "failed"
+	// ImportNotAttempted is a row the time budget ran out before. Nothing was
+	// done for it; importing the file again picks it up.
+	ImportNotAttempted = "not_attempted"
+	// ImportReissued is an account that an earlier import created and that
+	// nobody has signed in to since: the response carrying its password may
+	// never have arrived, so it gets a fresh temporary password.
+	ImportReissued = "reissued"
 )
 
 // ImportOutcome is what happened to a single line of the file. Row is the
@@ -1587,8 +1662,21 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 	}
 
 	outcomes := make([]ImportOutcome, 0, len(rows))
+	// Addresses this file has already given a password to. A second row for the
+	// same address is a plain duplicate: reissuing it would cancel the password
+	// the first row just handed out.
+	handedOut := map[string]bool{}
 	for _, r := range rows {
 		outcome := ImportOutcome{Row: r.line, Name: r.name, Email: r.email}
+
+		// Out of time: this row and every one after it is left alone, so the
+		// response still arrives and nothing is half done.
+		if ctx.Err() != nil {
+			outcome.Status = ImportNotAttempted
+			outcome.Message = "time ran out; import the file again to add the rest"
+			outcomes = append(outcomes, outcome)
+			continue
+		}
 
 		// The add-member form rejects a malformed address before it reaches
 		// AddMember, which only insists on something non-empty. Checking here
@@ -1626,6 +1714,17 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 		member, password, err := s.AddMember(ctx, orgID, r.name, r.email, r.roleName)
+		if err != nil && importStatusFor(err) == ImportDuplicate && !handedOut[strings.ToLower(r.email)] {
+			if reissued, ok := s.reissueUnusedAccount(ctx, orgID, r.email, held); ok {
+				handedOut[strings.ToLower(r.email)] = true
+				outcome.Status = ImportReissued
+				outcome.Message = "this account already existed and nobody has signed in to it, so it has a new temporary password"
+				outcome.TemporaryPassword = reissued.password
+				outcome.UserID = &reissued.id
+				outcomes = append(outcomes, outcome)
+				continue
+			}
+		}
 		if err != nil {
 			outcome.Status = importStatusFor(err)
 			outcome.Message = apperrors.PublicMessage(err, "could not be added")
@@ -1633,6 +1732,7 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 			continue
 		}
 
+		handedOut[strings.ToLower(r.email)] = true
 		outcome.Status = ImportCreated
 		outcome.TemporaryPassword = password
 		outcome.UserID = &member.ID
@@ -1646,6 +1746,42 @@ func (s *Service) ImportMembers(ctx context.Context, orgID uuid.UUID, held []str
 		outcomes = append(outcomes, outcome)
 	}
 	return outcomes, nil
+}
+
+type reissue struct {
+	id       uuid.UUID
+	password string
+}
+
+// reissueUnusedAccount gives a new temporary password to the account with this
+// address when it has never been signed in to and the importer may act on it.
+//
+// An import whose response is lost leaves accounts whose only password was in
+// that response. Importing the same file again would report each of them as a
+// duplicate and the password could never be recovered. An account somebody has
+// signed in to, or one that outranks the importer, is left alone.
+func (s *Service) reissueUnusedAccount(ctx context.Context, orgID uuid.UUID, email string, held []string) (reissue, bool) {
+	var id uuid.UUID
+	err := s.db.QueryRow(ctx, `
+		SELECT u.id FROM users u
+		WHERE u.org_id = $1 AND lower(u.email) = lower($2) AND u.deleted_at IS NULL
+		  AND u.must_change_password
+		  AND NOT EXISTS (SELECT 1 FROM refresh_tokens rt WHERE rt.user_id = u.id)
+	`, orgID, email).Scan(&id)
+	if err != nil {
+		return reissue{}, false
+	}
+	if err := s.MayActOn(ctx, orgID, id, held); err != nil {
+		return reissue{}, false
+	}
+	// MayActOn has already checked the importer outranks them, so the owner
+	// rule inside the reset has nothing left to add.
+	password, err := s.ResetMemberPassword(ctx, orgID, id, true)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("could not issue a new temporary password on re-import")
+		return reissue{}, false
+	}
+	return reissue{id: id, password: password}, true
 }
 
 func importStatusFor(err error) string {

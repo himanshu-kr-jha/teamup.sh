@@ -4,12 +4,12 @@
 
 **Blocked by:** 33 — an end-to-end WebSocket test cannot pass until inbound payloads decode
 
-**Status:** open
+**Status:** resolved
 
 - [ ] Add `./cmd/...` to the `test-unit` target
-- [ ] Add an end-to-end WebSocket test: real `websocket.Dial` against an `httptest` server, real frames in, assert persistence and delivery
-- [ ] Cover each inbound type: `chat.send`, `chat.edit`, `chat.delete`, `chat.typing`, `chat.read`, `presence.update`, `call.invite`, `call.accept`, `call.decline`, `call.signaling`
-- [ ] Add a concurrency test that registers and unregisters connections while broadcasting, run under `-race`
+- [x] Add an end-to-end WebSocket test: real `websocket.Dial` against an `httptest` server, real frames in, assert persistence and delivery
+- [x] Cover each inbound type: `chat.send`, `chat.edit`, `chat.delete`, `chat.typing`, `chat.read`, `presence.update`, `call.invite`, `call.accept`, `call.decline`, `call.signaling`
+- [x] Add a concurrency test that registers and unregisters connections while broadcasting, run under `-race`
 
 **Type:** task
 
@@ -50,3 +50,11 @@ go test -race -v ./internal/... ./pkg/... ./cmd/...
 ```
 
 Database-backed tests genuinely execute — `internal/org` takes 38s, `internal/chat` 26s — so the suite is not silently skipping. It is honest about what it covers; it just does not cover the inbound socket or the binary's own wiring.
+
+## Comments
+
+2026-12-13, audit: done.
+Real-socket inbound tests exist for every type: internal/chat/ws_inbound_test.go (send, edit, delete, read, typing), internal/presence/ws_inbound_test.go:55 (presence.update), internal/calls/ws_inbound_test.go:145, :330, :395 (invite, accept, decline); call.signaling is pinned at the envelope in pkg/protocol/messages_test.go.
+The -race concurrency tests are TestBroadcastingToSomebodyWhoIsReconnecting and TestBroadcastingToAConnectionThatIsClosing (internal/websocket/hub_test.go:277, :415).
+The first checkbox is left unticked because the legacy `test-unit` target still lists only ./internal/... ./pkg/... (Makefile:111-114), but the gate that matters runs cmd too: `make check` runs `go test ./...` (Makefile:221-224) and CI runs ./cmd/... (ci.yml:315).
+Dropping or fixing `test-unit` is cosmetic.

@@ -51,12 +51,16 @@ export E2E_PORT="$PORT"
 # specs then used people that were not in its organization.
 export E2E_STATE_FILE="${E2E_STATE_FILE:-${TMPDIR:-/tmp}/teamup-e2e-state-$DB_NAME-$PORT.json}"
 export TEAMUP_OUTBOUND_ALLOW="127.0.0.1,::1,localhost"
-export TEAMUP_PORT="$PORT" TEAMUP_BASE_URL="http://localhost:$PORT" TEAMUP_ENV=development TEAMUP_LOG_LEVEL=${E2E_LOG_LEVEL:-info}
+export TEAMUP_PORT="$PORT" TEAMUP_BASE_URL="http://localhost:$PORT" TEAMUP_ENV=development TEAMUP_METRICS_ADDR=127.0.0.1:0 TEAMUP_LOG_LEVEL=${E2E_LOG_LEVEL:-info}
 export TEAMUP_DATABASE_URL="postgres://$PG_USER:$PG_PASSWORD@$PG_HOST:$PG_PORT/$DB_NAME?sslmode=disable"
 export TEAMUP_REDIS_URL="$REDIS_URL"
 export TEAMUP_MINIO_ENDPOINT="${E2E_MINIO_ENDPOINT:-localhost:9000}" TEAMUP_MINIO_ACCESS_KEY=minioadmin TEAMUP_MINIO_SECRET_KEY=minioadmin
 export TEAMUP_MINIO_BUCKET="${E2E_MINIO_BUCKET:-teamup}" TEAMUP_MINIO_SECURE=false
 export TEAMUP_LIVEKIT_URL="${E2E_LIVEKIT_URL:-http://localhost:7880}" TEAMUP_LIVEKIT_API_KEY=devkey TEAMUP_LIVEKIT_API_SECRET=devsecret
+# The recorder (scripts/test-services.sh runs <prefix>-egress) shares this
+# machine's network, so it uploads to MinIO where this server does; each
+# organization still turns recording on.
+export TEAMUP_RECORDING_ENABLED=true
 export TEAMUP_AUTH_SECRET="e2e-secret-e2e-secret-e2e-secret-0123456789" TEAMUP_INSECURE_COOKIES=true
 export TEAMUP_AUTO_SETUP=true TEAMUP_SETUP_ORG_NAME="E2E Org" TEAMUP_SETUP_ORG_SUBDOMAIN=e2e
 export TEAMUP_SETUP_ADMIN_NAME="Olivia Owner" TEAMUP_SETUP_ADMIN_EMAIL=owner@e2e.test TEAMUP_SETUP_ADMIN_PASSWORD="Owner-pass-12345"
@@ -76,7 +80,6 @@ export E2E_GEOCODER_PORT="${E2E_GEOCODER_PORT:-18094}"
 export TEAMUP_GEOCODER_URL="http://127.0.0.1:$E2E_GEOCODER_PORT"
 # Phones, faked by meetings.y-push.spec.ts on this machine: the only push service it may deliver to.
 export TEAMUP_PUSH_SERVICE_HOSTS=127.0.0.1
-export TEAMUP_SETUP_OIDC_PROVIDER=google TEAMUP_SETUP_GOOGLE_CLIENT_ID=e2e.apps.googleusercontent.com TEAMUP_SETUP_GOOGLE_CLIENT_SECRET=unused
 
 cd "$ROOT"
 "$ROOT/bin/teamup" migrate up

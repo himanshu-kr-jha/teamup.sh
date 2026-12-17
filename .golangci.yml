@@ -3,12 +3,9 @@ version: "2"
 # The default linter set, written out so a golangci-lint upgrade cannot
 # quietly change what CI enforces.
 #
-# All five find real problems in this tree today: 20 errcheck, 4 staticcheck,
-# 1 ineffassign and 1 unused, spread across cmd/teamup, internal/auth,
-# internal/chat, internal/mail, internal/notifications, internal/org,
-# internal/presence, internal/tasks, internal/testsupport, internal/websocket
-# and internal/wizard. Until that backlog is cleared, CI runs this with
-# only-new-issues so a pull request is judged on what it adds. See issue 43.
+# The tree is clean under these, so `make lint-go` and the CI lint job run them
+# over everything and any finding blocks. See issue 50.
+
 linters:
   default: none
   enable:
@@ -25,6 +22,13 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+      # LiveKit marks RoomCompositeEgressRequest's File deprecated in favour of
+      # FileOutputs. A recording is still made with File (internal/calls/recording.go
+      # says why), and the tests read the file's key back the same way.
+      - path: internal/calls/.*_test\.go
+        linters:
+          - staticcheck
+        text: "GetFile is deprecated"
 
 formatters:
   enable:

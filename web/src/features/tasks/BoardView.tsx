@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Search, Filter, MoreVertical, Calendar, Lock } from 'lucide-react';
+import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Search, Filter, MoreVertical, Calendar, Lock, UserRound, Eye } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/shared/components/ui/dropdown-menu';
@@ -7,7 +7,7 @@ import { Badge } from '@/shared/components/ui/badge';
 import { LabelBadge } from './LabelBadge';
 import { cn } from '@/shared/utils/cn';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { SearchSelect, usePersonOptions, useTeamOptions } from '@/shared/components/SearchSelect';
@@ -25,8 +25,14 @@ import {
   matchesDue,
   matchesPriority,
   matchesSearch,
+  ownFirst,
+  ownKinds,
+  rememberBoardScope,
   rememberMineAs,
+  rememberedBoardScope,
   rememberedMineAs,
+  resolveBoardScope,
+  type BoardScope,
   type DueFilter,
   type Mine,
   type MineAs,
@@ -37,6 +43,8 @@ import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type DragData } from './boardDrag';
 import { BlockedOnDialog, blockedOnWords } from './BlockedOnDialog';
 import type { BlockedOn } from '@/shared/types/dashboard';
+import { PresenceDot } from '@/features/presence/PresenceDot';
+import { usePresence } from '@/features/presence/usePresence';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 
@@ -59,7 +67,7 @@ interface Task {
   updatedAt: string;
   /** What this caller may do to it, worked out by the server. */
   can?: TaskAbilities;
-  /** How it is the caller's, when they asked for their own. */
+  /** How it is the caller's: assigned to them, created by them, followed. */
   mine?: Mine[];
   /** What it is blocked on, when it is blocked. */
   blockedOn?: BlockedOn;
@@ -94,20 +102,46 @@ const columns = [
  * The board. `managesSomebody` comes from the scope the server gave the
  * dashboard, so the Team view appears for exactly the people the rest of the
  * page treats as managers, with no second opinion worked out from roles here.
+ * It is undefined while that is not known yet.
  */
-export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
+export function BoardView({ managesSomebody }: { managesSomebody: boolean | undefined }) {
   const queryClient = useQueryClient();
+  // Read once for the whole board and handed to the cards, so a card asks for nothing.
+  const presence = usePresence();
   const toast = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'list' | 'board'>('board');
-  const [scope, setScope] = useState<'mine' | 'team' | 'all'>('mine');
   const [teamId, setTeamId] = useState('all');
   const [assigneeId, setAssigneeId] = useState('all');
   // Which of your own: all of them, each card saying how it is yours (the
   // owner's request of 17 November 2026), or only what is yours to do, what you
   // handed out, or what you were added to. The last choice is kept per person.
   const { user } = useAuth();
+  // Which tasks: All tasks at first, with your own on top (the owner's request
+  // of 13 December 2026). The address wins, so a link opens a given scope; then
+  // what this person picked last on this device. Team tasks is on offer only
+  // once it is known they manage somebody: until then a link to it is All tasks.
+  const [params, setParams] = useSearchParams();
+  const [rememberedScope, setRememberedScope] = useState(() => rememberedBoardScope(user?.id));
+  const scope = resolveBoardScope({
+    address: params.get('scope'),
+    remembered: rememberedScope,
+    managesSomebody: managesSomebody === true,
+  });
+  const setScope = (value: BoardScope) => {
+    setRememberedScope(value);
+    rememberBoardScope(user?.id, value);
+    // Replace, so Back leaves the page rather than stepping through every scope tried.
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set('scope', value);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [mineAs, setMineAsState] = useState<MineAs>(() => rememberedMineAs(user?.id));
   const setMineAs = (value: MineAs) => {
     setMineAsState(value);
@@ -170,7 +204,10 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
   });
 
   const tasks = tasksResponse?.data || [];
-  const showMine = scope === 'mine' && mineAs === 'all';
+  // On All tasks and Team tasks your own come first and look like yours; on
+  // "My tasks" every card is yours, so "All of mine" says how instead.
+  const marks: CardMarks = scope !== 'mine' ? 'own' : mineAs === 'all' ? 'how' : 'none';
+  const yoursFirst = (list: Task[]) => (marks === 'own' ? withEveryoneElse(ownFirst(list)) : list.map(card));
 
   // A status change shows at once, before the server has answered: a card
   // dropped on a column has to land there, not jump back and then reappear a
@@ -299,7 +336,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
         <SelectItem value="all">All of mine</SelectItem>
         <SelectItem value="assigned">Assigned to me</SelectItem>
         <SelectItem value="created">Created by me</SelectItem>
-        <SelectItem value="added">Added to</SelectItem>
+        <SelectItem value="added">Following</SelectItem>
       </SelectContent>
     </Select>
   );
@@ -311,10 +348,10 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
     <div className="flex h-full min-h-0 flex-col">
       {/* Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2 md:px-6">
-        <Tabs value={scope} onValueChange={(v) => setScope(v as typeof scope)} className="min-w-0 flex-1 md:flex-none">
+        <Tabs value={scope} onValueChange={(v) => setScope(v as BoardScope)} className="min-w-0 flex-1 md:flex-none">
           <TabsList className="h-9 w-full justify-start overflow-x-auto scrollbar-hide md:w-auto">
             <TabsTrigger value="mine" className="py-1 text-xs sm:text-sm">My tasks</TabsTrigger>
-            {managesSomebody && <TabsTrigger value="team" className="py-1 text-xs sm:text-sm">Team tasks</TabsTrigger>}
+            {managesSomebody === true && <TabsTrigger value="team" className="py-1 text-xs sm:text-sm">Team tasks</TabsTrigger>}
             <TabsTrigger value="all" className="py-1 text-xs sm:text-sm">All tasks</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -503,10 +540,13 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
                   Nothing in {columns.find((c) => c.id === phoneColumn)?.title.toLowerCase()}.
                 </p>
               ) : (
-                onPhone.map((task) => (
-                  <DraggableTask key={task.id} surface="phone" data={dragData(task)} disabled={task.can?.edit === false}>
-                    <TaskCard task={task} onUpdate={changeTask} showMine={showMine} />
-                  </DraggableTask>
+                yoursFirst(onPhone).map(({ task, after }) => (
+                  <Fragment key={task.id}>
+                    {after && <EveryoneElse />}
+                    <DraggableTask surface="phone" data={dragData(task)} disabled={task.can?.edit === false}>
+                      <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} />
+                    </DraggableTask>
+                  </Fragment>
                 ))
               )}
             </div>
@@ -528,10 +568,13 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
                       <span className="ml-2 text-xs tabular-nums opacity-70">{countIn(column.id)}</span>
                     </div>
                     <div className={cn('min-h-[6rem] flex-1 overflow-y-auto rounded-b-lg p-2 space-y-2', column.body)}>
-                      {filteredTasks.filter((t) => t.status === column.id).map((task) => (
-                        <DraggableTask key={task.id} surface="wide" data={dragData(task)} disabled={task.can?.edit === false}>
-                          <TaskCard task={task} onUpdate={changeTask} showMine={showMine} />
-                        </DraggableTask>
+                      {yoursFirst(filteredTasks.filter((t) => t.status === column.id)).map(({ task, after }) => (
+                        <Fragment key={task.id}>
+                          {after && <EveryoneElse />}
+                          <DraggableTask surface="wide" data={dragData(task)} disabled={task.can?.edit === false}>
+                            <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} />
+                          </DraggableTask>
+                        </Fragment>
                       ))}
                       {countIn(column.id) === 0 && (
                         <p className="py-6 text-center text-xs text-muted-foreground">
@@ -546,8 +589,11 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
               <p className="hidden py-12 text-center text-sm text-muted-foreground md:block">No tasks to show.</p>
             ) : (
               <div className="hidden space-y-4 md:block">
-                {filteredTasks.map((task) => (
-                  <TaskCard key={task.id} task={task} onUpdate={changeTask} showMine={showMine} />
+                {yoursFirst(filteredTasks).map(({ task, after }) => (
+                  <Fragment key={task.id}>
+                    {after && <EveryoneElse />}
+                    <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} />
+                  </Fragment>
                 ))}
               </div>
             )}
@@ -559,7 +605,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
       <DragOverlay dropAnimation={null} modifiers={[centreOnPointer]}>
         {draggedTask ? (
           <div className="w-64 max-w-[75vw] rotate-1 cursor-grabbing opacity-95 shadow-xl md:w-72">
-            <TaskCard task={draggedTask} onUpdate={() => {}} />
+            <TaskCard task={draggedTask} onUpdate={() => {}} marks={marks} presence={presence} />
           </div>
         ) : null}
       </DragOverlay>
@@ -568,16 +614,88 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean }) {
   );
 }
 
+/**
+ * What a card says about being yours. 'own': on a board of everybody's work,
+ * yours is striped, tinted and says why ("Assigned to you", "Following").
+ * 'how': on "All of mine", where every card is yours, each says how, unpainted.
+ */
+type CardMarks = 'own' | 'how' | 'none';
+
+const card = (task: Task) => ({ task, after: false });
+
+/**
+ * Cards already ordered yours first, each saying whether the "Everyone else"
+ * divider goes above it: once, between your last and the first of everybody
+ * else's, and only when there are both.
+ */
+function withEveryoneElse(tasks: Task[]): { task: Task; after: boolean }[] {
+  const own = (t: Task) => ownKinds(t.mine).length > 0;
+  return tasks.map((task, i) => ({ task, after: i > 0 && own(tasks[i - 1]) && !own(task) }));
+}
+
+function EveryoneElse() {
+  return (
+    <div
+      role="separator"
+      aria-label="Everyone else"
+      className="flex items-center gap-2 text-xs font-medium text-muted-foreground"
+    >
+      <span className="h-px flex-1 bg-border" aria-hidden />
+      Everyone else
+      <span className="h-px flex-1 bg-border" aria-hidden />
+    </div>
+  );
+}
+
+const MINE_ICONS = { assigned: UserRound, added: Eye } as const;
+
+// Yours, on a board of everybody's: a 4px primary stripe inside the left edge,
+// drawn over the padding so nothing on the card moves, and a primary tint laid
+// over the opaque card colour so the column never shows through. 4% in light
+// mode keeps the muted text above 4.5:1; dark mode needs 12% to be seen.
+const OWN_CARD = cn(
+  'relative overflow-hidden',
+  "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary before:content-['']",
+  'bg-[linear-gradient(hsl(var(--primary)/0.04),hsl(var(--primary)/0.04))]',
+  'dark:bg-[linear-gradient(hsl(var(--primary)/0.12),hsl(var(--primary)/0.12))]'
+);
+
 function TaskCard({
   task,
   onUpdate,
-  showMine = false,
+  marks = 'none',
+  presence,
 }: {
   task: Task;
   onUpdate: (data: { id: string; data: any }) => void;
-  /** Say on the card how it is yours: on "All of mine", where that is the question. */
-  showMine?: boolean;
+  marks?: CardMarks;
+  /** The one roster the board reads, so no card asks for it again. */
+  presence?: ReturnType<typeof usePresence>;
 }) {
+  const assignee = presence?.personOf(task.assigneeId);
+  const chipsId = useId();
+  const own = marks === 'own' ? ownKinds(task.mine) : [];
+  const chips: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []) : [];
+  const chipId = (m: Mine) => `${chipsId}-${m}`;
+  let mineChips: ReactNode = null;
+  if (chips.length > 0) {
+    mineChips = chips.map((m) => {
+      const Icon = m === 'created' ? null : MINE_ICONS[m];
+      return (
+        <Badge
+          key={m}
+          id={chipId(m)}
+          variant="outline"
+          className={cn('gap-1 text-xs font-normal', marks === 'own' && 'border-primary/40 bg-primary/10 text-foreground')}
+          data-testid="task-mine"
+        >
+          {marks === 'own' && Icon && <Icon className="h-3 w-3 text-primary" aria-hidden />}
+          {MINE_WORDS[m]}
+        </Badge>
+      );
+    });
+  }
+
   // The footer used to be drawn whether or not it held anything, so a task with
   // nobody on it and no date ended in an empty bordered strip; on a phone that
   // is a row of the screen spent on nothing.
@@ -594,7 +712,10 @@ function TaskCard({
       data-testid="task-card"
       className={cn(
         'rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md md:p-4',
-        restriction && 'border-dashed bg-muted/40'
+        restriction && 'border-dashed',
+        // Yours keeps its tint instead of the restricted grey.
+        restriction && own.length === 0 && 'bg-muted/40',
+        own.length > 0 && OWN_CARD
       )}
     >
       <div className="mb-2 flex items-start justify-between gap-2">
@@ -604,6 +725,8 @@ function TaskCard({
         <Link
           to={`/tasks/${task.id}`}
           className="min-w-0 flex-1 break-anywhere text-sm font-medium hover:underline"
+          // A screen reader hears how it is yours after the title.
+          aria-describedby={chips.length > 0 ? chips.map(chipId).join(' ') : undefined}
           // Enter on the link opens the task; it must not reach the card,
           // where Enter picks the card up to move it.
           onKeyDown={(e) => e.stopPropagation()}
@@ -658,6 +781,8 @@ function TaskCard({
       {task.description && <p className="mb-2 line-clamp-2 break-anywhere text-sm text-muted-foreground md:mb-3">{task.description}</p>}
 
       <div className={cn('flex flex-wrap items-center gap-2', hasFooter ? 'mb-2 md:mb-3' : '')}>
+        {/* Why it is yours comes first, before anything about the task itself. */}
+        {mineChips}
         {/* The status is the column you are looking at, so on a phone repeating
             it on every card says nothing. */}
         <Badge variant="secondary" className={cn('hidden text-xs md:inline-flex', statusColors[task.status])}>
@@ -672,12 +797,6 @@ function TaskCard({
         {task.labels.map((label) => (
           <LabelBadge key={label.name} name={label.name} color={label.color} className="max-w-[10rem]" />
         ))}
-        {showMine &&
-          (task.mine ?? []).map((m) => (
-            <Badge key={m} variant="outline" className="text-xs font-normal" data-testid="task-mine">
-              {MINE_WORDS[m]}
-            </Badge>
-          ))}
       </div>
 
       {hasFooter && (
@@ -685,7 +804,17 @@ function TaskCard({
         <div className="flex items-center gap-2">
           {task.assigneeName && (
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+              <span className="relative inline-flex shrink-0">
+                <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5" fallbackClassName={cn('text-[9px]', own.length > 0 && 'text-foreground')} decorative />
+                {/* The avatar is decorative, so the dot carries the label. */}
+                {assignee && (
+                  <PresenceDot
+                    status={assignee.status}
+                    note={assignee.note}
+                    className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card"
+                  />
+                )}
+              </span>
               <span className="truncate">{task.assigneeName}</span>
             </div>
           )}

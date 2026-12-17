@@ -1,6 +1,6 @@
 # A standing meeting that crosses midnight becomes two rooms
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium
 
 The occurrence is chosen by today's date in the meeting's zone (`internal/calls/standing.go:254` to `259`), not by which slot is running or next.
@@ -38,3 +38,7 @@ The alternative is to refuse a time and duration that cross midnight in `applyTo
 Attendance counts an open session to the end of a slot that runs past midnight, and the calendar's `joinTarget` offers Join until then.
 Verified with `SetClock`: `TestASlotCrossingMidnightIsOneRoom`, `TestAnOccurrenceCrossingMidnightReopensForItsLinkAndCountsItsWholeLength`, `TestPressingJoinJustBeforeASlotJustAfterMidnightIsThatSlot`.
 Not verified in a browser, as that needs the clock at midnight.
+
+2026-12-13, audit: done.
+`occurrenceDay` at `internal/calls/standing.go:115` picks the slot's day, and is shared by `JoinStandingMeeting` (`internal/calls/standing.go:567`), `openForJoin` (`internal/calls/calls.go:2028`) and the stand-up ring (`internal/calls/standing_ring.go:66`).
+Tests: `TestASlotCrossingMidnightIsOneRoom` (`internal/calls/defects_test.go:316`), `TestAnOccurrenceCrossingMidnightReopensForItsLinkAndCountsItsWholeLength` (`:342`), `TestPressingJoinJustBeforeASlotJustAfterMidnightIsThatSlot` (`:383`).

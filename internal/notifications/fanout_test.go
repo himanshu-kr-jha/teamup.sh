@@ -95,7 +95,7 @@ type pushEndpoint struct {
 func newPushEndpoint(t *testing.T) *pushEndpoint {
 	t.Helper()
 	p := &pushEndpoint{}
-	p.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		p.mu.Lock()
 		p.requests++
 		p.mu.Unlock()
@@ -111,6 +111,8 @@ func newPushEndpoint(t *testing.T) *pushEndpoint {
 		p.conns++
 		p.mu.Unlock()
 	}
+	// Started only now, so the server never reads ConnState while it is set.
+	p.server.Start()
 	t.Cleanup(p.server.Close)
 	return p
 }

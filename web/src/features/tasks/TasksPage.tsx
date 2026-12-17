@@ -70,7 +70,7 @@ export function TasksPage() {
         {tab === 'scrum' && <ScrumTab />}
         {tab === 'history' && <HistoryTab />}
         {tab === 'contribution' && <ContributionTab />}
-        {tab === 'board' && <BoardView managesSomebody={scope === 'team' || scope === 'org'} />}
+        {tab === 'board' && <BoardView managesSomebody={scope ? scope === 'team' || scope === 'org' : undefined} />}
       </TabsContent>
 
       <CreateTaskDialog open={createOpen} onOpenChange={setCreateOpen} />

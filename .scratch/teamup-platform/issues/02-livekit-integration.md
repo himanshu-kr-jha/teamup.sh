@@ -2,7 +2,7 @@
 
 Define the LiveKit integration architecture: self-hosted LiveKit server deployment (Docker Compose / Helm), token generation and validation in Go backend, participant lifecycle (join/leave/mute), recording configuration, SIP integration (if needed), and client-side SDK usage (React + PWA). Include scaling considerations for multi-party calls.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -328,4 +328,13 @@ export function CallView({ roomName, token }) {
 - E2E encryption (E2EE) — not v1, LiveKit supports via `E2EEManager`
 - LiveKit Cloud vs self-hosted cost analysis — self-hosted confirmed
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built except recording in production.
+LiveKit is self-hosted: `livekit` and `redis` services in `docker-compose.yml` and `docker-compose.prod.yml`, LiveKit settings in `helm/teamup/values.yaml`.
+Tokens are minted in Go with `auth.NewAccessToken` and a `VideoGrant` (`internal/calls/calls.go:235`, guests in `internal/calls/guests.go`).
+Participant lifecycle comes from the LiveKit webhook at `POST /api/livekit/webhook` (`internal/calls/webhook.go`, `internal/calls/routes.go:71`).
+The web app uses `livekit-client` and `@livekit/components-react` (`web/package.json`).
+Recording goes through LiveKit Egress (`internal/calls/media.go`), but only the dev `docker-compose.yml` runs `livekit-egress`; the production compose file has no Egress service, so recording does not work in production.
+Recordings are kept until someone removes them; the 30-day retention from this answer is not built (`internal/calls/calls.go:672`).
+SIP stays deferred, as decided.

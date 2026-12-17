@@ -31,6 +31,13 @@ type mediaServer interface {
 	RemoveParticipant(ctx context.Context, room, identity string) error
 	// StartRecording starts composing a room into a file and names the job.
 	StartRecording(ctx context.Context, req *livekit.RoomCompositeEgressRequest) (string, error)
+	// StopRecording stops one recording job by its id. A job LiveKit does not
+	// know, or one already over, is not an error.
+	StopRecording(ctx context.Context, egressID string) error
+	// EgressInfo is what LiveKit says about a recording job now: starting,
+	// recording, uploading its file, or how it ended. A job LiveKit does not
+	// know is nil, not an error.
+	EgressInfo(ctx context.Context, egressID string) (*livekit.EgressInfo, error)
 	// SendData delivers a packet from the server to everybody in a room, on a
 	// topic. A room that does not exist is not an error.
 	SendData(ctx context.Context, room, topic string, data []byte) error
@@ -54,6 +61,9 @@ type mediaServer interface {
 type Connection struct {
 	Identity   string
 	Attributes map[string]string
+	// Publishing is whether they have a camera, microphone or screen on: a
+	// recorder has nothing to record until somebody does.
+	Publishing bool
 }
 
 // liveKit is the real server.
@@ -93,6 +103,38 @@ func (l liveKit) StartRecording(ctx context.Context, req *livekit.RoomCompositeE
 		return "", err
 	}
 	return info.EgressId, nil
+}
+
+func (l liveKit) StopRecording(ctx context.Context, egressID string) error {
+	if l.s.egressService == nil {
+		return errNoMedia
+	}
+	_, err := l.s.egressService.StopEgress(ctx, &livekit.StopEgressRequest{EgressId: egressID})
+	var te twirp.Error
+	if errors.As(err, &te) && (te.Code() == twirp.NotFound || te.Code() == twirp.FailedPrecondition) {
+		// Not there, or already ending: either way it is not recording.
+		return nil
+	}
+	return err
+}
+
+func (l liveKit) EgressInfo(ctx context.Context, egressID string) (*livekit.EgressInfo, error) {
+	if l.s.egressService == nil {
+		return nil, errNoMedia
+	}
+	res, err := l.s.egressService.ListEgress(ctx, &livekit.ListEgressRequest{EgressId: egressID})
+	if twirpNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, info := range res.GetItems() {
+		if info.GetEgressId() == egressID {
+			return info, nil
+		}
+	}
+	return nil, nil
 }
 
 func (l liveKit) SendData(ctx context.Context, room, topic string, data []byte) error {
@@ -147,7 +189,7 @@ func (l liveKit) Connections(ctx context.Context, room string) ([]Connection, er
 		if p.GetState() == livekit.ParticipantInfo_DISCONNECTED || p.GetIdentity() == "" {
 			continue
 		}
-		out = append(out, Connection{Identity: p.GetIdentity(), Attributes: p.GetAttributes()})
+		out = append(out, Connection{Identity: p.GetIdentity(), Attributes: p.GetAttributes(), Publishing: len(p.GetTracks()) > 0})
 	}
 	return out, nil
 }

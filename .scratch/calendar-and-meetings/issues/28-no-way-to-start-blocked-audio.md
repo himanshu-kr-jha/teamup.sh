@@ -1,6 +1,6 @@
 # Joining from a fresh page can be silent, with nothing saying so
 
-Status: ready-for-human
+Status: resolved
 Severity: Low to Medium
 
 `RoomAudioRenderer` is mounted in `web/src/features/calls/ActiveCallProvider.tsx:309`, and `CallViewPage` joins on mount with no click.
@@ -36,3 +36,8 @@ Call `stop` from the `useJoinAnnouncements` effect's cleanup.
 `useJoinAnnouncements` closes its `AudioContext` on cleanup.
 Verified: the real-browser test under "ticket 28" makes `HTMLMediaElement.play` refuse until a click, as a browser does, and goes red with the prompt taken out.
 Not verified on real Safari or Firefox autoplay rules, since the suite runs Chromium with a stand-in for the refusal.
+
+2026-12-13, audit: done.
+`BlockedAudioPrompt` at `web/src/features/calls/ActiveCallProvider.tsx:263` uses `useAudioPlayback(room)` and is rendered in both frames (`:1137`) and on the guest page (`web/src/features/calls/GuestJoinPage.tsx:307`).
+`useJoinAnnouncements` calls `closeChime()` in its cleanup (`ActiveCallProvider.tsx:253`).
+Test: "ticket 28" in `web/e2e/meetings.y-fixes.spec.ts:234`.

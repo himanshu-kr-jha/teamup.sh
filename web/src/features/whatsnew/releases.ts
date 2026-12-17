@@ -26,6 +26,131 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-drop',
+    date: '2026-12-17',
+    title: 'Drag and drop files',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Drop files anywhere on a conversation',
+        body: 'Drag files from a folder onto a channel or a direct message, over the messages or the message box, and let go. The conversation shows where they are going while you drag, and they wait above the message box, as the paperclip would leave them, until you press Send.',
+      },
+      {
+        area: 'tasks',
+        title: 'Drop files on a task\'s comments',
+        body: 'Drop files on the Comments of a task and they are attached to your comment, ready to post. The comment box opens by itself if it was closed.',
+      },
+      {
+        area: 'app',
+        title: 'Drop a picture wherever you can choose one',
+        body: 'Your profile picture, and for administrators the organization\'s logo, call backgrounds and background pictures, and the CSV file for importing members, all take a file dropped on them too. A file of the wrong kind or too large is named with the reason, and where only one file goes, the first one you drop is used. A file let go anywhere else is ignored, rather than the browser leaving TeamUp to open it.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-16-mfiles',
+    date: '2026-12-16',
+    title: 'Pictures and files in a meeting',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Share pictures and files in a call',
+        body: 'In a call, open the chat and press the paperclip, paste a screenshot, or drop files on the chat. Everybody in the call sees a picture in place and opens it larger, opens a PDF to read it, and downloads anything else. Guests can share and open files too, while the call is on. A file can be up to 16 MB.',
+      },
+      {
+        area: 'meetings',
+        title: 'Files stay with the call',
+        body: 'After the call, the people who were invited to it or joined it still open its files from the call log, beside the chat. Nobody else can, and guests cannot once the call has ended.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-search',
+    date: '2026-12-13',
+    title: 'Search that opens the message',
+    changes: [
+      {
+        area: 'chat',
+        title: 'A search result opens the message itself',
+        body: 'Pick a message in the search box and the conversation opens at that message, scrolled to the middle and lit for a moment, however long ago it was written. A reply opens its thread beside the conversation at that reply. Scroll down to read on, or press Jump to the newest to go back; messages that arrive meanwhile wait behind that button and are counted on it.',
+      },
+      {
+        area: 'chat',
+        title: 'A search page with filters',
+        body: 'The last row of the search box, See all results, opens a page with every match. Narrow it by channel, person and day, show more results 25 at a time, and keep the filters in the address so Back and a reload find them again. On a phone the filters fold behind a Filters button.',
+        link: '/search',
+      },
+      {
+        area: 'chat',
+        title: 'Channel names are one of a kind',
+        body: 'A new channel cannot take the name of another one in your organization, whatever the case and whether or not you can see it, and a name is at most 80 characters. The form says what is wrong right under the Name field.',
+      },
+      {
+        area: 'meetings',
+        title: 'The calls list by channel, and fresh when a call ends',
+        body: 'Filter the calls list by channel, see who started each call, and watch a call turn to ended without reloading. A guest who joined by link sees the call renamed at once.',
+        link: '/calls',
+      },
+      {
+        area: 'tasks',
+        title: 'Who is around, on a task',
+        body: 'The person a task is assigned to wears a status dot on the board and on the task page, which also says it in words, such as Away or On leave until 18 Dec.',
+        link: '/tasks',
+      },
+      {
+        area: 'app',
+        title: 'Rename the organization and a team',
+        body: 'Organization, then Appearance, has the organization name, with its subdomain shown beside it. Each team has a Rename button, for administrators and for whoever runs the team.',
+        link: '/organization',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-recording',
+    date: '2026-12-13',
+    title: 'Record a call',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Start recording, and everybody is told',
+        body: 'Owners, admins and managers can press Start recording among the call buttons. Everybody in the call, guests included, sees "This call is now being recorded" with who started it, and can press OK or Leave call, and a red notice stays at the top of the call until it stops. Somebody who joins later is told as they join, and the meeting chat notes each start and stop. Recording is off until an administrator turns it on in Organization settings, Calls, and the server has to have its recorder running; until then the button says why it cannot be used.',
+        link: '/organization?tab=calls',
+      },
+      {
+        area: 'meetings',
+        title: 'Watch it afterwards',
+        body: 'A recording is in the call log, with its length and size, to play or download, and the calls list marks a recorded call. Whoever started it is told in the bell when it is ready. It is kept for 90 days unless your administrator chooses otherwise, and whoever started it can delete it sooner.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-mine',
+    date: '2026-12-13',
+    title: 'Your own tasks come first',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Tasks opens on the board, with your work on top',
+        body: 'The Tasks page now opens on the board, on All tasks. In every column the tasks assigned to you come first, then the ones you follow, then a line saying "Everyone else" and the rest. Yours have a coloured stripe and a tint, and say why they are yours, "Assigned to you" or "Following". Pick My tasks and TeamUp remembers it next time. Overview is still a tab away.',
+        link: '/tasks',
+      },
+    ],
+  },
+  {
+    id: '2026-12-13-import',
+    date: '2026-12-13',
+    title: 'Importing people, made safe to repeat',
+    changes: [
+      {
+        area: 'app',
+        title: 'If an import is cut short, import the same file again',
+        body: 'When you add people from a spreadsheet and the import runs out of time, the rows it did not reach are marked "not attempted", and importing the same file again adds them. If the answer never reached you, importing the same file again gives everybody who has not signed in yet a new temporary password, marked "reissued", and people who have already signed in are left alone.',
+      },
+    ],
+  },
+  {
     id: '2026-12-04-popout',
     date: '2026-12-04',
     title: 'A call that floats over everything',

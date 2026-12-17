@@ -224,7 +224,7 @@ func send(settings Settings, msg Message) error {
 	if err != nil {
 		return failed(ErrUnreachable, "could not reach %s: %w", addr, err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
 	// A server that stops responding must not hold the request open.
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 
@@ -241,8 +241,7 @@ func send(settings Settings, msg Message) error {
 	if err != nil {
 		return failed(ErrUnreachable, "smtp handshake: %w", err)
 	}
-	defer client.Close()
-
+	defer func() { _ = client.Close() }() // nothing to recover if closing fails
 	if !encrypted {
 		if ok, _ := client.Extension("STARTTLS"); ok {
 			if err := client.StartTLS(tlsConfig(settings.Host)); err != nil {

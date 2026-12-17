@@ -200,6 +200,9 @@ config:
   env: production
   logLevel: info
   port: 8080
+  # Where /metrics is served: a port of its own, never the app port, so the
+  # Ingress cannot reach it. The ServiceMonitor scrapes it inside the cluster.
+  metricsPort: 9091
   # Used to build OIDC redirect URLs and links in outbound mail. Must match the
   # address users actually reach, scheme included.
   baseURL: "https://teamup.example.com"
@@ -212,6 +215,10 @@ config:
   auth:
     issuer: teamup
     audience: teamup-api
+    # How long a refresh token lasts unused (TEAMUP_REFRESH_TOKEN_TTL), from 1h
+    # to 2160h. Each refresh issues a new one, so this is an idle limit: a
+    # session used at least once in this time never ends by itself.
+    refreshTokenTTL: 720h
 
   minio:
     # host:port of the S3-compatible endpoint, no scheme.
@@ -288,10 +295,12 @@ secrets:
   livekitAPIKey: ""
   livekitAPISecret: ""
 
-  # Strongly recommended, and effectively required from the release that
-  # persists the JWT signing key: TEAMUP_AUTH_SECRET is the key that wraps it
-  # in the database. Lose or change this value and every existing session and
-  # refresh token stops verifying — everyone is logged out.
+  # Required: with config.env: production the server refuses to start without
+  # it. TEAMUP_AUTH_SECRET wraps the persisted JWT signing key in the database
+  # and seals the stored secret settings (the mail password, the note-taker's
+  # API keys, the Web Push private key). Lose or change this value and every
+  # existing session and refresh token stops verifying - everyone is logged
+  # out - and the sealed settings cannot be read.
   #
   # Generate one with: openssl rand -base64 48
   authSecret: ""

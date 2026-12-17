@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './support/fixtures';
+import { expect, test, type Session, type SessionOptions } from './support/fixtures';
 import { PEOPLE } from './support/people';
 import { apiAs, idOf, joinCall } from './support/meetings';
 
@@ -201,6 +201,80 @@ test.describe('what a call is called', () => {
       // Ended whatever happened: left ringing, it would ring Alice in the next
       // spec as soon as she signs in.
       await owner.post(`/calls/${call.id}/end`).catch(() => {});
+      await owner.dispose();
+    }
+  });
+});
+
+// product-gaps-dec section 6: a guest already in a call sees it renamed, from a
+// LiveKit data packet the server sends into the room. Written before the build.
+test.describe('a guest in the call sees it renamed', () => {
+  /** The organizer's call with a guest in it, by the direct link. */
+  async function callWithAGuest(
+    as: (who: 'owner' | 'sam', options?: SessionOptions) => Promise<Session>,
+    guestOptions: SessionOptions = {}
+  ) {
+    const owner = await apiAs('owner');
+    const call = await owner.post('/calls', { title: `Guest rename ${Date.now() % 100_000}`, callType: 'video', invitees: [] });
+    const olivia = await as('owner');
+    await joinCall(olivia.page, call.id);
+    const link = await owner.put(`/calls/${call.id}/guest-link`, { enabled: true });
+    const guest = await as('sam', { signedOut: true, ...guestOptions });
+    await guest.page.goto(link.directPath);
+    await guest.page.getByLabel('Your name').fill('Gail Guest');
+    await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
+    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByText(call.displayTitle ?? call.title, { exact: false }).first()).toBeVisible();
+    return { owner, call, olivia, guest };
+  }
+  const guestBarName = (page: Page) => page.locator('div.h-12 span.truncate').first();
+
+  test('a guest in the call sees it renamed at once', async ({ as }) => {
+    test.setTimeout(120_000);
+    const { owner, call, guest } = await callWithAGuest(as);
+    try {
+      const renamed = `Renamed for guests ${Date.now() % 10_000}`;
+      await owner.put(`/calls/${call.id}/title`, { title: renamed });
+      await expect(guestBarName(guest.page)).toContainText(renamed, { timeout: 2_000 });
+    } finally {
+      await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
+      await owner.dispose();
+    }
+  });
+
+  test('a guest who missed a rename while reconnecting catches up', async ({ as }) => {
+    test.setTimeout(150_000);
+    const { owner, call, guest } = await callWithAGuest(as);
+    try {
+      await guest.context.setOffline(true);
+      const renamed = `Renamed while away ${Date.now() % 10_000}`;
+      await owner.put(`/calls/${call.id}/title`, { title: renamed });
+      await guest.page.waitForTimeout(3_000);
+      await guest.context.setOffline(false);
+      await expect(guestBarName(guest.page)).toContainText(renamed, { timeout: 45_000 });
+      // The browser reports the requests that failed while it was offline.
+      guest.problems.splice(0, guest.problems.length, ...guest.problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|net::ERR_/.test(p)));
+    } finally {
+      await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
+      await owner.dispose();
+    }
+  });
+
+  test("a long rename on a guest's phone, dark", async ({ as }) => {
+    test.setTimeout(120_000);
+    const { owner, call, guest } = await callWithAGuest(as, { phone: 'android', theme: 'dark', width: 375, height: 812 });
+    try {
+      const long = `Quarterly planning with the platform, sales and design teams about the roadmap for next year ${Date.now() % 1000}`.slice(0, 120);
+      await owner.put(`/calls/${call.id}/title`, { title: long });
+      const shown = guestBarName(guest.page);
+      await expect(shown).toContainText(long.slice(0, 40), { timeout: 5_000 });
+      expect(await truncatedCleanly(shown), 'cut short on one line at 375px').toBe(true);
+      await expect(guest.page.getByText('You are a guest')).toBeHidden();
+      await expect(guest.page.getByRole('button', { name: 'More call options' })).toBeInViewport();
+      expect(await noSideways(guest.page), 'nothing goes off the side of the screen').toBe(true);
+      await guest.page.screenshot({ path: `${SHOTS}/guest-long-rename-phone-dark.png` });
+    } finally {
+      await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
       await owner.dispose();
     }
   });

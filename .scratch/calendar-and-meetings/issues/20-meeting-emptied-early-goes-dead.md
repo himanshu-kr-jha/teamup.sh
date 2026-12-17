@@ -1,6 +1,6 @@
 # A meeting that opened early and emptied gets no reminder and no Join
 
-Status: ready-for-human
+Status: resolved
 Severity: High
 
 Decision 23 says a scheduled meeting whose room emptied comes back until its scheduled end.
@@ -40,3 +40,9 @@ The sweep in `internal/calendar/calendar.go` now also claims a meeting whose row
 `loadCalls` replaces the slot with real times only once the scheduled end has passed, so somebody who looked in early keeps the slot on their calendar and availability.
 `meetingStillOn` in `web/src/features/calendar/layout.ts` is the one statement of this: `joinTarget`, `EventDialog`, `CalendarGrid` and the Calls card use it, so Join is offered and it does not read as finished.
 Verified: `TestAMeetingThatOpenedEarlyAndEmptiedIsStillRemindedOnce`, `TestAMeetingThatEmptiedEarlyHoldsItsSlotUntilItsEnd`, Vitest on `joinTarget` and `meetingStillOn`, and the real-browser test under "ticket 20" in `web/e2e/meetings.y-fixes.spec.ts`, which goes red with the fix taken out.
+
+2026-12-13, audit: done.
+The sweep claims ended meetings: `internal/calendar/calendar.go:1372` (`SweepReminders`), with `status IN ('scheduled', 'active', 'ended') AND standing_meeting_id IS NULL` at `:1375`.
+`loadCalls` keeps the scheduled slot until the scheduled end: `internal/calendar/calendar.go:601` to `:614` (`!now.Before(*r.scheduledEnd)`).
+`meetingStillOn` at `web/src/features/calendar/layout.ts:284` is used by `EventDialog.tsx:79`, `CalendarGrid.tsx:339`, `CallsPage.tsx:194` and `CallViewPage.tsx:131`.
+Tests: `TestAMeetingThatOpenedEarlyAndEmptiedIsStillRemindedOnce` (`internal/calendar/defects_test.go:60`), `TestAMeetingThatEmptiedEarlyHoldsItsSlotUntilItsEnd` (`:78`), Vitest `meetingStillOn` in `web/src/features/calendar/layout.test.ts:236`, and "ticket 20" in `web/e2e/meetings.y-fixes.spec.ts:49`.

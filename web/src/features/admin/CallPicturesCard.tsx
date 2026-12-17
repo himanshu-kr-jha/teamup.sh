@@ -9,6 +9,8 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { CALL_BACKGROUNDS_QUERY_KEY, useCallBackgrounds } from '@/features/calls/companyBackground';
 import { MAX_PICTURES, PICTURE_TYPES, nameFromFile, pictureToSend } from './callPictures';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 /**
  * The organization's own background pictures for calls: the only pictures
@@ -29,12 +31,21 @@ export function CallPicturesCard() {
 
   const keep = (view: CallBackgrounds) => queryClient.setQueryData(CALL_BACKGROUNDS_QUERY_KEY, view);
 
-  const add = async (e: ChangeEvent<HTMLInputElement>) => {
+  const add = (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = '';
-    if (!files.length) return;
+    drop.clearMessage();
+    if (files.length) void addFiles(files);
+  };
+
+  /** Pictures chosen or dropped, added one after another in the order they came. */
+  const addFiles = async (files: File[]) => {
     const room = MAX_PICTURES - pictures.length;
     const found: string[] = [];
+    if (room <= 0) {
+      setProblems([`There can be at most ${MAX_PICTURES} pictures: remove one to add another.`]);
+      return;
+    }
     if (files.length > room) found.push(`Only ${room} more can be added: there can be at most ${MAX_PICTURES} pictures.`);
     const taken = files.slice(0, Math.max(0, room));
     setProblems([]);
@@ -55,6 +66,14 @@ export function CallPicturesCard() {
     setProblems(found);
     if (added) toast.success(added === 1 ? 'The picture is added. Everybody can choose it in their next call.' : `${added} pictures are added. Everybody can choose them in their next call.`);
   };
+
+  // Pictures dragged onto the card are added, as Add pictures would; anything else dropped is named and left out.
+  const drop = useFileDrop({
+    enabled: !!backgrounds && !adding,
+    accept: PICTURE_TYPES.join(','),
+    what: 'PNG, JPEG or WebP pictures',
+    onFiles: (files) => void addFiles(files),
+  });
 
   const run = async (id: string, change: () => Promise<{ data: CallBackgrounds }>, failed: string) => {
     setBusy(id);
@@ -77,7 +96,8 @@ export function CallPicturesCard() {
   };
 
   return (
-    <Card data-testid="call-pictures-card">
+    <Card className="relative" data-testid="call-pictures-card" {...drop.zoneProps}>
+      <DropOverlay show={drop.dragging} label="Drop pictures to add them as backgrounds for everybody" testId="call-pictures-drop" />
       <CardHeader>
         <CardTitle>Background pictures</CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -135,9 +155,10 @@ export function CallPicturesCard() {
           <span className="text-xs text-muted-foreground">
             {full
               ? `That is the most there can be: remove one to add another.`
-              : `${pictures.length} of ${MAX_PICTURES}. PNG, JPEG or WebP, at least 1280 x 720. Each is cut to 16:9 from its middle.`}
+              : `${pictures.length} of ${MAX_PICTURES}. PNG, JPEG or WebP, at least 1280 x 720, chosen or dropped here. Each is cut to 16:9 from its middle.`}
           </span>
         </div>
+        <DropNotice message={drop.message} />
         {problems.length > 0 && (
           <ul className="space-y-1 text-sm text-destructive" role="alert">
             {problems.map((p) => (

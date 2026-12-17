@@ -87,8 +87,8 @@ type Task struct {
 	Labels    []Label    `json:"labels"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
-	// Mine says how the task is the caller's, when they asked for their own:
-	// any of assigned, created and added. Absent otherwise.
+	// Mine says how the task is the caller's on a board drawn for them: any of
+	// assigned, created and added. Absent on an internal read with no viewer.
 	Mine []string `json:"mine,omitempty"`
 	// Can says what the caller who asked for this task may do to it. Nil when
 	// nobody asked in particular — an internal read rather than a board.
@@ -341,11 +341,20 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 
 	// Choose which rows survive the cap first and order them for the board
 	// afterwards: open work outranks finished work whatever its age, and within
-	// each the most recent activity stays.
+	// each the most recent activity stays. On a board drawn for somebody that
+	// mixes their work with other people's, their own work (assigned to them,
+	// or followed) survives first, because the board puts it on top.
+	survival := "t.status = 'done', "
+	if f.Viewer != nil && f.Mine == nil {
+		args = append(args, *f.Viewer)
+		n := len(args)
+		survival += fmt.Sprintf(`NOT (t.assignee_id = $%d OR (t.reporter_id = $%d AND t.assignee_id IS NULL)
+			OR EXISTS (SELECT 1 FROM task_watchers tw WHERE tw.task_id = t.id AND tw.user_id = $%d)), `, n, n, n)
+	}
 	args = append(args, maxListedTasks)
 	query := taskColumns + ` WHERE t.id IN (
 		SELECT t.id FROM tasks t WHERE ` + strings.Join(where, " AND ") + `
-		ORDER BY t.status = 'done', COALESCE(t.completed_at, t.created_at) DESC
+		ORDER BY ` + survival + `COALESCE(t.completed_at, t.created_at) DESC
 		LIMIT $` + strconv.Itoa(len(args)) + `
 	) ORDER BY t.position, t.created_at DESC`
 
@@ -375,8 +384,14 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 			return nil, err
 		}
 	}
-	if f.Mine != nil {
-		if err := s.attachMine(ctx, *f.Mine, tasks); err != nil {
+	// Every board says on each card how it is the person it is drawn for, so
+	// the whole board and the team board can put their own work first.
+	me := f.Mine
+	if me == nil {
+		me = f.Viewer
+	}
+	if me != nil {
+		if err := s.attachMine(ctx, *me, tasks); err != nil {
 			return nil, err
 		}
 	}
@@ -644,8 +659,8 @@ func (s *Service) attachLabels(ctx context.Context, tasks []Task) ([]Task, error
 
 func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*Task, error) {
 	title = strings.TrimSpace(title)
-	if !validTitle(title) {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "invalid title")
+	if err := checkTitle(title); err != nil {
+		return nil, err
 	}
 	if assigneeID != nil {
 		// Only UpdateTask used to confine the assignee to the organization, so
@@ -658,7 +673,7 @@ func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, t
 			return nil, fmt.Errorf("check assignee: %w", err)
 		}
 		if !exists {
-			return nil, apperrors.New(apperrors.CodeNotFound, "assignee not found in this organization")
+			return nil, apperrors.Field(apperrors.CodeValidation, "assigneeId", "Choose somebody from this organization.")
 		}
 		mayAssign, err := s.MayAssign(ctx, orgID, reporterID, *assigneeID, isOrgAdmin)
 		if err != nil {
@@ -683,7 +698,7 @@ func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, t
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	key, err := nextTaskKey(ctx, tx, orgID, projectID)
 	if err != nil {
@@ -742,7 +757,7 @@ func nextTaskKey(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, projectID *uui
 		err := tx.QueryRow(ctx, `SELECT key FROM projects WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
 			*projectID, orgID).Scan(&prefix)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", apperrors.New(apperrors.CodeNotFound, "project not found")
+			return "", apperrors.Field(apperrors.CodeValidation, "projectId", "Choose a project of this organization.")
 		}
 		if err != nil {
 			return "", fmt.Errorf("find project: %w", err)
@@ -811,7 +826,19 @@ const titleMaxLength = 500
 
 // validTitle is the one rule for a task's title, on create and on update.
 func validTitle(title string) bool {
-	return strings.TrimSpace(title) != "" && len(title) <= titleMaxLength
+	return checkTitle(title) == nil
+}
+
+// checkTitle is validTitle that says what is wrong, as a field error.
+func checkTitle(title string) error {
+	if strings.TrimSpace(title) == "" {
+		return apperrors.Field(apperrors.CodeValidation, "title", "Give it a name.")
+	}
+	if utf8.RuneCountInString(title) > titleMaxLength {
+		return apperrors.Field(apperrors.CodeValidation, "title",
+			fmt.Sprintf("At most %d characters.", titleMaxLength))
+	}
+	return nil
 }
 
 // allowedStatuses and allowedPriorities mirror the binding tags on create.
@@ -1245,7 +1272,7 @@ func (s *Service) UpdateTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	tag, err := tx.Exec(ctx, fmt.Sprintf(
 		`UPDATE tasks SET %s WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
@@ -1450,7 +1477,7 @@ func (s *Service) AddComment(ctx context.Context, orgID, taskID, userID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	var c TaskComment
 	err = tx.QueryRow(ctx, `

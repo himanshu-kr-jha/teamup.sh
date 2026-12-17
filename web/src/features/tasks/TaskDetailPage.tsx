@@ -21,6 +21,8 @@ import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { MentionTextarea } from '@/features/chat/MentionTextarea';
 import { MessageText } from '@/features/chat/MentionUI';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
+import { PresenceDot, presenceWords } from '@/features/presence/PresenceDot';
+import { usePresence } from '@/features/presence/usePresence';
 import { DevelopmentCard } from './DevelopmentCard';
 import { ProjectCard } from './ProjectCard';
 import { LabelBadge } from './LabelBadge';
@@ -31,7 +33,9 @@ import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect
 import { byName } from '@/shared/utils/peopleSearch';
 import { useUpload } from '@/features/files/useUpload';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
-import { filesFrom, pastedAttachments } from '@/features/files/pasted';
+import { pastedAttachments } from '@/features/files/pasted';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropOverlay } from '@/features/files/DropOverlay';
 import { cn } from '@/shared/utils/cn';
 import { restrictionNote, type TaskAbilities } from './abilities';
 import { useReadTaskWhileOpen } from '@/features/notifications/unreadTasks';
@@ -159,6 +163,7 @@ function TaskDetailView() {
   });
 
   const task = taskResponse?.data;
+  const assigneePresence = usePresence().personOf(task?.assigneeId);
   // Opening a task is reading what you were told about it.
   useReadTaskWhileOpen(task?.id);
 
@@ -214,6 +219,17 @@ function TaskDetailView() {
     if (uploadError) toast.error(uploadError);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadError]);
+
+  // Files dragged onto the comments are attached to a comment, as Attach would:
+  // the comment box opens if it is not open, and they wait there to be posted.
+  const dropQueue = useRef<Promise<void>>(Promise.resolve());
+  const commentDrop = useFileDrop({
+    enabled: !!taskId,
+    onFiles: (files) => {
+      setShowCommentForm(true);
+      dropQueue.current = dropQueue.current.then(() => attachToComment(files));
+    },
+  });
 
   if (isLoading) {
     return <div className="flex h-full items-center justify-center">Loading...</div>;
@@ -441,16 +457,30 @@ function TaskDetailView() {
                   <CardContent className="space-y-3">
                     {task.assigneeName && (
                       <div className="flex items-center gap-3">
-                        <PersonAvatar
-                          userId={task.assigneeId}
-                          name={task.assigneeName}
-                          src={task.assigneeAvatar}
-                          className="h-10 w-10"
-                          fallbackClassName="bg-primary/10 text-sm font-medium text-primary"
-                        />
-                        <div>
-                          <p className="font-medium">{task.assigneeName}</p>
-                          <p className="text-sm text-muted-foreground">Assignee</p>
+                        <span className="relative inline-flex shrink-0">
+                          <PersonAvatar
+                            userId={task.assigneeId}
+                            name={task.assigneeName}
+                            src={task.assigneeAvatar}
+                            className="h-10 w-10"
+                            fallbackClassName="bg-primary/10 text-sm font-medium text-primary"
+                          />
+                          {assigneePresence && (
+                            <PresenceDot
+                              status={assigneePresence.status}
+                              note={assigneePresence.note}
+                              className="absolute -bottom-0.5 -right-0.5 ring-card"
+                            />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="break-anywhere font-medium">{task.assigneeName}</p>
+                          {/* A dot alone is easy to miss, so the status is said too. */}
+                          <p className="break-anywhere text-sm text-muted-foreground">
+                            {assigneePresence
+                              ? presenceWords(assigneePresence.status, assigneePresence.note, assigneePresence.until)
+                              : 'Assignee'}
+                          </p>
                         </div>
                       </div>
                     )}
@@ -517,7 +547,12 @@ function TaskDetailView() {
             </div>
 
             {/* Comments */}
-            <Card>
+            <Card className="relative" {...commentDrop.zoneProps} data-testid="task-comments">
+              <DropOverlay
+                show={commentDrop.dragging}
+                label={`Drop to attach to your comment on ${task.key || 'this task'}`}
+                testId="task-comment-drop"
+              />
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle>Comments</CardTitle>
                 <Button variant="ghost" size="sm" onClick={() => setShowCommentForm(true)} {...shortcutHint('task.comment', 'Write a comment')}>
@@ -544,15 +579,6 @@ function TaskDetailView() {
                       onPaste={(e) => {
                         // A screenshot on the clipboard is attached to the comment.
                         const files = pastedAttachments(e.clipboardData);
-                        if (files.length === 0) return;
-                        e.preventDefault();
-                        void attachToComment(files);
-                      }}
-                      onDragOver={(e) => {
-                        if (Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        const files = filesFrom(e.dataTransfer);
                         if (files.length === 0) return;
                         e.preventDefault();
                         void attachToComment(files);

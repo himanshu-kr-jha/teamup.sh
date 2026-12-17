@@ -24,6 +24,7 @@ import (
 	livekit "github.com/livekit/server-sdk-go/v2"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/org"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -91,7 +92,7 @@ type Data struct {
 	AdminName          string `json:"adminName" validate:"required"`
 	AdminEmail         string `json:"adminEmail" validate:"required,email"`
 	AdminPassword      string `json:"adminPassword" validate:"required,min=12"`
-	OIDCProvider       string `json:"oidcProvider" validate:"required,oneof=google entra custom"`
+	OIDCProvider       string `json:"oidcProvider" validate:"omitempty,oneof=google entra custom"`
 	GoogleClientID     string `json:"googleClientId,omitempty"`
 	GoogleClientSecret string `json:"googleClientSecret,omitempty"`
 	EntraClientID      string `json:"entraClientId,omitempty"`
@@ -151,7 +152,7 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	// SetupGuardMiddleware checks "is setup done?" outside the transaction, so
 	// two concurrent finalizes can both get past it. Serialise them here and
@@ -219,28 +220,18 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 		return fmt.Errorf("assign owner role: %w", err)
 	}
 
-	oidcConfig := map[string]interface{}{
-		"provider": data.OIDCProvider,
-		"google":   map[string]string{"client_id": data.GoogleClientID, "client_secret": data.GoogleClientSecret},
-		"entra":    map[string]string{"client_id": data.EntraClientID, "client_secret": data.EntraClientSecret, "tenant_id": data.EntraTenantID},
-		"custom":   map[string]string{"issuer": data.CustomIssuer, "client_id": data.CustomClientID, "client_secret": data.CustomClientSecret},
-	}
-	if err := upsertConfig(ctx, tx, orgID, "oidc", oidcConfig); err != nil {
-		return err
-	}
-
 	minioConfig := map[string]string{
 		"endpoint": data.MinIOEndpoint, "access_key": data.MinIOAccessKey,
 		"secret_key": data.MinIOSecretKey, "bucket": data.MinIOBucket,
 	}
-	if err := upsertConfig(ctx, tx, orgID, "minio", minioConfig); err != nil {
+	if err := s.upsertConfig(ctx, tx, orgID, "minio", minioConfig); err != nil {
 		return err
 	}
 
 	lkConfig := map[string]string{
 		"url": data.LiveKitURL, "api_key": data.LiveKitAPIKey, "api_secret": data.LiveKitAPISecret,
 	}
-	if err := upsertConfig(ctx, tx, orgID, "livekit", lkConfig); err != nil {
+	if err := s.upsertConfig(ctx, tx, orgID, "livekit", lkConfig); err != nil {
 		return err
 	}
 
@@ -249,7 +240,7 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 			"host": data.SMTPHost, "port": data.SMTPPort,
 			"user": data.SMTPUser, "pass": data.SMTPPass, "from": data.SMTPFrom,
 		}
-		if err := upsertConfig(ctx, tx, orgID, "smtp", smtpConfig); err != nil {
+		if err := s.upsertConfig(ctx, tx, orgID, "smtp", smtpConfig); err != nil {
 			return err
 		}
 	}
@@ -268,34 +259,52 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 	}
 	// Rotating these on every re-run would invalidate existing push
 	// subscriptions, so keep whatever is already stored (spec 09 §7).
+	vapidSealed, err := org.SealConfigValue(s.sealSecret(), vapidJSON)
+	if err != nil {
+		return fmt.Errorf("seal VAPID keys: %w", err)
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO org_configs (org_id, key, value, is_secret, created_at)
 		VALUES ($1, 'vapid', $2, true, NOW())
 		ON CONFLICT (org_id, key) DO NOTHING
-	`, orgID, vapidJSON)
+	`, orgID, vapidSealed)
 	if err != nil {
 		return fmt.Errorf("store VAPID keys: %w", err)
 	}
 
-	if err := upsertConfig(ctx, tx, orgID, "setup_complete", true); err != nil {
+	if err := s.upsertConfig(ctx, tx, orgID, "setup_complete", true); err != nil {
 		return err
 	}
 
 	return tx.Commit(ctx)
 }
 
-// secretConfigKeys hold credentials (OIDC client secrets, the MinIO secret key,
+// secretConfigKeys hold credentials (the MinIO secret key, the LiveKit secret,
 // the SMTP password, the VAPID private key). They are flagged so any future
 // "list the configuration" endpoint can exclude them by default rather than
 // discovering the hard way that they were stored as ordinary values.
 var secretConfigKeys = map[string]bool{
-	"oidc": true, "minio": true, "livekit": true, "smtp": true, "vapid": true,
+	"minio": true, "livekit": true, "smtp": true, "vapid": true,
 }
 
-func upsertConfig(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string, value interface{}) error {
+// sealSecret is TEAMUP_AUTH_SECRET, which seals every secret row. Empty leaves
+// them plain, as a development server without one always has.
+func (s *Service) sealSecret() string {
+	if s.cfg == nil {
+		return ""
+	}
+	return s.cfg.SigningKeySecret
+}
+
+func (s *Service) upsertConfig(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string, value interface{}) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode %s config: %w", key, err)
+	}
+	if secretConfigKeys[key] {
+		if raw, err = org.SealConfigValue(s.sealSecret(), raw); err != nil {
+			return fmt.Errorf("seal %s config: %w", key, err)
+		}
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO org_configs (org_id, key, value, is_secret, created_at)
@@ -476,14 +485,12 @@ func testSMTP(host string, port int, user, pass string) error {
 	if err != nil {
 		return fmt.Errorf("dial %s: %w", addr, err)
 	}
-	defer conn.Close()
-
+	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
 		return fmt.Errorf("smtp handshake: %w", err)
 	}
-	defer client.Close()
-
+	defer func() { _ = client.Close() }() // nothing to recover if closing fails
 	if ok, _ := client.Extension("STARTTLS"); ok {
 		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
 			return fmt.Errorf("starttls: %w", err)

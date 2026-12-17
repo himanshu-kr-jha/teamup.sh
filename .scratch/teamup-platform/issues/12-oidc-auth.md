@@ -2,7 +2,7 @@
 
 Design OIDC authentication flow: provider abstraction (Google, Entra ID, generic OIDC), PKCE for public clients, session management (JWT access token + refresh token rotation, HttpOnly secure cookies), role mapping (provider groups → app roles), account linking, and logout (RP-initiated + back-channel).
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -586,4 +586,10 @@ func (h *Handler) HandleBackchannelLogout(w http.ResponseWriter, r *http.Request
 - **SCIM provisioning** (Entra ID, Okta) — v2
 - **Passwordless login** (magic links) — v2
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved as a decision, but provider sign-in is not built.
+Built: password sign-in with RS256 access tokens (`internal/auth/auth.go:226`, only RS256 accepted at line 471), refresh-token rotation (`internal/auth/auth.go:358`), HttpOnly secure cookies (`internal/auth/auth.go:531`), a persisted signing key (`internal/auth/signing_key.go`), session listing and revoking.
+Not built: the provider routes (`/login/:provider`, `/callback/:provider`, `/link/:provider`, `/backchannel-logout`) were removed as unsafe stubs (`internal/auth/routes.go:32`).
+Still in place for when they return: the Google, Entra and custom providers, group-to-role mapping and end-session URLs (`internal/auth/providers.go`) and the `linked_identities` table.
+To build: real callback with state and PKCE checks, account linking, a verified back-channel logout token and the sign-in buttons.

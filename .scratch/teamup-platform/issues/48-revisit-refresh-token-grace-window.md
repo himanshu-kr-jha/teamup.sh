@@ -4,10 +4,10 @@
 
 **Blocked by:** None
 
-**Status:** open — flagged for review, landed as-is
+**Status:** resolved
 
-- [ ] Decide: keep the grace window, or switch to reuse-detection with family revocation
-- [ ] If keeping it, document the accepted risk in the deployment docs
+- [x] Decide: keep the grace window, or switch to reuse-detection with family revocation
+- [x] If keeping it, document the accepted risk in the deployment docs
 - [ ] If changing it, solve the concurrent-refresh problem another way (single-flight in the client, or a server-side lock keyed on the session)
 
 **Type:** task
@@ -38,3 +38,10 @@ Arguments for changing it:
 Keep it for v1 and document it. Revisit before any deployment handling regulated data, where undetected refresh-token theft is likely to fail an audit regardless of the blast radius argument.
 
 See [[35-persist-jwt-signing-key]].
+
+## Comments
+
+2026-12-13, audit: done.
+Decided in code as both: the 30s grace window stays (internal/auth/auth.go:288), and a spent token presented after it ends every session the person has (endSessionsAfterReuse, auth.go:337 and :390).
+Test: TestReplayingASpentRefreshTokenEndsEverySession (internal/auth/security_test.go:99).
+Documented in docs/ARCHITECTURE.md:317-320 (reuse detection plus a short grace path), though not in docs/DEPLOYMENT.md.

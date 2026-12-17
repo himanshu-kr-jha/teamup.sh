@@ -1,6 +1,7 @@
 # Binaries
 bin/
 /teamup
+/cmd/teamup/teamup
 *.exe
 *.dll
 *.so

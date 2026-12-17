@@ -71,11 +71,12 @@ var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 // meetingFactsFor reads the meeting once for all of its guests.
 func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) (*meetingFacts, error) {
 	f := &meetingFacts{callID: callID, uidOf: callID}
-	var recording *string
+	var recording bool
 	var seriesID *uuid.UUID
 	if err := s.db.QueryRow(ctx, `
 		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.name, u.email, c.scheduled_start, c.scheduled_end,
-		       c.recording_status, c.series_id
+		       EXISTS (SELECT 1 FROM call_recordings r WHERE r.call_id = c.id AND r.status IN ('starting', 'recording')),
+		       c.series_id
 		FROM calls c JOIN organizations o ON o.id = c.org_id JOIN users u ON u.id = c.created_by
 		WHERE c.id = $1 AND c.org_id = $2`, callID, orgID).
 		Scan(&f.title, &f.org, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &recording, &seriesID); err != nil {
@@ -111,7 +112,7 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 			}
 		}
 	}
-	f.recording = recording != nil && *recording == "recording"
+	f.recording = recording
 	if st, err := s.notesOf(ctx, nil, orgID, callID); err == nil {
 		f.notes = st.Available && st.On
 	}

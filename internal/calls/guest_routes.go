@@ -70,6 +70,9 @@ func RegisterGuestRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/guest/:token/join", h.joinAsGuest)
 	rg.GET("/guest/:token/chat", h.listGuestChat)
 	rg.POST("/guest/:token/chat", h.sendGuestChat)
+	rg.POST("/guest/:token/chat/files", h.prepareGuestChatFile)
+	rg.GET("/guest/:token/chat/files/:fileId", h.guestChatFileLink)
+	rg.DELETE("/guest/:token/chat/files/:fileId", h.discardGuestChatFile)
 	rg.GET("/guest/:token/notes", h.getGuestNotes)
 	rg.PUT("/guest/:token/video-paused", h.putGuestVideoPaused)
 }

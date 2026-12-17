@@ -388,12 +388,10 @@ func TestLinkedIdentityRoundTrip(t *testing.T) {
 	_, userID := seedUser(t, pool, email, "correct-horse-battery")
 
 	li := &LinkedIdentity{
-		UserID:      userID,
-		Provider:    "google",
-		ProviderID:  "google-subject-123",
-		Email:       email,
-		AccessToken: "at",
-		IDToken:     "idt",
+		UserID:     userID,
+		Provider:   "google",
+		ProviderID: "google-subject-123",
+		Email:      email,
 	}
 	if err := svc.upsertLinkedIdentity(ctx, li); err != nil {
 		t.Fatalf("upsert: %v", err)
@@ -408,7 +406,7 @@ func TestLinkedIdentityRoundTrip(t *testing.T) {
 	}
 
 	// Re-linking the same provider must update, not duplicate.
-	li.AccessToken = "at2"
+	li.Email = "relinked-" + email
 	if err := svc.upsertLinkedIdentity(ctx, li); err != nil {
 		t.Fatalf("re-upsert: %v", err)
 	}
@@ -416,8 +414,8 @@ func TestLinkedIdentityRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get after update: %v", err)
 	}
-	if found.AccessToken != "at2" {
-		t.Errorf("upsert should update the stored token, got %q", found.AccessToken)
+	if found.Email != li.Email {
+		t.Errorf("upsert should update the stored address, got %q", found.Email)
 	}
 
 	if err := svc.deleteLinkedIdentity(ctx, userID, "google"); err != nil {

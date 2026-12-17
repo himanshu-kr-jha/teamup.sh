@@ -1,6 +1,6 @@
 # A call never closed shows as busy for weeks, and nothing ever closes it
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium for (a), Low for (b) and (c)
 
 ## (a) Stale active calls cover the calendar
@@ -48,3 +48,9 @@ Suggested minimal fix: in both handlers mark the row ended and note it before de
 Verified: `TestARoomThatIsGoneEndsACallWhoseWebhookWasLost`, `TestACallNobodyClosedDoesNotCoverTheCalendarOfSomebodyWhoNeverJoined`, `TestHangingUpSurvivesTheWebhookItCauses`, `TestDecliningSaysDeclinedEvenIfTheWebhookArrivesFirst` (a fake LiveKit delivers `room_finished` inside the room deletion, so the race happens every time), and `TestClosingStaleCallsLeavesLiveOnesMeetingsAndADownAlone` for the migration.
 Not verified: the sweep against a real LiveKit restart with a lost webhook. `liveKit.RoomNames` is a thin call to `ListRooms`, which `TestEndCallReallyClosesTheRoomOnLiveKit` exercises through `EndCall`.
 A first attempt at (c) left `DeclineCall` unchanged, and its test passed anyway because that path did not reach the fake LiveKit. Taking the fix out of `endRecordThenRoom` showed that, and now both tests go red without it.
+
+2026-12-13, audit: done.
+(a) `migrations/0022_close_stale_calls.up.sql` closes stale calls; `SweepVanishedRooms` at `internal/calls/media.go:212`, run every 5 minutes from `cmd/teamup/main.go:972`, returns without change if LiveKit cannot be asked; `loadCalls` caps somebody who never joined at the 45 second ring window (`internal/calendar/calendar.go:44` and `:626`).
+(b) `idx_call_participants_user` at `migrations/0022_close_stale_calls.up.sql:49`.
+(c) `endRecordThenRoom` at `internal/calls/routes.go:357` marks the call ended before closing the room and treats not found as already done; used by `EndCall` (`routes.go:670`) and the decline path through `TurnedDown` (`internal/calls/busy.go:148`).
+Tests: `TestARoomThatIsGoneEndsACallWhoseWebhookWasLost` (`internal/calls/defects_test.go:261`), `TestHangingUpSurvivesTheWebhookItCauses` (`:218`), `TestDecliningSaysDeclinedEvenIfTheWebhookArrivesFirst` (`:236`), `TestACallNobodyClosedDoesNotCoverTheCalendarOfSomebodyWhoNeverJoined` (`internal/calendar/defects_test.go:171`), `TestClosingStaleCallsLeavesLiveOnesMeetingsAndADownAlone` (`cmd/teamup/migrate_test.go:926`).

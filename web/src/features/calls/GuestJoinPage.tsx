@@ -7,7 +7,8 @@ import {
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
-import { DisconnectReason } from "livekit-client";
+import { DisconnectReason, RoomEvent, type RemoteParticipant } from "livekit-client";
+import { callTitlePacket } from "./callTitle";
 import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
@@ -26,6 +27,7 @@ import {
   type ChatTransport,
 } from "./MeetingChat";
 import { NotesBanner, guestNotes } from "./notetaker";
+import { RecordingNotice, RecordingProvider } from "./Recording";
 import { CameraBackground } from "./BackgroundPicker";
 import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
@@ -76,7 +78,7 @@ export function GuestJoinPage() {
   let body: React.ReactNode;
   let wide = false;
   if (joined) {
-    return <GuestRoom joined={joined} onLeft={onLeft} />;
+    return <GuestRoom joined={joined} meeting={meeting} onLeft={onLeft} />;
   } else if (isPending) {
     body = (
       <Loader2
@@ -230,9 +232,12 @@ function AfterLeaving({
 /** The meeting itself, filling the window. */
 function GuestRoom({
   joined,
+  meeting,
   onLeft,
 }: {
   joined: Joined;
+  /** The meeting as the guest page last read it, for whether it is being recorded. */
+  meeting: GuestMeeting | undefined;
   onLeft: (reason: Left["reason"]) => void;
 }) {
   const [problem, setProblem] = useState("");
@@ -242,10 +247,17 @@ function GuestRoom({
   useToastsAbove(controls, true);
   const chatTransport = useMemo<ChatTransport>(
     () => ({
-      load: async () =>
-        (await guestApi.chat(joined.link, joined.key)).data.messages,
-      send: async (content) =>
-        (await guestApi.sendChat(joined.link, joined.key, content)).data,
+      load: async () => (await guestApi.chat(joined.link, joined.key)).data,
+      send: async (content, files) =>
+        (await guestApi.sendChat(joined.link, joined.key, content, files))
+          .data,
+      prepareFile: async (file) =>
+        (await guestApi.prepareChatFile(joined.link, joined.key, file)).data,
+      discardFile: (id) =>
+        guestApi.discardChatFile(joined.link, joined.key, id),
+      fileLink: async (id, inline) =>
+        (await guestApi.chatFileLink(joined.link, joined.key, id, inline))
+          .data.url,
     }),
     [joined.link, joined.key],
   );
@@ -278,6 +290,7 @@ function GuestRoom({
         device={thisDevice().kind}
       >
       <MeetingChatProvider transport={chatTransport}>
+      <GuestRecording meeting={meeting}>
       {/* A guest sees hands go up, but has no account to raise one with. */}
         <HandsProvider callId="" asGuest>
           {/* A guest has the same call keys as everybody else, and nothing more. */}
@@ -286,7 +299,7 @@ function GuestRoom({
           </ShortcutsProvider>
           <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {joined.title}
+              <GuestTitle link={joined.link} initial={joined.title} />
               <GuestCount />
             </span>
             <span className="hidden rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground sm:inline">
@@ -307,6 +320,7 @@ function GuestRoom({
           <BlockedAudioPrompt compact={false} />
           <LowConnectionBanner />
           <NotesBanner asGuest source={notes} />
+          <RecordingNotice />
           {problem && (
             <p className="border-b border-border bg-destructive/10 p-2 text-center text-sm text-destructive">
               {problem}
@@ -324,6 +338,7 @@ function GuestRoom({
             <ShareUnavailableNote />
           </div>
         </HandsProvider>
+      </GuestRecording>
       </MeetingChatProvider>
       </LowConnectionProvider>
       <RoomAudioRenderer />
@@ -331,6 +346,53 @@ function GuestRoom({
       <StopTracksOnLeave />
     </LiveKitRoom>
   );
+}
+
+/** A guest is told when the meeting is recorded as everybody else is, and may leave from the prompt. */
+function GuestRecording({ meeting, children }: { meeting: GuestMeeting | undefined; children: React.ReactNode }) {
+  const room = useRoomContext();
+  const initial = meeting?.recording
+    ? { active: true, startedBy: "", startedByName: meeting.recordingStartedBy ?? "", startedAt: "" }
+    : null;
+  return (
+    <RecordingProvider callId="" initial={initial} onLeave={() => void room.disconnect()}>
+      {children}
+    </RecordingProvider>
+  );
+}
+
+/**
+ * The meeting's name in the bar. A rename reaches a guest as a packet the
+ * server sends into the room (a guest has no socket); after a reconnect the
+ * name is read again, so a rename made while the connection was down is caught
+ * up.
+ */
+function GuestTitle({ link, initial }: { link: string; initial: string }) {
+  const room = useRoomContext();
+  const [title, setTitle] = useState(initial);
+  useEffect(() => {
+    const onData = (payload: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      const next = callTitlePacket(payload, from, topic);
+      if (next) setTitle(next);
+    };
+    let live = true;
+    const onReconnected = () => {
+      guestApi
+        .meeting(link)
+        .then((res) => {
+          if (live && res.data.title) setTitle(res.data.title);
+        })
+        .catch(() => undefined);
+    };
+    room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.Reconnected, onReconnected);
+    return () => {
+      live = false;
+      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.Reconnected, onReconnected);
+    };
+  }, [room, link]);
+  return <>{title}</>;
 }
 
 function GuestCount() {

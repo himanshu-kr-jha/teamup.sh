@@ -304,6 +304,12 @@ func TestRingSkipsSomebodyFromAnotherOrganization(t *testing.T) {
 
 	broadcaster := newRecordingBroadcaster()
 	svc.SetBroadcaster(broadcaster)
+	// Section 2, criterion 1: the push and the reach check are watched too,
+	// because each is a lookup that would otherwise trust a bare user id.
+	devices := &rungDevices{}
+	svc.SetNotifier(devices)
+	reach := &orgReach{}
+	scoped := setOrgScopedReachability(t, svc, reach)
 
 	call, err := svc.CreateCall(ctx, org.ID, org.OwnerID, nil, "video", nil, nil)
 	if err != nil {
@@ -313,6 +319,27 @@ func TestRingSkipsSomebodyFromAnotherOrganization(t *testing.T) {
 		[]uuid.UUID{mate, outsider.OwnerID})
 
 	broadcaster.nothingToUser(t, outsider.OwnerID.String(), "another organization")
+
+	waitForPushTo(t, devices, mate)
+	if pushedTo(devices, outsider.OwnerID) {
+		t.Error("a push went to somebody from another organization")
+	}
+	if frames := reachFramesNaming(broadcaster, org.OwnerID.String(), outsider.OwnerID); len(frames) > 0 {
+		t.Errorf("the caller was told whether an outsider is reachable: %v", frames)
+	}
+	if scoped {
+		for _, q := range reach.questions() {
+			if q[1] == outsider.OwnerID.String() {
+				t.Errorf("the reachability check was asked about the outsider: %v", q)
+			}
+			if q[0] != org.ID.String() {
+				t.Errorf("the reachability check was asked under org %q, want the call's org %s", q[0], org.ID)
+			}
+		}
+		if len(reach.questions()) == 0 {
+			t.Error("the reachability check was never asked about the invitee from the call's own org")
+		}
+	}
 
 	var rung protocol.CallInvitedPayload
 	decodePayload(t, broadcaster.firstToUser(t, mate.String(), protocol.TypeCallInvited), &rung)

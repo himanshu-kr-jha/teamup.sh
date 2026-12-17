@@ -4,7 +4,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed
+**Status:** resolved
 
 - [x] Update LiveKit imports to use v2.7.0 API (livekit.ServerInfo, livekit.RoomServiceClient, etc.)
 - [x] Fix livekit.CreateRoomRequest, livekit.RoomRecordingRequest struct usage
@@ -15,3 +15,10 @@
 - [x] Add missing livekit import for ServerInfo if needed
 
 **Type:** task
+
+## Comments
+
+2026-12-13, audit: done.
+`go build ./...` and `go vet ./internal/calls/` pass on main.
+`internal/calls/calls.go` imports `livekit/protocol/livekit` and `server-sdk-go/v2` and uses `lksdk.RoomServiceClient` and `lksdk.EgressClient` (lines 83-84, 170-171); recording uses `RoomCompositeEgressRequest` (`internal/calls/media.go:33`).
+The `SignalRequest` and `ICE` relay code no longer exists, because browsers talk to LiveKit directly; only a no-op `HandleCallSignaling` remains (`internal/calls/calls.go:978`).

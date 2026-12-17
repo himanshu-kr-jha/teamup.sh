@@ -4,11 +4,11 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** completed — UpdateTeam now takes a per-organisation advisory lock and runs the cycle check inside the same transaction as the write (commit f9b3088). Independently re-tested: no loop in 40 concurrent attempts.
+**Status:** open (partly done, see the 2026-12-13 audit below). Earlier note: UpdateTeam now takes a per-organisation advisory lock and runs the cycle check inside the same transaction as the write (commit f9b3088). Independently re-tested: no loop in 40 concurrent attempts.
 
-- [ ] Move the ancestry check inside the same transaction as the UPDATE in `UpdateTeam`
-- [ ] Take a lock that actually orders the two writers (row locks on the teams involved, or a per-org advisory lock) — a plain `BEGIN` at READ COMMITTED does not stop this
-- [ ] Add a test that fires two opposing re-parents concurrently and asserts no cycle results
+- [x] Move the ancestry check inside the same transaction as the UPDATE in `UpdateTeam`
+- [x] Take a lock that actually orders the two writers (row locks on the teams involved, or a per-org advisory lock) — a plain `BEGIN` at READ COMMITTED does not stop this
+- [x] Add a test that fires two opposing re-parents concurrently and asserts no cycle results
 - [ ] Add a test asserting every surviving team is still reachable from a root after concurrent re-parents
 - [ ] Consider a repair path for an install that already has a loop, since nothing today can detect one
 
@@ -57,3 +57,16 @@ Three separate harms, all permanent and all silent:
 ### Reachability
 
 `PATCH /api/teams/:id` with `{"parentId": ...}` — `internal/org/routes.go:71`, admin-gated. Two administrators reorganising at the same time, one administrator's drag-and-drop UI firing two PATCHes, or a scripted bulk reorg. It does not require an attacker; a reorganisation is exactly when both requests happen.
+
+## Comments
+
+2026-12-13, audit: partly done.
+UpdateTeam runs in one transaction, takes lockTeamTree (pg_advisory_xact_lock per organization, internal/org/org.go:849 and :908), and runs requireNoCycle on that transaction (org.go:865, :983).
+Test: TestConcurrentReparentsCannotFormACycle (internal/org/reparent_race_test.go:25), 25 rounds.
+Still missing: no test asserts every team is still reachable from a root after concurrent re-parents.
+Still missing: no detection or repair path for an install that already has a loop.
+The Status line above says completed, but these two items are not done.
+
+2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 9.
+
+2026-12-13, built in the December backend hardening batch (section 9): a reachability test after concurrent moves, and migration 0066 breaks any existing loop at its oldest member.

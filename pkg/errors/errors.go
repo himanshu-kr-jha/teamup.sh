@@ -36,7 +36,10 @@ type AppError struct {
 	Code    string
 	Message string
 	Details map[string]any
-	Cause   error
+	// Fields holds a sentence per request field, keyed by its JSON name, for
+	// errors a person can fix. It is only ever sent with a client error.
+	Fields map[string]string
+	Cause  error
 }
 
 func (e *AppError) Error() string {
@@ -86,6 +89,38 @@ func GetDetails(err error) map[string]any {
 	var appErr *AppError
 	if errors.As(err, &appErr) {
 		return appErr.Details
+	}
+	return nil
+}
+
+// FieldsSummary is what a client that ignores the fields is told when more
+// than one field is wrong.
+const FieldsSummary = "Some fields need attention."
+
+// Field is an error about one field of a request, keyed by its JSON name.
+// Its message is that field's sentence.
+func Field(code, field, message string) *AppError {
+	return &AppError{Code: code, Message: message, Fields: map[string]string{field: message}}
+}
+
+// Fields is an error about several fields of a request, keyed by their JSON
+// names. With one field the message is that field's sentence, with more it is
+// FieldsSummary, so a client that does not read the fields still shows something true.
+func Fields(code string, fields map[string]string) *AppError {
+	e := &AppError{Code: code, Message: FieldsSummary, Fields: fields}
+	if len(fields) == 1 {
+		for _, m := range fields {
+			e.Message = m
+		}
+	}
+	return e
+}
+
+// GetFields returns the per-field sentences of err, or nil.
+func GetFields(err error) map[string]string {
+	var appErr *AppError
+	if errors.As(err, &appErr) {
+		return appErr.Fields
 	}
 	return nil
 }

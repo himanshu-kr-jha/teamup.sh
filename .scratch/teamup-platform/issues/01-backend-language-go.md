@@ -2,7 +2,7 @@
 
 Confirm Go as the backend language for the single-binary, WebSocket-heavy, WebRTC-signaling service. Document the rationale, key libraries (standard library, `gorilla/websocket` or `nhooyr/websocket`, `pion/webrtc` for signaling if needed, LiveKit Go SDK), and project structure conventions.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -92,4 +92,9 @@ teamup/
 - Exact WebSocket message protocol schema — ticket 03
 - LiveKit webhook handling for recording/events — ticket 02
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved, the decision is built.
+The backend is Go (go.mod, go 1.26) built as one binary, `cmd/teamup`, with the web app embedded through `//go:embed all:web/dist` in `cmd/teamup/main.go`.
+Packages live under `internal/` (auth, calls, chat, files, websocket, wizard and more) and `pkg/` (errors, protocol).
+Key libraries as used: gin for HTTP, nhooyr.io/websocket, pgx/v5, golang-migrate, zerolog, livekit server-sdk-go/v2, minio-go/v7, webpush-go, go-redis.

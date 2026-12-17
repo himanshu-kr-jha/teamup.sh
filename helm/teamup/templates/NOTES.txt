@@ -38,10 +38,11 @@ Set them under `secrets` / `config` in your values, or point
 {{- if not .Values.secrets.existingSecret }}
 {{- if not .Values.secrets.authSecret }}
 
-WARNING: secrets.authSecret is unset.
+ERROR: secrets.authSecret is unset, and the server refuses to start without it.
 
 TEAMUP_AUTH_SECRET wraps the JWT signing key that TeamUp persists in the
-database. Set it now, before anyone signs in:
+database, and seals every stored secret setting (mail password, API keys, the
+push private key). Set it now, before anyone signs in:
 
   secrets:
     authSecret: "$(openssl rand -base64 48)"

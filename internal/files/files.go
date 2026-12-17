@@ -9,7 +9,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -87,9 +86,12 @@ type Service struct {
 	maxUploadBytes     int64
 	multipartThreshold int64
 	db                 *pgxpool.Pool
-	cfg                Config
-	logger             zerolog.Logger
-	initErr            error
+	// recordingAccess is the calls service's rule for who may watch a call
+	// recording; without it every recording key is refused.
+	recordingAccess RecordingAccess
+	cfg             Config
+	logger          zerolog.Logger
+	initErr         error
 }
 
 type UploadRequest struct {
@@ -270,7 +272,7 @@ func (s *Service) GenerateUploadURL(ctx context.Context, req UploadRequest) (*Up
 	if s.presigner == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
-	if err := s.validateAccess(ctx, req); err != nil {
+	if err := s.authorizeUpload(ctx, "upload_url", req); err != nil {
 		return nil, err
 	}
 	if req.Size <= 0 {
@@ -388,7 +390,7 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 	if s.presigner == nil {
 		return "", apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
-	if err := s.validateObjectAccess(ctx, orgID, userID, objectKey); err != nil {
+	if err := s.authorizeObject(ctx, "download_url", orgID, userID, objectKey); err != nil {
 		return "", err
 	}
 	// A file that was deleted, or whose message was, is gone for everybody,
@@ -408,24 +410,7 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 		return "", apperrors.New(apperrors.CodeNotFound, "that file was deleted")
 	}
 
-	reqParams := make(url.Values)
-	if filename == "" {
-		filename = path.Base(objectKey)
-	}
-	// What a file is served as is decided here, never by whoever uploaded it:
-	// storage keeps the Content-Type the uploader sent, and files are served
-	// from the app's own address, so a page or an SVG shown in place would run
-	// with the session of whoever opened the link. Only kinds that cannot
-	// carry script are shown in place; everything else is a download.
-	if shown := inlineType(objectKey); inline && shown != "" {
-		reqParams.Set("response-content-type", shown)
-		reqParams.Set("response-content-disposition", mime.FormatMediaType("inline", map[string]string{"filename": filename}))
-	} else {
-		reqParams.Set("response-content-type", "application/octet-stream")
-		reqParams.Set("response-content-disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
-	}
-
-	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, reqParams)
+	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, servingParams(objectKey, filename, inline))
 	if err != nil {
 		return "", fmt.Errorf("presign download: %w", err)
 	}
@@ -457,24 +442,66 @@ var allowedCategories = map[string]bool{
 	"chat": true, "tasks": true, "recordings": true, "avatars": true, "exports": true,
 }
 
+// refusal is a refused access check. It reads, to everybody outside, exactly
+// as the plain error it wraps, and carries the internal word for why, which
+// only the log sees.
+type refusal struct {
+	err    *apperrors.AppError
+	reason string
+}
+
+func (r *refusal) Error() string { return r.err.Error() }
+func (r *refusal) Unwrap() error { return r.err }
+
+// denied is the uniform "access denied", with the reason it is for the log.
+// Deliberately uniform to the client: never disclose whether the object exists
+// or which part of the request was wrong.
+func denied(reason string) error {
+	return &refusal{err: apperrors.New(apperrors.CodeForbidden, "access denied"), reason: reason}
+}
+
+// logRefusal writes one warn line for a refused access check, and hands the
+// error back unchanged. It is called by the two checks themselves, so every
+// caller of them is logged without remembering to. Whatever is logged is who
+// asked and for what; never a presigned URL, a query string or a token.
+func (s *Service) logRefusal(err error, action string, fields func(*zerolog.Event)) error {
+	var r *refusal
+	if !errors.As(err, &r) {
+		return err
+	}
+	e := s.logger.Warn().Str("event", "file_access_refused").Str("action", action)
+	fields(e)
+	e.Str("reason", r.reason).Msg("a file request was refused")
+	return err
+}
+
+// authorizeUpload is validateAccess that logs a refusal. action says which
+// request this is for.
+func (s *Service) authorizeUpload(ctx context.Context, action string, req UploadRequest) error {
+	return s.logRefusal(s.validateAccess(ctx, req), action, func(e *zerolog.Event) {
+		e.Str("user_id", req.UserID).Str("org_id", req.OrgID).
+			Str("category", req.Category).Str("ref_id", req.RefID).Str("filename", req.Filename)
+	})
+}
+
 // validateAccess authorises an upload: the caller must belong to the
 // organization the object will be filed under, and must be entitled to the
 // parent the attachment hangs off.
 func (s *Service) validateAccess(ctx context.Context, req UploadRequest) error {
 	orgID, err := uuid.Parse(req.OrgID)
 	if err != nil {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("malformed_id")
 	}
 	userID, err := uuid.Parse(req.UserID)
 	if err != nil {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("malformed_id")
 	}
 	if !allowedCategories[req.Category] {
-		return apperrors.New(apperrors.CodeBadRequest, "unknown attachment category")
+		return &refusal{err: apperrors.New(apperrors.CodeBadRequest, "unknown attachment category"), reason: "unknown_category"}
 	}
 	refID, err := uuid.Parse(req.RefID)
 	if err != nil {
-		return apperrors.New(apperrors.CodeBadRequest, "invalid attachment reference")
+		return &refusal{err: apperrors.New(apperrors.CodeBadRequest, "invalid attachment reference"), reason: "malformed_ref"}
 	}
 
 	if err := s.requireOrgMember(ctx, orgID, userID); err != nil {
@@ -483,51 +510,67 @@ func (s *Service) validateAccess(ctx context.Context, req UploadRequest) error {
 	return s.requireParentAccess(ctx, orgID, userID, req.Category, refID)
 }
 
+// authorizeObject is validateObjectAccess that logs a refusal. action says
+// which request this is for.
+func (s *Service) authorizeObject(ctx context.Context, action, orgID, userID, objectKey string) error {
+	return s.logRefusal(s.validateObjectAccess(ctx, orgID, userID, objectKey), action, func(e *zerolog.Event) {
+		e.Str("user_id", userID).Str("org_id", orgID).Str("object_key", objectKey)
+	})
+}
+
 // validateObjectAccess authorises a download or a multipart completion. The
 // object key encodes the organization and parent, so it is re-derived and
 // re-checked rather than trusted.
 func (s *Service) validateObjectAccess(ctx context.Context, orgID, userID, objectKey string) error {
 	org, err := uuid.Parse(orgID)
 	if err != nil {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("malformed_id")
 	}
 	user, err := uuid.Parse(userID)
 	if err != nil {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("malformed_id")
 	}
 
 	category, refID, err := parseObjectKey(objectKey, org)
 	if err != nil {
-		// Deliberately uniform: never disclose whether the object exists or
-		// which part of the key was wrong.
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied(err.Error())
 	}
 	if err := s.requireOrgMember(ctx, org, user); err != nil {
 		return err
 	}
+	if category == "recordings" {
+		return s.requireRecordingAccess(ctx, org, user, objectKey)
+	}
 	return s.requireParentAccess(ctx, org, user, category, refID)
 }
+
+// What is wrong with an object key, as the word the log gives for it.
+var (
+	errMalformedKey    = errors.New("malformed_key")
+	errOtherOrg        = errors.New("other_org")
+	errUnknownCategory = errors.New("unknown_category")
+)
 
 // parseObjectKey validates the key's shape and confirms it belongs to org.
 // Any traversal segment or unexpected shape is rejected outright.
 func parseObjectKey(objectKey string, org uuid.UUID) (category string, refID uuid.UUID, err error) {
 	if objectKey == "" || strings.Contains(objectKey, "..") || strings.Contains(objectKey, "%") {
-		return "", uuid.Nil, fmt.Errorf("malformed object key")
+		return "", uuid.Nil, errMalformedKey
 	}
 	// org-<uuid>/<category>/<refId>/<file>
 	parts := strings.Split(objectKey, "/")
 	if len(parts) != 4 {
-		return "", uuid.Nil, fmt.Errorf("malformed object key")
+		return "", uuid.Nil, errMalformedKey
 	}
 	if parts[0] != "org-"+org.String() {
-		return "", uuid.Nil, fmt.Errorf("object belongs to another organization")
+		return "", uuid.Nil, errOtherOrg
 	}
 	if !allowedCategories[parts[1]] {
-		return "", uuid.Nil, fmt.Errorf("unknown category")
+		return "", uuid.Nil, errUnknownCategory
 	}
 	refID, err = uuid.Parse(parts[2])
 	if err != nil {
-		return "", uuid.Nil, fmt.Errorf("malformed parent reference")
+		return "", uuid.Nil, errMalformedKey
 	}
 	return parts[1], refID, nil
 }
@@ -546,7 +589,7 @@ func (s *Service) requireOrgMember(ctx context.Context, orgID, userID uuid.UUID)
 		return fmt.Errorf("check organization membership: %w", err)
 	}
 	if !ok {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("not_a_member")
 	}
 	return nil
 }
@@ -570,24 +613,24 @@ func (s *Service) requireParentAccess(ctx context.Context, orgID, userID uuid.UU
 			SELECT 1 FROM tasks WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL)`
 		args = []any{refID, orgID}
 	case "recordings":
-		query = `SELECT EXISTS (
-			SELECT 1 FROM calls WHERE id = $1 AND org_id = $2)`
-		args = []any{refID, orgID}
+		// Who may watch a recording is the calls service's rule, asked by key
+		// (requireRecordingAccess); nothing is ever uploaded here by hand.
+		return apperrors.New(apperrors.CodeForbidden, "access denied")
 	case "avatars":
 		// The reference is the user themselves; nobody may write another
 		// person's avatar.
 		if refID != userID {
-			return apperrors.New(apperrors.CodeForbidden, "access denied")
+			return denied("not_the_uploader")
 		}
 		return nil
 	case "exports":
 		// Exports are per-user artefacts keyed by the requester.
 		if refID != userID {
-			return apperrors.New(apperrors.CodeForbidden, "access denied")
+			return denied("not_the_uploader")
 		}
 		return nil
 	default:
-		return apperrors.New(apperrors.CodeBadRequest, "unknown attachment category")
+		return &refusal{err: apperrors.New(apperrors.CodeBadRequest, "unknown attachment category"), reason: "unknown_category"}
 	}
 
 	var ok bool
@@ -595,7 +638,7 @@ func (s *Service) requireParentAccess(ctx context.Context, orgID, userID uuid.UU
 		return fmt.Errorf("check %s access: %w", category, err)
 	}
 	if !ok {
-		return apperrors.New(apperrors.CodeForbidden, "access denied")
+		return denied("no_parent_access")
 	}
 	return nil
 }
@@ -657,7 +700,7 @@ type Attachment struct {
 // check as issuing the URL, so a caller cannot register a row against an
 // object they were never entitled to write.
 func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*Attachment, error) {
-	if err := s.validateAccess(ctx, UploadRequest{
+	if err := s.authorizeUpload(ctx, "record", UploadRequest{
 		OrgID:    rec.OrgID.String(),
 		UserID:   rec.UploadedBy.String(),
 		Category: rec.Category,

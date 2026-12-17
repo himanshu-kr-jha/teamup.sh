@@ -1,6 +1,6 @@
 # Your own calendar shows who else came to a standing meeting
 
-Status: ready-for-human
+Status: resolved
 Severity: Medium (privacy)
 
 Decisions 15 and 27 say only an admin, or a manager for their people, may see who else came.
@@ -35,3 +35,7 @@ Add a test that an attended occurrence on your own calendar names nobody else.
 2026-11-07, senior developer:
 `loadCalls` clears `inviteeIds` and `organizerId` on an occurrence, and keeps the list only internally for the log's rule.
 Verified: `TestAnAttendedStandingMeetingOnYourCalendarNamesNobodyElse` and the real-browser test under "ticket 22 and 31", which goes red with the fix taken out.
+
+2026-12-13, audit: done.
+`loadCalls` clears both fields for an occurrence: `base.InviteeIDs, base.OrganizerID = nil, nil` at `internal/calendar/calendar.go:595`, keeping the list only in the internal `present` field.
+Tests: `TestAnAttendedStandingMeetingOnYourCalendarNamesNobodyElse` (`internal/calendar/defects_test.go:108`) and "ticket 22 and 31" in `web/e2e/meetings.y-fixes.spec.ts:165`.

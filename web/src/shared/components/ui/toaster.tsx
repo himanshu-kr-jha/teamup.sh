@@ -129,10 +129,11 @@ export function Toaster() {
 
   return (
     <ToastProvider>
-      {toasts.map(({ id, title, description, variant }) => (
+      {toasts.map(({ id, title, description, variant, status }) => (
         <Toast
           key={id}
           variant={variant}
+          role={status ? 'status' : undefined}
           duration={variant === 'destructive' ? 8000 : 4000}
           onOpenChange={(open) => {
             if (!open) dismiss(id);

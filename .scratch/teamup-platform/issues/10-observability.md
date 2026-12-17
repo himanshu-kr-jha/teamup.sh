@@ -2,7 +2,7 @@
 
 Define observability stack: structured JSON logging (zerolog/zap) with correlation IDs, `/healthz` + `/readyz` endpoints (liveness/readiness), Prometheus metrics (RED: rate/errors/duration for HTTP, WS, DB, LiveKit; custom: active users, calls, messages), Grafana dashboards (optional, Helm), and log sampling in high-traffic paths.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -546,4 +546,10 @@ promtail:
 - **SLO/SLI definitions** (99.9% availability, <200ms p95) — v2
 - **Anomaly detection** (ML-based) — v3
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved as a decision, partly built.
+Built: zerolog JSON logs with correlation ids (`internal/observability/observability.go`), `/healthz` and `/readyz` (`cmd/teamup/main.go:774`), readiness checks (`internal/observability/readiness.go`), Prometheus RED and business metrics (`teamup_http_*`, `teamup_ws_*`, `teamup_db_*`, `teamup_active_users`, `teamup_calls_total` and more) and a ServiceMonitor in the Helm chart.
+Not built: Grafana dashboards, alerting rules and log sampling.
+`/metrics` is still unauthenticated in the app and only kept off the internet by the shipped `nginx.conf` (ticket 51 is open).
+OpenTelemetry tracing stays deferred, as decided.

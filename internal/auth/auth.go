@@ -53,7 +53,9 @@ type Config struct {
 	// without it.
 	SigningKeySecret string
 	AccessTokenTTL   time.Duration
-	RefreshTokenTTL  time.Duration
+	// RefreshTokenTTL is how long a refresh token lasts unused. Zero means 30
+	// days.
+	RefreshTokenTTL time.Duration
 	// InsecureCookies drops the Secure flag from auth cookies.
 	//
 	// A browser will not store a Secure cookie sent over plain HTTP — except
@@ -134,15 +136,25 @@ type RefreshToken struct {
 	CreatedAt time.Time
 }
 
+// LinkedIdentity says a person is a given subject at a given sign-in provider.
+// The provider's own tokens are deliberately not kept: nothing reads them back,
+// and a backup should not carry working tokens for somebody else's service.
 type LinkedIdentity struct {
-	UserID       uuid.UUID
-	Provider     string
-	ProviderID   string
-	Email        string
-	AccessToken  string
-	RefreshToken string
-	IDToken      string
-	UpdatedAt    time.Time
+	UserID     uuid.UUID
+	Provider   string
+	ProviderID string
+	Email      string
+	UpdatedAt  time.Time
+}
+
+// defaultRefreshTokenTTL is what a Config that does not say gets.
+const defaultRefreshTokenTTL = 30 * 24 * time.Hour
+
+func (s *Service) refreshTokenTTL() time.Duration {
+	if s.cfg.RefreshTokenTTL <= 0 {
+		return defaultRefreshTokenTTL
+	}
+	return s.cfg.RefreshTokenTTL
 }
 
 // NewService builds the auth service, loading the deployment's signing key
@@ -244,7 +256,7 @@ func hashRefreshToken(token string) string {
 // refers to the same session; otherwise access-token validation looks up a
 // session that has no stored token and rejects every request.
 func (s *Service) GenerateRefreshToken(ctx context.Context, user *User, sessionID, ua, ip string) (*RefreshToken, string, error) {
-	rt, tokenString, err := newRefreshToken(user, sessionID, ua, ip, s.cfg.RefreshTokenTTL)
+	rt, tokenString, err := newRefreshToken(user, sessionID, ua, ip, s.refreshTokenTTL())
 	if err != nil {
 		return nil, "", err
 	}
@@ -355,7 +367,7 @@ func (s *Service) RefreshAccessToken(ctx context.Context, refreshToken, ua, ip s
 
 	// Rotation starts a new session so the previous access token stops being
 	// accepted along with the refresh token it was paired with.
-	newRT, newRawToken, err := newRefreshToken(user, uuid.New().String(), ua, ip, s.cfg.RefreshTokenTTL)
+	newRT, newRawToken, err := newRefreshToken(user, uuid.New().String(), ua, ip, s.refreshTokenTTL())
 	if err != nil {
 		return nil, err
 	}
@@ -557,7 +569,7 @@ func (s *Service) SetAuthCookies(w http.ResponseWriter, tokens *TokenPair) {
 		HttpOnly: true,
 		Secure:   s.cookieSecure(),
 		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(s.cfg.RefreshTokenTTL.Seconds()),
+		MaxAge:   int(s.refreshTokenTTL().Seconds()),
 	})
 }
 
@@ -630,6 +642,10 @@ func (s *Service) AuthMiddleware() gin.HandlerFunc {
 		c.Set("auth_provider", claims.AuthProvider)
 		c.Set("id_token", claims.IDToken)
 		c.Set("must_change_password", claims.MustChangePassword)
+
+		// Every line logged for the rest of this request says who it was for.
+		ctx := observability.WithUserID(c.Request.Context(), claims.UserID)
+		c.Request = c.Request.WithContext(observability.WithOrgID(ctx, claims.OrgID))
 
 		// What their roles let them do, as the roles are now. Failing closed:
 		// a person whose permissions cannot be read gets none.
@@ -957,37 +973,30 @@ func (s *Service) isSessionRevoked(ctx context.Context, sessionID string) (bool,
 
 func (s *Service) getLinkedIdentity(ctx context.Context, provider, providerID string) (*LinkedIdentity, error) {
 	var li LinkedIdentity
-	var email, at, rtok, idt *string
+	var email *string
 	err := s.db.QueryRow(ctx, `
-		SELECT user_id, provider, provider_id, email, access_token, refresh_token, id_token, updated_at
+		SELECT user_id, provider, provider_id, email, updated_at
 		FROM linked_identities WHERE provider = $1 AND provider_id = $2
-	`, provider, providerID).Scan(&li.UserID, &li.Provider, &li.ProviderID,
-		&email, &at, &rtok, &idt, &li.UpdatedAt)
+	`, provider, providerID).Scan(&li.UserID, &li.Provider, &li.ProviderID, &email, &li.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
 		}
 		return nil, err
 	}
-	for dst, src := range map[*string]*string{
-		&li.Email: email, &li.AccessToken: at, &li.RefreshToken: rtok, &li.IDToken: idt,
-	} {
-		if src != nil {
-			*dst = *src
-		}
+	if email != nil {
+		li.Email = *email
 	}
 	return &li, nil
 }
 
 func (s *Service) upsertLinkedIdentity(ctx context.Context, li *LinkedIdentity) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO linked_identities (user_id, provider, provider_id, email, access_token, refresh_token, id_token, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+		INSERT INTO linked_identities (user_id, provider, provider_id, email, updated_at)
+		VALUES ($1, $2, $3, $4, NOW())
 		ON CONFLICT (user_id, provider) DO UPDATE
-		SET provider_id = EXCLUDED.provider_id, email = EXCLUDED.email,
-		    access_token = EXCLUDED.access_token, refresh_token = EXCLUDED.refresh_token,
-		    id_token = EXCLUDED.id_token, updated_at = NOW()
-	`, li.UserID, li.Provider, li.ProviderID, li.Email, li.AccessToken, li.RefreshToken, li.IDToken)
+		SET provider_id = EXCLUDED.provider_id, email = EXCLUDED.email, updated_at = NOW()
+	`, li.UserID, li.Provider, li.ProviderID, li.Email)
 	return err
 }
 

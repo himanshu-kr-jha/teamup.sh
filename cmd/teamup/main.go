@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -20,9 +20,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
+	nhws "nhooyr.io/websocket"
 
 	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/calendar"
@@ -45,6 +47,7 @@ import (
 	"github.com/teamup/teamup/internal/tasks"
 	"github.com/teamup/teamup/internal/websocket"
 	"github.com/teamup/teamup/internal/wizard"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
 )
 
@@ -68,7 +71,6 @@ type combinedService struct {
 		HandleCallInvite(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message)
 		HandleCallAccept(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message)
 		HandleCallDecline(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message)
-		HandleCallSignaling(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message)
 	}
 }
 
@@ -104,10 +106,6 @@ func (s *combinedService) HandleCallDecline(ctx context.Context, conn websocket.
 	s.callsService.HandleCallDecline(ctx, conn, msg)
 }
 
-func (s *combinedService) HandleCallSignaling(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message) {
-	s.callsService.HandleCallSignaling(ctx, conn, msg)
-}
-
 // Version info (set via ldflags)
 var (
 	version = "dev"
@@ -126,6 +124,10 @@ type DatabaseConfig struct {
 	DatabaseURL string `env:"TEAMUP_DATABASE_URL,required"`
 }
 
+// serverWriteTimeout is how long the server gives a handler to answer. The bulk
+// import sizes its work from it, so it is named once.
+const serverWriteTimeout = 30 * time.Second
+
 // Config is what the running server needs. Everything required here is
 // required at boot deliberately: an instance missing a service credential
 // should fail immediately and visibly, not at the first request that reaches
@@ -138,6 +140,11 @@ type Config struct {
 	Port        string `env:"TEAMUP_PORT" envDefault:"8080"`
 	Environment string `env:"TEAMUP_ENV" envDefault:"development"`
 	LogLevel    string `env:"TEAMUP_LOG_LEVEL" envDefault:"info"`
+
+	// Where /metrics is served: a listener of its own, so the app port never
+	// shows user counts or error rates to whoever can reach it. Loopback by
+	// default; the Helm chart opens it inside the cluster for the scraper.
+	MetricsAddr string `env:"TEAMUP_METRICS_ADDR" envDefault:"127.0.0.1:9091"`
 
 	// How long SIGTERM is given to finish in-flight requests and close
 	// WebSocket sessions before the process leaves regardless. Keep it below
@@ -189,6 +196,20 @@ type Config struct {
 	// calls.DefaultMaxCallParticipants for why this is not a media limit.
 	MaxCallParticipants int `env:"TEAMUP_MAX_CALL_PARTICIPANTS" envDefault:"200"`
 
+	// Call recording. Off unless this server runs LiveKit Egress (see
+	// docs/DEPLOYMENT.md, "Recording"); each organization then turns it on for
+	// itself. At most this many calls are recorded at once, each for at most
+	// this many minutes.
+	RecordingEnabled       bool `env:"TEAMUP_RECORDING_ENABLED" envDefault:"false"`
+	RecordingMaxConcurrent int  `env:"TEAMUP_RECORDING_MAX_CONCURRENT" envDefault:"1"`
+	RecordingMaxMinutes    int  `env:"TEAMUP_RECORDING_MAX_MINUTES" envDefault:"180"`
+	// Where the recorder uploads to, when it reaches the bucket at another
+	// address than this server, as a URL. Empty: the same address.
+	RecordingStorageEndpoint string `env:"TEAMUP_RECORDING_STORAGE_ENDPOINT"`
+	// Where the recorder (LiveKit Egress) answers its health check, for the
+	// status page. Empty leaves the recorder off the page.
+	RecorderHealthURL string `env:"TEAMUP_RECORDER_HEALTH_URL"`
+
 	// Auth
 	AuthIssuer   string `env:"TEAMUP_AUTH_ISSUER" envDefault:"teamup"`
 	AuthAudience string `env:"TEAMUP_AUTH_AUDIENCE" envDefault:"teamup-api"`
@@ -197,6 +218,13 @@ type Config struct {
 	// deployment has started with it, it has to keep being set, because the
 	// stored key cannot be read back without it.
 	AuthSecret string `env:"TEAMUP_AUTH_SECRET"`
+	// How long a refresh token lasts without being used. Each refresh issues a
+	// new one with the full lifetime, so this is an idle limit: a session used
+	// at least once in this time never ends by itself.
+	//
+	// Kept as the text the operator wrote and parsed by refreshTokenTTL, so that
+	// a value that is not a duration is reported under its own name.
+	RefreshTokenTTLText string `env:"TEAMUP_REFRESH_TOKEN_TTL" envDefault:"720h"`
 
 	// Base URL for redirects
 	BaseURL string `env:"TEAMUP_BASE_URL" envDefault:"http://localhost:8080"`
@@ -290,6 +318,16 @@ type Config struct {
 	SetupLiveKitAPISecret string `env:"TEAMUP_SETUP_LIVEKIT_API_SECRET"`
 }
 
+// refreshTokenTTL is TEAMUP_REFRESH_TOKEN_TTL as a duration. Validate has
+// already refused anything unusable; the default stands in for it here so that
+// a Config built without validation behaves as a default server.
+func (c *Config) refreshTokenTTL() time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(c.RefreshTokenTTLText)); err == nil {
+		return d
+	}
+	return defaultRefreshTokenTTL
+}
+
 // AuthConfig returns the auth service configuration
 func (c *Config) AuthConfig() auth.Config {
 	return auth.Config{
@@ -305,9 +343,9 @@ func (c *Config) AuthConfig() auth.Config {
 		CustomClientID: c.CustomClientID,
 		CustomSecret:   c.CustomClientSecret,
 		AccessTokenTTL: 15 * time.Minute,
-		// 30 days, per the OIDC decision: a week meant signing in again every
-		// Monday morning.
-		RefreshTokenTTL:  30 * 24 * time.Hour,
+		// 30 days unless the operator says otherwise: a week meant signing in
+		// again every Monday morning.
+		RefreshTokenTTL:  c.refreshTokenTTL(),
 		SigningKeySecret: c.AuthSecret,
 		InsecureCookies:  c.InsecureCookies,
 	}
@@ -330,6 +368,12 @@ func (c *Config) CallsConfig() calls.Config {
 		StorageRegion:    c.MinIORegion,
 
 		MaxCallParticipants: c.MaxCallParticipants,
+
+		RecordingEnabled:       c.RecordingEnabled,
+		RecordingMaxConcurrent: c.RecordingMaxConcurrent,
+		RecordingMaxMinutes:    c.RecordingMaxMinutes,
+
+		RecordingStorageEndpoint: c.RecordingStorageEndpoint,
 	}
 }
 
@@ -367,7 +411,7 @@ func main() {
 		Use:   "teamup",
 		Short: "TeamUp - Self-hosted Collaboration Platform",
 		Run: func(cmd *cobra.Command, args []string) {
-			cmd.Help()
+			_ = cmd.Help()
 		},
 	}
 
@@ -418,7 +462,7 @@ func main() {
 		Use:   "wizard",
 		Short: "Setup wizard utilities",
 		Run: func(cmd *cobra.Command, args []string) {
-			cmd.Help()
+			_ = cmd.Help()
 		},
 	}
 
@@ -499,7 +543,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("redis connect: %w", err)
 	}
-	defer redisClient.Close()
+	defer func() { _ = redisClient.Close() }() // nothing to recover if closing fails
 	logger.Info().Msg("Redis connected")
 
 	// Initialize services
@@ -518,6 +562,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
+	// A recording's file is the calls service's to hand out and delete: it
+	// decides who may watch one, and the files service holds the bucket.
+	filesService.SetRecordingAccess(callsService)
+	callsService.SetRecordingStore(filesService)
+	// So are the pictures and files shared in a meeting's chat: guests share
+	// them too, and the calls service decides who may open one.
+	callsService.SetMeetingFileStore(filesService)
 	notificationsService := notifications.NewService(dbPool, redisClient, cfg.NotificationsConfig())
 	presenceService := presence.NewService(redisClient)
 	presenceService.SetDB(dbPool)
@@ -532,6 +583,18 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Without this every service logs to a nil writer, so the fail-closed
 	// paths that deny access on error do so silently.
 	orgService.SetLogger(logger)
+	// Secret settings are sealed at rest under TEAMUP_AUTH_SECRET. Rows written
+	// before that existed are plain, and are sealed once here.
+	if err := orgService.SetConfigSecret(cfg.AuthSecret); err != nil {
+		return fmt.Errorf("TEAMUP_AUTH_SECRET: %w", err)
+	}
+	resealCtx, cancelReseal := context.WithTimeout(context.Background(), 30*time.Second)
+	if sealed, err := orgService.ResealSecretConfigs(resealCtx); err != nil {
+		logger.Error().Err(err).Msg("could not seal the stored secret settings")
+	} else if sealed > 0 {
+		logger.Info().Int("rows", sealed).Msg("sealed stored secret settings that were still in the clear")
+	}
+	cancelReseal()
 	chatService.SetLogger(logger)
 	callsService.SetLogger(logger)
 	filesService.SetLogger(logger)
@@ -716,6 +779,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// is reported below, where the frontend is read for serving.
 	page, _ := webFS.ReadFile("web/dist/index.html")
 	router.Use(securityHeaders(contentSecurityPolicy(page, filesService.PublicOrigin(), cfg.LiveKitURL, cfg.GitHubWebURL)))
+	// Before the logger, so every access line carries the request id nginx logs.
+	router.Use(observability.CorrelationIDMiddleware())
 	router.Use(observability.GinLogger(logger))
 	router.Use(observability.GinMetrics())
 	// Limits per address apply to everything; limits per person once the
@@ -744,12 +809,23 @@ func runServer(cmd *cobra.Command, args []string) error {
 	readiness := observability.NewReadiness(readyDeps...)
 	readyHandler := readiness.Handler
 
+	// The recorder is on the status page of a server that records, but not in
+	// readiness: an instance whose recorder is down still serves everything else.
+	var recorder *observability.Readiness
+	if cfg.RecordingEnabled && cfg.RecorderHealthURL != "" {
+		recorder = observability.NewReadiness(observability.HTTPCheck("recorder", cfg.RecorderHealthURL))
+	}
+
 	// The public status page reads the same checks, and keeps a day of them.
 	statusService := status.NewService(func(ctx context.Context) map[string]bool {
 		resp, _ := readiness.Evaluate(ctx)
-		out := make(map[string]bool, len(resp.Checks))
+		out := make(map[string]bool, len(resp.Checks)+1)
 		for name, check := range resp.Checks {
 			out[name] = check.Status == "pass"
+		}
+		if recorder != nil {
+			_, up := recorder.Evaluate(ctx)
+			out["recorder"] = up
 		}
 		return out
 	}, status.NewRedisStore(redisClient), logger)
@@ -775,7 +851,6 @@ func runServer(cmd *cobra.Command, args []string) error {
 	router.GET("/readyz", readyHandler)
 	router.GET("/healthz/live", observability.LiveHandler)
 	router.GET("/healthz/ready", readyHandler)
-	router.GET("/metrics", observability.MetricsHandler)
 
 	// Static files (embedded frontend)
 	subFS, _ := fs.Sub(webFS, "web/dist")
@@ -819,6 +894,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			org.RegisterRoutes(protected, orgService, func(h *org.Handler) {
 				h.SetMailer(mailService)
 				h.SetLogger(logger)
+				h.SetWriteTimeout(serverWriteTimeout)
 			})
 			chat.RegisterRoutes(protected, chatService)
 			calls.RegisterRoutes(protected, callsService)
@@ -851,19 +927,19 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// browser asks for /livekit here instead. Without this the app would need
 	// nginx in front of it before a call could work at all.
 	if target := liveKitProxyTarget(cfg.LiveKitURL); target != nil {
-		proxy := httputil.NewSingleHostReverseProxy(target)
-		director := proxy.Director
-		proxy.Director = func(r *http.Request) {
-			director(r)
-			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/livekit")
-			if r.URL.Path == "" {
-				r.URL.Path = "/"
-			}
-			// LiveKit checks the Host it was reached on; passing the tunnel's
-			// host through makes it reject the handshake.
-			r.Host = target.Host
-			// The call server needs its own token, not the person's session.
-			r.Header.Del("Cookie")
+		proxy := &httputil.ReverseProxy{
+			Rewrite: func(pr *httputil.ProxyRequest) {
+				// To the call server's address, under the Host it expects:
+				// LiveKit checks the Host it was reached on, and passing the
+				// tunnel's host through makes it reject the handshake.
+				pr.SetURL(target)
+				pr.Out.URL.Path = strings.TrimPrefix(pr.Out.URL.Path, "/livekit")
+				if pr.Out.URL.Path == "" {
+					pr.Out.URL.Path = "/"
+				}
+				// The call server needs its own token, not the person's session.
+				pr.Out.Header.Del("Cookie")
+			},
 		}
 		proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
 			logger.Warn().Err(err).Msg("could not reach LiveKit")
@@ -902,10 +978,28 @@ func runServer(cmd *cobra.Command, args []string) error {
 		Addr:         ":" + cfg.Port,
 		Handler:      router,
 		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
+		WriteTimeout: serverWriteTimeout,
 		IdleTimeout:  120 * time.Second,
 	}
 
+	// /metrics lives on a listener of its own, so reaching the app port never
+	// shows user counts or error rates. A port that cannot be bound costs the
+	// metrics, not the server: people can still work, and the log says why.
+	metricsSrv := &http.Server{ReadHeaderTimeout: 10 * time.Second}
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", promhttp.Handler())
+	metricsSrv.Handler = metricsMux
+	if metricsListener, err := net.Listen("tcp", cfg.MetricsAddr); err != nil {
+		logger.Error().Err(err).Str("addr", cfg.MetricsAddr).Msg("could not listen for metrics; /metrics is not served")
+	} else {
+		go func() {
+			logger.Info().Str("addr", metricsListener.Addr().String()).Msg("Metrics listening")
+			if err := metricsSrv.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error().Err(err).Msg("metrics listener stopped")
+			}
+		}()
+	}
+	defer func() { _ = metricsSrv.Close() }() // nothing to recover if closing fails
 	// Access people already hold on GitHub and Bitbucket is looked at again
 	// now and then, so what TeamUp shows does not drift from what is there.
 	findCtx, stopFinding := context.WithCancel(context.Background())
@@ -950,10 +1044,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 				removed, err := filesService.SweepAbandonedUploads(sweepCtx, keepFor)
 				if err != nil {
 					logger.Warn().Err(err).Msg("could not sweep abandoned uploads")
-					continue
-				}
-				if removed > 0 {
+				} else if removed > 0 {
 					logger.Info().Int("count", removed).Msg("removed uploads that were never sent")
+				}
+				// Files added to a meeting's chat and never sent, likewise.
+				removed, err = callsService.SweepUnsentMeetingFiles(sweepCtx, keepFor)
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not sweep unsent meeting files")
+				} else if removed > 0 {
+					logger.Info().Int("count", removed).Msg("removed meeting files that were never sent")
 				}
 			}
 		}
@@ -972,6 +1071,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go callsService.RunVanishedRoomSweep(sweepCtx, 5*time.Minute)
 	// A ring into a call that a restart cut short still ends as unanswered.
 	go callsService.RunExpiredRingSweep(sweepCtx, 15*time.Second)
+	// Recordings of empty rooms, too long or never confirmed stop by themselves,
+	// lost ones are marked failed, and expired ones are deleted. One replica
+	// at a time.
+	go callsService.RunRecordingSweep(sweepCtx, time.Minute)
 	// Stand-ups ring everybody they are for as they start.
 	go callsService.RunStandingRings(sweepCtx, 15*time.Second)
 	// What the status page shows for the last day. Every replica records four
@@ -1028,11 +1131,18 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// WebSocket sessions first, and while the database and Redis are still
 	// open: ending a session unregisters it from the hub, which writes the
 	// user's presence and tells their colleagues they have gone.
+	//
+	// Each client is told the server is going away before its session is
+	// cancelled, so it sees a close frame (1001) rather than a dropped socket.
+	wsHub.CloseAll(drainCtx, nhws.StatusGoingAway, "server restarting")
 	if closed := sessions.CloseAll(); closed > 0 {
 		logger.Info().Int("sessions", closed).Msg("Closing WebSocket sessions")
 	}
 
 	shutdownErr := srv.Shutdown(drainCtx)
+	if err := metricsSrv.Shutdown(drainCtx); err != nil {
+		logger.Warn().Err(err).Msg("metrics listener did not close cleanly")
+	}
 
 	// The note-taker saves what it has heard in each call and hands the call
 	// to whichever server comes next, while the database is still open.
@@ -1190,28 +1300,6 @@ func runAutoSetup(ctx context.Context, wizardService autoSetupService, cfg Confi
 	return nil
 }
 
-func getContentType(filename string) string {
-	ext := strings.ToLower(filepath.Ext(filename))
-	switch ext {
-	case ".js":
-		return "application/javascript"
-	case ".css":
-		return "text/css"
-	case ".json", ".webmanifest":
-		return "application/json"
-	case ".png":
-		return "image/png"
-	case ".svg":
-		return "image/svg+xml"
-	case ".ico":
-		return "image/x-icon"
-	case ".map":
-		return "application/json"
-	default:
-		return "application/octet-stream"
-	}
-}
-
 func connectRedis(url string) (*redis.Client, error) {
 	opts, err := redis.ParseURL(url)
 	if err != nil {
@@ -1235,7 +1323,17 @@ func (p redisPinger) Ping(ctx context.Context) error { return p.client.Ping(ctx)
 // loadStoredVAPIDKeys reads the keypair the setup wizard persisted with the
 // organization and hands it to the notifications service. Single-tenant, so
 // the first organization is the instance's organization.
+//
+// A server left with no keys at all cannot send a phone push, and used to say
+// so at Info, which looks healthy. It now says so once, at Warn.
 func loadStoredVAPIDKeys(ctx context.Context, orgService *org.Service, notifier *notifications.Service, logger zerolog.Logger) {
+	useStoredVAPIDKeys(ctx, orgService, notifier, logger)
+	if !notifier.HasVAPIDKeys() {
+		logger.Warn().Msg("Web push is off: set TEAMUP_VAPID_PUBLIC_KEY and TEAMUP_VAPID_PRIVATE_KEY, or finish setup so keys are generated")
+	}
+}
+
+func useStoredVAPIDKeys(ctx context.Context, orgService *org.Service, notifier *notifications.Service, logger zerolog.Logger) {
 	complete, err := orgService.IsSetupComplete(ctx)
 	if err != nil {
 		logger.Warn().Err(err).Msg("Could not check setup status for VAPID keys")
@@ -1256,7 +1354,11 @@ func loadStoredVAPIDKeys(ctx context.Context, orgService *org.Service, notifier 
 		PrivateKey string `json:"private_key"`
 	}
 	if err := orgService.GetConfigInto(ctx, orgID, "vapid", &keys); err != nil {
-		logger.Info().Msg("No stored VAPID keys; web push uses environment configuration")
+		if errors.Is(err, apperrors.ErrNotFound) {
+			logger.Info().Msg("No stored VAPID keys; web push uses environment configuration")
+		} else {
+			logger.Warn().Err(err).Msg("Could not read the stored VAPID keys")
+		}
 		return
 	}
 	notifier.SetVAPIDKeys(keys.PublicKey, keys.PrivateKey)

@@ -2,7 +2,7 @@
 
 Define PWA offline strategy: Service Worker caching strategy (Cache-First for static assets, Stale-While-Revalidate for API GET, Network-Only for mutations), IndexedDB schema for offline read (chats, tasks, user list), optimistic write queue (outbox pattern with background sync), conflict resolution on reconnect, and "offline banner" UX.
 
-Status: claimed
+Status: resolved
 
 ## Answer
 
@@ -537,4 +537,9 @@ async function cleanupOldMessages() {
 - **Selective sync** (only starred channels/projects) — v2
 - **Conflict UI** (show diff for task conflicts) — v2
 
-Status: resolved
+## Comments
+
+2026-12-13, audit: resolved as a decision, but most of it is not built.
+Built: an installable worker from vite-plugin-pwa (`web/vite.config.ts`), precached static assets, API GETs cached NetworkFirst (not StaleWhileRevalidate, which served stale data), mutations NetworkOnly, an update prompt (`web/src/sw/register.ts`) and an offline banner (`web/src/shared/components/OfflineBanner.tsx`).
+Not built: the IndexedDB stores (`idb` is a dependency but nothing imports it), the outbox with temporary ids, Background Sync and conflict handling.
+Offline, the app can show recently cached screens and cannot send anything.

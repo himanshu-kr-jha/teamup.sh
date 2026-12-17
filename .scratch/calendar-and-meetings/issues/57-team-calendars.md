@@ -1,6 +1,6 @@
 # A manager sees the calendars of the people under them
 
-Status: ready-for-human
+Status: resolved
 
 ## What
 
@@ -46,3 +46,8 @@ Browser: `web/e2e/meetings.y-team-calendars.spec.ts` (picker by team, banner, re
 Looked at on a computer and a phone, light and dark: a long name in the banner now wraps instead of cutting off "read-only", the picker has its own row on a phone, and a refused link shows no empty grid.
 Also fixed: Vitest picked the time-zone test files by a glob that misses a checkout under a dot folder, so they ran in one zone and one failed; every file now runs in its own process.
 Not verified: a person on two of your teams is listed once (tested in Go only), and a very long team list in the picker (it scrolls, as every select does).
+
+2026-12-13, audit: done.
+`internal/tasks/tasks.go:568` (`Reports`), `internal/calendar/calendar.go:204-211` (403 without `HasAuthorityOver`, which `meetings.all` passes via `routes.go:46-47`), `:287` (`Viewable`), and `internal/calendar/routes.go:26` (`GET /calendar/people`).
+Read-only in the web app: `CalendarPage.tsx:354-355` offers no empty-slot click and `:362` passes `own` to `EventDialog`; the banner is at `CalendarPage.tsx:273-285`.
+Tests: `internal/calendar/team_calendars_test.go` (TestWhoseCalendarSomebodyMayOpen, TestAReportsCalendarIsReadOnlyForTheirManager, TestThePickerOffersExactlyTheCalendarsThatOpen), `web/src/features/calendar/people.test.ts`, and `web/e2e/meetings.y-team-calendars.spec.ts`.

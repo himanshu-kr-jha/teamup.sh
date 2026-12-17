@@ -49,6 +49,18 @@ type Config struct {
 	// is created, and one more than how many people a channel call rings.
 	// Zero means DefaultMaxCallParticipants.
 	MaxCallParticipants int
+
+	// Whether this server can record at all (TEAMUP_RECORDING_ENABLED), how
+	// many calls it records at once (0 means 1) and the longest a recording
+	// may run, in minutes (0 means 180). Each organization still turns
+	// recording on for itself; see recording.go.
+	RecordingEnabled       bool
+	RecordingMaxConcurrent int
+	RecordingMaxMinutes    int
+	// RecordingStorageEndpoint is where the recorder reaches the bucket, when
+	// that is not where this server does (TEAMUP_RECORDING_STORAGE_ENDPOINT):
+	// a URL such as http://minio:9000. Empty means the same place.
+	RecordingStorageEndpoint string
 }
 
 // ErrCallOver is somebody asking to join a call that has ended and cannot reopen.
@@ -112,6 +124,11 @@ type Service struct {
 	// What this service asks of LiveKit, replaceable so that a test can stand in for
 	// the server, and for the moment it answers. Nil means the real one.
 	media mediaServer
+	// recordings is where recordings' files are read and deleted; see recording.go.
+	recordings RecordingStore
+	// meetingFiles is where files shared in a meeting's chat are kept; see
+	// meeting_files.go. Nil means files cannot be shared, and text still can.
+	meetingFiles MeetingFileStore
 }
 
 // Serialised straight onto the wire by the create handler, so the tags have to
@@ -131,8 +148,6 @@ type Call struct {
 	StartedAt       *time.Time `json:"startedAt,omitempty"`
 	EndedAt         *time.Time `json:"endedAt,omitempty"`
 	DurationSeconds *int       `json:"durationSeconds,omitempty"`
-	RecordingURL    *string    `json:"recordingUrl,omitempty"`
-	RecordingStatus *string    `json:"recordingStatus,omitempty"`
 	CreatedBy       uuid.UUID  `json:"createdBy"`
 	CreatedAt       time.Time  `json:"createdAt"`
 	UpdatedAt       time.Time  `json:"updatedAt"`
@@ -485,7 +500,7 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 	names := s.namesFor(ctx, call.OrgID, call.ID, invitees)
 	for _, invitee := range invitees {
 		// Their own name, so the panel they arrive on is labelled properly.
-		token, err := s.GenerateToken(ctx, call.RoomName, invitee.String(), s.DisplayName(ctx, invitee), true, true)
+		token, err := s.GenerateToken(ctx, call.RoomName, invitee.String(), s.DisplayName(ctx, call.OrgID, invitee), true, true)
 		if err != nil {
 			s.logger.Warn().Err(err).Msg("could not mint a token for a call invitee")
 			continue
@@ -510,7 +525,7 @@ func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName str
 		s.broadcaster.BroadcastToUser(callerID, protocol.NewMessage("call.reach", map[string]any{
 			"callId":    call.ID.String(),
 			"userId":    invitee.String(),
-			"reachable": s.isReachable(invitee.String()),
+			"reachable": s.isReachable(call.OrgID, invitee.String()),
 		}))
 	}
 }
@@ -663,106 +678,6 @@ func (s *Service) OtherDevices(ctx context.Context, roomName string, userID uuid
 	return out
 }
 
-// StartRecording asks LiveKit's Egress service to composite the room and write
-// the result into the organization's object storage. The file lands under the
-// same org-scoped prefix as every other attachment, so the existing access
-// checks apply to it unchanged.
-//
-// Retention is deliberately not implemented: the platform spec parks it as
-// undecided, so recordings are kept until someone removes them.
-func (s *Service) StartRecording(ctx context.Context, orgID, callID uuid.UUID) (*CallModel, error) {
-	call, err := s.GetCall(ctx, orgID, callID)
-	if err != nil {
-		return nil, err
-	}
-	if call.Status == "ended" {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "the call has already ended")
-	}
-	if call.RecordingStatus != nil && *call.RecordingStatus == "recording" {
-		return nil, apperrors.New(apperrors.CodeConflict, "this call is already being recorded")
-	}
-	if s.media == nil && s.egressService == nil {
-		return nil, apperrors.New(apperrors.CodeUnavailable, "recording is not configured on this instance")
-	}
-	if s.cfg.StorageBucket == "" {
-		return nil, apperrors.New(apperrors.CodeUnavailable, "recording storage is not configured")
-	}
-
-	// A meeting or an occurrence can reopen on the same row and be recorded again,
-	// which must not replace the first file.
-	objectKey := fmt.Sprintf("org-%s/recordings/%s/%s-%d.mp4", orgID, callID, callID, s.clock().UnixNano())
-	egressID, err := s.mediaOf().StartRecording(ctx, &livekit.RoomCompositeEgressRequest{
-		RoomName: call.RoomName,
-		Layout:   "grid",
-		Output: &livekit.RoomCompositeEgressRequest_File{
-			File: &livekit.EncodedFileOutput{
-				FileType: livekit.EncodedFileType_MP4,
-				Filepath: objectKey,
-				Output: &livekit.EncodedFileOutput_S3{
-					S3: &livekit.S3Upload{
-						AccessKey:      s.cfg.StorageAccessKey,
-						Secret:         s.cfg.StorageSecretKey,
-						Endpoint:       s.storageEndpointURL(),
-						Bucket:         s.cfg.StorageBucket,
-						ForcePathStyle: true,
-						Region:         s.storageRegion(),
-					},
-				},
-			},
-		},
-	})
-	if err != nil {
-		// Leave the call untouched: a failed start must surface a real error
-		// rather than a silent success.
-		return nil, fmt.Errorf("start recording: %w", err)
-	}
-
-	if _, err := s.db.Exec(ctx, `
-		UPDATE calls SET recording_status = 'recording', recording_url = $3, updated_at = NOW()
-		WHERE id = $1 AND org_id = $2
-	`, callID, orgID, objectKey); err != nil {
-		return nil, fmt.Errorf("record recording state: %w", err)
-	}
-	s.logger.Info().Str("call", callID.String()).Str("egress", egressID).Msg("recording started")
-
-	if s.broadcaster != nil {
-		s.broadcaster.BroadcastToChannel(callID.String(), protocol.NewMessage(
-			protocol.TypeCallSignalingRelay, map[string]any{"callId": callID.String(), "recording": true}), "")
-	}
-	return s.GetCall(ctx, orgID, callID)
-}
-
-// StopRecording finalises the file. Ending the call does this too, so a
-// recording is never left dangling.
-func (s *Service) StopRecording(ctx context.Context, orgID, callID uuid.UUID) error {
-	call, err := s.GetCall(ctx, orgID, callID)
-	if err != nil {
-		return err
-	}
-	if call.RecordingStatus == nil || *call.RecordingStatus != "recording" {
-		return nil
-	}
-	if s.egressService != nil {
-		list, err := s.egressService.ListEgress(ctx, &livekit.ListEgressRequest{RoomName: call.RoomName})
-		if err != nil {
-			s.logger.Warn().Err(err).Msg("could not list egress to stop recording")
-		} else {
-			for _, info := range list.Items {
-				if _, err := s.egressService.StopEgress(ctx, &livekit.StopEgressRequest{EgressId: info.EgressId}); err != nil {
-					s.logger.Warn().Err(err).Str("egress", info.EgressId).Msg("stop egress failed")
-				}
-			}
-		}
-	}
-	if _, err := s.db.Exec(ctx, `
-		UPDATE calls SET recording_status = 'completed', updated_at = NOW()
-		WHERE id = $1 AND org_id = $2
-	`, callID, orgID); err != nil {
-		return fmt.Errorf("finalise recording: %w", err)
-	}
-	return nil
-}
-
 // storageRegion is the bucket's region, or MinIO's default when none is set.
 func (s *Service) storageRegion() string {
 	if s.cfg.StorageRegion == "" {
@@ -891,7 +806,7 @@ func (s *Service) HandleCallInvite(ctx context.Context, conn websocket.WSConnect
 	if s.broadcaster != nil {
 		for _, invitee := range invitees {
 			inviteeToken, _ := s.GenerateToken(ctx, call.RoomName, invitee.String(),
-				s.DisplayName(ctx, invitee), true, true)
+				s.DisplayName(ctx, orgID, invitee), true, true)
 			s.broadcaster.BroadcastToUser(invitee.String(), protocol.NewMessage(protocol.TypeCallInvited, protocol.CallInvitedPayload{
 				RoomName:   call.RoomName,
 				CallerID:   conn.UserID(),
@@ -946,7 +861,7 @@ func (s *Service) HandleCallAccept(ctx context.Context, conn websocket.WSConnect
 		return
 	}
 
-	token, _ := s.GenerateToken(ctx, call.RoomName, conn.UserID(), s.DisplayName(ctx, userID), true, true)
+	token, _ := s.GenerateToken(ctx, call.RoomName, conn.UserID(), s.DisplayName(ctx, orgID, userID), true, true)
 	s.notePickedUp(ctx, call, userID)
 	if call.StandingMeetingID != nil {
 		s.markAskedToJoin(ctx, call.ID)
@@ -975,16 +890,6 @@ func (s *Service) HandleCallDecline(ctx context.Context, conn websocket.WSConnec
 	}
 }
 
-func (s *Service) HandleCallSignaling(ctx context.Context, conn websocket.WSConnection, msg *protocol.Message) {
-	var payload protocol.CallSignalingPayload
-	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
-		return
-	}
-
-	// In a real implementation, this would relay signaling to LiveKit
-	_ = payload
-}
-
 type ParticipantModel struct {
 	UserID   uuid.UUID  `json:"userId"`
 	UserName string     `json:"userName"`
@@ -1010,8 +915,8 @@ type CallModel struct {
 	StartedAt       *time.Time `json:"startedAt,omitempty"`
 	EndedAt         *time.Time `json:"endedAt,omitempty"`
 	DurationSeconds *int       `json:"durationSeconds,omitempty"`
-	RecordingURL    *string    `json:"recordingUrl,omitempty"`
-	RecordingStatus *string    `json:"recordingStatus,omitempty"`
+	// Recording is the recording running now, or nil; never where its file is.
+	Recording *RecordingNow `json:"recording"`
 	// Set on a scheduled meeting and on one day of a standing meeting.
 	ScheduledStart    *time.Time `json:"scheduledStart,omitempty"`
 	ScheduledEnd      *time.Time `json:"scheduledEnd,omitempty"`
@@ -1032,6 +937,9 @@ type CallModel struct {
 	// CanRename says whether whoever asked may give the call a new name while it
 	// is going on (mayRename). Set with CanReadLog, not stored.
 	CanRename *bool `json:"canRename,omitempty"`
+	// Recorded says whether the call has a recording whoever asked may watch,
+	// for the mark in call history. Set by the list of calls.
+	Recorded bool `json:"recorded,omitempty"`
 
 	// MissedReason says why a call between two people never happened:
 	// no_answer, declined, or busy (they were in another call). Nil otherwise.
@@ -1049,18 +957,26 @@ type CallModel struct {
 const callColumns = `
 	SELECT c.id, c.org_id, c.channel_id, c.room_name, c.livekit_room_sid, c.title,
 	       c.call_type, c.status, c.started_at, c.ended_at, c.duration_seconds,
-	       c.recording_url, c.recording_status,
+	       rec.started_by, rec.started_by_name, rec.started_at,
 	       c.scheduled_start, c.scheduled_end, c.standing_meeting_id, c.occurrence_date::text, c.series_id,
 	       c.created_by, u.name, c.created_at, c.updated_at,
 	       (SELECT COUNT(*) FROM call_participants p WHERE p.call_id = c.id),
 	       c.missed_reason
-	FROM calls c JOIN users u ON u.id = c.created_by`
+	FROM calls c JOIN users u ON u.id = c.created_by
+	LEFT JOIN LATERAL (
+		SELECT r.started_by, COALESCE(ru.name, '') AS started_by_name, r.started_at
+		FROM call_recordings r LEFT JOIN users ru ON ru.id = r.started_by
+		WHERE r.call_id = c.id AND r.status IN ('starting', 'recording')
+		LIMIT 1) rec ON TRUE`
 
 func scanCall(row pgx.Row) (*CallModel, error) {
 	var m CallModel
+	var recBy *uuid.UUID
+	var recByName *string
+	var recAt *time.Time
 	err := row.Scan(&m.ID, &m.OrgID, &m.ChannelID, &m.RoomName, &m.LiveKitRoomSID, &m.Title,
 		&m.CallType, &m.Status, &m.StartedAt, &m.EndedAt, &m.DurationSeconds,
-		&m.RecordingURL, &m.RecordingStatus,
+		&recBy, &recByName, &recAt,
 		&m.ScheduledStart, &m.ScheduledEnd, &m.StandingMeetingID, &m.OccurrenceDate, &m.SeriesID,
 		&m.CreatedBy, &m.CreatedByName, &m.CreatedAt, &m.UpdatedAt, &m.ParticipantCount,
 		&m.MissedReason)
@@ -1069,6 +985,15 @@ func scanCall(row pgx.Row) (*CallModel, error) {
 			return nil, apperrors.ErrNotFound
 		}
 		return nil, err
+	}
+	if recAt != nil {
+		m.Recording = &RecordingNow{Active: true, StartedAt: *recAt}
+		if recBy != nil {
+			m.Recording.StartedBy = recBy.String()
+		}
+		if recByName != nil {
+			m.Recording.StartedByName = *recByName
+		}
 	}
 	return &m, nil
 }
@@ -1228,7 +1153,7 @@ const RingWindow = 45 * time.Second
 // "ringing" when they do and "calling" when they do not — the difference
 // between a phone making a noise somewhere and a message left in the air.
 type Reachable interface {
-	IsConnected(userID string) bool
+	IsConnected(orgID, userID string) bool
 }
 
 // SetReachability wires the check. Without it everybody is treated as
@@ -1581,7 +1506,7 @@ func (s *Service) NoteIfMissed(ctx context.Context, callID uuid.UUID, reason str
 			"reason":    reason,
 			// Who it was, for "Asha is in another call": that one arrives before
 			// the caller's screen has even shown the call.
-			"name": s.DisplayName(ctx, callees[0]),
+			"name": s.DisplayName(ctx, orgID, callees[0]),
 		}))
 	}
 }
@@ -1613,11 +1538,11 @@ func missedReason(reason string) string {
 	return "no_answer"
 }
 
-func (s *Service) isReachable(userID string) bool {
+func (s *Service) isReachable(orgID uuid.UUID, userID string) bool {
 	if s.reachable == nil {
 		return true
 	}
-	return s.reachable.IsConnected(userID)
+	return s.reachable.IsConnected(orgID.String(), userID)
 }
 
 // PendingInvitation is a call still trying to reach somebody.
@@ -1724,7 +1649,7 @@ func (s *Service) pendingRings(ctx context.Context, userID uuid.UUID) []protocol
 	}
 	rings := make([]protocol.CallInvitedPayload, 0, len(pending))
 	for _, p := range pending {
-		token, err := s.GenerateToken(ctx, p.RoomName, userID.String(), s.DisplayName(ctx, userID), true, true)
+		token, err := s.GenerateToken(ctx, p.RoomName, userID.String(), s.DisplayName(ctx, p.OrgID, userID), true, true)
 		if err != nil {
 			continue
 		}
@@ -1742,7 +1667,7 @@ func (s *Service) pendingRings(ctx context.Context, userID uuid.UUID) []protocol
 		}
 		if p.Ongoing {
 			payload.Ongoing = true
-			payload.With = s.othersInCall(ctx, p.CallID, p.CallerID, userID)
+			payload.With = s.othersInCall(ctx, p.OrgID, p.CallID, p.CallerID, userID)
 		}
 		rings = append(rings, payload)
 	}
@@ -1786,11 +1711,17 @@ func (s *Service) MarkAnswered(ctx context.Context, callID uuid.UUID) error {
 // the address only when there is no name, because a call full of email
 // addresses tells you very little — and initials taken from one read as the
 // domain rather than the person.
-func (s *Service) DisplayName(ctx context.Context, userID uuid.UUID) string {
+//
+// Scoped to the organization: somebody in another one has no name here.
+func (s *Service) DisplayName(ctx context.Context, orgID, userID uuid.UUID) string {
 	var name, email string
 	if err := s.db.QueryRow(ctx,
-		`SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1`,
-		userID).Scan(&name, &email); err != nil {
+		`SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1 AND org_id = $2`,
+		userID, orgID).Scan(&name, &email); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.logger.Debug().Str("user", userID.String()).Msg("no such person in this organization")
+			return ""
+		}
 		s.logger.Warn().Err(err).Msg("could not load a name for a call participant")
 		return ""
 	}
@@ -1922,7 +1853,7 @@ func (s *Service) MarkCallEnded(ctx context.Context, orgID, callID uuid.UUID) er
 		return apperrors.ErrNotFound
 	}
 	// A recording left running would never be finalised.
-	if err := s.StopRecording(ctx, orgID, callID); err != nil {
+	if err := s.stopRecording(ctx, orgID, callID, nil, reasonCallEnded); err != nil {
 		s.logger.Warn().Err(err).Str("call", callID.String()).Msg("could not finalise recording on call end")
 	}
 

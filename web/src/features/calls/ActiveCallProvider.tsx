@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom';
 import { CallStage } from './CallStage';
 import { PopOutButton, PoppedOutNote, useCallPopout } from './CallPopout';
 import { ROOM_OPTIONS } from './roomOptions';
-import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, type ChatTransport } from './MeetingChat';
+import { MeetingChatButton, MeetingChatProvider, StageWithChat, UnreadChatMark, memberChatTransport } from './MeetingChat';
 import { NotesBanner, NotesButton, isNotetaker, memberNotes, useOtherConnections, useOtherPeople } from './notetaker';
 import { countPeople, movedMessage, samePerson, thisDevice } from './devices';
 import { CompanionChoice, CompanionNote, DeviceMoves, SoundToggle, type CompanionAnswer } from './Companion';
@@ -33,6 +33,7 @@ import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
 import { endsTheCallForYou } from './addPeople';
 import { CallLogDialog } from './CallLogDialog';
+import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
@@ -328,6 +329,7 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { on } = useWebSocket();
   const activeCallIdRef = useRef<string | null>(null);
   activeCallIdRef.current = activeCall?.callId ?? null;
@@ -460,7 +462,10 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
       return null;
     });
     setFailure(null);
-  }, [navigate]);
+    // The list of calls is read again on the way, so a call this ended shows as
+    // ended the moment it is on screen.
+    void queryClient.invalidateQueries({ queryKey: ['calls'] });
+  }, [navigate, queryClient]);
 
   // "Busy" can come from either of two frames, depending on which arrives
   // first; it is said once per person per call.
@@ -827,13 +832,7 @@ function CallFrame({
   // Everybody may be in a standing meeting's room, and most of them may not read its
   // log, so nobody is offered a button whose only answer is a refusal.
   const canReadLog = details?.canReadLog === true;
-  const chatTransport = useMemo<ChatTransport>(
-    () => ({
-      load: async () => (await callsApi.chat(callId)).data.messages,
-      send: async (content) => (await callsApi.sendChat(callId, content)).data,
-    }),
-    [callId]
-  );
+  const chatTransport = useMemo(() => memberChatTransport(callId), [callId]);
 
   // Above the bottom navigation on a phone, where the corner would cover it.
   const [frame, setFrame] = useState(() =>
@@ -884,6 +883,9 @@ function CallFrame({
         // Nobody is left, so the call is over rather than merely empty. Left
         // open it would sit "active" in everybody's history until the room
         // timed out.
+        // The answer is not waited on for anything: "ended": false means
+        // somebody joined a moment ago and the call goes on without us, which
+        // is leaving all the same.
         await callsApi.end(callId, thisDevice()).catch(() => {
           // The room's own timeout closes it if this does not.
         });
@@ -1107,6 +1109,9 @@ function CallFrame({
                   <CompactCallControls />
                 </>
               )}
+              {/* The notice does not fit a second camera; the corner and popped-out windows
+                  show the mark over the video, since their name needs all the room here. */}
+              {big && companion && <RecMark />}
               {/* A second camera's sound, in the corner window too. */}
               {companion && <SoundToggle off={soundOff} onChange={setSound} />}
               {/* Not on a phone, which has no floating window, and where the name
@@ -1138,7 +1143,8 @@ function CallFrame({
             {soundOff && big && <CompanionNote kind={here} />}
             <RingingStrip rings={rings} compact={!big} />
 
-            <div className="min-h-0 flex-1">
+            <div className="relative min-h-0 flex-1">
+              {!big && <RecMark overlay />}
               <CallTiles callId={callId} compact={!big} />
             </div>
           </div>
@@ -1146,6 +1152,7 @@ function CallFrame({
 
   return (
     <MeetingChatProvider transport={chatTransport}>
+      <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
@@ -1247,6 +1254,7 @@ function CallFrame({
           </DialogContent>
         </Dialog>
       </HandsProvider>
+      </RecordingProvider>
     </MeetingChatProvider>
   );
 }
@@ -1285,6 +1293,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       <LowConnectionBanner hidden={compact} />
 
       {!compact && <NotesBanner source={memberNotes(callId)} />}
+      {!compact && <RecordingNotice />}
 
       <div className="min-h-0 flex-1">
         {compact ? (
@@ -1303,6 +1312,7 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
           <CallControls>
             <MeetingChatButton />
             <NotesButton callId={callId} />
+            <RecordButton callId={callId} />
           </CallControls>
           <ShareUnavailableNote />
         </div>

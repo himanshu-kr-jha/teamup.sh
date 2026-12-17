@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { filesApi, type MultipartUpload, type PartUpload } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { humanSize } from './AttachmentChip';
+import { humanSize } from './size';
 
 export interface UploadedFile {
   /** The attachment row's id — what binds the file to a message when sent. */
@@ -359,7 +359,7 @@ function percent(loaded: number, total: number): number {
 }
 
 // XHR rather than fetch: it is the only way to observe upload progress.
-function putBlob(
+export function putBlob(
   url: string,
   body: Blob,
   headers: Record<string, string> | undefined,

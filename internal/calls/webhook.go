@@ -65,6 +65,10 @@ type webhookCall struct {
 // person of ours is ignored without an error: LiveKit retries whatever is not a
 // 2xx, and egress participants and rooms made by hand are not ours to record.
 func (s *Service) HandleWebhook(ctx context.Context, event *livekit.WebhookEvent) error {
+	// A recording's events name the job, not the room.
+	if event.GetEgressInfo() != nil {
+		return s.handleEgress(ctx, event)
+	}
 	roomName := event.GetRoom().GetName()
 	if roomName == "" {
 		return nil
@@ -211,7 +215,7 @@ func (s *Service) inCallTx(ctx context.Context, callID uuid.UUID, fn func(tx pgx
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM calls WHERE id = $1 FOR UPDATE`, callID); err != nil {
 		return fmt.Errorf("lock call: %w", err)
 	}
