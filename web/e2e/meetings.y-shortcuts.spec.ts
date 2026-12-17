@@ -118,6 +118,10 @@ test.describe('keyboard shortcuts', () => {
     await page.keyboard.press('g');
     await page.keyboard.press('k');
     await expect(page).toHaveURL(/\/calendar/);
+    // Drive stage 2: G then D goes to Drive.
+    await page.keyboard.press('g');
+    await page.keyboard.press('d');
+    await expect(page).toHaveURL(/\/drive$/);
     await page.keyboard.press('g');
     await page.keyboard.press('c');
     await expect(page).toHaveURL(/\/chat$/);
@@ -138,10 +142,14 @@ test.describe('keyboard shortcuts', () => {
     const sheet = page.getByTestId('shortcut-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
-    for (const section of ['Anywhere', 'Go to', 'In a call', 'Tasks', 'Chat']) {
+    for (const section of ['Anywhere', 'Go to', 'In a call', 'Tasks', 'Chat', 'Drive']) {
       await expect(sheet.getByRole('heading', { name: section, exact: true })).toBeVisible();
     }
     await expect(sheet.getByText('Turn your microphone on or off')).toBeVisible();
+    // Drive stage 2: Drive's own keys are listed.
+    for (const label of ['Open the file or folder', 'Rename', 'Move to trash']) {
+      await expect(sheet.getByText(label, { exact: true })).toBeVisible();
+    }
     await page.waitForTimeout(250);
     await sheet.screenshot({ path: `${SHOTS}/cheat-sheet-desktop.png` });
     await page.keyboard.press('?');
