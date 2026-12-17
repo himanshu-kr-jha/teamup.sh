@@ -38,7 +38,8 @@ test.describe('task comment files', () => {
 
     for (const name of ['notes.txt', 'sheet.csv']) {
       const download = olivia.page.waitForEvent('download', { timeout: 10_000 });
-      await comment.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) }).click();
+      // The file's own button, not its "More actions for ..." menu beside it.
+      await comment.getByRole('button', { name: new RegExp(`^(?!More actions for )[^]*${name.replace('.', '\\.')}`) }).click();
       expect((await download).suggestedFilename(), `${name} downloads`).toBe(name);
     }
     const download = olivia.page.waitForEvent('download', { timeout: 10_000 });
