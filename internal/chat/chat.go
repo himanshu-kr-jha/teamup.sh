@@ -47,7 +47,18 @@ type Service struct {
 	broadcaster Broadcaster
 	notifier    Notifier
 	copier      ObjectCopier
+	quota       QuotaChecker
 }
+
+// QuotaChecker is the storage quota's check (internal/quota): it refuses, with
+// apperrors.CodeQuotaExceeded, files that would not fit a person's storage.
+type QuotaChecker interface {
+	Check(ctx context.Context, orgID, userID uuid.UUID, filename string, size int64) error
+}
+
+// SetQuota wires the storage quota, so forwarding files checks the
+// forwarder's room first. Without it nothing is refused for size.
+func (s *Service) SetQuota(q QuotaChecker) { s.quota = q }
 
 func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
 
@@ -175,11 +186,14 @@ const replyCountSQL = `
 
 type Attachment struct {
 	ID           string  `json:"id"`
-	Filename     string  `json:"filename"`
-	ContentType  string  `json:"contentType"`
-	SizeBytes    int64   `json:"sizeBytes"`
-	ObjectKey    string  `json:"objectKey"`
+	Filename     string  `json:"filename,omitempty"`
+	ContentType  string  `json:"contentType,omitempty"`
+	SizeBytes    int64   `json:"sizeBytes,omitempty"`
+	ObjectKey    string  `json:"objectKey,omitempty"`
 	ThumbnailKey *string `json:"thumbnailKey,omitempty"`
+	// Removed is a file its sender took away. It keeps its place among the
+	// message's files as {id, removed: true}, with nothing else.
+	Removed bool `json:"removed,omitempty"`
 }
 
 type Channel struct {
@@ -789,6 +803,7 @@ func (s *Service) attachmentsToProtocol(atts []Attachment) []protocol.Attachment
 			ContentType: a.ContentType,
 			SizeBytes:   a.SizeBytes,
 			ObjectKey:   a.ObjectKey,
+			Removed:     a.Removed,
 		}
 	}
 	return result
@@ -1782,7 +1797,8 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 	}
 
 	rows, err := s.db.Query(ctx, `
-		SELECT message_id, id, filename, content_type, size_bytes, object_key, thumbnail_key
+		SELECT message_id, id, filename, content_type, size_bytes, object_key, thumbnail_key,
+		       removed_at IS NOT NULL
 		FROM attachments a
 		WHERE a.message_id = ANY($1) AND a.deleted_at IS NULL
 		  -- A message deleted before its files went with it still hides them.
@@ -1798,8 +1814,12 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 		var messageID uuid.UUID
 		var a Attachment
 		if err := rows.Scan(&messageID, &a.ID, &a.Filename, &a.ContentType,
-			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey); err != nil {
+			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan message attachment: %w", err)
+		}
+		// A file its sender removed keeps its place and nothing else.
+		if a.Removed {
+			a = Attachment{ID: a.ID, Removed: true}
 		}
 		if i, ok := index[messageID]; ok {
 			messages[i].Attachments = append(messages[i].Attachments, a)
@@ -2454,6 +2474,7 @@ func (s *Service) SearchFiles(ctx context.Context, orgID, userID uuid.UUID, q Se
 		WHERE a.org_id = $1
 		  AND a.category = 'chat'
 		  AND a.deleted_at IS NULL
+		  AND a.removed_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = a.message_id AND m.deleted_at IS NOT NULL)
 		  AND c.deleted_at IS NULL
 		  AND (cm.user_id IS NOT NULL OR c.type = 'public')

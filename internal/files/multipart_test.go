@@ -41,6 +41,9 @@ type fakeStorage struct {
 	nextID    int
 	failStat  bool
 	statSizes map[string]int64 // objectKey -> size to report instead of the truth
+	// failRemove makes storage refuse every delete, as an unreachable MinIO
+	// would; the object stays (Drive stage 1, Q-37).
+	failRemove bool
 }
 
 func newFakeStorage() *fakeStorage {
@@ -70,6 +73,9 @@ func (f *fakeStorage) StatObject(_ context.Context, _, object string, _ minio.St
 func (f *fakeStorage) RemoveObject(_ context.Context, _, object string, _ minio.RemoveObjectOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failRemove {
+		return minio.ErrorResponse{Code: "ServiceUnavailable", StatusCode: 503}
+	}
 	f.removed = append(f.removed, object)
 	delete(f.objects, object)
 	return nil

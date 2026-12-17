@@ -213,6 +213,12 @@ func (s *Service) InitiateMultipart(ctx context.Context, req UploadRequest) (*Mu
 		return nil, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
 			"that file is %s; the largest this server accepts is %s", humanBytes(req.Size), humanBytes(limit)))
 	}
+	// A file that would not fit the person's storage is refused before storage
+	// is asked to start anything; the assembled size is checked again when
+	// the upload completes.
+	if err := s.checkDeclared(ctx, req); err != nil {
+		return nil, err
+	}
 	// Deliberately no lower bound. Multipart is always correct; the threshold
 	// is an optimisation the single-PUT path enforces, not a rule about what
 	// may be uploaded this way. Refusing small files here would only add a

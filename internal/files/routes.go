@@ -27,6 +27,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/files/record", h.RecordAttachment)
 	rg.GET("/files", h.ListAttachments)
 	rg.DELETE("/files/:id", h.DiscardUpload)
+	rg.POST("/files/:id/remove", h.RemoveSentFile)
 
 	// Resumable uploads. Every one of these re-runs the same organization and
 	// parent checks as issuing a single-PUT URL — a presigned part is the same
@@ -244,6 +245,26 @@ func (h *Handler) RecordAttachment(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, attachment)
+}
+
+// RemoveSentFile takes a file the caller sent out of its conversation. Only
+// its sender may; everybody else gets the same 404 as for a file that does
+// not exist.
+func (h *Handler) RemoveSentFile(c *gin.Context) {
+	orgID, userID, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	if err := h.service.RemoveSentFile(c.Request.Context(), orgID, userID, id); err != nil {
+		httpx.Error(c, err, "failed to remove the file")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "removed"})
 }
 
 // DiscardUpload throws away an upload that was staged and then removed before

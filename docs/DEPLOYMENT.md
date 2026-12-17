@@ -511,6 +511,7 @@ It also ran with throwaway secrets, so `signing_keys` was replaced and the owner
 | Migration | What it does to existing data |
 | --- | --- |
 | `0025_forwarded_messages_and_avatars` | Adds `messages.forwarded`, false for every existing message, and a new `user_avatars` table. Its down migration drops both and sets uploaded pictures back to initials. |
+| `0069_storage_quotas` | Adds the storage settings and per-person quota tables, the "removed by the sender" columns on `attachments` and `call_message_files`, and gives `storage.manage` to the built-in admin role. It deletes nothing: somebody already over 5 GB is simply full, with every file kept. Its down migration drops the tables and columns and takes `storage.manage` back. |
 
 The status page's history lives in Redis, under `teamup:status:*`, and needs no migration.
 
@@ -734,6 +735,18 @@ Above the threshold no request carries more than one part, so raising the maximu
 
 An interrupted multipart upload holds its parts in storage without appearing as an object.
 An hourly sweep aborts ones that nobody has come back to for 24 hours, and no bucket lifecycle rule is needed.
+
+### Storage quotas
+
+Every person may store 5 GB by default, and the organization as a whole has no limit until an administrator sets one.
+Both are changed in the app, on Organization, Storage, by anybody whose role has "Manage storage" (`storage.manage`), which the built-in admin role has; nothing is set in `.env`.
+Files people send in chat, on task comments and in a meeting's chat count against whoever uploaded them, and a forwarded copy counts against whoever forwarded it.
+Profile pictures, the organization's logo and call pictures, exports and call recordings count against nobody; recordings and guests' meeting files still count in the organization's total.
+At 90% a person sees an amber warning, and at 100% new uploads are refused with a message saying how much is left, while sending words, reading and downloading carry on.
+Nothing is ever deleted because of a quota: lowering one below what somebody uses leaves them full, with every file kept.
+A person frees space by removing a file they sent, from the file's menu in the conversation; its bytes are deleted from the bucket at once, and if storage refuses, the hourly sweep keeps trying.
+Usage is summed from the file rows each time it is asked for, not kept in a counter, so it cannot drift from what is stored.
+Every quota change is written to `audit_logs` with who made it, and the latest 50 show on the Storage tab.
 
 ### Attendance: the LiveKit webhook
 

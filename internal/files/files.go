@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,9 +91,14 @@ type Service struct {
 	// recordingAccess is the calls service's rule for who may watch a call
 	// recording; without it every recording key is refused.
 	recordingAccess RecordingAccess
-	cfg             Config
-	logger          zerolog.Logger
-	initErr         error
+	// quota is the storage quota's check; nil checks nothing.
+	quota QuotaChecker
+	// removalListeners are told when a sender removes a file they sent.
+	removalMu        sync.Mutex
+	removalListeners []RemovalListener
+	cfg              Config
+	logger           zerolog.Logger
+	initErr          error
 }
 
 type UploadRequest struct {
@@ -295,6 +302,11 @@ func (s *Service) GenerateUploadURL(ctx context.Context, req UploadRequest) (*Up
 			"that file is %s; anything over %s has to go up as a resumable multipart upload",
 			humanBytes(req.Size), humanBytes(threshold)))
 	}
+	// A file that would not fit the person's storage is refused before any
+	// bytes move. The stored size is checked again when it is recorded.
+	if err := s.checkDeclared(ctx, req); err != nil {
+		return nil, err
+	}
 
 	objectKey := s.buildObjectKey(req)
 	contentType := req.ContentType
@@ -394,17 +406,22 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 		return "", err
 	}
 	// A file that was deleted, or whose message was, is gone for everybody,
-	// even somebody who kept its key from before.
-	var gone bool
+	// even somebody who kept its key from before; so is one its sender removed.
+	var gone, removed bool
 	if s.db == nil {
 		return "", apperrors.New(apperrors.CodeUnavailable, "the database is not configured")
 	}
 	if err := s.db.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM attachments a LEFT JOIN messages m ON m.id = a.message_id
-			WHERE a.object_key = $1 AND (a.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL))
-	`, objectKey).Scan(&gone); err != nil {
+		SELECT
+			EXISTS (
+				SELECT 1 FROM attachments a LEFT JOIN messages m ON m.id = a.message_id
+				WHERE a.object_key = $1 AND (a.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)),
+			EXISTS (SELECT 1 FROM attachments WHERE object_key = $1 AND removed_at IS NOT NULL)
+	`, objectKey).Scan(&gone, &removed); err != nil {
 		return "", fmt.Errorf("check file: %w", err)
+	}
+	if removed {
+		return "", ErrFileRemoved
 	}
 	if gone {
 		return "", apperrors.New(apperrors.CodeNotFound, "that file was deleted")
@@ -694,6 +711,22 @@ type Attachment struct {
 	ContentType string    `json:"contentType"`
 	SizeBytes   int64     `json:"sizeBytes"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Removed is a file its sender took away. It is listed in its place, as
+	// {id, removed: true} and nothing else, so nobody learns its name, size
+	// or key afterwards.
+	Removed bool `json:"removed,omitempty"`
+}
+
+// MarshalJSON writes a removed file as only its id and removed: true.
+func (a Attachment) MarshalJSON() ([]byte, error) {
+	if a.Removed {
+		return json.Marshal(struct {
+			ID      uuid.UUID `json:"id"`
+			Removed bool      `json:"removed"`
+		}{a.ID, true})
+	}
+	type plain Attachment
+	return json.Marshal(plain(a))
 }
 
 // RecordAttachment registers a completed upload. It re-runs the same access
@@ -741,8 +774,32 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	}
 	rec.SizeBytes = info.Size
 
+	// The stored size is checked against the uploader's storage inside the
+	// transaction that writes the row, under a lock on the uploader, so two
+	// uploads recorded at once cannot both slip under the limit. A file that
+	// does not fit is removed: nobody could ever reach it.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("record attachment: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if s.quota != nil && countsAgainstQuota(rec.Category) {
+		var known bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE object_key = $1)`, rec.ObjectKey).Scan(&known); err != nil {
+			return nil, fmt.Errorf("record attachment: %w", err)
+		}
+		// Recording the same object again refreshes its row; it already counts.
+		if !known {
+			if err := s.quota.CheckTx(ctx, tx, rec.OrgID, rec.UploadedBy, rec.Filename, rec.SizeBytes); err != nil {
+				_ = tx.Rollback(ctx)
+				s.removeObject(ctx, rec.ObjectKey)
+				return nil, err
+			}
+		}
+	}
+
 	var a Attachment
-	err = s.db.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO attachments (id, org_id, uploaded_by, category, ref_id, object_key,
 		                         filename, content_type, size_bytes, created_at)
 		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW())
@@ -768,14 +825,18 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		}
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("record attachment: %w", err)
+	}
 	return &a, nil
 }
 
-// ListAttachments returns the files hanging off one parent.
+// ListAttachments returns the files hanging off one parent. A file its sender
+// removed is listed in its place as {id, removed: true}.
 func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category, refID string) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id, org_id, uploaded_by, category, ref_id, object_key,
-		       filename, content_type, size_bytes, created_at
+		       filename, content_type, size_bytes, created_at, removed_at IS NOT NULL
 		FROM attachments
 		WHERE org_id = $1 AND category = $2 AND ref_id = $3 AND deleted_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = attachments.message_id AND m.deleted_at IS NOT NULL)
@@ -790,8 +851,11 @@ func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category
 	for rows.Next() {
 		var a Attachment
 		if err := rows.Scan(&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
-			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt); err != nil {
+			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan attachment: %w", err)
+		}
+		if a.Removed {
+			a = Attachment{ID: a.ID, Removed: true}
 		}
 		out = append(out, a)
 	}
@@ -859,13 +923,20 @@ func (s *Service) SweepAbandonedUploads(ctx context.Context, olderThan time.Dura
 		s.removeObject(ctx, key)
 	}
 
+	// Files their senders removed whose bytes storage refused to delete at the
+	// time: try again until it accepts.
+	removed, removeErr := s.sweepRemovedFiles(ctx)
+
 	multipart, err := s.SweepAbandonedMultipartUploads(ctx, olderThan)
+	if err == nil {
+		err = removeErr
+	}
 	if err != nil {
 		// The single-upload half already succeeded; report what it did rather
 		// than losing the count to the second half's failure.
-		return len(keys), err
+		return len(keys) + removed, err
 	}
-	return len(keys) + multipart, nil
+	return len(keys) + removed + multipart, nil
 }
 
 // removeObject deletes the stored bytes. Best effort: the row is already gone,

@@ -73,7 +73,8 @@ export function ChannelSettingsDialog({
   const mine = members.find((m: any) => m.userId === user?.id);
   const managesMembers =
     can(user, PERMS.channelsAll) || (channel?.type !== 'dm' && (mine?.role === 'owner' || mine?.role === 'admin'));
-  const media = mediaData?.data ?? [];
+  // A file its sender removed has nothing left to show among what was shared.
+  const media = (mediaData?.data ?? []).filter((a: { removed?: boolean }) => !a.removed);
   const orgUsers = usersData?.data ?? [];
   const candidates = orgUsers.filter((u: any) => !members.some((m: any) => m.userId === u.id));
 

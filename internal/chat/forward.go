@@ -93,6 +93,12 @@ func (s *Service) ForwardMessages(ctx context.Context, orgID uuid.UUID, messageI
 		}
 	}
 
+	// Every copy counts against the forwarder, so all of them together have
+	// to fit before the first is made. A forward with no files is never refused.
+	if err := s.checkForwardFits(ctx, orgID, userID, originals, len(targets)); err != nil {
+		return nil, err
+	}
+
 	sent := make([]*Message, 0, len(targets)*len(originals))
 	for _, target := range targets {
 		for _, orig := range originals {
@@ -184,10 +190,36 @@ func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUI
 	return msg, nil
 }
 
+// checkForwardFits checks the total size of every copy a forward would make
+// against the forwarder's storage.
+func (s *Service) checkForwardFits(ctx context.Context, orgID, userID uuid.UUID, originals []forwardable, targets int) error {
+	if s.quota == nil {
+		return nil
+	}
+	var total int64
+	var files []Attachment
+	for _, o := range originals {
+		for _, f := range o.files {
+			total += f.SizeBytes
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	name := "This forward"
+	if len(files) == 1 && targets == 1 {
+		name = files[0].Filename
+	}
+	return s.quota.Check(ctx, orgID, userID, name, total*int64(targets))
+}
+
 func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id, filename, content_type, size_bytes, object_key, thumbnail_key
 		FROM attachments WHERE message_id = $1 AND deleted_at IS NULL
+		  -- A file its sender removed is not there to copy.
+		  AND removed_at IS NULL
 		ORDER BY created_at
 	`, messageID)
 	if err != nil {

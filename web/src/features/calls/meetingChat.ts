@@ -13,6 +13,10 @@ export const MAX_FILES_PER_MESSAGE = 10;
 function fileFrom(raw: unknown): MeetingChatFile | null {
   if (!raw || typeof raw !== 'object') return null;
   const f = raw as Partial<MeetingChatFile>;
+  // Removed by its sender: only its id comes, to keep its place in the message.
+  if (typeof f.id === 'string' && f.removed === true) {
+    return { id: f.id, filename: '', contentType: '', sizeBytes: 0, removed: true };
+  }
   if (typeof f.id !== 'string' || typeof f.filename !== 'string') return null;
   return {
     id: f.id,
@@ -55,13 +59,23 @@ export function chatFromPacket(
   }
 }
 
-/** Messages in the order they were written, each once, whichever way it arrived. */
+/** Which of a message's files are still there, to tell a message sent again after a removal. */
+function filesSignature(m: MeetingChatMessage): string {
+  return (m.files ?? []).map((f) => `${f.id}:${f.removed ? 'removed' : ''}`).join(',');
+}
+
+/**
+ * Messages in the order they were written, each once, whichever way it arrived.
+ * A message that comes again with a file its sender removed replaces the one
+ * held, so everybody sees "File removed by the sender" in its place.
+ */
 export function mergeChat(known: MeetingChatMessage[], arrived: MeetingChatMessage[]): MeetingChatMessage[] {
   if (arrived.length === 0) return known;
   const byId = new Map(known.map((m) => [m.id, m]));
   let changed = false;
   for (const m of arrived) {
-    if (!byId.has(m.id)) {
+    const held = byId.get(m.id);
+    if (!held || filesSignature(held) !== filesSignature(m)) {
       byId.set(m.id, m);
       changed = true;
     }
@@ -96,8 +110,10 @@ const isPicture = (f: MeetingChatFile) => f.contentType.startsWith('image/');
  */
 export function previewText(m: MeetingChatMessage): string {
   if (m.content) return m.content;
-  const files = m.files ?? [];
-  if (files.length === 0) return '';
+  const all = m.files ?? [];
+  if (all.length === 0) return '';
+  const files = all.filter((f) => !f.removed);
+  if (files.length === 0) return 'File removed by the sender';
   if (files.every(isPicture)) return files.length === 1 ? 'Sent a picture' : `Sent ${files.length} pictures`;
   return files.length === 1 ? `Sent ${files[0].filename}` : `Sent ${files.length} files`;
 }

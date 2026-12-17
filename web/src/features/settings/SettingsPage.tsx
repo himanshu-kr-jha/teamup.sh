@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { LeaveBalances } from '@/features/leave/LeavePage';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Bell, Shield, Palette, Loader2, Save, Monitor } from 'lucide-react';
+import { User, Bell, Shield, Palette, Loader2, Save, Monitor, HardDrive } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -24,6 +24,7 @@ import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
+import { StorageCard } from '@/features/storage/StorageCard';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
 import { Switch } from '@/shared/components/ui/switch';
@@ -37,12 +38,14 @@ export function SettingsPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   // The cheat sheet links straight to Appearance, where the shortcuts switch is.
+  // The storage banner and an upload refused for space link straight to Storage.
   const [params] = useSearchParams();
-  const asked = params.get('tab') === 'appearance';
-  const [activeTab, setActiveTab] = useState(() => (asked ? 'appearance' : 'profile'));
-  // Followed from the cheat sheet while already here, too.
+  const askedFor = params.get('tab');
+  const asked = askedFor === 'appearance' || askedFor === 'storage' ? askedFor : null;
+  const [activeTab, setActiveTab] = useState(() => asked ?? 'profile');
+  // Followed from the cheat sheet or a banner while already here, too.
   useEffect(() => {
-    if (asked) setActiveTab('appearance');
+    if (asked) setActiveTab(asked);
   }, [asked, params]);
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(user?.name || '');
@@ -100,6 +103,7 @@ export function SettingsPage() {
           <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />Notifications</TabsTrigger>
           <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
           <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>
+          <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>
         </ScrollTabsList>
         </div>
 
@@ -172,6 +176,10 @@ export function SettingsPage() {
               <SessionsSection />
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="storage" className="p-4 md:p-6 space-y-6 max-w-2xl">
+          <StorageCard />
         </TabsContent>
 
         <TabsContent value="appearance" className="p-4 md:p-6 space-y-6 max-w-2xl">

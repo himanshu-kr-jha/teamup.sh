@@ -23,6 +23,7 @@ import {
   FolderGit2,
   Plug,
   Gauge,
+  HardDrive,
   Palmtree,
   Search,
   X,
@@ -40,6 +41,7 @@ import { CallRecordingTab } from './CallRecordingTab';
 import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
+import { StorageTab } from './StorageTab';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
 import { UserAvatar } from '@/shared/components/UserAvatar';
@@ -92,6 +94,7 @@ export function AdminPage() {
     teams: can(user, PERMS.teams),
     notes: can(user, PERMS.notesSettings),
     leave: can(user, PERMS.leaveApprove),
+    storage: can(user, PERMS.storage),
   };
   const mayAnything = Object.values(may).some(Boolean);
   // Somebody who runs a team can manage that team without administering the
@@ -129,6 +132,7 @@ export function AdminPage() {
           {may.settings && <TabsTrigger value="email"><Mail className="mr-2 h-4 w-4" />Email</TabsTrigger>}
           {may.settings && <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>}
           {may.settings && <TabsTrigger value="calls"><Video className="mr-2 h-4 w-4" />Calls</TabsTrigger>}
+          {may.storage && <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>}
           {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
           <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
           {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
@@ -180,6 +184,11 @@ export function AdminPage() {
         {may.notes && (
           <TabsContent value="notes" className="p-4 md:p-6">
             <NotetakerTab />
+          </TabsContent>
+        )}
+        {may.storage && (
+          <TabsContent value="storage" className="p-4 md:p-6">
+            <StorageTab />
           </TabsContent>
         )}
         <TabsContent value="projects" className="p-4 md:p-6">

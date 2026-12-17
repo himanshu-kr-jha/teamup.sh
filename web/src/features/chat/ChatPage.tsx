@@ -36,6 +36,7 @@ import { useUpload, type UploadedFile } from '@/features/files/useUpload';
 import { useToast, useToastStore } from '@/shared/hooks/useToast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { UploadRefusal } from '@/features/storage/UploadRefusal';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { pastedAttachments } from '@/features/files/pasted';
 import { useFileDrop } from '@/features/files/useFileDrop';
@@ -75,7 +76,8 @@ import { callEventView } from './callEvent';
 import { applyReadReceipt, type ReadReceipt } from './readReceipts';
 import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
-import { applyDelete, applyEdit, isEditFrame } from './liveChanges';
+import { applyDelete, applyEdit, applyFileRemoved, isEditFrame } from './liveChanges';
+import { refreshStorage, storageApi } from '@/features/storage/api';
 import { byRecentActivity, touchConversation } from './conversationOrder';
 import { useStillChangeable } from './changeWindow';
 import { stepConversation, stepUnread } from './conversationKeys';
@@ -585,7 +587,12 @@ export function ChatPage() {
       if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
     }
   };
-  const { upload, progress, error: uploadError } = useUpload('chat', channelId || '');
+  const { upload, progress, error: uploadError, refusal: uploadRefusal, clearRefusal } = useUpload('chat', channelId || '');
+  // A refusal belongs to the conversation it was tried in.
+  useEffect(() => {
+    clearRefusal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId]);
 
   useEffect(() => {
     if (uploadError) toast.error(uploadError);
@@ -1675,9 +1682,15 @@ export function ChatPage() {
             />
           )}
 
+          {uploadRefusal && (
+            <div className="border-t border-border px-4 pt-3">
+              <UploadRefusal text={uploadRefusal} onDismiss={clearRefusal} />
+            </div>
+          )}
+
           <form
             onSubmit={handleSend}
-            className="relative p-4 border-t border-border"
+            className={cn('relative p-4', uploadRefusal ? 'pt-3' : 'border-t border-border')}
           >
             <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-[4.25rem]" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
@@ -2064,6 +2077,7 @@ function MessageBubble({
   onPatch: (messageId: string, update: (message: Message) => Message) => void;
 }) {
   const toast = useToast();
+  const queryClient = useQueryClient();
   const forward = useForward();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -2097,6 +2111,13 @@ function MessageBubble({
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not edit that message.'));
     }
+  };
+
+  // A file taken back by its sender: the message stays, the file says it was removed.
+  const removeFile = async (attachmentId: string) => {
+    await storageApi.removeFile(attachmentId);
+    onPatch(message.id, (m) => applyFileRemoved(m, attachmentId));
+    refreshStorage(queryClient);
   };
 
   const remove = async () => {
@@ -2269,7 +2290,12 @@ function MessageBubble({
                   {message.attachments?.length > 0 && (
                     <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
                       {message.attachments.map((a: any) => (
-                        <AttachmentChip key={a.id} attachment={a} />
+                        <AttachmentChip
+                          key={a.id}
+                          attachment={a}
+                          // Only whoever sent it can take it back, at any time.
+                          onRemove={isOwn && !message.pending && !a.removed ? () => removeFile(a.id) : undefined}
+                        />
                       ))}
                     </div>
                   )}
@@ -2512,7 +2538,7 @@ function MessageMenu({
   /** Passes it on to other conversations. */
   onForward?: () => void;
   /** Files on the message, each of which can be saved from here. */
-  attachments?: Array<{ id: string; objectKey: string; filename: string }>;
+  attachments?: Array<{ id: string; objectKey: string; filename: string; removed?: boolean }>;
   canEdit: boolean;
   canDelete: boolean;
   onEdit?: () => void;
@@ -2527,6 +2553,8 @@ function MessageMenu({
   // opens once the menu has closed, in place of the menu's own focus return.
   const editChosen = useRef(false);
   const toast = useToast();
+  // A file its sender removed is not there to save.
+  const savable = (attachments ?? []).filter((a) => !a.removed);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -2591,11 +2619,11 @@ function MessageMenu({
           <Eye className="mr-2 h-4 w-4" />
           Who has read this
         </DropdownMenuItem>
-        {attachments?.map((a) => (
+        {savable.map((a) => (
           <DropdownMenuItem key={a.id} onSelect={() => void saveAttachment(a)}>
             <Download className="mr-2 h-4 w-4 shrink-0" />
             <span className="max-w-[14rem] truncate">
-              {attachments.length === 1 ? 'Download' : `Download ${a.filename}`}
+              {savable.length === 1 ? 'Download' : `Download ${a.filename}`}
             </span>
           </DropdownMenuItem>
         ))}

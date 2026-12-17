@@ -18,6 +18,7 @@ export const PERMS = {
   attendanceView: 'attendance.view',
   attendance: 'attendance.review',
   leaveApprove: 'leave.approve',
+  storage: 'storage.manage',
 } as const;
 
 export type PermissionKey = (typeof PERMS)[keyof typeof PERMS];

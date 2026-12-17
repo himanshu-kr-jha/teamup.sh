@@ -26,6 +26,17 @@ func Error(c *gin.Context, err error, fallback string) {
 	if fields := apperrors.GetFields(err); len(fields) > 0 && status < http.StatusInternalServerError {
 		body["fields"] = fields
 	}
+	// A quota refusal says whose limit refused it and by how much, so the
+	// page can show the numbers beside the words.
+	if apperrors.GetCode(err) == apperrors.CodeQuotaExceeded {
+		body["code"] = apperrors.CodeQuotaExceeded
+		details := apperrors.GetDetails(err)
+		for _, k := range []string{"usedBytes", "quotaBytes", "scope"} {
+			if v, ok := details[k]; ok {
+				body[k] = v
+			}
+		}
+	}
 	c.JSON(status, body)
 }
 

@@ -43,6 +43,7 @@ const EnvDatabaseURL = "TEAMUP_TEST_DATABASE_URL"
 // migrations honest: a new table holding state has to be added here.
 var tablesToClean = []string{
 	"attendance_reviews", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
+	"org_storage_settings", "storage_quotas",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
 	"notifications", "push_subscriptions", "user_presence",
 	"call_message_files", "call_recordings", "recording_settings", "call_notes_changes", "call_events", "call_sessions", "call_knock_requests", "call_participants", "calls",

@@ -6,8 +6,28 @@ export function isEditFrame(frame: { userId?: string }): boolean {
   return !frame.userId;
 }
 
-export function applyEdit<T>(message: T, edit: { content: string; editedAt?: string }): T {
-  return { ...message, content: edit.content, editedAt: edit.editedAt };
+/**
+ * An edit, or a file its sender removed: the same partial frame. A removal
+ * carries the message's whole list of files, the removed one as `{id, removed}`,
+ * and no edit time, so the text and when it was last edited stay as they were.
+ */
+export function applyEdit<T>(
+  message: T,
+  edit: { content: string; editedAt?: string; attachments?: unknown[] | null }
+): T {
+  const files = edit.attachments && edit.attachments.length > 0 ? edit.attachments : null;
+  if (files && !edit.editedAt) return { ...message, content: edit.content, attachments: files };
+  const next = { ...message, content: edit.content, editedAt: edit.editedAt };
+  return files ? { ...next, attachments: files } : next;
+}
+
+/** One file of a message taken back by its sender, in its place. */
+export function applyFileRemoved<T extends { attachments?: Array<{ id: string }> | null }>(message: T, attachmentId: string): T {
+  if (!message.attachments) return message;
+  return {
+    ...message,
+    attachments: message.attachments.map((a) => (a.id === attachmentId ? { id: a.id, removed: true } : a)),
+  };
 }
 
 export function applyDelete<T>(message: T, at: string): T {
