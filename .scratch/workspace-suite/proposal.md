@@ -190,9 +190,15 @@ For 50 people, at Lightsail prices in Mumbai:
 
 Google Workspace for the same 50 people costs about 7 to 14 dollars each, 350 to 700 dollars a month.
 
-## Questions to settle before stage 1
+## Drive decisions (owner, 17 December 2026)
 
-- Default quota for a person and for the organization, and what happens at the limit: refuse new uploads, or warn first.
-- Does a file sent in chat count against the sender's quota, and does it appear in their Drive?
-- What happens to a person's files when they leave: moved to their manager, to an administrator, or kept for a number of days and then removed.
-- ONLYOFFICE or Collabora, after trying both with real documents.
+- Each person gets 5 GB by default, and the organization has no total limit; an administrator can change both.
+- At 90% of a quota the person sees a banner and a note in Settings; at 100% new uploads are refused with a clear message, and nothing is ever deleted.
+- Files sent in chat, task comments and the call chat count against the sender's quota.
+  They show in Drive under a read-only "Shared in conversations" section, apart from My files.
+- When a person is deactivated, the administrator picks who receives their Drive files, their manager by default.
+  The files move into that person's Drive, in a folder named after the person who left, and shared links keep working.
+
+## Still to settle
+
+- ONLYOFFICE or Collabora, after trying both with real documents (stage 3).
