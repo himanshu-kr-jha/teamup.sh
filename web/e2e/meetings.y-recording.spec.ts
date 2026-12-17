@@ -176,6 +176,12 @@ function egress(action: 'stop' | 'start') {
 let recordedCallId = '';
 
 test.describe('call recording', () => {
+  // The tests that record for real start a headless Chrome in the recorder, and on a
+  // two-core CI runner its page now and then misses LiveKit's deadline ("page load
+  // error: websocket url timeout reached"). Another go is a fair test of the
+  // product; a recording that fails three times is a real failure.
+  test.describe.configure({ retries: 2 });
+
   // A call or two per test, as the same few people: the calls the run made before this spec must not use up
   // their hourly allowance for it, nor this spec's calls the allowance of the specs after it.
   test.beforeAll(restoreCallAllowance);

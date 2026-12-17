@@ -560,6 +560,16 @@ jobs:
       - name: Run the browser tests
         run: make e2e ARGS="--shard=${{ matrix.shard }}/4"
 
+      - name: Keep the services' logs
+        # A recording that fails says why only in the recorder's own log.
+        if: failure() || cancelled()
+        continue-on-error: true
+        run: |
+          mkdir -p web/test-results/services
+          for s in egress livekit; do
+            docker logs teamup-cal-test-$s > web/test-results/services/$s.log 2>&1 || true
+          done
+
       - name: Keep what a failure left behind
         # Out of time counts as cancelled, and needs its report as much.
         if: failure() || cancelled()
