@@ -26,6 +26,28 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-drop',
+    date: '2026-12-17',
+    title: 'Drag and drop files',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Drop files anywhere on a conversation',
+        body: 'Drag files from a folder onto a channel or a direct message, over the messages or the message box, and let go. The conversation shows where they are going while you drag, and they wait above the message box, as the paperclip would leave them, until you press Send.',
+      },
+      {
+        area: 'tasks',
+        title: 'Drop files on a task\'s comments',
+        body: 'Drop files on the Comments of a task and they are attached to your comment, ready to post. The comment box opens by itself if it was closed.',
+      },
+      {
+        area: 'app',
+        title: 'Drop a picture wherever you can choose one',
+        body: 'Your profile picture, and for administrators the organization\'s logo, call backgrounds and background pictures, and the CSV file for importing members, all take a file dropped on them too. A file of the wrong kind or too large is named with the reason, and where only one file goes, the first one you drop is used. A file let go anywhere else is ignored, rather than the browser leaving TeamUp to open it.',
+      },
+    ],
+  },
+  {
     id: '2026-12-16-mfiles',
     date: '2026-12-16',
     title: 'Pictures and files in a meeting',

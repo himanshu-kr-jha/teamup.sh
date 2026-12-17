@@ -37,7 +37,9 @@ import { useToast, useToastStore } from '@/shared/hooks/useToast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
-import { filesFrom, pastedAttachments } from '@/features/files/pasted';
+import { pastedAttachments } from '@/features/files/pasted';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropOverlay } from '@/features/files/DropOverlay';
 import { downloadAttachment } from '@/features/files/download';
 import { plainText } from '@/shared/richText/format';
 import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, useForward, type ForwardableMessage } from './ForwardDialog';
@@ -1236,6 +1238,23 @@ export function ChatPage() {
       return [...now, m];
     });
 
+  // Files dragged anywhere over an open conversation are attached to the message
+  // being written, as the paperclip would: staged, and sent with Send. One drop
+  // waits for the one before it, so each file goes up with its own progress.
+  const dropQueue = useRef<Promise<void>>(Promise.resolve());
+  const fileDrop = useFileDrop({
+    enabled: !!channelId && !selecting,
+    onFiles: (files) => {
+      dropQueue.current = dropQueue.current.then(() => attachFiles(files));
+    },
+  });
+  const dropLabel =
+    activeChannel?.type === 'dm'
+      ? `Drop to attach to your message to ${activeChannel?.name ?? 'them'}`
+      : activeChannel?.name
+        ? `Drop to attach to your message in #${activeChannel.name}`
+        : 'Drop to attach to your message';
+
   if (channelsLoading) {
     return <div className="flex h-full items-center justify-center">Loading channels...</div>;
   }
@@ -1353,10 +1372,15 @@ export function ChatPage() {
         </aside>
 
         {/* Main chat area */}
-        <div className={cn(
-          'flex min-w-0 flex-1 flex-col',
-          showSidebar ? 'hidden lg:flex' : 'flex'
-        )}>
+        <div
+          className={cn(
+            'relative flex min-w-0 flex-1 flex-col',
+            showSidebar ? 'hidden lg:flex' : 'flex'
+          )}
+          {...fileDrop.zoneProps}
+        >
+          {/* Below the conversation's header, over its messages and the message box. */}
+          <DropOverlay show={fileDrop.dragging} label={dropLabel} className="top-[4.5rem]" testId="chat-drop" />
           {!channelId ? (
             // Nothing open: say so, rather than a conversation's header and a
             // message box with nowhere to send to.
@@ -1654,16 +1678,6 @@ export function ChatPage() {
           <form
             onSubmit={handleSend}
             className="relative p-4 border-t border-border"
-            // Files dragged from a folder onto the message box are attached, as the paperclip would.
-            onDragOver={(e) => {
-              if (channelId && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
-            }}
-            onDrop={(e) => {
-              const files = filesFrom(e.dataTransfer);
-              if (files.length === 0 || !channelId) return;
-              e.preventDefault();
-              void attachFiles(files);
-            }}
           >
             <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-[4.25rem]" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}

@@ -71,6 +71,8 @@ import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
 import { PresenceDot } from '@/features/presence/PresenceDot';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 /**
  * Members, roles and teams. The whole API was implemented and tested but had
@@ -813,7 +815,22 @@ function BulkImportDialog({
   const reset = () => {
     setCsv('');
     setFileName('');
+    drop.clearMessage();
   };
+  // Read here rather than posting the file itself: the browser already has it,
+  // and it lets the administrator see and correct the rows before anything is created.
+  const readFile = async (file: File) => {
+    setFileName(file.name);
+    setCsv(await file.text());
+  };
+  // A spreadsheet saved as CSV, dragged onto the dialog, is read as if it were chosen.
+  const drop = useFileDrop({
+    enabled: open,
+    accept: '.csv,text/csv',
+    multiple: false,
+    what: 'a CSV file, a spreadsheet saved as .csv',
+    onFiles: ([file]) => void readFile(file),
+  });
 
   return (
     <FormDialog
@@ -833,40 +850,41 @@ function BulkImportDialog({
         onImported(outcomes, res.data.mailProblem);
       }}
     >
-      <div className="space-y-2">
-        <Label htmlFor="importFile">CSV file</Label>
-        <Input
-          id="importFile"
-          type="file"
-          accept=".csv,text/csv"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            setFileName(file.name);
-            // Read here rather than posting the file itself: the browser
-            // already has it, and it lets the administrator see and correct
-            // the rows before anything is created.
-            setCsv(await file.text());
-          }}
-        />
-        {fileName && <p className="text-xs text-muted-foreground">Loaded {fileName}.</p>}
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="importCsv">Rows</Label>
-        <Textarea
-          id="importCsv"
-          rows={8}
-          className="font-mono text-xs"
-          value={csv}
-          onChange={(e) => setCsv(e.target.value)}
-          placeholder={'name,email,role,team\nAda Lovelace,ada@example.com,member,Platform'}
-        />
-        <p className="text-xs text-muted-foreground">
-          The first row names the columns. <span className="font-mono">name</span> and{' '}
-          <span className="font-mono">email</span> are required;{' '}
-          <span className="font-mono">role</span> and <span className="font-mono">team</span> are
-          optional. A row that fails is reported on its own — the rest still go through.
-        </p>
+      <div className="relative space-y-4" data-testid="import-drop-zone" {...drop.zoneProps}>
+        <DropOverlay show={drop.dragging} label="Drop the CSV file to read its rows" className="-inset-2" testId="import-drop" />
+        <div className="space-y-2">
+          <Label htmlFor="importFile">CSV file</Label>
+          <Input
+            id="importFile"
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              drop.clearMessage();
+              if (file) void readFile(file);
+            }}
+          />
+          {fileName && <p className="text-xs text-muted-foreground">Loaded {fileName}.</p>}
+          <DropNotice message={drop.message} testId="import-drop-message" />
+          {!fileName && !drop.message && <p className="text-xs text-muted-foreground">Or drop the file here.</p>}
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="importCsv">Rows</Label>
+          <Textarea
+            id="importCsv"
+            rows={8}
+            className="font-mono text-xs"
+            value={csv}
+            onChange={(e) => setCsv(e.target.value)}
+            placeholder={'name,email,role,team\nAda Lovelace,ada@example.com,member,Platform'}
+          />
+          <p className="text-xs text-muted-foreground">
+            The first row names the columns. <span className="font-mono">name</span> and{' '}
+            <span className="font-mono">email</span> are required;{' '}
+            <span className="font-mono">role</span> and <span className="font-mono">team</span> are
+            optional. A row that fails is reported on its own, and the rest still go through.
+          </p>
+        </div>
       </div>
     </FormDialog>
   );

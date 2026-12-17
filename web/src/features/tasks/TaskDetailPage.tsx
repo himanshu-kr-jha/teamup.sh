@@ -33,7 +33,9 @@ import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect
 import { byName } from '@/shared/utils/peopleSearch';
 import { useUpload } from '@/features/files/useUpload';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
-import { filesFrom, pastedAttachments } from '@/features/files/pasted';
+import { pastedAttachments } from '@/features/files/pasted';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropOverlay } from '@/features/files/DropOverlay';
 import { cn } from '@/shared/utils/cn';
 import { restrictionNote, type TaskAbilities } from './abilities';
 import { useReadTaskWhileOpen } from '@/features/notifications/unreadTasks';
@@ -217,6 +219,17 @@ function TaskDetailView() {
     if (uploadError) toast.error(uploadError);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadError]);
+
+  // Files dragged onto the comments are attached to a comment, as Attach would:
+  // the comment box opens if it is not open, and they wait there to be posted.
+  const dropQueue = useRef<Promise<void>>(Promise.resolve());
+  const commentDrop = useFileDrop({
+    enabled: !!taskId,
+    onFiles: (files) => {
+      setShowCommentForm(true);
+      dropQueue.current = dropQueue.current.then(() => attachToComment(files));
+    },
+  });
 
   if (isLoading) {
     return <div className="flex h-full items-center justify-center">Loading...</div>;
@@ -534,7 +547,12 @@ function TaskDetailView() {
             </div>
 
             {/* Comments */}
-            <Card>
+            <Card className="relative" {...commentDrop.zoneProps} data-testid="task-comments">
+              <DropOverlay
+                show={commentDrop.dragging}
+                label={`Drop to attach to your comment on ${task.key || 'this task'}`}
+                testId="task-comment-drop"
+              />
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle>Comments</CardTitle>
                 <Button variant="ghost" size="sm" onClick={() => setShowCommentForm(true)} {...shortcutHint('task.comment', 'Write a comment')}>
@@ -561,15 +579,6 @@ function TaskDetailView() {
                       onPaste={(e) => {
                         // A screenshot on the clipboard is attached to the comment.
                         const files = pastedAttachments(e.clipboardData);
-                        if (files.length === 0) return;
-                        e.preventDefault();
-                        void attachToComment(files);
-                      }}
-                      onDragOver={(e) => {
-                        if (Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        const files = filesFrom(e.dataTransfer);
                         if (files.length === 0) return;
                         e.preventDefault();
                         void attachToComment(files);
