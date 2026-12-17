@@ -41,3 +41,56 @@ A password made in TeamUp for one mail app to use over IMAP and SMTP, never the 
 
 **Joining by domain**:
 The admin's setting, Off or Admin approval, for whether somebody signing in with an address on a verified domain may join the organization.
+
+## Drive
+
+**Drive**:
+TeamUp's place for files that belong to people and teams rather than to one message or task.
+_Avoid_: file manager, documents.
+
+**My files**:
+A person's own space in Drive, which nobody else sees unless it is shared with them.
+
+**Team folder**:
+The Drive space of one team, which its direct members and its manager can add to and change.
+_Avoid_: shared drive, team drive.
+
+**Organization folder**:
+The Drive space every member of the organization can read, and only the people given editor can change.
+
+**Owner** (of a file):
+The one person a stored file counts against: whoever uploaded it, saved it from a conversation, or received it in a hand-over; moving or sharing a file never changes it.
+_Avoid_: creator, author.
+
+**Viewer** and **Editor**:
+The two roles a grant gives on a file or folder and everything under it; a viewer opens and downloads, an editor also adds, renames, moves, trashes and shares.
+
+**Grant**:
+Access to a file or folder given to a person or a team, as viewer or editor.
+_Avoid_: permission (a permission is what a role gives on the Roles screen).
+
+**Link access**:
+An item's setting that lets every signed-in member of the organization who has its link open it as a viewer; a link never works outside the organization.
+_Avoid_: public link.
+
+**Shared with me**:
+The Drive list of items granted to a person or a team they are on, owned by somebody else.
+
+**Shared in conversations**:
+The read-only Drive list of files a person sent in chats, task comments and meetings, which count against their quota but belong to the conversation.
+
+**Trash**:
+Where a deleted Drive item waits for 30 days, still counting against its owner, until it is restored or deleted forever.
+
+**Quota**:
+How many bytes a person, or the whole organization, may store; 5 GB for each person by default and no limit for the organization.
+_Avoid_: storage limit, space limit (the largest single file is the upload limit, something else).
+
+**Usage**:
+The bytes counted against a person's quota: Drive files they own, including the trash, and the files they sent in conversations.
+
+**Hand-over**:
+Moving a deactivated person's Drive files to a receiver, their manager by default, into a folder named after the person who left.
+
+**Receiver**:
+The member who gets a leaver's Drive files in a hand-over, and from then on owns them.
