@@ -16,6 +16,7 @@ UI criteria are proven by Playwright specs under `web/e2e/`, named `meetings.y-d
 Sizes are in bytes on the wire and in the database.
 On screen they are shown the way `files.HumanBytes` and `web/src/features/files/size.ts` already show them, where 1 GB is 1,073,741,824 bytes, so "5 GB" is 5,368,709,120 bytes.
 Anything marked **Decided here (owner can change)** was not settled by the owner; the reason is given beside it, and it is collected again at the end.
+Anything marked **Owner decision (17 December 2026)** was settled by the owner after reading the first draft; those are collected at the end too.
 
 ## Context: how files work today
 
@@ -78,7 +79,8 @@ A person's role on an item is the highest of these, in the order viewer, editor,
    - My files: the person whose space it is is an editor of everything in it.
    - Team folder: the team's direct members and its manager are editors.
    - Organization folder: every active member is a viewer.
-   - Holders of the new `storage.manage` permission are editors of every team folder and the organization folder, and of nobody's My files.
+   - Holders of the new `storage.manage` permission are editors of the organization folder.
+     They see each team folder's size, but not what is in it, and open a team folder's files only if they are on that team or run it, like anybody else; they never see anybody's My files.
 3. A grant on the item or on any folder above it, to the person or to a team they are a direct member of.
 4. Link access: if the item or a folder above it has link access "viewer", every active member of the organization is a viewer.
 
@@ -96,7 +98,8 @@ What each role allows:
 
 **Decided here (owner can change):** editors may change sharing, as in Google Drive's default, because a team that edits a folder together also decides who joins it; the alternative (owner only) makes a team folder unmanageable once its creator is away.
 
-**Decided here (owner can change):** holders of `storage.manage` are editors of every team folder and the organization folder, because team folders are the organization's records and somebody must be able to look after one whose team is deleted or whose members have all left; they never see anybody's My files.
+**Owner decision (17 December 2026):** holders of `storage.manage` see each team folder's size only, never its contents, unless they are on the team or run it; they stay editors of the organization folder.
+A team folder whose team is deleted is handed over to a receiver when the team is deleted (section 5), so no folder is left that nobody may open.
 
 **Decided here (owner can change):** a team folder follows the team's direct members only, not members of its sub-teams or parent teams, because membership on the Teams screen is per team and inheriting it would surprise people who run a parent team with many sub-teams.
 
@@ -129,6 +132,7 @@ They still show in the organization's total.
 
 Files a guest shares in a meeting count against nobody, only against the organization's total.
 Files of a person who has been deactivated count against nobody once the hand-over has moved their Drive files; their conversation files stay in their conversations and count only in the organization's total, shown to administrators as "Former members".
+A file its sender has removed from its conversation (section 1, "Removing a file you sent") counts against nobody from the moment it is removed.
 
 ### The quota rule
 
@@ -192,7 +196,21 @@ WHERE is_system AND name = 'admin' AND NOT permissions ? 'storage.manage';
 An organization without a row in `org_storage_settings` behaves as if it had the defaults; the row is written the first time an administrator saves.
 Usage is computed with one query over its sources, not kept in a counter, so it cannot drift; at the sizes TeamUp runs (tens to hundreds of people) a sum over indexed rows is cheap, and the query is the one place Mail adds its source.
 
-`internal/auth/permissions.go` gains `PermStorage = "storage.manage"` in the Organization area: "Manage storage", "How much each person and the organization may store, everybody's usage, and every team folder and the organization folder."
+Migration 0069 also adds, for removing a file you sent:
+
+```sql
+ALTER TABLE attachments ADD COLUMN removed_at TIMESTAMPTZ;
+ALTER TABLE attachments ADD COLUMN removed_by UUID REFERENCES users(id) ON DELETE SET NULL;
+-- Set once the object is confirmed gone from the bucket; until then the sweep keeps trying.
+ALTER TABLE attachments ADD COLUMN bytes_deleted_at TIMESTAMPTZ;
+ALTER TABLE call_message_files ADD COLUMN removed_at TIMESTAMPTZ;
+ALTER TABLE call_message_files ADD COLUMN removed_by UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE call_message_files ADD COLUMN bytes_deleted_at TIMESTAMPTZ;
+```
+
+A removed row stops counting in usage as soon as `removed_at` is set.
+
+`internal/auth/permissions.go` gains `PermStorage = "storage.manage"` in the Organization area: "Manage storage", "How much each person and the organization may store, everybody's usage, the size of every team folder, and changing the organization folder."
 
 ---
 
@@ -220,6 +238,30 @@ The check is wired into every path that stores a person's bytes:
 - `internal/files`: `GenerateUploadURL` and `InitiateMultipart` (declared size), `RecordAttachment` and `CompleteMultipart` (stored size), for `chat` and `tasks` only.
 - `internal/calls`: `PrepareChatFile` (declared size) and `claimChatFiles` (stored size) for members; `PrepareGuestChatFile` checks only the organization's total.
 - `internal/chat` forwarding: a forward that copies files checks the total size of the copies against the forwarder before copying anything; a forward with no files is never refused.
+
+**Removing a file you sent** (owner decision, 17 December 2026): a sender can remove a file they sent from its conversation at any time, and the space it took is freed.
+
+- It is in stage 1 because stage 1 is where uploads start being refused, and before Drive exists most of a person's usage is what they sent in conversations; the way to free that space has to ship with the refusal.
+  Stage 6 adds the same action to Drive's Shared in conversations list.
+- Routes:
+  - `POST /api/files/:id/remove` for a sent chat file or task comment file (a row in `attachments`).
+  - `POST /api/calls/:callId/chat/files/:fileId/remove` for a sent file in a meeting's chat (a row in `call_message_files`).
+- Who: only the member who uploaded that row (`attachments.uploaded_by`, `call_message_files.uploaded_by_user`), at any time; the 3-minute window for editing or deleting a message does not apply.
+  Anybody else, including administrators with `channels.all`, `tasks.all`, `meetings.all` or `storage.manage`, gets 404, the same answer as for a file that does not exist.
+  Guests cannot remove meeting files: they have no account, and their files count against nobody.
+- Only a sent file can be removed; a file not yet sent is thrown away with the existing discard routes, and `remove` answers 404 for it.
+- What happens:
+  1. In one transaction, `removed_at` and `removed_by` are set; from then usage leaves it out, every link route (`/api/files/download-url`, the meeting chat's file link, Drive's Save to Drive) answers 404 "File removed by the sender", and listings return the file as `{id, removed: true}` without its name, size, type or key.
+  2. After the commit the object is deleted from the bucket and `bytes_deleted_at` is set.
+     If storage refuses, the hourly sweep that already removes abandoned uploads deletes the objects of removed rows whose `bytes_deleted_at` is empty, until it succeeds.
+- **Decided here (owner can change):** the bytes are deleted at once, not put in a trash, because the person is taking the file away from a place other people read, there is nowhere to restore it to, and a trash would keep counting against them (files in the trash count until deleted forever), which is the opposite of what removing is for.
+- A presigned link somebody fetched before the removal stops working as soon as the object is deleted, which is normally immediate; at worst, if storage refused the delete, it works until its 1-hour life ends, since the sweep runs hourly and the link expires within the hour anyway.
+- The message, its text, its reactions, its thread and its other files stay; the removed file shows in its place as "File removed by the sender", and a message that carried only that file stays with only that line.
+  People who have the conversation open see the change without reloading, through the same WebSocket event an edited message sends (for the meeting chat, the same data packet a new meeting chat message uses).
+- A forwarded copy is a separate row and object uploaded by the forwarder, so the original sender's removal does not touch it; it counts against the forwarder, who can remove it themselves.
+  A copy somebody saved into Drive (stage 6) is likewise theirs and stays.
+- UI: the menu of each file the person sent (on `AttachmentChip`, in chat, task comments and a meeting's chat) gains "Remove file", which asks "Remove report.pdf from this conversation? Nobody will be able to open it, and it will no longer count towards your storage. This cannot be undone." with Remove and Cancel.
+  It is not offered on files other people sent.
 
 Each audited change writes `audit_logs` with `resource_type` `storage`, `action` one of `storage.default_quota_changed`, `storage.org_quota_changed`, `storage.person_quota_changed`, and `old_value` and `new_value` as JSON.
 
@@ -279,6 +321,26 @@ UI (`meetings.y-drive-quota.spec.ts`):
 - Q-31 An administrator sets a person's quota to 20 GB; their row shows "20 GB" and the person's Settings shows 20 GB after a reload.
 - Q-32 Entering 0.05 or 200000 GB shows an error next to the field and saves nothing.
 - Q-33 On a phone the People and Teams lists are cards with no horizontal scrolling; screenshot.
+
+Removing a file you sent, backend (`internal/files`, `internal/chat`, `internal/tasks`, `internal/calls`):
+
+- Q-34 A removes a chat file A sent two days ago: the answer is 200, A's usage drops by its size at once, and the object is gone from the bucket.
+- Q-35 Afterwards B, a member of the channel, gets 404 asking for its download link, and the channel's history returns it as `{id, removed: true}` with no name, size or key.
+- Q-36 A presigned link B fetched before the removal answers 404 from storage after it.
+- Q-37 With storage made to refuse the delete, the removal still succeeds, usage still drops, B's old link still works, and the next sweep deletes the object and sets `bytes_deleted_at`, after which the link fails.
+- Q-38 The same works for a file on a task comment and for a file A sent in a meeting's chat; for the meeting file, a guest in the call then gets 404 for it.
+- Q-39 B, and an administrator holding every permission, asking to remove A's file get 404, and nothing changes.
+- Q-40 A guest has no route to remove a meeting file.
+- Q-41 B forwards A's message with the file; A removes the original; B's forwarded copy still opens for the people in its conversation and still counts against B.
+- Q-42 The message's text, reactions, replies and other files are unchanged; a message that carried only the removed file is still in the history.
+- Q-43 Removing an already removed file, or a file not yet sent, answers 404.
+- Q-44 A person who is full removes enough sent files to drop below the quota, and their next upload is allowed.
+
+Removing a file you sent, UI (`meetings.y-drive-quota.spec.ts`):
+
+- Q-45 In a channel, A's own file has "Remove file" in its menu and B's file does not; confirming shows "File removed by the sender" for A and, without a reload, for B; phone and dark screenshots.
+- Q-46 The same works on a task comment and in a meeting's chat.
+- Q-47 A person at full removes a large file they sent, and the red banner disappears at its next refresh.
 
 ---
 
@@ -572,13 +634,22 @@ UI (`meetings.y-drive-share.spec.ts`, with two people):
 ### Design
 
 - Every team that is not deleted has a team folder named after it, made when first listed; renaming the team renames the folder's root.
-- Team members and the team's manager are editors of the whole team folder; the organization's members are viewers of the organization folder; holders of `storage.manage` are editors of both.
+- Team members and the team's manager are editors of the whole team folder; the organization's members are viewers of the organization folder; holders of `storage.manage` are editors of the organization folder and see each team folder's size only.
 - Editors of the organization folder can share any part of it with people or teams as editors, which is how an organization lets, say, HR keep a "Policies" folder everybody reads.
 - Grants and link access work on team and organization folders as in section 4, so a team can share a sub-folder with another team.
-- A deleted team's folder stays, with all its files and their owners; nobody but holders of `storage.manage` can open it, and the Organization, Storage tab lists it as "Sales (team deleted)" with Open, from which they can move its contents into the organization folder.
+- Deleting a team hands its folder over, in the same way as a leaver's files:
+  - `GET /api/teams/:id/folder-handover` (whoever may delete the team, `teams.manage`) answers `{defaultReceiverId, fileCount, bytes}`; the default receiver is the team's manager, and with none, the person deleting the team.
+  - `DELETE /api/teams/:id?folderTo=<userId>` deletes the team and moves its folder's whole tree, trash included, into the receiver's My files as a folder named "Sales (team folder)" (with " (2)" if taken), in one transaction; if the move fails, the team is not deleted.
+    `folderTo` must be an active member of the organization; otherwise 400 and nothing changes.
+  - Files keep their owners, so nobody's usage changes; grants on items inside and link access stay, so links keep working; the folder's items carry `handed_over_from_team` (a nullable column added to `drive_items` by this stage's migration, `0072_drive_team_handover`) and show "From the Sales team folder".
+  - The receiver gets a notification: "The Sales team's folder is now in your Drive, in the folder Sales (team folder)."
+  - The delete-team dialog in `AdminPage.tsx` gains "Give the team's folder to", a member picker set to the default, with the count and size; it is not shown when the folder is empty, and an empty folder is simply removed.
+  - **Decided here (owner can change):** the default receiver is the team's manager, because they ran the team and are the person most likely to know what its files are; administrators do not see inside team folders (owner decision), so without a receiver the files would be reachable by nobody.
+- A team folder whose team still exists but has no members and no manager can be opened by nobody; an administrator who needs it adds themselves to the team on the Teams screen, where everybody can see the change, or deletes the team and receives the folder.
+- The Organization, Storage tab lists every team folder's size, with no way to open it.
 - In Drive's left column: "Team folders" lists the person's teams' folders (hidden when they are on none), and "Organization" opens the organization folder.
 - Empty states: a team folder, "Nothing in Sales's folder yet. Everybody on the team can add files here."; the organization folder, for a viewer, "Nothing here yet. Files your organization shares with everybody appear here."
-- Admin actions that open or move a deleted team's folder write an `audit_logs` row (`drive.team_folder_moved`).
+- A team folder hand-over writes an `audit_logs` row (`drive.team_folder_handed_over`) with the actor, the team, the receiver, the file count and the bytes.
 
 ### Acceptance criteria
 
@@ -589,9 +660,12 @@ Backend (`internal/drive`):
 - TF-3 A non-member gets 404 for the team folder and its contents, unless a grant or link access gives them access.
 - TF-4 The team's manager who is not a member is an editor.
 - TF-5 Every active member can list and download from the organization folder and is refused (403) uploading to it, unless granted editor.
-- TF-6 A holder of `storage.manage` is an editor of every team folder and the organization folder, and still gets 404 on anybody's My files.
+- TF-6 A holder of `storage.manage` who is not on a team and does not run it gets 404 for that team folder and every item in it, sees its size in `GET /storage/teams`, is an editor of the organization folder, and gets 404 on anybody's My files.
 - TF-7 Renaming a team renames its folder's root; the folder's items are unchanged.
-- TF-8 After a team is deleted, its former members get 404 for its folder, its files still count against their owners, and a holder of `storage.manage` can open it and move its contents into the organization folder, which writes an audit row.
+- TF-8 Deleting team Sales, whose manager is M, without `folderTo` moves its folder's tree into M's My files as "Sales (team folder)"; its former members then get 404 for it unless a grant or link access gives them access; every file still counts against the same owner; one audit row is written and M gets one notification.
+- TF-13 Deleting a team with `folderTo` = R gives the folder to R; with `folderTo` naming a deactivated member or a member of another organization the answer is 400 and the team is not deleted; a hand-over forced to fail leaves the team and its folder as they were.
+- TF-14 Deleting a team with no manager and no `folderTo` gives the folder to the person deleting it; deleting a team whose folder is empty makes no folder anywhere.
+- TF-15 A link to a file in the deleted team's folder that had link access "viewer" still opens for any member afterwards.
 - TF-9 A team folder's root cannot be renamed through Drive, moved or trashed (400).
 
 UI (`meetings.y-drive-teams.spec.ts`):
@@ -599,6 +673,8 @@ UI (`meetings.y-drive-teams.spec.ts`):
 - TF-10 A member on two teams sees both under Team folders and the Organization entry; a member on no team sees no Team folders heading; phone screenshot.
 - TF-11 A team member uploads into the team folder and a teammate sees the file after opening the folder.
 - TF-12 The organization folder shows no Upload to a member who is only a viewer, and the viewer empty state.
+- TF-16 The delete-team dialog shows "Give the team's folder to" with the manager chosen and the count and size; after confirming, the folder is in that member's Drive; phone and dark screenshots.
+- TF-17 An administrator not on a team sees no entry for its folder in Drive, and sees its size in Organization, Storage with no way to open it.
 
 ---
 
@@ -606,12 +682,13 @@ UI (`meetings.y-drive-teams.spec.ts`):
 
 ### Design
 
-**Shared in conversations** (`/drive/conversations`): the files the person sent that count against them, apart from My files, read-only.
+**Shared in conversations** (`/drive/conversations`): the files the person sent that count against them, apart from My files, read-only except that the sender can remove one.
 
 - `GET /api/drive/conversations?kind=chat|tasks|meetings&sort=date|size` lists the person's own sent chat files (not deleted, message not deleted), task comment files, and meeting chat files (sent), each with its name, size, date sent, and where: the channel's name or "Direct message with Ravi", the task's title, or the meeting's title.
 - Each row offers Preview, Download, Open where it was sent, and Save to My files.
   "Open where it was sent" goes to the message, the task, or the meeting's page, and is greyed with "You are no longer in this conversation" when the person cannot open it any more; the person can still preview and download their own file there.
-- There is no rename, move, trash or delete there: a file in a conversation belongs to the conversation.
+- There is no rename, move or trash there: a file in a conversation belongs to the conversation.
+  Each row does have "Remove from conversation", the action stage 1 added to the message's own menu, with the same confirmation, route and effect; the row then leaves the list.
 - Sorting by size lets a person see what is filling their quota.
 - Empty state: "Files you send in chats, task comments and meetings show here. They count towards your storage."
 - **Decided here (owner can change):** the section lists only files the person sent, which is what counts against them, and not files others sent to them, which they already find in each conversation.
@@ -631,7 +708,7 @@ UI (`meetings.y-drive-teams.spec.ts`):
 - The copy counts against the sender like any file they send, the quota is checked first, and the picker says so: "Sends a copy (12 MB). It counts towards your storage."
 - Up to 10 files at once, as a chat message carries; up to 10 conversations, as forwarding allows.
 - Not in v1: sending from Drive into a meeting's chat, which takes small files only and has guests.
-- **Decided here (owner can change):** sending a Drive file sends a copy, not a link, because a file in chat is opened by whoever is in the conversation (that is how chat access works today and why forwarding copies), and a link would show "no access" to everybody the file was not shared with; the cost is that the bytes count twice for the sender.
+- **Owner decision (17 December 2026):** sending a Drive file sends a copy, not a link, counted against the sender, because a file in chat is opened by whoever is in the conversation (that is how chat access works today and why forwarding copies), and a link would show "no access" to everybody the file was not shared with; the cost is that the bytes count twice for the sender.
 
 ### Acceptance criteria
 
@@ -641,6 +718,7 @@ Backend (`internal/drive`, `internal/chat`, `internal/tasks`):
 - SC-2 A chat file whose message is deleted is no longer listed and no longer counts.
 - SC-3 A person who has left a channel still sees their file from it, can download it, and gets `canOpenSource: false`.
 - SC-4 The Shared in conversations items cannot be renamed, moved or trashed through any Drive route (404).
+- SC-18 A file removed from its conversation is no longer listed and no longer counts.
 - SC-5 Saving a chat file into My files makes a new Drive item owned by the saver with its own key, the same bytes, and adds its size to the saver's usage; the chat file is unchanged.
 - SC-6 Saving a file from a channel the caller is not in answers 404; saving into a folder where the caller is a viewer answers 403.
 - SC-7 Saving when the file does not fit answers 413 and copies nothing.
@@ -657,6 +735,7 @@ UI (`meetings.y-drive-conversations.spec.ts`):
 - SC-15 "Save to Drive" on a chat file, choosing Plans, says where it was saved, and the file is in Plans.
 - SC-16 "From Drive" in the composer picks a Drive file, shows the copy note with its size, and sends it; the other member opens it in the channel.
 - SC-17 A meeting chat file shows "Save to Drive" to a member and not to a guest.
+- SC-19 "Remove from conversation" on a row, confirmed, takes the row out of the list, lowers the Settings usage, and the conversation shows "File removed by the sender".
 
 ---
 
@@ -719,12 +798,12 @@ Sizes are rough: S under 500 lines of production code, M 500 to 1,500, L over 1,
 
 | Stage | What | Migration | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Quotas and usage: `internal/quota`, enforcement on chat, task and meeting uploads and forwarding, Settings card, banner, Organization Storage tab, `storage.manage`, `internal/audit` | 0069 | M | |
+| 1 | Quotas and usage: `internal/quota`, enforcement on chat, task and meeting uploads and forwarding, removing a file you sent, Settings card, banner, Organization Storage tab, `storage.manage`, `internal/audit` | 0069 | L | |
 | 2 | My files: items, folders, upload many with drag and drop, previews, rename, move, download, trash with 30-day purge, Drive in the nav and on the phone | 0070 | L | 1 |
 | 3 | Search, sort, folder upload, drag to move, zip download | none | M | 2 |
 | 4 | Sharing with people and teams, link access, Shared with me, notifications | 0071 | M | 2 |
-| 5 | Team folders and the organization folder | none | S | 4 |
-| 6 | Shared in conversations, Save to Drive, send a Drive file into a chat or task | none | M | 2 (4 for picking shared files) |
+| 5 | Team folders and the organization folder, team folder hand-over when a team is deleted | 0072 | M | 4 |
+| 6 | Shared in conversations (with Remove), Save to Drive, send a Drive file into a chat or task | none | M | 1, 2 (4 for picking shared files) |
 | 7 | Leaver hand-over in the deactivate flow | none | M | 2 (5 for team-folder files) |
 
 Stage 1 goes first, on its own, because it is useful without Drive (an administrator finally sees who stores what) and it changes behaviour people already rely on (chat uploads can now be refused).
@@ -740,7 +819,6 @@ Stages 3 to 7 can be built in parallel once stage 2 is merged, except as the tab
 - Editor link access, and links for people outside the organization.
 - Live updates of a folder another person is changing; a folder refreshes when opened, on window focus and after your own changes.
 - Sending a Drive file into a meeting's chat.
-- Removing an old file you sent from a conversation to free space (see the open questions).
 - Recent files, starred files, comments on files, file activity history.
 - Drive on the Android app beyond what the web page already gives it.
 - Counting a mailbox (comes with TeamUp Mail, as a new usage source).
@@ -748,26 +826,35 @@ Stages 3 to 7 can be built in parallel once stage 2 is merged, except as the tab
 ## Decided here (owner can change)
 
 1. Editors can change sharing, as in Google Drive; otherwise a team folder stalls when its creator is away.
-2. Holders of the new `storage.manage` permission are editors of every team folder and the organization folder (never of anybody's My files), so somebody can look after a folder whose team is gone.
-3. A team folder follows its team's direct members and manager, not sub-teams or parent teams, matching how team membership is shown.
-4. Files in team and organization folders count against whoever uploaded them, not a team pool: one rule, "who put it there pays", as for chat.
-5. Call recordings do not count against a person, because they belong to the whole meeting and are off in production; they count in the organization's total.
-6. Files in the trash count until deleted forever, so trashing is not a way round the quota.
-7. Items stay in the trash for 30 days, matching Google Drive and the Mail design's Spam folder.
-8. No version history and no replace prompt: a clashing name gets " (2)", which never loses anything.
-9. Drive is a sixth tab in the phone's bottom bar, because files are used on the phone.
-10. Folders download as a streamed, uncompressed zip, limited to 2,000 files and 4 GB, two at a time per server.
-11. Link access is viewer only, and links never work outside the organization.
-12. No "ask for access"; a link to something you cannot see reveals nothing about it.
-13. Sharing with a person notifies them; sharing with a team notifies nobody.
-14. Shared in conversations lists only files the person sent.
-15. Sending a Drive file into a chat or task sends a copy that counts against the sender, as forwarding does.
-16. With no manager, the hand-over default is the administrator deactivating the person; with several managers at the same level, the first by name.
-17. A receiver may go over their quota in a hand-over; the administrator is warned first and nothing is refused.
-18. Presigned Drive links work for 1 hour, as chat's do.
+2. A team folder follows its team's direct members and manager, not sub-teams or parent teams, matching how team membership is shown.
+3. Files in team and organization folders count against whoever uploaded them, not a team pool: one rule, "who put it there pays", as for chat.
+4. Call recordings do not count against a person, because they belong to the whole meeting and are off in production; they count in the organization's total.
+5. Files in the trash count until deleted forever, so trashing is not a way round the quota.
+6. Items stay in the trash for 30 days, matching Google Drive and the Mail design's Spam folder.
+7. No version history and no replace prompt: a clashing name gets " (2)", which never loses anything.
+8. Drive is a sixth tab in the phone's bottom bar, because files are used on the phone.
+9. Folders download as a streamed, uncompressed zip, limited to 2,000 files and 4 GB, two at a time per server.
+10. Link access is viewer only, and links never work outside the organization.
+11. No "ask for access"; a link to something you cannot see reveals nothing about it.
+12. Sharing with a person notifies them; sharing with a team notifies nobody.
+13. Shared in conversations lists only files the person sent.
+14. With no manager, the hand-over default is the administrator deactivating the person; with several managers at the same level, the first by name.
+15. A receiver may go over their quota in a hand-over; the administrator is warned first and nothing is refused.
+16. Presigned Drive links work for 1 hour, as chat's do.
+17. A file removed by its sender has its bytes deleted at once, not trashed, so usage drops immediately; the hourly sweep retries a delete storage refused.
+18. Removing a file you sent ships in stage 1, with the quota refusal it answers.
+19. A deleted team's folder goes to the team's manager by default, or to the person deleting the team, into their My files as "Sales (team folder)".
+
+## Owner decisions (17 December 2026)
+
+The owner answered the first draft's three open questions:
+
+1. A sender can remove a file they sent from its conversation at any time, from the file's menu in the conversation and from Drive's Shared in conversations; the message stays with "File removed by the sender", nobody can open the file any more, its bytes are deleted, and the sender's usage drops.
+   This works for chat, task comments and the meeting chat; a forwarded copy belongs to the forwarder and is not removed.
+2. Holders of `storage.manage` see each team folder's size only, not its contents; they open a team folder's files only if they are on the team or run it.
+   They stay editors of the organization folder.
+3. Sending a Drive file into a chat or task sends a copy counted against the sender, as forwarding does.
 
 ## Open questions for the owner
 
-1. Messages can only be deleted in their first 3 minutes, so a person whose quota is filled by old chat files cannot free that space themselves; should Shared in conversations let a sender remove an old file from its conversation (leaving "file removed" in the message), or is "ask an administrator for more space" the answer?
-2. Is it right that administrators with "Manage storage" can open every team folder (decision 2), or should team folders be private to their teams, with administrators seeing only their sizes?
-3. Should sending a Drive file into a conversation send a copy that counts again against the sender (decision 15), or a link that only people the file is shared with can open?
+None at present.

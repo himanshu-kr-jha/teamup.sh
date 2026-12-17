@@ -26,7 +26,14 @@ Moving, sharing, or placing a file in a team or organization folder never change
 A person's usage is a sum over sources (Drive files, chat and task files they uploaded, meeting files they shared, and later their mailbox), computed by one query in `internal/quota` rather than kept in a counter, and every upload path checks it with the declared size first and the stored size again under a lock for the owner.
 
 Chat and task files keep their key-based access unchanged.
-Moving a file between Drive and a conversation copies its bytes, because the two sides decide access differently; the copy belongs to whoever made it.
+Moving a file between Drive and a conversation copies its bytes, because the two sides decide access differently; the copy belongs to whoever made it (owner decision, 17 December 2026).
+
+A sender may remove a file they sent from its conversation at any time (owner decision, 17 December 2026).
+The row is marked removed, which takes it out of their usage and out of every link route at once, and the object is deleted from the bucket straight away, not trashed, with the hourly sweep retrying a delete storage refused.
+A forwarded or saved copy is a different object with a different owner and is not touched.
+
+Holders of `storage.manage` see a team folder's size, never its contents, unless they are on the team or run it (owner decision, 17 December 2026).
+So that no folder is left that nobody may open, deleting a team hands its folder over to a receiver, the team's manager by default, in the same transaction.
 
 ## Consequences
 
@@ -34,4 +41,6 @@ Moving a file between Drive and a conversation copies its bytes, because the two
 - An access check is a recursive query up the folder tree (at most 20 deep), not a string match on the key; it must be tested for every route, because a missed check is no longer backed up by the key.
 - A file sent from Drive into a chat, or saved from a chat into Drive, is stored twice and counts twice for the person who did it.
 - A team folder has no pool of its own; a team's storage is reported as what its members use and what its folder holds.
+- A removed conversation file cannot be brought back; a presigned link fetched before the removal can work at worst until its 1-hour life ends, if storage refused the delete.
+- A team folder whose team still exists but has no members and no manager can be opened by nobody until somebody is added to the team or the team is deleted and its folder handed over.
 - TeamUp Mail adds its mailboxes as one more usage source and saves attachments into Drive through the same copy path, without changing this decision.

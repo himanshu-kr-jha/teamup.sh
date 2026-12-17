@@ -52,7 +52,7 @@ _Avoid_: file manager, documents.
 A person's own space in Drive, which nobody else sees unless it is shared with them.
 
 **Team folder**:
-The Drive space of one team, which its direct members and its manager can add to and change.
+The Drive space of one team, which its direct members and its manager can add to and change; administrators see only its size, and when the team is deleted it is handed over to a receiver.
 _Avoid_: shared drive, team drive.
 
 **Organization folder**:
@@ -77,7 +77,11 @@ _Avoid_: public link.
 The Drive list of items granted to a person or a team they are on, owned by somebody else.
 
 **Shared in conversations**:
-The read-only Drive list of files a person sent in chats, task comments and meetings, which count against their quota but belong to the conversation.
+The Drive list of files a person sent in chats, task comments and meetings, which count against their quota but belong to the conversation; the sender can only view, download, save or remove them.
+
+**Removed file**:
+A file its sender took out of a conversation to free space: the message stays and shows "File removed by the sender", nobody can open the file, and its bytes are deleted.
+_Avoid_: deleted message (the message is not deleted).
 
 **Trash**:
 Where a deleted Drive item waits for 30 days, still counting against its owner, until it is restored or deleted forever.
@@ -90,7 +94,7 @@ _Avoid_: storage limit, space limit (the largest single file is the upload limit
 The bytes counted against a person's quota: Drive files they own, including the trash, and the files they sent in conversations.
 
 **Hand-over**:
-Moving a deactivated person's Drive files to a receiver, their manager by default, into a folder named after the person who left.
+Moving a deactivated person's Drive files, or a deleted team's folder, to a receiver (the person's or the team's manager by default), into a folder named after the person who left or the team.
 
 **Receiver**:
 The member who gets a leaver's Drive files in a hand-over, and from then on owns them.
