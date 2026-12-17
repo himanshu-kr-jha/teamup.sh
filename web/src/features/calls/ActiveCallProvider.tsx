@@ -91,6 +91,8 @@ import { preloadNoiseCancellation, withNoiseCapture } from './noiseCancellation'
 import { NoiseCancellation } from './NoiseControls';
 import { AudioOnlyMenuItem, CompactLowConnectionMark, LowConnectionBanner, LowConnectionProvider } from './LowConnection';
 import { forgetChoices } from './lowConnection';
+import { BackgroundCall } from './BackgroundCall';
+import { hasNativeCall } from './nativeCall';
 
 interface ActiveCall {
   callId: string;
@@ -817,6 +819,8 @@ function CallFrame({
   }, [shownTitle]);
   // The call floating over other tabs and apps, in a window of its own (CallPopout).
   const { supported: canPopOut, popped, popOut, bringBack } = useCallPopout(shownTitle);
+  // The phone app keeps a call going while it is out of sight (BackgroundCall).
+  const [nativeCall] = useState(hasNativeCall);
   // In its own window the call is the small view, wherever the tab is.
   const big = expanded && !popped;
   // From the floating window, the full call is back in the tab.
@@ -1156,6 +1160,8 @@ function CallFrame({
       <HandsProvider callId={callId}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
+      {/* In the phone app, the call goes on out of sight. */}
+      {nativeCall && <BackgroundCall callId={callId} title={shownTitle} onHangUp={() => void hangUp()} />}
       {popped ? (
         <>
           {/* text-foreground for LiveKit's white text, as in the tab. */}
