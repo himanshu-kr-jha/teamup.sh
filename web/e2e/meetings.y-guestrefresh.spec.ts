@@ -109,6 +109,9 @@ test.describe('a guest whose page is refreshed', () => {
     await expect(guest.page.getByRole('button', { name: 'Join again' })).toHaveCount(0);
     await expect(tile).toHaveCount(0);
     expect(sql(`SELECT COUNT(*) FROM call_guests WHERE call_id = '${id}'`)).toBe('1');
+    // The refused rejoin is the 403 the browser logs as a failed load; it is the
+    // answer this step expects, so it is not counted as a problem with the page.
+    guest.problems.splice(0, guest.problems.length, ...guest.problems.filter((p) => !/status of 403 .*\/api\/guest\/[^/]+\/join/.test(p)));
     await guest.page.unroute(JOIN);
 
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
