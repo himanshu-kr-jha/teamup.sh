@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, MessageSquare, Video, CheckSquare, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2 } from 'lucide-react';
+import { CalendarDays, MessageSquare, Video, CheckSquare, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
 import { useUIStore } from '@/shared/store';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
@@ -18,6 +18,7 @@ const GO_KEYS: Record<string, ShortcutId> = {
   '/meeting-notes': 'go.notes',
   '/calendar': 'go.calendar',
   '/tasks': 'go.tasks',
+  '/drive': 'go.drive',
   '/projects': 'go.projects',
   '/organization': 'go.organization',
   '/settings': 'go.settings',
@@ -41,6 +42,7 @@ export function Sidebar() {
     ...(readsNotes(user) ? [{ path: '/meeting-notes', label: 'Meeting notes', icon: NotebookPen }] : []),
     { path: '/calendar', label: 'Calendar', icon: CalendarDays },
     { path: '/tasks', label: 'Tasks', icon: CheckSquare },
+    { path: '/drive', label: 'Drive', icon: HardDrive },
     { path: '/projects', label: 'Projects', icon: FolderGit2 },
     ...(mayAdminister ? [{ path: '/organization', label: 'Organization', icon: Users }] : []),
     { path: '/settings', label: 'Settings', icon: Settings },

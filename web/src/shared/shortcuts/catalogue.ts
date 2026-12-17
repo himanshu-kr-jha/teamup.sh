@@ -13,6 +13,7 @@ export type ShortcutId =
   | 'close'
   | 'go.chat'
   | 'go.tasks'
+  | 'go.drive'
   | 'go.calendar'
   | 'go.notes'
   | 'go.projects'
@@ -32,9 +33,12 @@ export type ShortcutId =
   | 'chat.previous'
   | 'chat.next'
   | 'chat.nextUnread'
-  | 'chat.previousUnread';
+  | 'chat.previousUnread'
+  | 'drive.open'
+  | 'drive.rename'
+  | 'drive.trash';
 
-export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Chat';
+export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Chat' | 'Drive';
 
 export interface ShortcutInfo {
   id: ShortcutId;
@@ -52,6 +56,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
 
   { id: 'go.chat', section: 'Go to', label: 'Chat', keys: ['g c'] },
   { id: 'go.tasks', section: 'Go to', label: 'Tasks', keys: ['g t'] },
+  { id: 'go.drive', section: 'Go to', label: 'Drive', keys: ['g d'] },
   { id: 'go.calendar', section: 'Go to', label: 'Calendar', keys: ['g k'] },
   { id: 'go.notes', section: 'Go to', label: 'Meeting notes', keys: ['g m'] },
   { id: 'go.projects', section: 'Go to', label: 'Projects', keys: ['g p'] },
@@ -75,6 +80,10 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'chat.next', section: 'Chat', label: 'Next conversation', keys: ['alt+arrowdown'] },
   { id: 'chat.previousUnread', section: 'Chat', label: 'Previous unread conversation', keys: ['alt+shift+arrowup'] },
   { id: 'chat.nextUnread', section: 'Chat', label: 'Next unread conversation', keys: ['alt+shift+arrowdown'] },
+
+  { id: 'drive.open', section: 'Drive', label: 'Open the file or folder', keys: ['enter'] },
+  { id: 'drive.rename', section: 'Drive', label: 'Rename', keys: ['f2'] },
+  { id: 'drive.trash', section: 'Drive', label: 'Move to trash', keys: ['delete'] },
 ];
 
 export const SECTIONS: { name: ShortcutSection; note?: string }[] = [
@@ -83,6 +92,7 @@ export const SECTIONS: { name: ShortcutSection; note?: string }[] = [
   { name: 'In a call', note: 'While a call is open, here or in its corner window.' },
   { name: 'Tasks', note: 'New task on the task pages; the rest on a task.' },
   { name: 'Chat' },
+  { name: 'Drive', note: 'On a file or folder in Drive.' },
 ];
 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]));

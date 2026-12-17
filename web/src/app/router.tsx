@@ -27,6 +27,9 @@ import { StatusPage } from '@/features/status/StatusPage';
 import { WhatsNewPage } from '@/features/whatsnew/WhatsNew';
 import { SharePage } from '@/features/share/SharePage';
 import { TaskDetailPage } from '@/features/tasks/TaskDetailPage';
+import { DriveShell } from '@/features/drive/DriveShell';
+import { FolderPage } from '@/features/drive/FolderPage';
+import { TrashPage } from '@/features/drive/TrashPage';
 import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
 import { loginPathFor } from '@/features/auth/nextPath';
@@ -142,6 +145,16 @@ export const router = createBrowserRouter([
       { path: 'tasks', element: <TasksPage /> },
       { path: 'tasks/:taskId', element: <TaskDetailPage /> },
       { path: 'projects', element: <ProjectsPage /> },
+      {
+        path: 'drive',
+        element: <DriveShell />,
+        children: [
+          { index: true, element: <FolderPage mode="root" /> },
+          { path: 'folder/:id', element: <FolderPage mode="folder" /> },
+          { path: 'f/:id', element: <FolderPage mode="file" /> },
+          { path: 'trash', element: <TrashPage /> },
+        ],
+      },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'whats-new', element: <WhatsNewPage /> },
       { path: 'share', element: <SharePage /> },
