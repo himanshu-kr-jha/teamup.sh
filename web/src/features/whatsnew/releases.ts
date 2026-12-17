@@ -26,6 +26,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-17-storage',
+    date: '2026-12-17',
+    title: 'Storage, and taking back a file you sent',
+    changes: [
+      {
+        area: 'app',
+        title: 'See how much you store',
+        body: 'Settings has a Storage tab with how much you use of your space, and what it is: files you sent in chat, on task comments and in meetings. Everybody has 5 GB unless an administrator gives them more. Near the limit a banner says so, and once it is reached new files are refused with the reason and a link to your storage. Nothing is ever deleted because of it.',
+        link: '/settings?tab=storage',
+      },
+      {
+        area: 'chat',
+        title: 'Remove a file you sent',
+        body: 'Open the menu beside a file you sent, in a conversation, on a task comment or in a meeting\'s chat, and choose Remove file. The message stays and says "File removed by the sender", nobody can open the file any more, and the space it took is yours again at once. A copy somebody forwarded is theirs and stays.',
+      },
+      {
+        area: 'app',
+        title: 'Storage for administrators',
+        body: 'Organization has a Storage tab, for whoever may manage storage: the whole organization\'s use with an optional limit, the default for each person, everybody\'s use and quota, each team\'s, and who changed which quota when.',
+      },
+    ],
+  },
+  {
     id: '2026-12-17-guestrefresh',
     date: '2026-12-17',
     title: 'Guests stay in a meeting through a refresh',

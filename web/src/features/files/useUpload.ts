@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { filesApi, type MultipartUpload, type PartUpload } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { humanSize } from './size';
@@ -142,23 +144,36 @@ export async function uploadFile(
  * user re-selects the same file.
  */
 export function useUpload(category: string, refId: string) {
+  const queryClient = useQueryClient();
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  // A file that does not fit the person's storage is said where they tried,
+  // with the way to their storage, rather than as a toast that goes away.
+  const [refusal, setRefusal] = useState('');
 
   const upload = async (file: File): Promise<UploadedFile | null> => {
     setError('');
+    setRefusal('');
     setProgress(0);
     try {
-      return await uploadFile(category, refId, file, setProgress);
+      const uploaded = await uploadFile(category, refId, file, setProgress);
+      refreshStorage(queryClient);
+      return uploaded;
     } catch (err) {
-      setError(apiErrorMessage(err, 'Could not upload that file.'));
+      const full = quotaRefusal(err);
+      if (full) {
+        setRefusal(full);
+        refreshStorage(queryClient);
+      } else {
+        setError(apiErrorMessage(err, 'Could not upload that file.'));
+      }
       return null;
     } finally {
       setProgress(null);
     }
   };
 
-  return { upload, progress, error, clearError: () => setError('') };
+  return { upload, progress, error, clearError: () => setError(''), refusal, clearRefusal: () => setRefusal('') };
 }
 
 // ── One PUT ──────────────────────────────────────────────────────────────

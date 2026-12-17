@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Download, FileText, ImageIcon, Loader2 } from 'lucide-react';
+import { Download, FileText, FileX, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
+import { Button } from '@/shared/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/shared/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { ImageLightbox, type LightboxImage } from './ImageLightbox';
@@ -10,7 +20,60 @@ import { humanSize } from './size';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
 
-interface Attachment {
+/**
+ * A file as a conversation lists it. A file its sender removed comes back as
+ * its id and `removed` alone: no name, size, type or key.
+ */
+export interface Attachment {
+  id: string;
+  objectKey?: string;
+  filename?: string;
+  contentType?: string;
+  sizeBytes?: number;
+  removed?: boolean;
+}
+
+export { humanSize };
+
+export const REMOVED_BY_SENDER = 'File removed by the sender';
+
+/** In its place once its sender removed it: nothing to open or save. */
+export function RemovedAttachment() {
+  return (
+    <span
+      data-testid="attachment-removed"
+      className="inline-flex max-w-full items-center gap-2 rounded-lg border border-dashed border-border bg-background px-3 py-2 text-sm italic text-muted-foreground"
+    >
+      <FileX className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {REMOVED_BY_SENDER}
+    </span>
+  );
+}
+
+/**
+ * The file in its place, with its menu: Download, and Remove file for the
+ * person who sent it (`onRemove`), which asks first and cannot be undone.
+ */
+export function AttachmentChip({ attachment, onRemove }: { attachment: Attachment; onRemove?: () => Promise<void> }) {
+  if (attachment.removed) return <RemovedAttachment />;
+  const file: StoredFile = {
+    id: attachment.id,
+    objectKey: attachment.objectKey ?? attachment.id,
+    filename: attachment.filename ?? '',
+    contentType: attachment.contentType ?? '',
+    sizeBytes: attachment.sizeBytes ?? 0,
+  };
+  return (
+    <span className="group/chip inline-flex max-w-full items-start gap-1">
+      <span className="min-w-0 max-w-full">
+        <StoredFileChip attachment={file} />
+      </span>
+      <FileMenu file={file} onRemove={onRemove} />
+    </span>
+  );
+}
+
+interface StoredFile {
   id: string;
   objectKey: string;
   filename: string;
@@ -18,7 +81,82 @@ interface Attachment {
   sizeBytes: number;
 }
 
-export { humanSize };
+function FileMenu({ file, onRemove }: { file: StoredFile; onRemove?: () => Promise<void> }) {
+  const toast = useToast();
+  const links = useFileLinks();
+  const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+
+  const remove = async () => {
+    if (!onRemove) return;
+    setRemoving(true);
+    try {
+      await onRemove();
+      setAsking(false);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not remove that file.'));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  return (
+    <>
+      {/* Not modal: a confirmation opened from it must not inherit a page that ignores the pointer. */}
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`More actions for ${file.filename}`}
+            title="More actions"
+            className="flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md bg-background/80 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          >
+            <MoreVertical className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => {
+              downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
+                toast.error(apiErrorMessage(err, 'Could not download that file.'))
+              );
+            }}
+          >
+            <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+            Download
+          </DropdownMenuItem>
+          {onRemove && (
+            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setAsking(true)}>
+              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              Remove file
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {onRemove && (
+        <Dialog open={asking} onOpenChange={(open) => !removing && setAsking(open)}>
+          <DialogContent role="alertdialog" className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="break-anywhere pr-6">Remove {file.filename} from this conversation?</DialogTitle>
+              <DialogDescription>
+                Nobody will be able to open it, and it will no longer count towards your storage. This cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setAsking(false)} disabled={removing}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={() => void remove()} disabled={removing}>
+                {removing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                Remove
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
 
 /**
  * One stored file.
@@ -29,7 +167,7 @@ export { humanSize };
  * download button of their own. URLs are fetched when needed rather than up front: they are
  * presigned and expire.
  */
-export function AttachmentChip({ attachment }: { attachment: Attachment }) {
+function StoredFileChip({ attachment }: { attachment: StoredFile }) {
   const toast = useToast();
   const links = useFileLinks();
   const [busy, setBusy] = useState(false);

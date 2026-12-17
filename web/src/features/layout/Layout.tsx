@@ -13,6 +13,7 @@ import { ChatNotifications } from "@/features/chat/ChatNotifications";
 import { usePushSubscription } from "@/features/notifications/usePushSubscription";
 import { cn } from "@/shared/utils/cn";
 import { OutageBanner } from "@/features/status/OutageBanner";
+import { StorageBanner } from "@/features/storage/StorageBanner";
 import { TopProgress } from "@/shared/components/TopProgress";
 import { WelcomeTour } from "@/features/tour/WelcomeTour";
 import { WhatsNewAfterUpdate } from '@/features/whatsnew/WhatsNew';
@@ -59,6 +60,8 @@ export function Layout() {
           <Header />
           {/* While something is down, said before anybody has to ask. */}
           <OutageBanner />
+          {/* Near or at the storage limit, said on every page. */}
+          <StorageBanner />
           {/* Pages render their own header and padding, so main stays bare;
             padding here produced a second layer of chrome. */}
           <main className="min-h-0 flex-1 overflow-hidden">

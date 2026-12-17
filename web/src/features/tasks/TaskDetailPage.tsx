@@ -18,6 +18,8 @@ import { FormDialog } from '@/shared/components/FormDialog';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { UploadRefusal } from '@/features/storage/UploadRefusal';
+import { refreshStorage, storageApi } from '@/features/storage/api';
 import { MentionTextarea } from '@/features/chat/MentionTextarea';
 import { MessageText } from '@/features/chat/MentionUI';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
@@ -146,7 +148,13 @@ function TaskDetailView() {
   // it rather than on its own the moment it finishes uploading.
   const [staged, setStaged] = useState<StagedFile[]>([]);
   const commentFileRef = useRef<HTMLInputElement>(null);
-  const { upload, progress: uploadProgress, error: uploadError } = useUpload('tasks', taskId ?? '');
+  const {
+    upload,
+    progress: uploadProgress,
+    error: uploadError,
+    refusal: uploadRefusal,
+    clearRefusal,
+  } = useUpload('tasks', taskId ?? '');
   /** Uploads one file after another, each with its own progress, and stages them for the comment. */
   const attachToComment = async (files: File[]) => {
     for (const file of files) {
@@ -589,6 +597,8 @@ function TaskDetailView() {
                       autoFocus
                     />
 
+                    {uploadRefusal && <UploadRefusal text={uploadRefusal} onDismiss={clearRefusal} />}
+
                     <StagedFiles
                       sendWord="Post comment"
                       files={staged}
@@ -865,10 +875,19 @@ function LabelsCard({ taskId, labels }: { taskId: string; labels: { id: string; 
 /** Comments were posted but never displayed, so the page always read
  *  "No comments yet" no matter how many you left. */
 function CommentList({ taskId }: { taskId: string }) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ['task-comments', taskId],
     queryFn: () => tasksApi.listComments(taskId),
   });
+  // Whoever posted a file can take it back; the comment stays, and everybody
+  // else on the task is told through task.comment, which reads the list again.
+  const removeFile = async (attachmentId: string) => {
+    await storageApi.removeFile(attachmentId);
+    await queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] });
+    refreshStorage(queryClient);
+  };
   const comments = data?.data ?? [];
   // The newest few; the rest are a click away, above them.
   const more = useShowMore<any>(comments, 5, 'end');
@@ -898,7 +917,11 @@ function CommentList({ taskId }: { taskId: string }) {
             {comment.attachments?.length > 0 && (
               <div className={cn('flex flex-wrap gap-2', comment.content && 'mt-2')}>
                 {comment.attachments.map((a: any) => (
-                  <AttachmentChip key={a.id} attachment={a} />
+                  <AttachmentChip
+                    key={a.id}
+                    attachment={a}
+                    onRemove={comment.userId === user?.id && !a.removed ? () => removeFile(a.id) : undefined}
+                  />
                 ))}
               </div>
             )}

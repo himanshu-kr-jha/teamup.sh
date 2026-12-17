@@ -845,6 +845,8 @@ export interface MeetingChatFile {
   filename: string;
   contentType: string;
   sizeBytes: number;
+  /** Taken back by its sender: the server sends only the id, and nothing can open it. */
+  removed?: boolean;
 }
 
 /** A meeting's chat, and the largest file it takes (0: files cannot be shared on this server). */
@@ -881,6 +883,8 @@ export const callsApi = {
     api.get<{ url: string }>(`/calls/${id}/chat/files/${fileId}`, { params: inline ? { inline: 1 } : undefined }),
   /** Throws away a file added to the chat and not sent. */
   discardChatFile: (id: string, fileId: string) => api.delete(`/calls/${id}/chat/files/${fileId}`),
+  /** Takes back a file the caller sent in the meeting's chat, for good. */
+  removeChatFile: (id: string, fileId: string) => api.post(`/calls/${id}/chat/files/${fileId}/remove`),
   guestLink: (id: string) => api.get<GuestLink>(`/calls/${id}/guest-link`),
   /** passcode: a new one, '' for none, or left out to keep it. */
   setGuestLink: (id: string, data: { enabled: boolean; passcode?: string; newLink?: boolean }) =>

@@ -21,6 +21,9 @@ import {
   type PreparedMeetingFile,
 } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
@@ -64,6 +67,11 @@ export interface ChatTransport {
   discardFile: (id: string) => Promise<unknown>;
   /** A short-lived address for a file in the chat, to show in place (inline) or to save. */
   fileLink: (id: string, inline: boolean) => Promise<string>;
+  /**
+   * Takes back a file this person sent. Only a member has it: a guest has no
+   * account, and their files count against nobody.
+   */
+  removeFile?: (id: string) => Promise<unknown>;
 }
 
 /** A member's way to the chat of a call, by its id. */
@@ -74,6 +82,7 @@ export function memberChatTransport(callId: string): ChatTransport {
     prepareFile: async (file) => (await callsApi.prepareChatFile(callId, file)).data,
     discardFile: (id) => callsApi.discardChatFile(callId, id),
     fileLink: async (id, inline) => (await callsApi.chatFileLink(callId, id, inline)).data.url,
+    removeFile: (id) => callsApi.removeChatFile(callId, id),
   };
 }
 
@@ -95,6 +104,8 @@ interface ChatState {
   preview: MeetingChatMessage | null;
   dismissPreview: () => void;
   send: (content: string, files: string[]) => Promise<void>;
+  /** Takes back a file this person sent, and shows it removed at once. */
+  removeFile: ((messageId: string, fileId: string) => Promise<void>) | null;
 }
 
 const ChatContext = createContext<ChatState | null>(null);
@@ -191,6 +202,25 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
     [markSeen]
   );
 
+  const queryClient = useQueryClient();
+  const canRemove = !!transport.removeFile;
+  const removeFile = useCallback(
+    async (messageId: string, fileId: string) => {
+      const remove = transportRef.current.removeFile;
+      if (!remove) return;
+      await remove(fileId);
+      setMessages((known) =>
+        known.map((m) =>
+          m.id === messageId && m.files
+            ? { ...m, files: m.files.map((f) => (f.id === fileId ? { id: f.id, filename: '', contentType: '', sizeBytes: 0, removed: true } : f)) }
+            : m
+        )
+      );
+      refreshStorage(queryClient);
+    },
+    [queryClient]
+  );
+
   const identity = me || personOf(room.localParticipant.identity);
   const currentTransport = useCallback(() => transportRef.current, []);
   const links = useMemo(() => linksOf(currentTransport), [currentTransport]);
@@ -207,8 +237,9 @@ export function MeetingChatProvider({ transport, children }: { transport: ChatTr
       preview,
       dismissPreview: () => setPreview(null),
       send,
+      removeFile: canRemove ? removeFile : null,
     }),
-    [messages, loaded, maxFileBytes, currentTransport, identity, open, setOpen, seen, preview, send]
+    [messages, loaded, maxFileBytes, currentTransport, identity, open, setOpen, seen, preview, send, canRemove, removeFile]
   );
   return (
     <ChatContext.Provider value={value}>
@@ -335,6 +366,8 @@ interface Uploads {
   uploading: { name: string; percent: number } | null;
   /** Why the last file could not be added, in plain words. */
   problem: string;
+  /** The problem is the person's or the organization's storage being full. */
+  problemIsStorage: boolean;
   add: (files: File[]) => Promise<void>;
   remove: (file: StagedFile) => void;
   /** Forgets the staged files once they are sent with a message. */
@@ -352,6 +385,8 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
   const [staged, setStaged] = useState<StagedFile[]>([]);
   const [uploading, setUploading] = useState<Uploads['uploading']>(null);
   const [problem, setProblem] = useState('');
+  const [problemIsStorage, setProblemIsStorage] = useState(false);
+  const queryClient = useQueryClient();
   const stagedRef = useRef(staged);
   stagedRef.current = staged;
   const mounted = useRef(true);
@@ -368,10 +403,12 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
   const upload = useCallback(
     async (files: File[]) => {
       setProblem('');
+      setProblemIsStorage(false);
       for (const file of files) {
         const refusal = fileRefusal(file, maxFileBytes, stagedRef.current.length);
         if (refusal) {
           setProblem(refusal);
+          setProblemIsStorage(false);
           continue;
         }
         const contentType = file.type || 'application/octet-stream';
@@ -389,13 +426,19 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
           stagedRef.current = [...stagedRef.current, added];
           setStaged(stagedRef.current);
         } catch (err) {
-          if (mounted.current) setProblem(`Could not add ${file.name}. ${apiErrorMessage(err, 'Try again in a moment.')}`);
+          // Storage being full is said in the server's own words, with the way to see it.
+          const full = quotaRefusal(err);
+          if (full) refreshStorage(queryClient);
+          if (mounted.current) {
+            setProblem(full ?? `Could not add ${file.name}. ${apiErrorMessage(err, 'Try again in a moment.')}`);
+            setProblemIsStorage(!!full);
+          }
         } finally {
           if (mounted.current) setUploading(null);
         }
       }
     },
-    [transport, maxFileBytes]
+    [transport, maxFileBytes, queryClient]
   );
 
   // One file after another, however they come: a paste or a drop while
@@ -424,7 +467,17 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
     setStaged([]);
   }, []);
 
-  return { enabled: maxFileBytes > 0, staged, uploading, problem, add, remove, sent, dismissProblem: () => setProblem('') };
+  return {
+    enabled: maxFileBytes > 0,
+    staged,
+    uploading,
+    problem,
+    problemIsStorage,
+    add,
+    remove,
+    sent,
+    dismissProblem: () => setProblem(''),
+  };
 }
 
 function ChatPanel({ chat }: { chat: ChatState }) {
@@ -500,12 +553,21 @@ function ChatPanel({ chat }: { chat: ChatState }) {
             <li className="py-8 text-center text-sm text-muted-foreground">{loaded ? 'No messages yet.' : 'Loading…'}</li>
           )}
           {messages.map((m, i) => (
-            <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={m.senderId === me} testId="meeting-chat-message" />
+            <ChatBubble
+              key={m.id}
+              message={m}
+              prev={messages[i - 1]}
+              mine={m.senderId === me}
+              // Only a member takes back a file, and only one they sent.
+              onRemoveFile={m.senderId === me && !m.guest && chat.removeFile ? chat.removeFile : undefined}
+              testId="meeting-chat-message"
+            />
           ))}
         </ol>
         <div ref={composer} className="shrink-0">
           <Composer
             uploads={uploads}
+            member={!!chat.removeFile}
             onSend={async (text, files) => {
               stuckToBottom.current = true;
               await chat.send(text, files);
@@ -517,7 +579,16 @@ function ChatPanel({ chat }: { chat: ChatState }) {
   );
 }
 
-function Composer({ uploads, onSend }: { uploads: Uploads; onSend: (text: string, files: string[]) => Promise<void> }) {
+function Composer({
+  uploads,
+  onSend,
+  member,
+}: {
+  uploads: Uploads;
+  onSend: (text: string, files: string[]) => Promise<void>;
+  /** A member has storage of their own to go and look at; a guest does not. */
+  member: boolean;
+}) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -652,7 +723,17 @@ function Composer({ uploads, onSend }: { uploads: Uploads; onSend: (text: string
       )}
       {uploads.problem && (
         <p className="mt-1 flex items-start gap-1 text-xs text-destructive" role="alert" data-testid="meeting-chat-file-problem">
-          <span className="min-w-0 flex-1 break-anywhere">{uploads.problem}</span>
+          <span className="min-w-0 flex-1 break-anywhere">
+            {uploads.problem}
+            {uploads.problemIsStorage && member && (
+              <>
+                {' '}
+                <Link to="/settings?tab=storage" className="whitespace-nowrap font-medium underline underline-offset-2">
+                  See storage
+                </Link>
+              </>
+            )}
+          </span>
           <button
             type="button"
             className="-m-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -676,11 +757,14 @@ function ChatBubble({
   message: m,
   prev,
   mine,
+  onRemoveFile,
   testId,
 }: {
   message: MeetingChatMessage;
   prev: MeetingChatMessage | undefined;
   mine: boolean;
+  /** Present on a message this person sent: each of its files can be taken back. */
+  onRemoveFile?: (messageId: string, fileId: string) => Promise<void>;
   testId?: string;
 }) {
   if (m.system) {
@@ -708,7 +792,13 @@ function ChatBubble({
         )}
       >
         {m.content && <RichText text={m.content} onPrimary={mine} />}
-        {!!m.files?.length && <ChatFiles files={m.files} spaced={!!m.content} />}
+        {!!m.files?.length && (
+          <ChatFiles
+            files={m.files}
+            spaced={!!m.content}
+            onRemove={onRemoveFile ? (fileId) => onRemoveFile(m.id, fileId) : undefined}
+          />
+        )}
         <time
           dateTime={m.createdAt}
           title={formatDate(m.createdAt)}
@@ -726,13 +816,26 @@ function ChatBubble({
  * picture shows itself and opens larger, a PDF opens to be read, anything
  * else is a card to download.
  */
-function ChatFiles({ files, spaced }: { files: MeetingChatFile[]; spaced: boolean }) {
+function ChatFiles({
+  files,
+  spaced,
+  onRemove,
+}: {
+  files: MeetingChatFile[];
+  spaced: boolean;
+  onRemove?: (fileId: string) => Promise<void>;
+}) {
   return (
     <div className={cn('flex min-w-0 flex-col items-start gap-1.5', spaced && 'mt-1.5')} data-testid="meeting-chat-files">
       {files.map((f) => (
         <AttachmentChip
           key={f.id}
-          attachment={{ id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes }}
+          attachment={
+            f.removed
+              ? { id: f.id, removed: true }
+              : { id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes }
+          }
+          onRemove={onRemove && !f.removed ? () => onRemove(f.id) : undefined}
         />
       ))}
     </div>
