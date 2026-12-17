@@ -732,7 +732,12 @@ export interface GuestMeeting {
 /** What somebody from outside the organization uses, with a meeting's guest link and no account. */
 export const guestApi = {
   meeting: (token: string) => api.get<GuestMeeting>(`/guest/${encodeURIComponent(token)}`),
-  join: (token: string, data: { name: string; passcode?: string; rejoinKey?: string }) =>
+  /**
+   * Into the meeting, by name and passcode, or as the same guest by the rejoin key.
+   * Returning (a page reloaded in the meeting) is only ever the same guest: a
+   * removed guest gets 403 and a meeting that ended 409, never a new guest.
+   */
+  join: (token: string, data: { name: string; passcode?: string; rejoinKey?: string; returning?: boolean }) =>
     api.post<{ token: string; roomName: string; identity: string; name: string; rejoinKey: string }>(
       `/guest/${encodeURIComponent(token)}/join`,
       data
