@@ -192,7 +192,7 @@ test.describe('files in a meeting chat', () => {
     const fromGuest = chat(olivia.page).getByTestId('meeting-chat-message').last();
     await expect(fromGuest).toContainText('Pat Partner (guest)', { timeout: 15_000 });
     const download = olivia.page.waitForEvent('download');
-    await fromGuest.getByRole('button', { name: /Partner notes\.txt/ }).click();
+    await fromGuest.getByRole('button', { name: /^Partner notes\.txt/ }).click();
     expect((await download).suggestedFilename()).toBe('Partner notes.txt');
 
     // Somebody in the organization who was not invited opens nothing.
@@ -217,7 +217,7 @@ test.describe('files in a meeting chat', () => {
     const logChat = log.getByTestId('call-log-chat');
     await expect(logChat).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => loaded(ally.page, 'whiteboard.png'), { timeout: 15_000 }).toBe(true);
-    await expect(logChat.getByRole('button', { name: /Partner notes\.txt/ })).toBeVisible();
+    await expect(logChat.getByRole('button', { name: /^Partner notes\.txt/ })).toBeVisible();
     await shot(ally.page, 'desktop-light-call-log');
     await logChat.getByRole('button', { name: 'Open Quarterly plan.pdf' }).click();
     const later = ally.page.getByRole('dialog', { name: 'Quarterly plan.pdf' });
@@ -361,12 +361,12 @@ test.describe('files in a meeting chat', () => {
     await sendButton(olivia.page).click();
     await chatButton(ally.page).click();
     const got = chat(ally.page).getByTestId('meeting-chat-message').last();
-    await expect(got.getByRole('button', { name: /budget\.xlsx/ })).toContainText('47 KB', { timeout: 15_000 });
+    await expect(got.getByRole('button', { name: /^budget\.xlsx/ })).toContainText('47 KB', { timeout: 15_000 });
     await expect.poll(() => loaded(ally.page, 'whiteboard.png'), { timeout: 15_000 }).toBe(true);
     await shot(ally.page, 'desktop-dark-received');
 
     // The card for a file reads on the dark background: its text is light.
-    const colour = await got.getByRole('button', { name: /budget\.xlsx/ }).evaluate((el) => getComputedStyle(el).color);
+    const colour = await got.getByRole('button', { name: /^budget\.xlsx/ }).evaluate((el) => getComputedStyle(el).color);
     const [r, g, b] = colour.match(/\d+/g)!.map(Number);
     expect((r + g + b) / 3).toBeGreaterThan(150);
 
