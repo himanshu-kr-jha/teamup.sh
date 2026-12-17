@@ -39,6 +39,9 @@ const PHONE_AGENTS = {
 // caused them on purpose (aborted or faked requests).
 const EXPECTED_NOISE = [
   /Failed to load resource: net::ERR_FAILED/,
+  // A person over their storage quota is refused an upload with 413, and the page
+  // says why beside where they attach it (Drive stage 1, Q-29).
+  /status of 413 .*\/api\//,
   // Chrome fails whatever is in flight when the machine's network interfaces
   // change, as they do when another test run on the machine starts or stops its
   // containers (each has a Docker network). Nothing the page did; the app asks again.
