@@ -6,4 +6,9 @@
     <string name="custom_url_scheme">sh.teamup.app</string>
     <string name="download_started">Downloading %1$s</string>
     <string name="download_unsupported">This file can only be saved from a browser for now.</string>
+    <string name="call_channel">Calls in progress</string>
+    <string name="call_channel_description">Shown while you are in a call, so it keeps going when TeamUp is out of sight.</string>
+    <string name="call_default_title">Call in progress</string>
+    <string name="call_tap_to_return">TeamUp call - tap to return</string>
+    <string name="call_hang_up">Hang up</string>
 </resources>
