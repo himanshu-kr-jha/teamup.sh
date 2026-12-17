@@ -12,10 +12,13 @@ import { BrandingSync } from '@/features/branding/useBranding';
 import { queryClient } from '@/shared/api/queryClient';
 import { registerServiceWorker } from './sw/register';
 import { watchInstall } from '@/features/install/install';
+import { guardFileDrops } from '@/features/files/fileDrop';
 import './styles/globals.css';
 
 registerServiceWorker();
 watchInstall();
+// A file let go anywhere that does not take one stays out of the way, rather than the browser leaving the app to open it.
+guardFileDrops();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

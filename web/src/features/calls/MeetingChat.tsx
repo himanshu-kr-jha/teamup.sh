@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type DragEvent,
   type ReactNode,
 } from 'react';
 import { useRoomContext } from '@livekit/components-react';
@@ -25,7 +24,9 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
-import { filesFrom, pastedAttachments } from '@/features/files/pasted';
+import { pastedAttachments } from '@/features/files/pasted';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropOverlay } from '@/features/files/DropOverlay';
 import { putBlob } from '@/features/files/useUpload';
 import { Button } from '@/shared/components/ui/button';
 import { RichText } from '@/shared/richText/RichText';
@@ -433,9 +434,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
   const composer = useRef<HTMLDivElement>(null);
   const stuckToBottom = useRef(true);
   const uploads = useUploads(chat.transport, chat.maxFileBytes);
-  // Files dragged over the panel; counted, as each element inside says it is left.
-  const [dragDepth, setDragDepth] = useState(0);
-  const carriesFiles = (e: DragEvent) => uploads.enabled && Array.from(e.dataTransfer.types).includes('Files');
+  // Files dragged onto the chat are shared, as the paperclip would.
+  const drop = useFileDrop({ enabled: uploads.enabled, onFiles: (files) => void uploads.add(files) });
 
   // Toasts keep clear of the chat: beside it when it is a column, above where
   // you type when it covers the video.
@@ -485,35 +485,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
       <p className="shrink-0 border-b border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
         Everyone in the call can see these, guests included. They stay with the call afterwards.
       </p>
-      <div
-        className="relative flex min-h-0 flex-1 flex-col"
-        onDragEnter={(e) => {
-          if (!carriesFiles(e)) return;
-          e.preventDefault();
-          setDragDepth((n) => n + 1);
-        }}
-        onDragOver={(e) => {
-          if (carriesFiles(e)) e.preventDefault();
-        }}
-        onDragLeave={(e) => {
-          if (carriesFiles(e)) setDragDepth((n) => Math.max(0, n - 1));
-        }}
-        onDrop={(e) => {
-          setDragDepth(0);
-          const dropped = filesFrom(e.dataTransfer);
-          if (!uploads.enabled || dropped.length === 0) return;
-          e.preventDefault();
-          void uploads.add(dropped);
-        }}
-      >
-        {dragDepth > 0 && (
-          <div
-            className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-background/90 px-6 text-center text-sm font-medium text-primary"
-            data-testid="meeting-chat-drop"
-          >
-            Drop to share with everyone in the call
-          </div>
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col" {...drop.zoneProps}>
+        <DropOverlay show={drop.dragging} label="Drop to share with everyone in the call" testId="meeting-chat-drop" />
         <ol
           ref={list}
           className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"

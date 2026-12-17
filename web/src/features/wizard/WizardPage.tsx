@@ -7,6 +7,8 @@ import { Label } from '@/shared/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { cn } from '@/shared/utils/cn';
 import { api } from '@/shared/api/client';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 const TOTAL_STEPS = 5;
 
@@ -155,6 +157,25 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
   };
 
   const [testResults, setTestResults] = useState<Record<string, { status: 'idle' | 'testing' | 'success' | 'error'; message: string }>>({});
+
+  /** The logo, chosen or dropped, inlined as a data URL into the setup session. */
+  const readLogo = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => setFormData((data) => ({ ...data, orgLogo: reader.result as string }));
+    reader.readAsDataURL(file);
+  };
+  // A picture dragged onto the logo field is used as if it were chosen.
+  const logoDrop = useFileDrop({
+    enabled: currentStep === 2,
+    accept: 'image/*',
+    maxBytes: MAX_LOGO_BYTES,
+    multiple: false,
+    what: 'a picture, such as a PNG or JPEG',
+    onFiles: ([file]) => {
+      setError('');
+      readLogo(file);
+    },
+  });
 
   // Sync currentStep with URL (for browser back/forward)
   useEffect(() => {
@@ -317,7 +338,8 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                     <span className="text-muted-foreground">.teamup.local</span>
                   </div>
                 </div>
-                <div className="space-y-2">
+                <div className="relative space-y-2" data-testid="wizard-logo" {...logoDrop.zoneProps}>
+                  <DropOverlay show={logoDrop.dragging} label="Drop the logo here" compact className="-inset-2" testId="wizard-logo-drop" />
                   <Label htmlFor="orgLogo">Logo (optional)</Label>
                   <Input
                     id="orgLogo"
@@ -325,6 +347,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                     accept="image/*"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
+                      logoDrop.clearMessage();
                       if (!file) return;
                       // Inlined as a base64 data URI into the setup session, so
                       // keep it small rather than pushing megabytes per step.
@@ -333,11 +356,14 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                         e.target.value = '';
                         return;
                       }
-                      const reader = new FileReader();
-                      reader.onload = () => setFormData({ ...formData, orgLogo: reader.result as string });
-                      reader.readAsDataURL(file);
+                      readLogo(file);
                     }}
                   />
+                  {formData.orgLogo && (
+                    <img src={formData.orgLogo} alt="Logo" className="h-12 max-w-[12rem] rounded border border-border bg-muted/40 object-contain p-1" />
+                  )}
+                  <DropNotice message={logoDrop.message} />
+                  <p className="text-xs text-muted-foreground">A picture up to 1 MB. Choose one or drop it here.</p>
                 </div>
               </CardContent>
             </Card>

@@ -8,6 +8,8 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { squareImage } from '@/shared/squareImage';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 /** Pictures larger than this are not worth reading, even to shrink. */
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
@@ -19,9 +21,6 @@ export function ProfilePicture() {
   const queryClient = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-
-  if (!user) return null;
-
   const done = async (message: string) => {
     await refreshUser();
     // Everywhere a name is shown with a picture reads it from one of these.
@@ -31,10 +30,9 @@ export function ProfilePicture() {
     toast.success(message);
   };
 
-  const choose = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  /** A picture chosen or dropped: shrunk to a square here and saved. */
+  const takePicture = async (file: File) => {
+    if (!user) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Choose a picture: a photo or an image file.');
       return;
@@ -55,6 +53,25 @@ export function ProfilePicture() {
     }
   };
 
+  // A picture dragged onto this is used as if it were chosen; anything else is named and left out.
+  const drop = useFileDrop({
+    enabled: !busy && !!user,
+    accept: 'image/*',
+    maxBytes: MAX_SOURCE_BYTES,
+    multiple: false,
+    what: 'a picture, such as a photo',
+    onFiles: ([file]) => void takePicture(file),
+  });
+
+  if (!user) return null;
+
+  const choose = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    drop.clearMessage();
+    if (file) void takePicture(file);
+  };
+
   const remove = async () => {
     setBusy(true);
     try {
@@ -68,7 +85,8 @@ export function ProfilePicture() {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-4">
+    <div className="relative flex flex-wrap items-center gap-4" data-testid="profile-picture" {...drop.zoneProps}>
+      <DropOverlay show={drop.dragging} label="Drop a picture to use it" compact className="-inset-2" testId="profile-picture-drop" />
       <div className="relative">
         <UserAvatar
           name={user.name}
@@ -104,8 +122,9 @@ export function ProfilePicture() {
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          Cut to a square from the middle. Location and camera details in the photo are not kept.
+          Cut to a square from the middle, or drop a picture here. Location and camera details in the photo are not kept.
         </p>
+        <DropNotice message={drop.message} testId="profile-picture-message" />
       </div>
     </div>
   );

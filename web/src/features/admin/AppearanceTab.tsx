@@ -14,6 +14,8 @@ import { BRANDING_QUERY_KEY, useBranding } from '@/features/branding/useBranding
 import { CallBackgroundsCard } from './CallBackgroundsCard';
 import { OrganizationCard } from './OrganizationCard';
 import { CallPicturesCard } from './CallPicturesCard';
+import { useFileDrop } from '@/features/files/useFileDrop';
+import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 
 /** The largest logo the server takes. */
 const MAX_LOGO_BYTES = 512 * 1024;
@@ -45,6 +47,36 @@ export function AppearanceTab() {
     setLogo(undefined);
   }, [branding]);
 
+  /** A logo chosen or dropped: checked, then shown in the preview until it is saved. */
+  const takeLogo = (file: File) => {
+    if (!LOGO_TYPES.includes(file.type)) {
+      setProblem('The logo must be a PNG, JPEG, WebP or GIF picture.');
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setProblem('The logo must be 512 KB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setLogo(String(reader.result));
+      setProblem('');
+    };
+    reader.onerror = () => setProblem('That picture could not be read.');
+    reader.readAsDataURL(file);
+  };
+  const logoDrop = useFileDrop({
+    enabled: !!branding,
+    accept: LOGO_TYPES.join(','),
+    maxBytes: MAX_LOGO_BYTES,
+    multiple: false,
+    what: 'a PNG, JPEG, WebP or GIF picture',
+    onFiles: ([file]) => {
+      setProblem('');
+      takeLogo(file);
+    },
+  });
+
   if (!branding) {
     return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   }
@@ -70,22 +102,8 @@ export function AppearanceTab() {
   const chooseLogo = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    if (!LOGO_TYPES.includes(file.type)) {
-      setProblem('The logo must be a PNG, JPEG, WebP or GIF picture.');
-      return;
-    }
-    if (file.size > MAX_LOGO_BYTES) {
-      setProblem('The logo must be 512 KB or smaller.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setLogo(String(reader.result));
-      setProblem('');
-    };
-    reader.onerror = () => setProblem('That picture could not be read.');
-    reader.readAsDataURL(file);
+    logoDrop.clearMessage();
+    if (file) takeLogo(file);
   };
 
   const save = async () => {
@@ -179,11 +197,12 @@ export function AppearanceTab() {
                 )}
               </fieldset>
 
-              <fieldset className="space-y-3">
+              <fieldset className="relative space-y-3" data-testid="logo-zone" {...logoDrop.zoneProps}>
                 <legend className="text-sm font-medium">Logo</legend>
+                <DropOverlay show={logoDrop.dragging} label="Drop the logo here" compact className="-inset-2" testId="logo-drop" />
                 <p className="text-xs text-muted-foreground">
-                  A PNG, JPEG, WebP or GIF up to 512 KB. It is shown about 32 pixels high, so a wide logo on a
-                  transparent background works best.
+                  A PNG, JPEG, WebP or GIF up to 512 KB. Choose one or drop it here. It is shown about 32 pixels high,
+                  so a wide logo on a transparent background works best.
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
                   {shownLogo ? (
@@ -216,6 +235,7 @@ export function AppearanceTab() {
                     </Button>
                   )}
                 </div>
+                <DropNotice message={logoDrop.message} testId="logo-drop-message" />
               </fieldset>
 
               {problem && (
