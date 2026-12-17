@@ -8,6 +8,7 @@ The shell adds what a browser tab cannot:
 
 - its own icon, launch screen and full-screen window, with no install step;
 - camera and microphone for calls, asked for the first time somebody joins one;
+- a call that keeps going when you switch apps, go home or lock the screen, with a notification to come back to it or hang up (`CallService.java`, started by the web app through the `TeamUpCall` plugin in `web/src/features/calls/nativeCall.ts`); your camera pauses while the app is out of sight;
 - downloads saved to the phone's Downloads folder, with a notification;
 - a "Can't reach TeamUp" page with Try again when the phone is offline or the server is down.
 

@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
+  useConnectionState,
   useParticipants,
   useRoomContext,
 } from "@livekit/components-react";
-import { DisconnectReason, RoomEvent, type RemoteParticipant } from "livekit-client";
+import { ConnectionState, DisconnectReason, RoomEvent, type RemoteParticipant } from "livekit-client";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/components/ui/dialog";
+import { forgetGuestCall, recallGuestCall, type GuestCallMemory } from "./callMemory";
+import { RememberGuestCall, isLeavingPage, stayInCall, useBackAsksToLeave } from "./CallContinuity";
 import { callTitlePacket } from "./callTitle";
 import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
@@ -33,7 +44,7 @@ import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/components/ui/dropdown-menu";
 import { ROOM_OPTIONS } from './roomOptions';
-import { withCameraEffects } from './background';
+import { currentBackgroundChoice, sameChoice, setBackgroundChoice, withCameraEffects } from './background';
 import { paceFrames } from './framePacing';
 import { countPeople, thisDevice } from './devices';
 import { saveJoin } from './guestSession';
@@ -41,6 +52,52 @@ import { GuestPreJoin, type JoinedGuest } from './GuestPreJoin';
 
 type Joined = JoinedGuest;
 type Left = { reason: "left" | "removed" | "ended" | "lost" };
+
+const statusOf = (err: unknown) =>
+  (err as { response?: { status?: number; data?: { error?: string } } }).response;
+
+/**
+ * Back into the meeting after a reload, as the same guest, with the microphone,
+ * camera, devices and background as they were. A guest removed meanwhile, or a
+ * meeting that ended, is told so; with no answer at all the connection was lost;
+ * anything else is the page before the meeting, as without a reload.
+ */
+async function rejoin(
+  token: string,
+  memory: GuestCallMemory,
+): Promise<{ joined: Joined } | { left?: Left["reason"] }> {
+  if (memory.background && !sameChoice(memory.background, currentBackgroundChoice())) {
+    setBackgroundChoice(memory.background);
+  }
+  try {
+    const res = await guestApi.join(token, { name: "", rejoinKey: memory.key, returning: true });
+    saveJoin(token, { key: res.data.rejoinKey, name: res.data.name });
+    return {
+      joined: {
+        token: res.data.token,
+        title: "",
+        mic: memory.mic,
+        camera: memory.camera,
+        audioInput: memory.audioInput,
+        videoInput: memory.videoInput,
+        audioOutput: memory.audioOutput,
+        link: token,
+        key: res.data.rejoinKey,
+        resumed: true,
+      },
+    };
+  } catch (err) {
+    forgetGuestCall();
+    const res = statusOf(err);
+    if (res?.status === 403) {
+      saveJoin(token, null);
+      return { left: "removed" };
+    }
+    if (res?.status === 409 && /ended/i.test(res.data?.error ?? "")) return { left: "ended" };
+    if (!res) return { left: "lost" };
+    return {};
+  }
+}
 
 /**
  * A meeting's guest page: somebody from outside the organization, with no
@@ -65,8 +122,50 @@ export function GuestJoinPage() {
       joined ? false : q.state.data?.state === "waiting" ? 5_000 : q.state.data?.state === "open" ? 15_000 : false,
   });
 
+  // A reload moments after being in the meeting goes straight back in, as the
+  // same guest, with the microphone and camera as they were (callMemory.ts).
+  const [returning] = useState(() => recallGuestCall(token, Date.now()));
+  const [reconnecting, setReconnecting] = useState(() => !!returning);
+  const [rejoined, setRejoined] = useState<Joined | null>(null);
+  useEffect(() => {
+    // Not going back in: whatever an earlier visit in this tab wrote down is old now.
+    if (!returning) forgetGuestCall();
+  }, [returning]);
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (!returning || resumedRef.current) return;
+    resumedRef.current = true;
+    void rejoin(token, returning).then((outcome) => {
+      if ("joined" in outcome) {
+        setRejoined(outcome.joined);
+        return;
+      }
+      // Told why not; or, with nothing to tell, the page before the meeting.
+      if (outcome.left) setLeft({ reason: outcome.left });
+      setReconnecting(false);
+    });
+  }, [returning, token]);
+  // In once the meeting is read too: its name for the bar, and whether it is
+  // being recorded, which the guest is told as they come in.
+  useEffect(() => {
+    if (!rejoined) return;
+    if (meeting) {
+      setJoined({ ...rejoined, title: meeting.title });
+      setRejoined(null);
+      setReconnecting(false);
+    } else if (error) {
+      forgetGuestCall();
+      setRejoined(null);
+      setReconnecting(false);
+    }
+  }, [rejoined, meeting, error]);
+
   const onLeft = useCallback(
     (reason: Left["reason"]) => {
+      // The page going away closes the room too; that is a reload or a closed
+      // tab, not leaving, and the meeting is gone back into from the next page.
+      if (isLeavingPage()) return;
+      forgetGuestCall();
       // Removed means removed: this browser does not get back in on its own.
       if (reason === "removed") saveJoin(token, null);
       setJoined(null);
@@ -79,6 +178,13 @@ export function GuestJoinPage() {
   let wide = false;
   if (joined) {
     return <GuestRoom joined={joined} meeting={meeting} onLeft={onLeft} />;
+  } else if (reconnecting) {
+    body = (
+      <div role="status" className="flex flex-col items-center gap-3 text-center" data-testid="guest-reconnecting">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground">{"Reconnecting to the meeting…"}</p>
+      </div>
+    );
   } else if (isPending) {
     body = (
       <Loader2
@@ -264,7 +370,18 @@ function GuestRoom({
   const notes = useMemo(() => guestNotes(joined.link, joined.key), [joined.link, joined.key]);
   // A guest's blur, too, is on the camera before it is sent, and leaves the page
   // room between frames while the call starts (framePacing.ts).
-  const options = useMemo(() => withCameraEffects(ROOM_OPTIONS), []);
+  // The page says goodbye to the room itself, once it is really going
+  // (RememberGuestCall), so a reload goes back in rather than leaving.
+  const audioOutput = joined.audioOutput;
+  const options = useMemo(
+    () =>
+      withCameraEffects({
+        ...ROOM_OPTIONS,
+        disconnectOnPageLeave: false,
+        ...(audioOutput && { audioOutput: { deviceId: audioOutput } }),
+      }),
+    [audioOutput],
+  );
   useEffect(() => paceFrames(), []);
   return (
     <LiveKitRoom
@@ -317,6 +434,7 @@ function GuestRoom({
             </DropdownMenu>
             <LeaveButton />
           </div>
+          {joined.resumed && <GuestReconnecting />}
           <BlockedAudioPrompt compact={false} />
           <LowConnectionBanner />
           <NotesBanner asGuest source={notes} />
@@ -344,6 +462,8 @@ function GuestRoom({
       <RoomAudioRenderer />
       <CameraBackground />
       <StopTracksOnLeave />
+      <RememberGuestCall link={joined.link} rejoinKey={joined.key} joiningWith={{ mic: joined.mic, camera: joined.camera }} />
+      <LeaveOnBack />
     </LiveKitRoom>
   );
 }
@@ -399,6 +519,65 @@ function GuestCount() {
   // Each person once, whatever number of devices they are in from (companion mode).
   const people = countPeople(useParticipants().map((p) => p.identity));
   return <span className="text-muted-foreground"> · {people}</span>;
+}
+
+/** Said under the bar after a reload, until the meeting is connected again. */
+function GuestReconnecting() {
+  const state = useConnectionState();
+  const [back, setBack] = useState(false);
+  useEffect(() => {
+    if (state === ConnectionState.Connected) setBack(true);
+  }, [state]);
+  if (back || state === ConnectionState.Connected) return null;
+  return (
+    <p
+      role="status"
+      className="flex items-center justify-center gap-2 border-b border-border bg-muted/40 p-2 text-sm text-muted-foreground"
+      data-testid="guest-reconnecting"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+      {"Reconnecting to the meeting…"}
+    </p>
+  );
+}
+
+/**
+ * Back during the meeting asks first (useBackAsksToLeave): a guest's page has
+ * nothing around the meeting to go back to, and on a phone Back is easily made
+ * by accident.
+ */
+function LeaveOnBack() {
+  const room = useRoomContext();
+  const [asking, setAsking] = useState(false);
+  useBackAsksToLeave(true, () => setAsking(true));
+  const stay = () => {
+    setAsking(false);
+    stayInCall();
+  };
+  return (
+    <Dialog open={asking} onOpenChange={(open) => !open && stay()}>
+      <DialogContent className="max-w-sm" data-testid="guest-leave-confirm">
+        <DialogHeader>
+          <DialogTitle>Leave the meeting?</DialogTitle>
+          <DialogDescription>You are still in it. Stay to carry on, or leave the meeting.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={stay} autoFocus>
+            Stay
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              setAsking(false);
+              void room.disconnect();
+            }}
+          >
+            Leave the meeting
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function LeaveButton() {

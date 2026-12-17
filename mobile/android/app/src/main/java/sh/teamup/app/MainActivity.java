@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.webkit.CookieManager;
 import android.webkit.URLUtil;
+import android.webkit.WebView;
 import android.widget.Toast;
 import com.getcapacitor.BridgeActivity;
 
@@ -17,6 +18,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Keeps a call going while the app is out of sight (CallService).
+        registerPlugin(CallServicePlugin.class);
         super.onCreate(savedInstanceState);
         // A WebView ignores downloads unless told what to do with them. Hand
         // them to the phone's own download manager, with the signed-in
@@ -41,5 +44,30 @@ public class MainActivity extends BridgeActivity {
             downloads.enqueue(request);
             Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show();
         });
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        keepCallRunning();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        keepCallRunning();
+    }
+
+    /**
+     * Nothing in the shell pauses the page today (Capacitor's KeepRunning is on),
+     * but a paused page would stop a call's sound and timers, so during a call it
+     * is made sure of: out of sight, the call carries on as it does on screen.
+     */
+    private void keepCallRunning() {
+        if (!CallService.isRunning() || getBridge() == null) return;
+        WebView webView = getBridge().getWebView();
+        if (webView == null) return;
+        webView.onResume();
+        webView.resumeTimers();
     }
 }

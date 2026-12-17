@@ -151,12 +151,21 @@ func (h *Handler) joinAsGuest(c *gin.Context) {
 		Name      string `json:"name"`
 		Passcode  string `json:"passcode"`
 		RejoinKey string `json:"rejoinKey"`
+		// Returning is a page reloaded in the meeting: back in as the same
+		// guest, or told why not, never let in as somebody new.
+		Returning bool `json:"returning"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
-	join, err := h.service.JoinAsGuest(c.Request.Context(), c.Param("token"), req.Name, req.Passcode, req.RejoinKey, clientAddress(c.Request))
+	var join *GuestJoin
+	var err error
+	if req.Returning {
+		join, err = h.service.RejoinAsGuest(c.Request.Context(), c.Param("token"), req.RejoinKey)
+	} else {
+		join, err = h.service.JoinAsGuest(c.Request.Context(), c.Param("token"), req.Name, req.Passcode, req.RejoinKey, clientAddress(c.Request))
+	}
 	if err != nil {
 		httpx.Error(c, err, "failed to join the meeting")
 		return

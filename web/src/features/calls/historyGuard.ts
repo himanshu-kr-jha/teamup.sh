@@ -43,3 +43,34 @@ export function putEntryUnderneath(underneath: string, history: History = window
 
 /** The calls list, under a call's page opened as the first page of the tab. */
 export const putCallsListUnderneath = () => putEntryUnderneath('/calls');
+
+type GuardEntry = RouterEntry & { callGuard?: boolean };
+
+/** Whether the current entry is the one pushGuardEntry put on top. */
+export function isGuardEntry(history: History = window.history): boolean {
+  return (history.state as GuardEntry | null)?.callGuard === true;
+}
+
+/**
+ * Puts a second entry for the page on screen on top of the current one, marked
+ * as a guard, so that Back takes it off and changes nothing on screen, and the
+ * page can ask before going anywhere. Written as the router's next entry, which
+ * it then reads as its own. Says whether it did; not twice in a row.
+ */
+export function pushGuardEntry(history: History = window.history, location: Location = window.location): boolean {
+  if (isGuardEntry(history)) return false;
+  const state = history.state as RouterEntry | null;
+  const here = location.pathname + location.search + location.hash;
+  try {
+    const entry: GuardEntry = {
+      usr: state?.usr ?? null,
+      key: Math.random().toString(36).slice(2, 10),
+      idx: typeof state?.idx === 'number' ? state.idx + 1 : 1,
+      callGuard: true,
+    };
+    history.pushState(entry, '', here);
+    return true;
+  } catch {
+    return false;
+  }
+}
