@@ -252,7 +252,9 @@ func stripSQLComments(sql string) string {
 // afterwards with every file still there.
 func TestQ2TheMigrationDeletesNothingAndABigUserIsFull(t *testing.T) {
 	e := newEnv(t)
-	sql := strings.ToUpper(stripSQLComments(migration0069(t)))
+	// "ON DELETE CASCADE" and "ON DELETE SET NULL" on a new foreign key say what
+	// happens later, when a user or organization goes; they delete nothing now.
+	sql := regexp.MustCompile(`ON DELETE (CASCADE|SET NULL|RESTRICT|NO ACTION)`).ReplaceAllString(strings.ToUpper(stripSQLComments(migration0069(t))), "")
 	for _, word := range []string{"DELETE ", "TRUNCATE", "DROP TABLE", "DROP COLUMN"} {
 		if strings.Contains(sql, word) {
 			t.Errorf("Q-2: migration 0069 must not %s anything", strings.TrimSpace(word))

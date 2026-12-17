@@ -227,7 +227,7 @@ test.describe('message search opens the message', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto(`/chat/${ch}?message=${gone.id}`);
-    await expect(page.getByText('That message is no longer there.')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('That message is no longer there.', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('message').filter({ hasText: newest })).toBeInViewport();
     forgive(olivia, /status of 404/);
     await owner.dispose();
