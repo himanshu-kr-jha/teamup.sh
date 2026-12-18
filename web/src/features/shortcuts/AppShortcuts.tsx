@@ -29,6 +29,7 @@ export function AppShortcuts() {
 
   useShortcut('go.chat', () => void navigate('/chat'));
   useShortcut('go.tasks', () => void navigate('/tasks'));
+  useShortcut('go.drive', () => void navigate('/drive'));
   useShortcut('go.calendar', () => void navigate('/calendar'));
   useShortcut('go.notes', () => void navigate('/meeting-notes'), { enabled: places.notes });
   useShortcut('go.projects', () => void navigate('/projects'));

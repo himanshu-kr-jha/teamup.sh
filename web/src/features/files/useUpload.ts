@@ -34,7 +34,7 @@ const FALLBACK_LIMITS: UploadLimits = {
 
 let limitsPromise: Promise<UploadLimits> | null = null;
 
-function uploadLimits(): Promise<UploadLimits> {
+export function uploadLimits(): Promise<UploadLimits> {
   if (!limitsPromise) {
     limitsPromise = filesApi
       .limits()
@@ -228,6 +228,32 @@ async function uploadInParts(
   const upload = await findOrStartUpload(category, refId, file, contentType);
   rememberUpload(category, refId, file, upload.id);
 
+  await sendMissingParts(file, upload, onProgress);
+
+  const { data: recorded } = await filesApi.completeMultipart(upload.id);
+  forgetUpload(category, refId, file);
+
+  return {
+    id: recorded.id,
+    objectKey: recorded.objectKey,
+    filename: recorded.filename,
+    contentType: recorded.contentType || contentType,
+    // Measured by storage after assembly, not claimed by this browser.
+    size: recorded.sizeBytes,
+  };
+}
+
+/**
+ * Sends whatever parts of an upload object storage does not hold yet, asking
+ * it what is missing each round, until every part is there. Drive's uploads
+ * use it too, finishing with their own completion step.
+ */
+export async function sendMissingParts(
+  file: File,
+  upload: MultipartUpload,
+  onProgress: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
   // Whatever already landed — from an earlier attempt, or an earlier page.
   const { data: status } = await filesApi.multipartStatus(upload.id);
   const done = new Set(status.uploaded.map((p) => p.partNumber));
@@ -243,6 +269,7 @@ async function uploadInParts(
 
   let lastError: unknown = null;
   for (let round = 0; done.size < upload.partCount; round++) {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     if (round >= MAX_ROUNDS) {
       throw lastError ?? new Error('Upload stalled. It will resume from here if you try again.');
     }
@@ -253,7 +280,7 @@ async function uploadInParts(
     const { data } = await filesApi.signParts(upload.id);
     if (data.parts.length === 0) break;
 
-    const failures = await sendParts(file, upload, data.parts, {
+    const failures = await sendParts(file, upload, data.parts, signal, {
       onPartProgress: (partNumber, loaded) => {
         inFlight.set(partNumber, loaded);
         report();
@@ -280,17 +307,6 @@ async function uploadInParts(
     }
   }
 
-  const { data: recorded } = await filesApi.completeMultipart(upload.id);
-  forgetUpload(category, refId, file);
-
-  return {
-    id: recorded.id,
-    objectKey: recorded.objectKey,
-    filename: recorded.filename,
-    contentType: recorded.contentType || contentType,
-    // Measured by storage after assembly, not claimed by this browser.
-    size: recorded.sizeBytes,
-  };
 }
 
 /**
@@ -339,6 +355,7 @@ async function sendParts(
   file: File,
   upload: MultipartUpload,
   parts: PartUpload[],
+  signal: AbortSignal | undefined,
   handlers: PartHandlers
 ): Promise<unknown[]> {
   const queue = [...parts];
@@ -347,14 +364,18 @@ async function sendParts(
   const worker = async () => {
     for (;;) {
       const part = queue.shift();
-      if (!part) return;
+      if (!part || signal?.aborted) return;
       const start = (part.partNumber - 1) * upload.partSize;
       // Exactly the number of bytes the URL was signed for. Anything else is
       // refused by object storage before it is stored.
       const slice = file.slice(start, start + part.contentLength);
       try {
-        await putBlob(part.url, slice, undefined, (loaded) =>
-          handlers.onPartProgress(part.partNumber, loaded)
+        await putBlob(
+          part.url,
+          slice,
+          undefined,
+          (loaded) => handlers.onPartProgress(part.partNumber, loaded),
+          signal
         );
         handlers.onPartDone(part);
       } catch (err) {
@@ -378,10 +399,17 @@ export function putBlob(
   url: string,
   body: Blob,
   headers: Record<string, string> | undefined,
-  onProgress: (loaded: number) => void
+  onProgress: (loaded: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Cancelled', 'AbortError'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'));
     xhr.open('PUT', url);
     for (const [k, v] of Object.entries(headers ?? {})) xhr.setRequestHeader(k, v);
 

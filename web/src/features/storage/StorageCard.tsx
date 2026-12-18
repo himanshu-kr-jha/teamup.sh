@@ -1,4 +1,5 @@
-import { Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { HardDrive, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { cn } from '@/shared/utils/cn';
 import { useStorageMe } from './api';
@@ -88,8 +89,15 @@ export function StorageCard() {
               ))}
             </dl>
             <p className="text-xs text-muted-foreground">
-              Files you send in chat, on task comments and in a meeting&apos;s chat count here. Removing a file you sent frees its space.
+              Your files in Drive, its trash, and files you send in chat, on task comments and in a meeting&apos;s chat count here. Emptying the trash or removing a file you sent frees its space.
             </p>
+            <Link
+              to="/drive"
+              className="inline-flex items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+            >
+              <HardDrive className="h-4 w-4" aria-hidden="true" />
+              Open Drive
+            </Link>
           </>
         )}
       </CardContent>

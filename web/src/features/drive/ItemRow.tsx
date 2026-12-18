@@ -1,0 +1,215 @@
+import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Download, File as FileIcon, FileText, Film, Folder, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2, FolderInput } from 'lucide-react';
+import { format, isThisYear, isToday, parseISO } from 'date-fns';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { formatBytes } from '@/features/storage/storage';
+import { cn } from '@/shared/utils/cn';
+import type { DriveItem } from './api';
+import { deletesOnLabel, viewerFor } from './drive';
+
+/** When something last changed, as short as it can be said. */
+export function whenLabel(iso: string): string {
+  const d = parseISO(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  if (isToday(d)) return format(d, 'HH:mm');
+  return format(d, isThisYear(d) ? 'd MMM' : 'd MMM yyyy');
+}
+
+function KindIcon({ item }: { item: DriveItem }) {
+  const cls = 'h-5 w-5 shrink-0';
+  if (item.kind === 'folder') return <Folder className={cn(cls, 'fill-primary/15 text-primary')} aria-hidden="true" />;
+  switch (viewerFor(item.name)) {
+    case 'image':
+      return <ImageIcon className={cn(cls, 'text-sky-600 dark:text-sky-400')} aria-hidden="true" />;
+    case 'pdf':
+      return <FileText className={cn(cls, 'text-red-600 dark:text-red-400')} aria-hidden="true" />;
+    case 'video':
+      return <Film className={cn(cls, 'text-violet-600 dark:text-violet-400')} aria-hidden="true" />;
+    case 'audio':
+      return <Music className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
+    default:
+      return <FileIcon className={cn(cls, 'text-muted-foreground')} aria-hidden="true" />;
+  }
+}
+
+/** The grid every row and the header share: box, name, owner, modified, size, menu. */
+export const ROW_GRID =
+  'grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-2 lg:grid-cols-[2rem_minmax(0,1fr)_10rem_7rem_6rem_2.5rem]';
+
+export interface RowActions {
+  onOpen: () => void;
+  onRename?: () => void;
+  onMove?: () => void;
+  onDownload?: () => void;
+  onTrash?: () => void;
+  onRestore?: () => void;
+  onDeleteForever?: () => void;
+}
+
+/**
+ * One file or folder in a list. A folder's name is a link into it and a
+ * file's a button that opens it; the row itself takes Enter, F2 and Delete
+ * when it has the focus.
+ */
+export function ItemRow({
+  item,
+  selected,
+  onSelect,
+  actions,
+  inTrash = false,
+  dropTarget = false,
+  dropProps,
+}: {
+  item: DriveItem;
+  selected?: boolean;
+  onSelect?: (e: MouseEvent) => void;
+  actions: RowActions;
+  inTrash?: boolean;
+  dropTarget?: boolean;
+  dropProps?: {
+    onDragEnter: (e: DragEvent) => void;
+    onDragOver: (e: DragEvent) => void;
+    onDragLeave: (e: DragEvent) => void;
+    onDrop: (e: DragEvent) => void;
+  };
+}) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Enter' && !inTrash) {
+      e.preventDefault();
+      actions.onOpen();
+    } else if (e.key === 'F2' && actions.onRename) {
+      e.preventDefault();
+      actions.onRename();
+    } else if (e.key === 'Delete' && actions.onTrash) {
+      e.preventDefault();
+      actions.onTrash();
+    }
+  };
+
+  const name =
+    inTrash ? (
+      <span className="block truncate font-medium" title={item.name}>
+        {item.name}
+      </span>
+    ) : item.kind === 'folder' ? (
+      <Link to={`/drive/folder/${item.id}`} className="block truncate font-medium hover:underline" title={item.name} tabIndex={-1}>
+        {item.name}
+      </Link>
+    ) : (
+      <button type="button" onClick={actions.onOpen} className="block max-w-full truncate text-left font-medium hover:underline" title={item.name} tabIndex={-1}>
+        {item.name}
+      </button>
+    );
+
+  const size = item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
+  const when = whenLabel(item.updatedAt);
+  const second = inTrash && item.deletesOn ? deletesOnLabel(item.deletesOn) : [size, when].filter(Boolean).join(' · ');
+
+  const menu: { label: string; icon: ReactNode; run?: () => void; danger?: boolean }[] = inTrash
+    ? [{ label: 'Delete forever', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDeleteForever, danger: true }]
+    : [
+        { label: 'Rename', icon: <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onRename },
+        { label: 'Move', icon: <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onMove },
+        ...(item.kind === 'file'
+          ? [{ label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload }]
+          : []),
+        { label: 'Move to trash', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onTrash, danger: true },
+      ];
+  const shown = menu.filter((m) => m.run);
+
+  return (
+    <div
+      role="row"
+      tabIndex={0}
+      data-testid="drive-row"
+      data-name={item.name}
+      data-kind={item.kind}
+      data-item-id={item.id}
+      data-drop-target={dropTarget ? 'true' : undefined}
+      aria-selected={onSelect ? !!selected : undefined}
+      onKeyDown={onKeyDown}
+      onDoubleClick={(e) => {
+        if (!inTrash && (e.target as HTMLElement).closest('button, a, input') === null) actions.onOpen();
+      }}
+      {...dropProps}
+      className={cn(
+        ROW_GRID,
+        'min-h-14 border-b border-border px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+        selected && 'bg-primary/10',
+        dropTarget && 'bg-primary/15 ring-2 ring-inset ring-primary'
+      )}
+    >
+      <div role="gridcell" className="flex items-center justify-center">
+        {onSelect ? (
+          <input
+            type="checkbox"
+            aria-label={`Select ${item.name}`}
+            checked={!!selected}
+            onChange={() => undefined}
+            onClick={onSelect}
+            className="h-4 w-4 cursor-pointer accent-primary"
+          />
+        ) : (
+          <KindIcon item={item} />
+        )}
+      </div>
+      <div role="gridcell" className="flex min-w-0 items-center gap-2">
+        {onSelect && <KindIcon item={item} />}
+        <div className="min-w-0 flex-1">
+          {name}
+          <p className={cn('truncate text-xs text-muted-foreground', !inTrash && 'lg:hidden')}>{second}</p>
+        </div>
+        {inTrash && actions.onRestore && (
+          <button
+            type="button"
+            onClick={actions.onRestore}
+            aria-label={`Restore ${item.name}`}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-accent"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Restore</span>
+          </button>
+        )}
+      </div>
+      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block" title={item.ownerName}>
+        {item.ownerName}
+      </div>
+      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block">
+        {inTrash ? '' : when}
+      </div>
+      <div role="gridcell" className="hidden text-right tabular-nums text-muted-foreground lg:block">
+        {size}
+      </div>
+      <div role="gridcell" className="flex items-center justify-end">
+        {shown.length > 0 && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`More actions for ${item.name}`}
+                title="More actions"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <MoreVertical className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {shown.map((m) => (
+                <DropdownMenuItem
+                  key={m.label}
+                  onSelect={() => m.run?.()}
+                  className={cn(m.danger && 'text-destructive focus:text-destructive')}
+                >
+                  {m.icon}
+                  {m.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -6,7 +6,7 @@
  * and a new id is what makes What's new open by itself, once, for everybody.
  */
 
-export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'app';
+export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'drive' | 'app';
 
 export interface Change {
   area: Area;
@@ -25,6 +25,24 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: '2026-12-18-drive',
+    date: '2026-12-18',
+    title: 'Drive: your own files',
+    changes: [
+      {
+        area: 'drive',
+        title: 'My files',
+        body: 'Drive is in the menu, after Tasks, and on a phone along the bottom. Upload as many files as you like at once, or drag them onto the list or onto a folder, and keep them in folders of your own. Pictures, PDFs, videos and audio open where they are; anything else downloads. Rename, move and download from each file\'s menu, or press F2 to rename and Delete to move to the trash.',
+        link: '/drive',
+      },
+      {
+        area: 'drive',
+        title: 'A trash that keeps things for 30 days',
+        body: 'Moving something to the trash can be undone at once, and from the trash it can be restored to where it was for 30 days, after which it is deleted forever. Files in the trash still count towards your storage until they are deleted, so emptying the trash frees space.',
+      },
+    ],
+  },
   {
     id: '2026-12-17-storage',
     date: '2026-12-17',

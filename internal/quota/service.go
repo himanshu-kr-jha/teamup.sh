@@ -34,8 +34,8 @@ const (
 	resourceType         = "storage"
 )
 
-// Breakdown is where a person's usage comes from. MyFiles and Trash are Drive's
-// and stay 0 until Drive ships.
+// Breakdown is where a person's usage comes from. MyFiles and Trash are the
+// Drive files they own, out of the trash and in it.
 type Breakdown struct {
 	MyFiles  int64 `json:"myFiles"`
 	Trash    int64 `json:"trash"`
@@ -131,8 +131,14 @@ type querier interface {
 //   - files they shared in a meeting's chat, until removed. A meeting file
 //     is a row from the moment it is added, with the size the page declared,
 //     so it counts once it is sent, when its stored size replaces that; until
-//     then the declared size is checked on adding and the stored one on sending.
+//     then the declared size is checked on adding and the stored one on sending;
+//   - Drive files they own, wherever they sit, in the trash too, until they
+//     are deleted forever: "myFiles" out of the trash, "trash" in it.
 const personSources = `
+	SELECT d.owner_id AS user_id, CASE WHEN d.trashed_at IS NULL THEN 'myFiles' ELSE 'trash' END AS kind, d.size_bytes AS bytes
+	FROM drive_items d
+	WHERE d.org_id = $1 AND d.kind = 'file' AND d.owner_id IS NOT NULL
+	UNION ALL
 	SELECT a.uploaded_by AS user_id, 'chat' AS kind, a.size_bytes AS bytes
 	FROM attachments a
 	LEFT JOIN messages m ON m.id = a.message_id
@@ -151,7 +157,11 @@ const personSources = `
 
 // personSourcesFor is personSources narrowed to one person, $2.
 const personSourcesFor = `
-	SELECT 'chat' AS kind, a.size_bytes AS bytes
+	SELECT CASE WHEN d.trashed_at IS NULL THEN 'myFiles' ELSE 'trash' END AS kind, d.size_bytes AS bytes
+	FROM drive_items d
+	WHERE d.org_id = $1 AND d.owner_id = $2 AND d.kind = 'file'
+	UNION ALL
+	SELECT 'chat', a.size_bytes
 	FROM attachments a
 	LEFT JOIN messages m ON m.id = a.message_id
 	WHERE a.org_id = $1 AND a.uploaded_by = $2 AND a.category = 'chat'
@@ -168,9 +178,14 @@ const personSourcesFor = `
 	WHERE f.org_id = $1 AND f.uploaded_by_user = $2 AND f.removed_at IS NULL AND f.message_id IS NOT NULL`
 
 // orgOnlySources is what counts in the organization's total and against
-// nobody: guests' meeting files and call recordings not deleted.
+// nobody: guests' meeting files, call recordings not deleted, and Drive files
+// whose owner's account is gone.
 const orgOnlySources = `
-	SELECT 'guests' AS kind, f.size_bytes AS bytes
+	SELECT 'unowned' AS kind, d.size_bytes AS bytes
+	FROM drive_items d
+	WHERE d.org_id = $1 AND d.kind = 'file' AND d.owner_id IS NULL
+	UNION ALL
+	SELECT 'guests', f.size_bytes
 	FROM call_message_files f
 	WHERE f.org_id = $1 AND f.uploaded_by_user IS NULL AND f.removed_at IS NULL AND f.message_id IS NOT NULL
 	UNION ALL
@@ -192,6 +207,10 @@ func breakdownOf(ctx context.Context, q querier, orgID, userID uuid.UUID) (Break
 			return b, fmt.Errorf("quota: usage: %w", err)
 		}
 		switch kind {
+		case "myFiles":
+			b.MyFiles = n
+		case "trash":
+			b.Trash = n
 		case "chat":
 			b.Chat = n
 		case "tasks":

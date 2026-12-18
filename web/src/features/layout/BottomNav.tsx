@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { CalendarDays, MessageSquare, Video, CheckSquare, Settings } from 'lucide-react';
+import { CalendarDays, MessageSquare, Video, CheckSquare, HardDrive, Settings } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
 import { useUnreadTasks } from '@/features/notifications/unreadTasks';
@@ -14,14 +14,17 @@ import { navBadge } from './navBadge';
  * actually reaches.
  *
  * Organization is deliberately not here. It is for administrators, it is the
- * one destination most people never need, and five tabs is as many as fit a
- * narrow screen; the drawer still has it for whoever it is for.
+ * one destination most people never need, and six tabs is as many as fit a
+ * 360-pixel screen with their words whole. Drive is one of the six because
+ * files are something people reach for on a phone: a photo to share, a PDF to
+ * read.
  */
 const tabs = [
   { path: '/chat', label: 'Chat', icon: MessageSquare },
   { path: '/calls', label: 'Calls', icon: Video },
   { path: '/calendar', label: 'Calendar', icon: CalendarDays },
   { path: '/tasks', label: 'Tasks', icon: CheckSquare },
+  { path: '/drive', label: 'Drive', icon: HardDrive },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -45,7 +48,7 @@ export function BottomNav() {
             className={({ isActive }) =>
               cn(
                 // A 56px target: comfortably tappable without eating the screen.
-                'flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition-colors',
+                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[11px] font-medium transition-colors',
                 isActive ? 'text-primary' : 'text-muted-foreground'
               )
             }
@@ -68,7 +71,7 @@ export function BottomNav() {
                       </span>
                     )}
                   </span>
-                  <span>{tab.label}</span>
+                  <span className="whitespace-nowrap">{tab.label}</span>
                   {badge && <span className="sr-only">, {badge.spoken}</span>}
                 </>
               );

@@ -93,6 +93,9 @@ type Service struct {
 	recordingAccess RecordingAccess
 	// quota is the storage quota's check; nil checks nothing.
 	quota QuotaChecker
+	// driveAccess is Drive's rule for who may still upload into a folder;
+	// without it every Drive upload in parts is refused.
+	driveAccess DriveAccess
 	// removalListeners are told when a sender removes a file they sent.
 	removalMu        sync.Mutex
 	removalListeners []RemovalListener

@@ -13,6 +13,13 @@ describe("what's new", () => {
     }
   });
 
+  // Drive stage 2, MF-35: What's new gains an area drive and an entry for My files.
+  it('tells people about Drive under its own area, with a link to it', () => {
+    const drive = RELEASES.flatMap((r) => r.changes).filter((c) => c.area === 'drive');
+    expect(drive.length).toBeGreaterThan(0);
+    expect(drive.some((c) => c.link === '/drive')).toBe(true);
+  });
+
   it('shows what came since somebody last looked, and only the newest to somebody who never has', () => {
     expect(unseen(LATEST)).toEqual([]);
     expect(unseen(null).map((r) => r.id)).toEqual([LATEST]);

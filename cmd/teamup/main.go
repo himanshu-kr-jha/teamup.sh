@@ -30,6 +30,7 @@ import (
 	"github.com/teamup/teamup/internal/calendar"
 	"github.com/teamup/teamup/internal/calls"
 	"github.com/teamup/teamup/internal/chat"
+	"github.com/teamup/teamup/internal/drive"
 	"github.com/teamup/teamup/internal/fieldwork"
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/gcal"
@@ -585,6 +586,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 	callsService.SetQuota(quotaService)
 	filesService.AddRemovalListener(chatService)
 	filesService.AddRemovalListener(tasksService)
+	// Drive: people's files and folders. Its bytes are signed by the files
+	// service, its uploads count against the quota, and the generic part
+	// signing asks it whether a large upload may still go into its folder.
+	driveService := drive.NewService(dbPool, filesService, quotaService)
+	driveService.SetLogger(logger)
+	filesService.SetDriveAccess(driveService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
 	presenceService.SetLeave(leaveService)
@@ -915,6 +922,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			calendar.RegisterRoutes(protected, calendarService)
 			leave.RegisterRoutes(protected, leaveService)
 			quota.RegisterRoutes(protected, quotaService)
+			drive.RegisterRoutes(protected, driveService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
@@ -1064,6 +1072,20 @@ func runServer(cmd *cobra.Command, args []string) error {
 					logger.Warn().Err(err).Msg("could not sweep unsent meeting files")
 				} else if removed > 0 {
 					logger.Info().Int("count", removed).Msg("removed meeting files that were never sent")
+				}
+				// Drive uploads asked for and never completed, likewise.
+				removed, err = driveService.SweepAbandonedUploads(sweepCtx, drive.UploadKeep)
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not sweep abandoned Drive uploads")
+				} else if removed > 0 {
+					logger.Info().Int("count", removed).Msg("removed Drive uploads that were never completed")
+				}
+				// What has been in Drive's trash for 30 days is deleted forever.
+				removed, err = driveService.SweepTrash(sweepCtx, time.Now())
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not empty old things from Drive's trash")
+				} else if removed > 0 {
+					logger.Info().Int("count", removed).Msg("deleted forever what was in Drive's trash for 30 days")
 				}
 			}
 		}
