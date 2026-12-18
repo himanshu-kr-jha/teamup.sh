@@ -171,7 +171,7 @@ test.describe('unread chats', () => {
       // On a phone, along the bottom.
       const phone = await as('alice', { width: 390, height: 844 });
       await phone.page.goto('/tasks');
-      await badgeMatches(phone.page.getByRole('navigation', { name: 'Sections' }).getByTestId('chat-unread-badge'));
+      await badgeMatches(phone.page.getByRole('navigation', { name: 'Sections', exact: true }).getByTestId('chat-unread-badge'));
 
       // Reading one leaves the other. Reading only counts in a window in front, as
       // for anybody who opens a conversation in a tab they are not looking at.

@@ -197,7 +197,7 @@ test.describe('Drive stage 2: My files', () => {
 
     const phone = await as(person, { phone: 'android', width: 360, height: 800 });
     await phone.page.goto('/chat');
-    const bar = phone.page.getByRole('navigation', { name: 'Sections' });
+    const bar = phone.page.getByRole('navigation', { name: 'Sections', exact: true });
     await expect(bar.getByRole('link', { name: 'Drive' })).toBeVisible();
     const tabs = await bar.getByRole('link').evaluateAll((links) =>
       links.map((a) => {
@@ -578,7 +578,7 @@ test.describe('Drive stage 2: My files', () => {
       await expect(fab).toBeVisible();
       await expect(fab).toHaveAccessibleName('Upload');
       const button = (await fab.boundingBox())!;
-      const tabs = (await page.getByRole('navigation', { name: 'Sections' }).boundingBox())!;
+      const tabs = (await page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox())!;
       expect(button.y + button.height).toBeLessThanOrEqual(tabs.y);
       expect(button.x + button.width).toBeLessThanOrEqual(PHONE.width);
       await shot(page, `phone-${theme}`);

@@ -35,6 +35,26 @@ const checkForUpdate = (page: Page) =>
   page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())?.update();
   });
+/** The worker states as this page sees them, for a failure to say why a reload did not come. */
+const workerStates = (page: Page) =>
+  page.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration();
+    return JSON.stringify({
+      installing: r?.installing?.state ?? null,
+      waiting: r?.waiting?.state ?? null,
+      active: r?.active?.state ?? null,
+      controlled: !!navigator.serviceWorker.controller,
+    });
+  });
+/** After Reload is pressed: the page is loaded again. If it is not, says where the workers stood. */
+async function expectReloaded(page: Page) {
+  try {
+    await expect.poll(() => sameDocument(page).catch(() => true), { timeout: 20_000 }).toBe(false);
+  } catch (error) {
+    const states = await workerStates(page).catch(() => 'unreadable');
+    throw new Error(`${(error as Error).message}\nService workers when the reload did not come: ${states}`, { cause: error });
+  }
+}
 const offer = (page: Page) => page.getByRole('status').filter({ hasText: 'A new version of TeamUp is available.' });
 
 test.describe('a deploy while people have TeamUp open', () => {
@@ -45,6 +65,15 @@ test.describe('a deploy while people have TeamUp open', () => {
     swap = await startSwapServer(BASE_URL);
   });
   test.afterEach(async () => {
+    // Leaves a call still open, so a test that failed in one does not leave
+    // Alice in it, busy, for the next test's call to be declined.
+    for (const page of context?.pages() ?? []) {
+      const leave = page.getByRole('button', { name: 'Leave the call' }).first();
+      if (await leave.isVisible().catch(() => false)) {
+        await leave.click().catch(() => {});
+        await expect(leave).toHaveCount(0, { timeout: 10_000 }).catch(() => {});
+      }
+    }
     await context?.close();
     context = undefined;
     await swap.close();
@@ -76,7 +105,7 @@ test.describe('a deploy while people have TeamUp open', () => {
     // Accepting there moves that tab, and the new worker takes over, while the call carries on.
     await markDocument(other);
     await offer(other).getByRole('button', { name: 'Reload' }).click();
-    await expect.poll(() => sameDocument(other).catch(() => true), { timeout: 20_000 }).toBe(false);
+    await expectReloaded(other);
     await expect.poll(() => onNewBuild(other)).toBe(true);
     await expect(offer(other)).toHaveCount(0);
 
@@ -95,7 +124,7 @@ test.describe('a deploy while people have TeamUp open', () => {
     expect(await sameDocument(inTheCall)).toBe(true);
     expect(await onNewBuild(inTheCall)).toBe(false);
     await offer(inTheCall).getByRole('button', { name: 'Reload' }).click();
-    await expect.poll(() => sameDocument(inTheCall).catch(() => true), { timeout: 20_000 }).toBe(false);
+    await expectReloaded(inTheCall);
     await expect.poll(() => onNewBuild(inTheCall)).toBe(true);
     await api.dispose();
   });
