@@ -591,7 +591,8 @@ test.describe('Drive stage 2: My files', () => {
     await page.goto('/whats-new');
     const drive = page.getByTestId('whats-new-change').filter({ has: page.locator('[title="Drive"]') });
     await expect(drive.first()).toBeVisible();
-    await expect(drive.getByRole('link', { name: /Try it/ }).first()).toHaveAttribute('href', '/drive');
+    // Later Drive updates link to their own pages (Shared with me), so look for the one that opens Drive itself.
+    await expect(drive.getByRole('link', { name: /Try it/ }).and(page.locator('[href="/drive"]')).first()).toBeVisible();
     await drive.first().scrollIntoViewIfNeeded();
     await shot(page, 'whats-new');
   });
