@@ -41,6 +41,13 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/folders/tree", h.makeTree)
 	g.GET("/items/:id/zip", h.zipFolder)
 	g.POST("/zip", h.zipSelection)
+	// Drive and conversations (stage 6).
+	g.GET("/conversations", h.conversations)
+	g.GET("/conversations/:kind/:id/link", h.conversationLink)
+	g.POST("/save", h.save)
+	g.POST("/send", h.send)
+	g.POST("/items/:id/send", h.sendItem)
+	g.POST("/items/:id/attach", h.attachItem)
 }
 
 type handler struct{ s *Service }
