@@ -22,6 +22,8 @@ export interface DriveItem {
   deletesOn: string | null;
   /** The deleted team whose folder this came from, with the team's name then. */
   handedOverFromTeam: Named | null;
+  /** The person who left whose Drive this came from, with their name. */
+  handedOverFrom: Named | null;
 }
 
 export type DriveRole = 'owner' | 'editor' | 'viewer';

@@ -93,6 +93,18 @@ export function originText(teamName: string): string {
   return `From the ${teamName} team folder`;
 }
 
+/** Where a folder handed over from somebody who left came from. */
+export function leaverOriginText(name: string): string {
+  return `From ${name}`;
+}
+
+/** Where a handed-over folder came from, a team's folder or a person who left, or null. */
+export function originOf(item: { handedOverFromTeam: { name: string } | null; handedOverFrom: { name: string } | null }): string | null {
+  if (item.handedOverFromTeam) return originText(item.handedOverFromTeam.name);
+  if (item.handedOverFrom) return leaverOriginText(item.handedOverFrom.name);
+  return null;
+}
+
 /** "Deleted forever on 16 January 2027", in this browser's time. */
 export function deletesOnLabel(deletesOn: string): string {
   const day = new Date(deletesOn).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
