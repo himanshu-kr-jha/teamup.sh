@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Download, FileText, FileX, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
+import { Download, FileText, FileX, HardDrive, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
+import { useSaveToDrive, type SaveSource } from '@/features/drive/SaveToDrive';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -51,10 +52,19 @@ export function RemovedAttachment() {
 }
 
 /**
- * The file in its place, with its menu: Download, and Remove file for the
- * person who sent it (`onRemove`), which asks first and cannot be undone.
+ * The file in its place, with its menu: Download, Save to Drive for a member
+ * who can open it (`saveTo`, never a guest), and Remove file for the person
+ * who sent it (`onRemove`), which asks first and cannot be undone.
  */
-export function AttachmentChip({ attachment, onRemove }: { attachment: Attachment; onRemove?: () => Promise<void> }) {
+export function AttachmentChip({
+  attachment,
+  onRemove,
+  saveTo,
+}: {
+  attachment: Attachment;
+  onRemove?: () => Promise<void>;
+  saveTo?: SaveSource;
+}) {
   if (attachment.removed) return <RemovedAttachment />;
   const file: StoredFile = {
     id: attachment.id,
@@ -68,8 +78,49 @@ export function AttachmentChip({ attachment, onRemove }: { attachment: Attachmen
       <span className="min-w-0 max-w-full">
         <StoredFileChip attachment={file} />
       </span>
-      <FileMenu file={file} onRemove={onRemove} />
+      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} />
     </span>
+  );
+}
+
+/**
+ * The question before a sender takes a file out of its conversation, the same
+ * wherever it is asked: in the conversation or in Drive's Shared in
+ * conversations.
+ */
+export function RemoveFileDialog({
+  open,
+  filename,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  filename: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !busy && !next && onCancel()}>
+      <DialogContent role="alertdialog" className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="break-anywhere pr-6">Remove {filename} from this conversation?</DialogTitle>
+          <DialogDescription>
+            Nobody will be able to open it, and it will no longer count towards your storage. This cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={onConfirm} disabled={busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            Remove
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -81,11 +132,12 @@ interface StoredFile {
   sizeBytes: number;
 }
 
-function FileMenu({ file, onRemove }: { file: StoredFile; onRemove?: () => Promise<void> }) {
+function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () => Promise<void>; saveTo?: SaveSource }) {
   const toast = useToast();
   const links = useFileLinks();
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const saving = useSaveToDrive(saveTo, file.filename);
 
   const remove = async () => {
     if (!onRemove) return;
@@ -125,6 +177,12 @@ function FileMenu({ file, onRemove }: { file: StoredFile; onRemove?: () => Promi
             <Download className="mr-2 h-4 w-4" aria-hidden="true" />
             Download
           </DropdownMenuItem>
+          {saveTo && (
+            <DropdownMenuItem onSelect={saving.start}>
+              <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
+              Save to Drive
+            </DropdownMenuItem>
+          )}
           {onRemove && (
             <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setAsking(true)}>
               <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -134,26 +192,15 @@ function FileMenu({ file, onRemove }: { file: StoredFile; onRemove?: () => Promi
         </DropdownMenuContent>
       </DropdownMenu>
       {onRemove && (
-        <Dialog open={asking} onOpenChange={(open) => !removing && setAsking(open)}>
-          <DialogContent role="alertdialog" className="max-w-md">
-            <DialogHeader>
-              <DialogTitle className="break-anywhere pr-6">Remove {file.filename} from this conversation?</DialogTitle>
-              <DialogDescription>
-                Nobody will be able to open it, and it will no longer count towards your storage. This cannot be undone.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setAsking(false)} disabled={removing}>
-                Cancel
-              </Button>
-              <Button variant="destructive" onClick={() => void remove()} disabled={removing}>
-                {removing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                Remove
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <RemoveFileDialog
+          open={asking}
+          filename={file.filename}
+          busy={removing}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void remove()}
+        />
       )}
+      {saving.element}
     </>
   );
 }

@@ -12,6 +12,7 @@ import { noMatchText } from './find';
 import { ListHeader, useDriveDownload } from './FolderPage';
 import { ItemRow } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
+import { SendToDialog } from './SendToDialog';
 import { canChange } from './sharing';
 import { FileViewer } from './viewers';
 
@@ -36,6 +37,7 @@ export function SearchPage() {
   const [viewing, setViewing] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
   const shown = viewing ? items.find((i) => i.id === viewing) : undefined;
   const words = q.trim();
 
@@ -103,6 +105,7 @@ export function SearchPage() {
                     onRename: editable ? () => setOpen({ kind: 'rename', item }) : undefined,
                     onMove: takeOut ? () => setOpen({ kind: 'move', item }) : undefined,
                     onDownload: () => void download([item]),
+                    onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                     onTrash: takeOut ? () => void trash(item) : undefined,
                   }}
                 />
@@ -139,6 +142,7 @@ export function SearchPage() {
         />
       )}
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
+      {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { MoveDialog, NameDialog } from './dialogs';
 import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
 import { ItemRow, ROW_GRID } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
+import { SendToDialog } from './SendToDialog';
 import { NOT_FOUND, canChange } from './sharing';
 import { useUploads } from './uploads';
 import { FileViewer } from './viewers';
@@ -218,6 +219,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   // The rows being dragged to another folder, and the folder under them.
   const [moving, setMoving] = useState<string[] | null>(null);
@@ -634,6 +636,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onRename: canChange(item.role) ? () => setOpen({ kind: 'rename', item }) : undefined,
                       onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
                       onDownload: () => void download([item]),
+                      onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                     }}
                   />
@@ -696,6 +699,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       )}
 
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
+      {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
 
       {openItem && openItem.kind === 'file' && !openItem.trashedAt && (
         <FileViewer item={openItem} siblings={items} onClose={closeFile} onGo={goTo} />

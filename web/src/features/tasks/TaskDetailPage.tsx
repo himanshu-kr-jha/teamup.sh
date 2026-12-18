@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { LinkedText } from '@/shared/components/LinkedText';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Calendar, MessageSquare, MoreVertical, UserPlus, History, Paperclip, Plus } from 'lucide-react';
+import { ChevronLeft, Calendar, MessageSquare, MoreVertical, UserPlus, History, Paperclip, Plus, HardDrive, Upload } from 'lucide-react';
+import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
+import { driveApi, type DriveItem } from '@/features/drive/api';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -212,6 +214,16 @@ function TaskDetailView() {
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'Could not post that comment.')),
   });
+
+  // The comment box's From Drive: each file chosen goes as a copy, in a comment of its own.
+  const [attachingFromDrive, setAttachingFromDrive] = useState(false);
+  const attachFromDrive = async (items: DriveItem[]) => {
+    for (const item of items) await driveApi.attach(item.id, taskId!);
+    setAttachingFromDrive(false);
+    queryClient.invalidateQueries({ queryKey: ['task-comments', taskId] });
+    queryClient.invalidateQueries({ queryKey: ['task-activities', taskId] });
+    refreshStorage(queryClient);
+  };
 
   // A comment somebody else leaves appears where you are, rather than waiting
   // for you to reload the page you are already reading.
@@ -624,22 +636,39 @@ function TaskDetailView() {
                     />
 
                     <div className="flex flex-wrap justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mr-auto"
-                        disabled={uploadProgress !== null}
-                        onClick={() => commentFileRef.current?.click()}
-                      >
-                        {uploadProgress !== null ? (
-                          <span className="text-xs font-medium">{uploadProgress}%</span>
-                        ) : (
-                          <>
-                            <Paperclip className="mr-2 h-4 w-4" />
-                            Attach
-                          </>
-                        )}
-                      </Button>
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <Button type="button" variant="outline" className="mr-auto" disabled={uploadProgress !== null}>
+                            {uploadProgress !== null ? (
+                              <span className="text-xs font-medium">{uploadProgress}%</span>
+                            ) : (
+                              <>
+                                <Paperclip className="mr-2 h-4 w-4" />
+                                Attach
+                              </>
+                            )}
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          <DropdownMenuItem onSelect={() => commentFileRef.current?.click()}>
+                            <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
+                            From this device
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => setAttachingFromDrive(true)}>
+                            <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
+                            From Drive
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      {attachingFromDrive && (
+                        <DriveFilePicker
+                          title="Attach from Drive"
+                          actionLabel="Attach"
+                          verb="Attaches"
+                          onClose={() => setAttachingFromDrive(false)}
+                          onPick={attachFromDrive}
+                        />
+                      )}
                       <Button variant="outline" type="button" onClick={() => setShowCommentForm(false)}>
                         Cancel
                       </Button>
@@ -921,6 +950,7 @@ function CommentList({ taskId }: { taskId: string }) {
                     key={a.id}
                     attachment={a}
                     onRemove={comment.userId === user?.id && !a.removed ? () => removeFile(a.id) : undefined}
+                    saveTo={!a.removed ? { kind: 'tasks', id: a.id } : undefined}
                   />
                 ))}
               </div>

@@ -61,6 +61,14 @@ type Storage interface {
 	PresignDriveRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
 	DeleteStored(ctx context.Context, key string) error
 	OpenStored(ctx context.Context, key string) (io.ReadCloser, error)
+
+	// For conversations (stage 6): copying inside the bucket, where a file
+	// sent into a channel or onto a task is kept, recording it as an upload
+	// of the sender's, and who may open a conversation's files.
+	CopyObject(ctx context.Context, srcKey, dstKey string) error
+	AttachmentObjectKey(orgID uuid.UUID, category, refID, filename string) string
+	RecordAttachment(ctx context.Context, rec files.AttachmentRecord) (*files.Attachment, error)
+	RequireParentAccess(ctx context.Context, orgID uuid.UUID, userID, category, refID string) error
 }
 
 // QuotaChecker is the storage quota's check (internal/quota), the same as
@@ -80,6 +88,9 @@ type Service struct {
 	store    Storage
 	quota    QuotaChecker
 	notifier Notifier
+	chat     Chat
+	tasks    Tasks
+	meetings Meetings
 	logger   zerolog.Logger
 	// zipSlots holds one token for each zip being built (MaxZipsAtOnce).
 	zipSlots chan struct{}

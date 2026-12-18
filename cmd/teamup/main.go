@@ -592,6 +592,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 	driveService := drive.NewService(dbPool, filesService, quotaService)
 	driveService.SetLogger(logger)
 	filesService.SetDriveAccess(driveService)
+	// Drive and conversations: a Drive file is sent into chat or onto a task
+	// as an ordinary copy, and a meeting's file is saved into Drive by whoever
+	// may read that meeting's chat. Chat, tasks and calls know nothing of Drive.
+	driveService.SetChat(chatService)
+	driveService.SetTasks(tasksService)
+	driveService.SetMeetings(callsService)
 	// Deleting a team hands its Drive folder over, in the same transaction.
 	orgService.SetTeamFolders(driveService)
 	// Deactivating somebody hands their Drive files over, in the same

@@ -222,6 +222,21 @@ func (s *Service) ChatMessages(ctx context.Context, orgID, callID, userID uuid.U
 	return s.chatOf(ctx, call.ID)
 }
 
+// MayReadMeetingChat says whether a member may read a meeting's chat and open
+// the files in it, as ChatFileLink decides: Drive asks it before saving a
+// meeting's file, and to say whether a sender can still open the meeting. A
+// call that is not in the organization is false.
+func (s *Service) MayReadMeetingChat(ctx context.Context, orgID, callID, userID uuid.UUID, isOrgAdmin bool) (bool, error) {
+	call, err := s.GetCall(ctx, orgID, callID)
+	if err != nil {
+		if apperrors.HTTPStatus(err) == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return s.mayReadChat(ctx, orgID, call, userID, isOrgAdmin)
+}
+
 // mayReadChat is who may read a meeting's chat, and open the files in it:
 // anybody who may join the meeting while it is on, and whoever may read its
 // log afterwards.

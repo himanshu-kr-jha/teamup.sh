@@ -31,6 +31,7 @@ import { DriveShell } from '@/features/drive/DriveShell';
 import { FolderPage } from '@/features/drive/FolderPage';
 import { SearchPage as DriveSearchPage } from '@/features/drive/SearchPage';
 import { SharedPage } from '@/features/drive/SharedPage';
+import { ConversationsPage } from '@/features/drive/ConversationsPage';
 import { TrashPage } from '@/features/drive/TrashPage';
 import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
@@ -155,6 +156,7 @@ export const router = createBrowserRouter([
           { path: 'folder/:id', element: <FolderPage mode="folder" /> },
           { path: 'f/:id', element: <FolderPage mode="file" /> },
           { path: 'shared', element: <SharedPage /> },
+          { path: 'conversations', element: <ConversationsPage /> },
           { path: 'trash', element: <TrashPage /> },
           { path: 'search', element: <DriveSearchPage /> },
         ],
