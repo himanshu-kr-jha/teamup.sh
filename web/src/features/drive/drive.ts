@@ -72,11 +72,25 @@ export function dropLabel(folderName: string): string {
   return `Drop to upload to ${folderName}`;
 }
 
-/** The words for an empty place. */
-export function emptyText(where: 'myFiles' | 'folder' | 'trash', canEdit: boolean): string {
+/** Where an empty place is: the top of a space, a folder in one, or the trash. */
+export type EmptyPlace = 'myFiles' | 'team' | 'organization' | 'folder' | 'trash';
+
+/** The words for an empty place; a team folder's top names its team. */
+export function emptyText(where: EmptyPlace, canEdit: boolean, teamName = ''): string {
   if (where === 'myFiles') return 'Nothing here yet. Upload files or drop them here.';
+  if (where === 'team') return `Nothing in ${teamName}'s folder yet. Everybody on the team can add files here.`;
+  if (where === 'organization') {
+    return canEdit
+      ? 'Nothing here yet. Everybody in your organization can open what you put here.'
+      : 'Nothing here yet. Files your organization shares with everybody appear here.';
+  }
   if (where === 'trash') return `The trash is empty. Things in the trash are deleted forever after ${TRASH_DAYS} days.`;
   return canEdit ? 'This folder is empty. Drop files here or press Upload.' : 'This folder is empty.';
+}
+
+/** Where a handed-over folder came from, shown on its page. */
+export function originText(teamName: string): string {
+  return `From the ${teamName} team folder`;
 }
 
 /** "Deleted forever on 16 January 2027", in this browser's time. */

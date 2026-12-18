@@ -598,12 +598,17 @@ func (s *Service) Person(ctx context.Context, orgID, userID uuid.UUID) (*Person,
 	return &Person{UserID: userID, Name: name, UsedBytes: used, QuotaBytes: q, QuotaIsDefault: isDefault, State: StateOf(used, q)}, nil
 }
 
-// Teams is every team with its direct members' usage. A person on two teams
-// counts in both. Team folders arrive with Drive; until then they hold 0.
+// Teams is every team with its direct members' usage, and the bytes of the
+// files in its team folder, its trash included. A person on two teams counts
+// in both. A sub-team's folder counts for the sub-team only, and a folder
+// handed over when its team was deleted is in somebody's My files, so it
+// counts for no team.
 func (s *Service) Teams(ctx context.Context, orgID uuid.UUID) ([]Team, error) {
 	rows, err := s.db.Query(ctx, `
 		WITH usage AS (`+usageByPerson+`)
-		SELECT t.id, t.name, COUNT(u.id)::int, COALESCE(SUM(us.used), 0)::bigint
+		SELECT t.id, t.name, COUNT(u.id)::int, COALESCE(SUM(us.used), 0)::bigint,
+		       COALESCE((SELECT SUM(d.size_bytes) FROM drive_items d
+		                 WHERE d.space_kind = 'team' AND d.space_team_id = t.id AND d.kind = 'file'), 0)::bigint
 		FROM teams t
 		LEFT JOIN team_members tm ON tm.team_id = t.id
 		LEFT JOIN users u ON u.id = tm.user_id AND u.org_id = t.org_id AND u.is_active AND u.deleted_at IS NULL
@@ -618,7 +623,7 @@ func (s *Service) Teams(ctx context.Context, orgID uuid.UUID) ([]Team, error) {
 	out := []Team{}
 	for rows.Next() {
 		var t Team
-		if err := rows.Scan(&t.TeamID, &t.Name, &t.MemberCount, &t.MembersUsedBytes); err != nil {
+		if err := rows.Scan(&t.TeamID, &t.Name, &t.MemberCount, &t.MembersUsedBytes, &t.TeamFolderBytes); err != nil {
 			return nil, fmt.Errorf("quota: teams: %w", err)
 		}
 		out = append(out, t)

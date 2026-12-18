@@ -5,23 +5,32 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/auth"
 )
 
-// Access through sharing (stage 4).
+// Access beyond what the row alone says (spaceRole).
 //
-// Besides what a person's space gives them (spaceRole), a person may hold a
-// role on an item through:
+// A person may also hold a role on an item through:
+//   - their teams (stage 5): the direct members of a team that is not
+//     deleted, and its manager, are editors of everything in the team's
+//     folder; nobody else gets anything from it, not a sub-team's or a parent
+//     team's members or managers, not the organization's owner, and not
+//     holders of storage.manage;
+//   - storage.manage (stage 5): its holders, read from the session, are
+//     editors of everything in the organization folder;
 //   - a grant on the item or on any folder above it, to them or to a team
 //     they are a direct member of (not a sub-team's member, and not a
 //     deleted team's);
 //   - link access "viewer" on the item or any folder above it, which makes
 //     every active member of the organization a viewer.
 //
-// Membership is read from team_members on every request and never cached, so
-// somebody taken off a team loses what the team was given at once.
+// Membership and managers are read from team_members and teams on every
+// request and never cached, so somebody taken off a team, or no longer running
+// it, loses what the team gave them at once.
 //
 // What this adds up to for one item is row.granted, a rank as rank() gives
-// it; roleOf takes the higher of it and the space role.
+// it; roleOf takes the higher of it and spaceRole.
 
 // Link access values.
 const (
@@ -52,8 +61,35 @@ const forCaller = `(g.user_id = $2 OR g.team_id IN (
 	SELECT tm.team_id FROM team_members tm JOIN teams t ON t.id = tm.team_id
 	WHERE tm.user_id = $2 AND t.deleted_at IS NULL))`
 
-// resolve works out what userID's grants and link access give them on an
-// item, through it and every folder above it.
+// teamsOf is the SQL list of the teams whose folders user (a parameter such
+// as "$2") is an editor of: every team, not deleted, they are a direct member
+// of or manage.
+func teamsOf(user string) string {
+	return fmt.Sprintf(`SELECT t.id FROM teams t
+		WHERE t.deleted_at IS NULL AND (t.manager_id = %[1]s
+		   OR EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = t.id AND tm.user_id = %[1]s))`, user)
+}
+
+// spaceRank is the SQL rank item i's space gives user beyond spaceRole: an
+// editor of a team folder of theirs, and, when orgEditor (a boolean
+// parameter) holds, of the organization folder.
+func spaceRank(i, user, orgEditor string) string {
+	return fmt.Sprintf(`CASE
+		WHEN %[1]s.space_kind = 'team' AND %[1]s.space_team_id IN (%[2]s) THEN 2
+		WHEN %[1]s.space_kind = 'org' AND %[3]s::boolean THEN 2
+		ELSE 0 END`, i, teamsOf(user), orgEditor)
+}
+
+// isOrgEditor is whether the caller's session, carried on ctx by
+// auth.CarrySession, holds storage.manage ("*" included), which makes them
+// an editor of the organization folder. Without a session on ctx, nobody is.
+func isOrgEditor(ctx context.Context) bool {
+	u := auth.SessionFrom(ctx)
+	return u != nil && u.Can(auth.PermStorage)
+}
+
+// resolve works out what userID's teams, grants and link access give them on
+// an item, through it and every folder above it.
 func resolve(ctx context.Context, q querier, userID uuid.UUID, it *row) error {
 	var r int
 	err := q.QueryRow(ctx, `
@@ -66,8 +102,9 @@ func resolve(ctx context.Context, q querier, userID uuid.UUID, it *row) error {
 		SELECT GREATEST(
 			COALESCE((SELECT MAX(`+grantRank+`) FROM drive_grants g
 			          WHERE g.item_id IN (SELECT id FROM up) AND `+forCaller+`), 0),
-			CASE WHEN EXISTS (SELECT 1 FROM up WHERE link_access = 'viewer') THEN 1 ELSE 0 END)`,
-		it.ID, userID).Scan(&r)
+			CASE WHEN EXISTS (SELECT 1 FROM up WHERE link_access = 'viewer') THEN 1 ELSE 0 END,
+			COALESCE((SELECT `+spaceRank("i", "$2", "$3")+` FROM drive_items i WHERE i.id = $1), 0))`,
+		it.ID, userID, isOrgEditor(ctx)).Scan(&r)
 	if err != nil {
 		return fmt.Errorf("drive: check access: %w", err)
 	}
@@ -75,8 +112,8 @@ func resolve(ctx context.Context, q querier, userID uuid.UUID, it *row) error {
 	return nil
 }
 
-// ownAccess is what userID's grants and link access on each of these items
-// themselves give them, leaving out the folders above.
+// ownAccess is what userID's teams, and grants and link access on each of
+// these items themselves, give them, leaving out the folders above.
 func ownAccess(ctx context.Context, q querier, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int, error) {
 	out := make(map[uuid.UUID]int, len(ids))
 	if len(ids) == 0 {
@@ -85,11 +122,12 @@ func ownAccess(ctx context.Context, q querier, userID uuid.UUID, ids []uuid.UUID
 	rows, err := q.Query(ctx, `
 		SELECT i.id, GREATEST(
 			COALESCE(MAX(`+grantRank+`), 0),
-			CASE WHEN i.link_access = 'viewer' THEN 1 ELSE 0 END)
+			CASE WHEN i.link_access = 'viewer' THEN 1 ELSE 0 END,
+			`+spaceRank("i", "$2", "$3")+`)
 		FROM drive_items i
 		LEFT JOIN drive_grants g ON g.item_id = i.id AND `+forCaller+`
 		WHERE i.id = ANY($1)
-		GROUP BY i.id, i.link_access`, ids, userID)
+		GROUP BY i.id, i.link_access, i.space_kind, i.space_team_id`, ids, userID, isOrgEditor(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("drive: check access: %w", err)
 	}
