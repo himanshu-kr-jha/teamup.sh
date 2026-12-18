@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Download, FolderInput, FolderPlus, Loader2, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { ChevronRight, Download, Eye, FolderInput, FolderPlus, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
@@ -12,11 +12,13 @@ import { refreshStorage } from '@/features/storage/api';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
-import { downloadDriveFile, driveApi, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
-import { useUndoTrash } from './DriveShell';
+import { downloadDriveFile, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
+import { useDriveSection, useUndoTrash } from './DriveShell';
 import { dropLabel, emptyText, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
 import { ItemRow, ROW_GRID } from './ItemRow';
+import { ShareDialog } from './ShareDialog';
+import { NOT_FOUND, canChange } from './sharing';
 import { useUploads } from './uploads';
 import { FileViewer } from './viewers';
 
@@ -27,7 +29,17 @@ type Open =
   | null;
 
 /** The column names above a list, on a laptop. */
-export function ListHeader({ last = 'Size', third = 'Modified' }: { last?: string; third?: string }) {
+export function ListHeader({
+  second = 'Owner',
+  third = 'Modified',
+  last = 'Size',
+  lastAlign = 'right',
+}: {
+  second?: string;
+  third?: string;
+  last?: string;
+  lastAlign?: 'left' | 'right';
+}) {
   return (
     <div
       aria-hidden="true"
@@ -35,9 +47,9 @@ export function ListHeader({ last = 'Size', third = 'Modified' }: { last?: strin
     >
       <span />
       <span>Name</span>
-      <span>Owner</span>
+      <span>{second}</span>
       <span>{third}</span>
-      <span className="text-right">{last}</span>
+      <span className={lastAlign === 'right' ? 'text-right' : undefined}>{last}</span>
       <span />
     </div>
   );
@@ -82,6 +94,24 @@ function TrashedNotice({ item, onClose }: { item: DriveItem; onClose: () => void
 }
 
 /**
+ * What somebody sees at the address of something that is not there for them:
+ * the same words whether it never existed or is not shared with them, and
+ * nothing about it, not its name, what is in it or whose it is.
+ */
+export function NotFound() {
+  return (
+    <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
+      <p data-testid="drive-not-found" className="max-w-sm text-sm text-muted-foreground">
+        {NOT_FOUND}
+      </p>
+      <Button variant="outline" asChild>
+        <Link to="/drive">Go to My files</Link>
+      </Button>
+    </div>
+  );
+}
+
+/**
  * My files, a folder in it, or a file open over its folder: the path, the
  * list, uploading by button or by dropping files, and each item's actions.
  */
@@ -93,6 +123,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const toast = useToast();
   const addUploads = useUploads((s) => s.add);
   const showUndo = useUndoTrash((s) => s.show);
+  const setSection = useDriveSection((s) => s.set);
 
   const spaces = useSpaces();
   const fileId = mode === 'file' ? params.id : undefined;
@@ -104,17 +135,21 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     enabled: !!fileId && !knownFolder,
     retry: false,
   });
+  // A file shared on its own, in a folder the person may not open, opens by itself.
+  const shownItem = itemQuery.data;
+  const parentSeen = !!shownItem && shownItem.path.length > 0 && shownItem.path[shownItem.path.length - 1].id === shownItem.item.parentId;
+  const alone = mode === 'file' && !knownFolder && !!shownItem && !parentSeen;
   const folderId =
     mode === 'root'
       ? spaces.data?.myFiles
       : mode === 'folder'
         ? params.id
-        : (knownFolder ?? itemQuery.data?.item.parentId ?? undefined);
+        : (knownFolder ?? (parentSeen ? (shownItem?.item.parentId ?? undefined) : undefined));
   const folderQuery = useFolder(folderId);
   const view = folderQuery.data;
   const items = useMemo(() => view?.items ?? [], [view]);
   const folder = view?.folder;
-  const canEdit = !!view && view.role !== 'viewer';
+  const canEdit = !!view && canChange(view.role);
   const isRoot = !!folder && folder.parentId === null;
   const here = isRoot || !folder ? '/drive' : `/drive/folder/${folder.id}`;
   const openItem = fileId ? (items.find((i) => i.id === fileId) ?? itemQuery.data?.item) : undefined;
@@ -122,8 +157,16 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
+  const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+
+  // Somebody else's folder is reached through Shared with me, and is shown under it.
+  const myFiles = spaces.data?.myFiles;
+  const outside = alone || (!!view && !!myFiles && view.path[0]?.id !== myFiles);
+  useEffect(() => {
+    setSection(outside ? 'shared' : 'mine');
+  }, [outside, setSection]);
 
   // A selection belongs to the folder it was made in.
   useEffect(() => {
@@ -141,7 +184,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     if (item.kind === 'folder') void navigate(`/drive/folder/${item.id}`);
     else void navigate(`/drive/f/${item.id}`, { state: { folderId: item.parentId ?? folderId } });
   };
-  const closeFile = useCallback(() => void navigate(here, { replace: false }), [navigate, here]);
+  const closeFile = useCallback(() => void navigate(alone ? '/drive/shared' : here, { replace: false }), [navigate, here, alone]);
   const goTo = useCallback(
     (id: string) => void navigate(`/drive/f/${id}`, { replace: true, state: { folderId } }),
     [navigate, folderId]
@@ -186,6 +229,8 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   };
 
   const chosen = items.filter((i) => selected.has(i.id));
+  // Taking things out of this folder changes it, so it needs the folder too.
+  const mayTakeOut = (list: DriveItem[]) => canEdit && list.length > 0 && list.every((i) => canChange(i.role));
   const upload = () => input.current?.click();
   const newFolder = () => setOpen({ kind: 'new', serial: Date.now() });
 
@@ -214,24 +259,27 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     },
   });
 
-  const failed = spaces.isError || folderQuery.isError;
-  const missing = itemQuery.isError;
-  const loading = !view && !failed && !missing;
+  const missing = isNotFound(itemQuery.error) || isNotFound(folderQuery.error);
+  const failed = !missing && (spaces.isError || folderQuery.isError || itemQuery.isError);
+  const loading = !view && !failed && !missing && !alone;
+  const title = folder?.name ?? (alone ? shownItem?.item.name : undefined) ?? (mode === 'root' ? 'My files' : ' ');
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <input
-        ref={input}
-        type="file"
-        multiple
-        aria-label="Upload files"
-        className="hidden"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = '';
-          if (files.length > 0 && folderId) addUploads(folderId, files);
-        }}
-      />
+      {canEdit && (
+        <input
+          ref={input}
+          type="file"
+          multiple
+          aria-label="Upload files"
+          className="hidden"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (files.length > 0 && folderId) addUploads(folderId, files);
+          }}
+        />
+      )}
 
       <header className="shrink-0 space-y-1 border-b border-border px-4 py-3 lg:px-6">
         {view && view.path.length > 1 && (
@@ -246,7 +294,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       {crumb.name}
                     </span>
                   ) : (
-                    <Link to={i === 0 ? '/drive' : `/drive/folder/${crumb.id}`} className="break-anywhere hover:text-foreground hover:underline">
+                    <Link to={crumb.id === myFiles ? '/drive' : `/drive/folder/${crumb.id}`} className="break-anywhere hover:text-foreground hover:underline">
                       {crumb.name}
                     </Link>
                   )}
@@ -256,9 +304,22 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           </nav>
         )}
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 flex-1 truncate text-xl font-semibold" title={folder?.name}>
-            {folder?.name ?? (mode === 'root' ? 'My files' : ' ')}
+          <h1 className="min-w-0 truncate text-xl font-semibold" title={folder?.name}>
+            {missing ? ' ' : title}
           </h1>
+          {view && !canEdit && (
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              View only
+            </span>
+          )}
+          <div className="flex-1" />
+          {folder && !isRoot && canChange(folder.role) && (
+            <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9">
+              <UserPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+              <span className="hidden sm:inline">Share</span>
+            </Button>
+          )}
           {canEdit && (
             <>
               <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9">
@@ -286,7 +347,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
               Download
             </Button>
           )}
-          {canEdit && (
+          {mayTakeOut(chosen) && (
             <>
               <Button variant="ghost" size="sm" onClick={() => setOpen({ kind: 'move', items: chosen })}>
                 <FolderInput className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -305,18 +366,20 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {failed ? (
+        {missing ? (
+          <NotFound />
+        ) : failed ? (
           <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
             <p className="text-sm text-muted-foreground">Could not load this folder.</p>
             <Button variant="outline" onClick={() => void (spaces.isError ? spaces.refetch() : folderQuery.refetch())}>
               Try again
             </Button>
           </div>
-        ) : missing ? (
+        ) : alone ? (
           <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm text-muted-foreground">This file could not be found. It may have been deleted, or it is not shared with you.</p>
+            <p className="text-sm text-muted-foreground">This file was shared with you on its own.</p>
             <Button variant="outline" asChild>
-              <Link to="/drive">Go to My files</Link>
+              <Link to="/drive/shared">Go to Shared with me</Link>
             </Button>
           </div>
         ) : loading ? (
@@ -365,10 +428,11 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                     dropProps={folderDrop(item)}
                     actions={{
                       onOpen: () => openThing(item),
-                      onRename: canEdit ? () => setOpen({ kind: 'rename', item }) : undefined,
-                      onMove: canEdit ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
+                      onShare: canChange(item.role) ? () => setSharing(item) : undefined,
+                      onRename: canChange(item.role) ? () => setOpen({ kind: 'rename', item }) : undefined,
+                      onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
                       onDownload: item.kind === 'file' ? () => void download([item]) : undefined,
-                      onTrash: canEdit ? () => void trash([item]) : undefined,
+                      onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                     }}
                   />
                 ))}
@@ -428,6 +492,8 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           onMoved={() => setSelected(new Set())}
         />
       )}
+
+      {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
 
       {openItem && openItem.kind === 'file' && !openItem.trashedAt && (
         <FileViewer item={openItem} siblings={items} onClose={closeFile} onGo={goTo} />

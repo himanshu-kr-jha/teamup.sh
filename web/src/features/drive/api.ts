@@ -48,6 +48,39 @@ export interface DriveItemView {
   path: Crumb[];
 }
 
+export type GrantRole = 'viewer' | 'editor';
+export type LinkAccess = 'none' | 'viewer';
+
+export interface Named {
+  id: string;
+  name: string;
+}
+
+/** A person or team with access to an item: its own, or from a folder above it. */
+export interface DriveGrant {
+  id: string;
+  user: Named | null;
+  team: Named | null;
+  role: GrantRole;
+  inherited: boolean;
+  fromFolder: Named | null;
+}
+
+export interface DriveSharing {
+  owner: Named;
+  linkAccess: LinkAccess;
+  grants: DriveGrant[];
+}
+
+/** One grant as saving the sharing sends it. */
+export type GrantInput = { userId: string; role: GrantRole } | { teamId: string; role: GrantRole };
+
+/** Something shared with the person, as Shared with me lists it. */
+export interface SharedItem extends DriveItem {
+  sharedByName: string;
+  sharedAt: string;
+}
+
 /** One PUT for a small file, or a plan of parts for a large one. */
 interface UploadAnswer {
   uploadId: string;
@@ -75,6 +108,10 @@ export const driveApi = {
     api.post<UploadAnswer>('/drive/uploads', data),
   completeUpload: (uploadId: string) => api.post<DriveItem>(`/drive/uploads/${uploadId}/complete`),
   discardUpload: (uploadId: string) => api.delete(`/drive/uploads/${uploadId}`),
+  sharing: (id: string) => api.get<DriveSharing>(`/drive/items/${id}/sharing`),
+  setSharing: (id: string, grants: GrantInput[], linkAccess: LinkAccess) =>
+    api.put<DriveSharing>(`/drive/items/${id}/sharing`, { grants, linkAccess }),
+  shared: () => api.get<{ items: SharedItem[] }>('/drive/shared'),
 };
 
 export const DRIVE_KEY = ['drive'] as const;
@@ -82,6 +119,8 @@ export const spacesKey = ['drive', 'spaces'] as const;
 export const folderKey = (id: string) => ['drive', 'folder', id] as const;
 export const itemKey = (id: string) => ['drive', 'item', id] as const;
 export const trashKey = ['drive', 'trash'] as const;
+export const sharedKey = ['drive', 'shared'] as const;
+export const sharingKey = (id: string) => ['drive', 'sharing', id] as const;
 
 export function useSpaces() {
   return useQuery({
@@ -100,6 +139,16 @@ export function useFolder(id: string | undefined) {
     refetchOnWindowFocus: true,
     retry: false,
   });
+}
+
+/** The address that opens an item, to copy and send. */
+export function itemAddress(item: { id: string; kind: 'file' | 'folder' }, origin = window.location.origin): string {
+  return `${origin}/drive/${item.kind === 'folder' ? 'folder' : 'f'}/${item.id}`;
+}
+
+/** Whether a request failed because the thing is not there for this person. */
+export function isNotFound(err: unknown): boolean {
+  return (err as { response?: { status?: number } } | null)?.response?.status === 404;
 }
 
 /** After a change: every folder, item and the trash are read again. */
