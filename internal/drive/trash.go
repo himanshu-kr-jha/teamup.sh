@@ -45,6 +45,9 @@ func (s *Service) Trash(ctx context.Context, orgID, userID uuid.UUID, ids []uuid
 			if items[i].it.isRoot() {
 				return apperrors.New(apperrors.CodeBadRequest, "The top of a space cannot be moved to the trash.")
 			}
+			if err := editsFolderOf(ctx, tx, orgID, userID, items[i].it); err != nil {
+				return err
+			}
 			d, err := depthOf(ctx, tx, items[i].it.ID)
 			if err != nil {
 				return err
@@ -244,7 +247,7 @@ func (s *Service) DeleteForever(ctx context.Context, orgID, userID uuid.UUID, id
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var items []*row
 		for _, id := range ids {
-			it, err := loadRow(ctx, tx, orgID, id, true)
+			it, err := loadFor(ctx, tx, orgID, userID, id, true)
 			if err != nil {
 				return err
 			}

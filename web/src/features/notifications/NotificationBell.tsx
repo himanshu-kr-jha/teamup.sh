@@ -16,6 +16,7 @@ import { useWebSocket } from '@/features/websocket/WSProvider';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { refreshTasksFor } from '@/features/tasks/liveQuery';
 import { dayLabelKey } from '@/features/calendar/layout';
+import { sharedNotificationPath } from '@/features/drive/sharing';
 
 interface NotificationItem {
   id: string;
@@ -88,6 +89,7 @@ export function NotificationBell() {
     // Link through to whatever the notification is about.
     const taskId = n.data?.taskId;
     const channelId = n.data?.channelId;
+    const drivePath = n.type === 'drive.shared' ? sharedNotificationPath(n.data) : null;
     if (taskId) navigate(`/tasks/${taskId}`);
     else if (channelId) navigate(`/chat/${channelId}`);
     else if (n.type.startsWith('meeting.')) navigate(calendarLink(n.data?.startsAt));
@@ -102,6 +104,8 @@ export function NotificationBell() {
     // Somebody asked for leave you decide, or yours was decided.
     else if (n.type === 'leave.asked') navigate('/leave/requests');
     else if (n.type === 'leave.decided') navigate('/leave');
+    // Something in Drive was shared with you: a folder opens, a file opens over its folder.
+    else if (drivePath) navigate(drivePath);
     // Somebody forgot their password and there is no mail to send them a link.
     else if (n.type === 'password.reset_requested') navigate('/organization?tab=members');
     // A pull request no task names opens on GitHub.

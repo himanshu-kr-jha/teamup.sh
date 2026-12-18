@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { HardDrive, Trash2 } from 'lucide-react';
+import { HardDrive, Trash2, Users } from 'lucide-react';
 import { create } from 'zustand';
 import { Button } from '@/shared/components/ui/button';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
@@ -69,9 +69,24 @@ function UndoToast() {
   );
 }
 
-const SECTIONS = [
-  { to: '/drive', label: 'My files', icon: HardDrive },
-  { to: '/drive/trash', label: 'Trash', icon: Trash2 },
+type Section = 'mine' | 'shared' | 'trash';
+
+interface SectionState {
+  /** Which section a folder or file belongs to: your own, or somebody else's shared with you. */
+  section: 'mine' | 'shared';
+  set: (section: 'mine' | 'shared') => void;
+}
+
+/** Set by the folder page, so somebody else's folder is shown under Shared with me. */
+export const useDriveSection = create<SectionState>((set) => ({
+  section: 'mine',
+  set: (section) => set({ section }),
+}));
+
+const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDrive }[] = [
+  { key: 'mine', to: '/drive', label: 'My files', icon: HardDrive },
+  { key: 'shared', to: '/drive/shared', label: 'Shared with me', icon: Users },
+  { key: 'trash', to: '/drive/trash', label: 'Trash', icon: Trash2 },
 ];
 
 /**
@@ -85,7 +100,12 @@ export function DriveShell() {
   const { data: me } = useStorageMe();
   useEffect(() => bindUploads(client), [client]);
 
-  const inTrash = pathname.startsWith('/drive/trash');
+  const folderSection = useDriveSection((s) => s.section);
+  const here: Section = pathname.startsWith('/drive/trash')
+    ? 'trash'
+    : pathname.startsWith('/drive/shared')
+      ? 'shared'
+      : folderSection;
 
   return (
     <FileLinksContext.Provider value={driveFileLinks}>
@@ -93,18 +113,18 @@ export function DriveShell() {
         <aside className="shrink-0 border-b border-border bg-card lg:flex lg:w-56 lg:flex-col lg:border-b-0 lg:border-r">
           <nav aria-label="Drive sections" className="flex gap-1 p-2 lg:flex-col">
             {SECTIONS.map((s) => {
-              const current = s.to === '/drive/trash' ? inTrash : !inTrash;
+              const current = s.key === here;
               return (
                 <Link
                   key={s.to}
                   to={s.to}
                   aria-current={current ? 'page' : undefined}
                   className={cn(
-                    'flex min-h-10 flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors lg:flex-none lg:justify-start',
+                    'flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-2 py-2 text-center text-sm font-medium leading-tight transition-colors sm:px-3 lg:flex-none lg:justify-start lg:text-left',
                     current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                   )}
                 >
-                  <s.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
                   {s.label}
                 </Link>
               );
