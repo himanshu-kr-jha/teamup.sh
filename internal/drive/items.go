@@ -233,6 +233,12 @@ func pathOf(ctx context.Context, q querier, orgID, userID uuid.UUID, it *row) ([
 	if err != nil {
 		return nil, err
 	}
+	return crumbsFor(up, userID), nil
+}
+
+// crumbsFor is the crumbs of the folders above an item, root first, cut where
+// one of them is not the caller's to see.
+func crumbsFor(up []*row, userID uuid.UUID) []Crumb {
 	out := []Crumb{}
 	for _, a := range up {
 		if roleOf(a, userID) == "" {
@@ -241,7 +247,7 @@ func pathOf(ctx context.Context, q querier, orgID, userID uuid.UUID, it *row) ([
 		}
 		out = append(out, Crumb{ID: a.ID, Name: a.Name})
 	}
-	return out, nil
+	return out
 }
 
 // children lists what is in a folder and not in the trash: folders first,

@@ -7,7 +7,7 @@ package drive
 //
 // Stage 3 has only My files. The team folder half of FS-1 waits for stage 5
 // and the shared folder half for stage 4 (drive_grants does not exist yet);
-// those tests skip with the stage that enables them.
+// the stage 3 contract's "Moved to later stages" says what those stages add.
 
 import (
 	"fmt"
@@ -145,16 +145,6 @@ func TestFS1SearchStaysInsideTheOrganization(t *testing.T) {
 	}](t, rec).Items; len(got) != 0 {
 		t.Errorf("FS-1: another organization's member finds nothing here: %v", foundNames(got))
 	}
-}
-
-// FS-1, team folder half: stage 5 makes team folders.
-func TestFS1SearchFindsItInATeamFolderYouAreOn(t *testing.T) {
-	t.Skip("enabled by Drive stage 5 (team folders): searching \"budg\" finds Budget 2026.xlsx in a team folder the caller is directly on, and not in one of a team they are not on")
-}
-
-// FS-1, shared folder half: stage 4 makes grants (migration 0071_drive_grants).
-func TestFS1SearchFindsItInAFolderSharedWithYou(t *testing.T) {
-	t.Skip("enabled by Drive stage 4 (sharing): searching \"budg\" finds Budget 2026.xlsx inside a folder of Ann's shared with Bob, by a grant to Bob or to a team he is on, or by link access; and not once the grant is removed")
 }
 
 // Search looks for every word, in any order, each anywhere in the name.

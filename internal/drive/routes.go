@@ -1,7 +1,10 @@
 package drive
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -31,6 +34,10 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.DELETE("/uploads/:id", h.discardUpload)
 	g.GET("/trash", h.trashList)
 	g.POST("/trash/empty", h.emptyTrash)
+	g.GET("/search", h.search)
+	g.POST("/folders/tree", h.makeTree)
+	g.GET("/items/:id/zip", h.zipFolder)
+	g.POST("/zip", h.zipSelection)
 }
 
 type handler struct{ s *Service }
@@ -317,6 +324,134 @@ func (h *handler) trashList(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (h *handler) search(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.Search(c.Request.Context(), org, user, c.Query("q"))
+	if err != nil {
+		httpx.Error(c, err, "Could not search Drive.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
+}
+
+func (h *handler) makeTree(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	var body Tree
+	if !bind(c, &body) {
+		return
+	}
+	out, err := h.s.MakeTree(c.Request.Context(), org, user, body)
+	if err != nil {
+		httpx.Error(c, err, "Could not make the folders.")
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"folders": out})
+}
+
+func (h *handler) zipFolder(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	z, err := h.s.ZipFolder(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not download that folder.")
+		return
+	}
+	h.sendZip(c, z)
+}
+
+// zipSelection takes the ids as JSON, or as a form's repeated "ids" field, so
+// the page can save the zip by submitting a form and the browser streams it
+// straight to disk instead of holding it in memory.
+func (h *handler) zipSelection(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	var ids []uuid.UUID
+	if c.ContentType() == "application/x-www-form-urlencoded" || c.ContentType() == "multipart/form-data" {
+		for _, raw := range c.PostFormArray("ids") {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Not found."})
+				return
+			}
+			ids = append(ids, id)
+		}
+	} else {
+		var body idsBody
+		if !bind(c, &body) {
+			return
+		}
+		ids = body.IDs
+	}
+	z, err := h.s.ZipSelection(c.Request.Context(), org, user, ids)
+	if err != nil {
+		httpx.Error(c, err, "Could not download those.")
+		return
+	}
+	h.sendZip(c, z)
+}
+
+// sendZip streams a planned zip while holding one of the server's zip slots;
+// with none free the answer is 429 and nothing is read.
+func (h *handler) sendZip(c *gin.Context, z *Zip) {
+	release, ok := h.s.TakeZipSlot()
+	if !ok {
+		httpx.Error(c, errZipBusy, "Another download is being prepared. Try again in a minute.")
+		return
+	}
+	defer release()
+	// A zip of a few gigabytes takes longer than the server's write timeout,
+	// which is there for ordinary answers; this one streams for as long as
+	// the bytes keep moving.
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Time{})
+	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Disposition", attachment(z.Filename))
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusOK)
+	if err := h.s.WriteZip(c.Request.Context(), c.Writer, z); err != nil {
+		// The answer has begun, so it can only stop short; the browser
+		// sees a download that failed.
+		h.s.logger.Warn().Err(err).Str("zip", z.Filename).Msg("a Drive zip stopped part way")
+	}
+}
+
+// attachment is a Content-Disposition that saves the answer under name: a
+// plain filename for every browser and, for a name that is not plain ASCII,
+// the exact one in UTF-8 as RFC 6266 has it.
+func attachment(name string) string {
+	plain := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+	if plain == name {
+		return `attachment; filename="` + name + `"`
+	}
+	var enc strings.Builder
+	for _, b := range []byte(name) {
+		if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || strings.IndexByte("!#$&+-.^_`|~", b) >= 0 {
+			enc.WriteByte(b)
+		} else {
+			fmt.Fprintf(&enc, "%%%02X", b)
+		}
+	}
+	return `attachment; filename="` + plain + `"; filename*=UTF-8''` + enc.String()
 }
 
 func (h *handler) emptyTrash(c *gin.Context) {

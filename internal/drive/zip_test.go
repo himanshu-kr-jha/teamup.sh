@@ -276,11 +276,6 @@ func TestFS7AZipNeedsViewerAndOtherwiseIs404(t *testing.T) {
 	}
 }
 
-// FS-7, viewer half: stage 4 makes a viewer of somebody else's folder.
-func TestFS7AViewerOfASharedFolderGetsItsZip(t *testing.T) {
-	t.Skip("enabled by Drive stage 4 (sharing): Ann shares a folder with Bob as viewer, and Bob's GET /items/:id/zip and POST /zip of it answer the zip (SH-1); stage 5 adds a member viewing the organization folder")
-}
-
 // FS-8: a zip of 2,001 files, or of more than 4 GB, is refused with the words
 // before any bytes are sent.
 func TestFS8TooManyFilesOrTooManyBytesIsRefusedBeforeAnyBytes(t *testing.T) {

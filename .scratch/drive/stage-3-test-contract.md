@@ -1,6 +1,6 @@
 # Drive stage 3: the test contract
 
-Status: tests written, production code not yet.
+Status: tests written, production code built on the same branch.
 Date: 2026-12-18
 Spec: `.scratch/drive/spec.md`, section "3. Finding, sorting, folders in and out (stage 3)", criteria FS-1 to FS-16.
 
@@ -24,13 +24,17 @@ Everything in `.scratch/drive/stage-2-test-contract.md` still holds; this file o
 The Go tests use the stage 2 world (`world_test.go`) unchanged and add their own helpers in their own files.
 No new table, so `internal/testsupport/db.go` is not touched.
 
-## Skipped until a later stage
+## Moved to later stages
 
-These tests exist and call `t.Skip` with the stage that enables them; the stage that makes the thing removes the skip and writes the body.
+CI refuses a run in which any test skipped, so the three tests first written here as `t.Skip` placeholders were taken out of this branch.
+The stage that makes the thing adds each test, with a body, in its own branch:
 
-- `TestFS1SearchFindsItInATeamFolderYouAreOn`: stage 5 (team folders).
-- `TestFS1SearchFindsItInAFolderSharedWithYou`: stage 4 (sharing, `drive_grants` from migration 0071).
-- `TestFS7AViewerOfASharedFolderGetsItsZip`: stage 4, and stage 5 for the organization folder.
+- `TestFS1SearchFindsItInATeamFolderYouAreOn`, stage 5 (team folders): searching "budg" finds `Budget 2026.xlsx` in a team folder the caller is directly on, and not in the folder of a team they are not on.
+- `TestFS1SearchFindsItInAFolderSharedWithYou`, stage 4 (sharing, `drive_grants` from migration 0071): searching "budg" finds `Budget 2026.xlsx` inside a folder of Ann's shared with Bob, by a grant to Bob, by a grant to a team he is on, or by link access; and no longer once the grant is removed.
+- `TestFS7AViewerOfASharedFolderGetsItsZip`, stage 4: Ann shares a folder with Bob as viewer, and Bob's `GET /drive/items/:id/zip` and `POST /drive/zip` of it answer the zip (SH-1); stage 5 adds a member zipping what they view in the organization folder.
+
+Search and zip both decide access in one place, so those stages extend it rather than the routes: `seenBy` in `internal/drive/search.go` is the SQL rule for "the caller may see this item" that search filters with, and it says what `roleOf` says in Go, which every zip checks each chosen item against through `visible`.
+Everything under a folder the caller may see is in its zip, since a grant on a folder reaches everything below it.
 
 What stage 3 does test of FS-1 and FS-7: the caller's own My files, other people's My files (never found, 404), the trash, another organization, and no session.
 
