@@ -594,6 +594,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	filesService.SetDriveAccess(driveService)
 	// Deleting a team hands its Drive folder over, in the same transaction.
 	orgService.SetTeamFolders(driveService)
+	// Deactivating somebody hands their Drive files over, in the same
+	// transaction; the dialog warns with what the receiver uses.
+	orgService.SetLeaverFiles(driveService)
+	orgService.SetStorageUsage(quotaService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
 	presenceService.SetLeave(leaveService)

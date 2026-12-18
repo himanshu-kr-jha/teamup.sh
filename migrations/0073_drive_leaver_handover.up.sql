@@ -1,0 +1,15 @@
+-- Drive stage 7: the leaver hand-over.
+--
+-- Deactivating somebody hands their Drive to a receiver: their My files move
+-- into a folder named after them in the receiver's My files, and what they
+-- owned anywhere else becomes the receiver's. Every item moved or re-owned
+-- names the person it came from in drive_items.handed_over_from, so the page
+-- can say "From Asha Patel". Deactivated people are soft-deleted, so the name
+-- is still there to read.
+--
+-- The column itself has been in drive_items since 0070, nullable, naming a
+-- user, ON DELETE SET NULL: if a person's row is ever really deleted, the items
+-- stay and only forget where they came from. Until now nothing wrote it. This
+-- migration adds the index that makes that ON DELETE SET NULL, and finding
+-- what came from somebody, a lookup instead of a scan of every Drive item.
+CREATE INDEX IF NOT EXISTS drive_handed_over_from ON drive_items(handed_over_from) WHERE handed_over_from IS NOT NULL;
