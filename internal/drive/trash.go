@@ -147,12 +147,18 @@ func (s *Service) Restore(ctx context.Context, orgID, userID uuid.UUID, ids []uu
 			if err != nil {
 				return err
 			}
+			// Placed and renamed first, while it is still in the trash and so
+			// outside the unique name index: taken out of the trash under its
+			// old name, it would clash with whatever now has that name there.
+			if _, err := tx.Exec(ctx, `UPDATE drive_items SET parent_id = $2, name = $3 WHERE id = $1`, it.ID, dest, name); err != nil {
+				if isUniqueViolation(err) {
+					return clash(name)
+				}
+				return fmt.Errorf("drive: restore: %w", err)
+			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE drive_items SET trashed_at = NULL, trashed_by = NULL, trash_root_id = NULL, trashed_from_id = NULL
 				WHERE trash_root_id = $1`, it.ID); err != nil {
-				return fmt.Errorf("drive: restore: %w", err)
-			}
-			if _, err := tx.Exec(ctx, `UPDATE drive_items SET parent_id = $2, name = $3 WHERE id = $1`, it.ID, dest, name); err != nil {
 				if isUniqueViolation(err) {
 					return clash(name)
 				}
@@ -406,11 +412,11 @@ func (s *Service) purge(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, it *row
 					UNION ALL SELECT d.id FROM drive_items d JOIN down ON d.parent_id = down.id
 				)
 				UPDATE drive_items
-				SET space_kind = 'personal', space_user_id = $3, space_team_id = NULL,
-				    trashed_at = COALESCE(trashed_at, $4), trashed_by = COALESCE(trashed_by, $5),
-				    trash_root_id = CASE WHEN id = $1 THEN $1 WHEN trash_root_id = $6 THEN $1 ELSE trash_root_id END
+				SET space_kind = 'personal', space_user_id = $2, space_team_id = NULL,
+				    trashed_at = COALESCE(trashed_at, $3), trashed_by = COALESCE(trashed_by, $4),
+				    trash_root_id = CASE WHEN id = $1 THEN $1 WHEN trash_root_id = $5 THEN $1 ELSE trash_root_id END
 				WHERE id IN (SELECT id FROM down)`,
-				k.id, root, *owner, it.TrashedAt, it.TrashedBy, it.ID); err != nil {
+				k.id, *owner, it.TrashedAt, it.TrashedBy, it.ID); err != nil {
 				return nil, fmt.Errorf("drive: keep %s: %w", k.id, err)
 			}
 			if _, err := tx.Exec(ctx, `
