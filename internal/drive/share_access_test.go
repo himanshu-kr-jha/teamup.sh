@@ -158,6 +158,8 @@ func TestSH11GrantsOnlyToActiveMembersAndTeamsOfTheOrganization(t *testing.T) {
 	w.exec(`UPDATE users SET is_active = false, deleted_at = NOW() WHERE id = $1`, gone)
 	deletedTeam := w.team("Old team", w.cy)
 	w.exec(`UPDATE teams SET deleted_at = NOW() WHERE id = $1`, deletedTeam)
+	// Sharing with Bob above told Bob; only what the refused requests send counts here.
+	notesBefore := len(w.notes.all())
 
 	for _, c := range []struct {
 		what  string
@@ -183,8 +185,8 @@ func TestSH11GrantsOnlyToActiveMembersAndTeamsOfTheOrganization(t *testing.T) {
 		t.Errorf("SH-11: one grant row still, found %d", n)
 	}
 	expectCode(t, w.get(w.cy, folderPath(a.shared)), http.StatusNotFound, "SH-11: Cy, in the refused request, was given nothing")
-	if len(w.notes.all()) != 0 {
-		t.Errorf("SH-11: a refused request notifies nobody: %+v", w.notes.all())
+	if got := w.notes.all(); len(got) != notesBefore {
+		t.Errorf("SH-11: a refused request notifies nobody: %+v", got[notesBefore:])
 	}
 }
 
