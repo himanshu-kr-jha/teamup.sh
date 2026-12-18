@@ -1,6 +1,6 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2, UserPlus, Users } from 'lucide-react';
 import { format, isThisYear, isToday, parseISO } from 'date-fns';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { formatBytes } from '@/features/storage/storage';
@@ -40,12 +40,31 @@ export const ROW_GRID =
 
 export interface RowActions {
   onOpen: () => void;
+  onShare?: () => void;
   onRename?: () => void;
   onMove?: () => void;
   onDownload?: () => void;
   onTrash?: () => void;
   onRestore?: () => void;
   onDeleteForever?: () => void;
+}
+
+/** What a row shows in its columns when they are not the usual owner, date and size. */
+export interface RowCells {
+  owner: string;
+  when: string;
+  last: string;
+  /** The line under the name on a phone. */
+  line: string;
+}
+
+/** The small mark beside the name of something shared with people, teams or the link. */
+function SharedMark() {
+  return (
+    <span data-testid="shared-icon" role="img" aria-label="Shared" title="Shared" className="flex shrink-0 text-muted-foreground">
+      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+    </span>
+  );
 }
 
 /**
@@ -65,8 +84,10 @@ export function ItemRow({
   onDragStart,
   onDragEnd,
   dragged = false,
+  cells,
 }: {
   item: DriveItem;
+  cells?: RowCells;
   selected?: boolean;
   onSelect?: (e: MouseEvent) => void;
   actions: RowActions;
@@ -122,13 +143,19 @@ export function ItemRow({
       </button>
     );
 
-  const size = item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
-  const when = whenLabel(item.updatedAt);
-  const second = inTrash && item.deletesOn ? deletesOnLabel(item.deletesOn) : [size, when].filter(Boolean).join(' · ');
+  const size = cells ? cells.last : item.kind === 'file' ? formatBytes(item.sizeBytes) : '';
+  const when = cells ? cells.when : whenLabel(item.updatedAt);
+  const owner = cells ? cells.owner : item.ownerName;
+  const second = cells
+    ? cells.line
+    : inTrash && item.deletesOn
+      ? deletesOnLabel(item.deletesOn)
+      : [size, when].filter(Boolean).join(' · ');
 
   const menu: { label: string; icon: ReactNode; run?: () => void; danger?: boolean }[] = inTrash
     ? [{ label: 'Delete forever', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDeleteForever, danger: true }]
     : [
+        { label: 'Share', icon: <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onShare },
         { label: 'Rename', icon: <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onRename },
         { label: 'Move', icon: <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onMove },
         { label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload },
@@ -179,7 +206,10 @@ export function ItemRow({
       <div role="gridcell" className="flex min-w-0 items-center gap-2">
         {onSelect && <KindIcon item={item} />}
         <div className="min-w-0 flex-1">
-          {name}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="min-w-0">{name}</div>
+            {item.shared && !inTrash && <SharedMark />}
+          </div>
           {path && (
             <p data-testid="drive-row-path" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={pathLabel(path)}>
               <Folder className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -200,13 +230,13 @@ export function ItemRow({
           </button>
         )}
       </div>
-      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block" title={item.ownerName}>
-        {item.ownerName}
+      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block" title={owner}>
+        {owner}
       </div>
       <div role="gridcell" className="hidden truncate text-muted-foreground lg:block">
         {inTrash ? '' : when}
       </div>
-      <div role="gridcell" className="hidden text-right tabular-nums text-muted-foreground lg:block">
+      <div role="gridcell" className={cn('hidden text-muted-foreground lg:block', cells ? 'text-left' : 'text-right tabular-nums')}>
         {size}
       </div>
       <div role="gridcell" className="flex items-center justify-end">

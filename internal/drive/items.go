@@ -60,13 +60,20 @@ type row struct {
 	OwnerName     string
 	UpdatedByName string
 	TrashedByName string
+	// HasGrants is whether the item has a grant of its own.
+	HasGrants bool
+	// granted is the most the caller's grants and link access give them on
+	// the item, through it or any folder above it (a rank, 0 for nothing),
+	// once resolved for them; see access.go.
+	granted int
 }
 
 const rowColumns = `
 	i.id, i.org_id, i.space_kind, i.space_user_id, i.space_team_id, i.parent_id, i.kind, i.name,
 	i.owner_id, i.object_key, i.content_type, i.size_bytes, i.link_access, i.updated_at,
 	i.trashed_at, i.trashed_by, i.trash_root_id, i.trashed_from_id,
-	COALESCE(o.name, ''), COALESCE(ub.name, ''), COALESCE(tb.name, '')`
+	COALESCE(o.name, ''), COALESCE(ub.name, ''), COALESCE(tb.name, ''),
+	EXISTS (SELECT 1 FROM drive_grants g WHERE g.item_id = i.id)`
 
 const rowFrom = `
 	FROM drive_items i
@@ -79,7 +86,7 @@ func scanRow(r pgx.Row) (*row, error) {
 	err := r.Scan(&it.ID, &it.OrgID, &it.SpaceKind, &it.SpaceUserID, &it.SpaceTeamID, &it.ParentID, &it.Kind, &it.Name,
 		&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
 		&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
-		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName)
+		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants)
 	if err != nil {
 		return nil, err
 	}
@@ -110,13 +117,24 @@ func (it *row) trashRoot() bool { return it.TrashRootID != nil && *it.TrashRootI
 
 func same(a *uuid.UUID, b uuid.UUID) bool { return a != nil && *a == b }
 
-// roleOf is what userID may do with an item, or "" for nothing:
+// roleOf is what userID may do with an item, or "" for nothing: the highest
+// of what spaceRole gives them and what their grants and link access give
+// them (it.granted, which access.go resolves for the caller).
+func roleOf(it *row, userID uuid.UUID) string {
+	role := spaceRole(it, userID)
+	if g := roleName(it.granted); rank(g) > rank(role) {
+		return g
+	}
+	return role
+}
+
+// spaceRole is what userID may do with an item without any grant or link:
 //   - the owner of an item is its owner;
 //   - a person is an editor of everything in their own My files;
 //   - everybody in the organization is a viewer of the organization folder.
 //
-// Grants, link access and team folders join this rule in later stages.
-func roleOf(it *row, userID uuid.UUID) string {
+// Team folders join this rule in a later stage.
+func spaceRole(it *row, userID uuid.UUID) string {
 	if same(it.OwnerID, userID) {
 		return RoleOwner
 	}
@@ -143,6 +161,7 @@ func (it *row) item(userID uuid.UUID) Item {
 		UpdatedAt:     it.UpdatedAt,
 		UpdatedByName: it.UpdatedByName,
 		Role:          roleOf(it, userID),
+		Shared:        it.HasGrants || it.LinkAccess == linkViewer,
 		LinkAccess:    it.LinkAccess,
 		TrashedAt:     it.TrashedAt,
 	}
@@ -154,10 +173,23 @@ func (it *row) item(userID uuid.UUID) Item {
 	return out
 }
 
+// loadFor is loadRow with the caller's grants and link access resolved, so
+// roleOf answers for them.
+func loadFor(ctx context.Context, q querier, orgID, userID, id uuid.UUID, forUpdate bool) (*row, error) {
+	it, err := loadRow(ctx, q, orgID, id, forUpdate)
+	if err != nil {
+		return nil, err
+	}
+	if err := resolve(ctx, q, userID, it); err != nil {
+		return nil, err
+	}
+	return it, nil
+}
+
 // visible reads an item the caller may see and that is not in the trash, or
 // errNotFound.
 func visible(ctx context.Context, q querier, orgID, userID, id uuid.UUID, forUpdate bool) (*row, error) {
-	it, err := loadRow(ctx, q, orgID, id, forUpdate)
+	it, err := loadFor(ctx, q, orgID, userID, id, forUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -167,15 +199,16 @@ func visible(ctx context.Context, q querier, orgID, userID, id uuid.UUID, forUpd
 	return it, nil
 }
 
-// editable is visible, for somebody who may change the item; a viewer gets
-// 404 too, since nothing they may do with it is a change.
+// editable is visible, for somebody who may change the item: a viewer is
+// refused with 403, since they may know it is there, and somebody who cannot
+// see it gets 404.
 func editable(ctx context.Context, q querier, orgID, userID, id uuid.UUID, forUpdate bool) (*row, error) {
 	it, err := visible(ctx, q, orgID, userID, id, forUpdate)
 	if err != nil {
 		return nil, err
 	}
 	if rank(roleOf(it, userID)) < rank(RoleEditor) {
-		return nil, errNotFound
+		return nil, errReadOnly
 	}
 	return it, nil
 }
@@ -227,17 +260,22 @@ func depthOf(ctx context.Context, q querier, id uuid.UUID) (int, error) {
 }
 
 // pathOf is the crumbs to an item that the caller may see: the folders from
-// its space's root to its parent, cut where one of them is not theirs to see.
+// its space's root to its parent, starting at the highest of them the caller
+// may see, so somebody given a folder inside another person's My files starts
+// at that folder.
 func pathOf(ctx context.Context, q querier, orgID, userID uuid.UUID, it *row) ([]Crumb, error) {
 	up, err := ancestors(ctx, q, orgID, it)
 	if err != nil {
+		return nil, err
+	}
+	if err := resolveDown(ctx, q, userID, 0, up); err != nil {
 		return nil, err
 	}
 	return crumbsFor(up, userID), nil
 }
 
 // crumbsFor is the crumbs of the folders above an item, root first, cut where
-// one of them is not the caller's to see.
+// one of them is not the caller's to see. The folders must be resolved.
 func crumbsFor(up []*row, userID uuid.UUID) []Crumb {
 	out := []Crumb{}
 	for _, a := range up {

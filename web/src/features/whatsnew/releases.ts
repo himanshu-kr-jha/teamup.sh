@@ -54,6 +54,29 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-19-sharing',
+    date: '2026-12-19',
+    title: 'Drive: share files and folders',
+    changes: [
+      {
+        area: 'drive',
+        title: 'Share with people and teams',
+        body: 'Choose Share from a file\'s or folder\'s menu and add people or teams, each as a Viewer, who can open and download, or an Editor, who can also upload, rename, move and share. Whatever is in a shared folder is shared too, including what is added later. A team keeps up with its members: somebody added to the team has access at once, and somebody who leaves it loses it. People you add are told with a notification; a team is not, so a large team is not flooded.',
+      },
+      {
+        area: 'drive',
+        title: 'Shared with me',
+        body: 'Drive has a Shared with me section listing what others shared with you or with your teams, newest first, with who shared it and whether you may view or edit it. A file you upload into somebody else\'s folder is yours and counts towards your storage.',
+        link: '/drive/shared',
+      },
+      {
+        area: 'drive',
+        title: 'A link for the whole organization',
+        body: 'Turn on "Anyone in your organization with the link can view" and copy the link: anybody in the organization who has it can open the file or folder, but not change it. Nobody outside the organization can, and a link to something you may not open says only that it does not exist or is not yours to see.',
+      },
+    ],
+  },
+  {
     id: '2026-12-18-drive',
     date: '2026-12-18',
     title: 'Drive: your own files',

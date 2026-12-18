@@ -276,6 +276,49 @@ func TestFS7AZipNeedsViewerAndOtherwiseIs404(t *testing.T) {
 	}
 }
 
+// FS-7 and SH-1 (stage 4): Ann shares a folder with Bob as viewer, and Bob's
+// GET /drive/items/:id/zip and POST /drive/zip of it answer the zip, holding
+// what is in the folder and nothing of Ann's beside it. Cy, given nothing,
+// gets 404 until Ann turns on link access, which makes him a viewer too.
+func TestFS7AViewerOfASharedFolderGetsItsZip(t *testing.T) {
+	w := newShareWorld(t)
+	a := w.annsShare()
+	binned := w.upload(w.ann, a.shared, "old.txt", []byte("old"))
+	expectCode(t, w.trash(w.ann, binned.ID), http.StatusOK, "trash a file")
+	w.share(w.ann, a.shared, "none", toUser(w.bob, "viewer"))
+
+	z := readZip(t, w.zipOf(w.bob, a.shared))
+	if z.filename != "Shared.zip" {
+		t.Errorf("FS-7: Bob's zip is called %q, want Shared.zip", z.filename)
+	}
+	if got := strings.Join(z.files(), "|"); got != "Inner/notes.txt|plan.pdf" {
+		t.Errorf("FS-7: Bob's zip holds the folder's live files and nothing else: %s", got)
+	}
+	if !bytes.Equal(z.entries["plan.pdf"], bytesOf(300)) || !bytes.Equal(z.entries["Inner/notes.txt"], bytesOf(40)) {
+		t.Errorf("FS-7: Bob's zip has the files byte for byte")
+	}
+
+	sel := readZip(t, w.zipSelection(w.bob, a.shared, a.notes.ID))
+	if got := strings.Join(sel.files(), "|"); got != "Shared/Inner/notes.txt|Shared/plan.pdf|notes.txt" {
+		t.Errorf("FS-7: Bob's selection holds the shared folder and the file he chose: %s", got)
+	}
+	// Ann's folder beside the shared one is still not Bob's to zip.
+	expectCode(t, w.zipOf(w.bob, a.kept), http.StatusNotFound, "FS-7: Bob zips the folder Ann kept")
+	expectCode(t, w.zipSelection(w.bob, a.shared, a.kept), http.StatusNotFound, "FS-7: a selection with the folder Ann kept")
+	expectCode(t, w.zipOf(w.bob, a.root), http.StatusNotFound, "FS-7: Bob zips Ann's My files")
+
+	expectCode(t, w.zipOf(w.cy, a.shared), http.StatusNotFound, "FS-7: Cy, given nothing, zips the folder")
+	w.share(w.ann, a.shared, "viewer", toUser(w.bob, "viewer"))
+	if got := strings.Join(readZip(t, w.zipOf(w.cy, a.shared)).files(), "|"); got != "Inner/notes.txt|plan.pdf" {
+		t.Errorf("FS-7: with link access Cy, a viewer, zips the folder: %s", got)
+	}
+
+	// Removing the grant and the link takes the zip away again.
+	w.share(w.ann, a.shared, "none")
+	expectCode(t, w.zipOf(w.bob, a.shared), http.StatusNotFound, "FS-7: Bob, once the grant is removed")
+	expectCode(t, w.zipOf(w.cy, a.shared), http.StatusNotFound, "FS-7: Cy, once link access is off")
+}
+
 // FS-8: a zip of 2,001 files, or of more than 4 GB, is refused with the words
 // before any bytes are sent.
 func TestFS8TooManyFilesOrTooManyBytesIsRefusedBeforeAnyBytes(t *testing.T) {

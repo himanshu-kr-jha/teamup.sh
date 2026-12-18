@@ -6,8 +6,10 @@
 // from an object key (ADR 0004); anything the caller may not see answers 404
 // whatever the reason, so its existence is never given away.
 //
-// Stage 2 ships My files: a person is the owner of what they put there and an
-// editor of everything in their own space; nobody else sees any of it.
+// A person is the owner of what they put there and an editor of everything in
+// their own My files. Stage 4 adds sharing: grants to people and teams on an
+// item and everything under it, and link access for the whole organization
+// (access.go, sharing.go).
 package drive
 
 import (
@@ -66,12 +68,19 @@ type Storage interface {
 // stored size inside the transaction that records the item.
 type QuotaChecker = files.QuotaChecker
 
+// Notifier sends a person a TeamUp notification; *notifications.Service
+// satisfies it, as it does for every other service.
+type Notifier interface {
+	Notify(ctx context.Context, orgID, userID uuid.UUID, kind, title, body string, data map[string]any) error
+}
+
 // Service is Drive.
 type Service struct {
-	db     *pgxpool.Pool
-	store  Storage
-	quota  QuotaChecker
-	logger zerolog.Logger
+	db       *pgxpool.Pool
+	store    Storage
+	quota    QuotaChecker
+	notifier Notifier
+	logger   zerolog.Logger
 	// zipSlots holds one token for each zip being built (MaxZipsAtOnce).
 	zipSlots chan struct{}
 }
@@ -79,6 +88,12 @@ type Service struct {
 // NewService builds Drive over the database, object storage and the quota.
 func NewService(db *pgxpool.Pool, store Storage, q QuotaChecker) *Service {
 	return &Service{db: db, store: store, quota: q, logger: zerolog.Nop(), zipSlots: make(chan struct{}, MaxZipsAtOnce)}
+}
+
+// SetNotifier wires notifications: a person something is shared with is told.
+// Without one, sharing works and nobody is told.
+func (s *Service) SetNotifier(n Notifier) {
+	s.notifier = n
 }
 
 // SetLogger wires real logging.
@@ -116,6 +131,7 @@ func rank(role string) int {
 var (
 	errNotFound = apperrors.New(apperrors.CodeNotFound, "Not found.")
 	errInactive = apperrors.New(apperrors.CodeUnauthorized, "Your session has ended. Sign in again.")
+	errReadOnly = apperrors.New(apperrors.CodeForbidden, "You can view this, but not change it.")
 )
 
 func clash(name string) error {

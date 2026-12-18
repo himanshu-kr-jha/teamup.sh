@@ -737,6 +737,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	integrationsService.SetNotifier(notificationsService)
 	calendarService.SetNotifier(notificationsService)
 	leaveService.SetNotifier(notificationsService)
+	driveService.SetNotifier(notificationsService)
 	// People from outside invited by email are emailed, and told when the
 	// meeting moves or is cancelled.
 	callsService.SetGuestMailer(mailService, cfg.BaseURL)

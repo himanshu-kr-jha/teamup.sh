@@ -30,8 +30,12 @@ CI refuses a run in which any test skipped, so the three tests first written her
 The stage that makes the thing adds each test, with a body, in its own branch:
 
 - `TestFS1SearchFindsItInATeamFolderYouAreOn`, stage 5 (team folders): searching "budg" finds `Budget 2026.xlsx` in a team folder the caller is directly on, and not in the folder of a team they are not on.
-- `TestFS1SearchFindsItInAFolderSharedWithYou`, stage 4 (sharing, `drive_grants` from migration 0071): searching "budg" finds `Budget 2026.xlsx` inside a folder of Ann's shared with Bob, by a grant to Bob, by a grant to a team he is on, or by link access; and no longer once the grant is removed.
-- `TestFS7AViewerOfASharedFolderGetsItsZip`, stage 4: Ann shares a folder with Bob as viewer, and Bob's `GET /drive/items/:id/zip` and `POST /drive/zip` of it answer the zip (SH-1); stage 5 adds a member zipping what they view in the organization folder.
+- `TestFS1SearchFindsItInAFolderSharedWithYou`, stage 4 (sharing, `drive_grants` from migration 0071): searching "budg" finds `Budget 2026.xlsx` inside a folder of Ann's shared with Bob, by a grant to Bob or by a grant to a team he is directly on; and no longer once the grant is removed, he leaves the team or the team is deleted.
+  Added when stage 3 was brought up to date with stage 4.
+  Link access does not make an item findable: spec section 4 says it "does not list the item in their Shared with me", and search follows the same rule, so turning on link access never puts a file in front of everybody in the organization.
+  The test checks that a member opens the folder through link access but does not find it.
+- `TestFS7AViewerOfASharedFolderGetsItsZip`, stage 4: Ann shares a folder with Bob as viewer, and Bob's `GET /drive/items/:id/zip` and `POST /drive/zip` of it answer the zip (SH-1); link access gives any member the same zip; stage 5 adds a member zipping what they view in the organization folder.
+  Added when stage 3 was brought up to date with stage 4.
 
 Search and zip both decide access in one place, so those stages extend it rather than the routes: `seenBy` in `internal/drive/search.go` is the SQL rule for "the caller may see this item" that search filters with, and it says what `roleOf` says in Go, which every zip checks each chosen item against through `visible`.
 Everything under a folder the caller may see is in its zip, since a grant on a folder reaches everything below it.

@@ -11,6 +11,8 @@ import { MoveDialog, NameDialog } from './dialogs';
 import { noMatchText } from './find';
 import { ListHeader, useDriveDownload } from './FolderPage';
 import { ItemRow } from './ItemRow';
+import { ShareDialog } from './ShareDialog';
+import { canChange } from './sharing';
 import { FileViewer } from './viewers';
 
 type Open = { kind: 'rename'; item: DriveItem } | { kind: 'move'; item: DriveSearchItem } | null;
@@ -33,6 +35,7 @@ export function SearchPage() {
   const files = useMemo(() => items.filter((i) => i.kind === 'file'), [items]);
   const [viewing, setViewing] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
+  const [sharing, setSharing] = useState<DriveItem | null>(null);
   const shown = viewing ? items.find((i) => i.id === viewing) : undefined;
   const words = q.trim();
 
@@ -84,7 +87,11 @@ export function SearchPage() {
           <div role="grid" aria-label="Search results" className="lg:px-4">
             <ListHeader />
             {items.map((item) => {
-              const editable = item.role !== 'viewer';
+              const editable = canChange(item.role);
+              // Taking it out of its folder changes that folder too: never
+              // offered for something shared alone, whose folder the caller
+              // cannot see; the server decides for a folder they only view.
+              const takeOut = editable && item.path.length > 0;
               return (
                 <ItemRow
                   key={item.id}
@@ -92,10 +99,11 @@ export function SearchPage() {
                   path={item.path}
                   actions={{
                     onOpen: () => (item.kind === 'folder' ? void navigate(`/drive/folder/${item.id}`) : setViewing(item.id)),
+                    onShare: editable ? () => setSharing(item) : undefined,
                     onRename: editable ? () => setOpen({ kind: 'rename', item }) : undefined,
-                    onMove: editable ? () => setOpen({ kind: 'move', item }) : undefined,
+                    onMove: takeOut ? () => setOpen({ kind: 'move', item }) : undefined,
                     onDownload: () => void download([item]),
-                    onTrash: editable ? () => void trash(item) : undefined,
+                    onTrash: takeOut ? () => void trash(item) : undefined,
                   }}
                 />
               );
@@ -130,6 +138,7 @@ export function SearchPage() {
           onMoved={() => setOpen(null)}
         />
       )}
+      {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
     </div>
   );
 }

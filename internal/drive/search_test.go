@@ -5,9 +5,9 @@ package drive
 // criteria FS-1 and FS-2; the names the spec does not fix are in
 // .scratch/drive/stage-3-test-contract.md.
 //
-// Stage 3 has only My files. The team folder half of FS-1 waits for stage 5
-// and the shared folder half for stage 4 (drive_grants does not exist yet);
-// the stage 3 contract's "Moved to later stages" says what those stages add.
+// The shared folder half of FS-1 came with stage 4's sharing; the team folder
+// half waits for stage 5, as the stage 3 contract's "Moved to later stages"
+// says.
 
 import (
 	"fmt"
@@ -126,6 +126,109 @@ func TestFS1SearchFindsYourOwnAndNotOthersOrTheTrash(t *testing.T) {
 	// Neither does the organization's owner.
 	if got := w.search(w.org.OwnerID, "budg"); len(got) != 0 {
 		t.Errorf("FS-1: the organization's owner finds nothing of Ann's or Bob's: %v", foundNames(got))
+	}
+}
+
+// FS-1, shared half (stage 4): "budg" finds Budget 2026.xlsx inside a folder
+// of Ann's shared with Bob, by a grant to Bob, or by a grant to a team he is
+// directly on, with its path starting at the shared folder and his role; and
+// no longer once the grant is removed, he leaves the team or the team is
+// deleted. Link access lets a person open what they have the link to, but, as
+// it does not list it in their Shared with me, it does not make it findable.
+func TestFS1SearchFindsItInAFolderSharedWithYou(t *testing.T) {
+	w := newShareWorld(t)
+	root := w.root(w.ann)
+	plans := w.mkdir(w.ann, root, "Plans")
+	q1 := w.mkdir(w.ann, plans.ID, "Q1")
+	budget := w.upload(w.ann, plans.ID, "Budget 2026.xlsx", bytesOf(40))
+	deeper := w.upload(w.ann, q1.ID, "budget q1.xlsx", bytesOf(20))
+	binned := w.upload(w.ann, plans.ID, "Budget draft.xlsx", bytesOf(10))
+	expectCode(t, w.trash(w.ann, binned.ID), http.StatusOK, "trash a file")
+	kept := w.upload(w.ann, root, "Budget kept.xlsx", bytesOf(10))
+	alone := w.upload(w.ann, root, "Budget alone.xlsx", bytesOf(10))
+
+	if got := w.search(w.bob, "budg"); len(got) != 0 {
+		t.Fatalf("FS-1: before sharing Bob finds nothing of Ann's: %v", foundNames(got))
+	}
+
+	// A grant to Bob on the folder.
+	w.share(w.ann, plans.ID, "none", toUser(w.bob, "viewer"))
+	got := w.search(w.bob, "budg")
+	if len(got) != 2 || !found(got, budget.ID) || !found(got, deeper.ID) {
+		t.Errorf("FS-1: Bob finds both files in the folder shared with him and nothing else: %v", foundNames(got))
+	}
+	for _, it := range got {
+		if it.Role != "viewer" {
+			t.Errorf("FS-1: Bob's role on %s is %q, want viewer", it.Name, it.Role)
+		}
+		var path []string
+		for _, c := range it.Path {
+			path = append(path, c.Name)
+		}
+		want := "Plans"
+		if it.ID == deeper.ID {
+			want = "Plans/Q1"
+		}
+		if strings.Join(path, "/") != want {
+			t.Errorf("FS-1: %s's path for Bob starts at the shared folder: %v, want %s", it.Name, path, want)
+		}
+	}
+	if found(got, kept.ID) || found(got, binned.ID) {
+		t.Errorf("FS-1: not what Ann kept, nor what is in the trash: %v", foundNames(got))
+	}
+	// Ann still finds her own, as the owner.
+	if got := w.search(w.ann, "budg"); len(got) != 4 {
+		t.Errorf("FS-1: Ann finds her four live budgets: %v", foundNames(got))
+	}
+
+	// A grant on one file finds that file alone.
+	w.share(w.ann, alone.ID, "none", toUser(w.cy, "editor"))
+	if got := w.search(w.cy, "budg"); len(got) != 1 || got[0].ID != alone.ID || got[0].Role != "editor" {
+		t.Errorf("FS-1: Cy finds the one file shared with him, as editor: %v", foundNames(got))
+	} else if len(got[0].Path) != 0 {
+		t.Errorf("FS-1: a file shared alone has no path Cy may see: %+v", got[0].Path)
+	}
+	w.share(w.ann, alone.ID, "none")
+
+	// Removing the grant takes it out of Bob's search.
+	w.share(w.ann, plans.ID, "none")
+	if got := w.search(w.bob, "budg"); len(got) != 0 {
+		t.Errorf("FS-1: once the grant is removed Bob finds nothing: %v", foundNames(got))
+	}
+
+	// A grant to a team Bob is directly on.
+	finance := w.team("Finance", w.bob)
+	w.share(w.ann, plans.ID, "none", toTeam(finance, "editor"))
+	got = w.search(w.bob, "budg")
+	if !found(got, budget.ID) || !found(got, deeper.ID) || len(got) != 2 {
+		t.Errorf("FS-1: Bob finds the folder shared with his team: %v", foundNames(got))
+	}
+	for _, it := range got {
+		if it.Role != "editor" {
+			t.Errorf("FS-1: Bob's role through the team on %s is %q, want editor", it.Name, it.Role)
+		}
+	}
+	if got := w.search(w.cy, "budg"); len(got) != 0 {
+		t.Errorf("FS-1: Cy, not on the team, finds nothing: %v", foundNames(got))
+	}
+	w.leaveTeam(finance, w.bob)
+	if got := w.search(w.bob, "budg"); len(got) != 0 {
+		t.Errorf("FS-1: off the team, Bob finds nothing: %v", foundNames(got))
+	}
+	w.joinTeam(finance, w.bob)
+	if got := w.search(w.bob, "budg"); len(got) != 2 {
+		t.Errorf("FS-1: back on the team, Bob finds both again: %v", foundNames(got))
+	}
+	w.exec(`UPDATE teams SET deleted_at = now() WHERE id = $1`, finance)
+	if got := w.search(w.bob, "budg"); len(got) != 0 {
+		t.Errorf("FS-1: a deleted team's grant finds nothing: %v", foundNames(got))
+	}
+
+	// Link access opens the folder for any member, but does not list it.
+	w.share(w.ann, plans.ID, "viewer")
+	expectCode(t, w.get(w.cy, folderPath(plans.ID)), http.StatusOK, "FS-1: Cy opens the folder through link access")
+	if got := w.search(w.cy, "budg"); len(got) != 0 {
+		t.Errorf("FS-1: link access does not make the folder findable: %v", foundNames(got))
 	}
 }
 

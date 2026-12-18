@@ -25,6 +25,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.GET("/items/:id", h.item)
 	g.PATCH("/items/:id", h.rename)
 	g.GET("/items/:id/link", h.link)
+	g.GET("/items/:id/sharing", h.sharing)
+	g.PUT("/items/:id/sharing", h.setSharing)
+	g.GET("/shared", h.shared)
 	g.POST("/items/move", h.move)
 	g.POST("/items/trash", h.trash)
 	g.POST("/items/restore", h.restore)
@@ -465,4 +468,58 @@ func (h *handler) emptyTrash(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": n})
+}
+
+func (h *handler) sharing(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.Sharing(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not load who has access.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) setSharing(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Grants     []GrantInput `json:"grants"`
+		LinkAccess *string      `json:"linkAccess"`
+	}
+	if !bind(c, &body) {
+		return
+	}
+	out, err := h.s.SetSharing(c.Request.Context(), org, user, id, body.Grants, body.LinkAccess)
+	if err != nil {
+		httpx.Error(c, err, "Could not save who has access.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) shared(c *gin.Context) {
+	org, user, ok := caller(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.SharedWithMe(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not load what was shared with you.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": out})
 }
