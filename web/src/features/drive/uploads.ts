@@ -2,8 +2,10 @@ import { create } from 'zustand';
 import type { QueryClient } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
-import { driveApi, folderKey, uploadToDrive } from './api';
+import type { DroppedTree } from '@/features/files/folderDrop';
+import { driveApi, folderKey, refreshDrive, uploadToDrive } from './api';
 import { toStart, type UploadStatus } from './drive';
+import { folderOf, treeBytes, treeProblem } from './tree';
 
 /** One file in the upload panel. */
 export interface UploadRow {
@@ -24,9 +26,27 @@ interface Running {
   uploadId: string | null;
 }
 
+/** A file to put into a folder, shown in the panel as name: its path, for a file of a folder upload. */
+export interface UploadEntry {
+  parentId: string;
+  file: File;
+  name: string;
+}
+
 interface UploadState {
   rows: UploadRow[];
   add: (parentId: string, files: File[]) => void;
+  /** Files each going into its own folder, as a folder upload's do. */
+  addEntries: (entries: UploadEntry[]) => void;
+  /** A row for something refused before any of it went up, such as a folder over the limits. */
+  refuse: (name: string, error: string, quota: boolean) => void;
+  /**
+   * A dropped or chosen folder: its limits are checked here, its folders are
+   * made in one request, and then each file goes up into its own folder.
+   * parentDepth is the level of parentId, My files' root being 0. A drop
+   * holding no folder is loose files, uploaded as they are.
+   */
+  uploadTree: (parentId: string, tree: DroppedTree, parentDepth: number) => Promise<void>;
   cancel: (key: string) => void;
   close: () => void;
 }
@@ -72,7 +92,7 @@ export const useUploads = create<UploadState>((set, get) => {
         const refused = quotaRefusal(err);
         patch(row.key, {
           status: 'failed',
-          error: refused ?? apiErrorMessage(err, `Could not upload ${row.name}.`),
+          error: refused ?? apiErrorMessage(err, `Could not upload ${job.file.name}.`),
           quota: !!refused,
         });
         if (refused && client) refreshStorage(client);
@@ -92,14 +112,19 @@ export const useUploads = create<UploadState>((set, get) => {
 
   return {
     rows: [],
-    add: (parentId, files) => {
-      const added = files.map<UploadRow>((file) => {
+    add: (parentId, files) => get().addEntries(files.map((file) => ({ parentId, file, name: file.name }))),
+    addEntries: (entries) => {
+      const added = entries.map<UploadRow>(({ parentId, file, name }) => {
         const key = `u${++serial}`;
         running.set(key, { file, controller: new AbortController(), uploadId: null });
-        return { key, name: file.name, parentId, status: 'waiting', progress: 0, error: '', quota: false };
+        return { key, name, parentId, status: 'waiting', progress: 0, error: '', quota: false };
       });
       set((s) => ({ rows: [...s.rows, ...added] }));
       pump();
+    },
+    refuse: (name, error, quota) => {
+      const row: UploadRow = { key: `u${++serial}`, name, parentId: '', status: 'failed', progress: 0, error, quota };
+      set((s) => ({ rows: [...s.rows, row] }));
     },
     cancel: (key) => {
       const row = get().rows.find((r) => r.key === key);
@@ -113,6 +138,37 @@ export const useUploads = create<UploadState>((set, get) => {
         // Said at once; the request it stops may take a moment to let go.
         patch(key, { status: 'cancelled' });
       }
+    },
+    uploadTree: async (parentId, tree, parentDepth) => {
+      if (tree.folders.length === 0) {
+        get().addEntries(tree.files.map(({ file, path }) => ({ parentId, file, name: path })));
+        return;
+      }
+      // Named in the panel by its top folder, as the server's refusal names it.
+      const top = tree.folders[0].split('/')[0];
+      const problem = treeProblem(tree, parentDepth);
+      if (problem) {
+        get().refuse(top, problem, false);
+        return;
+      }
+      let made: Record<string, string>;
+      try {
+        made = (
+          await driveApi.makeTree({ parentId, folders: tree.folders, fileCount: tree.files.length, totalBytes: treeBytes(tree) })
+        ).data.folders;
+      } catch (err) {
+        const refused = quotaRefusal(err);
+        get().refuse(top, refused ?? apiErrorMessage(err, `Could not upload ${top}.`), !!refused);
+        if (refused && client) refreshStorage(client);
+        return;
+      }
+      if (client) void refreshDrive(client);
+      get().addEntries(
+        tree.files.map(({ file, path }) => {
+          const folder = folderOf(path);
+          return { parentId: folder ? (made[folder] ?? parentId) : parentId, file, name: path };
+        })
+      );
     },
     close: () => {
       // Whatever is still going is stopped: closing the panel is letting go of it.

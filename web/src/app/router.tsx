@@ -29,6 +29,7 @@ import { SharePage } from '@/features/share/SharePage';
 import { TaskDetailPage } from '@/features/tasks/TaskDetailPage';
 import { DriveShell } from '@/features/drive/DriveShell';
 import { FolderPage } from '@/features/drive/FolderPage';
+import { SearchPage as DriveSearchPage } from '@/features/drive/SearchPage';
 import { TrashPage } from '@/features/drive/TrashPage';
 import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
@@ -153,6 +154,7 @@ export const router = createBrowserRouter([
           { path: 'folder/:id', element: <FolderPage mode="folder" /> },
           { path: 'f/:id', element: <FolderPage mode="file" /> },
           { path: 'trash', element: <TrashPage /> },
+          { path: 'search', element: <DriveSearchPage /> },
         ],
       },
       { path: 'settings', element: <SettingsPage /> },

@@ -1,12 +1,13 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, File as FileIcon, FileText, Film, Folder, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2, FolderInput } from 'lucide-react';
+import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { format, isThisYear, isToday, parseISO } from 'date-fns';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { formatBytes } from '@/features/storage/storage';
 import { cn } from '@/shared/utils/cn';
-import type { DriveItem } from './api';
+import type { Crumb, DriveItem } from './api';
 import { deletesOnLabel, viewerFor } from './drive';
+import { pathLabel } from './find';
 
 /** When something last changed, as short as it can be said. */
 export function whenLabel(iso: string): string {
@@ -60,6 +61,10 @@ export function ItemRow({
   inTrash = false,
   dropTarget = false,
   dropProps,
+  path,
+  onDragStart,
+  onDragEnd,
+  dragged = false,
 }: {
   item: DriveItem;
   selected?: boolean;
@@ -73,6 +78,13 @@ export function ItemRow({
     onDragLeave: (e: DragEvent) => void;
     onDrop: (e: DragEvent) => void;
   };
+  /** Where a search found it: its folders, from its space down. */
+  path?: Crumb[];
+  /** Makes the row one that can be dragged onto a folder, to move it there. */
+  onDragStart?: (e: DragEvent) => void;
+  onDragEnd?: (e: DragEvent) => void;
+  /** Being dragged right now, so it is drawn faded. */
+  dragged?: boolean;
 }) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -94,7 +106,14 @@ export function ItemRow({
         {item.name}
       </span>
     ) : item.kind === 'folder' ? (
-      <Link to={`/drive/folder/${item.id}`} className="block truncate font-medium hover:underline" title={item.name} tabIndex={-1}>
+      <Link
+        to={`/drive/folder/${item.id}`}
+        className="block truncate font-medium hover:underline"
+        title={item.name}
+        tabIndex={-1}
+        // The row is what is dragged, not the link's address.
+        draggable={false}
+      >
         {item.name}
       </Link>
     ) : (
@@ -112,9 +131,7 @@ export function ItemRow({
     : [
         { label: 'Rename', icon: <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onRename },
         { label: 'Move', icon: <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onMove },
-        ...(item.kind === 'file'
-          ? [{ label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload }]
-          : []),
+        { label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload },
         { label: 'Move to trash', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onTrash, danger: true },
       ];
   const shown = menu.filter((m) => m.run);
@@ -128,6 +145,9 @@ export function ItemRow({
       data-kind={item.kind}
       data-item-id={item.id}
       data-drop-target={dropTarget ? 'true' : undefined}
+      draggable={onDragStart ? true : undefined}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       aria-selected={onSelect ? !!selected : undefined}
       onKeyDown={onKeyDown}
       onDoubleClick={(e) => {
@@ -138,6 +158,7 @@ export function ItemRow({
         ROW_GRID,
         'min-h-14 border-b border-border px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         selected && 'bg-primary/10',
+        dragged && 'opacity-50',
         dropTarget && 'bg-primary/15 ring-2 ring-inset ring-primary'
       )}
     >
@@ -159,6 +180,12 @@ export function ItemRow({
         {onSelect && <KindIcon item={item} />}
         <div className="min-w-0 flex-1">
           {name}
+          {path && (
+            <p data-testid="drive-row-path" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={pathLabel(path)}>
+              <Folder className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{pathLabel(path)}</span>
+            </p>
+          )}
           <p className={cn('truncate text-xs text-muted-foreground', !inTrash && 'lg:hidden')}>{second}</p>
         </div>
         {inTrash && actions.onRestore && (
