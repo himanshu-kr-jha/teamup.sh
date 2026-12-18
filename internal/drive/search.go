@@ -28,7 +28,9 @@ type SearchItem struct {
 // once; the two change together. It knows the owner, the person whose My
 // files it is, the organization folder, and (stage 4) a grant on the item or
 // on any folder above it, to the caller or to a team they are a direct member
-// of that is not deleted. Team folders (stage 5) add theirs here.
+// of that is not deleted, and (stage 5) the folder of every team, not
+// deleted, they are a direct member of or manage. Holding storage.manage
+// adds nothing to find: everybody already sees the organization folder.
 //
 // Link access is left out on purpose: it lets a person open an item they
 // have the link to, and, as it does not list the item in their Shared with
@@ -38,13 +40,14 @@ func seenBy(i, user string) string {
 	return fmt.Sprintf(`(%[1]s.owner_id = %[2]s
 		OR (%[1]s.space_kind = 'personal' AND %[1]s.space_user_id = %[2]s)
 		OR %[1]s.space_kind = 'org'
+		OR (%[1]s.space_kind = 'team' AND %[1]s.space_team_id IN (%[4]s))
 		OR %[1]s.id IN (
 			WITH RECURSIVE shared(id) AS (
 				SELECT g.item_id FROM drive_grants g WHERE %[3]s
 				UNION
 				SELECT d.id FROM drive_items d JOIN shared ON d.parent_id = shared.id
 			)
-			SELECT id FROM shared))`, i, user, strings.ReplaceAll(forCaller, "$2", user))
+			SELECT id FROM shared))`, i, user, strings.ReplaceAll(forCaller, "$2", user), teamsOf(user))
 }
 
 // likeEscape makes s match only itself in a LIKE pattern: %, _ and the escape
@@ -172,10 +175,7 @@ func resolvePaths(ctx context.Context, q querier, orgID, userID uuid.UUID, items
 	for rows.Next() {
 		var start uuid.UUID
 		var it row
-		if err := rows.Scan(&start, &it.ID, &it.OrgID, &it.SpaceKind, &it.SpaceUserID, &it.SpaceTeamID, &it.ParentID, &it.Kind, &it.Name,
-			&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
-			&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
-			&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants); err != nil {
+		if err := rows.Scan(append([]any{&start}, it.dest()...)...); err != nil {
 			return nil, fmt.Errorf("drive: paths: %w", err)
 		}
 		ups[start] = append(ups[start], &it)

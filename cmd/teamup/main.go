@@ -598,6 +598,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	driveService.SetChat(chatService)
 	driveService.SetTasks(tasksService)
 	driveService.SetMeetings(callsService)
+	// Deleting a team hands its Drive folder over, in the same transaction.
+	orgService.SetTeamFolders(driveService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
 	presenceService.SetLeave(leaveService)

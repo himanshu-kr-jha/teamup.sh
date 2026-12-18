@@ -44,6 +44,11 @@ export function formatBytes(n: number): string {
   return `${n} bytes`;
 }
 
+/** How many files and how much they hold: "1 file, 100 bytes", "2 files, 3 KB". */
+export function filesAndSize(count: number, bytes: number): string {
+  return `${count} ${count === 1 ? 'file' : 'files'}, ${formatBytes(bytes)}`;
+}
+
 /** Warning from 90% (10 × U ≥ 9 × Q, in whole numbers), full from 100%, never either with no limit. */
 export function stateOf(used: number, quota: number | null): StorageState {
   if (quota === null) return 'ok';

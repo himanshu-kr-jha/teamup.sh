@@ -33,12 +33,15 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	// parent checks as issuing a single-PUT URL — a presigned part is the same
 	// write capability, and an upload started yesterday must not outlive the
 	// caller's access to the channel it is going into.
-	rg.POST("/files/multipart", h.InitiateMultipart)
+	// A Drive upload's parts ask Drive whether the caller may still upload
+	// into its folder, and Drive reads the caller's permissions from the
+	// session these routes carry on the request's context.
+	rg.POST("/files/multipart", auth.CarrySession, h.InitiateMultipart)
 	rg.GET("/files/multipart", h.ListResumableUploads)
-	rg.GET("/files/multipart/:id", h.MultipartStatus)
-	rg.POST("/files/multipart/:id/parts", h.SignParts)
-	rg.POST("/files/multipart/:id/complete", h.CompleteMultipart)
-	rg.DELETE("/files/multipart/:id", h.AbortMultipart)
+	rg.GET("/files/multipart/:id", auth.CarrySession, h.MultipartStatus)
+	rg.POST("/files/multipart/:id/parts", auth.CarrySession, h.SignParts)
+	rg.POST("/files/multipart/:id/complete", auth.CarrySession, h.CompleteMultipart)
+	rg.DELETE("/files/multipart/:id", auth.CarrySession, h.AbortMultipart)
 }
 
 // caller pulls the organization and user out of the session, which is the only

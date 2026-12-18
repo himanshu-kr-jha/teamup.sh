@@ -31,6 +31,9 @@ type Service struct {
 	db       *pgxpool.Pool
 	logger   zerolog.Logger
 	enroller ChannelEnroller
+	// Drive's team folders, handed over when a team is deleted; see
+	// team_folders.go.
+	folders TeamFolders
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
@@ -1071,7 +1074,62 @@ func (s *Service) requireNoCycle(ctx context.Context, q querier, orgID, teamID u
 // Grafting keeps every surviving team reachable from a root and preserves the
 // management chain: whoever ran the deleted team's parent still runs what is
 // left. A child of a root simply becomes a root itself.
+//
+// This is the delete alone: the team's Drive folder is left as it is. The
+// Teams screen deletes with DeleteTeamHandingOver, which hands the folder over
+// in the same transaction.
 func (s *Service) DeleteTeam(ctx context.Context, orgID, teamID uuid.UUID) error {
+	return s.deleteTeam(ctx, orgID, teamID, nil)
+}
+
+// DeleteTeamHandingOver deletes a team as DeleteTeam does and, with Drive
+// wired, hands the team's folder to folderTo, or with none to the default
+// receiver (the team's manager while active, otherwise actorID), inside the
+// same transaction: if the hand-over fails, the team is not deleted. folderTo
+// must be an active member of the organization, checked before anything
+// changes. What Drive does once the delete has committed (telling the
+// receiver) runs after the commit.
+func (s *Service) DeleteTeamHandingOver(ctx context.Context, orgID, teamID, actorID uuid.UUID, folderTo *uuid.UUID) error {
+	if folderTo != nil {
+		if err := s.requireActiveMember(ctx, orgID, *folderTo); err != nil {
+			return err
+		}
+	}
+	if s.folders == nil {
+		return s.deleteTeam(ctx, orgID, teamID, nil)
+	}
+	var after func(context.Context)
+	err := s.deleteTeam(ctx, orgID, teamID, func(tx pgx.Tx) error {
+		var receiver uuid.UUID
+		if folderTo != nil {
+			receiver = *folderTo
+		} else {
+			r, err := defaultReceiver(ctx, tx, orgID, teamID, actorID)
+			if err != nil {
+				return err
+			}
+			receiver = r
+		}
+		fn, err := s.folders.HandOverTeamFolder(ctx, tx, orgID, actorID, teamID, receiver)
+		if err != nil {
+			return fmt.Errorf("hand over the team's folder: %w", err)
+		}
+		after = fn
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if after != nil {
+		after(context.WithoutCancel(ctx))
+	}
+	return nil
+}
+
+// deleteTeam is DeleteTeam with, when handOver is not nil, more to do in its
+// transaction, once the team's row is locked and before it is deleted; an
+// error from it rolls everything back.
+func (s *Service) deleteTeam(ctx context.Context, orgID, teamID uuid.UUID, handOver func(tx pgx.Tx) error) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("delete team: %w", err)
@@ -1090,6 +1148,14 @@ func (s *Service) DeleteTeam(ctx context.Context, orgID, teamID uuid.UUID) error
 			return apperrors.ErrNotFound
 		}
 		return fmt.Errorf("delete team: %w", err)
+	}
+
+	// The team row is locked and still live here, so its manager can be read
+	// as it is now and nobody changes it before the delete commits.
+	if handOver != nil {
+		if err := handOver(tx); err != nil {
+			return err
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `

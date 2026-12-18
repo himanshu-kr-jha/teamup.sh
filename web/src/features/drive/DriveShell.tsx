@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { HardDrive, MessagesSquare, Search, Trash2, Users, X } from 'lucide-react';
+import { Building2, HardDrive, MessagesSquare, Search, Trash2, Users, UsersRound, X } from 'lucide-react';
 import { create } from 'zustand';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -12,7 +12,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
-import { driveApi, driveLink, refreshDrive } from './api';
+import { driveApi, driveLink, refreshDrive, useSpaces } from './api';
 import { UNDO_MS } from './drive';
 import { searchHref } from './find';
 import { UploadPanel } from './UploadPanel';
@@ -145,19 +145,44 @@ function DriveSearch({ phone, autoFocus, onClose }: { phone: boolean; autoFocus:
   );
 }
 
-type Section = 'mine' | 'shared' | 'conversations' | 'trash';
+/**
+ * A section of Drive: My files, Shared with me, Shared in conversations, the
+ * trash, or a team's or the organization's folder, named by its root's id.
+ */
+type Section = 'mine' | 'shared' | 'conversations' | 'trash' | (string & {});
+
+/** Which section a folder or file belongs to: anything but the trash and the conversations' files, which are not folders. */
+export type FolderSection = Exclude<Section, 'trash' | 'conversations'>;
 
 interface SectionState {
-  /** Which section a folder or file belongs to: your own, or somebody else's shared with you. */
-  section: 'mine' | 'shared';
-  set: (section: 'mine' | 'shared') => void;
+  /** Your own, somebody else's shared with you, or a team or organization folder's root id. */
+  section: FolderSection;
+  set: (section: FolderSection) => void;
 }
 
-/** Set by the folder page, so somebody else's folder is shown under Shared with me. */
+/** Set by the folder page, so a folder is shown under the section it is in. */
 export const useDriveSection = create<SectionState>((set) => ({
   section: 'mine',
   set: (section) => set({ section }),
 }));
+
+/** One team's folder, or the organization's, in the sections. */
+function SpaceLink({ to, label, current, icon: Icon }: { to: string; label: string; current: boolean; icon: typeof HardDrive }) {
+  return (
+    <Link
+      to={to}
+      aria-current={current ? 'page' : undefined}
+      title={label}
+      className={cn(
+        'flex min-h-10 min-w-0 max-w-[14rem] shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium leading-tight transition-colors lg:max-w-none',
+        current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+      )}
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate">{label}</span>
+    </Link>
+  );
+}
 
 const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDrive }[] = [
   { key: 'mine', to: '/drive', label: 'My files', icon: HardDrive },
@@ -188,6 +213,8 @@ export function DriveShell() {
     if (inSearch) void navigate('/drive');
   };
   const folderSection = useDriveSection((s) => s.section);
+  const spaces = useSpaces();
+  const teams = spaces.data?.teams ?? [];
   // Search results span every section, so none of them is current there.
   const here: Section | null = inSearch
     ? null
@@ -203,40 +230,66 @@ export function DriveShell() {
     <FileLinksContext.Provider value={driveFileLinks}>
       <div className="relative flex h-full min-w-0 flex-col lg:flex-row">
         <aside className="shrink-0 border-b border-border bg-card lg:flex lg:w-56 lg:flex-col lg:border-b-0 lg:border-r">
-          <nav aria-label="Drive sections" className="flex items-center gap-1 p-2 lg:flex-col lg:items-stretch">
-            {/* Two by two on a phone, one row on a tablet, down the side on a laptop. */}
-            <div className="grid min-w-0 flex-1 auto-rows-fr grid-cols-2 gap-1 sm:flex lg:flex-none lg:flex-col">
-              {SECTIONS.map((s) => {
-                const current = s.key === here;
-                return (
-                  <Link
-                    key={s.to}
-                    to={s.to}
-                    aria-current={current ? 'page' : undefined}
-                    className={cn(
-                      'flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm font-medium leading-tight transition-colors sm:flex-1 sm:px-3 lg:flex-none lg:justify-start lg:py-2 lg:text-left',
-                      current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                    )}
-                  >
-                    <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
-                    {s.label}
-                  </Link>
-                );
-              })}
+          <nav aria-label="Drive sections" className="flex flex-col gap-1 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <div className="flex items-center gap-1 lg:flex-col lg:items-stretch">
+              {/* Two by two on a phone, one row on a tablet, down the side on a laptop. */}
+              <div className="grid min-w-0 flex-1 auto-rows-fr grid-cols-2 gap-1 sm:flex lg:flex-none lg:flex-col">
+                {SECTIONS.map((s) => {
+                  const current = s.key === here;
+                  return (
+                    <Link
+                      key={s.to}
+                      to={s.to}
+                      aria-current={current ? 'page' : undefined}
+                      className={cn(
+                        'flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm font-medium leading-tight transition-colors sm:flex-1 sm:px-3 lg:flex-none lg:justify-start lg:py-2 lg:text-left',
+                        current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                      )}
+                    >
+                      <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
+                      {s.label}
+                    </Link>
+                  );
+                })}
+              </div>
+              {!laptop && (
+                <Button
+                  variant={showSearch ? 'secondary' : 'ghost'}
+                  size="icon"
+                  aria-label="Search"
+                  aria-expanded={showSearch}
+                  title="Search Drive"
+                  className="h-10 w-10 shrink-0"
+                  onClick={() => (showSearch ? closeSearch() : setSearching(true))}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
             </div>
-            {!laptop && (
-              <Button
-                variant={showSearch ? 'secondary' : 'ghost'}
-                size="icon"
-                aria-label="Search"
-                aria-expanded={showSearch}
-                title="Search Drive"
-                className="h-10 w-10 shrink-0"
-                onClick={() => (showSearch ? closeSearch() : setSearching(true))}
-              >
-                <Search className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
+            {/* The team folders and the organization folder: a list on a laptop, a row that scrolls sideways on a phone. */}
+            <div
+              data-scroll-x
+              className="-mx-2 flex items-center gap-1 overflow-x-auto px-2 lg:mx-0 lg:mt-4 lg:flex-col lg:items-stretch lg:overflow-visible lg:px-0"
+            >
+              {teams.length > 0 && (
+                <h2 className="sr-only lg:not-sr-only lg:px-3 lg:pb-1 lg:text-xs lg:font-medium lg:uppercase lg:tracking-wide lg:text-muted-foreground">
+                  Team folders
+                </h2>
+              )}
+              {teams.map((t) => (
+                <SpaceLink key={t.teamId} to={`/drive/folder/${t.rootId}`} label={t.name} current={here === t.rootId} icon={UsersRound} />
+              ))}
+              {spaces.data && (
+                <div className={cn('flex shrink-0 lg:block', teams.length > 0 && 'lg:mt-3 lg:border-t lg:border-border lg:pt-3')}>
+                  <SpaceLink
+                    to={`/drive/folder/${spaces.data.organization}`}
+                    label="Organization"
+                    current={here === spaces.data.organization}
+                    icon={Building2}
+                  />
+                </div>
+              )}
+            </div>
           </nav>
           <p data-testid="drive-storage" className="mt-auto hidden border-t border-border p-4 text-xs text-muted-foreground lg:block">
             {me ? usageLine(me.usedBytes, me.quotaBytes) : ' '}

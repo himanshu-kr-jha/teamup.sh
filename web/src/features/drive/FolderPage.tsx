@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, History, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
@@ -14,8 +14,8 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
-import { useDriveSection, useUndoTrash } from './DriveShell';
-import { dropLabel, emptyText, rangeSelect } from './drive';
+import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
+import { dropLabel, emptyText, originText, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
 import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
 import { ItemRow, ROW_GRID } from './ItemRow';
@@ -205,7 +205,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const folder = view?.folder;
   const canEdit = !!view && canChange(view.role);
   const isRoot = !!folder && folder.parentId === null;
-  const here = isRoot || !folder ? '/drive' : `/drive/folder/${folder.id}`;
+  // The top of a team's folder, or of the organization's, is a folder like any other, at its own address.
+  const isMyFiles = !!folder && folder.id === spaces.data?.myFiles;
+  const here = isMyFiles || !folder ? '/drive' : `/drive/folder/${folder.id}`;
+  const teamRoot = isRoot ? spaces.data?.teams.find((t) => t.rootId === folder.id) : undefined;
+  const orgRoot = isRoot && folder.id === spaces.data?.organization;
+  const emptyPlace = teamRoot ? 'team' : orgRoot ? 'organization' : isMyFiles ? 'myFiles' : 'folder';
   const openItem = fileId ? (items.find((i) => i.id === fileId) ?? itemQuery.data?.item) : undefined;
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -220,12 +225,26 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
 
-  // Somebody else's folder is reached through Shared with me, and is shown under it.
+  // A folder is shown under the space it is in: My files, a team's folder or
+  // the organization's. Somebody else's folder is reached through Shared with
+  // me, and is shown under it.
   const myFiles = spaces.data?.myFiles;
-  const outside = alone || (!!view && !!myFiles && view.path[0]?.id !== myFiles);
+  const top = view?.path[0]?.id;
+  const spaceRoot =
+    top && spaces.data && (top === spaces.data.organization || spaces.data.teams.some((t) => t.rootId === top)) ? top : undefined;
+  // Until the folder and the spaces are read, the section stays as it was.
+  const section: FolderSection | undefined = alone
+    ? 'shared'
+    : !view || !myFiles
+      ? mode === 'root'
+        ? 'mine'
+        : undefined
+      : top === myFiles
+        ? 'mine'
+        : (spaceRoot ?? 'shared');
   useEffect(() => {
-    setSection(outside ? 'shared' : 'mine');
-  }, [outside, setSection]);
+    if (section) setSection(section);
+  }, [section, setSection]);
 
   // A selection belongs to the folder it was made in.
   useEffect(() => {
@@ -500,6 +519,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             </>
           )}
         </div>
+        {folder?.handedOverFromTeam && (
+          <p data-testid="drive-origin" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="break-anywhere">{originText(folder.handedOverFromTeam.name)}</span>
+          </p>
+        )}
       </header>
 
       {chosen.length > 0 && (
@@ -575,7 +600,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             <DropNotice message={drop.message} className="px-4 pt-2 lg:px-6" />
             {items.length === 0 ? (
               <div data-testid="drive-empty" className="flex flex-col items-center gap-4 px-4 py-16 text-center">
-                <p className="max-w-sm text-sm text-muted-foreground">{emptyText(isRoot ? 'myFiles' : 'folder', canEdit)}</p>
+                <p className="max-w-sm text-sm text-muted-foreground">{emptyText(emptyPlace, canEdit, teamRoot?.name ?? folder?.name)}</p>
                 {isRoot && canEdit && (
                   <div className="flex flex-wrap justify-center gap-2">
                     <Button onClick={upload}>

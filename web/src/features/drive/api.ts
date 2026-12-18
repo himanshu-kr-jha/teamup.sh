@@ -20,6 +20,8 @@ export interface DriveItem {
   trashedAt: string | null;
   trashedByName: string;
   deletesOn: string | null;
+  /** The deleted team whose folder this came from, with the team's name then. */
+  handedOverFromTeam: Named | null;
 }
 
 export type DriveRole = 'owner' | 'editor' | 'viewer';
@@ -191,7 +193,11 @@ export function useSpaces() {
   return useQuery({
     queryKey: spacesKey,
     queryFn: async () => (await driveApi.spaces()).data,
-    staleTime: Infinity,
+    // My files and the organization folder never move, but somebody may be
+    // put on a team, or taken off one, while Drive is open, and a team may be
+    // renamed: the team folders follow on the next look.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 }
 

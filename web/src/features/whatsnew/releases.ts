@@ -26,10 +26,26 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-20-driveconv',
+    id: '2026-12-20-drive',
     date: '2026-12-20',
-    title: 'Drive and your conversations',
+    title: 'Drive: team folders, and files from your conversations',
     changes: [
+      {
+        area: 'drive',
+        title: 'A folder for every team',
+        body: 'Every team you are on, or run, has its own folder under Team folders in Drive. Everybody on the team can upload, make folders, rename, move and share there, and a file still counts towards the storage of whoever uploaded it. Members of a team\'s sub-teams do not see its folder, and renaming a team renames its folder. Administrators see how much each team folder holds in Organization, Storage, but not what is in it.',
+        link: '/drive',
+      },
+      {
+        area: 'drive',
+        title: 'The organization folder',
+        body: 'Organization in Drive holds what your organization shares with everybody: every member can open and download what is there, and those who manage storage can add to it and let people or teams edit parts of it, such as a Policies folder kept by HR.',
+      },
+      {
+        area: 'drive',
+        title: 'A deleted team\'s files are kept',
+        body: 'Deleting a team on the Teams screen asks who should have its folder, the team\'s manager by default, and says how many files it holds. The folder moves into that person\'s My files as "Sales (team folder)", with every file still its owner\'s, and they are told with a notification. An empty team folder is simply removed.',
+      },
       {
         area: 'drive',
         title: 'Shared in conversations',

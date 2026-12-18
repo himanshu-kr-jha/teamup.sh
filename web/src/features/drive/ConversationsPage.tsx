@@ -101,6 +101,7 @@ function asItem(f: ConversationFile): DriveItem {
     trashedAt: null,
     trashedByName: '',
     deletesOn: null,
+    handedOverFromTeam: null,
   };
 }
 

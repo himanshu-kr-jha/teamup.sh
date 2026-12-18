@@ -89,7 +89,8 @@ export function NotificationBell() {
     // Link through to whatever the notification is about.
     const taskId = n.data?.taskId;
     const channelId = n.data?.channelId;
-    const drivePath = n.type === 'drive.shared' ? sharedNotificationPath(n.data) : null;
+    // Something shared, or a folder handed over, opens in Drive.
+    const drivePath = n.type === 'drive.shared' || n.type === 'drive.handover' ? sharedNotificationPath(n.data) : null;
     if (taskId) navigate(`/tasks/${taskId}`);
     else if (channelId) navigate(`/chat/${channelId}`);
     else if (n.type.startsWith('meeting.')) navigate(calendarLink(n.data?.startsAt));
