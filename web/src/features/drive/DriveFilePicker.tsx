@@ -13,8 +13,8 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { formatBytes } from '@/features/storage/storage';
 import { quotaRefusal } from '@/features/storage/api';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';
-import { useFolder, useSpaces, type DriveItem } from './api';
-import { FolderSteps } from './SaveToDrive';
+import { type DriveItem } from './api';
+import { FolderSteps, PickerPlaces, useDrivePicker } from './SaveToDrive';
 
 /** The most files sent from Drive at once, as a chat message carries; the server says the same. */
 export const MAX_SEND_FILES = 10;
@@ -26,8 +26,10 @@ export function copyNote(bytes: number, verb: 'Sends' | 'Attaches' = 'Sends'): s
 
 /**
  * Choosing files in Drive to send into a conversation or attach to a task:
- * the folders of My files to go through, each file a box to tick (up to ten),
- * and what the copies will cost the person's storage.
+ * My files, the team folders, the organization folder and what is shared with
+ * the person to go through, each file a box to tick (up to ten), and what the
+ * copies will cost the person's storage. Anything the person may open can be
+ * sent: a copy goes, so being a viewer is enough.
  */
 export function DriveFilePicker({
   title,
@@ -43,17 +45,15 @@ export function DriveFilePicker({
   onPick: (items: DriveItem[]) => Promise<void>;
   onClose: () => void;
 }) {
-  const { data: spaces } = useSpaces();
-  const [picked, setPicked] = useState<string | null>(null);
-  const at = picked ?? spaces?.myFiles;
-  const { data, isLoading, isError } = useFolder(at);
+  const picker = useDrivePicker({ organization: 'viewer' });
+  const { folder: data, isLoading, isError } = picker;
   const [chosen, setChosen] = useState<DriveItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [refusal, setRefusal] = useState('');
 
-  const folders = (data?.items ?? []).filter((i) => i.kind === 'folder');
-  const files = (data?.items ?? []).filter((i) => i.kind === 'file');
+  const folders = (picker.items ?? []).filter((i) => i.kind === 'folder');
+  const files = (picker.items ?? []).filter((i) => i.kind === 'file');
   const total = chosen.reduce((n, f) => n + f.sizeBytes, 0);
   const full = chosen.length >= MAX_SEND_FILES;
 
@@ -83,24 +83,26 @@ export function DriveFilePicker({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Choose up to {MAX_SEND_FILES} files.</DialogDescription>
         </DialogHeader>
+        <PickerPlaces places={picker.places} here={picker.here} onChoose={picker.choosePlace} />
         <div data-testid="drive-file-picker" className="min-w-0 space-y-2">
-          {data && <FolderSteps data={data} onGo={setPicked} label="Folder in Drive" />}
+          {data && <FolderSteps data={data} onGo={picker.goTo} label="Folder in Drive" />}
+          {picker.listingShared && <p className="text-sm font-medium">Shared with you</p>}
           <ul className="max-h-72 min-h-[6rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
-            {(isLoading || !at) && !isError && (
+            {isLoading && !isError && (
               <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading…
               </li>
             )}
             {isError && <li className="px-3 py-3 text-sm text-muted-foreground">Could not load this folder.</li>}
-            {data && folders.length + files.length === 0 && (
+            {picker.items && !isLoading && folders.length + files.length === 0 && (
               <li className="px-3 py-3 text-sm text-muted-foreground">Nothing in here.</li>
             )}
             {folders.map((f) => (
               <li key={f.id}>
                 <button
                   type="button"
-                  onClick={() => setPicked(f.id)}
+                  onClick={() => picker.goTo(f.id)}
                   className="flex min-h-10 w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
                 >
                   <Folder className="h-4 w-4 shrink-0 fill-primary/15 text-primary" aria-hidden="true" />

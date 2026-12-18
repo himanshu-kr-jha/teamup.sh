@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, Folder, Loader2, X } from 'lucide-react';
+import { Building2, CheckCircle2, ChevronRight, Folder, HardDrive, Loader2, Users, UsersRound, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -15,7 +15,17 @@ import {
 import { apiErrorMessage } from '@/shared/api/errors';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';
-import { driveApi, refreshDrive, useFolder, useSpaces, type ConversationKind, type DriveFolder } from './api';
+import { cn } from '@/shared/utils/cn';
+import {
+  driveApi,
+  refreshDrive,
+  useFolder,
+  useSharedWithMe,
+  useSpaces,
+  type ConversationKind,
+  type DriveFolder,
+  type DriveItem,
+} from './api';
 
 /** A file in a conversation that can be saved into Drive. */
 export interface SaveSource {
@@ -54,6 +64,100 @@ export function FolderSteps({ data, onGo, label }: { data: DriveFolder; onGo: (i
   );
 }
 
+/** The place in a picker that lists what is shared with the person rather than a folder. */
+const SHARED = 'shared';
+
+interface Place {
+  id: string;
+  label: string;
+  icon: typeof Folder;
+}
+
+/**
+ * Where a Drive picker is: one of the places (My files, a team's folder, the
+ * organization folder, or Shared with me) and the folder open in it, starting
+ * at My files. `items` is what is in the open folder, or what is shared with
+ * the person while Shared with me is listed.
+ *
+ * `organization` is the least the person needs there for it to be offered:
+ * anybody may take a file from it, but only its editors may save into it.
+ */
+export function useDrivePicker({ organization }: { organization: 'viewer' | 'editor' }) {
+  const { data: spaces } = useSpaces();
+  const [place, setPlace] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const here = place ?? spaces?.myFiles ?? null;
+  const listingShared = here === SHARED && !picked;
+  const at = picked ?? (here === SHARED ? undefined : (here ?? undefined));
+  const folder = useFolder(at);
+  const shared = useSharedWithMe(listingShared);
+  const orgFolder = useFolder(organization === 'editor' ? spaces?.organization : undefined);
+  const showOrganization = organization === 'viewer' || (!!orgFolder.data && orgFolder.data.role !== 'viewer');
+
+  const places: Place[] = spaces
+    ? [
+        { id: spaces.myFiles, label: 'My files', icon: HardDrive },
+        ...spaces.teams.map((t) => ({ id: t.rootId, label: t.name, icon: UsersRound })),
+        ...(showOrganization ? [{ id: spaces.organization, label: 'Organization', icon: Building2 }] : []),
+        { id: SHARED, label: 'Shared with me', icon: Users },
+      ]
+    : [];
+  const items: DriveItem[] | undefined = listingShared ? shared.data : folder.data?.items;
+  return {
+    places,
+    here,
+    /** The open folder; nothing while Shared with me is listed. */
+    folder: listingShared ? undefined : folder.data,
+    items,
+    isLoading: listingShared ? shared.isLoading : folder.isLoading || !at,
+    isError: listingShared ? shared.isError : folder.isError,
+    listingShared,
+    choosePlace: (id: string) => {
+      setPlace(id);
+      setPicked(null);
+    },
+    goTo: (id: string) => setPicked(id),
+  };
+}
+
+/**
+ * The places a Drive picker starts from: a row that scrolls sideways on a
+ * phone and wraps on a wider screen.
+ */
+export function PickerPlaces({ places, here, onChoose }: { places: Place[]; here: string | null; onChoose: (id: string) => void }) {
+  if (places.length === 0) return null;
+  return (
+    <div
+      role="group"
+      aria-label="Places in Drive"
+      data-scroll-x
+      className="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible"
+    >
+      {places.map((p) => {
+        const current = p.id === here;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            aria-pressed={current}
+            title={p.label}
+            onClick={() => onChoose(p.id)}
+            className={cn(
+              'flex min-h-9 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors',
+              current
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+            )}
+          >
+            <p.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">{p.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Save to Drive: a copy of a file in a conversation, put into a folder the
  * person chooses, starting at My files. The copy is theirs and counts towards
@@ -71,14 +175,12 @@ export function SaveToDriveDialog({
   onSaved: (folder: { id: string; name: string }) => void;
 }) {
   const client = useQueryClient();
-  const { data: spaces } = useSpaces();
-  const [picked, setPicked] = useState<string | null>(null);
-  const at = picked ?? spaces?.myFiles;
-  const { data, isLoading, isError } = useFolder(at);
+  const picker = useDrivePicker({ organization: 'editor' });
+  const { folder: data, isLoading, isError } = picker;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [refusal, setRefusal] = useState('');
-  const folders = (data?.items ?? []).filter((i) => i.kind === 'folder' && i.role !== 'viewer');
+  const folders = (picker.items ?? []).filter((i) => i.kind === 'folder' && i.role !== 'viewer');
   const canPut = !!data && data.role !== 'viewer';
 
   const save = async () => {
@@ -107,22 +209,26 @@ export function SaveToDriveDialog({
           <DialogTitle className="break-anywhere pr-6">Save {filename} to Drive</DialogTitle>
           <DialogDescription>Choose a folder. The copy is yours and counts towards your storage.</DialogDescription>
         </DialogHeader>
+        <PickerPlaces places={picker.places} here={picker.here} onChoose={picker.choosePlace} />
         <div data-testid="folder-picker" className="min-w-0 space-y-2">
-          {data && <FolderSteps data={data} onGo={setPicked} label="Folder to save to" />}
+          {data && <FolderSteps data={data} onGo={picker.goTo} label="Folder to save to" />}
+          {picker.listingShared && <p className="text-sm font-medium">Folders shared with you that you can edit</p>}
           <ul className="max-h-64 min-h-[6rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
-            {(isLoading || !at) && !isError && (
+            {isLoading && !isError && (
               <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading…
               </li>
             )}
             {isError && <li className="px-3 py-3 text-sm text-muted-foreground">Could not load this folder.</li>}
-            {data && folders.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">No folders in here.</li>}
+            {picker.items && !isLoading && folders.length === 0 && (
+              <li className="px-3 py-3 text-sm text-muted-foreground">{picker.listingShared ? 'None yet.' : 'No folders in here.'}</li>
+            )}
             {folders.map((f) => (
               <li key={f.id}>
                 <button
                   type="button"
-                  onClick={() => setPicked(f.id)}
+                  onClick={() => picker.goTo(f.id)}
                   className="flex min-h-10 w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
                 >
                   <Folder className="h-4 w-4 shrink-0 fill-primary/15 text-primary" aria-hidden="true" />

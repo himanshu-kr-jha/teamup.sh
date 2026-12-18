@@ -201,6 +201,17 @@ export function useSpaces() {
   });
 }
 
+/** What is shared with the person, as Shared with me lists it; only fetched while `enabled`. */
+export function useSharedWithMe(enabled = true) {
+  return useQuery({
+    queryKey: sharedKey,
+    queryFn: async () => (await driveApi.shared()).data.items,
+    enabled,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+
 /** A folder and what is in it, read again on focus and after every change of one's own. */
 export function useFolder(id: string | undefined) {
   return useQuery({
