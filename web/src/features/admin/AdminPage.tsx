@@ -42,6 +42,7 @@ import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
 import { StorageTab } from './StorageTab';
+import { filesAndSize } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
 import { UserAvatar } from '@/shared/components/UserAvatar';
@@ -1239,9 +1240,26 @@ function TeamsTab({
   // default, because the top level is not theirs to choose.
   const defaultParentChoice = isAdmin ? TOP_LEVEL : '';
 
+  // What deleting a team does with its Drive folder: asked when the dialog
+  // opens, so the folder's receiver can be chosen beside its count and size.
+  const handoverQuery = useQuery({
+    queryKey: ['team-folder-handover', deleting?.id],
+    queryFn: async () => (await orgApi.teamFolderHandover(deleting.id)).data,
+    enabled: !!deleting,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const handover = handoverQuery.data;
+  // Empty until somebody picks: then the default receiver is chosen.
+  const [folderTo, setFolderTo] = useState('');
+  const folderReceiver = folderTo || handover?.defaultReceiverId || '';
+  const receivers = useMemo(() => managerPeople.filter((u: any) => u.isActive !== false), [managerPeople]);
+  const handsOver = !!handover && handover.fileCount > 0;
+
   // Throws on failure, so the confirmation stays open and says why.
   const remove = async (id: string) => {
-    await orgApi.deleteTeam(id);
+    await orgApi.deleteTeam(id, handsOver ? folderReceiver : undefined);
     queryClient.invalidateQueries({ queryKey: ['teams'] });
     toast.success('Team deleted.');
   };
@@ -1438,13 +1456,45 @@ function TeamsTab({
 
       <FormDialog
         open={!!deleting}
-        onOpenChange={(open) => !open && setDeleting(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleting(null);
+            setFolderTo('');
+          }
+        }}
         title={`Delete ${deleting?.name ?? 'this team'}?`}
         description="Its people stay in the organization, and any teams under it move up a level."
         submitLabel="Delete team"
         destructive
+        disabledReason={handoverQuery.isLoading ? "Finding out what is in the team's folder" : undefined}
         onSubmit={() => remove(deleting.id)}
-      />
+      >
+        {handsOver && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <Label htmlFor="team-folder-to">Give the team's folder to</Label>
+              <span data-testid="team-folder-summary" className="text-xs text-muted-foreground">
+                {filesAndSize(handover.fileCount, handover.bytes)}
+              </span>
+            </div>
+            <select
+              id="team-folder-to"
+              value={folderReceiver}
+              onChange={(e) => setFolderTo(e.target.value)}
+              className="h-10 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {receivers.map((u: any) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              It goes into their My files as {deleting?.name} (team folder). Its files keep their owners.
+            </p>
+          </div>
+        )}
+      </FormDialog>
       <TeamMembersDialog
         team={viewing}
         canRemove={isAdmin || (viewing ? managedTeamIds.has(viewing.id) : false)}
