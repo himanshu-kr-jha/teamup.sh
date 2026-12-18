@@ -26,7 +26,11 @@ type SaveSource struct {
 }
 
 // Save copies a file the caller may open in a conversation into a folder they
-// may edit, as a new file they own. The quota is checked with the file's
+// may edit, as a new file they own. The folder may be in their My files, a
+// team folder of theirs, the organization folder when they hold
+// storage.manage, or a folder shared with them as an editor: the same check
+// as an upload (editable, through roleOf), so the copy counts towards the
+// saver's storage wherever it lands. The quota is checked with the file's
 // stored size before anything is copied, and again when the item is recorded.
 func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSource, parentID uuid.UUID, p Powers) (*Item, error) {
 	if !validKind(from.Kind) {

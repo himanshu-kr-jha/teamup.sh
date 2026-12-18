@@ -58,7 +58,10 @@ var (
 )
 
 // sendable reads Drive files the caller may view, out of the trash, each a
-// file, in the order asked for.
+// file, in the order asked for. Viewing is the same check as opening the file
+// (visible, through roleOf): their own, a team folder's, the organization
+// folder's, or one shared with them, as a viewer or more. A copy goes, so a
+// viewer may send it.
 func (s *Service) sendable(ctx context.Context, orgID, userID uuid.UUID, ids []uuid.UUID) ([]*row, error) {
 	out := make([]*row, 0, len(ids))
 	for _, id := range ids {
