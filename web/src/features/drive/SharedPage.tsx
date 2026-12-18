@@ -8,6 +8,7 @@ import { useDriveSection } from './DriveShell';
 import { ListHeader, useDriveDownload } from './FolderPage';
 import { ItemRow, whenLabel } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
+import { SendToDialog } from './SendToDialog';
 import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
 
 /**
@@ -26,6 +27,7 @@ export function SharedPage() {
     retry: false,
   });
   const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
   const items = data ?? [];
 
   // A folder opened from here is shown under Shared with me too.
@@ -77,6 +79,7 @@ export function SharedPage() {
                     onOpen: () => open(item),
                     onShare: canChange(item.role) ? () => setSharing(item) : undefined,
                     onDownload: () => void download([item]),
+                    onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                   }}
                 />
               );
@@ -85,6 +88,7 @@ export function SharedPage() {
         )}
       </div>
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
+      {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
     </div>
   );
 }

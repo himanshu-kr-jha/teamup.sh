@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { HardDrive, Search, Trash2, Users, X } from 'lucide-react';
+import { HardDrive, MessagesSquare, Search, Trash2, Users, X } from 'lucide-react';
 import { create } from 'zustand';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -145,7 +145,7 @@ function DriveSearch({ phone, autoFocus, onClose }: { phone: boolean; autoFocus:
   );
 }
 
-type Section = 'mine' | 'shared' | 'trash';
+type Section = 'mine' | 'shared' | 'conversations' | 'trash';
 
 interface SectionState {
   /** Which section a folder or file belongs to: your own, or somebody else's shared with you. */
@@ -162,6 +162,7 @@ export const useDriveSection = create<SectionState>((set) => ({
 const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDrive }[] = [
   { key: 'mine', to: '/drive', label: 'My files', icon: HardDrive },
   { key: 'shared', to: '/drive/shared', label: 'Shared with me', icon: Users },
+  { key: 'conversations', to: '/drive/conversations', label: 'Shared in conversations', icon: MessagesSquare },
   { key: 'trash', to: '/drive/trash', label: 'Trash', icon: Trash2 },
 ];
 
@@ -194,30 +195,35 @@ export function DriveShell() {
       ? 'trash'
       : pathname.startsWith('/drive/shared')
         ? 'shared'
-        : folderSection;
+        : pathname.startsWith('/drive/conversations')
+          ? 'conversations'
+          : folderSection;
 
   return (
     <FileLinksContext.Provider value={driveFileLinks}>
       <div className="relative flex h-full min-w-0 flex-col lg:flex-row">
         <aside className="shrink-0 border-b border-border bg-card lg:flex lg:w-56 lg:flex-col lg:border-b-0 lg:border-r">
-          <nav aria-label="Drive sections" className="flex gap-1 p-2 lg:flex-col">
-            {SECTIONS.map((s) => {
-              const current = s.key === here;
-              return (
-                <Link
-                  key={s.to}
-                  to={s.to}
-                  aria-current={current ? 'page' : undefined}
-                  className={cn(
-                    'flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-md px-2 py-2 text-center text-sm font-medium leading-tight transition-colors sm:px-3 lg:flex-none lg:justify-start lg:text-left',
-                    current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                  )}
-                >
-                  <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
-                  {s.label}
-                </Link>
-              );
-            })}
+          <nav aria-label="Drive sections" className="flex items-center gap-1 p-2 lg:flex-col lg:items-stretch">
+            {/* Two by two on a phone, one row on a tablet, down the side on a laptop. */}
+            <div className="grid min-w-0 flex-1 auto-rows-fr grid-cols-2 gap-1 sm:flex lg:flex-none lg:flex-col">
+              {SECTIONS.map((s) => {
+                const current = s.key === here;
+                return (
+                  <Link
+                    key={s.to}
+                    to={s.to}
+                    aria-current={current ? 'page' : undefined}
+                    className={cn(
+                      'flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm font-medium leading-tight transition-colors sm:flex-1 sm:px-3 lg:flex-none lg:justify-start lg:py-2 lg:text-left',
+                      current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    )}
+                  >
+                    <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
+                    {s.label}
+                  </Link>
+                );
+              })}
+            </div>
             {!laptop && (
               <Button
                 variant={showSearch ? 'secondary' : 'ghost'}

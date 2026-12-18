@@ -115,7 +115,51 @@ export const driveApi = {
   setSharing: (id: string, grants: GrantInput[], linkAccess: LinkAccess) =>
     api.put<DriveSharing>(`/drive/items/${id}/sharing`, { grants, linkAccess }),
   shared: () => api.get<{ items: SharedItem[] }>('/drive/shared'),
+  conversations: (sort: ConversationSort) =>
+    api.get<{ items: ConversationFile[] }>('/drive/conversations', { params: { sort } }),
+  conversationLink: (kind: ConversationKind, id: string, inline: boolean) =>
+    api.get<{ url: string; expiresAt: string }>(`/drive/conversations/${kind}/${id}/link`, {
+      params: inline ? { inline: 1 } : undefined,
+    }),
+  save: (source: { kind: ConversationKind; id: string }, parentId: string) =>
+    api.post<DriveItem>('/drive/save', { source, parentId }),
+  send: (itemIds: string[], channelIds: string[], message: string) =>
+    api.post<{ messages: SentMessage[] }>('/drive/send', { itemIds, channelIds, message }),
+  attach: (itemId: string, taskId: string) => api.post(`/drive/items/${itemId}/attach`, { taskId }),
 };
+
+/** Where a file was sent: a channel or direct message, a task comment, or a meeting's chat. */
+export type ConversationKind = 'chat' | 'tasks' | 'meetings';
+export type ConversationSort = 'date' | 'size';
+
+/** A file the person sent, as Shared in conversations lists it. */
+export interface ConversationFile {
+  id: string;
+  kind: ConversationKind;
+  name: string;
+  sizeBytes: number;
+  contentType: string;
+  sentAt: string;
+  /** The channel's name, "Direct message with ...", the task's title or the meeting's. */
+  where: string;
+  /** Whether the person can still open the conversation it was sent in. */
+  canOpenSource: boolean;
+  channelId: string | null;
+  messageId: string | null;
+  taskId: string | null;
+  commentId: string | null;
+  callId: string | null;
+}
+
+/** A message a send from Drive posted, in chat's own shape. */
+export interface SentMessage {
+  id: string;
+  channelId: string;
+  userId: string;
+  content: string;
+  attachments: { id: string; filename: string; contentType: string; sizeBytes: number; objectKey: string }[];
+  createdAt: string;
+}
 
 /** An item a search found, with its folders from its space's root to the one holding it. */
 export interface DriveSearchItem extends DriveItem {
@@ -130,6 +174,7 @@ export const trashKey = ['drive', 'trash'] as const;
 export const sharedKey = ['drive', 'shared'] as const;
 export const sharingKey = (id: string) => ['drive', 'sharing', id] as const;
 export const searchKey = (q: string) => ['drive', 'search', q] as const;
+export const conversationsKey = (sort: ConversationSort) => ['drive', 'conversations', sort] as const;
 
 /** What a search finds, read again after every change of one's own. */
 export function useDriveSearch(q: string) {

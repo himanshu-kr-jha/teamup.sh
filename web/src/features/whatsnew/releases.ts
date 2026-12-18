@@ -26,6 +26,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-20-driveconv',
+    date: '2026-12-20',
+    title: 'Drive and your conversations',
+    changes: [
+      {
+        area: 'drive',
+        title: 'Shared in conversations',
+        body: 'Drive has a Shared in conversations section listing the files you sent in chats, task comments and meetings, which count towards your storage. Sort them by size to see what is filling it. From each file\'s menu you can preview or download it, even after leaving the conversation, go to where it was sent, save a copy to My files, or remove it from the conversation.',
+        link: '/drive/conversations',
+      },
+      {
+        area: 'drive',
+        title: 'Save to Drive',
+        body: 'Choose Save to Drive from the menu of a file in a chat, on a task comment or in a meeting\'s chat, then pick a folder. The copy in Drive is yours, counts towards your storage, and stays when the conversation\'s file is gone.',
+      },
+      {
+        area: 'drive',
+        title: 'Send a Drive file into a chat or onto a task',
+        body: 'The paperclip in a chat and Attach on a task comment now offer From Drive, and a file\'s menu in Drive has Send to... for conversations and tasks. A copy goes, so everybody there can open it whoever the file is shared with in Drive, and it counts towards your storage, as the picker says before you send.',
+        link: '/drive',
+      },
+    ],
+  },
+  {
     id: '2026-12-19-drive',
     date: '2026-12-19',
     title: 'Drive: share, find, and whole folders in and out',

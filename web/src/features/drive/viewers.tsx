@@ -8,14 +8,21 @@ import { PdfViewer } from '@/features/files/PdfViewer';
 import { formatBytes } from '@/features/storage/storage';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
-import { downloadDriveFile, driveLink, type DriveItem } from './api';
+import { downloadAttachment } from '@/features/files/download';
+import { useFileLinks } from '@/features/files/fileLinks';
+import type { DriveItem } from './api';
 import { pictureNeighbours, viewerFor } from './drive';
 
-/** A file's address to show it in place, fetched once and kept while it works. */
-function useInlineLink(id: string, enabled: boolean) {
+/**
+ * A file's address to show it in place, fetched once and kept while it works.
+ * The links come from the page around the viewer: Drive's own by item id, or
+ * Shared in conversations' by the file sent.
+ */
+function useInlineLink(item: DriveItem, enabled: boolean) {
+  const links = useFileLinks();
   return useQuery({
-    queryKey: ['drive', 'link', id, 'inline'],
-    queryFn: () => driveLink(id, true),
+    queryKey: ['drive', 'link', item.id, 'inline'],
+    queryFn: () => links({ objectKey: item.id, filename: item.name }, true),
     enabled,
     // The link works for an hour; a fresh one is asked for well before that.
     staleTime: 30 * 60 * 1000,
@@ -26,13 +33,14 @@ function useInlineLink(id: string, enabled: boolean) {
 
 function useDownload() {
   const toast = useToast();
+  const links = useFileLinks();
   return (item: DriveItem) =>
-    downloadDriveFile(item).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')));
+    downloadAttachment(item.id, item.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')));
 }
 
 /** Audio or video, played over the page. */
 function MediaViewer({ item, kind, onClose }: { item: DriveItem; kind: 'audio' | 'video'; onClose: () => void }) {
-  const { data: url, isError } = useInlineLink(item.id, true);
+  const { data: url, isError } = useInlineLink(item, true);
   const download = useDownload();
 
   useEffect(() => {
@@ -124,7 +132,7 @@ function PictureViewer({
   onClose: () => void;
   onGo: (id: string) => void;
 }) {
-  const { data: url } = useInlineLink(item.id, true);
+  const { data: url } = useInlineLink(item, true);
   const { previous, next } = useMemo(() => pictureNeighbours(siblings, item.id), [siblings, item.id]);
 
   useEffect(() => {
