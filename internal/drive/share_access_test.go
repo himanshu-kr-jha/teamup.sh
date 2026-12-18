@@ -285,7 +285,7 @@ func TestSH15SharedWithMeListsDirectGrantsNewestFirst(t *testing.T) {
 			t.Errorf("SH-15: %s is in the trash", it.Name)
 		}
 	}
-	if len(list) == 3 && !(list[0].SharedAt.After(list[1].SharedAt) && list[1].SharedAt.After(list[2].SharedAt)) {
+	if len(list) == 3 && (!list[0].SharedAt.After(list[1].SharedAt) || !list[1].SharedAt.After(list[2].SharedAt)) {
 		t.Errorf("SH-15: newest grant first: %v, %v, %v", list[0].SharedAt, list[1].SharedAt, list[2].SharedAt)
 	}
 
