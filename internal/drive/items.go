@@ -29,6 +29,9 @@ type Item struct {
 	TrashedAt     *time.Time `json:"trashedAt"`
 	TrashedByName string     `json:"trashedByName"`
 	DeletesOn     *time.Time `json:"deletesOn"`
+	// HandedOverFromTeam is the team whose folder this came from when the
+	// team was deleted, with the team's name then; null for everything else.
+	HandedOverFromTeam *Named `json:"handedOverFromTeam"`
 }
 
 // Crumb is one folder on the way to an item.
@@ -62,32 +65,48 @@ type row struct {
 	TrashedByName string
 	// HasGrants is whether the item has a grant of its own.
 	HasGrants bool
-	// granted is the most the caller's grants and link access give them on
-	// the item, through it or any folder above it (a rank, 0 for nothing),
-	// once resolved for them; see access.go.
+	// HandedOverFromTeam is the deleted team whose folder this came from.
+	HandedOverFromTeam     *uuid.UUID
+	HandedOverFromTeamName string
+	// granted is the most the caller's grants, link access and teams give
+	// them on the item, through it or any folder above it (a rank, 0 for
+	// nothing), once resolved for them; see access.go.
 	granted int
 }
 
+// rowColumns are a row's columns, as row.dest reads them. A team folder's
+// root is called whatever its team is called now, so renaming the team
+// renames the folder at once, wherever it shows.
 const rowColumns = `
-	i.id, i.org_id, i.space_kind, i.space_user_id, i.space_team_id, i.parent_id, i.kind, i.name,
+	i.id, i.org_id, i.space_kind, i.space_user_id, i.space_team_id, i.parent_id, i.kind,
+	CASE WHEN i.space_kind = 'team' AND i.parent_id IS NULL
+	     THEN COALESCE((SELECT left(t.name, 255) FROM teams t WHERE t.id = i.space_team_id), i.name)
+	     ELSE i.name END,
 	i.owner_id, i.object_key, i.content_type, i.size_bytes, i.link_access, i.updated_at,
 	i.trashed_at, i.trashed_by, i.trash_root_id, i.trashed_from_id,
 	COALESCE(o.name, ''), COALESCE(ub.name, ''), COALESCE(tb.name, ''),
-	EXISTS (SELECT 1 FROM drive_grants g WHERE g.item_id = i.id)`
+	EXISTS (SELECT 1 FROM drive_grants g WHERE g.item_id = i.id),
+	i.handed_over_from_team, COALESCE(hot.name, '')`
 
 const rowFrom = `
 	FROM drive_items i
 	LEFT JOIN users o ON o.id = i.owner_id
 	LEFT JOIN users ub ON ub.id = i.updated_by
-	LEFT JOIN users tb ON tb.id = i.trashed_by`
+	LEFT JOIN users tb ON tb.id = i.trashed_by
+	LEFT JOIN teams hot ON hot.id = i.handed_over_from_team`
+
+// dest is where a scan of rowColumns goes, in order.
+func (it *row) dest() []any {
+	return []any{&it.ID, &it.OrgID, &it.SpaceKind, &it.SpaceUserID, &it.SpaceTeamID, &it.ParentID, &it.Kind, &it.Name,
+		&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
+		&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
+		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants,
+		&it.HandedOverFromTeam, &it.HandedOverFromTeamName}
+}
 
 func scanRow(r pgx.Row) (*row, error) {
 	var it row
-	err := r.Scan(&it.ID, &it.OrgID, &it.SpaceKind, &it.SpaceUserID, &it.SpaceTeamID, &it.ParentID, &it.Kind, &it.Name,
-		&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
-		&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
-		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants)
-	if err != nil {
+	if err := r.Scan(it.dest()...); err != nil {
 		return nil, err
 	}
 	return &it, nil
@@ -118,8 +137,8 @@ func (it *row) trashRoot() bool { return it.TrashRootID != nil && *it.TrashRootI
 func same(a *uuid.UUID, b uuid.UUID) bool { return a != nil && *a == b }
 
 // roleOf is what userID may do with an item, or "" for nothing: the highest
-// of what spaceRole gives them and what their grants and link access give
-// them (it.granted, which access.go resolves for the caller).
+// of what spaceRole gives them and what their grants, link access and teams
+// give them (it.granted, which access.go resolves for the caller).
 func roleOf(it *row, userID uuid.UUID) string {
 	role := spaceRole(it, userID)
 	if g := roleName(it.granted); rank(g) > rank(role) {
@@ -128,12 +147,13 @@ func roleOf(it *row, userID uuid.UUID) string {
 	return role
 }
 
-// spaceRole is what userID may do with an item without any grant or link:
+// spaceRole is what the row alone says userID may do with an item:
 //   - the owner of an item is its owner;
 //   - a person is an editor of everything in their own My files;
 //   - everybody in the organization is a viewer of the organization folder.
 //
-// Team folders join this rule in a later stage.
+// What the database and the session add (a team folder's members and
+// manager, the organization folder's editors) is in it.granted; see access.go.
 func spaceRole(it *row, userID uuid.UUID) string {
 	if same(it.OwnerID, userID) {
 		return RoleOwner
@@ -164,6 +184,9 @@ func (it *row) item(userID uuid.UUID) Item {
 		Shared:        it.HasGrants || it.LinkAccess == linkViewer,
 		LinkAccess:    it.LinkAccess,
 		TrashedAt:     it.TrashedAt,
+	}
+	if it.HandedOverFromTeam != nil {
+		out.HandedOverFromTeam = &Named{ID: *it.HandedOverFromTeam, Name: it.HandedOverFromTeamName}
 	}
 	if it.trashed() {
 		out.TrashedByName = it.TrashedByName

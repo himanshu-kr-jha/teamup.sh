@@ -19,6 +19,8 @@ import (
 func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	h := &handler{s: s}
 	g := rg.Group("/drive")
+	// Who is an editor of the organization folder is read from the session.
+	g.Use(auth.CarrySession)
 	g.GET("/spaces", h.spaces)
 	g.GET("/folders/:id", h.folder)
 	g.POST("/folders", h.createFolder)

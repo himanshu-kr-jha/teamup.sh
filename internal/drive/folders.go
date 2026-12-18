@@ -14,7 +14,8 @@ import (
 // Spaces is where a person's Drive starts.
 type Spaces struct {
 	MyFiles uuid.UUID `json:"myFiles"`
-	// Team folders arrive in stage 5.
+	// Teams are the folders of the teams the person is directly on or runs,
+	// by name ignoring case; never null.
 	Teams        []TeamSpace `json:"teams"`
 	Organization uuid.UUID   `json:"organization"`
 }
@@ -87,11 +88,15 @@ func (s *Service) Spaces(ctx context.Context, orgID, userID uuid.UUID) (*Spaces,
 	if err != nil {
 		return nil, err
 	}
+	teams, err := teamSpaces(ctx, s.db, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
 	org, err := orgRoot(ctx, s.db, orgID)
 	if err != nil {
 		return nil, err
 	}
-	return &Spaces{MyFiles: mine, Teams: []TeamSpace{}, Organization: org}, nil
+	return &Spaces{MyFiles: mine, Teams: teams, Organization: org}, nil
 }
 
 // Folder answers a folder the caller may see, with what is in it.
