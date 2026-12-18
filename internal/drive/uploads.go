@@ -43,9 +43,9 @@ type pending struct {
 	MultipartID *uuid.UUID
 }
 
-// RequireUploadInto is nil while userID may still upload into folderID, and
-// NOT_FOUND otherwise: the folder is unseen, in the trash, deleted, or no
-// longer theirs to edit. The generic multipart routes ask it before signing
+// RequireUploadInto is nil while userID may still upload into folderID:
+// NOT_FOUND when the folder is unseen, in the trash or deleted, and FORBIDDEN
+// when they may only view it. The generic multipart routes ask it before signing
 // any part of a Drive upload (files.DriveAccess).
 func (s *Service) RequireUploadInto(ctx context.Context, orgID, userID, folderID uuid.UUID) error {
 	if err := s.requireActive(ctx, orgID, userID); err != nil {

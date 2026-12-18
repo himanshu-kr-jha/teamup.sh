@@ -115,6 +115,9 @@ func (s *Service) Folder(ctx context.Context, orgID, userID, id uuid.UUID) (*Fol
 	if err != nil {
 		return nil, err
 	}
+	if err := resolveUnder(ctx, s.db, userID, f, list); err != nil {
+		return nil, err
+	}
 	out := &Folder{Folder: f.item(userID), Path: path, Role: roleOf(f, userID), Items: make([]Item, 0, len(list))}
 	for _, c := range list {
 		if roleOf(c, userID) == "" {
@@ -131,7 +134,7 @@ func (s *Service) ItemPage(ctx context.Context, orgID, userID, id uuid.UUID) (*I
 	if err := s.requireActive(ctx, orgID, userID); err != nil {
 		return nil, err
 	}
-	it, err := loadRow(ctx, s.db, orgID, id, false)
+	it, err := loadFor(ctx, s.db, orgID, userID, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +211,7 @@ func (s *Service) CreateFolder(ctx context.Context, orgID, userID, parentID uuid
 
 // itemFor reads one item as the caller sees it.
 func (s *Service) itemFor(ctx context.Context, orgID, userID, id uuid.UUID) (*Item, error) {
-	it, err := loadRow(ctx, s.db, orgID, id, false)
+	it, err := loadFor(ctx, s.db, orgID, userID, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -276,8 +279,15 @@ func subtree(ctx context.Context, q querier, id, target uuid.UUID) (height int, 
 	return height, contains, nil
 }
 
-// spaceName is what the space an item is in is called, for a sentence.
+// spaceName is what the space an item is in is called, for a sentence: a
+// person's My files is "Ann Archer's My files".
 func spaceName(ctx context.Context, q querier, orgID uuid.UUID, it *row) string {
+	if it.SpaceKind == "personal" && it.SpaceUserID != nil {
+		var name string
+		if err := q.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, *it.SpaceUserID).Scan(&name); err == nil && name != "" {
+			return name + "'s " + myFilesName
+		}
+	}
 	up, err := ancestors(ctx, q, orgID, it)
 	if err != nil || len(up) == 0 {
 		return it.Name
@@ -315,6 +325,9 @@ func (s *Service) Move(ctx context.Context, orgID, userID uuid.UUID, ids []uuid.
 		for _, it := range items {
 			if it.isRoot() {
 				return apperrors.New(apperrors.CodeBadRequest, "The top of a space cannot be moved.")
+			}
+			if err := editsFolderOf(ctx, tx, orgID, userID, it); err != nil {
+				return err
 			}
 		}
 		// Names already in the destination among the moving items, which
@@ -391,6 +404,23 @@ func (s *Service) Move(ctx context.Context, orgID, userID uuid.UUID, ids []uuid.
 		out = append(out, *it)
 	}
 	return out, nil
+}
+
+// editsFolderOf refuses unless the caller may edit the folder an item is in:
+// taking something out of a folder, by moving it or trashing it, changes that
+// folder. An item the caller sees but whose folder they may not change is 403.
+func editsFolderOf(ctx context.Context, q querier, orgID, userID uuid.UUID, it *row) error {
+	if it.ParentID == nil {
+		return nil
+	}
+	parent, err := loadFor(ctx, q, orgID, userID, *it.ParentID, false)
+	if err != nil {
+		return err
+	}
+	if rank(roleOf(parent, userID)) < rank(RoleEditor) {
+		return errReadOnly
+	}
+	return nil
 }
 
 func sameSpace(a, b *row) bool {

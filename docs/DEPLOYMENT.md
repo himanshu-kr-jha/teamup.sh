@@ -513,6 +513,7 @@ It also ran with throwaway secrets, so `signing_keys` was replaced and the owner
 | `0025_forwarded_messages_and_avatars` | Adds `messages.forwarded`, false for every existing message, and a new `user_avatars` table. Its down migration drops both and sets uploaded pictures back to initials. |
 | `0069_storage_quotas` | Adds the storage settings and per-person quota tables, the "removed by the sender" columns on `attachments` and `call_message_files`, and gives `storage.manage` to the built-in admin role. It deletes nothing: somebody already over 5 GB is simply full, with every file kept. Its down migration drops the tables and columns and takes `storage.manage` back. |
 | `0070_drive_items` | Adds Drive's `drive_items` (every file and folder in Drive) and `drive_uploads` (uploads asked for and not yet finished) tables. Existing files in chat, tasks and meetings are not moved or copied into Drive. Its down migration drops both tables, which forgets every Drive file and folder while their bytes stay in the bucket under `org-<org>/drive/`. |
+| `0071_drive_grants` | Adds Drive's `drive_grants` table: who an item is shared with, a person or a team, as a viewer or an editor. Nothing is shared when it runs. Its down migration drops the table, which unshares everything shared with people and teams; link access on items stays in `drive_items`. |
 
 The status page's history lives in Redis, under `teamup:status:*`, and needs no migration.
 
