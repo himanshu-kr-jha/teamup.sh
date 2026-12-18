@@ -26,10 +26,26 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-19-drivefind',
+    id: '2026-12-19-drive',
     date: '2026-12-19',
-    title: 'Drive: find, sort, and whole folders in and out',
+    title: 'Drive: share, find, and whole folders in and out',
     changes: [
+      {
+        area: 'drive',
+        title: 'Share with people and teams',
+        body: 'Choose Share from a file\'s or folder\'s menu and add people or teams, each as a Viewer, who can open and download, or an Editor, who can also upload, rename, move and share. Whatever is in a shared folder is shared too, including what is added later. A team keeps up with its members: somebody added to the team has access at once, and somebody who leaves it loses it. People you add are told with a notification; a team is not, so a large team is not flooded.',
+      },
+      {
+        area: 'drive',
+        title: 'Shared with me',
+        body: 'Drive has a Shared with me section listing what others shared with you or with your teams, newest first, with who shared it and whether you may view or edit it. A file you upload into somebody else\'s folder is yours and counts towards your storage.',
+        link: '/drive/shared',
+      },
+      {
+        area: 'drive',
+        title: 'A link for the whole organization',
+        body: 'Turn on "Anyone in your organization with the link can view" and copy the link: anybody in the organization who has it can open the file or folder, but not change it. Nobody outside the organization can, and a link to something you may not open says only that it does not exist or is not yours to see.',
+      },
       {
         area: 'drive',
         title: 'Search Drive',
@@ -50,29 +66,6 @@ export const RELEASES: Release[] = [
         area: 'drive',
         title: 'Drag to move, and download folders as a zip',
         body: 'Drag files or folders onto a folder, or onto a folder in the path at the top, to move them there; with several selected, dragging one moves them all. Download on a folder, or on several things selected at once, saves them as one zip file.',
-      },
-    ],
-  },
-  {
-    id: '2026-12-19-sharing',
-    date: '2026-12-19',
-    title: 'Drive: share files and folders',
-    changes: [
-      {
-        area: 'drive',
-        title: 'Share with people and teams',
-        body: 'Choose Share from a file\'s or folder\'s menu and add people or teams, each as a Viewer, who can open and download, or an Editor, who can also upload, rename, move and share. Whatever is in a shared folder is shared too, including what is added later. A team keeps up with its members: somebody added to the team has access at once, and somebody who leaves it loses it. People you add are told with a notification; a team is not, so a large team is not flooded.',
-      },
-      {
-        area: 'drive',
-        title: 'Shared with me',
-        body: 'Drive has a Shared with me section listing what others shared with you or with your teams, newest first, with who shared it and whether you may view or edit it. A file you upload into somebody else\'s folder is yours and counts towards your storage.',
-        link: '/drive/shared',
-      },
-      {
-        area: 'drive',
-        title: 'A link for the whole organization',
-        body: 'Turn on "Anyone in your organization with the link can view" and copy the link: anybody in the organization who has it can open the file or folder, but not change it. Nobody outside the organization can, and a link to something you may not open says only that it does not exist or is not yours to see.',
       },
     ],
   },
