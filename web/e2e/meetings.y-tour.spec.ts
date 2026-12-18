@@ -82,7 +82,7 @@ test.describe('the welcome tour', () => {
 
     // A phone's bar has no meeting notes, so there is one place fewer, and the
     // card sits above the light rather than beside it.
-    const bar = alice.page.getByRole('navigation', { name: 'Sections' });
+    const bar = alice.page.getByRole('navigation', { name: 'Sections', exact: true });
     const step = alice.page.getByRole('dialog', { name: 'Chat' });
     await expect(step).toContainText('1 of 5');
     await expect.poll(() => litOn(alice.page, bar.getByRole('link', { name: 'Chat' }))).toBe(true);

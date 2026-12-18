@@ -173,11 +173,14 @@ func (w *world) as(user uuid.UUID) session {
 	return s
 }
 
+// gin's mode is a package global: set once, before any test builds a router,
+// since MF-1 builds routers from several goroutines at once.
+func init() { gin.SetMode(gin.TestMode) }
+
 // router mounts the generic file routes and Drive's, under /api, behind a
 // stand-in for the session middleware. A nil session mounts them with no
 // session at all, as a request without a cookie reaches them.
 func router(fs *files.Service, svc *Service, s *session) *gin.Engine {
-	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api")
 	if s != nil {

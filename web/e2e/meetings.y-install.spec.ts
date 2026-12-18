@@ -54,7 +54,7 @@ test.describe('TeamUp as an app on a phone', () => {
     // Above the bottom navigation, not over it, and on the screen, once it has
     // arrived: part way in, it was measured off to the right.
     await settled(sam.page);
-    const bar = await sam.page.getByRole('navigation', { name: 'Sections' }).boundingBox();
+    const bar = await sam.page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox();
     const box = await banner.boundingBox();
     expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
     expect(box!.x).toBeGreaterThanOrEqual(0);
