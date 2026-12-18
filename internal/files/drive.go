@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -197,4 +198,17 @@ func (s *Service) PresignDriveRead(ctx context.Context, key, filename string, in
 		return "", fmt.Errorf("presign drive file: %w", err)
 	}
 	return u.String(), nil
+}
+
+// OpenStored reads the object under key from its start, for a server that
+// streams it on, as a Drive zip does. The caller closes it.
+func (s *Service) OpenStored(ctx context.Context, key string) (io.ReadCloser, error) {
+	if s.internal == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
+	}
+	obj, err := s.internal.GetObject(ctx, s.bucketName, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", key, err)
+	}
+	return obj, nil
 }

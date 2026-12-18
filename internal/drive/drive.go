@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,6 +60,7 @@ type Storage interface {
 	StoredSize(ctx context.Context, key string) (int64, error)
 	PresignDriveRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
 	DeleteStored(ctx context.Context, key string) error
+	OpenStored(ctx context.Context, key string) (io.ReadCloser, error)
 }
 
 // QuotaChecker is the storage quota's check (internal/quota), the same as
@@ -79,11 +81,13 @@ type Service struct {
 	quota    QuotaChecker
 	notifier Notifier
 	logger   zerolog.Logger
+	// zipSlots holds one token for each zip being built (MaxZipsAtOnce).
+	zipSlots chan struct{}
 }
 
 // NewService builds Drive over the database, object storage and the quota.
 func NewService(db *pgxpool.Pool, store Storage, q QuotaChecker) *Service {
-	return &Service{db: db, store: store, quota: q, logger: zerolog.Nop()}
+	return &Service{db: db, store: store, quota: q, logger: zerolog.Nop(), zipSlots: make(chan struct{}, MaxZipsAtOnce)}
 }
 
 // SetNotifier wires notifications: a person something is shared with is told.

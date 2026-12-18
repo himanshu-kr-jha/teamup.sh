@@ -1,26 +1,72 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Download, Eye, FolderInput, FolderPlus, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 import { carriesFiles } from '@/features/files/fileDrop';
-import { filesFrom } from '@/features/files/pasted';
+import { readDroppedTree, treeFromInput } from '@/features/files/folderDrop';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { refreshStorage } from '@/features/storage/api';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
-import { downloadDriveFile, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
+import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
 import { useDriveSection, useUndoTrash } from './DriveShell';
 import { dropLabel, emptyText, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
+import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
 import { ItemRow, ROW_GRID } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
 import { NOT_FOUND, canChange } from './sharing';
 import { useUploads } from './uploads';
 import { FileViewer } from './viewers';
+
+/** What a row being dragged to another folder carries: the ids of what moves. */
+const MOVE_TYPE = 'application/x-teamup-drive-items';
+
+/** Whether a drag is Drive rows being moved, rather than files from the computer. */
+const carriesRows = (data: DataTransfer | null | undefined) => Array.from(data?.types ?? []).includes(MOVE_TYPE);
+
+/** This browser's storage, or null where it is blocked. */
+function localStore(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The sort this browser remembers for every folder, and a way to change it. */
+export function useDriveSort(): [DriveSort, (sort: DriveSort) => void] {
+  const [sort, setSort] = useState<DriveSort>(() => loadSort(localStore()));
+  const choose = useCallback((next: DriveSort) => {
+    setSort(next);
+    saveSort(localStore(), next);
+  }, []);
+  return [sort, choose];
+}
+
+/** A file downloads as itself; a folder, or several things at once, as one zip. */
+export function useDriveDownload() {
+  const toast = useToast();
+  return useCallback(
+    async (list: DriveItem[]) => {
+      if (list.length === 0) return;
+      const refused = (message: string) => toast.error(message);
+      try {
+        if (list.length === 1 && list[0].kind === 'file') await downloadDriveFile(list[0]);
+        else if (list.length === 1) await downloadZip({ folderId: list[0].id }, refused);
+        else await downloadZip({ ids: list.map((i) => i.id) }, refused);
+      } catch (err) {
+        toast.error(apiErrorMessage(err, list.length === 1 ? `Could not download ${list[0].name}.` : 'Could not download those.'));
+      }
+    },
+    [toast]
+  );
+}
 
 type Open =
   | { kind: 'new'; serial: number }
@@ -122,7 +168,12 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const client = useQueryClient();
   const toast = useToast();
   const addUploads = useUploads((s) => s.add);
+  const uploadTree = useUploads((s) => s.uploadTree);
   const showUndo = useUndoTrash((s) => s.show);
+  const [sort, setSort] = useDriveSort();
+  const download = useDriveDownload();
+  // Folder upload is for a laptop: phone browsers cannot choose a folder.
+  const laptop = useMediaQuery('(min-width: 1024px)');
   const setSection = useDriveSection((s) => s.set);
 
   const spaces = useSpaces();
@@ -147,7 +198,9 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
         : (knownFolder ?? (parentSeen ? (shownItem?.item.parentId ?? undefined) : undefined));
   const folderQuery = useFolder(folderId);
   const view = folderQuery.data;
-  const items = useMemo(() => view?.items ?? [], [view]);
+  const items = useMemo(() => sortItems(view?.items ?? [], sort), [view, sort]);
+  // The level of the open folder below its space's root, which is 0.
+  const depth = view ? Math.max(0, view.path.length - 1) : 0;
   const folder = view?.folder;
   const canEdit = !!view && canChange(view.role);
   const isRoot = !!folder && folder.parentId === null;
@@ -159,7 +212,11 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [open, setOpen] = useState<Open>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // The rows being dragged to another folder, and the folder under them.
+  const [moving, setMoving] = useState<string[] | null>(null);
+  const [moveTarget, setMoveTarget] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
 
   // Somebody else's folder is reached through Shared with me, and is shown under it.
   const myFiles = spaces.data?.myFiles;
@@ -179,6 +236,72 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     onFiles: (files) => folderId && addUploads(folderId, files),
   });
   const dropFolder = dropTarget ? items.find((i) => i.id === dropTarget) : undefined;
+
+  /**
+   * Takes what a drop carries into a folder: a dropped folder as its whole
+   * tree, loose files as they are. Read before anything is waited on, since a
+   * drop's contents go once its event is over.
+   */
+  const takeDrop = (data: DataTransfer, targetId: string, targetDepth: number) => {
+    void readDroppedTree(data)
+      .then((tree) => uploadTree(targetId, tree, targetDepth))
+      .catch((err) => toast.error(apiErrorMessage(err, 'Could not read what was dropped.')));
+  };
+
+  const moveInto = async (ids: string[], parentId: string) => {
+    const going = ids.filter((id) => id !== parentId);
+    if (going.length === 0) return;
+    try {
+      await driveApi.move(going, parentId);
+      setSelected((now) => new Set([...now].filter((id) => !going.includes(id))));
+      await refreshDrive(client);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not move that.'));
+    }
+  };
+
+  /** What picking up a row carries: every selected row when it is one of them, otherwise only it. */
+  const movedWith = (item: DriveItem): DriveItem[] => (selected.has(item.id) ? items.filter((i) => selected.has(i.id)) : [item]);
+  /** A row picked up, only offered when the caller may move all it carries. */
+  const startMove = (item: DriveItem) => (e: DragEvent) => {
+    const ids = movedWith(item).map((i) => i.id);
+    e.dataTransfer.setData(MOVE_TYPE, JSON.stringify(ids));
+    e.dataTransfer.effectAllowed = 'move';
+    setMoving(ids);
+  };
+  const endMove = () => {
+    setMoving(null);
+    setMoveTarget(null);
+  };
+  const movedIds = (e: DragEvent): string[] => {
+    try {
+      const ids = JSON.parse(e.dataTransfer.getData(MOVE_TYPE)) as unknown;
+      if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) return ids;
+    } catch {
+      // Read from the drag's start instead.
+    }
+    return moving ?? [];
+  };
+
+  /** A folder, or a folder of the path, that rows can be dropped on to move them there. */
+  const moveDrop = (targetId: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!canEdit || !carriesRows(e.dataTransfer) || moving?.includes(targetId)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (moveTarget !== targetId) setMoveTarget(targetId);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null) && moveTarget === targetId) setMoveTarget(null);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!canEdit || !carriesRows(e.dataTransfer)) return;
+      e.preventDefault();
+      const ids = movedIds(e);
+      endMove();
+      void moveInto(ids, targetId);
+    },
+  });
 
   const openThing = (item: DriveItem) => {
     if (item.kind === 'folder') void navigate(`/drive/folder/${item.id}`);
@@ -202,16 +325,6 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     }
   };
 
-  const download = async (list: DriveItem[]) => {
-    for (const item of list.filter((i) => i.kind === 'file')) {
-      try {
-        await downloadDriveFile(item);
-      } catch (err) {
-        toast.error(apiErrorMessage(err, `Could not download ${item.name}.`));
-      }
-    }
-  };
-
   const select = (item: DriveItem, e: MouseEvent) => {
     const order = items.map((i) => i.id);
     setSelected((now) => {
@@ -232,32 +345,39 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   // Taking things out of this folder changes it, so it needs the folder too.
   const mayTakeOut = (list: DriveItem[]) => canEdit && list.length > 0 && list.every((i) => canChange(i.role));
   const upload = () => input.current?.click();
+  const uploadFolder = () => folderInput.current?.click();
   const newFolder = () => setOpen({ kind: 'new', serial: Date.now() });
 
-  const folderDrop = (item: DriveItem) => ({
-    onDragEnter: (e: DragEvent) => {
-      if (!canEdit || !carriesFiles(e.dataTransfer)) return;
-      setDropTarget(item.kind === 'folder' && item.role !== 'viewer' ? item.id : null);
-    },
-    onDragOver: (e: DragEvent) => {
-      if (!canEdit || !carriesFiles(e.dataTransfer) || item.kind !== 'folder') return;
-      e.preventDefault();
-      if (dropTarget !== item.id) setDropTarget(item.id);
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (item.kind !== 'folder') return;
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTarget === item.id) setDropTarget(null);
-    },
-    onDrop: (e: DragEvent) => {
-      if (item.kind !== 'folder' || !canEdit) return;
-      setDropTarget(null);
-      const files = filesFrom(e.dataTransfer);
-      if (files.length === 0) return;
-      // Taken here, so the list around it does not upload them a second time.
-      e.preventDefault();
-      addUploads(item.id, files);
-    },
-  });
+  const folderDrop = (item: DriveItem) => {
+    const takesRows = item.kind === 'folder' && canChange(item.role);
+    const rows = takesRows ? moveDrop(item.id) : undefined;
+    return {
+      onDragEnter: (e: DragEvent) => {
+        if (!canEdit || !carriesFiles(e.dataTransfer)) return;
+        setDropTarget(takesRows ? item.id : null);
+      },
+      onDragOver: (e: DragEvent) => {
+        if (carriesRows(e.dataTransfer)) return rows?.onDragOver(e);
+        if (!canEdit || !carriesFiles(e.dataTransfer) || item.kind !== 'folder') return;
+        e.preventDefault();
+        if (dropTarget !== item.id) setDropTarget(item.id);
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (item.kind !== 'folder') return;
+        rows?.onDragLeave(e);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTarget === item.id) setDropTarget(null);
+      },
+      onDrop: (e: DragEvent) => {
+        if (carriesRows(e.dataTransfer)) return rows?.onDrop(e);
+        if (item.kind !== 'folder' || !canEdit) return;
+        setDropTarget(null);
+        if (!carriesFiles(e.dataTransfer)) return;
+        // Taken here, so the list around it does not upload them a second time.
+        e.preventDefault();
+        takeDrop(e.dataTransfer, item.id, depth + 1);
+      },
+    };
+  };
 
   const missing = isNotFound(itemQuery.error) || isNotFound(folderQuery.error);
   const failed = !missing && (spaces.isError || folderQuery.isError || itemQuery.isError);
@@ -280,6 +400,22 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           }}
         />
       )}
+      {laptop && canEdit && (
+        <input
+          ref={folderInput}
+          type="file"
+          multiple
+          aria-label="Upload a folder"
+          className="hidden"
+          // React passes these on as they are; they make the picker choose a folder.
+          {...{ webkitdirectory: '', directory: '' }}
+          onChange={(e) => {
+            const tree = treeFromInput(e.target.files ?? []);
+            e.target.value = '';
+            if (tree.files.length > 0 && folderId) void uploadTree(folderId, tree, depth);
+          }}
+        />
+      )}
 
       <header className="shrink-0 space-y-1 border-b border-border px-4 py-3 lg:px-6">
         {view && view.path.length > 1 && (
@@ -294,7 +430,14 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       {crumb.name}
                     </span>
                   ) : (
-                    <Link to={crumb.id === myFiles ? '/drive' : `/drive/folder/${crumb.id}`} className="break-anywhere hover:text-foreground hover:underline">
+                    <Link
+                      to={crumb.id === myFiles ? '/drive' : `/drive/folder/${crumb.id}`}
+                      className={cn(
+                        'break-anywhere rounded-sm hover:text-foreground hover:underline',
+                        moveTarget === crumb.id && 'bg-primary/15 text-foreground ring-2 ring-primary'
+                      )}
+                      {...moveDrop(crumb.id)}
+                    >
                       {crumb.name}
                     </Link>
                   )}
@@ -314,19 +457,41 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             </span>
           )}
           <div className="flex-1" />
+          <div className="relative flex h-9 min-w-0 shrink items-center">
+            <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as DriveSort)}
+              aria-label="Sort by"
+              title="Sort by"
+              className="h-9 w-full min-w-0 max-w-[9.5rem] cursor-pointer truncate rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-none"
+            >
+              {SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </div>
           {folder && !isRoot && canChange(folder.role) && (
-            <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9">
+            <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9 shrink-0">
               <UserPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
             </Button>
           )}
           {canEdit && (
             <>
-              <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9">
+              <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9 shrink-0">
                 <FolderPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
                 <span className="hidden sm:inline">New folder</span>
               </Button>
-              <Button size="sm" onClick={upload} className="hidden h-9 lg:inline-flex">
+              {laptop && (
+                <Button variant="outline" size="sm" onClick={uploadFolder} className="h-9 shrink-0">
+                  <FolderUp className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Upload folder
+                </Button>
+              )}
+              <Button size="sm" onClick={upload} className="hidden h-9 shrink-0 lg:inline-flex">
                 <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
                 Upload
               </Button>
@@ -341,12 +506,10 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-4 py-2 text-sm lg:px-6"
         >
           <span className="mr-auto font-medium">{chosen.length === 1 ? '1 selected' : `${chosen.length} selected`}</span>
-          {chosen.some((i) => i.kind === 'file') && (
-            <Button variant="ghost" size="sm" onClick={() => void download(chosen)}>
-              <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Download
-            </Button>
-          )}
+          <Button variant="ghost" size="sm" onClick={() => void download(chosen)}>
+            <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            Download
+          </Button>
           {mayTakeOut(chosen) && (
             <>
               <Button variant="ghost" size="sm" onClick={() => setOpen({ kind: 'move', items: chosen })}>
@@ -396,6 +559,15 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
               if (!(e.target as HTMLElement).closest?.('[data-kind="folder"]')) setDropTarget(null);
               drop.zoneProps.onDragEnter(e);
             }}
+            onDrop={(e) => {
+              // Files and folders from the computer go up here as a tree; the
+              // drop zone is then told the drag is over.
+              if (canEdit && folderId && !e.defaultPrevented && carriesFiles(e.dataTransfer)) {
+                e.preventDefault();
+                takeDrop(e.dataTransfer, folderId, depth);
+              }
+              drop.zoneProps.onDrop(e);
+            }}
           >
             <DropOverlay show={drop.dragging} label={dropLabel(dropFolder?.name ?? folder?.name ?? '')} testId="drive-drop" />
             <DropNotice message={drop.message} className="px-4 pt-2 lg:px-6" />
@@ -424,14 +596,17 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                     item={item}
                     selected={selected.has(item.id)}
                     onSelect={(e) => select(item, e)}
-                    dropTarget={drop.dragging && dropTarget === item.id}
+                    dropTarget={(drop.dragging && dropTarget === item.id) || moveTarget === item.id}
                     dropProps={folderDrop(item)}
+                    onDragStart={laptop && mayTakeOut(movedWith(item)) ? startMove(item) : undefined}
+                    onDragEnd={endMove}
+                    dragged={!!moving?.includes(item.id)}
                     actions={{
                       onOpen: () => openThing(item),
                       onShare: canChange(item.role) ? () => setSharing(item) : undefined,
                       onRename: canChange(item.role) ? () => setOpen({ kind: 'rename', item }) : undefined,
                       onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
-                      onDownload: item.kind === 'file' ? () => void download([item]) : undefined,
+                      onDownload: () => void download([item]),
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                     }}
                   />

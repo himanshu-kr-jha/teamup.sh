@@ -26,6 +26,34 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-19-drivefind',
+    date: '2026-12-19',
+    title: 'Drive: find, sort, and whole folders in and out',
+    changes: [
+      {
+        area: 'drive',
+        title: 'Search Drive',
+        body: 'Type in the search box at the top of Drive and the files and folders whose names hold your words appear as you type, best match first, each with the folders it is in. On a phone, press the search button beside My files and Trash.',
+        link: '/drive',
+      },
+      {
+        area: 'drive',
+        title: 'Sort the way you like',
+        body: 'Sort by name, by when something last changed, or by size, either way round, with folders always on top. Numbers in names go in order, so 2 comes before 10, and your choice is remembered for every folder in this browser.',
+      },
+      {
+        area: 'drive',
+        title: 'Upload a whole folder',
+        body: 'On a laptop, press Upload folder, or drag a folder from your computer onto the list or onto a folder, and everything in it goes up with its folders as they were.',
+      },
+      {
+        area: 'drive',
+        title: 'Drag to move, and download folders as a zip',
+        body: 'Drag files or folders onto a folder, or onto a folder in the path at the top, to move them there; with several selected, dragging one moves them all. Download on a folder, or on several things selected at once, saves them as one zip file.',
+      },
+    ],
+  },
+  {
     id: '2026-12-19-sharing',
     date: '2026-12-19',
     title: 'Drive: share files and folders',

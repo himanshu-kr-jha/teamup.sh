@@ -1,17 +1,20 @@
-import { useEffect } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { HardDrive, Trash2, Users } from 'lucide-react';
+import { HardDrive, Search, Trash2, Users, X } from 'lucide-react';
 import { create } from 'zustand';
 import { Button } from '@/shared/components/ui/button';
+import { Input } from '@/shared/components/ui/input';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { useStorageMe } from '@/features/storage/api';
 import { usageLine } from '@/features/storage/storage';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { driveApi, driveLink, refreshDrive } from './api';
 import { UNDO_MS } from './drive';
+import { searchHref } from './find';
 import { UploadPanel } from './UploadPanel';
 import { bindUploads } from './uploads';
 
@@ -69,6 +72,79 @@ function UndoToast() {
   );
 }
 
+/** How long typing rests before the results follow it. */
+const SEARCH_PAUSE_MS = 300;
+
+/**
+ * The search box at the top of Drive. Typing shows the results at
+ * /drive/search?q= after a short pause, without pressing Enter; opening that
+ * address fills the box. On a phone it opens from the Search button and can
+ * be closed again.
+ */
+function DriveSearch({ phone, autoFocus, onClose }: { phone: boolean; autoFocus: boolean; onClose: () => void }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const onResults = pathname === '/drive/search';
+  const shownQ = onResults ? (params.get('q') ?? '') : '';
+  const [text, setText] = useState(shownQ);
+  const sent = useRef(shownQ);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  // The address is the truth: a search opened by its link, Back, or leaving
+  // the results puts its words in the box, unless they are what was just typed.
+  useEffect(() => {
+    if (shownQ !== sent.current) {
+      sent.current = shownQ;
+      setText(shownQ);
+    }
+  }, [shownQ]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const go = (q: string) => {
+    clearTimeout(timer.current);
+    if (q === sent.current && (onResults || q.trim() === '')) return;
+    sent.current = q;
+    if (q.trim() === '') {
+      if (onResults) void navigate('/drive', { replace: true });
+      return;
+    }
+    void navigate(searchHref(q), { replace: onResults });
+  };
+
+  return (
+    <div role="search" className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 lg:px-6">
+      <div className="relative min-w-0 max-w-xl flex-1">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input
+          type="search"
+          enterKeyHint="search"
+          aria-label="Search Drive"
+          placeholder="Search Drive"
+          autoFocus={autoFocus}
+          value={text}
+          onChange={(e) => {
+            const q = e.target.value;
+            setText(q);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => go(q), SEARCH_PAUSE_MS);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') go(text);
+            if (e.key === 'Escape' && phone) onClose();
+          }}
+          className="h-9 pl-9"
+        />
+      </div>
+      {phone && (
+        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Close search" onClick={onClose}>
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type Section = 'mine' | 'shared' | 'trash';
 
 interface SectionState {
@@ -97,15 +173,28 @@ const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDriv
 export function DriveShell() {
   const client = useQueryClient();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { data: me } = useStorageMe();
   useEffect(() => bindUploads(client), [client]);
+  const laptop = useMediaQuery('(min-width: 1024px)');
+  // On a phone the search box takes room only once asked for, or while its results are open.
+  const [searching, setSearching] = useState(false);
 
+  const inSearch = pathname === '/drive/search';
+  const showSearch = laptop || searching || inSearch;
+  const closeSearch = () => {
+    setSearching(false);
+    if (inSearch) void navigate('/drive');
+  };
   const folderSection = useDriveSection((s) => s.section);
-  const here: Section = pathname.startsWith('/drive/trash')
-    ? 'trash'
-    : pathname.startsWith('/drive/shared')
-      ? 'shared'
-      : folderSection;
+  // Search results span every section, so none of them is current there.
+  const here: Section | null = inSearch
+    ? null
+    : pathname.startsWith('/drive/trash')
+      ? 'trash'
+      : pathname.startsWith('/drive/shared')
+        ? 'shared'
+        : folderSection;
 
   return (
     <FileLinksContext.Provider value={driveFileLinks}>
@@ -129,12 +218,26 @@ export function DriveShell() {
                 </Link>
               );
             })}
+            {!laptop && (
+              <Button
+                variant={showSearch ? 'secondary' : 'ghost'}
+                size="icon"
+                aria-label="Search"
+                aria-expanded={showSearch}
+                title="Search Drive"
+                className="h-10 w-10 shrink-0"
+                onClick={() => (showSearch ? closeSearch() : setSearching(true))}
+              >
+                <Search className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
           </nav>
           <p data-testid="drive-storage" className="mt-auto hidden border-t border-border p-4 text-xs text-muted-foreground lg:block">
             {me ? usageLine(me.usedBytes, me.quotaBytes) : ' '}
           </p>
         </aside>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {showSearch && <DriveSearch phone={!laptop} autoFocus={!laptop && searching && !inSearch} onClose={closeSearch} />}
           <Outlet />
         </div>
         <UndoToast />

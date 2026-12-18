@@ -81,16 +81,12 @@ func TestSH1AViewerCanSeeAndDownloadButNotChangeAnything(t *testing.T) {
 	}
 
 	// Downloading the folder as a zip is stage 3's route (GET /items/:id/zip).
-	// CI fails any skipped test, so instead of skipping, this half asserts only
-	// once the route exists: until stage 3 is merged gin answers its own
-	// "404 page not found" to the folder's owner as well.
 	t.Run("zip download (stage 3)", func(t *testing.T) {
 		own := w.get(w.ann, "/api/drive/items/"+a.shared.String()+"/zip")
-		if own.Code == http.StatusNotFound && strings.Contains(own.Body.String(), "404 page not found") {
-			t.Log("SH-1: the zip route is Drive stage 3's and is not merged on this branch yet; the viewer's zip is checked once it is")
-			return
-		}
 		expectCode(t, own, http.StatusOK, "SH-1: Ann downloads her folder as a zip")
+		if !bytes.HasPrefix(own.Body.Bytes(), []byte("PK")) {
+			t.Errorf("SH-1: Ann's answer is a zip, starts %q", own.Body.Bytes()[:min(4, own.Body.Len())])
+		}
 		zip := w.get(w.bob, "/api/drive/items/"+a.shared.String()+"/zip")
 		expectCode(t, zip, http.StatusOK, "SH-1: Bob, a viewer, downloads the folder as a zip")
 		if !bytes.HasPrefix(zip.Body.Bytes(), []byte("PK")) {

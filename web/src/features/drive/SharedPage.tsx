@@ -3,11 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
-import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
-import { downloadDriveFile, driveApi, sharedKey, type DriveItem, type SharedItem } from './api';
+import { driveApi, sharedKey, type DriveItem, type SharedItem } from './api';
 import { useDriveSection } from './DriveShell';
-import { ListHeader } from './FolderPage';
+import { ListHeader, useDriveDownload } from './FolderPage';
 import { ItemRow, whenLabel } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
 import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
@@ -20,7 +18,6 @@ import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
  */
 export function SharedPage() {
   const navigate = useNavigate();
-  const toast = useToast();
   const setSection = useDriveSection((s) => s.set);
   const { data, isError, refetch } = useQuery({
     queryKey: sharedKey,
@@ -35,8 +32,8 @@ export function SharedPage() {
   useEffect(() => setSection('shared'), [setSection]);
 
   const open = (item: SharedItem) => void navigate(item.kind === 'folder' ? `/drive/folder/${item.id}` : `/drive/f/${item.id}`);
-  const download = (item: SharedItem) =>
-    downloadDriveFile(item).catch((err) => toast.error(apiErrorMessage(err, `Could not download ${item.name}.`)));
+  // A file downloads as itself, a folder as a zip.
+  const download = useDriveDownload();
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -79,7 +76,7 @@ export function SharedPage() {
                   actions={{
                     onOpen: () => open(item),
                     onShare: canChange(item.role) ? () => setSharing(item) : undefined,
-                    onDownload: item.kind === 'file' ? () => void download(item) : undefined,
+                    onDownload: () => void download([item]),
                   }}
                 />
               );

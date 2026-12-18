@@ -185,6 +185,10 @@ test.describe('Drive stage 4: Sharing', () => {
     await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
     await expect(page.locator('input[type="file"][aria-label="Upload files"]')).toHaveCount(0);
+    // Nor Upload folder (stage 3), and no row can be picked up to drag it elsewhere.
+    await expect(page.getByRole('button', { name: 'Upload folder', exact: true })).toHaveCount(0);
+    await expect(page.locator('input[type="file"][aria-label="Upload a folder"]')).toHaveCount(0);
+    await expect(row(page, 'brief.txt')).not.toHaveAttribute('draggable', 'true');
 
     // A file's menu offers Download and nothing that changes it.
     const menu = await openMore(page, 'brief.txt');

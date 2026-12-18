@@ -108,11 +108,19 @@ export const driveApi = {
     api.post<UploadAnswer>('/drive/uploads', data),
   completeUpload: (uploadId: string) => api.post<DriveItem>(`/drive/uploads/${uploadId}/complete`),
   discardUpload: (uploadId: string) => api.delete(`/drive/uploads/${uploadId}`),
+  search: (q: string) => api.get<{ items: DriveSearchItem[] }>('/drive/search', { params: { q } }),
+  makeTree: (data: { parentId: string; folders: string[]; fileCount: number; totalBytes: number }) =>
+    api.post<{ folders: Record<string, string> }>('/drive/folders/tree', data),
   sharing: (id: string) => api.get<DriveSharing>(`/drive/items/${id}/sharing`),
   setSharing: (id: string, grants: GrantInput[], linkAccess: LinkAccess) =>
     api.put<DriveSharing>(`/drive/items/${id}/sharing`, { grants, linkAccess }),
   shared: () => api.get<{ items: SharedItem[] }>('/drive/shared'),
 };
+
+/** An item a search found, with its folders from its space's root to the one holding it. */
+export interface DriveSearchItem extends DriveItem {
+  path: Crumb[];
+}
 
 export const DRIVE_KEY = ['drive'] as const;
 export const spacesKey = ['drive', 'spaces'] as const;
@@ -121,6 +129,18 @@ export const itemKey = (id: string) => ['drive', 'item', id] as const;
 export const trashKey = ['drive', 'trash'] as const;
 export const sharedKey = ['drive', 'shared'] as const;
 export const sharingKey = (id: string) => ['drive', 'sharing', id] as const;
+export const searchKey = (q: string) => ['drive', 'search', q] as const;
+
+/** What a search finds, read again after every change of one's own. */
+export function useDriveSearch(q: string) {
+  return useQuery({
+    queryKey: searchKey(q.trim()),
+    queryFn: async () => (await driveApi.search(q.trim())).data.items,
+    enabled: q.trim() !== '',
+    placeholderData: (previous) => previous,
+    retry: false,
+  });
+}
 
 export function useSpaces() {
   return useQuery({
@@ -171,6 +191,72 @@ export async function downloadDriveFile(item: { id: string; name: string }) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+/** How long a zip's hidden frame waits for a refusal before it is cleared away. */
+const ZIP_FRAME_MS = 10 * 60 * 1000;
+
+/**
+ * Saves a folder, or several items, as one zip. The zip is built on the
+ * server as it downloads and can be gigabytes, so it is fetched by a form into
+ * a hidden frame: the browser streams it straight to disk under the name the
+ * server gives, where a request from script would have to hold all of it in
+ * memory first. A refusal (too much at once, another zip being built) loads
+ * in the frame instead, and onRefused hears its words.
+ */
+export async function downloadZip(target: { folderId: string } | { ids: string[] }, onRefused: (message: string) => void): Promise<void> {
+  // A request through the client renews a session that has run out, which a form cannot do.
+  await api.get('/auth/me');
+  const frame = document.createElement('iframe');
+  frame.name = `drive-zip-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  frame.hidden = true;
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  const form = document.createElement('form');
+  form.hidden = true;
+  form.target = frame.name;
+  if ('folderId' in target) {
+    form.method = 'get';
+    form.action = `/api/drive/items/${encodeURIComponent(target.folderId)}/zip`;
+  } else {
+    form.method = 'post';
+    form.action = '/api/drive/zip';
+    for (const id of target.ids) {
+      const field = document.createElement('input');
+      field.type = 'hidden';
+      field.name = 'ids';
+      field.value = id;
+      form.appendChild(field);
+    }
+  }
+  const remove = () => {
+    clearTimeout(timer);
+    frame.remove();
+  };
+  const timer = setTimeout(remove, ZIP_FRAME_MS);
+  // A download never loads the frame; only a refusal, a page of JSON, does.
+  frame.addEventListener('load', () => {
+    // The empty page a new frame starts with loads too, in some browsers after it is added.
+    let where = '';
+    try {
+      where = frame.contentWindow?.location.href ?? '';
+    } catch {
+      // A page from elsewhere: not one of ours.
+    }
+    if (where === '' || where === 'about:blank') return;
+    let message = '';
+    try {
+      const body = JSON.parse(frame.contentDocument?.body?.textContent ?? '') as { error?: unknown };
+      if (typeof body.error === 'string') message = body.error;
+    } catch {
+      // Not the server's JSON: said in general words below.
+    }
+    remove();
+    onRefused(message || 'Could not download that. Try again.');
+  });
+  document.body.append(frame, form);
+  form.submit();
+  form.remove();
 }
 
 /**

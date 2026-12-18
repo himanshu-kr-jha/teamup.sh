@@ -37,6 +37,7 @@ CI fails any run in which a test skipped, so this half is not a `t.Skip`.
 It is the subtest `TestSH1AViewerCanSeeAndDownloadButNotChangeAnything/zip_download_(stage_3)`: it asks for the folder's zip as its owner first, and while gin answers its own `404 page not found` (the route is not mounted) it only logs that stage 3 is not merged and passes.
 Once stage 3 is on the branch, the owner's zip must answer 200 and the viewer's must answer 200 with a body starting `PK`.
 So stage 4 can merge before or after stage 3 without a change to the tests.
+Stage 3 was brought up to date with stage 4 before it merged, so on that branch the guard is gone: the subtest always asks for both zips and requires 200 and a body starting `PK` for the owner and the viewer.
 
 ## internal/drive
 
@@ -223,7 +224,7 @@ Screenshots go to `test-results/drive-share-*.png`: `dialog-desktop-light`, `not
 
 ## Criteria only partly testable in stage 4
 
-- SH-1's zip half waits for stage 3, as described above.
+- SH-1's zip half waits for stage 3, as described above, and is fully checked once stage 3 is merged.
 - SH-5 says "a folder shared with a team"; team folders are stage 5, so the test uses a folder in Ann's My files shared with a team.
 - SH-10's unsigned redirect is a browser matter; the Go test checks 401 for every sharing route without a session, and SH-18 checks the sign-in round trip in the browser.
 - SH-7's "next request" is tested by changing `team_members` directly between requests; that the Teams screen's routes write the same rows is already covered by `internal/org`.
