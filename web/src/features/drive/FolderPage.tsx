@@ -469,57 +469,61 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             })}
           </nav>
         )}
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 truncate text-xl font-semibold" title={folder?.name}>
-            {missing ? ' ' : title}
-          </h1>
-          {view && !canEdit && (
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              View only
-            </span>
-          )}
-          <div className="flex-1" />
-          <div className="relative flex h-9 min-w-0 shrink items-center">
-            <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as DriveSort)}
-              aria-label="Sort by"
-              title="Sort by"
-              className="h-9 w-full min-w-0 max-w-[9.5rem] cursor-pointer truncate rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-none"
-            >
-              {SORTS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+        {/* The tools move under a name too long to sit beside them, rather than squeezing either to a few letters. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 max-w-full items-center gap-2">
+            <h1 className="min-w-0 truncate text-xl font-semibold" title={folder?.name}>
+              {missing ? ' ' : title}
+            </h1>
+            {view && !canEdit && (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                View only
+              </span>
+            )}
           </div>
-          {folder && !isRoot && canChange(folder.role) && (
-            <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9 shrink-0">
-              <UserPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-              <span className="hidden sm:inline">Share</span>
-            </Button>
-          )}
-          {canEdit && (
-            <>
-              <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9 shrink-0">
-                <FolderPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-                <span className="hidden sm:inline">New folder</span>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="relative flex h-9 shrink-0 items-center">
+              <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as DriveSort)}
+                aria-label="Sort by"
+                title="Sort by"
+                className="h-9 w-full min-w-0 max-w-[9.5rem] cursor-pointer truncate rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-none"
+              >
+                {SORTS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {folder && !isRoot && canChange(folder.role) && (
+              <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9 shrink-0">
+                <UserPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+                <span className="hidden sm:inline">Share</span>
               </Button>
-              {laptop && (
-                <Button variant="outline" size="sm" onClick={uploadFolder} className="h-9 shrink-0">
-                  <FolderUp className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Upload folder
+            )}
+            {canEdit && (
+              <>
+                <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9 shrink-0">
+                  <FolderPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+                  <span className="hidden sm:inline">New folder</span>
                 </Button>
-              )}
-              <Button size="sm" onClick={upload} className="hidden h-9 shrink-0 lg:inline-flex">
-                <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                Upload
-              </Button>
-            </>
-          )}
+                {laptop && (
+                  <Button variant="outline" size="sm" onClick={uploadFolder} className="h-9 shrink-0">
+                    <FolderUp className="mr-2 h-4 w-4" aria-hidden="true" />
+                    Upload folder
+                  </Button>
+                )}
+                <Button size="sm" onClick={upload} className="hidden h-9 shrink-0 lg:inline-flex">
+                  <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Upload
+                </Button>
+              </>
+            )}
+          </div>
         </div>
         {origin && (
           <p data-testid="drive-origin" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -535,19 +539,26 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-4 py-2 text-sm lg:px-6"
         >
           <span className="mr-auto font-medium">{chosen.length === 1 ? '1 selected' : `${chosen.length} selected`}</span>
-          <Button variant="ghost" size="sm" onClick={() => void download(chosen)}>
-            <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Download
+          {/* On a phone the actions are their icons, so the bar stays one line; the words are still their names. */}
+          <Button variant="ghost" size="sm" title="Download" className="px-2.5 sm:px-3" onClick={() => void download(chosen)}>
+            <Download className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Download</span>
           </Button>
           {mayTakeOut(chosen) && (
             <>
-              <Button variant="ghost" size="sm" onClick={() => setOpen({ kind: 'move', items: chosen })}>
-                <FolderInput className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Move
+              <Button variant="ghost" size="sm" title="Move" className="px-2.5 sm:px-3" onClick={() => setOpen({ kind: 'move', items: chosen })}>
+                <FolderInput className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Move</span>
               </Button>
-              <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => void trash(chosen)}>
-                <Trash2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Move to trash
+              <Button
+                variant="ghost"
+                size="sm"
+                title="Move to trash"
+                className="px-2.5 text-destructive hover:text-destructive sm:px-3"
+                onClick={() => void trash(chosen)}
+              >
+                <Trash2 className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Move to trash</span>
               </Button>
             </>
           )}

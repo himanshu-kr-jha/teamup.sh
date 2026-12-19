@@ -114,7 +114,7 @@ export function DriveFilePicker({
               const on = chosen.some((c) => c.id === f.id);
               return (
                 <li key={f.id}>
-                  <label className="flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
+                  <label className="flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-50">
                     <input
                       type="checkbox"
                       aria-label={`Select ${f.name}`}
@@ -145,7 +145,7 @@ export function DriveFilePicker({
           </p>
         )}
         <DialogFooter className="gap-2 sm:items-center">
-          <span className="mr-auto text-xs text-muted-foreground">
+          <span className="order-last mr-auto text-xs text-muted-foreground sm:order-none">
             {chosen.length === 0 ? 'None chosen' : full ? `${MAX_SEND_FILES} at most` : `${chosen.length} chosen`}
           </span>
           <Button variant="outline" onClick={onClose} disabled={busy}>

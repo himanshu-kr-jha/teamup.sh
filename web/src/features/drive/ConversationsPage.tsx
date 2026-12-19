@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowUpDown,
   CheckSquare,
   Download,
   Eye,
@@ -188,16 +189,17 @@ export function ConversationsPage() {
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Shared in conversations</h1>
-            <div className="flex shrink-0 items-center gap-2">
-              <label htmlFor="conversations-sort" className="text-sm text-muted-foreground">
-                Sort by
-              </label>
+            <h1 className="min-w-0 flex-auto truncate text-xl font-semibold">Shared in conversations</h1>
+            {/* Drawn as the folders' sort is, so the two read alike and the title keeps its room on a phone. */}
+            <div className="relative ml-auto flex h-9 shrink-0 items-center">
+              <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <select
                 id="conversations-sort"
                 value={sort}
                 onChange={(e) => setSort(e.target.value as ConversationSort)}
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                aria-label="Sort by"
+                title="Sort by"
+                className="h-9 cursor-pointer rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="date">Date sent</option>
                 <option value="size">Size</option>

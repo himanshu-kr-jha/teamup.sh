@@ -186,6 +186,8 @@ export function ItemRow({
       {...dropProps}
       className={cn(
         ROW_GRID,
+        // On a phone a trashed row has a column more, for Restore.
+        inTrash && 'grid-cols-[2rem_minmax(0,1fr)_auto_2.5rem]',
         'min-h-14 border-b border-border px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         selected && 'bg-primary/10',
         dragged && 'opacity-50',
@@ -221,24 +223,30 @@ export function ItemRow({
           )}
           <p className={cn('truncate text-xs text-muted-foreground', !inTrash && 'lg:hidden')}>{second}</p>
         </div>
-        {inTrash && actions.onRestore && (
-          <button
-            type="button"
-            onClick={actions.onRestore}
-            aria-label={`Restore ${item.name}`}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-accent"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Restore</span>
-          </button>
-        )}
       </div>
       <div role="gridcell" className="hidden truncate text-muted-foreground lg:block" title={owner}>
         {owner}
       </div>
-      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block">
-        {inTrash ? '' : when}
-      </div>
+      {/* In the trash, Restore stands in the date's column, so the name and when it goes keep their room. */}
+      {inTrash ? (
+        <div role="gridcell" className="flex items-center">
+          {actions.onRestore && (
+            <button
+              type="button"
+              onClick={actions.onRestore}
+              aria-label={`Restore ${item.name}`}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-accent"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Restore</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div role="gridcell" className="hidden truncate text-muted-foreground lg:block">
+          {when}
+        </div>
+      )}
       <div role="gridcell" className={cn('hidden text-muted-foreground lg:block', cells ? 'text-left' : 'text-right tabular-nums')}>
         {size}
       </div>
