@@ -122,7 +122,9 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       await expect(page).toHaveURL(new RegExp(`/drive/folder/${spaces.teams.find((t) => t.teamId === alpha.id)!.rootId}$`));
       await expect(page.getByRole('heading', { level: 1, name: alpha.name })).toBeVisible();
       await expect(nav.getByRole('link', { name: alpha.name, exact: true })).toHaveAttribute('aria-current', 'page');
-      await expect(page.getByTestId('drive-empty')).toHaveText(words(`Nothing in ${alpha.name}'s folder yet. Everybody on the team can add files here.`));
+      // An editor's empty state also holds Upload and New folder, as My files' does (MF-27), so the sentence starts it.
+      const teamEmpty = words(`Nothing in ${alpha.name}'s folder yet. Everybody on the team can add files here.`).source.replace(/\$$/, '');
+      await expect(page.getByTestId('drive-empty')).toHaveText(new RegExp(teamEmpty));
       await expect(page.getByRole('button', { name: 'Upload', exact: true }).first()).toBeVisible();
       await shot(page, 'team-empty-desktop-light');
 
