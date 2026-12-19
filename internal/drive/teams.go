@@ -25,7 +25,7 @@ import (
 // roll back together.
 
 // NotifyHandover is the kind of the notification a person gets when a folder
-// is handed over to them: a deleted team's folder now, a leaver's files later.
+// is handed over to them: a deleted team's folder, or a leaver's files.
 const NotifyHandover = "drive.handover"
 
 // ActionTeamFolderHandedOver is the audit action of a team folder hand-over.
@@ -92,7 +92,14 @@ func teamFolderContents(ctx context.Context, q querier, orgID, teamID uuid.UUID)
 // handedOverName is "<team> (team folder)", numbered at its very end while
 // that is taken in the folder, among items not in the trash.
 func handedOverName(ctx context.Context, q querier, folderID uuid.UUID, team string) (string, error) {
-	base := team + handoverSuffix
+	return numberedAtEnd(ctx, q, folderID, team+handoverSuffix)
+}
+
+// numberedAtEnd is base, cut to the longest name allowed, or while that is
+// taken in the folder (ignoring case and the trash) base numbered at its very
+// end: "Asha Patel (2)", then "(3)". Unlike freeName it never numbers before
+// what looks like an extension, since a person's or a team's name has none.
+func numberedAtEnd(ctx context.Context, q querier, folderID uuid.UUID, base string) (string, error) {
 	if r := []rune(base); len(r) > maxNameRunes {
 		base = string(r[:maxNameRunes])
 	}

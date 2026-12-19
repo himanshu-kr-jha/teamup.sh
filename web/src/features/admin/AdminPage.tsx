@@ -42,7 +42,7 @@ import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
 import { StorageTab } from './StorageTab';
-import { filesAndSize } from '@/features/storage/storage';
+import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
 import { UserAvatar } from '@/shared/components/UserAvatar';
@@ -305,9 +305,27 @@ function MembersTab({
     }
   };
 
+  // What deactivating somebody does with their Drive files: asked when the
+  // dialog opens, so the receiver can be chosen beside their count and size.
+  const leaverQuery = useQuery({
+    queryKey: ['user-handover', deactivating?.id],
+    queryFn: async () => (await orgApi.userHandover(deactivating.id)).data,
+    enabled: !!deactivating,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const leaver = leaverQuery.data;
+  // Empty until somebody picks: then the default receiver is chosen.
+  const [filesTo, setFilesTo] = useState('');
+  const filesReceiver = filesTo || leaver?.defaultReceiverId || '';
+  const handsFilesOver = !!leaver && leaver.fileCount > 0;
+  const chosenReceiver = handsFilesOver ? leaver.receivers.find((r) => r.id === filesReceiver) : undefined;
+  const overQuota = chosenReceiver && leaver ? overQuotaWarning(chosenReceiver, leaver.bytes) : null;
+
   // Throws on failure, so the confirmation stays open and says why.
   const deactivate = async (userId: string) => {
-    await orgApi.deactivateUser(userId);
+    await orgApi.deactivateUser(userId, handsFilesOver ? filesReceiver : undefined);
     refresh();
     toast.success('Member deactivated.');
   };
@@ -491,13 +509,55 @@ function MembersTab({
 
       <FormDialog
         open={!!deactivating}
-        onOpenChange={(open) => !open && setDeactivating(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeactivating(null);
+            setFilesTo('');
+          }
+        }}
         title={`Deactivate ${deactivating?.name ?? 'this member'}?`}
         description="They are signed out everywhere and can no longer sign in. Their messages and tasks stay."
         submitLabel="Deactivate"
         destructive
+        disabledReason={leaverQuery.isLoading ? 'Finding out what is in their Drive' : undefined}
         onSubmit={() => deactivate(deactivating.id)}
-      />
+      >
+        {handsFilesOver && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <Label htmlFor="leaver-files-to">Give their Drive files to</Label>
+              <span data-testid="handover-summary" className="text-xs text-muted-foreground">
+                {filesAndSize(leaver.fileCount, leaver.bytes)}
+              </span>
+            </div>
+            <select
+              id="leaver-files-to"
+              value={filesReceiver}
+              onChange={(e) => setFilesTo(e.target.value)}
+              className="h-10 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {leaver.receivers.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              Their My files goes into a folder named {deactivating?.name} in this person&apos;s My files, and files they keep in
+              team or shared folders stay there and become this person&apos;s.
+            </p>
+            {overQuota && (
+              <p
+                data-testid="handover-over-quota"
+                role="status"
+                className="break-anywhere rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-50"
+              >
+                {overQuota}
+              </p>
+            )}
+          </div>
+        )}
+      </FormDialog>
 
       <AddMemberDialog
         open={adding}

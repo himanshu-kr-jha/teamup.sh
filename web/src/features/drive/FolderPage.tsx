@@ -15,7 +15,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
 import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
-import { dropLabel, emptyText, originText, rangeSelect } from './drive';
+import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
 import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
 import { ItemRow, ROW_GRID } from './ItemRow';
@@ -211,6 +211,8 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const teamRoot = isRoot ? spaces.data?.teams.find((t) => t.rootId === folder.id) : undefined;
   const orgRoot = isRoot && folder.id === spaces.data?.organization;
   const emptyPlace = teamRoot ? 'team' : orgRoot ? 'organization' : isMyFiles ? 'myFiles' : 'folder';
+  // A folder handed over from a deleted team or from somebody who left says so.
+  const origin = folder ? originOf(folder) : null;
   const openItem = fileId ? (items.find((i) => i.id === fileId) ?? itemQuery.data?.item) : undefined;
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -519,10 +521,10 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             </>
           )}
         </div>
-        {folder?.handedOverFromTeam && (
+        {origin && (
           <p data-testid="drive-origin" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="break-anywhere">{originText(folder.handedOverFromTeam.name)}</span>
+            <span className="break-anywhere">{origin}</span>
           </p>
         )}
       </header>

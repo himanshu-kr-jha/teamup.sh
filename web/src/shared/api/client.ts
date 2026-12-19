@@ -411,7 +411,19 @@ export const orgApi = {
   /** A picture already cut to a small square, as a data URL. */
   setAvatar: (id: string, image: string) => api.put<{ avatarUrl: string }>(`/users/${id}/avatar`, { image }),
   removeAvatar: (id: string) => api.delete(`/users/${id}/avatar`),
-  deactivateUser: (id: string) => api.delete(`/users/${id}`),
+  // Deactivating somebody hands their Drive files to filesTo, or without one to
+  // their nearest manager (or, with none, to whoever deactivates them).
+  deactivateUser: (id: string, filesTo?: string) =>
+    api.delete(`/users/${id}`, { params: filesTo ? { filesTo } : undefined }),
+  // What deactivating somebody would hand over from their Drive, to whom by
+  // default, and who could receive it with what they use.
+  userHandover: (id: string) =>
+    api.get<{
+      defaultReceiverId: string;
+      fileCount: number;
+      bytes: number;
+      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null }[];
+    }>(`/users/${id}/handover`),
   /** Ends their sessions; the password in the response is never visible again. */
   resetPassword: (id: string) => api.post<{ temporaryPassword: string }>(`/users/${id}/reset-password`),
   listRoles: () => getList('/roles', 'roles'),

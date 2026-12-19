@@ -49,6 +49,20 @@ export function filesAndSize(count: number, bytes: number): string {
   return `${count} ${count === 1 ? 'file' : 'files'}, ${formatBytes(bytes)}`;
 }
 
+/**
+ * The deactivate dialog's warning when the receiver of a leaver's Drive files
+ * would then be full (at or over their quota), or null when they would not.
+ */
+export function overQuotaWarning(
+  receiver: { name: string; usedBytes: number; quotaBytes: number | null },
+  bytes: number,
+): string | null {
+  if (receiver.quotaBytes === null) return null;
+  const used = receiver.usedBytes + bytes;
+  if (used < receiver.quotaBytes) return null;
+  return `${receiver.name} will then use ${formatBytes(used)} of their ${formatBytes(receiver.quotaBytes)}, so they will not be able to upload until they free space or you give them more.`;
+}
+
 /** Warning from 90% (10 × U ≥ 9 × Q, in whole numbers), full from 100%, never either with no limit. */
 export function stateOf(used: number, quota: number | null): StorageState {
   if (quota === null) return 'ok';

@@ -96,6 +96,9 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service, options ...func(*Hand
 	rg.DELETE("/users/:id/avatar", h.RemoveAvatar)
 	rg.PATCH("/users/:id", h.UpdateUser)
 	rg.DELETE("/users/:id", h.require(auth.PermMembers), h.DeleteUser)
+	// What deactivating somebody would do with their Drive files, for whoever
+	// may deactivate them.
+	rg.GET("/users/:id/handover", h.require(auth.PermMembers), h.UserHandover)
 	rg.POST("/users/:id/reset-password", h.require(auth.PermMembers), h.ResetPassword)
 
 	rg.GET("/roles", h.ListRoles)
@@ -626,11 +629,45 @@ func (h *Handler) DeleteUser(c *gin.Context) {
 		httpx.Error(c, err, "failed to deactivate user")
 		return
 	}
-	if err := h.service.DeactivateUser(c.Request.Context(), orgID, userID); err != nil {
+	actor, ok := callerActor(c)
+	if !ok {
+		return
+	}
+	// Their Drive files go to filesTo, or by default to their nearest manager,
+	// or with none to the person deactivating them.
+	filesTo, err := ParseFilesTo(c.Query("filesTo"))
+	if err != nil {
+		httpx.Error(c, err, "failed to deactivate user")
+		return
+	}
+	if err := h.service.DeactivateUserHandingOver(c.Request.Context(), orgID, userID, actor.UserID, filesTo); err != nil {
 		httpx.Error(c, err, "failed to deactivate user")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deactivated"})
+}
+
+// UserHandover answers what deactivating somebody would hand over from their
+// Drive, to whom by default, and who could receive it.
+func (h *Handler) UserHandover(c *gin.Context) {
+	orgID, ok := callerOrg(c)
+	if !ok {
+		return
+	}
+	userID, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	actor, ok := callerActor(c)
+	if !ok {
+		return
+	}
+	out, err := h.service.UserHandover(c.Request.Context(), orgID, userID, actor.UserID)
+	if err != nil {
+		httpx.Error(c, err, "failed to read their Drive files")
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // ResetPassword is how somebody gets back in after forgetting their password.

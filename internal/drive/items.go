@@ -32,6 +32,9 @@ type Item struct {
 	// HandedOverFromTeam is the team whose folder this came from when the
 	// team was deleted, with the team's name then; null for everything else.
 	HandedOverFromTeam *Named `json:"handedOverFromTeam"`
+	// HandedOverFrom is the person whose Drive this came from when they were
+	// deactivated, with their name; null for everything else.
+	HandedOverFrom *Named `json:"handedOverFrom"`
 }
 
 // Crumb is one folder on the way to an item.
@@ -68,6 +71,9 @@ type row struct {
 	// HandedOverFromTeam is the deleted team whose folder this came from.
 	HandedOverFromTeam     *uuid.UUID
 	HandedOverFromTeamName string
+	// HandedOverFrom is the deactivated person whose Drive this came from.
+	HandedOverFrom     *uuid.UUID
+	HandedOverFromName string
 	// granted is the most the caller's grants, link access and teams give
 	// them on the item, through it or any folder above it (a rank, 0 for
 	// nothing), once resolved for them; see access.go.
@@ -86,14 +92,16 @@ const rowColumns = `
 	i.trashed_at, i.trashed_by, i.trash_root_id, i.trashed_from_id,
 	COALESCE(o.name, ''), COALESCE(ub.name, ''), COALESCE(tb.name, ''),
 	EXISTS (SELECT 1 FROM drive_grants g WHERE g.item_id = i.id),
-	i.handed_over_from_team, COALESCE(hot.name, '')`
+	i.handed_over_from_team, COALESCE(hot.name, ''),
+	i.handed_over_from, COALESCE(hof.name, '')`
 
 const rowFrom = `
 	FROM drive_items i
 	LEFT JOIN users o ON o.id = i.owner_id
 	LEFT JOIN users ub ON ub.id = i.updated_by
 	LEFT JOIN users tb ON tb.id = i.trashed_by
-	LEFT JOIN teams hot ON hot.id = i.handed_over_from_team`
+	LEFT JOIN teams hot ON hot.id = i.handed_over_from_team
+	LEFT JOIN users hof ON hof.id = i.handed_over_from`
 
 // dest is where a scan of rowColumns goes, in order.
 func (it *row) dest() []any {
@@ -101,7 +109,8 @@ func (it *row) dest() []any {
 		&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
 		&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
 		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants,
-		&it.HandedOverFromTeam, &it.HandedOverFromTeamName}
+		&it.HandedOverFromTeam, &it.HandedOverFromTeamName,
+		&it.HandedOverFrom, &it.HandedOverFromName}
 }
 
 func scanRow(r pgx.Row) (*row, error) {
@@ -187,6 +196,9 @@ func (it *row) item(userID uuid.UUID) Item {
 	}
 	if it.HandedOverFromTeam != nil {
 		out.HandedOverFromTeam = &Named{ID: *it.HandedOverFromTeam, Name: it.HandedOverFromTeamName}
+	}
+	if it.HandedOverFrom != nil {
+		out.HandedOverFrom = &Named{ID: *it.HandedOverFrom, Name: it.HandedOverFromName}
 	}
 	if it.trashed() {
 		out.TrashedByName = it.TrashedByName

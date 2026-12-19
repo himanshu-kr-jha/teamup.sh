@@ -34,6 +34,10 @@ type Service struct {
 	// Drive's team folders, handed over when a team is deleted; see
 	// team_folders.go.
 	folders TeamFolders
+	// Drive's files of somebody deactivated, handed over in the same
+	// transaction, and what people use, for the dialog; see leavers.go.
+	leaverFiles LeaverFiles
+	usage       StorageUsage
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
@@ -346,7 +350,18 @@ func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name,
 
 // DeactivateUser is a soft delete: rows elsewhere reference the user, and an
 // audit trail that loses its actor is worse than a disabled account.
+//
+// This is the deactivation alone: the person's Drive files are left as they
+// are. The members screen deactivates with DeactivateUserHandingOver, which
+// hands them over in the same transaction.
 func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) error {
+	return s.deactivateUser(ctx, orgID, userID, nil)
+}
+
+// deactivateUser is DeactivateUser with, when handOver is not nil, more to do
+// in its transaction, once the person is deactivated and their sessions
+// revoked; an error from it rolls everything back, and nothing is told.
+func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, handOver func(tx pgx.Tx) error) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -366,6 +381,11 @@ func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) e
 	if _, err := tx.Exec(ctx,
 		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
+	}
+	if handOver != nil {
+		if err := handOver(tx); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
