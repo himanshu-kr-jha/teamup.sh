@@ -64,11 +64,13 @@ type Config struct {
 }
 
 // objectStore is the part of the MinIO API this package calls directly, as
-// opposed to signs URLs for. *minio.Client satisfies it.
+// opposed to signs URLs for. minioObjects (content.go) satisfies it.
 type objectStore interface {
 	StatObject(ctx context.Context, bucket, object string, opts minio.StatObjectOptions) (minio.ObjectInfo, error)
 	RemoveObject(ctx context.Context, bucket, object string, opts minio.RemoveObjectOptions) error
 	BucketExists(ctx context.Context, bucket string) (bool, error)
+	// ReadHead is the first n bytes of an object, read with one ranged GET.
+	ReadHead(ctx context.Context, bucket, object string, n int64) ([]byte, error)
 }
 
 type Service struct {
@@ -183,7 +185,7 @@ func NewService(cfg Config) *Service {
 	}
 	// A typed nil in an interface is not nil, so only a real client goes in.
 	if internal != nil {
-		s.store = internal
+		s.store = minioObjects{internal}
 		// Core is the same client through the low-level S3 API — one
 		// connection pool, not a second one.
 		s.multipart = &minio.Core{Client: internal}
@@ -776,6 +778,15 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 			"that file is %s; the largest this server accepts is %s", humanBytes(info.Size), humanBytes(limit)))
 	}
 	rec.SizeBytes = info.Size
+
+	// A file shown in place has to really be what its name says. One that is
+	// not is removed: nobody may be shown it, and nobody could reach it.
+	if err := s.VerifyContent(ctx, rec.ObjectKey, rec.Filename, info.Size, "sent"); err != nil {
+		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+			s.removeObject(ctx, rec.ObjectKey)
+		}
+		return nil, err
+	}
 
 	// The stored size is checked against the uploader's storage inside the
 	// transaction that writes the row, under a lock on the uploader, so two

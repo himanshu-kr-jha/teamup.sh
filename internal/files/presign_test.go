@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
 
@@ -19,6 +20,9 @@ type fakeStore struct {
 	size    int64
 	missing bool
 	removed []string
+	// heads is what an object starts with, by key. An object not named here
+	// starts as a genuine file of the kind its name says.
+	heads map[string][]byte
 }
 
 func (f *fakeStore) StatObject(_ context.Context, _, object string, _ minio.StatObjectOptions) (minio.ObjectInfo, error) {
@@ -34,6 +38,25 @@ func (f *fakeStore) RemoveObject(_ context.Context, _, object string, _ minio.Re
 }
 
 func (f *fakeStore) BucketExists(_ context.Context, _ string) (bool, error) { return true, nil }
+
+func (f *fakeStore) ReadHead(_ context.Context, _, object string, n int64) ([]byte, error) {
+	return headOf(f.heads, object, n), nil
+}
+
+// headOf is the first n bytes of an object a fake holds: what heads says it
+// starts with, or else a genuine file of the kind its name says. The sizes a
+// fake reports are scripted, often smaller than any real file, so a genuine
+// start is given whole rather than cut to them.
+func headOf(heads map[string][]byte, object string, n int64) []byte {
+	body, ok := heads[object]
+	if !ok {
+		return testsupport.Sample(path.Ext(object))
+	}
+	if int64(len(body)) > n {
+		body = body[:n]
+	}
+	return body
+}
 
 // browserFacingConfig is the shape a production deployment has to take: the
 // browser reaches object storage through the site's own TLS origin, while this

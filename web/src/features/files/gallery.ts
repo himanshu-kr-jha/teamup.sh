@@ -18,6 +18,11 @@ export interface GalleryImage {
   sender?: string;
   /** When it was sent, as an ISO time, when the place knows. */
   sentAt?: string;
+  /**
+   * Who to name in the warning before a risky file downloads: the sender or
+   * owner, `false` for the viewer's own file, or unset to name the sender.
+   */
+  downloadFrom?: string | false;
 }
 
 /** Where a picture sits among its place's pictures, and the ones either side. */

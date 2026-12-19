@@ -98,13 +98,14 @@ export function useGalleryImage(image: GalleryImage | null, element: RefObject<E
   const url = image?.url;
   const sender = image?.sender;
   const sentAt = image?.sentAt;
+  const downloadFrom = image?.downloadFrom;
 
   useEffect(() => {
     if (!gallery || !id || objectKey === undefined || filename === undefined) return;
-    return gallery.register({ id, objectKey, filename, url, sender, sentAt, element: element.current });
+    return gallery.register({ id, objectKey, filename, url, sender, sentAt, downloadFrom, element: element.current });
     // The element is read as the picture is put in; it is put in again when
     // its thumbnail arrives, which is when the element changes.
-  }, [gallery, id, objectKey, filename, url, sender, sentAt, element]);
+  }, [gallery, id, objectKey, filename, url, sender, sentAt, downloadFrom, element]);
 
   return useMemo(() => (gallery && id ? () => gallery.open(id) : null), [gallery, id]);
 }

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { request, type Page } from '@playwright/test';
 import { BASE_URL } from './support/api';
+import { filled } from './support/content';
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf, iso, passPrejoin } from './support/meetings';
 
@@ -176,7 +177,7 @@ test.describe('files in a meeting chat', () => {
     await guestViewer.getByRole('button', { name: 'Close' }).click();
 
     // A file too large is refused at once, in plain words, and nothing goes up.
-    await fileInput(guest.page).setInputFiles({ name: 'screen recording.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(17 * 1024 * 1024) });
+    await fileInput(guest.page).setInputFiles({ name: 'screen recording.mp4', mimeType: 'video/mp4', buffer: filled('screen recording.mp4', 17 * 1024 * 1024, 0) });
     await expect(chat(guest.page).getByTestId('meeting-chat-file-problem')).toHaveText(
       'screen recording.mp4 is 17 MB. Files in a meeting can be up to 16 MB.'
     );

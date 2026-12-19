@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { request, type JSHandle, type Locator, type Page } from '@playwright/test';
 import { Api, BASE_URL } from './support/api';
+import { genuine } from './support/content';
 import { expect, test, type Session } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember, iso } from './support/meetings';
@@ -523,7 +524,7 @@ test.describe('Drive stage 2: My files', () => {
       await page.goto('/drive');
       await uploadInput(page).setInputFiles([
         { name: 'small.txt', mimeType: 'text/plain', buffer: Buffer.alloc(400, 's') },
-        { name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(3000, 'r') },
+        { name: 'report.pdf', mimeType: 'application/pdf', buffer: genuine('report.pdf', Buffer.alloc(3000, 'r')) },
       ]);
       const refused = uploadRow(page, 'report.pdf');
       await expect(refused).toHaveAttribute('data-status', 'failed', { timeout: 30_000 });

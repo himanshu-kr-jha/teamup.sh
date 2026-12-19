@@ -16,6 +16,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { ImageGallery, useGalleryImage, useInGallery } from './ImageGallery';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
+import { useRiskyDownload } from './RiskyDownload';
 import { useFileLinks } from './fileLinks';
 import { humanSize } from './size';
 import { VoicePlayer } from './VoicePlayer';
@@ -56,6 +57,8 @@ export interface SentBy {
   name?: string;
   /** An ISO time. */
   at?: string;
+  /** Sent by the person looking, so a program's warning does not tell them to trust themselves. */
+  mine?: boolean;
 }
 
 /**
@@ -97,7 +100,7 @@ export function AttachmentChip({
           </ImageGallery>
         )}
       </span>
-      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} />
+      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} from={from?.mine ? false : from?.name} />
     </span>
   );
 }
@@ -151,9 +154,20 @@ interface StoredFile {
   sizeBytes: number;
 }
 
-function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () => Promise<void>; saveTo?: SaveSource }) {
+function FileMenu({
+  file,
+  onRemove,
+  saveTo,
+  from,
+}: {
+  file: StoredFile;
+  onRemove?: () => Promise<void>;
+  saveTo?: SaveSource;
+  from?: string | null | false;
+}) {
   const toast = useToast();
   const links = useFileLinks();
+  const risky = useRiskyDownload();
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const saving = useSaveToDrive(saveTo, file.filename);
@@ -188,8 +202,13 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
         <DropdownMenuContent align="end">
           <DropdownMenuItem
             onSelect={() => {
-              downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
-                toast.error(apiErrorMessage(err, 'Could not download that file.'))
+              risky.guard(
+                file.filename,
+                () =>
+                  downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
+                    toast.error(apiErrorMessage(err, 'Could not download that file.'))
+                  ),
+                from
               );
             }}
           >
@@ -220,6 +239,7 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
         />
       )}
       {saving.element}
+      {risky.element}
     </>
   );
 }
@@ -234,6 +254,24 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
  * presigned and expire.
  */
 function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: SentBy }) {
+  const risky = useRiskyDownload();
+  return (
+    <>
+      <StoredFileBody attachment={attachment} from={from} guard={risky.guard} />
+      {risky.element}
+    </>
+  );
+}
+
+function StoredFileBody({
+  attachment,
+  from,
+  guard,
+}: {
+  attachment: StoredFile;
+  from?: SentBy;
+  guard: ReturnType<typeof useRiskyDownload>['guard'];
+}) {
   const toast = useToast();
   const links = useFileLinks();
   const [busy, setBusy] = useState(false);
@@ -259,18 +297,23 @@ function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: S
           url: thumbnail || undefined,
           sender: from?.name,
           sentAt: from?.at,
+          downloadFrom: from?.mine ? false : from?.name,
         }
       : null,
     anchor
   );
 
-  const download = async () => {
-    try {
-      await downloadAttachment(attachment.objectKey, attachment.filename, links);
-    } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not download that file.'));
-    }
-  };
+  // The type a file was sent with is the sender's word, so even a "picture"
+  // asks first when its name says it is a program.
+  const download = () =>
+    guard(
+      attachment.filename,
+      () =>
+        downloadAttachment(attachment.objectKey, attachment.filename, links).catch((err) =>
+          toast.error(apiErrorMessage(err, 'Could not download that file.'))
+        ),
+      from?.mine ? false : from?.name
+    );
 
   // A picture is fetched as soon as it is on screen: showing a button that
   // says "image.png" and making somebody click it to find out what it is
@@ -302,6 +345,11 @@ function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: S
       enlarge();
       return;
     }
+    // A program or a script is saved only once its warning has been read.
+    guard(attachment.filename, () => void saveWithSpinner(), from?.mine ? false : from?.name);
+  };
+
+  const saveWithSpinner = async () => {
     setBusy(true);
     try {
       // Saved where you are rather than opened in a new tab: a tab opened
@@ -374,20 +422,21 @@ function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: S
       className={
         isPdf
           ? 'flex min-w-0 items-center gap-2 py-2 pl-3 pr-2 text-left text-sm hover:bg-accent'
-          : 'flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm text-foreground hover:bg-accent'
+          : 'flex max-w-full items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm text-foreground hover:bg-accent'
       }
       aria-label={isPdf ? `Open ${attachment.filename}` : undefined}
     >
       {busy ? (
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
       ) : isImage ? (
-        <ImageIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       ) : (
-        <FileText className={isPdf ? 'h-4 w-4 text-red-500' : 'h-4 w-4 text-muted-foreground'} aria-hidden="true" />
+        <FileText className={isPdf ? 'h-4 w-4 shrink-0 text-red-500' : 'h-4 w-4 shrink-0 text-muted-foreground'} aria-hidden="true" />
       )}
       <span className="max-w-40 truncate">{attachment.filename}</span>
       <span className="shrink-0 text-xs text-muted-foreground">{humanSize(attachment.sizeBytes)}</span>
-      {!isPdf && <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+      {/* A hint that a click saves it; on a phone the name needs the room more. */}
+      {!isPdf && <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />}
     </button>
   );
 

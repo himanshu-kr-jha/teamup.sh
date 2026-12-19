@@ -46,6 +46,7 @@ import { pastedAttachments } from '@/features/files/pasted';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { downloadAttachment } from '@/features/files/download';
+import { useRiskyDownload } from '@/features/files/RiskyDownload';
 import { plainText } from '@/shared/richText/format';
 import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, useForward, type ForwardableMessage } from './ForwardDialog';
 import { MentionSuggestions, MessageText, useMentionables } from './MentionUI';
@@ -593,7 +594,14 @@ export function ChatPage() {
       if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
     }
   };
-  const { upload, progress, error: uploadError, refusal: uploadRefusal, clearRefusal } = useUpload('chat', channelId || '');
+  const {
+    upload,
+    progress,
+    error: uploadError,
+    refusal: uploadRefusal,
+    refusalKind: uploadRefusalKind,
+    clearRefusal,
+  } = useUpload('chat', channelId || '');
   // A refusal belongs to the conversation it was tried in.
   useEffect(() => {
     clearRefusal();
@@ -1691,7 +1699,7 @@ export function ChatPage() {
 
           {uploadRefusal && (
             <div className="border-t border-border px-4 pt-3">
-              <UploadRefusal text={uploadRefusal} onDismiss={clearRefusal} />
+              <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />
             </div>
           )}
 
@@ -2243,7 +2251,17 @@ function MessageBubble({
             </div>
           ))}
 
-        <div className={cn('flex min-w-0 max-w-[75%] flex-col', isOwn ? 'items-end' : 'items-start')}>
+        {/* A message takes at most three quarters of the row. On a phone every pixel
+            goes to it instead: your own leaves on its left just the room its time
+            takes ("07:23 PM ✓", 66px, and the gap), and somebody else's takes the
+            whole row beside the avatar, since its time shows only on hover, which a
+            phone does not have, and would otherwise be drawn past the screen's edge. */}
+        <div
+          className={cn(
+            'flex min-w-0 flex-col sm:max-w-[75%]',
+            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start'
+          )}
+        >
           {!isOwn && !grouped && (
             <p className="mb-1 px-1 text-xs font-medium text-muted-foreground">{message.userName}</p>
           )}
@@ -2267,6 +2285,7 @@ function MessageBubble({
                 onShowReads={() => setShowingReads(true)}
                 content={message.content}
                 attachments={message.attachments}
+                from={isOwn ? false : message.userName}
                 onForward={forward && !message.pending ? () => forward(message) : undefined}
                 onSelectMessages={selectable ? selection!.start : undefined}
               />
@@ -2274,7 +2293,9 @@ function MessageBubble({
 
             <div
               className={cn(
-                'w-fit max-w-full break-anywhere rounded-2xl px-3.5 py-2 text-sm shadow-sm',
+                // min-w-0: a file's name gives way inside the bubble, rather than the bubble
+                // pushing past the screen's edge on a phone with the reaction button beyond it.
+                'w-fit min-w-0 max-w-full break-anywhere rounded-2xl px-3.5 py-2 text-sm shadow-sm',
                 deleted
                   ? 'border border-dashed border-border bg-transparent italic text-muted-foreground'
                   : isOwn
@@ -2342,7 +2363,7 @@ function MessageBubble({
                           onRemove={isOwn && !message.pending && !a.removed ? () => removeFile(a.id) : undefined}
                           // Anybody who can open it here can keep a copy of their own in Drive.
                           saveTo={!message.pending && !a.removed ? { kind: 'chat', id: a.id } : undefined}
-                          from={{ name: message.userName, at: message.createdAt }}
+                          from={{ name: message.userName, at: message.createdAt, mine: isOwn }}
                         />
                       ))}
                     </div>
@@ -2365,6 +2386,7 @@ function MessageBubble({
                 onShowReads={() => setShowingReads(true)}
                 content={message.content}
                 attachments={message.attachments}
+                from={isOwn ? false : message.userName}
                 onForward={forward && !message.pending ? () => forward(message) : undefined}
                 onSelectMessages={selectable ? selection!.start : undefined}
               />
@@ -2374,7 +2396,7 @@ function MessageBubble({
             <span
               className={cn(
                 'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-[0.7rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
-                isOwn ? 'right-full mr-2' : 'left-full ml-2',
+                isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
                 (message.pending || (isOwn && !deleted)) && 'opacity-100'
               )}
             >
@@ -2578,7 +2600,10 @@ function MessageMenu({
   onForward,
   onSelectMessages,
   content,
+  from,
 }: {
+  /** Who wrote it, named in the warning before a program of theirs downloads. */
+  from?: string | false;
   /** Starts picking several messages, this one first. */
   onSelectMessages?: () => void;
   /** The words, to copy or share with other apps. */
@@ -2603,112 +2628,116 @@ function MessageMenu({
   const toast = useToast();
   // A file its sender removed is not there to save.
   const savable = (attachments ?? []).filter((a) => !a.removed);
+  const risky = useRiskyDownload();
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Message actions"
-          className={MESSAGE_TOOL}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Message actions"
+            className={MESSAGE_TOOL}
+          >
+            <MoreVertical className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(e) => {
+            if (!editChosen.current) return;
+            editChosen.current = false;
+            e.preventDefault();
+            onEdit?.();
+          }}
         >
-          <MoreVertical className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        onCloseAutoFocus={(e) => {
-          if (!editChosen.current) return;
-          editChosen.current = false;
-          e.preventDefault();
-          onEdit?.();
-        }}
-      >
-        {onReply && (
-          <DropdownMenuItem onSelect={onReply}>
-            <MessagesSquare className="mr-2 h-4 w-4" />
-            Reply in thread
-          </DropdownMenuItem>
-        )}
-        {onForward && (
-          <DropdownMenuItem onSelect={onForward}>
-            <Forward className="mr-2 h-4 w-4" />
-            Forward
-          </DropdownMenuItem>
-        )}
-        {onSelectMessages && (
-          <DropdownMenuItem onSelect={onSelectMessages}>
-            <ListChecks className="mr-2 h-4 w-4" />
-            Select messages
-          </DropdownMenuItem>
-        )}
-        {content?.trim() && (
-          <DropdownMenuItem
-            onSelect={async () => {
-              try {
-                await copyFormatted(content);
-                toast.success('Copied, with its formatting.');
-              } catch {
-                toast.error('Could not copy. Select the text instead.');
-              }
-            }}
-          >
-            <Copy className="mr-2 h-4 w-4" />
-            Copy text
-          </DropdownMenuItem>
-        )}
-        {content?.trim() && canShare() && (
-          <DropdownMenuItem onSelect={() => void shareText(content)}>
-            <Share2 className="mr-2 h-4 w-4" />
-            Share to another app
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={onShowReads}>
-          <Eye className="mr-2 h-4 w-4" />
-          Who has read this
-        </DropdownMenuItem>
-        {savable.map((a) => (
-          <DropdownMenuItem key={a.id} onSelect={() => void saveAttachment(a)}>
-            <Download className="mr-2 h-4 w-4 shrink-0" />
-            <span className="max-w-[14rem] truncate">
-              {savable.length === 1 ? 'Download' : `Download ${a.filename}`}
-            </span>
-          </DropdownMenuItem>
-        ))}
-        {onEdit && (
-          <DropdownMenuItem
-            onSelect={() => {
-              editChosen.current = true;
-            }}
-            disabled={!canEdit}
-          >
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </DropdownMenuItem>
-        )}
-        {onDelete && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive"
-              onSelect={onDelete}
-              disabled={!canDelete}
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              Delete for everyone
+          {onReply && (
+            <DropdownMenuItem onSelect={onReply}>
+              <MessagesSquare className="mr-2 h-4 w-4" />
+              Reply in thread
             </DropdownMenuItem>
-            {/* Saying why they are unavailable is more use than items that
-                simply do nothing. Written out, because a greyed item takes no
-                pointer and so would never show a tooltip. */}
-            {!canDelete && (
-              <p className="max-w-[14rem] px-2 py-1.5 text-xs text-muted-foreground">
-                Messages can be edited or deleted for 3 minutes after sending.
-              </p>
-            )}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          )}
+          {onForward && (
+            <DropdownMenuItem onSelect={onForward}>
+              <Forward className="mr-2 h-4 w-4" />
+              Forward
+            </DropdownMenuItem>
+          )}
+          {onSelectMessages && (
+            <DropdownMenuItem onSelect={onSelectMessages}>
+              <ListChecks className="mr-2 h-4 w-4" />
+              Select messages
+            </DropdownMenuItem>
+          )}
+          {content?.trim() && (
+            <DropdownMenuItem
+              onSelect={async () => {
+                try {
+                  await copyFormatted(content);
+                  toast.success('Copied, with its formatting.');
+                } catch {
+                  toast.error('Could not copy. Select the text instead.');
+                }
+              }}
+            >
+              <Copy className="mr-2 h-4 w-4" />
+              Copy text
+            </DropdownMenuItem>
+          )}
+          {content?.trim() && canShare() && (
+            <DropdownMenuItem onSelect={() => void shareText(content)}>
+              <Share2 className="mr-2 h-4 w-4" />
+              Share to another app
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={onShowReads}>
+            <Eye className="mr-2 h-4 w-4" />
+            Who has read this
+          </DropdownMenuItem>
+          {savable.map((a) => (
+            <DropdownMenuItem key={a.id} onSelect={() => risky.guard(a.filename, () => void saveAttachment(a), from)}>
+              <Download className="mr-2 h-4 w-4 shrink-0" />
+              <span className="max-w-[14rem] truncate">
+                {savable.length === 1 ? 'Download' : `Download ${a.filename}`}
+              </span>
+            </DropdownMenuItem>
+          ))}
+          {onEdit && (
+            <DropdownMenuItem
+              onSelect={() => {
+                editChosen.current = true;
+              }}
+              disabled={!canEdit}
+            >
+              <Pencil className="mr-2 h-4 w-4" />
+              Edit
+            </DropdownMenuItem>
+          )}
+          {onDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive"
+                onSelect={onDelete}
+                disabled={!canDelete}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete for everyone
+              </DropdownMenuItem>
+              {/* Saying why they are unavailable is more use than items that
+                  simply do nothing. Written out, because a greyed item takes no
+                  pointer and so would never show a tooltip. */}
+              {!canDelete && (
+                <p className="max-w-[14rem] px-2 py-1.5 text-xs text-muted-foreground">
+                  Messages can be edited or deleted for 3 minutes after sending.
+                </p>
+              )}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {risky.element}
+    </>
   );
 }
 

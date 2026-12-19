@@ -37,6 +37,14 @@ func Error(c *gin.Context, err error, fallback string) {
 			}
 		}
 	}
+	// A file refused for not being what its name says is named, so the page
+	// can put the words on that file rather than on the whole upload.
+	if apperrors.GetCode(err) == apperrors.CodeFileMismatch {
+		body["code"] = apperrors.CodeFileMismatch
+		if v, ok := apperrors.GetDetails(err)["filename"]; ok {
+			body["filename"] = v
+		}
+	}
 	c.JSON(status, body)
 }
 

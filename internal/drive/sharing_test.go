@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/testsupport"
 )
 
 // annsShare is a folder "Shared" in Ann's My files holding a file and a
@@ -76,7 +78,7 @@ func TestSH1AViewerCanSeeAndDownloadButNotChangeAnything(t *testing.T) {
 	rec := w.get(w.bob, linkPath(a.plan.ID)+"?inline=1")
 	expectCode(t, rec, http.StatusOK, "SH-1: Bob asks for the file's link")
 	code, body := w.fetch(decode[linkJSON](t, rec).URL)
-	if code != http.StatusOK || !bytes.Equal(body, bytesOf(300)) {
+	if code != http.StatusOK || !bytes.Equal(body, testsupport.Genuine("plan.pdf", 300)) {
 		t.Errorf("SH-1: Bob's link gives the file: %d, %d bytes", code, len(body))
 	}
 

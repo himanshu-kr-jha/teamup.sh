@@ -44,6 +44,9 @@ type fakeStorage struct {
 	// failRemove makes storage refuse every delete, as an unreachable MinIO
 	// would; the object stays (Drive stage 1, Q-37).
 	failRemove bool
+	// heads is what an object starts with, by key; otherwise a genuine file
+	// of the kind its name says.
+	heads map[string][]byte
 }
 
 func newFakeStorage() *fakeStorage {
@@ -82,6 +85,17 @@ func (f *fakeStorage) RemoveObject(_ context.Context, _, object string, _ minio.
 }
 
 func (f *fakeStorage) BucketExists(context.Context, string) (bool, error) { return true, nil }
+
+func (f *fakeStorage) ReadHead(_ context.Context, _, object string, n int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.objects[object]; !ok {
+		if _, ok := f.statSizes[object]; !ok {
+			return nil, minio.ErrorResponse{Code: "NoSuchKey", StatusCode: 404}
+		}
+	}
+	return headOf(f.heads, object, n), nil
+}
 
 func (f *fakeStorage) NewMultipartUpload(_ context.Context, _, _ string, _ minio.PutObjectOptions) (string, error) {
 	f.mu.Lock()

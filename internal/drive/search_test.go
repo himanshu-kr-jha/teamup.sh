@@ -311,7 +311,7 @@ func TestSearchPutsTheBestMatchFirst(t *testing.T) {
 	w := newWorld(t)
 	root := w.root(w.ann)
 	for _, name := range []string{"mybudget.txt", "Old budget.txt", "Budgetary.pdf", "Budget.xlsx"} {
-		w.upload(w.ann, root, name, bytesOf(4))
+		w.upload(w.ann, root, name, bytesOf(8))
 	}
 	got := foundNames(w.search(w.ann, "budget"))
 	want := []string{"Budget.xlsx", "Budgetary.pdf", "Old budget.txt", "mybudget.txt"}

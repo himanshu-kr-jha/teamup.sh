@@ -239,7 +239,7 @@ func TestLiveQ36ALinkFetchedBeforeTheRemovalStopsWorking(t *testing.T) {
 		t.Fatalf("presign: %v", err)
 	}
 	t.Cleanup(func() { _ = core.RemoveObject(ctx, svc.bucketName, up.ObjectKey, minio.RemoveObjectOptions{}) })
-	if code, body := putPart(t, up.UploadURL, bytes.Repeat([]byte("r"), 2048)); code != http.StatusOK {
+	if code, body := putPart(t, up.UploadURL, testsupport.MakeGenuine("report.pdf", bytes.Repeat([]byte("r"), 2048))); code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", code, body)
 	}
 	att, err := svc.RecordAttachment(ctx, AttachmentRecord{

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, ImageOff, Loader2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
+import { useRiskyDownload } from './RiskyDownload';
 import { galleryPosition, positionLabel, swipeStep, toFetch, type GalleryImage } from './gallery';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -12,8 +14,6 @@ export type { GalleryImage };
 
 /** What is known of a picture's viewing address. */
 type Link = { status: 'ready'; url: string } | { status: 'error' };
-
-const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 function sentLine(image: GalleryImage): string {
   const when = image.sentAt ? new Date(image.sentAt) : null;
@@ -37,6 +37,16 @@ function sentLine(image: GalleryImage): string {
  *
  * Addresses are presigned and fetched as they are needed: the picture shown,
  * then the ones either side of it, never every picture of a long chat at once.
+ *
+ * It is a dialog layer of its own, put at the end of the page rather than where
+ * it was opened. Drawn in place it took a message list's spacing as a margin,
+ * sitting four pixels down with the page showing above it, and inside another
+ * dialog (a channel's Recent files) it filled only that dialog's box while
+ * Escape closed both. As its own layer it covers the screen wherever it was
+ * opened from, keeps focus inside, stops the page behind scrolling, and Escape
+ * closes it alone, handing focus back to where it was. It goes on the page it
+ * was opened on, which in a call popped out into a window of its own is that
+ * window's, not the tab's.
  */
 export function ImageLightbox({
   images,
@@ -52,7 +62,13 @@ export function ImageLightbox({
 }) {
   const toast = useToast();
   const links = useFileLinks();
+  const risky = useRiskyDownload();
   const dialogRef = useRef<HTMLDivElement>(null);
+  // The page it was opened on, found from a marker left where it was opened.
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  const marker = useCallback((node: HTMLSpanElement | null) => {
+    if (node) setPage(node.ownerDocument.body);
+  }, []);
   const [fetched, setFetched] = useState<Record<string, Link>>({});
   const [broken, setBroken] = useState<Record<string, true>>({});
   const [loaded, setLoaded] = useState<Record<string, true>>({});
@@ -92,58 +108,24 @@ export function ImageLightbox({
     }
   }, [ids, images, currentId, links]);
 
-  // Focus moves into the viewer and goes back where it was when it closes;
-  // the page behind must not scroll while it is open.
+  // The arrow keys step. Escape, keeping Tab inside and handing focus back are
+  // the dialog's own. The page is listened to rather than the viewer, which
+  // reaches it a moment after this first runs.
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const doc = dialog.ownerDocument;
-    const before = doc.activeElement as HTMLElement | null;
-    dialog.focus();
-    const previousOverflow = doc.body.style.overflow;
-    doc.body.style.overflow = 'hidden';
-    return () => {
-      doc.body.style.overflow = previousOverflow;
-      if (before && before.isConnected) before.focus();
-    };
-  }, []);
-
-  // Escape closes it, the arrow keys step, and Tab stays inside it.
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const doc = dialog.ownerDocument;
+    const doc = page?.ownerDocument;
+    if (!doc) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.key === 'ArrowRight' && next) {
+      if (e.key === 'ArrowRight' && next) {
         e.preventDefault();
         onGo(next);
       } else if (e.key === 'ArrowLeft' && previous) {
         e.preventDefault();
         onGo(previous);
-      } else if (e.key === 'Tab') {
-        const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
-        if (focusable.length === 0) {
-          e.preventDefault();
-          dialog.focus();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        const at = doc.activeElement;
-        if (e.shiftKey && (at === first || at === dialog || !dialog.contains(at))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && (at === last || !dialog.contains(at))) {
-          e.preventDefault();
-          first.focus();
-        }
       }
     };
     doc.addEventListener('keydown', onKey);
     return () => doc.removeEventListener('keydown', onKey);
-  }, [next, previous, onGo, onClose]);
+  }, [page, next, previous, onGo]);
 
   // At an end its arrow goes; focus that was on it stays in the viewer.
   useEffect(() => {
@@ -161,13 +143,17 @@ export function ImageLightbox({
   const many = position.total > 1;
   const where = positionLabel(position);
 
-  const download = async () => {
-    try {
-      await downloadAttachment(image.objectKey, image.filename, links);
-    } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not download that file.'));
-    }
-  };
+  // A picture's name can still say it is a program, so its download asks first
+  // as any other would, naming who sent it, or nobody for your own.
+  const download = () =>
+    risky.guard(
+      image.filename,
+      () =>
+        downloadAttachment(image.objectKey, image.filename, links).catch((err) =>
+          toast.error(apiErrorMessage(err, 'Could not download that file.'))
+        ),
+      image.downloadFrom ?? image.sender
+    );
 
   const step = (to: string | null) => (e: MouseEvent) => {
     e.stopPropagation();
@@ -178,132 +164,150 @@ export function ImageLightbox({
     'absolute top-1/2 z-10 flex -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white h-9 w-9 sm:h-11 sm:w-11';
 
   return (
-    <div
-      ref={dialogRef}
-      className="fixed inset-0 z-[100] flex flex-col bg-black/90 outline-none"
-      role="dialog"
-      aria-modal="true"
-      aria-label={image.filename}
-      tabIndex={-1}
-      data-testid="image-lightbox"
-    >
-      <div className="flex items-center gap-2 p-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-2 text-sm">
-            <span className="min-w-0 truncate text-white/90" data-testid="lightbox-filename">
-              {image.filename}
-            </span>
-            {many && (
-              <span className="shrink-0 tabular-nums text-white/60" data-testid="lightbox-position">
-                {where}
-              </span>
-            )}
-          </div>
-          {sent && (
-            <p className="truncate text-xs text-white/60" data-testid="lightbox-sent">
-              {sent}
-            </p>
-          )}
-        </div>
-        <Button variant="secondary" size="sm" onClick={download}>
-          <Download className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-          <span className="hidden sm:inline">Download</span>
-          <span className="sr-only sm:hidden">Download</span>
-        </Button>
-        <Button variant="secondary" size="icon" onClick={onClose} aria-label="Close">
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+    <>
+      <span ref={marker} hidden />
+      {page && (
+        <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+          <DialogPrimitive.Portal container={page}>
+            <DialogPrimitive.Content
+              ref={dialogRef}
+              className="fixed inset-0 z-[100] flex flex-col bg-black outline-none"
+              aria-label={image.filename}
+              aria-describedby={undefined}
+              tabIndex={-1}
+              data-testid="image-lightbox"
+              // The viewer takes focus rather than Download, so the arrow keys step at once.
+              onOpenAutoFocus={(e) => {
+                e.preventDefault();
+                dialogRef.current?.focus();
+              }}
+            >
+              <div className="flex items-center gap-2 p-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-baseline gap-2 text-sm">
+                    <DialogPrimitive.Title asChild>
+                      <span className="min-w-0 truncate text-white/90" data-testid="lightbox-filename">
+                        {image.filename}
+                      </span>
+                    </DialogPrimitive.Title>
+                    {many && (
+                      <span className="shrink-0 tabular-nums text-white/60" data-testid="lightbox-position">
+                        {where}
+                      </span>
+                    )}
+                  </div>
+                  {sent && (
+                    <p className="truncate text-xs text-white/60" data-testid="lightbox-sent">
+                      {sent}
+                    </p>
+                  )}
+                </div>
+                {/* Square on a phone, and as tall as Close beside it everywhere. */}
+                <Button variant="secondary" size="sm" className="w-9 shrink-0 px-0 sm:w-auto sm:px-3" onClick={download}>
+                  <Download className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+                  <span className="hidden sm:inline">Download</span>
+                  <span className="sr-only sm:hidden">Download</span>
+                </Button>
+                <Button variant="secondary" size="icon" className="h-9 w-9 shrink-0" onClick={onClose} aria-label="Close">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
 
-      {/* Said once the picture changes, without taking over from what is being read. */}
-      <p className="sr-only" aria-live="polite" aria-atomic="true">
-        {many ? `Image ${where}: ${image.filename}` : ''}
-      </p>
+              {/* Said once the picture changes, without taking over from what is being read. */}
+              <p className="sr-only" aria-live="polite" aria-atomic="true">
+                {many ? `Image ${where}: ${image.filename}` : ''}
+              </p>
 
-      {/* Clicking the space around the picture closes it; clicking the picture
-          itself does not, so a mis-aimed tap does not dismiss what you opened.
-          A finger swiped across steps, as on any phone; up and down and
-          pinching stay the browser's. On a phone the arrows are small and sit
-          on the edges, since the picture needs every pixel of the width; on a
-          laptop they have room of their own beside it. */}
-      <div
-        className="relative flex min-h-0 flex-1 items-center [touch-action:pan-y_pinch-zoom] justify-center px-2 pb-4 pt-1 sm:px-16"
-        data-testid="lightbox-stage"
-        onPointerDown={(e) => {
-          swiped.current = false;
-          swipe.current = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
-        }}
-        onPointerUp={(e) => {
-          const start = swipe.current;
-          swipe.current = null;
-          if (!start) return;
-          const way = swipeStep(e.clientX - start.x, e.clientY - start.y);
-          if (!way) return;
-          swiped.current = true;
-          const to = way === 'next' ? next : previous;
-          if (to) onGo(to);
-        }}
-        onPointerCancel={() => {
-          swipe.current = null;
-        }}
-        onClick={() => {
-          if (swiped.current) {
-            swiped.current = false;
-            return;
-          }
-          onClose();
-        }}
-      >
-        {failed ? (
-          <div
-            className="flex max-w-[15rem] flex-col items-center gap-3 text-center text-sm text-white/90 sm:max-w-xs"
-            data-testid="lightbox-error"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ImageOff className="h-8 w-8 text-white/70" aria-hidden="true" />
-            <p>This image could not be opened. It may have been removed.</p>
-          </div>
-        ) : (
-          <>
-            {url && (
-              <img
-                key={image.id}
-                src={url}
-                alt={image.filename}
-                draggable={false}
-                className={cn(
-                  'max-h-full max-w-full select-none object-contain transition-opacity duration-150',
-                  showing ? 'opacity-100' : 'opacity-0'
+              {/* Clicking the space around the picture closes it; clicking the picture
+                  itself does not, so a mis-aimed tap does not dismiss what you opened.
+                  A finger swiped across steps, as on any phone; up and down and
+                  pinching stay the browser's. On a phone the arrows are small and sit
+                  on the edges, since the picture needs every pixel of the width; on a
+                  laptop they have room of their own beside it. */}
+              <div
+                className="relative flex min-h-0 flex-1 items-center [touch-action:pan-y_pinch-zoom] justify-center px-2 pb-4 pt-1 sm:px-16"
+                data-testid="lightbox-stage"
+                onPointerDown={(e) => {
+                  swiped.current = false;
+                  swipe.current = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
+                }}
+                onPointerUp={(e) => {
+                  const start = swipe.current;
+                  swipe.current = null;
+                  if (!start) return;
+                  const way = swipeStep(e.clientX - start.x, e.clientY - start.y);
+                  if (!way) return;
+                  swiped.current = true;
+                  const to = way === 'next' ? next : previous;
+                  if (to) onGo(to);
+                }}
+                onPointerCancel={() => {
+                  swipe.current = null;
+                }}
+                onClick={() => {
+                  if (swiped.current) {
+                    swiped.current = false;
+                    return;
+                  }
+                  onClose();
+                }}
+              >
+                {failed ? (
+                  <div
+                    className="flex max-w-[15rem] flex-col items-center gap-3 text-center text-sm text-white/90 sm:max-w-xs"
+                    data-testid="lightbox-error"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <ImageOff className="h-8 w-8 text-white/70" aria-hidden="true" />
+                    <p>This image could not be opened. It may have been removed.</p>
+                  </div>
+                ) : (
+                  <>
+                    {url && (
+                      <img
+                        key={image.id}
+                        src={url}
+                        alt={image.filename}
+                        draggable={false}
+                        className={cn(
+                          'max-h-full max-w-full select-none object-contain transition-opacity duration-150',
+                          showing ? 'opacity-100' : 'opacity-0'
+                        )}
+                        onLoad={() => setLoaded((all) => ({ ...all, [image.id]: true }))}
+                        onError={() => setBroken((all) => ({ ...all, [image.id]: true }))}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    )}
+                    {!showing && (
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <Loader2
+                          className="h-8 w-8 animate-spin text-white/80"
+                          role="img"
+                          aria-label="Loading image"
+                          data-testid="lightbox-loading"
+                        />
+                      </span>
+                    )}
+                  </>
                 )}
-                onLoad={() => setLoaded((all) => ({ ...all, [image.id]: true }))}
-                onError={() => setBroken((all) => ({ ...all, [image.id]: true }))}
-                onClick={(e) => e.stopPropagation()}
-              />
-            )}
-            {!showing && (
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <Loader2
-                  className="h-8 w-8 animate-spin text-white/80"
-                  role="img"
-                  aria-label="Loading image"
-                  data-testid="lightbox-loading"
-                />
-              </span>
-            )}
-          </>
-        )}
 
-        {previous && (
-          <button type="button" aria-label="Previous image" className={cn(arrow, 'left-1.5 sm:left-3')} onClick={step(previous)}>
-            <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-          </button>
-        )}
-        {next && (
-          <button type="button" aria-label="Next image" className={cn(arrow, 'right-1.5 sm:right-3')} onClick={step(next)}>
-            <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-    </div>
+                {previous && (
+                  <button type="button" aria-label="Previous image" className={cn(arrow, 'left-1.5 sm:left-3')} onClick={step(previous)}>
+                    <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                  </button>
+                )}
+                {next && (
+                  <button type="button" aria-label="Next image" className={cn(arrow, 'right-1.5 sm:right-3')} onClick={step(next)}>
+                    <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {/* Inside the viewer, so the warning layers over it and keeps focus there. */}
+              {risky.element}
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
+    </>
   );
 }
