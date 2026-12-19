@@ -670,6 +670,16 @@ test.describe('call recording', () => {
     const saving = list.getByRole('listitem').filter({ hasText: 'Saving...' });
     const failed = list.getByRole('listitem').filter({ hasText: 'Not saved' });
     await expect(failed).toBeVisible();
+    // The dialog zooms in as it opens, so measure once its animations have finished.
+    // The Saving spinner turns forever, so only animations that end are waited for.
+    await mia.page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => undefined)),
+      ),
+    );
     const savingDelete = await saving.getByRole('button', { name: 'Delete' }).boundingBox();
     const failedDelete = await failed.getByRole('button', { name: 'Delete' }).boundingBox();
     const reason = await failed.getByText('Not saved', { exact: false }).boundingBox();
