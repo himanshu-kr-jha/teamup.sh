@@ -182,7 +182,10 @@ func (s *Service) sentFiles(ctx context.Context, orgID, userID uuid.UUID, kind s
 		}
 		sql += src
 	}
-	sql = `SELECT * FROM (` + sql + `) s`
+	// The sources' own columns repeat names (a.id, c.id, m.id), so the
+	// subquery names its columns, or "s.id" would be ambiguous.
+	sql = `SELECT * FROM (` + sql + `) s(id, kind, name, size_bytes, content_type, sent_at, sent_where, can_open_source,
+		channel_id, message_id, task_id, comment_id, call_id, object_key)`
 	args := []any{orgID, userID}
 	if id != nil {
 		sql += ` WHERE s.id = $3`
