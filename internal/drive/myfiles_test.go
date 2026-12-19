@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/testsupport"
 )
 
 // MF-1: GET /spaces makes a new member's My files root and returns it; asking
@@ -449,7 +451,7 @@ func TestALargeFileGoesUpInPartsAndIsRecordedByDrive(t *testing.T) {
 	if len(parts) != up.Multipart.PartCount {
 		t.Fatalf("every missing part is signed: %d of %d", len(parts), up.Multipart.PartCount)
 	}
-	body := bytesOf(size)
+	body := testsupport.Genuine("recording.webm", size)
 	offset := int64(0)
 	for _, p := range parts {
 		chunk := body[offset : offset+p.ContentLength]

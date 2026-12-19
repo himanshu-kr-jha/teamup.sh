@@ -82,6 +82,8 @@ func (w *convWorld) directMessage(a, b uuid.UUID) uuid.UUID {
 // attachment's id and object key; the file is not sent yet.
 func (w *convWorld) uploadAttachment(who uuid.UUID, category, refID, name string, body []byte) (uuid.UUID, string) {
 	w.t.Helper()
+	// Made genuine for its name in place, as upload does.
+	testsupport.MakeGenuine(name, body)
 	rec := w.do(who, http.MethodPost, "/api/files/upload-url", map[string]any{
 		"category": category, "refId": refID, "filename": name, "contentType": contentTypeOf(name), "size": len(body),
 	})
@@ -164,7 +166,7 @@ func (w *world) meeting(title string, who ...uuid.UUID) uuid.UUID {
 // calls service records it once its message is sent.
 func (w *world) sendMeetingFile(who, call uuid.UUID, name string, size int) sentFile {
 	w.t.Helper()
-	body := contentOf(name, size)
+	body := testsupport.MakeGenuine(name, contentOf(name, size))
 	key := fmt.Sprintf("org-%s/meetings/%s/20261219T000000Z-%s-%s", w.org.ID, call, uuid.NewString()[:12], name)
 	w.storeAt(key, body)
 	msg := uuid.New()

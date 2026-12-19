@@ -27,6 +27,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { RemoveFileDialog } from '@/features/files/AttachmentChip';
 import { downloadAttachment } from '@/features/files/download';
+import { useRiskyDownload } from '@/features/files/RiskyDownload';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { formatBytes } from '@/features/storage/storage';
 import { quotaRefusal, refreshStorage, storageApi } from '@/features/storage/api';
@@ -96,7 +97,8 @@ function asItem(f: ConversationFile): DriveItem {
     ownerName: 'You',
     updatedAt: f.sentAt,
     updatedByName: '',
-    role: 'viewer',
+    // Your own file: a program's warning before it downloads names nobody to trust.
+    role: 'owner',
     shared: false,
     linkAccess: 'none',
     trashedAt: null,
@@ -130,6 +132,8 @@ export function ConversationsPage() {
   });
   const items = useMemo(() => data ?? [], [data]);
   const [viewing, setViewing] = useState<ConversationFile | null>(null);
+  // A picture opened here steps through the list's other pictures, in its sort order.
+  const listed = useMemo(() => items.map(asItem), [items]);
   const [removing, setRemoving] = useState<ConversationFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null);
@@ -149,8 +153,14 @@ export function ConversationsPage() {
     [kinds]
   );
 
+  // These are the person's own files, but a program still asks first.
+  const risky = useRiskyDownload();
   const download = (f: ConversationFile) =>
-    downloadAttachment(f.id, f.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')));
+    risky.guard(
+      f.name,
+      () => downloadAttachment(f.id, f.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.'))),
+      false
+    );
 
   const saveToMyFiles = async (f: ConversationFile) => {
     if (!spaces) return;
@@ -255,7 +265,12 @@ export function ConversationsPage() {
         </div>
 
         {viewing && (
-          <FileViewer item={asItem(viewing)} siblings={[asItem(viewing)]} onClose={() => setViewing(null)} onGo={() => undefined} />
+          <FileViewer
+            item={asItem(viewing)}
+            siblings={listed}
+            onClose={() => setViewing(null)}
+            onGo={(id) => setViewing(items.find((f) => f.id === id) ?? null)}
+          />
         )}
         <RemoveFileDialog
           open={!!removing}
@@ -265,6 +280,7 @@ export function ConversationsPage() {
           onConfirm={() => void remove()}
         />
         {saved && <SavedToDriveToast folder={saved} onDone={() => setSaved(null)} />}
+        {risky.element}
       </div>
     </FileLinksContext.Provider>
   );

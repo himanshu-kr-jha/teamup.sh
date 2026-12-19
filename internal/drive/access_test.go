@@ -7,6 +7,7 @@ package drive
 // in .scratch/drive/stage-2-test-contract.md.
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/url"
@@ -210,7 +211,10 @@ func TestMF14ADeactivatedMemberReachesNothing(t *testing.T) {
 func TestALinkWorksForAnHourAndServesTheFileSafely(t *testing.T) {
 	w := newWorld(t)
 	root := w.root(w.ann)
-	pdf := w.upload(w.ann, root, "Q4 plan.pdf", []byte("%PDF-1.4 not really"))
+	// A PDF has to really start like one; upload makes the start genuine in
+	// place, so pdfBody is what ends up stored.
+	pdfBody := []byte("%PDF-1.4 not really")
+	pdf := w.upload(w.ann, root, "Q4 plan.pdf", pdfBody)
 	page := w.upload(w.ann, root, "page.html", []byte("<script>alert(1)</script>"))
 
 	rec := w.do(w.ann, http.MethodGet, "/api/drive/items/"+pdf.ID.String()+"/link?inline=1", nil)
@@ -235,7 +239,7 @@ func TestALinkWorksForAnHourAndServesTheFileSafely(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || string(body) != "%PDF-1.4 not really" {
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(body, pdfBody) {
 		t.Errorf("the link serves the bytes: %d %q", resp.StatusCode, body)
 	}
 

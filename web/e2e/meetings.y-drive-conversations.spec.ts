@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { Api } from './support/api';
 import { expect, test } from './support/fixtures';
+import { genuine } from './support/content';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember, iso, passPrejoin } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -89,6 +90,7 @@ async function myFiles(api: Api): Promise<string> {
 
 /** Puts a file into a Drive folder the way the page does: ask, PUT the bytes, complete. */
 async function putDriveFile(api: Api, parentId: string, name: string, bytes: Buffer, contentType: string): Promise<Item> {
+  bytes = genuine(name, bytes);
   const up = await api.post('/drive/uploads', { parentId, filename: name, size: bytes.length, contentType });
   const put = await api.ctx.put(up.uploadUrl, { data: bytes, headers: up.headers });
   if (!put.ok()) throw new Error(`PUT ${name}: ${put.status()} ${await put.text()}`);
@@ -97,6 +99,7 @@ async function putDriveFile(api: Api, parentId: string, name: string, bytes: Buf
 
 /** Uploads a chat file as the composer does: ask for a URL, PUT the bytes, record it. Returns the attachment's id. */
 async function uploadChatFile(api: Api, channelId: string, filename: string, bytes: Buffer, contentType: string): Promise<string> {
+  bytes = genuine(filename, bytes);
   const up = await api.post('/files/upload-url', { category: 'chat', refId: channelId, filename, contentType, size: bytes.length });
   const put = await api.ctx.put(up.uploadUrl, { data: bytes, headers: up.headers });
   if (!put.ok()) throw new Error(`PUT ${filename}: ${put.status()} ${await put.text()}`);

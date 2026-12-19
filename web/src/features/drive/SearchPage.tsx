@@ -29,7 +29,7 @@ export function SearchPage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
-  const download = useDriveDownload();
+  const { download, element: downloadWarning } = useDriveDownload();
   const showUndo = useUndoTrash((s) => s.show);
   const { data, isError, isFetching, refetch } = useDriveSearch(q);
   const items = useMemo(() => data ?? [], [data]);
@@ -143,6 +143,7 @@ export function SearchPage() {
       )}
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
       {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
+      {downloadWarning}
     </div>
   );
 }

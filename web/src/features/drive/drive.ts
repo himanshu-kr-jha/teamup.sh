@@ -141,16 +141,7 @@ export function rangeSelect(order: string[], anchor: string | null, target: stri
   return order.slice(a, b + 1);
 }
 
-/** The pictures before and after id in the folder, for the lightbox's arrows. No wrapping. */
-export function pictureNeighbours(
-  items: { id: string; name: string; kind: 'file' | 'folder' }[],
-  id: string
-): { previous: string | null; next: string | null } {
-  const pictures = items.filter((i) => i.kind === 'file' && viewerFor(i.name) === 'image');
-  const at = pictures.findIndex((p) => p.id === id);
-  if (at < 0) return { previous: null, next: null };
-  return {
-    previous: at > 0 ? pictures[at - 1].id : null,
-    next: at < pictures.length - 1 ? pictures[at + 1].id : null,
-  };
+/** The pictures of a list, in its order: what the image viewer steps through. */
+export function picturesOf<T extends { name: string; kind: 'file' | 'folder' }>(items: readonly T[]): T[] {
+  return items.filter((i) => i.kind === 'file' && viewerFor(i.name) === 'image');
 }

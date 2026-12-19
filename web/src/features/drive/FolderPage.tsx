@@ -13,6 +13,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
+import { useRiskyDownload } from '@/features/files/RiskyDownload';
 import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshDrive, useFolder, useSpaces, type DriveItem } from './api';
 import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
 import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
@@ -50,23 +51,35 @@ export function useDriveSort(): [DriveSort, (sort: DriveSort) => void] {
   return [sort, choose];
 }
 
-/** A file downloads as itself; a folder, or several things at once, as one zip. */
+/**
+ * A file downloads as itself; a folder, or several things at once, as one zip.
+ * A single program, script or document with macros downloads only after a
+ * warning naming its owner; render `element` once where this is used.
+ */
 export function useDriveDownload() {
   const toast = useToast();
-  return useCallback(
+  const { guard, element } = useRiskyDownload();
+  const download = useCallback(
     async (list: DriveItem[]) => {
       if (list.length === 0) return;
       const refused = (message: string) => toast.error(message);
+      const fail = (err: unknown) =>
+        toast.error(apiErrorMessage(err, list.length === 1 ? `Could not download ${list[0].name}.` : 'Could not download those.'));
+      if (list.length === 1 && list[0].kind === 'file') {
+        const file = list[0];
+        guard(file.name, () => downloadDriveFile(file).catch(fail), file.role === 'owner' ? false : file.ownerName);
+        return;
+      }
       try {
-        if (list.length === 1 && list[0].kind === 'file') await downloadDriveFile(list[0]);
-        else if (list.length === 1) await downloadZip({ folderId: list[0].id }, refused);
+        if (list.length === 1) await downloadZip({ folderId: list[0].id }, refused);
         else await downloadZip({ ids: list.map((i) => i.id) }, refused);
       } catch (err) {
-        toast.error(apiErrorMessage(err, list.length === 1 ? `Could not download ${list[0].name}.` : 'Could not download those.'));
+        fail(err);
       }
     },
-    [toast]
+    [toast, guard]
   );
+  return { download, element };
 }
 
 type Open =
@@ -172,7 +185,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const uploadTree = useUploads((s) => s.uploadTree);
   const showUndo = useUndoTrash((s) => s.show);
   const [sort, setSort] = useDriveSort();
-  const download = useDriveDownload();
+  const { download, element: downloadWarning } = useDriveDownload();
   // Folder upload is for a laptop: phone browsers cannot choose a folder.
   const laptop = useMediaQuery('(min-width: 1024px)');
   const setSection = useDriveSection((s) => s.set);
@@ -711,6 +724,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
 
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
       {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
+      {downloadWarning}
 
       {openItem && openItem.kind === 'file' && !openItem.trashedAt && (
         <FileViewer item={openItem} siblings={items} onClose={closeFile} onGo={goTo} />

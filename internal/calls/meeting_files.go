@@ -43,6 +43,9 @@ type MeetingFileStore interface {
 	PresignMeetingFileUpload(ctx context.Context, key string, size int64, contentType string) (url string, headers map[string]string, expiresAt time.Time, err error)
 	// StoredSize is how large what is at key really is; an error if nothing is.
 	StoredSize(ctx context.Context, key string) (int64, error)
+	// VerifyContent refuses, with apperrors.CodeFileMismatch, a file shown in
+	// place that is not what its name says.
+	VerifyContent(ctx context.Context, key, name string, size int64, outcome string) error
 	// PresignMeetingFileRead is a link to read key for expiry, shown in place
 	// when inline and safe to, and otherwise downloaded under filename.
 	PresignMeetingFileRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
@@ -317,6 +320,14 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 			// The signed length should have kept it out; if it is here, it does not stay.
 			s.discardChatFile(ctx, f.ID, f.key)
 			return nil, tooLarge(f.Filename, size, limit)
+		}
+		// Shown in place only if it really is what its name says; one that is
+		// not is thrown away, since nobody may ever open it.
+		if err := s.meetingFiles.VerifyContent(ctx, f.key, f.Filename, size, "sent"); err != nil {
+			if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+				s.discardChatFile(ctx, f.ID, f.key)
+			}
+			return nil, err
 		}
 		f.SizeBytes = size
 		out = append(out, f)

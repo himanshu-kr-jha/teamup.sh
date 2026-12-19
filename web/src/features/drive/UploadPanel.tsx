@@ -56,7 +56,8 @@ function Row({ row, onCancel }: { row: UploadRow; onCancel: () => void }) {
         </div>
       )}
       {row.status === 'failed' && (
-        <p data-testid="upload-error" className="break-anywhere text-xs text-destructive">
+        // Indented past the status icon, so the reason starts under the name it is about.
+        <p data-testid="upload-error" className="break-anywhere pl-6 text-xs text-destructive">
           {row.error}
           {row.quota && (
             <>

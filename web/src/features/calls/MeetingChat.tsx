@@ -24,13 +24,15 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
-import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { AttachmentChip, type SentBy } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { pastedAttachments } from '@/features/files/pasted';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { putBlob } from '@/features/files/useUpload';
+import { assertContentMatches, contentRefusal } from '@/features/files/contentCheck';
 import { Button } from '@/shared/components/ui/button';
 import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
@@ -372,6 +374,11 @@ interface Uploads {
   remove: (file: StagedFile) => void;
   /** Forgets the staged files once they are sent with a message. */
   sent: () => void;
+  /**
+   * The server refused to send a staged file for not being what its name
+   * says, and threw it away: it leaves the tray, and the words are said.
+   */
+  refusedOnSend: (filename: string, message: string) => void;
   dismissProblem: () => void;
 }
 
@@ -410,6 +417,17 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
           setProblem(refusal);
           setProblemIsStorage(false);
           continue;
+        }
+        // An obvious fake (a page named .png) is refused before a byte is sent.
+        try {
+          await assertContentMatches(file, 'sent');
+        } catch (err) {
+          const fake = contentRefusal(err);
+          if (fake) {
+            setProblem(fake.message);
+            setProblemIsStorage(false);
+            continue;
+          }
         }
         const contentType = file.type || 'application/octet-stream';
         setUploading({ name: file.name, percent: 0 });
@@ -467,6 +485,13 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
     setStaged([]);
   }, []);
 
+  const refusedOnSend = useCallback((filename: string, message: string) => {
+    stagedRef.current = stagedRef.current.filter((f) => f.filename !== filename);
+    setStaged(stagedRef.current);
+    setProblem(message);
+    setProblemIsStorage(false);
+  }, []);
+
   return {
     enabled: maxFileBytes > 0,
     staged,
@@ -476,6 +501,7 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
     add,
     remove,
     sent,
+    refusedOnSend,
     dismissProblem: () => setProblem(''),
   };
 }
@@ -540,6 +566,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
       </p>
       <div className="relative flex min-h-0 flex-1 flex-col" {...drop.zoneProps}>
         <DropOverlay show={drop.dragging} label="Drop to share with everyone in the call" testId="meeting-chat-drop" />
+        {/* The call's pictures, stepped through in one viewer, oldest first. */}
+        <ImageGallery>
         <ol
           ref={list}
           className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
@@ -566,6 +594,7 @@ function ChatPanel({ chat }: { chat: ChatState }) {
             />
           ))}
         </ol>
+        </ImageGallery>
         <div ref={composer} className="shrink-0">
           <Composer
             uploads={uploads}
@@ -615,7 +644,11 @@ function Composer({
       setText('');
       uploads.sent();
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not send the message.'));
+      // A file that is not what its name says was thrown away by the server:
+      // said under the box, where the file was, and the rest can still go.
+      const fake = contentRefusal(err);
+      if (fake) uploads.refusedOnSend(fake.filename, fake.message);
+      else toast.error(apiErrorMessage(err, 'Could not send the message.'));
     } finally {
       setSending(false);
       box.current?.focus();
@@ -800,6 +833,7 @@ function ChatBubble({
         {!!m.files?.length && (
           <ChatFiles
             files={m.files}
+            from={{ name: mine ? 'You' : m.senderName, at: m.createdAt, mine }}
             spaced={!!m.content}
             onRemove={onRemoveFile ? (fileId) => onRemoveFile(m.id, fileId) : undefined}
             member={member}
@@ -827,8 +861,10 @@ function ChatFiles({
   spaced,
   onRemove,
   member,
+  from,
 }: {
   files: MeetingChatFile[];
+  from: SentBy;
   spaced: boolean;
   onRemove?: (fileId: string) => Promise<void>;
   member: boolean;
@@ -845,6 +881,7 @@ function ChatFiles({
           }
           onRemove={onRemove && !f.removed ? () => onRemove(f.id) : undefined}
           saveTo={member && !f.removed ? { kind: 'meetings', id: f.id } : undefined}
+          from={from}
         />
       ))}
     </div>
@@ -859,11 +896,13 @@ export function ChatTranscript({ callId, messages }: { callId: string; messages:
   }, [callId]);
   return (
     <FileLinksContext.Provider value={links}>
-      <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
-        {messages.map((m, i) => (
-          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} member testId="call-log-chat-message" />
-        ))}
-      </ol>
+      <ImageGallery>
+        <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
+          {messages.map((m, i) => (
+            <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} member testId="call-log-chat-message" />
+          ))}
+        </ol>
+      </ImageGallery>
     </FileLinksContext.Provider>
   );
 }

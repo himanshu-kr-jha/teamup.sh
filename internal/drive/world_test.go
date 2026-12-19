@@ -384,9 +384,12 @@ func (w *world) complete(who, upload uuid.UUID) *httptest.ResponseRecorder {
 }
 
 // upload puts a file into a folder the way the browser does: ask, PUT,
-// complete. It answers the recorded item.
+// complete. It answers the recorded item. A file of a kind shown in place
+// has to really be that kind, so body's start is made genuine for name, in
+// place: the caller's slice holds exactly what was stored.
 func (w *world) upload(who, parent uuid.UUID, name string, body []byte) itemJSON {
 	w.t.Helper()
+	testsupport.MakeGenuine(name, body)
 	rec := w.ask(who, parent, name, int64(len(body)))
 	expectCode(w.t, rec, http.StatusCreated, "POST /drive/uploads "+name)
 	up := decode[uploadJSON](w.t, rec)
@@ -455,7 +458,7 @@ func (w *world) foreignFile(folder, owner uuid.UUID, name string, size int) uuid
 	w.t.Helper()
 	id := uuid.New()
 	key := fmt.Sprintf("org-%s/drive/%s/20261218T000000Z-%s-%s", w.org.ID, id, uuid.NewString()[:12], name)
-	w.storeAt(key, bytesOf(size))
+	w.storeAt(key, testsupport.Genuine(name, size))
 	w.exec(`
 		INSERT INTO drive_items (id, org_id, space_kind, space_user_id, parent_id, kind, name, owner_id, object_key,
 		                         content_type, size_bytes, created_by, updated_by)

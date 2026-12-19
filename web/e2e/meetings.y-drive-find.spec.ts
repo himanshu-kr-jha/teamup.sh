@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type JSHandle, type Locator, type Page } from '@playwright/test';
 import { Api } from './support/api';
+import { genuine } from './support/content';
 import { expect, test } from './support/fixtures';
 import { ensureMember } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -58,6 +59,7 @@ async function newFolder(api: Api, parentId: string, name: string): Promise<Item
 
 /** Puts a file into a folder the way the page does: ask, PUT the bytes, complete. */
 async function putFile(api: Api, parentId: string, name: string, bytes: Buffer, contentType = 'text/plain'): Promise<Item> {
+  bytes = genuine(name, bytes);
   const up = await api.post('/drive/uploads', { parentId, filename: name, size: bytes.length, contentType });
   const put = await api.ctx.put(up.uploadUrl, { data: bytes, headers: up.headers });
   if (!put.ok()) throw new Error(`PUT ${name}: ${put.status()} ${await put.text()}`);

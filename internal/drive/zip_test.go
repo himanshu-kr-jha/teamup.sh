@@ -294,7 +294,7 @@ func TestFS7AViewerOfASharedFolderGetsItsZip(t *testing.T) {
 	if got := strings.Join(z.files(), "|"); got != "Inner/notes.txt|plan.pdf" {
 		t.Errorf("FS-7: Bob's zip holds the folder's live files and nothing else: %s", got)
 	}
-	if !bytes.Equal(z.entries["plan.pdf"], bytesOf(300)) || !bytes.Equal(z.entries["Inner/notes.txt"], bytesOf(40)) {
+	if !bytes.Equal(z.entries["plan.pdf"], testsupport.Genuine("plan.pdf", 300)) || !bytes.Equal(z.entries["Inner/notes.txt"], bytesOf(40)) {
 		t.Errorf("FS-7: Bob's zip has the files byte for byte")
 	}
 

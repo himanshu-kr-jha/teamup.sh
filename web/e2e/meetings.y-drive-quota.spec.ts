@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { apiAs, ensureMember, idOf, iso, passPrejoin } from './support/meetings';
+import { genuine } from './support/content';
 import { PASSWORD } from './support/people';
 
 // TeamUp Drive, stage 1: quotas and usage, and removing a file you sent
@@ -60,6 +61,7 @@ async function setQuota(admin: Api, userId: string, quota: number | 'default' | 
 
 /** Uploads a file the way the browser does: ask for a URL, PUT the bytes, record it. Returns the attachment's id. */
 async function upload(api: Api, category: 'chat' | 'tasks', refId: string, filename: string, bytes: Buffer, contentType = 'application/pdf'): Promise<string> {
+  bytes = genuine(filename, bytes);
   const up = await api.post('/files/upload-url', { category, refId, filename, contentType, size: bytes.length });
   const put = await api.ctx.put(up.uploadUrl, { data: bytes, headers: up.headers });
   if (!put.ok()) throw new Error(`PUT ${filename}: ${put.status()} ${await put.text()}`);
@@ -219,7 +221,7 @@ test.describe('Drive stage 1: storage', () => {
     await page.locator('input[type="file"][aria-label="Attach a file"]').setInputFiles({
       name: 'blocked.pdf',
       mimeType: 'application/pdf',
-      buffer: Buffer.alloc(3000, 'b'),
+      buffer: genuine('blocked.pdf', Buffer.alloc(3000, 'b')),
     });
     const refusal = page.getByTestId('upload-refusal');
     await expect(refusal).toContainText(`You have used all ${formatBytes(usedBytes)} of your storage, so new files cannot be uploaded.`);
@@ -456,7 +458,7 @@ test.describe('Drive stage 1: storage', () => {
       await chat(olivia.page).getByTestId('meeting-chat-file-input').setInputFiles({
         name: `deck-${stamp}.pdf`,
         mimeType: 'application/pdf',
-        buffer: Buffer.alloc(4000, 'd'),
+        buffer: genuine(`deck-${stamp}.pdf`, Buffer.alloc(4000, 'd')),
       });
       await expect(chat(olivia.page).getByRole('list', { name: 'Files to send' }).getByRole('listitem')).toHaveCount(1, { timeout: 20_000 });
       await chat(olivia.page).getByLabel('Message to everyone in the call').fill(`the deck ${stamp}`);

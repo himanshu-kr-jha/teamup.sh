@@ -26,6 +26,28 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-19-viewer',
+    date: '2026-12-19',
+    title: 'Step through pictures, and safer files',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Step through pictures',
+        body: 'An opened picture now shows where it is among the others, such as 3 of 12. Go to the next or previous one with the arrows, the arrow keys, or a swipe on a phone, through every picture in the chat, thread, task comments, meeting chat or Drive folder you opened it from. Who sent it and when are shown under its name.',
+      },
+      {
+        area: 'app',
+        title: 'Files are what they say they are',
+        body: 'A file named as a picture, video, sound or PDF that is really something else is refused when it is sent or added to Drive, and the sender is told why. It is removed at once, so nobody can open it.',
+      },
+      {
+        area: 'app',
+        title: 'Programs ask before they download',
+        body: 'Downloading a program, a script or a document with macros, such as setup.exe or Budget.xlsm, first says what it is and who sent it, and downloads only once you choose Download anyway. Such files can still be shared, since a team may need them.',
+      },
+    ],
+  },
+  {
     id: '2026-12-19-teams',
     date: '2026-12-19',
     title: 'Drive: team folders, conversations and leavers',

@@ -21,6 +21,7 @@ import { channelsApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
@@ -76,6 +77,9 @@ export function ChannelSettingsDialog({
   // A file its sender removed has nothing left to show among what was shared.
   const media = (mediaData?.data ?? []).filter((a: { removed?: boolean }) => !a.removed);
   const orgUsers = usersData?.data ?? [];
+  // A file says only who uploaded it; the viewer names them beside the picture.
+  const uploader = (id: string | undefined) =>
+    members.find((m: any) => m.userId === id)?.name ?? orgUsers.find((u: any) => u.id === id)?.name;
   const candidates = orgUsers.filter((u: any) => !members.some((m: any) => m.userId === u.id));
 
   const refreshMembers = () =>
@@ -157,16 +161,22 @@ export function ChannelSettingsDialog({
               {!mediaLoading && media.length === 0 && (
                 <p className="text-sm text-muted-foreground">Nothing has been shared here yet.</p>
               )}
-              <ul className="max-h-72 space-y-2 overflow-y-auto">
-                {media.map((a: any) => (
-                  <li key={a.id} className="flex items-center justify-between gap-2">
-                    <AttachmentChip attachment={a} />
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {a.createdAt ? formatRelativeTime(a.createdAt) : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {/* The channel's pictures, stepped through in one viewer as listed. */}
+              <ImageGallery>
+                <ul className="max-h-72 space-y-2 overflow-y-auto">
+                  {media.map((a: any) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2">
+                      <AttachmentChip
+                        attachment={a}
+                        from={{ name: a.userName ?? uploader(a.uploadedBy), at: a.createdAt, mine: a.uploadedBy === user?.id }}
+                      />
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {a.createdAt ? formatRelativeTime(a.createdAt) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </ImageGallery>
             </TabsContent>
           </Tabs>
         </DialogContent>
