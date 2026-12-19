@@ -49,7 +49,11 @@ const DialogContent = React.forwardRef<
         // One column that may shrink to the dialog's width: a grid track is otherwise as
         // wide as its widest unbreakable child, and a long name pushed the whole dialog
         // past a phone's edge, where it scrolled sideways and cut off its right side.
-        'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg sm:w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 gap-4',
+        // Centred by its margins, not by a transform: the opening animation's keyframe
+        // sets a transform of its own, which replaced -translate-x/y-1/2 while it ran,
+        // so every dialog slid in from the screen's middle to the bottom right of it,
+        // and on a phone it ran off the right edge for that moment.
+        'fixed inset-0 z-50 m-auto grid h-fit w-full max-w-lg sm:w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] gap-4',
         'border border-border bg-background p-6 shadow-lg sm:rounded-lg',
         'max-h-[90vh] overflow-y-auto overflow-x-hidden',
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
