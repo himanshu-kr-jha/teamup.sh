@@ -142,8 +142,14 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       for (const name of [alpha.name, beta.name, 'Organization']) {
         const link = phoneNav.getByRole('link', { name, exact: true });
         await link.scrollIntoViewIfNeeded();
-        await expect(link).toBeInViewport({ ratio: 1 });
+        // Shown whole inside the row that scrolls: its edges may differ from the row's only by subpixel rounding,
+        // which is why this is measured rather than asked of toBeInViewport({ ratio: 1 }).
         const box = (await link.boundingBox())!;
+        const row = (await phoneNav.locator('[data-scroll-x]').boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(row.x - 0.5);
+        expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+        expect(box.y).toBeGreaterThanOrEqual(row.y - 0.5);
+        expect(box.y + box.height).toBeLessThanOrEqual(row.y + row.height + 0.5);
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
       }
