@@ -26,21 +26,9 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-21-leavers',
-    date: '2026-12-21',
-    title: 'Drive: a leaver\'s files are handed over',
-    changes: [
-      {
-        area: 'drive',
-        title: 'Nothing is lost when somebody leaves',
-        body: 'Deactivating a member on Organization, Members now asks who should have their Drive files, their manager by default, and says how many files there are and how much they hold. Their My files moves into that person\'s My files as a folder named after them, trash included, and files they kept in team or shared folders stay where they are and become that person\'s. Links and sharing keep working, and the receiver is told with a notification. If the receiver would then be over their storage, the dialog says so first.',
-      },
-    ],
-  },
-  {
-    id: '2026-12-20-drive',
-    date: '2026-12-20',
-    title: 'Drive: team folders, and files from your conversations',
+    id: '2026-12-19-teams',
+    date: '2026-12-19',
+    title: 'Drive: team folders, conversations and leavers',
     changes: [
       {
         area: 'drive',
@@ -57,6 +45,11 @@ export const RELEASES: Release[] = [
         area: 'drive',
         title: 'A deleted team\'s files are kept',
         body: 'Deleting a team on the Teams screen asks who should have its folder, the team\'s manager by default, and says how many files it holds. The folder moves into that person\'s My files as "Sales (team folder)", with every file still its owner\'s, and they are told with a notification. An empty team folder is simply removed.',
+      },
+      {
+        area: 'drive',
+        title: 'Nothing is lost when somebody leaves',
+        body: 'Deactivating a member on Organization, Members now asks who should have their Drive files, their manager by default, and says how many files there are and how much they hold. Their My files moves into that person\'s My files as a folder named after them, trash included, and files they kept in team or shared folders stay where they are and become that person\'s. Links and sharing keep working, and the receiver is told with a notification. If the receiver would then be over their storage, the dialog says so first.',
       },
       {
         area: 'drive',
