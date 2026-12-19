@@ -120,8 +120,11 @@ export function FormDialog({
             {children && <div className="space-y-4">{children}</div>}
 
             {/* Stays at the bottom of a dialog taller than a phone's screen, so the
-              button is there to press without scrolling past the whole form. */}
-            <DialogFooter className="sticky -bottom-6 z-10 -mx-6 -mb-6 bg-background px-6 pb-6 pt-3">
+              button is there to press without scrolling past the whole form. Its
+              negative bottom margin is marked important because the form's
+              space-y sets every later child's bottom margin to 0, which left
+              twice the padding under the buttons. */}
+            <DialogFooter className="sticky -bottom-6 z-10 -mx-6 !-mb-6 bg-background px-6 pb-6 pt-3">
               <Button
                 type="button"
                 variant="outline"
