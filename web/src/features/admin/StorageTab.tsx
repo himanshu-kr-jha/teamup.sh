@@ -229,19 +229,20 @@ function TeamsCard() {
               <div
                 key={t.teamId}
                 data-testid="storage-team"
-                className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm md:grid-cols-[minmax(0,2fr)_6rem_9rem_9rem] md:rounded-none md:border-0 md:px-3 md:py-2"
+                className="grid min-w-0 grid-cols-[repeat(3,auto)] justify-between gap-x-3 gap-y-1 rounded-lg border border-border p-3 text-sm md:grid-cols-[minmax(0,2fr)_6rem_9rem_9rem] md:justify-normal md:rounded-none md:border-0 md:px-3 md:py-2"
               >
-                <span className="col-span-2 min-w-0 truncate font-medium md:col-span-1">{t.name}</span>
-                <span>
-                  <span className="text-muted-foreground md:hidden">Members </span>
+                <span className="col-span-3 w-0 min-w-full truncate font-medium md:col-span-1">{t.name}</span>
+                {/* On a phone each number has its name above it, three side by side, so a number never breaks from its name. */}
+                <span className="min-w-0">
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground md:hidden">Members </span>
                   {t.memberCount}
                 </span>
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground md:hidden">Members’ usage </span>
+                <span className="min-w-0 tabular-nums">
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground md:hidden">Members’ usage </span>
                   {formatBytes(t.membersUsedBytes)}
                 </span>
-                <span className="tabular-nums">
-                  <span className="text-muted-foreground md:hidden">Team folder </span>
+                <span className="min-w-0 tabular-nums">
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground md:hidden">Team folder </span>
                   {formatBytes(t.teamFolderBytes)}
                 </span>
               </div>
