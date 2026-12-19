@@ -259,7 +259,7 @@ export function DriveShell() {
             <div className="flex min-w-0 items-center gap-1 lg:block">
               <div
                 data-scroll-x
-                className="-ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pl-2 lg:ml-0 lg:mt-4 lg:flex-col lg:items-stretch lg:overflow-visible lg:pl-0"
+                className="-ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pl-2 pr-2 lg:ml-0 lg:mt-4 lg:flex-col lg:items-stretch lg:overflow-visible lg:pl-0 lg:pr-0"
               >
                 {teams.length > 0 && (
                   <h2 className="sr-only lg:not-sr-only lg:px-3 lg:pb-1 lg:text-xs lg:font-medium lg:uppercase lg:tracking-wide lg:text-muted-foreground">
