@@ -248,7 +248,7 @@ export function ForwardDialog({
         </ul>
 
         <DialogFooter className="gap-2 sm:items-center">
-          <span className="mr-auto text-xs text-muted-foreground">
+          <span className="order-last mr-auto text-xs text-muted-foreground sm:order-none">
             {chosen.length === 0
               ? 'Pick one or more'
               : chosen.length >= MAX_FORWARD_TARGETS

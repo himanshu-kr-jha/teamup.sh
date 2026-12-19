@@ -222,7 +222,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
         )}
 
         <DialogFooter className="gap-2 sm:items-center">
-          <span className="mr-auto text-xs text-muted-foreground">
+          <span className="order-last mr-auto text-xs text-muted-foreground sm:order-none">
             {places === 0 ? 'Pick one or more' : full ? `${MAX_FORWARD_TARGETS} at most` : `${places} chosen`}
           </span>
           <Button variant="outline" onClick={onClose} disabled={busy}>
