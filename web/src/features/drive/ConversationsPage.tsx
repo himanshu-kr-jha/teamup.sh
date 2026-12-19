@@ -27,6 +27,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { RemoveFileDialog } from '@/features/files/AttachmentChip';
 import { downloadAttachment } from '@/features/files/download';
+import { useRiskyDownload } from '@/features/files/RiskyDownload';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { formatBytes } from '@/features/storage/storage';
 import { quotaRefusal, refreshStorage, storageApi } from '@/features/storage/api';
@@ -149,8 +150,12 @@ export function ConversationsPage() {
     [kinds]
   );
 
+  // These are the person's own files, but a program still asks first.
+  const risky = useRiskyDownload();
   const download = (f: ConversationFile) =>
-    downloadAttachment(f.id, f.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')));
+    risky.guard(f.name, () =>
+      downloadAttachment(f.id, f.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')))
+    );
 
   const saveToMyFiles = async (f: ConversationFile) => {
     if (!spaces) return;
@@ -265,6 +270,7 @@ export function ConversationsPage() {
           onConfirm={() => void remove()}
         />
         {saved && <SavedToDriveToast folder={saved} onDone={() => setSaved(null)} />}
+        {risky.element}
       </div>
     </FileLinksContext.Provider>
   );

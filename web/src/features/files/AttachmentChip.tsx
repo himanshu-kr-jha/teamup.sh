@@ -16,6 +16,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { ImageLightbox, type LightboxImage } from './ImageLightbox';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
+import { useRiskyDownload } from './RiskyDownload';
 import { useFileLinks } from './fileLinks';
 import { humanSize } from './size';
 import { VoicePlayer } from './VoicePlayer';
@@ -54,16 +55,20 @@ export function RemovedAttachment() {
 /**
  * The file in its place, with its menu: Download, Save to Drive for a member
  * who can open it (`saveTo`, never a guest), and Remove file for the person
- * who sent it (`onRemove`), which asks first and cannot be undone.
+ * who sent it (`onRemove`), which asks first and cannot be undone. A program,
+ * a script or a document with macros downloads only after a warning that
+ * names `from`, who sent it, when known.
  */
 export function AttachmentChip({
   attachment,
   onRemove,
   saveTo,
+  from,
 }: {
   attachment: Attachment;
   onRemove?: () => Promise<void>;
   saveTo?: SaveSource;
+  from?: string | null;
 }) {
   if (attachment.removed) return <RemovedAttachment />;
   const file: StoredFile = {
@@ -76,9 +81,9 @@ export function AttachmentChip({
   return (
     <span className="group/chip inline-flex max-w-full items-start gap-1">
       <span className="min-w-0 max-w-full">
-        <StoredFileChip attachment={file} />
+        <StoredFileChip attachment={file} from={from} />
       </span>
-      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} />
+      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} from={from} />
     </span>
   );
 }
@@ -132,9 +137,20 @@ interface StoredFile {
   sizeBytes: number;
 }
 
-function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () => Promise<void>; saveTo?: SaveSource }) {
+function FileMenu({
+  file,
+  onRemove,
+  saveTo,
+  from,
+}: {
+  file: StoredFile;
+  onRemove?: () => Promise<void>;
+  saveTo?: SaveSource;
+  from?: string | null;
+}) {
   const toast = useToast();
   const links = useFileLinks();
+  const risky = useRiskyDownload();
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const saving = useSaveToDrive(saveTo, file.filename);
@@ -169,8 +185,13 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
         <DropdownMenuContent align="end">
           <DropdownMenuItem
             onSelect={() => {
-              downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
-                toast.error(apiErrorMessage(err, 'Could not download that file.'))
+              risky.guard(
+                file.filename,
+                () =>
+                  downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
+                    toast.error(apiErrorMessage(err, 'Could not download that file.'))
+                  ),
+                from
               );
             }}
           >
@@ -201,6 +222,7 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
         />
       )}
       {saving.element}
+      {risky.element}
     </>
   );
 }
@@ -214,7 +236,25 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
  * download button of their own. URLs are fetched when needed rather than up front: they are
  * presigned and expire.
  */
-function StoredFileChip({ attachment }: { attachment: StoredFile }) {
+function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: string | null }) {
+  const risky = useRiskyDownload();
+  return (
+    <>
+      <StoredFileBody attachment={attachment} from={from} guard={risky.guard} />
+      {risky.element}
+    </>
+  );
+}
+
+function StoredFileBody({
+  attachment,
+  from,
+  guard,
+}: {
+  attachment: StoredFile;
+  from?: string | null;
+  guard: ReturnType<typeof useRiskyDownload>['guard'];
+}) {
   const toast = useToast();
   const links = useFileLinks();
   const [busy, setBusy] = useState(false);
@@ -230,13 +270,17 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
   const playable = isAudio || isVideo;
   const isPdf = !isImage && !playable && isPdfFile(attachment);
 
-  const download = async () => {
-    try {
-      await downloadAttachment(attachment.objectKey, attachment.filename, links);
-    } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not download that file.'));
-    }
-  };
+  // The type a file was sent with is the sender's word, so even a "picture"
+  // asks first when its name says it is a program.
+  const download = () =>
+    guard(
+      attachment.filename,
+      () =>
+        downloadAttachment(attachment.objectKey, attachment.filename, links).catch((err) =>
+          toast.error(apiErrorMessage(err, 'Could not download that file.'))
+        ),
+      from
+    );
 
   // A picture is fetched as soon as it is on screen: showing a button that
   // says "image.png" and making somebody click it to find out what it is
@@ -263,23 +307,35 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
       setReading({ objectKey: attachment.objectKey, filename: attachment.filename });
       return;
     }
+    // A program or a script is saved only once its warning has been read.
+    if (!isImage) {
+      guard(attachment.filename, () => void saveWithSpinner(), from);
+      return;
+    }
     setBusy(true);
     try {
-      if (isImage) {
-        setEnlarged({
-          objectKey: attachment.objectKey,
-          filename: attachment.filename,
-          url: await links(attachment, true),
-        });
-      } else {
-        // Saved where you are rather than opened in a new tab: a tab opened
-        // once the address has come back is no longer the click's, and
-        // browsers, phones and the installed app above all, block it as a
-        // popup without a word, so the file simply never arrived.
-        await downloadAttachment(attachment.objectKey, attachment.filename, links);
-      }
+      setEnlarged({
+        objectKey: attachment.objectKey,
+        filename: attachment.filename,
+        url: await links(attachment, true),
+      });
     } catch (err) {
-      toast.error(apiErrorMessage(err, isImage ? 'Could not open that file.' : 'Could not download that file.'));
+      toast.error(apiErrorMessage(err, 'Could not open that file.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveWithSpinner = async () => {
+    setBusy(true);
+    try {
+      // Saved where you are rather than opened in a new tab: a tab opened
+      // once the address has come back is no longer the click's, and
+      // browsers, phones and the installed app above all, block it as a
+      // popup without a word, so the file simply never arrived.
+      await downloadAttachment(attachment.objectKey, attachment.filename, links);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not download that file.'));
     } finally {
       setBusy(false);
     }

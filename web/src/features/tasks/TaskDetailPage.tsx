@@ -155,6 +155,7 @@ function TaskDetailView() {
     progress: uploadProgress,
     error: uploadError,
     refusal: uploadRefusal,
+    refusalKind: uploadRefusalKind,
     clearRefusal,
   } = useUpload('tasks', taskId ?? '');
   /** Uploads one file after another, each with its own progress, and stages them for the comment. */
@@ -609,7 +610,7 @@ function TaskDetailView() {
                       autoFocus
                     />
 
-                    {uploadRefusal && <UploadRefusal text={uploadRefusal} onDismiss={clearRefusal} />}
+                    {uploadRefusal && <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />}
 
                     <StagedFiles
                       sendWord="Post comment"
@@ -951,6 +952,7 @@ function CommentList({ taskId }: { taskId: string }) {
                     attachment={a}
                     onRemove={comment.userId === user?.id && !a.removed ? () => removeFile(a.id) : undefined}
                     saveTo={!a.removed ? { kind: 'tasks', id: a.id } : undefined}
+                    from={comment.userName}
                   />
                 ))}
               </div>

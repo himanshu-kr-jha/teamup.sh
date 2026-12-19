@@ -10,6 +10,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { downloadAttachment } from '@/features/files/download';
 import { useFileLinks } from '@/features/files/fileLinks';
+import { useRiskyDownload } from '@/features/files/RiskyDownload';
 import type { DriveItem } from './api';
 import { pictureNeighbours, viewerFor } from './drive';
 
@@ -31,17 +32,24 @@ function useInlineLink(item: DriveItem, enabled: boolean) {
   });
 }
 
+/** Saves a file, after a warning naming its owner when it is a program or a script; render `element`. */
 function useDownload() {
   const toast = useToast();
   const links = useFileLinks();
-  return (item: DriveItem) =>
-    downloadAttachment(item.id, item.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.')));
+  const risky = useRiskyDownload();
+  const download = (item: DriveItem) =>
+    risky.guard(
+      item.name,
+      () => downloadAttachment(item.id, item.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.'))),
+      item.ownerName
+    );
+  return { download, element: risky.element };
 }
 
 /** Audio or video, played over the page. */
 function MediaViewer({ item, kind, onClose }: { item: DriveItem; kind: 'audio' | 'video'; onClose: () => void }) {
   const { data: url, isError } = useInlineLink(item, true);
-  const download = useDownload();
+  const { download, element: warning } = useDownload();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -80,13 +88,14 @@ function MediaViewer({ item, kind, onClose }: { item: DriveItem; kind: 'audio' |
           <audio src={url} controls className="w-full max-w-md" onClick={(e) => e.stopPropagation()} />
         )}
       </div>
+      {warning}
     </div>
   );
 }
 
 /** Anything not shown in place: what it is, and Download. */
 function FilePanel({ item, onClose }: { item: DriveItem; onClose: () => void }) {
-  const download = useDownload();
+  const { download, element: warning } = useDownload();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md">
@@ -115,6 +124,8 @@ function FilePanel({ item, onClose }: { item: DriveItem; onClose: () => void }) 
             Download
           </Button>
         </div>
+        {/* Inside this dialog, so the warning layers over it rather than behind its focus trap. */}
+        {warning}
       </DialogContent>
     </Dialog>
   );

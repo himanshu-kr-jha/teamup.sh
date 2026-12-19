@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { filesApi, type MultipartUpload, type PartUpload } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { assertContentMatches, contentRefusal } from './contentCheck';
 import { humanSize } from './size';
+
+/** Why an upload was refused where it was tried: storage is full, or the file is not what its name says. */
+export type RefusalKind = 'quota' | 'mismatch';
 
 export interface UploadedFile {
   /** The attachment row's id — what binds the file to a message when sent. */
@@ -119,6 +123,9 @@ export async function uploadFile(
   file: File,
   onProgress: (pct: number) => void = () => {}
 ): Promise<UploadedFile> {
+  // An obvious fake (a page named .png) is refused before a byte is sent; the
+  // server checks every upload again once it lands.
+  await assertContentMatches(file, 'sent');
   const limits = await uploadLimits();
   if (file.size > limits.maxUploadBytes) {
     throw new Error(
@@ -147,13 +154,23 @@ export function useUpload(category: string, refId: string) {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
-  // A file that does not fit the person's storage is said where they tried,
-  // with the way to their storage, rather than as a toast that goes away.
+  // A file that does not fit the person's storage, or is not what its name
+  // says, is said where they tried rather than as a toast that goes away.
   const [refusal, setRefusal] = useState('');
+  const [refusalKind, setRefusalKind] = useState<RefusalKind>('quota');
+  // A fake stays said while the files picked with it go up, until dismissed:
+  // otherwise the next file's success would wipe the only word on why it is
+  // missing. A full storage is worth saying again only if it still is.
+  const kindRef = useRef<RefusalKind>('quota');
+  const refuse = (text: string, kind: RefusalKind) => {
+    kindRef.current = kind;
+    setRefusalKind(kind);
+    setRefusal(text);
+  };
 
   const upload = async (file: File): Promise<UploadedFile | null> => {
     setError('');
-    setRefusal('');
+    if (kindRef.current === 'quota') setRefusal('');
     setProgress(0);
     try {
       const uploaded = await uploadFile(category, refId, file, setProgress);
@@ -161,9 +178,12 @@ export function useUpload(category: string, refId: string) {
       return uploaded;
     } catch (err) {
       const full = quotaRefusal(err);
+      const fake = contentRefusal(err);
       if (full) {
-        setRefusal(full);
+        refuse(full, 'quota');
         refreshStorage(queryClient);
+      } else if (fake) {
+        refuse(fake.message, 'mismatch');
       } else {
         setError(apiErrorMessage(err, 'Could not upload that file.'));
       }
@@ -173,7 +193,18 @@ export function useUpload(category: string, refId: string) {
     }
   };
 
-  return { upload, progress, error, clearError: () => setError(''), refusal, clearRefusal: () => setRefusal('') };
+  return {
+    upload,
+    progress,
+    error,
+    clearError: () => setError(''),
+    refusal,
+    refusalKind,
+    clearRefusal: () => {
+      kindRef.current = 'quota';
+      setRefusal('');
+    },
+  };
 }
 
 // ── One PUT ──────────────────────────────────────────────────────────────

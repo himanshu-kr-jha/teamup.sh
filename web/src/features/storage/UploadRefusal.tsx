@@ -1,27 +1,45 @@
 import { Link } from 'react-router-dom';
-import { HardDrive, X } from 'lucide-react';
+import { FileWarning, HardDrive, X } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
 /**
- * Where an upload was tried, why it did not fit: the server's own words, and
- * the way to the person's storage.
+ * Where an upload was tried, why it was refused, in the server's own words:
+ * it did not fit, with the way to the person's storage, or (`kind` mismatch)
+ * the file is not what its name says.
  */
-export function UploadRefusal({ text, onDismiss, className }: { text: string; onDismiss?: () => void; className?: string }) {
+export function UploadRefusal({
+  text,
+  onDismiss,
+  className,
+  kind = 'quota',
+}: {
+  text: string;
+  onDismiss?: () => void;
+  className?: string;
+  kind?: 'quota' | 'mismatch';
+}) {
+  const Icon = kind === 'mismatch' ? FileWarning : HardDrive;
   return (
     <div
       role="alert"
       data-testid="upload-refusal"
+      data-kind={kind}
       className={cn(
         'flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-900 dark:text-red-100',
         className
       )}
     >
-      <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
       <p className="min-w-0 flex-1 break-anywhere">
-        {text}{' '}
-        <Link to="/settings?tab=storage" className="whitespace-nowrap font-medium underline underline-offset-2">
-          See storage
-        </Link>
+        {text}
+        {kind === 'quota' && (
+          <>
+            {' '}
+            <Link to="/settings?tab=storage" className="whitespace-nowrap font-medium underline underline-offset-2">
+              See storage
+            </Link>
+          </>
+        )}
       </p>
       {onDismiss && (
         <button

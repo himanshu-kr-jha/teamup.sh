@@ -29,7 +29,7 @@ export function SharedPage() {
 
   const open = (item: SharedItem) => void navigate(item.kind === 'folder' ? `/drive/folder/${item.id}` : `/drive/f/${item.id}`);
   // A file downloads as itself, a folder as a zip.
-  const download = useDriveDownload();
+  const { download, element: downloadWarning } = useDriveDownload();
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -83,6 +83,7 @@ export function SharedPage() {
       </div>
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
       {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
+      {downloadWarning}
     </div>
   );
 }

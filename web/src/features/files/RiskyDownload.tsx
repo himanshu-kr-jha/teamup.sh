@@ -1,0 +1,82 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { ShieldAlert } from 'lucide-react';
+import { Button } from '@/shared/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/shared/components/ui/dialog';
+import { riskyWarning } from './risky';
+
+interface Asking {
+  filename: string;
+  warning: string;
+  go: () => unknown;
+}
+
+/**
+ * The question before a program, a script or a document with macros is
+ * downloaded. Nothing is saved until Download anyway is pressed; Cancel, Escape
+ * or a click outside saves nothing.
+ */
+function RiskyDownloadDialog({ asking, open, onClose }: { asking: Asking | null; open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent role="alertdialog" data-testid="risky-download" className="max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-start gap-2 pr-6">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <span className="min-w-0 break-anywhere">Download {asking?.filename}?</span>
+          </DialogTitle>
+          <DialogDescription className="break-anywhere">{asking?.warning}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} autoFocus>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              const go = asking?.go;
+              onClose();
+              go?.();
+            }}
+          >
+            Download anyway
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Downloads through a warning for risky files. `guard(filename, go, from)`
+ * runs `go` at once for an ordinary file, and for a risky one only once the
+ * person has read what it is and pressed Download anyway. `from` is who sent
+ * or shared it, named in the warning when known. Render `element` once
+ * wherever the hook is used.
+ */
+export function useRiskyDownload(): {
+  guard: (filename: string, go: () => unknown, from?: string | null) => void;
+  element: ReactNode;
+} {
+  // The file asked about stays after the dialog closes, so its words do not
+  // vanish while it fades out.
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [open, setOpen] = useState(false);
+  const guard = useCallback((filename: string, go: () => unknown, from?: string | null) => {
+    const warning = riskyWarning(filename, from);
+    if (!warning) {
+      go();
+      return;
+    }
+    setAsking({ filename, warning, go });
+    setOpen(true);
+  }, []);
+  const element = <RiskyDownloadDialog asking={asking} open={open} onClose={() => setOpen(false)} />;
+  return { guard, element };
+}

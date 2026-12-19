@@ -2,6 +2,7 @@ import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api, type MultipartUpload } from '@/shared/api/client';
 import { putBlob, sendMissingParts, uploadLimits } from '@/features/files/useUpload';
 import { humanSize } from '@/features/files/size';
+import { assertContentMatches } from '@/features/files/contentCheck';
 
 /** A file or folder as /api/drive answers it. */
 export interface DriveItem {
@@ -333,6 +334,9 @@ export async function uploadToDrive(
   file: File,
   opts: { onProgress: (pct: number) => void; signal?: AbortSignal; onAsked?: (uploadId: string) => void }
 ): Promise<DriveItem> {
+  // An obvious fake (a page named .pdf) is refused before a byte is sent; the
+  // server checks every upload again when it is completed.
+  await assertContentMatches(file, 'added');
   const limits = await uploadLimits();
   if (file.size > limits.maxUploadBytes) {
     throw new Error(`${file.name} is ${humanSize(file.size)}. The largest file this server accepts is ${humanSize(limits.maxUploadBytes)}.`);
