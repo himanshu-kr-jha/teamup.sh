@@ -362,10 +362,7 @@ func (s *Service) SharedWithMe(ctx context.Context, orgID, userID uuid.UUID) ([]
 	for rows.Next() {
 		var f found
 		var it row
-		if err := rows.Scan(&it.ID, &it.OrgID, &it.SpaceKind, &it.SpaceUserID, &it.SpaceTeamID, &it.ParentID, &it.Kind, &it.Name,
-			&it.OwnerID, &it.ObjectKey, &it.ContentType, &it.SizeBytes, &it.LinkAccess, &it.UpdatedAt,
-			&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
-			&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants, &f.at, &f.who); err != nil {
+		if err := rows.Scan(append(it.dest(), &f.at, &f.who)...); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("drive: shared with me: %w", err)
 		}

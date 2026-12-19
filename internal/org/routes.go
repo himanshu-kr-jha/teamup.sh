@@ -119,6 +119,9 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service, options ...func(*Hand
 	// not run — the same giving-away that moving out refuses, reached by
 	// another route.
 	rg.DELETE("/teams/:id", h.require(auth.PermTeams), h.DeleteTeam)
+	// What deleting the team would do with its Drive folder, for whoever may
+	// delete it.
+	rg.GET("/teams/:id/folder-handover", h.require(auth.PermTeams), h.FolderHandover)
 	rg.GET("/teams/:id/members", h.ListTeamMembers)
 	// Deciding who is on a team belongs to whoever runs it, as well as to the
 	// organization's administrators.
@@ -934,11 +937,45 @@ func (h *Handler) DeleteTeam(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.DeleteTeam(c.Request.Context(), orgID, teamID); err != nil {
+	actor, ok := callerActor(c)
+	if !ok {
+		return
+	}
+	// The team's Drive folder goes to folderTo, or by default to the team's
+	// manager, or with none to the person deleting it.
+	folderTo, err := ParseReceiver(c.Query("folderTo"))
+	if err != nil {
+		httpx.Error(c, err, "failed to delete team")
+		return
+	}
+	if err := h.service.DeleteTeamHandingOver(c.Request.Context(), orgID, teamID, actor.UserID, folderTo); err != nil {
 		httpx.Error(c, err, "failed to delete team")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
+}
+
+// FolderHandover answers what deleting the team would hand over from its
+// Drive folder, and to whom by default.
+func (h *Handler) FolderHandover(c *gin.Context) {
+	orgID, ok := callerOrg(c)
+	if !ok {
+		return
+	}
+	teamID, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	actor, ok := callerActor(c)
+	if !ok {
+		return
+	}
+	out, err := h.service.FolderHandover(c.Request.Context(), orgID, teamID, actor.UserID)
+	if err != nil {
+		httpx.Error(c, err, "failed to read the team's folder")
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *Handler) ListTeamMembers(c *gin.Context) {

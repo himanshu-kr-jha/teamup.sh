@@ -433,7 +433,13 @@ export const orgApi = {
     id: string,
     data: { name?: string; description?: string; managerId?: string; parentId?: string },
   ) => api.patch(`/teams/${id}`, data),
-  deleteTeam: (id: string) => api.delete(`/teams/${id}`),
+  // Deleting a team hands its Drive folder to folderTo, or without one to the
+  // team's manager (or, with none, to whoever deletes it).
+  deleteTeam: (id: string, folderTo?: string) =>
+    api.delete(`/teams/${id}`, { params: folderTo ? { folderTo } : undefined }),
+  // What deleting the team would hand over from its Drive folder, and to whom by default.
+  teamFolderHandover: (id: string) =>
+    api.get<{ defaultReceiverId: string; fileCount: number; bytes: number }>(`/teams/${id}/folder-handover`),
   listTeamMembers: (id: string) => getList(`/teams/${id}/members`, 'users'),
   addTeamMember: (id: string, userId: string) => api.post(`/teams/${id}/members`, { userId }),
   removeTeamMember: (id: string, userId: string) => api.delete(`/teams/${id}/members/${userId}`),
