@@ -231,62 +231,68 @@ export function DriveShell() {
       <div className="relative flex h-full min-w-0 flex-col lg:flex-row">
         <aside className="shrink-0 border-b border-border bg-card lg:flex lg:w-56 lg:flex-col lg:border-b-0 lg:border-r">
           <nav aria-label="Drive sections" className="flex flex-col gap-1 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-            <div className="flex items-center gap-1 lg:flex-col lg:items-stretch">
-              {/* Two by two on a phone, one row on a tablet, down the side on a laptop. */}
-              <div className="grid min-w-0 flex-1 auto-rows-fr grid-cols-2 gap-1 sm:flex lg:flex-none lg:flex-col">
-                {SECTIONS.map((s) => {
-                  const current = s.key === here;
-                  return (
-                    <Link
-                      key={s.to}
-                      to={s.to}
-                      aria-current={current ? 'page' : undefined}
-                      className={cn(
-                        'flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-md px-2 py-1.5 text-center text-sm font-medium leading-tight transition-colors sm:flex-1 sm:px-3 lg:flex-none lg:justify-start lg:py-2 lg:text-left',
-                        current ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                      )}
-                    >
-                      <s.icon className="hidden h-4 w-4 shrink-0 sm:block" aria-hidden="true" />
-                      {s.label}
-                    </Link>
-                  );
-                })}
+            {/* Two by two on a phone, as equal tiles with their icons; one row on a tablet; down the side on a laptop. */}
+            <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-1.5 sm:flex sm:gap-1 lg:flex-col">
+              {SECTIONS.map((s) => {
+                const current = s.key === here;
+                return (
+                  <Link
+                    key={s.to}
+                    to={s.to}
+                    aria-current={current ? 'page' : undefined}
+                    className={cn(
+                      'flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 py-1.5 text-left text-[13px] font-medium leading-tight transition-colors',
+                      'sm:min-h-10 sm:flex-1 sm:justify-center sm:border-0 sm:text-center sm:text-sm lg:flex-none lg:justify-start lg:py-2 lg:text-left',
+                      current
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+                    )}
+                  >
+                    <s.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0">{s.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+            {/* The team folders and the organization folder: a list on a laptop, a row that scrolls sideways on a phone,
+                with Search at its end, where it stays while the row scrolls. */}
+            <div className="flex min-w-0 items-center gap-1 lg:block">
+              <div
+                data-scroll-x
+                className="-ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pl-2 lg:ml-0 lg:mt-4 lg:flex-col lg:items-stretch lg:overflow-visible lg:pl-0"
+              >
+                {teams.length > 0 && (
+                  <h2 className="sr-only lg:not-sr-only lg:px-3 lg:pb-1 lg:text-xs lg:font-medium lg:uppercase lg:tracking-wide lg:text-muted-foreground">
+                    Team folders
+                  </h2>
+                )}
+                {teams.map((t) => (
+                  <SpaceLink key={t.teamId} to={`/drive/folder/${t.rootId}`} label={t.name} current={here === t.rootId} icon={UsersRound} />
+                ))}
+                {spaces.data && (
+                  <div className={cn('flex shrink-0 lg:block', teams.length > 0 && 'lg:mt-3 lg:border-t lg:border-border lg:pt-3')}>
+                    <SpaceLink
+                      to={`/drive/folder/${spaces.data.organization}`}
+                      label="Organization"
+                      current={here === spaces.data.organization}
+                      icon={Building2}
+                    />
+                  </div>
+                )}
               </div>
               {!laptop && (
-                <Button
-                  variant={showSearch ? 'secondary' : 'ghost'}
-                  size="icon"
-                  aria-label="Search"
-                  aria-expanded={showSearch}
-                  title="Search Drive"
-                  className="h-10 w-10 shrink-0"
-                  onClick={() => (showSearch ? closeSearch() : setSearching(true))}
-                >
-                  <Search className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-            {/* The team folders and the organization folder: a list on a laptop, a row that scrolls sideways on a phone. */}
-            <div
-              data-scroll-x
-              className="-mx-2 flex items-center gap-1 overflow-x-auto px-2 lg:mx-0 lg:mt-4 lg:flex-col lg:items-stretch lg:overflow-visible lg:px-0"
-            >
-              {teams.length > 0 && (
-                <h2 className="sr-only lg:not-sr-only lg:px-3 lg:pb-1 lg:text-xs lg:font-medium lg:uppercase lg:tracking-wide lg:text-muted-foreground">
-                  Team folders
-                </h2>
-              )}
-              {teams.map((t) => (
-                <SpaceLink key={t.teamId} to={`/drive/folder/${t.rootId}`} label={t.name} current={here === t.rootId} icon={UsersRound} />
-              ))}
-              {spaces.data && (
-                <div className={cn('flex shrink-0 lg:block', teams.length > 0 && 'lg:mt-3 lg:border-t lg:border-border lg:pt-3')}>
-                  <SpaceLink
-                    to={`/drive/folder/${spaces.data.organization}`}
-                    label="Organization"
-                    current={here === spaces.data.organization}
-                    icon={Building2}
-                  />
+                <div className="flex shrink-0 items-center border-l border-border pl-1">
+                  <Button
+                    variant={showSearch ? 'secondary' : 'ghost'}
+                    size="icon"
+                    aria-label="Search"
+                    aria-expanded={showSearch}
+                    title="Search Drive"
+                    className="h-10 w-10"
+                    onClick={() => (showSearch ? closeSearch() : setSearching(true))}
+                  >
+                    <Search className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
               )}
             </div>
