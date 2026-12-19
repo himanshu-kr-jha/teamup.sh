@@ -20,6 +20,7 @@ import { FormDialog } from '@/shared/components/FormDialog';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';
 import { refreshStorage, storageApi } from '@/features/storage/api';
 import { MentionTextarea } from '@/features/chat/MentionTextarea';
@@ -929,6 +930,8 @@ function CommentList({ taskId }: { taskId: string }) {
   return (
     <div className="space-y-2">
       <ShowMoreButton state={more} noun={['comment', 'comments']} earlier />
+      {/* The comments' pictures, stepped through in one viewer, oldest first. */}
+      <ImageGallery>
       <ul className="space-y-4">
       {more.visible.map((comment: any) => (
         <li key={comment.id} className="flex gap-3">
@@ -951,6 +954,7 @@ function CommentList({ taskId }: { taskId: string }) {
                     attachment={a}
                     onRemove={comment.userId === user?.id && !a.removed ? () => removeFile(a.id) : undefined}
                     saveTo={!a.removed ? { kind: 'tasks', id: a.id } : undefined}
+                    from={{ name: comment.userName, at: comment.createdAt }}
                   />
                 ))}
               </div>
@@ -959,6 +963,7 @@ function CommentList({ taskId }: { taskId: string }) {
         </li>
       ))}
       </ul>
+      </ImageGallery>
     </div>
   );
 }

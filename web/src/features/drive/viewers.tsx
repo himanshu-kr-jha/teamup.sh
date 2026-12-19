@@ -11,7 +11,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { downloadAttachment } from '@/features/files/download';
 import { useFileLinks } from '@/features/files/fileLinks';
 import type { DriveItem } from './api';
-import { pictureNeighbours, viewerFor } from './drive';
+import { picturesOf, viewerFor } from './drive';
 
 /**
  * A file's address to show it in place, fetched once and kept while it works.
@@ -120,7 +120,11 @@ function FilePanel({ item, onClose }: { item: DriveItem; onClose: () => void }) 
   );
 }
 
-/** A picture, with left and right through the folder's other pictures. */
+/**
+ * A picture, with left and right through the other pictures of the list it was
+ * opened from, in the order the list is sorted. One the list does not hold
+ * (opened by its link alone) is shown on its own.
+ */
 function PictureViewer({
   item,
   siblings,
@@ -132,19 +136,13 @@ function PictureViewer({
   onClose: () => void;
   onGo: (id: string) => void;
 }) {
-  const { data: url } = useInlineLink(item, true);
-  const { previous, next } = useMemo(() => pictureNeighbours(siblings, item.id), [siblings, item.id]);
+  const images = useMemo(() => {
+    const pictures = picturesOf(siblings);
+    const listed = pictures.some((p) => p.id === item.id) ? pictures : picturesOf([item]);
+    return listed.map((p) => ({ id: p.id, objectKey: p.id, filename: p.name }));
+  }, [siblings, item]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight' && next) onGo(next);
-      else if (e.key === 'ArrowLeft' && previous) onGo(previous);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [next, previous, onGo]);
-
-  return <ImageLightbox image={url ? { objectKey: item.id, filename: item.name, url } : null} onClose={onClose} />;
+  return <ImageLightbox images={images} currentId={item.id} onGo={onGo} onClose={onClose} />;
 }
 
 /** A Drive file opened where it is, in the viewer its kind needs. */

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Download, FileText, FileX, HardDrive, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
 import { useSaveToDrive, type SaveSource } from '@/features/drive/SaveToDrive';
 import { Button } from '@/shared/components/ui/button';
@@ -13,7 +13,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
-import { ImageLightbox, type LightboxImage } from './ImageLightbox';
+import { ImageGallery, useGalleryImage, useInGallery } from './ImageGallery';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
 import { useFileLinks } from './fileLinks';
@@ -51,20 +51,33 @@ export function RemovedAttachment() {
   );
 }
 
+/** Who sent a file and when, shown beside it when it is open full size. */
+export interface SentBy {
+  name?: string;
+  /** An ISO time. */
+  at?: string;
+}
+
 /**
  * The file in its place, with its menu: Download, Save to Drive for a member
  * who can open it (`saveTo`, never a guest), and Remove file for the person
  * who sent it (`onRemove`), which asks first and cannot be undone.
+ *
+ * A picture opens in the viewer of the place around it (an `ImageGallery`),
+ * stepping through that place's other pictures; outside one it opens alone.
  */
 export function AttachmentChip({
   attachment,
   onRemove,
   saveTo,
+  from,
 }: {
   attachment: Attachment;
   onRemove?: () => Promise<void>;
   saveTo?: SaveSource;
+  from?: SentBy;
 }) {
+  const inGallery = useInGallery();
   if (attachment.removed) return <RemovedAttachment />;
   const file: StoredFile = {
     id: attachment.id,
@@ -76,7 +89,13 @@ export function AttachmentChip({
   return (
     <span className="group/chip inline-flex max-w-full items-start gap-1">
       <span className="min-w-0 max-w-full">
-        <StoredFileChip attachment={file} />
+        {inGallery || !file.contentType.startsWith('image/') ? (
+          <StoredFileChip attachment={file} from={from} />
+        ) : (
+          <ImageGallery>
+            <StoredFileChip attachment={file} from={from} />
+          </ImageGallery>
+        )}
       </span>
       <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} />
     </span>
@@ -214,13 +233,14 @@ function FileMenu({ file, onRemove, saveTo }: { file: StoredFile; onRemove?: () 
  * download button of their own. URLs are fetched when needed rather than up front: they are
  * presigned and expire.
  */
-function StoredFileChip({ attachment }: { attachment: StoredFile }) {
+function StoredFileChip({ attachment, from }: { attachment: StoredFile; from?: SentBy }) {
   const toast = useToast();
   const links = useFileLinks();
   const [busy, setBusy] = useState(false);
   const [thumbnail, setThumbnail] = useState('');
-  const [enlarged, setEnlarged] = useState<LightboxImage | null>(null);
   const [reading, setReading] = useState<ViewedPdf | null>(null);
+  const galleryId = useId();
+  const anchor = useRef<HTMLButtonElement>(null);
 
   const isImage = attachment.contentType.startsWith('image/');
   const isAudio = attachment.contentType.startsWith('audio/');
@@ -229,6 +249,20 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
   // are the point, not a file to fetch.
   const playable = isAudio || isVideo;
   const isPdf = !isImage && !playable && isPdfFile(attachment);
+  // Among the pictures of the place around it, where it stands on the screen.
+  const enlarge = useGalleryImage(
+    isImage
+      ? {
+          id: galleryId,
+          objectKey: attachment.objectKey,
+          filename: attachment.filename,
+          url: thumbnail || undefined,
+          sender: from?.name,
+          sentAt: from?.at,
+        }
+      : null,
+    anchor
+  );
 
   const download = async () => {
     try {
@@ -263,23 +297,20 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
       setReading({ objectKey: attachment.objectKey, filename: attachment.filename });
       return;
     }
+    // A picture opens at once and fetches what it needs inside the viewer.
+    if (isImage && enlarge) {
+      enlarge();
+      return;
+    }
     setBusy(true);
     try {
-      if (isImage) {
-        setEnlarged({
-          objectKey: attachment.objectKey,
-          filename: attachment.filename,
-          url: await links(attachment, true),
-        });
-      } else {
-        // Saved where you are rather than opened in a new tab: a tab opened
-        // once the address has come back is no longer the click's, and
-        // browsers, phones and the installed app above all, block it as a
-        // popup without a word, so the file simply never arrived.
-        await downloadAttachment(attachment.objectKey, attachment.filename, links);
-      }
+      // Saved where you are rather than opened in a new tab: a tab opened
+      // once the address has come back is no longer the click's, and
+      // browsers, phones and the installed app above all, block it as a
+      // popup without a word, so the file simply never arrived.
+      await downloadAttachment(attachment.objectKey, attachment.filename, links);
     } catch (err) {
-      toast.error(apiErrorMessage(err, isImage ? 'Could not open that file.' : 'Could not download that file.'));
+      toast.error(apiErrorMessage(err, 'Could not download that file.'));
     } finally {
       setBusy(false);
     }
@@ -309,6 +340,7 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
     return (
       <span className="group/attachment relative inline-block max-w-full">
         <button
+          ref={anchor}
           onClick={open}
           className="group/image relative overflow-hidden rounded-lg border border-border"
           aria-label={`Open ${attachment.filename}`}
@@ -330,13 +362,13 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
         >
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <ImageLightbox image={enlarged} onClose={() => setEnlarged(null)} />
       </span>
     );
   }
 
   const row = (
     <button
+      ref={isImage ? anchor : undefined}
       onClick={open}
       disabled={busy}
       className={
@@ -379,10 +411,5 @@ function StoredFileChip({ attachment }: { attachment: StoredFile }) {
     );
   }
 
-  return (
-    <>
-      {row}
-      <ImageLightbox image={enlarged} onClose={() => setEnlarged(null)} />
-    </>
-  );
+  return row;
 }

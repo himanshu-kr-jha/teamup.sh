@@ -39,6 +39,7 @@ import { useUpload, type UploadedFile } from '@/features/files/useUpload';
 import { useToast, useToastStore } from '@/shared/hooks/useToast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { pastedAttachments } from '@/features/files/pasted';
@@ -1533,7 +1534,8 @@ export function ChatPage() {
                 </p>
               </div>
             ) : (
-              <>
+              // The conversation's pictures, stepped through in one viewer, oldest first.
+              <ImageGallery>
                 {/* One fixed height for all three states. Swapping a 52px
                     button for a 32px line of text would shift everything below
                     it by twenty pixels at exactly the moment somebody is
@@ -1623,7 +1625,7 @@ export function ChatPage() {
                   </div>
                 )}
                 <div ref={messagesEndRef} />
-              </>
+              </ImageGallery>
             )}
           </div>
           {reading && (
@@ -2340,6 +2342,7 @@ function MessageBubble({
                           onRemove={isOwn && !message.pending && !a.removed ? () => removeFile(a.id) : undefined}
                           // Anybody who can open it here can keep a copy of their own in Drive.
                           saveTo={!message.pending && !a.removed ? { kind: 'chat', id: a.id } : undefined}
+                          from={{ name: message.userName, at: message.createdAt }}
                         />
                       ))}
                     </div>
@@ -2840,7 +2843,8 @@ function ThreadPanel({
           </p>
         )}
         {root && (
-          <>
+          // A thread's pictures are its own: the root's and its replies'.
+          <ImageGallery>
             {/* The message the thread is about, whatever became of it: a root
                 is soft-deleted and keeps its place precisely so the replies
                 under it still have a parent, and it renders as the tombstone
@@ -2887,7 +2891,7 @@ function ThreadPanel({
               );
             })}
             <div ref={endRef} />
-          </>
+          </ImageGallery>
         )}
       </div>
 

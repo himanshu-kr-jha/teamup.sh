@@ -9,12 +9,13 @@ import {
   dropLabel,
   emptyText,
   nameProblem,
-  pictureNeighbours,
+  picturesOf,
   rangeSelect,
   toStart,
   viewerFor,
   type UploadStatus,
 } from './drive';
+import { galleryPosition } from '@/features/files/gallery';
 
 // Drive stage 2: the pure rules behind My files, the upload panel, the trash
 // and the viewers. Written before the build, from .scratch/drive/spec.md
@@ -130,7 +131,11 @@ describe('rangeSelect: shift-click selects a range', () => {
   });
 });
 
-describe('pictureNeighbours: left and right go through the folder’s pictures', () => {
+describe('picturesOf: left and right go through the folder’s pictures', () => {
+  const pictureNeighbours = (list: typeof items, id: string) => {
+    const { previous, next } = galleryPosition(picturesOf(list).map((p) => p.id), id);
+    return { previous, next };
+  };
   const items = [
     { id: '1', name: 'Archive', kind: 'folder' as const },
     { id: '2', name: 'a.png', kind: 'file' as const },

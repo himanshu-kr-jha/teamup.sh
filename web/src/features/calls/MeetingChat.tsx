@@ -24,7 +24,8 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
-import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { AttachmentChip, type SentBy } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { StagedFiles, type StagedFile } from '@/features/files/StagedFiles';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { pastedAttachments } from '@/features/files/pasted';
@@ -540,6 +541,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
       </p>
       <div className="relative flex min-h-0 flex-1 flex-col" {...drop.zoneProps}>
         <DropOverlay show={drop.dragging} label="Drop to share with everyone in the call" testId="meeting-chat-drop" />
+        {/* The call's pictures, stepped through in one viewer, oldest first. */}
+        <ImageGallery>
         <ol
           ref={list}
           className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-3"
@@ -566,6 +569,7 @@ function ChatPanel({ chat }: { chat: ChatState }) {
             />
           ))}
         </ol>
+        </ImageGallery>
         <div ref={composer} className="shrink-0">
           <Composer
             uploads={uploads}
@@ -800,6 +804,7 @@ function ChatBubble({
         {!!m.files?.length && (
           <ChatFiles
             files={m.files}
+            from={{ name: mine ? 'You' : m.senderName, at: m.createdAt }}
             spaced={!!m.content}
             onRemove={onRemoveFile ? (fileId) => onRemoveFile(m.id, fileId) : undefined}
             member={member}
@@ -827,8 +832,10 @@ function ChatFiles({
   spaced,
   onRemove,
   member,
+  from,
 }: {
   files: MeetingChatFile[];
+  from: SentBy;
   spaced: boolean;
   onRemove?: (fileId: string) => Promise<void>;
   member: boolean;
@@ -845,6 +852,7 @@ function ChatFiles({
           }
           onRemove={onRemove && !f.removed ? () => onRemove(f.id) : undefined}
           saveTo={member && !f.removed ? { kind: 'meetings', id: f.id } : undefined}
+          from={from}
         />
       ))}
     </div>
@@ -859,11 +867,13 @@ export function ChatTranscript({ callId, messages }: { callId: string; messages:
   }, [callId]);
   return (
     <FileLinksContext.Provider value={links}>
-      <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
-        {messages.map((m, i) => (
-          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} member testId="call-log-chat-message" />
-        ))}
-      </ol>
+      <ImageGallery>
+        <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
+          {messages.map((m, i) => (
+            <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} member testId="call-log-chat-message" />
+          ))}
+        </ol>
+      </ImageGallery>
     </FileLinksContext.Provider>
   );
 }

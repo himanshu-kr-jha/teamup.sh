@@ -21,6 +21,7 @@ import { channelsApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
+import { ImageGallery } from '@/features/files/ImageGallery';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
@@ -157,16 +158,19 @@ export function ChannelSettingsDialog({
               {!mediaLoading && media.length === 0 && (
                 <p className="text-sm text-muted-foreground">Nothing has been shared here yet.</p>
               )}
-              <ul className="max-h-72 space-y-2 overflow-y-auto">
-                {media.map((a: any) => (
-                  <li key={a.id} className="flex items-center justify-between gap-2">
-                    <AttachmentChip attachment={a} />
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {a.createdAt ? formatRelativeTime(a.createdAt) : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {/* The channel's pictures, stepped through in one viewer as listed. */}
+              <ImageGallery>
+                <ul className="max-h-72 space-y-2 overflow-y-auto">
+                  {media.map((a: any) => (
+                    <li key={a.id} className="flex items-center justify-between gap-2">
+                      <AttachmentChip attachment={a} from={{ name: a.userName, at: a.createdAt }} />
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {a.createdAt ? formatRelativeTime(a.createdAt) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </ImageGallery>
             </TabsContent>
           </Tabs>
         </DialogContent>

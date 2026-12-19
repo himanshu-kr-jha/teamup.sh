@@ -130,6 +130,8 @@ export function ConversationsPage() {
   });
   const items = useMemo(() => data ?? [], [data]);
   const [viewing, setViewing] = useState<ConversationFile | null>(null);
+  // A picture opened here steps through the list's other pictures, in its sort order.
+  const listed = useMemo(() => items.map(asItem), [items]);
   const [removing, setRemoving] = useState<ConversationFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null);
@@ -255,7 +257,12 @@ export function ConversationsPage() {
         </div>
 
         {viewing && (
-          <FileViewer item={asItem(viewing)} siblings={[asItem(viewing)]} onClose={() => setViewing(null)} onGo={() => undefined} />
+          <FileViewer
+            item={asItem(viewing)}
+            siblings={listed}
+            onClose={() => setViewing(null)}
+            onGo={(id) => setViewing(items.find((f) => f.id === id) ?? null)}
+          />
         )}
         <RemoveFileDialog
           open={!!removing}
