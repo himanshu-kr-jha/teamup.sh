@@ -117,6 +117,12 @@ interface Message {
    */
   kind?: string;
   pending?: boolean;
+  /**
+   * The id it was drawn under while sending, kept once the server's id replaces
+   * it, so its row stays the same row: a menu opened on a message that was
+   * still sending stays open, and offers Forward once it has gone.
+   */
+  clientKey?: string;
 }
 
 /**
@@ -840,7 +846,7 @@ export function ChatPage() {
     },
     onSuccess: (data, variables) => {
       if (user?.id) learnFrom(user.id, variables.content);
-      const sent = { ...(data.data as Message), pending: false };
+      const sent = { ...(data.data as Message), pending: false, clientKey: variables.tempId };
       if (variables.replyTo) {
         writeThread(variables.replyTo, (replies) =>
           replies.map((m) => (m.id === variables.tempId ? sent : m))
@@ -985,7 +991,7 @@ export function ChatPage() {
       const { tempId, messageId, timestamp } = msg.payload;
       if (!channelId) return;
       writeMessages(channelId, (messages) =>
-        messages.map((m) => (m.id === tempId ? { ...m, id: messageId, createdAt: timestamp, pending: false } : m))
+        messages.map((m) => (m.id === tempId ? { ...m, id: messageId, createdAt: timestamp, pending: false, clientKey: tempId } : m))
       );
     });
     return unsubscribe;
@@ -1586,7 +1592,7 @@ export function ChatPage() {
 
                   if (msg.kind === 'event') {
                     return (
-                      <div key={msg.id}>
+                      <div key={msg.clientKey ?? msg.id}>
                         {newDay && <DaySeparator when={msg.createdAt} />}
                         <CallEvent message={msg} isOwn={msg.userId === user?.id} />
                       </div>
@@ -1594,7 +1600,7 @@ export function ChatPage() {
                   }
 
                   return (
-                    <div key={msg.id}>
+                    <div key={msg.clientKey ?? msg.id}>
                       {newDay && <DaySeparator when={msg.createdAt} />}
                       <MessageBubble
                         message={msg}
@@ -2905,7 +2911,7 @@ function ThreadPanel({
                   5 * 60 * 1000;
               return (
                 <MessageBubble
-                  key={reply.id}
+                  key={reply.clientKey ?? reply.id}
                   message={reply}
                   isOwn={reply.userId === currentUserId}
                   status={statusOf(reply.userId)}

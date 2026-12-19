@@ -58,7 +58,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
         <DialogOverlay />
         <DialogPrimitive.Content
           className={cn(
-            'fixed left-1/2 top-[10vh] z-50 flex max-h-[min(32rem,80vh)] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-col overflow-hidden',
+            // Centred by its margins: the opening animation's transform would replace a
+            // -translate-x-1/2 and slide it in from the middle of the screen.
+            'fixed inset-x-0 top-[10vh] z-50 mx-auto flex max-h-[min(32rem,80vh)] w-[calc(100%-2rem)] max-w-xl flex-col overflow-hidden',
             'rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl',
             'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0'
           )}
