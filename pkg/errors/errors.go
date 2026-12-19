@@ -20,6 +20,9 @@ const (
 	// CodeQuotaExceeded refuses an upload that would pass a storage quota.
 	// Its Details carry usedBytes, quotaBytes and scope.
 	CodeQuotaExceeded = "QUOTA_EXCEEDED"
+	// CodeFileMismatch refuses a file shown in place whose bytes are not what
+	// its name says: a ".png" that is not a PNG. Its Details carry filename.
+	CodeFileMismatch = "FILE_MISMATCH"
 )
 
 var (

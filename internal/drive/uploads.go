@@ -207,6 +207,14 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		s.throwAway(ctx, p)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "That upload is not the size it said it would be.")
 	}
+	// A file shown in place has to really be what its name says; one that is
+	// not goes, bytes and all. A check that could not be made is left to retry.
+	if err := s.store.VerifyContent(ctx, p.ObjectKey, p.Name, size, "added"); err != nil {
+		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+			s.throwAway(ctx, p)
+		}
+		return nil, err
+	}
 
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		parent, err := lockFolder(ctx, tx, orgID, userID, p.ParentID)

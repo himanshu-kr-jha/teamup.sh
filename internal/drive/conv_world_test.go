@@ -82,6 +82,8 @@ func (w *convWorld) directMessage(a, b uuid.UUID) uuid.UUID {
 // attachment's id and object key; the file is not sent yet.
 func (w *convWorld) uploadAttachment(who uuid.UUID, category, refID, name string, body []byte) (uuid.UUID, string) {
 	w.t.Helper()
+	// Made genuine for its name in place, as upload does.
+	testsupport.MakeGenuine(name, body)
 	rec := w.do(who, http.MethodPost, "/api/files/upload-url", map[string]any{
 		"category": category, "refId": refID, "filename": name, "contentType": contentTypeOf(name), "size": len(body),
 	})

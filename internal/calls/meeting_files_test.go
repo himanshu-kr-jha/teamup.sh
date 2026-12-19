@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/testsupport"
 )
 
@@ -33,6 +34,8 @@ type fileStore struct {
 	stored   map[string]int64
 	reads    []fileRead
 	removed  []string
+	// fakes are the keys whose bytes are not what their name says.
+	fakes map[string]bool
 }
 
 type fileRead struct {
@@ -66,6 +69,30 @@ func (f *fileStore) StoredSize(_ context.Context, key string) (int64, error) {
 		return 0, errors.New("no such object")
 	}
 	return n, nil
+}
+
+func (f *fileStore) VerifyContent(_ context.Context, key, name string, size int64, outcome string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fakes[key] {
+		return files.MismatchError(name, false, outcome)
+	}
+	return nil
+}
+
+// landFake is one upload arriving with bytes that are not what its name says.
+func (f *fileStore) landFake(urlOrKey string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fakes == nil {
+		f.fakes = map[string]bool{}
+	}
+	for k, n := range f.declared {
+		if strings.Contains(urlOrKey, k) {
+			f.stored[k] = n
+			f.fakes[k] = true
+		}
+	}
 }
 
 func (f *fileStore) PresignMeetingFileRead(_ context.Context, key, filename string, inline bool, expiry time.Duration) (string, error) {
@@ -459,6 +486,39 @@ func TestAMeetingFileOverTheLimitIsRefused(t *testing.T) {
 	if len(sent.Files) != 1 || sent.Files[0].SizeBytes != 77 {
 		t.Errorf("the size is measured: %+v", sent.Files)
 	}
+}
+
+// A file shown in place has to be what its name says. A fake is refused in
+// words, with nothing sent, and its bytes are thrown away; the real file
+// beside it is still there to send.
+func TestAFakePictureIsRefusedInAMeetingsChat(t *testing.T) {
+	f := newFilesEnv(t)
+	olga := f.as(t, f.org, "member")
+
+	fake := prepare(t, doJSON(t, olga, http.MethodPost, f.filesPath, fileBody("holiday.png", "image/png", 300)))
+	plan := prepare(t, doJSON(t, olga, http.MethodPost, f.filesPath, fileBody("plan.pdf", "application/pdf", 300)))
+	f.store.landFake(fake.UploadURL)
+	f.store.landAs(plan.UploadURL, 300)
+
+	w := doJSON(t, olga, http.MethodPost, f.chatPath, sendBody("look", plan.ID, fake.ID))
+	wantCode(t, w, http.StatusUnprocessableEntity)
+	var refusal struct {
+		Error, Code, Filename string
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &refusal)
+	if refusal.Error != "holiday.png is not really a PNG image, so it was not sent." || refusal.Code != "FILE_MISMATCH" || refusal.Filename != "holiday.png" {
+		t.Errorf("the refusal: %s", w.Body.String())
+	}
+	if rm := f.store.removals(); len(rm) != 1 || !strings.Contains(fake.UploadURL, rm[0]) {
+		t.Errorf("the fake is thrown away, and only it: %v", rm)
+	}
+	var messages int
+	if err := f.pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM call_messages WHERE call_id = $1`, f.call.ID).Scan(&messages); err != nil || messages != 0 {
+		t.Errorf("nothing is sent: %d messages (%v)", messages, err)
+	}
+
+	wantCode(t, doJSON(t, olga, http.MethodPost, f.chatPath, sendBody("look", plan.ID)), http.StatusCreated)
+	wantCode(t, doJSON(t, olga, http.MethodPost, f.chatPath, sendBody("again", fake.ID)), http.StatusBadRequest)
 }
 
 func TestAMessageCarriesAFewFilesAtMost(t *testing.T) {

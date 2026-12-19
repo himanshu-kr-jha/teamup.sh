@@ -33,6 +33,8 @@ func HTTPStatus(err error) int {
 		return http.StatusNotImplemented
 	case CodeQuotaExceeded:
 		return http.StatusRequestEntityTooLarge
+	case CodeFileMismatch:
+		return http.StatusUnprocessableEntity
 	default:
 		return http.StatusInternalServerError
 	}
