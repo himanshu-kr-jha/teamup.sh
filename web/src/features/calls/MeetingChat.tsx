@@ -560,6 +560,8 @@ function ChatPanel({ chat }: { chat: ChatState }) {
               mine={m.senderId === me}
               // Only a member takes back a file, and only one they sent.
               onRemoveFile={m.senderId === me && !m.guest && chat.removeFile ? chat.removeFile : undefined}
+              // A member has a Drive to save a file into; a guest has none.
+              member={!!chat.removeFile}
               testId="meeting-chat-message"
             />
           ))}
@@ -758,6 +760,7 @@ function ChatBubble({
   prev,
   mine,
   onRemoveFile,
+  member = false,
   testId,
 }: {
   message: MeetingChatMessage;
@@ -765,6 +768,8 @@ function ChatBubble({
   mine: boolean;
   /** Present on a message this person sent: each of its files can be taken back. */
   onRemoveFile?: (messageId: string, fileId: string) => Promise<void>;
+  /** Read by a member, who can save its files into Drive; a guest cannot. */
+  member?: boolean;
   testId?: string;
 }) {
   if (m.system) {
@@ -797,6 +802,7 @@ function ChatBubble({
             files={m.files}
             spaced={!!m.content}
             onRemove={onRemoveFile ? (fileId) => onRemoveFile(m.id, fileId) : undefined}
+            member={member}
           />
         )}
         <time
@@ -820,10 +826,12 @@ function ChatFiles({
   files,
   spaced,
   onRemove,
+  member,
 }: {
   files: MeetingChatFile[];
   spaced: boolean;
   onRemove?: (fileId: string) => Promise<void>;
+  member: boolean;
 }) {
   return (
     <div className={cn('flex min-w-0 flex-col items-start gap-1.5', spaced && 'mt-1.5')} data-testid="meeting-chat-files">
@@ -836,6 +844,7 @@ function ChatFiles({
               : { id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes }
           }
           onRemove={onRemove && !f.removed ? () => onRemove(f.id) : undefined}
+          saveTo={member && !f.removed ? { kind: 'meetings', id: f.id } : undefined}
         />
       ))}
     </div>
@@ -852,7 +861,7 @@ export function ChatTranscript({ callId, messages }: { callId: string; messages:
     <FileLinksContext.Provider value={links}>
       <ol className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border px-3 py-2" data-testid="call-log-chat">
         {messages.map((m, i) => (
-          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} testId="call-log-chat-message" />
+          <ChatBubble key={m.id} message={m} prev={messages[i - 1]} mine={false} member testId="call-log-chat-message" />
         ))}
       </ol>
     </FileLinksContext.Provider>

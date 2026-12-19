@@ -68,6 +68,19 @@ func (s *Service) DriveObjectKey(orgID, itemID uuid.UUID, filename string) strin
 	})
 }
 
+// AttachmentObjectKey is where a file filed against a parent (a channel for
+// "chat", a task for "tasks") is kept, as an upload there would be: Drive
+// copies a file it sends into a conversation to this key, so the
+// conversation's own access rule is what opens it.
+func (s *Service) AttachmentObjectKey(orgID uuid.UUID, category, refID, filename string) string {
+	return s.buildObjectKey(UploadRequest{
+		OrgID:    orgID.String(),
+		Category: category,
+		RefID:    refID,
+		Filename: filename,
+	})
+}
+
 // PresignDriveUpload is where a page puts a small Drive file's bytes in one
 // PUT. The size is signed into the link, so storage refuses any other body;
 // Drive has already decided the caller may add it, and that it fits.

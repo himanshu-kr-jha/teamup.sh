@@ -26,9 +26,9 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-20-teams',
+    id: '2026-12-20-drive',
     date: '2026-12-20',
-    title: 'Drive: team folders and the organization folder',
+    title: 'Drive: team folders, and files from your conversations',
     changes: [
       {
         area: 'drive',
@@ -45,6 +45,23 @@ export const RELEASES: Release[] = [
         area: 'drive',
         title: 'A deleted team\'s files are kept',
         body: 'Deleting a team on the Teams screen asks who should have its folder, the team\'s manager by default, and says how many files it holds. The folder moves into that person\'s My files as "Sales (team folder)", with every file still its owner\'s, and they are told with a notification. An empty team folder is simply removed.',
+      },
+      {
+        area: 'drive',
+        title: 'Shared in conversations',
+        body: 'Drive has a Shared in conversations section listing the files you sent in chats, task comments and meetings, which count towards your storage. Sort them by size to see what is filling it. From each file\'s menu you can preview or download it, even after leaving the conversation, go to where it was sent, save a copy to My files, or remove it from the conversation.',
+        link: '/drive/conversations',
+      },
+      {
+        area: 'drive',
+        title: 'Save to Drive',
+        body: 'Choose Save to Drive from the menu of a file in a chat, on a task comment or in a meeting\'s chat, then pick a folder. The copy in Drive is yours, counts towards your storage, and stays when the conversation\'s file is gone.',
+      },
+      {
+        area: 'drive',
+        title: 'Send a Drive file into a chat or onto a task',
+        body: 'The paperclip in a chat and Attach on a task comment now offer From Drive, and a file\'s menu in Drive has Send to... for conversations and tasks. A copy goes, so everybody there can open it whoever the file is shared with in Drive, and it counts towards your storage, as the picker says before you send.',
+        link: '/drive',
       },
     ],
   },

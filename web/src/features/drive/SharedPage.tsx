@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
-import { driveApi, sharedKey, type DriveItem, type SharedItem } from './api';
+import { useSharedWithMe, type DriveItem, type SharedItem } from './api';
 import { useDriveSection } from './DriveShell';
 import { ListHeader, useDriveDownload } from './FolderPage';
 import { ItemRow, whenLabel } from './ItemRow';
 import { ShareDialog } from './ShareDialog';
+import { SendToDialog } from './SendToDialog';
 import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
 
 /**
@@ -19,13 +19,9 @@ import { NOTHING_SHARED, canChange, roleLabel } from './sharing';
 export function SharedPage() {
   const navigate = useNavigate();
   const setSection = useDriveSection((s) => s.set);
-  const { data, isError, refetch } = useQuery({
-    queryKey: sharedKey,
-    queryFn: async () => (await driveApi.shared()).data.items,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
+  const { data, isError, refetch } = useSharedWithMe();
   const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
   const items = data ?? [];
 
   // A folder opened from here is shown under Shared with me too.
@@ -77,6 +73,7 @@ export function SharedPage() {
                     onOpen: () => open(item),
                     onShare: canChange(item.role) ? () => setSharing(item) : undefined,
                     onDownload: () => void download([item]),
+                    onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                   }}
                 />
               );
@@ -85,6 +82,7 @@ export function SharedPage() {
         )}
       </div>
       {sharing && <ShareDialog key={sharing.id} item={sharing} onClose={() => setSharing(null)} />}
+      {sendingTo && <SendToDialog key={sendingTo.id} item={sendingTo} onClose={() => setSendingTo(null)} />}
     </div>
   );
 }

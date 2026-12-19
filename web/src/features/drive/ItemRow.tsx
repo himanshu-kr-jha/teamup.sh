@@ -1,6 +1,6 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Trash2, UserPlus, Users } from 'lucide-react';
+import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Send, Trash2, UserPlus, Users } from 'lucide-react';
 import { format, isThisYear, isToday, parseISO } from 'date-fns';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { formatBytes } from '@/features/storage/storage';
@@ -44,6 +44,8 @@ export interface RowActions {
   onRename?: () => void;
   onMove?: () => void;
   onDownload?: () => void;
+  /** A file only: a copy into conversations or onto tasks. */
+  onSendTo?: () => void;
   onTrash?: () => void;
   onRestore?: () => void;
   onDeleteForever?: () => void;
@@ -159,6 +161,7 @@ export function ItemRow({
         { label: 'Rename', icon: <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onRename },
         { label: 'Move', icon: <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onMove },
         { label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload },
+        { label: 'Send to...', icon: <Send className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onSendTo },
         { label: 'Move to trash', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onTrash, danger: true },
       ];
   const shown = menu.filter((m) => m.run);

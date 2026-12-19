@@ -5,7 +5,10 @@ import {
   Hash, Send, Paperclip, Smile, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, MoreVertical, Pencil, Trash2, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
   MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
+  HardDrive, Upload,
 } from 'lucide-react';
+import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
+import { driveApi } from '@/features/drive/api';
 import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/composer';
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
 import { learnFrom } from '@/shared/wordSuggestions/store';
@@ -580,6 +583,8 @@ export function ChatPage() {
   // Recording a voice message replaces the message box; a video message has a dialog.
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [recordingVideo, setRecordingVideo] = useState(false);
+  // The paperclip's From Drive: a copy of Drive files sent as a message here.
+  const [fromDrive, setFromDrive] = useState(false);
   /** Uploads one file after another, so several chosen at once each go up with their own progress. */
   const attachFiles = async (files: File[]) => {
     for (const file of files) {
@@ -1710,21 +1715,59 @@ export function ChatPage() {
                   await attachFiles(files);
                 }}
               />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="shrink-0"
-                disabled={!channelId || progress !== null}
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="Attach a file"
-              >
-                {progress !== null ? (
-                  <span className="text-xs font-medium">{progress}%</span>
-                ) : (
-                  <Paperclip className="h-5 w-5" />
-                )}
-              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    disabled={!channelId || progress !== null}
+                    aria-label="Attach a file"
+                  >
+                    {progress !== null ? (
+                      <span className="text-xs font-medium">{progress}%</span>
+                    ) : (
+                      <Paperclip className="h-5 w-5" />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top">
+                  <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                    <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
+                    From this device
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setFromDrive(true)}>
+                    <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
+                    From Drive
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {fromDrive && channelId && (
+                <DriveFilePicker
+                  title="Send from Drive"
+                  actionLabel="Send"
+                  verb="Sends"
+                  onClose={() => setFromDrive(false)}
+                  onPick={async (items) => {
+                    const { data } = await driveApi.send(
+                      items.map((i) => i.id),
+                      [channelId],
+                      ''
+                    );
+                    setFromDrive(false);
+                    // Your own message does not come back over the socket.
+                    for (const sent of data.messages) {
+                      writeMessages(sent.channelId, (messages) =>
+                        messages.some((m) => m.id === sent.id) ? messages : [...messages, sent as unknown as Message]
+                      );
+                      touchConversation(queryClient, sent.channelId, sent.createdAt);
+                    }
+                    if (reading) jumpToNewest(false);
+                    refreshStorage(queryClient);
+                  }}
+                />
+              )}
               {recordingVoice ? (
                 <VoiceRecorder
                   onDone={(file) => {
@@ -2295,6 +2338,8 @@ function MessageBubble({
                           attachment={a}
                           // Only whoever sent it can take it back, at any time.
                           onRemove={isOwn && !message.pending && !a.removed ? () => removeFile(a.id) : undefined}
+                          // Anybody who can open it here can keep a copy of their own in Drive.
+                          saveTo={!message.pending && !a.removed ? { kind: 'chat', id: a.id } : undefined}
                         />
                       ))}
                     </div>
