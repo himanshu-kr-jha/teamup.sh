@@ -2,7 +2,7 @@
 
 Date: 2026-12-20
 
-Status: proposed (accepted when the owner approves `.scratch/mail/spec.md`)
+Status: accepted (owner, 2026-12-20)
 
 ## Context
 

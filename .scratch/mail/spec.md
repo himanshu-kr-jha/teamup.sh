@@ -1174,12 +1174,12 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
 ## Owner decisions (20 December 2026)
 
 1. The trial runs on `test.cognecto.com`; cognecto.com's MX stays on Google until the trial has proved itself, and moving it is adding a second domain and switching its MX (see Rollout).
+2. The owner approved this spec, and with it these points from "Decided here": the daily cap is for the organization, not per person (6); a full mailbox refuses new mail (4); on a phone Mail replaces Settings in the bottom bar (8); TeamUp keeps no copy of mail, so ADR 0005 is accepted (2).
+3. ClamAV is not part of the trial: the `test.cognecto.com` trial runs with the attachment rules every stage has, ClamAV comes later through `clamav-milter` as its own small stage, and it is required before any customer turns mailboxes on, on a server with 8 GB.
 
 ## Open questions for the owner
 
-1. **ClamAV.** The proposal says attachments are scanned by ClamAV in its own container; on 19 December ClamAV was deferred because it needs 1.2 to 1.5 GB, which the t3.medium does not have, and Stalwart can reach ClamAV only through a milter (S-17).
-   Recommended: run the `test.cognecto.com` trial without it, keeping the attachment rules every stage has (in place only when the bytes match, downloads warned); add ClamAV through `clamav-milter` as its own small stage, and require it before any customer turns mailboxes on, on a server with 8 GB.
-2. **Stalwart's pace.** It releases a minor every week or two, fixes security only in the newest minor, and now develops privately (S-1, S-19).
+1. **Stalwart's pace.** It releases a minor every week or two, fixes security only in the newest minor, and now develops privately (S-1, S-19).
    Recommended: pin a minor, and move to the newest one in a monthly PR that runs the whole mail suite; reopen the engine choice (ADR 0002) only if a release breaks TeamUp twice.
-3. **Who is in the trial.**
+2. **Who is in the trial.**
    Recommended: the owner and two or three volunteers, each with a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
