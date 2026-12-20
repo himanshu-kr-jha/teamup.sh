@@ -1,0 +1,51 @@
+# Mail stage 4: the test contract
+
+Status: tests not yet written.
+Date: 2026-12-20
+Spec: `.scratch/mail/spec.md`, section "4. Writing mail in TeamUp (stage 4)", criteria MW-1 to MW-14.
+
+Written first on branch `mail-stage-4`, on top of the stage 3 tests.
+The builder implements to this file; a change to anything here is a change to the tests too.
+
+## Where the tests are
+
+| File | What it covers |
+| --- | --- |
+| `internal/webmail/compose_test.go` | Pure functions: quoting, `References`, Reply all's recipients, address checks |
+| `internal/webmail/send_test.go` | MW-1, MW-4 to MW-6 |
+| `internal/webmail/reply_test.go` | MW-2, MW-3 |
+| `internal/webmail/drafts_test.go` | MW-7 |
+| `internal/webmail/drive_links_test.go` | MW-8, and "Attach from Drive" copying bytes |
+| `internal/webmail/uploads_test.go` | MW-9 |
+| `internal/webmail/contacts_test.go` | MW-10 |
+| `web/src/features/mail/compose.test.ts` | Chips, the size sum, the Drive-link offer, the outside-recipient warning |
+| `web/e2e/meetings.y-mail-write.spec.ts` | MW-11 to MW-14 |
+
+## How the Go tests run
+
+As stage 3; outside recipients are on a domain that is not the test domain, so Stalwart relays them to Mailpit, where the tests read them and verify DKIM.
+MW-5 sets the organization's cap to 3 in `org_mail_settings` (TeamUp's own count, no server-wide change); MW-6's SMTP half uses an app password.
+
+## Test names
+
+- `TestQuoteLine`, `TestReferencesChain`, `TestReplyAllLeavesOutOwnAddresses`, `TestAddressRefusals`.
+- `TestSendReachesOutsideSigned`, `TestSentIsInSent`, `TestAttachmentLimit`, `TestDailyCapFromScreens`, `TestFromMustBeYours`, `TestSMTPRefusesForeignFrom`.
+- `TestReplyJoinsConversation`, `TestForwardKeepsAttachments`.
+- `TestDraftSavedOnce`, `TestDraftVisibleInIMAP`, `TestSendingRemovesDraft`.
+- `TestDriveLinkOpensForMember`, `TestOutsideRecipientWarning`, `TestAttachFromDriveCopiesBytes`.
+- `TestMismatchedAttachmentRefused`.
+- `TestContactsMembersFirst`.
+
+## Fixed here
+
+- Refusal sentences, exactly: "ravi@example is not a complete address.", "Attachments can be 25 MB in all. Send <name> as a Drive link instead.", "You have sent <n> messages today, the most allowed. You can send again from <HH:MM>." (the time in the sender's time zone), "People outside your organization cannot open Drive links."
+- At most 100 recipients: "A message can go to at most 100 people."
+- The send answer: `{"id", "threadId", "sentAt"}`.
+
+## UI: test ids, labels and words
+
+- Button `Compose`; `dialog` "New message" (laptop panel) or a page with `h1` "New message" (phone).
+- Textboxes `To`, `Cc`, `Bcc` (behind `Cc/Bcc`), `Subject`; the body `textbox` "Message"; buttons `Attach`, `Attach from Drive`, `Send`, `Discard`; `data-testid="draft-saved"` showing "Saved".
+- Chips `data-testid="recipient"` with `data-address`.
+- Over the limit: `data-testid="attachment-too-big"` with button `Send as a Drive link`.
+- Toast "Sent." with `View`.

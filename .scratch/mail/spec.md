@@ -1,0 +1,1185 @@
+# TeamUp Mail, version 1
+
+Status: draft for the owner, not yet ready-for-agent (see "Open questions for the owner").
+Date: 2026-12-20
+Built from: `.scratch/workspace-suite/proposal.md`, section "4. TeamUp Mail: our own mail server", settled with the owner on 13 December 2026.
+Decision records: `docs/adr/0002-teamup-mail.md` (opt-in per organization, unmodified Stalwart behind its API, the licence boundary) and `docs/adr/0005-mail-reads-through-stalwart.md` (TeamUp keeps no copy of mail; its screens read through the Go server).
+Terms: the Mail and Drive sections of `CONTEXT.md`.
+
+## How to read this spec
+
+It has the same shape as `.scratch/drive/spec.md`, which was built and shipped in seven stages.
+Each section has a design, then numbered acceptance criteria written as behaviour a tester can watch.
+A criterion's number, such as `MD-7`, is stable: tests name it, and a later edit adds numbers rather than renumbering.
+Backend criteria are proven by Go tests in the package the section names, against the test Postgres, MinIO and Stalwart that `make check` starts.
+UI criteria are proven by Playwright specs under `web/e2e/`, named `meetings.y-mail-<area>.spec.ts` like the Drive specs (`meetings.y-mail.spec.ts`, the existing Mailpit spec for TeamUp's own messages, keeps its name).
+"Phone" means the Android fixture at 375 by 812 pixels, and "dark" means `theme: 'dark'`; every criterion that names either saves a screenshot, and the screenshots are looked at before the PR.
+Sizes are in bytes on the wire and in the database, and on screen they are shown as `files.HumanBytes` shows them.
+Every bullet of the proposal's section 4 is a decision of the owner and is not reopened here.
+Anything marked **Decided here (owner can change)** was not settled by the owner; the reason is given beside it, and it is collected again at the end.
+Facts about Stalwart carry a link to where they were read, in "Stalwart facts this spec relies on"; a builder checks them again against the pinned version before relying on them.
+
+## Context: what exists today
+
+Read from `main` at `75ae443`.
+
+- `internal/mail` sends TeamUp's own messages (welcome, password reset, guest invitations with an ICS file) through the SMTP server an administrator typed into the setup wizard, stored under the organization setting `smtp`.
+  It dials through `internal/safedial`, which refuses private addresses unless `TEAMUP_OUTBOUND_ALLOW` lists them; it is not a mailbox and receives nothing.
+- `internal/calls/guest_invites.go` emails outside guests with `mail.Event.ICS()`; with no mail set up, guests are still listed and the organizer sends the link themselves.
+- `internal/quota` sums a person's usage from one query, `personSources`, which ADR 0004 says is "the one place a new source (Drive, Mail) is added".
+  Its check is `Check` with the declared size and `CheckTx` under a per-owner advisory lock.
+- `internal/drive` copies a conversation file into Drive with `Save`, owned by whoever saves it; `internal/files.VerifyContent` refuses an upload whose bytes do not match the kind its name says.
+- `internal/audit.Write` writes `audit_logs` rows inside the caller's transaction.
+- `internal/org/leavers.go` deactivates a person and hands their Drive to a receiver in one transaction, with `leaverReceiver` finding the nearest manager.
+- `internal/leave` approves leave in `Decide`.
+- `internal/notifications` stores notifications, pushes them over the WebSocket and Web Push, and counts unread ones.
+- Permissions are keys in `internal/auth/permissions.go`; a new key reaches existing admin roles by a migration, as 0069 did for `storage.manage`.
+- `internal/secretbox` encrypts secrets stored in the database with `AUTH_SECRET`.
+- Production is one AWS EC2 t3.medium in Mumbai (2 vCPU, 4 GB, about 2.4 GB free with everything running, no swap), with files in the S3 bucket `teamup-cognecto-files` and the database dumped nightly into that bucket (`scripts/backup-db.sh`).
+- `docker-compose.prod.yml` publishes only nginx (80, 443) and LiveKit's media ports.
+- The test services are plain containers started by `scripts/test-services.sh` on the ports `web/e2e/test-services.env` names; CI starts its own in `.github/workflows/ci.yml`, and CI fails any run in which a Go test skipped.
+- The live organization, cognecto.com, has its MX records on Google Workspace.
+
+## Goals
+
+- An organization that turns TeamUp Mail on gives its people addresses on its own domains, made inside TeamUp, and reads and writes mail in TeamUp on a laptop and a phone, or in any mail app over IMAP and SMTP.
+- Setting it up is a screen of live checks that says exactly which DNS record is wrong, and keeps checking.
+- Mail is part of TeamUp: a mail becomes a task, goes into a conversation, files its attachments in Drive, lands invitations on the calendar, and approved leave turns on an out-of-office reply.
+- The engine is a proven one, Stalwart, run unmodified; TeamUp owns every screen and every decision about who may do what.
+- Every stage is safe and useful on its own, and nothing changes for an organization that does not turn Mail on.
+
+## Not in v1
+
+Copied from the proposal, plus what this spec leaves for later:
+
+- Importing mail from Google or Microsoft over IMAP (later; import is only adding messages to a mailbox, so the design stays ready for it).
+- Hosting mail for many organizations on one server (later).
+- Restoring one person's deleted mailbox (later).
+- Signed or encrypted mail (S/MIME, PGP).
+- Calendars and contacts for outside apps (CalDAV, CardDAV).
+- Never: bulk or marketing sending such as newsletters; customers are pointed at a newsletter service.
+- Joining by domain (Off or Admin approval) ships with Sign in with Google and Microsoft (proposal stage 4), because without single sign-on nobody outside the organization can sign in to ask to join; this spec only stores verified domains, which that setting will read.
+- New-mail push on the phone while the app is closed comes with the phone app's push work, built once for chat, calls and mail; until then the phone app shows the unread count and the notifications the web already gets.
+- Shared inboxes in mail apps: in v1 a shared inbox is read and answered in TeamUp's screens only; a mail app sees the person's own mailbox.
+- Rules and filters a person writes themselves, labels beyond the standard folders, snoozing, scheduled sending, undo send, and read receipts.
+- Showing Stalwart's own admin screens to anybody.
+
+
+## Stalwart facts this spec relies on
+
+Read from Stalwart's official documentation and GitHub releases on 20 December 2026.
+`D:` stands for `https://stalw.art/docs/`.
+The builder of stage 1 checks each against the pinned version; a fact that turns out wrong changes this spec before code is written.
+
+| # | Fact | Source |
+| --- | --- | --- |
+| S-1 | The current stable release is v1.3.1 (16 December 2026); 1.0.0 came out on 26 October 2026, and minors arrive every week or two. Security fixes go only to the newest minor. No 1.x release changes the stored data format; minors can rename settings. | https://github.com/stalwartlabs/stalwart/releases, D:install/upgrade/ |
+| S-2 | The image is `stalwartlabs/stalwart` on Docker Hub (also `ghcr.io/stalwartlabs/stalwart`), tags `v1.3.1`, `v1.3`, `v1`; its volumes are `/etc/stalwart` (`config.json`) and `/var/lib/stalwart`. | D:install/platform/docker/ |
+| S-3 | The old REST management API (`/api/principal` and so on) is gone since 0.16; management is JMAP at `/jmap/` with the `urn:stalwart:jmap` capability and methods such as `x:Account/set`, `x:Domain/get`, `x:MailingList/set`. There is no OpenAPI document; the schema is served at `/api/schema`. | D:management/, D:server/http/api/ |
+| S-4 | The API accepts HTTP Basic, OAuth bearer tokens, and API keys sent as `Authorization: Bearer API_...`; permissions are named like `sysAccountCreate`, and a caller must hold every permission of an account it creates or changes. | D:auth/authentication/api-key/, D:auth/authorization/administrator/ |
+| S-5 | An `Account` is `@type` `User` or `Group`, with credentials, aliases, group membership and `quotas: {"maxDiskQuota": <bytes>}`; a `MailingList` has a set of `recipients`; a `Domain` is its own object. Sets and lists are JSON objects, changed with JMAP patch paths. | D:ref/object/account/, D:ref/object/mailing-list/, D:ref/object/domain/, D:auth/authorization/quotas/ |
+| S-6 | App passwords are built in: an `AppPassword` object whose secret (`app_...`) the server makes and returns once, with a description, an optional expiry and allowed addresses; at most 5 per account by default (`maxAppPasswords`); they work for IMAP, SMTP and JMAP Basic; an administrator can make one for another account. | D:auth/authentication/app-password/ |
+| S-7 | A domain's DKIM keys are made by the server when `dkimManagement` is Automatic (an Ed25519 and an RSA key, selector from `selectorTemplate`), and `Domain.dnsZoneFile` returns the records to publish (MX, SPF, DKIM, DMARC, autoconfig, TLSA, MTA-STS) as BIND text. | D:mta/authentication/dkim/sign/, D:server/dns/records/ |
+| S-8 | The data store can be PostgreSQL and the blob store S3 at the same time (`keyPrefix`, path-style addressing, custom endpoint and region); the search store defaults to PostgreSQL's own full-text search when the data store is PostgreSQL; the in-memory store defaults to in-process on a single server, Redis only for clusters. | D:storage/, D:storage/backends/s3/, D:storage/backends/postgresql/ |
+| S-9 | JMAP Core, Mail, Submission, VacationResponse, Sieve (RFC 9661), Quota (RFC 9425), WebSocket and EventSource push are supported. | D:email/jmap/capabilities/, D:email/jmap/push/ |
+| S-10 | An administrator with the `impersonate` permission can send JMAP requests carrying any account's `accountId`; for password logins, master-user login is `<target>%<admin>` with the administrator's password (Basic, SASL PLAIN, IMAP LOGIN); API keys, app passwords and OAuth tokens cannot be used for master-user login; there is no OAuth client-credentials grant. | D:auth/authorization/administrator/, D:auth/oauth/endpoints/ |
+| S-11 | Webhooks are in the free Community edition: a `WebHook` object with a URL, a list of event names, a `signatureKey` (header `X-Signature`, base64 HMAC-SHA256 of the body), batching, a 5-minute discard; events include `message-ingest.ham`, `message-ingest.spam`, `delivery.delivered`, `queue.authenticated-message-queued`, `smtp.rate-limit-exceeded`, and `auth.failed` (debug level). | D:telemetry/webhooks/, D:ref/events/, https://stalw.art/compare/ |
+| S-12 | Vacation responses are a generated read-only Sieve script named `managed`; turning one on makes `managed` the active script unless the active script includes it. ManageSieve listens on 4190. | D:sieve/user-scripts/ |
+| S-13 | The spam filter is built in (rules, DNS blocklists, greylisting, a statistical classifier); moving mail to and from Junk, or the `$junk` and `$notjunk` flags, trains it per account; the classifier needs 100 spam and 100 ham samples before it classifies and retrains every 12 hours; it needs no Redis. | D:spamfilter/, D:spamfilter/classifier/training/ |
+| S-14 | Outbound throttles (`MtaOutboundThrottle`, keyed on sender and others) delay mail over the limit rather than refusing it; inbound and submission throttles can key on `authenticatedAs` and refuse. A `Relay` route sends through a smarthost (host, port, TLS, authentication). | D:mta/outbound/rate-limit/, D:mta/inbound/rate-limit/, D:mta/outbound/routing/ |
+| S-15 | Enterprise-only (paid SEL licence): multi-tenancy, SCIM, the AI spam classifier, restoring deleted items and accounts, stored metrics and traces, sharded stores, branding; the Compliance add-on (retention, legal hold, eDiscovery, journaling, access auditing) is sold separately. Free: webhooks, MTA-STS, DANE, ACME, milter, MTA hooks. Pricing starts at 2 euros per mailbox per year with a minimum of 25. | D:server/enterprise/, https://stalw.art/compare/, https://stalw.art/pricing/ |
+| S-16 | No official minimum memory is stated; the default limits add up to about 2.4 GiB on a 2 GiB host, about 1.45 GiB when the large-account caches stay empty, and idle use is well below the limits; the limits follow the container's memory limit and can be lowered (`maxBufferedMemory`, the caches). | D:install/requirements/, D:performance/memory/ |
+| S-17 | Stalwart has no built-in virus scanner and no direct clamd client; ClamAV is reached through a milter or MTA hooks, which the docs show at the DATA stage. | D:mta/filter/milter/ |
+| S-18 | Default listeners are 25, 465, 993, 995, 4190, 443 and 8080; there is no default listener on 587 or 143, so 587 is added in the configuration. A first start with no configuration serves only a setup wizard on 8080; a declarative plan applied with `stalwart-cli apply` sets a server up without it. | D:server/listener/, D:configuration/bootstrap-mode, D:management/cli/ |
+| S-19 | The Community edition is AGPL-3.0; Stalwart states that running it unmodified triggers no source-disclosure duty. Development is now private, with source published for each release. | https://stalw.art/open-source/, https://stalw.art/legal/license/, https://github.com/stalwartlabs/stalwart/releases/tag/v1.0.0 |
+
+Not confirmed, and proven by a stage 1 test before anything leans on it:
+
+- that an API key holding `impersonate` can read and send mail over JMAP for another `accountId` (S-10 says it should; the docs show it only for management);
+- that a person can log in to IMAP and SMTP with their address rather than the account's name;
+- that the `message-ingest.*` and `delivery.delivered` events carry the receiving account's id or address;
+- the exact field names of the `Relay` route's authentication.
+
+## Overall design
+### The pieces
+
+```
+                 internet
+   25 465 587 993 |          443 |
+                  v              v
+            +-----------+    +-------+     +-----------------------------+
+            | stalwart  |    | nginx | --> | teamup (Go)                 |
+            | (SMTP,    |    +-------+     |  internal/mailhost  --------+--> Stalwart HTTP :8080
+            |  IMAP,    | <---- events --- |  internal/mailsetup         |    (management API, JMAP)
+            |  JMAP)    |   (signed POST)  |  internal/mailbox           |    compose network only
+            +-----------+                  |  internal/webmail           |
+              |      |                     +-----------------------------+
+              |      +--> S3 bucket (same as Drive), key prefix mail/
+              +--> Postgres server (same as TeamUp), database "stalwart"
+```
+
+- **stalwart**: one new service in `docker-compose.prod.yml`, the official image pinned by tag and digest like every other service, behind the compose profile `mail`, so an installation that never turns Mail on never starts it and its memory stays free.
+  It publishes 25, 465, 587 and 993; its HTTP listener (management API and JMAP) listens on 8080 inside the compose network and is never published, and nginx has no route to it.
+  It reads a small `config.json` from a compose `configs:` entry holding only what it needs before it can reach its database (the data, blob and search stores, the fallback administrator `teamup-engine`), so it never starts in its setup wizard (S-18).
+  Everything else (listeners including 587, TLS certificates, the spam filter, limits, the webhook, the relay route) is applied by TeamUp through the management API at start-up, idempotently, from one declaration in `internal/mailhost/settings.go`, and lives in Stalwart's own database.
+  Its memory limit is 768 MB, with `maxBufferedMemory` and the large-account caches set to fit (S-16).
+- **teamup** (the Go server) is the only thing that talks to Stalwart's HTTP API.
+  Four new packages:
+  - `internal/mailhost`: the Stalwart client and nothing else: management over JMAP (`x:Domain`, `x:Account`, `x:MailingList`, `x:AppPassword`, settings objects), mail over JMAP (mailboxes, threads, emails, submission, vacation response, Sieve, blobs), and the signed event receiver.
+    It knows Stalwart's words and no TeamUp rule, so a later engine change is contained here.
+  - `internal/mailsetup`: mail domains, the TXT proof, the DNS checks, the port-25 test, the relay, the daily recheck, turning Mail on and off (stages 1 and 2).
+  - `internal/mailbox`: addresses, mailboxes, app passwords, shared inboxes, aliases, team addresses, usage, leavers and audited access; it decides who may open which mailbox (stages 2, 5, 8).
+  - `internal/webmail`: the `/api/mail` routes a person's screens use, the live updates and notifications, and the bridges to tasks, chat, Drive, calendar and leave (stages 3 to 7).
+  - `internal/mail` keeps sending TeamUp's own messages; when Mail is on it sends them as `noreply@` through Stalwart instead of the wizard's SMTP settings (stage 1).
+- **Postgres**: Stalwart keeps its data (accounts it was told about, mailboxes, message metadata, threads, the search index, sieve scripts, its settings) in its own database, `stalwart`, on the same Postgres server, with its own role that cannot read `teamup`.
+  TeamUp's database holds only TeamUp's facts about mail: domains, checks, addresses, who may open what, app password labels, usage figures, audit rows, links from tasks and conversations to a mail.
+- **S3**: message bodies and attachments are Stalwart's blobs, stored in the same bucket as Drive under the key prefix `mail/`, through Stalwart's S3 blob store.
+  `drive` and `mail` are both kept out of `allowedCategories`, so the generic `/api/files/*` routes refuse every mail key, and nothing in TeamUp reads a mail blob except through JMAP.
+- **Redis** is not used by Stalwart: its in-memory store stays in-process on a single server (S-8), and its spam model lives in the blob store (S-13).
+- **Backups**: `scripts/backup-db.sh` dumps the `stalwart` database next to `teamup` every night (and before every deploy), and copies it to the bucket's `_backups/` like the TeamUp dump; the blobs are covered by the bucket's versioning, as Drive's are.
+  So "Postgres metadata + bucket bodies" holds as the proposal wants, with no second backup system.
+  Restoring one person's mailbox (not in v1) is then: restore the `stalwart` dump into a side database, start a second Stalwart on it, and copy that account's mail into the live one over JMAP or IMAP; the layout allows it, nothing more is built for it now.
+
+**Decided here (owner can change):** the proposal's "message metadata goes in TeamUp's Postgres" is met by Stalwart's own database on TeamUp's Postgres server, not by tables in TeamUp's schema.
+Stalwart's schema is its own and changes with its versions; TeamUp never reads or writes it with SQL, only through the API, which is what ADR 0002 requires.
+
+### How Go talks to Stalwart, and who it acts as
+
+- **One engine account**, `teamup-engine`, the fallback administrator in `config.json`, with `impersonate` and the account-management permissions; its password is `STALWART_ENGINE_SECRET` in `.env`, made by `scripts/new-server.sh` like the other secrets, and sent only over the compose network with HTTP Basic.
+- **Management** (`x:` methods) as `teamup-engine`.
+- **A person's mail** over JMAP as `teamup-engine`, naming the person's `accountId` in each request (S-10).
+  If stage 1's test shows Stalwart refuses that for mail methods, `internal/mailhost` uses master-user login (`m-<uuid>%teamup-engine`, same secret) instead; nothing outside that package changes.
+  TeamUp never knows or stores anybody's mail password; a person's mail apps use app passwords only.
+  Acting as any account is the engine account's whole power, so only `internal/mailhost` holds it, and every caller goes through `internal/mailbox`'s one check, `Open(ctx, caller, mailboxID, purpose)`, which answers the account to act as or 404.
+- **Events from Stalwart** (`message-ingest.ham`, `message-ingest.spam`, `delivery.delivered`, `smtp.rate-limit-exceeded`, S-11) reach `POST /internal/mail/events` on the Go server over the compose network, signed with `STALWART_WEBHOOK_SECRET` (`X-Signature`, base64 HMAC-SHA256 of the body); nginx refuses `/internal/` from outside, and the handler refuses a body whose signature does not match.
+  TeamUp uses them for unread counts, live updates and notifications; nothing is lost if one is missed, because screens refetch on focus and every 5 minutes.
+- **Outbound SMTP for TeamUp's own messages** goes to `stalwart:587` as the organization's `noreply@` account; that address comes from server configuration, not from an administrator, so it does not pass through `safedial`.
+
+ADR 0005 records the choice that is hard to undo: TeamUp's screens read mail live through the Go server over JMAP, and TeamUp keeps no copy of mail.
+
+**Why not a copy in TeamUp's tables:** a second copy has to be kept in step with what IMAP clients change (read flags, moves, deletes) all the time, doubles the stored bytes against a shared quota, and splits "where is this person's mail?" in two for backups and for a later restore; a JMAP proxy has one truth, and JMAP was designed for exactly a web client over the network.
+**Why through Go and not the browser straight to Stalwart:** Stalwart's HTTP port is not published; TeamUp's session, permissions, shared inbox grants and audit all live in Go; Go cleans every HTML body before a browser sees it; and Go is the one place that can refuse a JMAP method TeamUp does not use.
+The cost is that Go writes a small typed client (a dozen JMAP methods), not a general proxy; the browser never sends raw JMAP.
+
+### Identity: TeamUp rows and Stalwart principals
+
+- TeamUp's tables are the truth for who has which address; Stalwart is told.
+  Every change to an address, mailbox, grant or team address is written to TeamUp's database and to an outbox row (`mail_engine_jobs`) in the same transaction; a worker applies outbox rows to Stalwart in order, retries with backoff when Stalwart is down, and marks them done.
+  So a Stalwart outage never loses a change or leaves TeamUp half-changed, and the admin screens show "Waiting for the mail server" on anything not yet applied.
+- A mailbox's Stalwart principal is named by its TeamUp id (`m-<uuid>`), never by its address, so changing an address only changes the principal's list of addresses.
+- A personal mailbox's account has no password of its own; it signs in only with the person's app passwords, which are Stalwart `AppPassword` objects (S-6), the most per account raised from 5 to 10.
+- Kinds:
+
+| TeamUp | Stalwart principal | Addresses on it |
+| --- | --- | --- |
+| Personal mailbox | `Account` (`User`), `m-<uuid>` | main address, the person's old addresses as aliases |
+| Shared inbox | `Account` (`User`), `m-<uuid>`, no credentials, opened only through Go | its address |
+| `noreply@` | `Account` (`User`), `m-<uuid>`, one app password TeamUp holds for sending | `noreply@` on each verified domain |
+| Alias to one person | an alias on that person's account | |
+| Alias to several people | `MailingList`, `a-<uuid>`, recipients the people's main addresses | the alias |
+| Team address | `MailingList`, `t-<uuid>`, recipients kept equal to the team's direct members and manager | the team address |
+
+### Data in TeamUp's database
+
+All tables carry `org_id` and are created by the stage that first needs them (see each stage).
+Stalwart's `stalwart` database is created once per server by a one-shot compose service, `stalwart-db`, that runs `CREATE ROLE` and `CREATE DATABASE` when they are missing, because a TeamUp migration runs inside a transaction and cannot create a database.
+
+### Limits
+
+From the proposal; the administrator can change each for the organization on the Mail settings screen.
+
+| Limit | Default | Where it is enforced |
+| --- | --- | --- |
+| Attachments in one mail | 25 MB in total (26,214,400 bytes) | TeamUp's compose screen refuses more and offers a Drive link; Stalwart's largest message is set to 36 MB, which is 25 MB of attachments after base64 plus room for the text, so mail apps meet the same limit |
+| Mail a person sends in a day | 500 messages per sending account per rolling 24 hours | for mail apps, a Stalwart submission throttle keyed on `authenticatedAs`, which refuses (an outbound throttle would only delay, S-14); for TeamUp's screens, TeamUp counts sends in `mail_sends` before submitting, and refuses in words; both use the same number |
+| Storage | the person's one quota, shared with Drive | see "Mail and the quota" |
+
+**Decided here (owner can change):** the daily cap is the organization's setting only, not per person, because Stalwart's throttles are server settings and a self-hosted server carries one organization; a per-person exception waits until somebody asks.
+The cap counts messages, not recipients, because that is what a throttle counts; a message to 50 people is one.
+
+### Mail and the quota
+
+The mailbox counts against the person's one quota, shared with Drive (ADR 0004 left the place for it).
+
+- Stalwart counts each account's stored bytes and enforces a quota per account; TeamUp cannot refuse a message arriving from outside at the moment it arrives, so the two are joined like this:
+  1. `mail_usage` holds each mailbox's bytes as Stalwart last reported them; it is refreshed after every delivery event for that account, after every send, delete and empty-trash in TeamUp's screens, and for everybody every hour.
+  2. `internal/quota`'s `personSources` gains one more source, `'mail'`, from `mail_usage`, and the breakdown gains `mail`; so Drive, chat and meeting uploads are refused when files plus mail fill the quota.
+  3. The account's quota in Stalwart is set to the person's quota minus everything else they use (Drive, chat, tasks, meetings), recomputed whenever those change and every hour; so new mail is refused by Stalwart when files plus mail fill the quota.
+  A person with no limit has no quota in Stalwart.
+- When a mailbox is full, mail from outside is refused with a permanent "mailbox full" error (the sender's server tells them), mail apps cannot save into it, and TeamUp shows the person the same red banner Drive does, with Mail in the breakdown.
+  Nothing is deleted.
+- **Decided here (owner can change):** a full mailbox refuses new mail rather than accepting it over quota, because accepting would let anybody outside fill the server's disk and the bucket by sending large mail to one person; Gmail behaves the same way.
+- Shared inboxes count against nobody, only the organization's total, like guests' meeting files; `noreply@` keeps almost nothing (TeamUp's sent messages are not kept).
+- The hour's lag means a person can go over their quota by what arrives in that hour; that is accepted, and nothing is deleted when it happens.
+
+### Notifications
+
+- An unread count on the Mail tab: unread conversations in the person's Inbox, plus, for each shared inbox they switched notifications on for, its unread conversations.
+- Desktop and phone notifications through `internal/notifications`, set by each person on Settings, Notifications, Mail: "All new mail", "Mail from inside the organization" (the default), or "None".
+  **Decided here (owner can change):** the default is "Mail from inside the organization", because outside mail includes every newsletter and receipt, and a team tool that buzzes for each of them gets switched off.
+- Spam never notifies, and nothing in Spam counts as unread on the tab.
+- A shared inbox notifies nobody until a person switches it on for themselves in that inbox's settings.
+- A notification names the sender and the subject, never the body, and opens the conversation.
+- New mail does not go into the bell's list of notifications: the Mail tab is its list; only the desktop or phone notification is shown.
+  **Decided here (owner can change):** otherwise a busy inbox would push every chat mention and task assignment out of the bell.
+
+### Safety
+
+- **Spam**: Stalwart's spam filter puts spam in each person's Spam folder; mail in Spam is deleted after 30 days; "Report spam" and "Not spam" in TeamUp's screens move the mail and train the filter for that account, as moving it in a mail app does.
+  Administrators never see anybody's Spam; audited access (stage 8) leaves Spam out.
+  Stalwart's classifier waits for 100 spam and 100 ham samples before it classifies (S-13); until then its rules, blocklists and greylisting still work, and the setup screen says so.
+- **Viruses**: the proposal says attachments are scanned by ClamAV in its own container; on 19 December the owner deferred ClamAV because it needs 1.2 to 1.5 GB of memory, which the production server does not have.
+  This spec does not decide it: see open question 1.
+  What every stage does regardless: mail screens never open an attachment in place except pictures, PDFs, audio and video whose bytes match their names (`files.ContentMatches`), everything else downloads under its own name, and the risky-download warning of PR #237 applies to mail attachments as it does to chat files.
+- **HTML mail**: Go cleans every HTML body with an allow-list sanitizer before it leaves the server (no scripts, no forms, no event attributes, no `<style>` that reaches outside the message), and the web shows it inside a sandboxed `iframe` with a strict CSP.
+  Pictures from outside are not loaded until the person presses "Show pictures" for that mail, because a loaded picture tells the sender the mail was opened; pictures attached to the mail show at once.
+- **Links in mail** open in a new tab with `rel="noopener noreferrer"`.
+- **Sending as somebody else**: TeamUp's screens send only as the person's own addresses, or as a shared inbox they hold "Read and reply" on; Stalwart refuses a mail app sending from an address its account does not own.
+- **Audited access** (stage 8): an administrator holding the new `mail.access` permission can open somebody else's mailbox read-only through an explicit action with a written reason; every opening and every message read is written to an audit log that nobody can delete; the person is not told.
+- **Leavers** (stage 8, with a safe default from stage 2): see section 8.
+- **App passwords** are shown once, stored only as Stalwart's hash, and can be revoked one by one; deactivating a person or turning Mail off revokes all of theirs at once.
+- **Stalwart's secrets** (`STALWART_ENGINE_SECRET`, `STALWART_DB_PASSWORD`, `STALWART_WEBHOOK_SECRET`) live in `.env` with the others and are in the nightly `.env` backup.
+
+### Packages each stage touches
+
+| Stage | New | Changed |
+| --- | --- | --- |
+| 1 | `mailhost`, `mailsetup` | `mail` (sending as `noreply@`), `auth` (`mail.manage`), `cmd/teamup` (wiring, the outbox worker, the daily recheck), compose, scripts |
+| 2 | `mailbox` | `quota` (`'mail'` source), `org` (deactivation), `mailsetup` (MX step, turning on) |
+| 3 | `webmail` | `notifications`, `websocket` |
+| 4 | | `webmail`, `drive` (attach from Drive, Drive links) |
+| 5 | | `mailbox`, `webmail`, `org` (team membership changes) |
+| 6 | | `webmail`, `tasks`, `chat`, `drive`, `leave` |
+| 7 | | `webmail`, `calendar`, `calls` |
+| 8 | | `mailbox`, `org`, `audit` |
+
+---
+
+## 1. The engine, mail domains and DNS checks (stage 1)
+
+Stage 1 changes nothing about where anybody's mail goes: it never asks for an MX change.
+It is useful alone because TeamUp's own messages (invitations, reminders, leave approvals) start coming from `noreply@` on the organization's own domain, signed with its DKIM key, instead of through whatever SMTP account the setup wizard was given.
+
+### Design
+
+Migration `0074_mail_domains`:
+
+```sql
+CREATE TABLE org_mail_settings (
+    org_id                 UUID PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+    -- Mailboxes exist only when this is true (stage 2 turns it on).
+    mailboxes_on           BOOLEAN NOT NULL DEFAULT FALSE,
+    -- TeamUp's own messages go out as noreply@ the primary domain through Stalwart.
+    noreply_on             BOOLEAN NOT NULL DEFAULT FALSE,
+    address_pattern        VARCHAR(20) NOT NULL DEFAULT 'first.last'
+                           CHECK (address_pattern IN ('first.last', 'firstinitial.last', 'first', 'firstlast')),
+    daily_send_limit       INT NOT NULL DEFAULT 500 CHECK (daily_send_limit BETWEEN 1 AND 10000),
+    max_attachment_bytes   BIGINT NOT NULL DEFAULT 26214400 CHECK (max_attachment_bytes BETWEEN 1048576 AND 52428800),
+    relay_kind             VARCHAR(10) NOT NULL DEFAULT 'none' CHECK (relay_kind IN ('none', 'ses', 'postmark', 'other')),
+    relay_host             VARCHAR(255),
+    relay_port             INT,
+    relay_username         VARCHAR(255),
+    relay_secret           BYTEA,          -- secretbox, never sent back to the browser
+    port25_state           VARCHAR(10) NOT NULL DEFAULT 'unknown' CHECK (port25_state IN ('unknown', 'open', 'blocked')),
+    port25_checked_at      TIMESTAMPTZ,
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by             UUID REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE mail_domains (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id          UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    name            VARCHAR(253) NOT NULL,                -- lower case, no trailing dot
+    is_primary      BOOLEAN NOT NULL DEFAULT FALSE,
+    verify_token    VARCHAR(64) NOT NULL,                 -- teamup-verify=<token>
+    verified_at     TIMESTAMPTZ,
+    created_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    removed_at      TIMESTAMPTZ
+);
+-- A verified domain belongs to one organization on the whole server.
+CREATE UNIQUE INDEX mail_domain_verified ON mail_domains(name) WHERE verified_at IS NOT NULL AND removed_at IS NULL;
+-- An organization lists a domain once.
+CREATE UNIQUE INDEX mail_domain_in_org ON mail_domains(org_id, name) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX mail_domain_primary ON mail_domains(org_id) WHERE is_primary AND removed_at IS NULL;
+
+CREATE TABLE mail_dns_checks (
+    domain_id        UUID NOT NULL REFERENCES mail_domains(id) ON DELETE CASCADE,
+    record           VARCHAR(10) NOT NULL CHECK (record IN ('verify', 'host', 'ptr', 'mx', 'spf', 'dkim', 'dmarc')),
+    state            VARCHAR(10) NOT NULL CHECK (state IN ('ok', 'missing', 'wrong', 'error')),
+    expected         TEXT NOT NULL,
+    found            TEXT NOT NULL DEFAULT '',
+    checked_at       TIMESTAMPTZ NOT NULL,
+    failing_since    TIMESTAMPTZ,            -- first check of the current failing run
+    told_admins_at   TIMESTAMPTZ,            -- the daily recheck's notification, once per failing run
+    PRIMARY KEY (domain_id, record)
+);
+
+-- Changes TeamUp still has to apply to Stalwart, in order (see "Identity").
+CREATE TABLE mail_engine_jobs (
+    id            BIGSERIAL PRIMARY KEY,
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    kind          VARCHAR(40) NOT NULL,
+    subject_id    UUID,                    -- the domain, mailbox, address or list it is about
+    payload       JSONB NOT NULL,
+    attempts      INT NOT NULL DEFAULT 0,
+    next_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_error    TEXT,
+    done_at       TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX mail_engine_jobs_due ON mail_engine_jobs(next_at) WHERE done_at IS NULL;
+
+UPDATE roles SET permissions = permissions || '["mail.manage"]'::jsonb, updated_at = NOW()
+WHERE is_system AND name = 'admin' AND NOT permissions ? 'mail.manage';
+```
+
+`internal/auth/permissions.go` gains `PermMail = "mail.manage"` in the Organization area: "Manage mail", "Mail domains and their DNS, the relay, turning TeamUp Mail on, addresses, shared inboxes and the mail limits. Does not let anybody read somebody else's mail."
+
+The engine:
+
+- `docker-compose.prod.yml` gains `stalwart-db` (one-shot, profile `mail`: makes the `stalwart` role and database when missing) and `stalwart` (profile `mail`, depends on `stalwart-db` and `postgres`), with the four mail ports published and 8080 on the compose network only.
+- `.env` gains `COMPOSE_PROFILES=mail` (only when the owner turns the engine on for the server), `STALWART_ENGINE_SECRET`, `STALWART_DB_PASSWORD`, `STALWART_WEBHOOK_SECRET` and `MAIL_HOSTNAME` (for example `mail.cognecto.com`); `scripts/new-server.sh` makes the secrets, and `scripts/backup-db.sh` dumps `stalwart` too when it exists.
+- The Go server reads `TEAMUP_MAIL_ENGINE_URL` (`http://stalwart:8080`); with it unset, every mail route answers 404 and the admin screen says "TeamUp Mail is not installed on this server." with a link to the setup guide, which is the state of every server until the owner installs it.
+- On start, and every 10 minutes while the engine answers, `mailhost.Apply` brings Stalwart's settings to the declared ones (listeners on 25, 465, 587 and 993; the certificate files; the webhook; the spam filter with Junk emptied after 30 days; the largest message; the submission throttle; the relay route when one is set; `maxAppPasswords` 10); it changes only what differs, so a restart is quiet.
+- `/readyz` reports the engine as a separate, non-fatal line, so a stopped Stalwart never takes TeamUp itself down.
+- `docs/BUILD-AND-DEPLOY.md` and `docs/DEPLOYMENT.md` gain "Installing TeamUp Mail": the profile, the secrets, the ports, the certificate, the PTR, and the upgrade rule that Stalwart is moved to a new minor only by a PR that runs the whole mail suite against it (S-1).
+
+Adding and proving a domain:
+
+1. The administrator types a domain; TeamUp lower-cases it, drops a trailing dot, and refuses anything that is not a plain domain name (no scheme, no `@`, no spaces, at least one dot) or is the TeamUp server's own host name; then it makes a row with a random 32-character token.
+2. The screen shows "Add this TXT record: name `_teamup-verify.<domain>`, value `teamup-verify=<token>`".
+   **Decided here (owner can change):** the record sits on a `_teamup-verify` name rather than on the domain itself, so it does not crowd the domain's own TXT records (cognecto.com already has three) and cannot be mistaken for SPF.
+3. "Check now" looks it up; when found, `verified_at` is set, unless another organization already verified the same name, which answers "This domain is already in use by another organization on this server." and changes nothing.
+4. Once verified, an outbox job makes the domain in Stalwart with DKIM management Automatic (S-7), reads its DKIM records back from `dnsZoneFile`, and stores them for the checks; the first verified domain becomes the primary domain.
+5. A domain with no addresses can be removed; from stage 2 one with addresses answers "Move or remove the addresses on example.com first.".
+6. Making another domain primary changes only where new people's addresses are made; existing addresses stay.
+
+The checks, for each verified domain, each shown as a row with a green tick or a red cross, what TeamUp expected, what it found, and a "How to fix" line:
+
+| Record | Expected | OK when |
+| --- | --- | --- |
+| Ownership | TXT `_teamup-verify.<domain>` = `teamup-verify=<token>` | the value is among the TXT values |
+| Mail host | A record of `MAIL_HOSTNAME` | it is the server's public address (`TEAMUP_PUBLIC_IP`) |
+| Reverse DNS | PTR of the server's address | it is `MAIL_HOSTNAME`; shown on the primary domain only, as it belongs to the server |
+| SPF | TXT `v=spf1 ...` on the domain | exactly one SPF record, and it allows the server's address (`ip4:`, or `a:` and `mx:` that resolve to it) or the relay's include when a relay is set; includes are followed to a depth of 10 lookups, as RFC 7208 allows |
+| DKIM | TXT `<selector>._domainkey.<domain>` for each key Stalwart made | the `p=` value, with its strings joined, equals the key Stalwart reports |
+| DMARC | TXT `_dmarc.<domain>`, following a CNAME | one record starting `v=DMARC1` with any `p=`; amber, not red, for `p=none`, with a note to move to `quarantine` after a clean month |
+| MX | MX of the domain | stage 1 shows this row grey: "Not yet. Change MX only when mailboxes are ready."; stage 2 makes it live |
+
+- Lookups go to the resolvers in `TEAMUP_MAIL_DNS_SERVERS` (default `1.1.1.1:53,8.8.8.8:53`), not the container's, so the answer is the world's and not a cache; a timeout is `error` ("Could not ask DNS just now"), never red.
+- Every result is stored in `mail_dns_checks`, and the screen shows when each was last checked.
+- "Check again" re-runs a domain's checks, at most once every 10 seconds per domain.
+- **Daily recheck**: once a day at 06:00 in the organization's time zone every verified domain is checked; a record that was OK and is now not OK on two checks in a row (the second an hour after the first, so a DNS edit in progress is not reported) notifies every holder of `mail.manage` once: "The DKIM record for example.com has stopped working, so mail from it may go to spam. Open Mail settings to see what changed."; it notifies again only after the record has been OK again.
+
+Sending, port 25 and the relay:
+
+- **Port-25 test** ("Test sending"): TeamUp opens a TCP connection from the server to port 25 of a large public receiver (`TEAMUP_MAIL_PORT25_PROBE`, default the first MX of `gmail.com`), waits for its `220` greeting and sends `QUIT`; a greeting within 10 seconds is "open", anything else "blocked".
+  Blocked shows: "This server cannot send mail directly: its provider blocks port 25 (AWS does until asked). Ask your provider to lift it, or send through a relay below."
+- **Relay**: a choice of Amazon SES (region and SMTP credentials; host `email-smtp.<region>.amazonaws.com`, port 587), Postmark (the server token, used as both user name and password; host `smtp.postmarkapp.com`, port 587), or Other (host, port, user name, password).
+  Saving it applies a `Relay` route for all outbound mail (S-14) and sends a test message from `noreply@` to the administrator's own address; the screen says whether the relay accepted it.
+  The SPF row then expects the relay's include (`include:amazonses.com`, `include:spf.mtasrv.net`).
+- A plain line on the screen: "A new mail server's mail can land in spam for its first weeks, until receivers learn to trust it. Send a little at first, and keep every check above green."
+
+`noreply@`:
+
+- When the primary domain's ownership, mail host, SPF and DKIM checks are green and sending works (port 25 open or a relay saved), the administrator can switch on "Send TeamUp's own messages from noreply@example.com".
+- That makes the `noreply` mailbox (an `Account` with one app password, kept in `secretbox`) and sets `noreply_on`.
+- From then `internal/mail.Send` for that organization submits to `stalwart:587` as `noreply@<primary domain>` with that app password, and Stalwart signs with the domain's DKIM key; the wizard's SMTP settings are kept but not used, so switching off goes back to them.
+- With the engine down, sending falls back to the wizard's SMTP settings when they exist, and the fallback is logged.
+- Mail sent to `noreply@` gets the automatic reply "This address does not read replies. Reply to the person who wrote to you, or sign in to TeamUp." only once MX points here (stage 2).
+
+Routes, all under `/api/mail/admin`, all needing `mail.manage`, all 404 when the engine is not installed:
+
+| Route | What |
+| --- | --- |
+| `GET /settings` | `{installed, mailboxesOn, noreplyOn, addressPattern, dailySendLimit, maxAttachmentBytes, relay: {kind, host, port, username, hasSecret}, port25: {state, checkedAt}, engine: {state: "ok" \| "down", pendingChanges}}` |
+| `PUT /settings` | the limits and the address pattern |
+| `POST /port25-test` | runs the test, answers `{state, checkedAt}` |
+| `PUT /relay` | `{kind, region?, host?, port?, username?, secret?}`; `kind: "none"` removes it |
+| `POST /relay/test` | sends the test message to the caller |
+| `GET /domains` | every domain with its checks |
+| `POST /domains` | `{name}` |
+| `POST /domains/:id/verify` | looks up the TXT record |
+| `POST /domains/:id/check` | runs every check |
+| `PUT /domains/:id/primary` | makes it the primary domain |
+| `DELETE /domains/:id` | removes an unused domain |
+| `PUT /noreply` | `{on}` |
+
+`POST /internal/mail/events` (not under `/api`) takes Stalwart's signed events; stage 1 only logs delivery failures from `noreply@`.
+
+Audit rows (`resource_type` `mail`): `mail.domain_added`, `mail.domain_verified`, `mail.domain_removed`, `mail.primary_changed`, `mail.relay_changed` (never the secret), `mail.limits_changed`, `mail.noreply_changed`.
+
+UI:
+
+- **Organization, Mail**, a new tab in `AdminPage.tsx` shown to `mail.manage`, with three cards: "Domains", "Sending", "Limits".
+- Domains: a card per domain with its name, "Primary" or "Make primary", and its check rows; an unverified domain shows only the ownership step, with a Copy button beside each value and "Check now".
+- Every DNS value has a Copy button, and a long value (DKIM) is shown wrapped in a monospace box, never cut off.
+- Sending: the port-25 result with "Test sending", the relay form, the warm-up sentence, and the `noreply@` switch, which lists what it still needs while it cannot be switched on ("Needs: SPF, DKIM").
+- Limits: attachment size in MB, the daily sending cap, the address pattern (used from stage 2).
+- Phone first: every card is one column at 375 pixels, and a check row stacks its name, state and "How to fix"; check rows are never a table.
+
+### Acceptance criteria
+
+Backend (`internal/mailhost`, `internal/mailsetup`, `internal/mail`):
+
+- MD-1 Migration 0074 gives `mail.manage` to existing system admin roles, and a custom role gets it only when ticked.
+- MD-2 Without `mail.manage`, every `/api/mail/admin/*` route answers 403; with the engine not configured, every one answers 404.
+- MD-3 Adding "Example.COM." stores `example.com`; adding `https://example.com`, `a@b.com`, `localhost` or the server's own host name is refused with 400 and a sentence.
+- MD-4 Verification succeeds only when `_teamup-verify.<domain>` has `teamup-verify=<token>` among its TXT values; another value or none leaves it unverified, and the answer says what was found.
+- MD-5 A second organization verifying a domain the first already verified is refused and the first keeps it; before either verifies both may list it, and whoever verifies first owns it.
+- MD-6 Verifying makes the domain in Stalwart (read back with `x:Domain/get`) with DKIM keys, and the DKIM check expects exactly the keys Stalwart reports.
+- MD-7 With Stalwart stopped, verifying still sets `verified_at`, the outbox job waits, the settings answer `engine.state: "down"` with one pending change, and when Stalwart is back the job is applied within one worker pass.
+- MD-8 Against a fake DNS server, each check is OK, missing or wrong for each record in the table, including: two SPF records (wrong, "There must be only one SPF record."), SPF reaching the address through two nested includes (OK), an SPF include loop (wrong, and no hang), a DKIM key split into several strings (OK), a DMARC CNAME (followed), DMARC `p=none` (OK with the amber note).
+- MD-9 A DNS timeout gives `error`, never `wrong`, and never notifies.
+- MD-10 The daily recheck notifies `mail.manage` holders once when a record fails on two checks an hour apart, not after one, and not again until it has been OK.
+- MD-11 The port-25 test reports "open" against a listener that greets with 220, and "blocked" against a closed port, within 10 seconds.
+- MD-12 Saving a relay stores its secret encrypted and never returns it, applies a `Relay` route in Stalwart, and the relay test message reaches the relay (Mailpit in tests) from `noreply@`.
+- MD-13 The `noreply@` switch is refused while SPF or DKIM is not OK or sending is neither open nor relayed, and the refusal names what is missing.
+- MD-14 With `noreply@` on, a password-reset message reaches the recipient from `noreply@<primary domain>` with a DKIM signature that verifies against the published key; with it off, the same message goes through the wizard's SMTP settings as before.
+- MD-15 With `noreply@` on and Stalwart stopped, the message goes through the wizard's SMTP settings and the fallback is logged.
+- MD-16 `mailhost.Apply` run twice makes no change the second time, and a setting changed by hand in Stalwart is put back by the next run.
+- MD-17 An event posted to `/internal/mail/events` with a wrong or missing `X-Signature` answers 401 and is not processed; `nginx.conf` refuses `/internal/` from outside.
+- MD-18 Each fact the spec has not confirmed (S-10 impersonation for mail methods, login by address, the account in ingest events, the relay's authentication fields) has a test against the real Stalwart, named for the fact.
+- MD-19 Every change in this section writes one audit row with the actor; the relay row holds no secret.
+
+UI (`meetings.y-mail-domains.spec.ts`):
+
+- MD-20 Organization shows a Mail tab only to `mail.manage`; with the engine not installed it says so and shows nothing else.
+- MD-21 Adding a domain shows the TXT record with Copy buttons; once the fake DNS server has the record, "Check now" verifies it and the other checks appear; phone and dark screenshots.
+- MD-22 A red check shows what was expected, what was found and how to fix it; a long DKIM value wraps inside its box with no horizontal scrolling at 375 pixels.
+- MD-23 The MX row is grey with its "Not yet" sentence.
+- MD-24 "Test sending" shows open or blocked with its sentence; the relay form saves and its test message lands in Mailpit.
+- MD-25 The `noreply@` switch lists what is missing until the checks are green, then switches on.
+
+---
+
+## 2. Mailboxes, addresses and mail apps (stage 2)
+
+Stage 2 is where an organization actually has mail: everybody gets an address and a mailbox, and reads it in any mail app with an app password.
+It is useful alone (a team can run its mail on Thunderbird, Outlook or the phone's own mail app) and it proves the parts most likely to go wrong (receiving, IMAP, quotas, spam) before TeamUp's own screens are built on them.
+
+### Design
+
+Migration `0075_mailboxes`:
+
+```sql
+CREATE TABLE mailboxes (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id           UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    kind             VARCHAR(10) NOT NULL CHECK (kind IN ('personal', 'shared', 'noreply')),
+    user_id          UUID REFERENCES users(id) ON DELETE SET NULL,   -- personal only
+    name             VARCHAR(255) NOT NULL,                          -- shown in screens: the person's or the inbox's name
+    engine_name      VARCHAR(64) NOT NULL UNIQUE,                    -- m-<id>
+    state            VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'leaver', 'closed')),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ((kind = 'personal') = (user_id IS NOT NULL) OR state <> 'active')
+);
+CREATE UNIQUE INDEX mailbox_per_person ON mailboxes(user_id) WHERE kind = 'personal' AND state <> 'closed';
+CREATE UNIQUE INDEX mailbox_noreply ON mailboxes(org_id) WHERE kind = 'noreply';
+
+CREATE TABLE mail_addresses (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    domain_id     UUID NOT NULL REFERENCES mail_domains(id),
+    local_part    VARCHAR(64) NOT NULL,
+    address       VARCHAR(320) NOT NULL,          -- local_part@domain, lower case
+    kind          VARCHAR(10) NOT NULL CHECK (kind IN ('main', 'old', 'alias', 'team', 'noreply')),
+    mailbox_id    UUID REFERENCES mailboxes(id),  -- main, old, noreply, and an alias to one mailbox
+    -- Reserved: once used, never given to somebody else without the admin agreeing.
+    reserved      BOOLEAN NOT NULL DEFAULT TRUE,
+    released_by   UUID REFERENCES users(id) ON DELETE SET NULL,
+    released_at   TIMESTAMPTZ,
+    created_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    removed_at    TIMESTAMPTZ
+);
+-- One owner for an address on the whole server, while it is live or reserved.
+CREATE UNIQUE INDEX mail_address_taken ON mail_addresses(address) WHERE released_at IS NULL;
+CREATE UNIQUE INDEX mail_address_main ON mail_addresses(mailbox_id) WHERE kind = 'main' AND removed_at IS NULL;
+
+-- Labels of app passwords; the secret lives only in Stalwart, hashed.
+CREATE TABLE mail_app_passwords (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label         VARCHAR(60) NOT NULL,
+    engine_id     VARCHAR(64),                  -- Stalwart's AppPassword id, once made
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at    TIMESTAMPTZ
+);
+
+-- Bytes each mailbox holds, as Stalwart last reported them.
+CREATE TABLE mail_usage (
+    mailbox_id    UUID PRIMARY KEY REFERENCES mailboxes(id) ON DELETE CASCADE,
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    bytes         BIGINT NOT NULL DEFAULT 0,
+    measured_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Messages sent from TeamUp's screens, for the daily cap.
+CREATE TABLE mail_sends (
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    sent_by       UUID REFERENCES users(id) ON DELETE SET NULL,
+    sent_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX mail_sends_recent ON mail_sends(mailbox_id, sent_at);
+```
+
+Turning mailboxes on:
+
+- "Turn on mailboxes" on Organization, Mail needs a verified primary domain whose checks other than MX are green.
+- It first shows a preview: every active member with the address the pattern gives them, clashes already solved, and any address the administrator wants to change, editable in place before confirming.
+- Confirming makes one mailbox and one main address per active member in one transaction, with the outbox jobs to make them in Stalwart, sets `mailboxes_on`, and from then a new member gets a mailbox when their account is made.
+- Then the MX row goes live: "Point MX for example.com to mail.cognecto.com. Until you do, mail keeps going where it goes today."
+  The screen does not change MX itself; nothing reaches the new mailboxes until the administrator changes it at their DNS host.
+- Turning mailboxes off is refused while any mailbox holds mail, with "Mailboxes hold mail. Remove the MX record first, then ask the owner to close Mail."; **decided here (owner can change):** there is no one-click off, because it would strand people's mail.
+
+Addresses:
+
+- The pattern fills the local part from the person's name, folded to `a` to `z`, `0` to `9`, `.` and `-` (accents removed, other characters dropped): `first.last` gives `asha.patel`, `firstinitial.last` gives `a.patel`, `first` gives `asha`, `firstlast` gives `ashapatel`.
+- A clash with a live or reserved address adds a number: `asha.patel2`, `asha.patel3`.
+- A local part is 1 to 64 characters, starts and ends with a letter or digit, and is not one of the role names kept for the organization: `postmaster`, `abuse`, `hostmaster`, `webmaster`, `admin`, `noreply`, `mailer-daemon`, which deliver to the holders of `mail.manage`.
+- The administrator can change anybody's main address on the person's row; the old one becomes an `old` address on the same mailbox, still delivering, forever.
+- An address once used (a leaver's, an old one, a removed alias) stays reserved; giving it to somebody else needs the administrator to tick "Give this address to somebody else. Mail sent to it will go to them from now on." and is audited as `mail.address_released`.
+- A person can see their addresses but cannot change them.
+
+App passwords:
+
+- Settings, Mail (a new card for anybody with a mailbox) lists the person's app passwords by label and date, with "Revoke", and "Make an app password" asking for a label ("Phone", "Thunderbird").
+- Making one creates a Stalwart `AppPassword` on their account (S-6) and shows the secret once, grouped in fours for reading, with Copy, and "You will not see this again."; TeamUp stores only the label and Stalwart's id.
+- At most 10 per person; the eleventh is refused with "You have 10 app passwords. Revoke one you no longer use first.".
+- The same card shows the settings a mail app needs: IMAP `mail.cognecto.com` port 993 SSL/TLS, SMTP port 465 SSL/TLS (or 587 STARTTLS), user name the person's address, password an app password.
+- Deactivating somebody revokes all their app passwords at once, in the deactivation's transaction (through the outbox).
+
+Leavers until stage 8:
+
+- Deactivating a person with a mailbox revokes their app passwords, sets the mailbox to `leaver`, and keeps it receiving; nobody can open it until stage 8 ships; its address is reserved.
+- **Decided here (owner can change):** the mail keeps arriving rather than bouncing, because bouncing loses mail customers send, and stage 8 gives the administrator the proposal's choices over it.
+
+Mail, the quota and the limits:
+
+- `internal/quota` adds the `'mail'` source from `mail_usage` for personal mailboxes and the breakdown's `mail`; shared and leaver mailboxes count only in the organization's total.
+- The Stalwart quota of each account is kept at the person's quota minus their other usage, as "Mail and the quota" says, by a worker that runs after usage changes and every hour.
+- Stalwart's largest message and the submission throttle follow the organization's limits through `mailhost.Apply`.
+- Spam: the Junk folder is emptied after 30 days by Stalwart; mail apps see it as Junk.
+
+Routes:
+
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /api/mail/admin/mailboxes/preview` | `mail.manage` | every member with their proposed address |
+| `POST /api/mail/admin/mailboxes/turn-on` | `mail.manage` | `{overrides: [{userId, localPart}]}` |
+| `GET /api/mail/admin/addresses` | `mail.manage` | every address with its kind, mailbox, person and whether reserved; searchable |
+| `PUT /api/mail/admin/people/:id/address` | `mail.manage` | `{localPart, domainId}`; 409 with "asha.patel@example.com is taken by Asha Patel." on a clash |
+| `POST /api/mail/admin/addresses/:id/release` | `mail.manage` | `{confirm: true}` |
+| `GET /api/mail/me` | member | `{on, addresses, mailbox: {id, usedBytes}, appPasswords, connect: {imapHost, imapPort, smtpHost, smtpPort, username}}` |
+| `POST /api/mail/me/app-passwords` | member with a mailbox | `{label}`; answers `{id, label, secret}` once |
+| `DELETE /api/mail/me/app-passwords/:id` | its owner | revokes |
+
+Audit rows: `mail.mailboxes_on`, `mail.address_changed`, `mail.address_released`, `mail.app_password_made` and `mail.app_password_revoked` (the label, never the secret).
+
+UI:
+
+- Organization, Mail gains a "Mailboxes" card: before turning on, the "Turn on mailboxes" button and the preview list; after, a searchable list of people with their address, usage and an Edit button, and the MX row live in the domain's checks.
+- Settings, Mail: addresses, usage ("Mail uses 120 MB of your 5 GB storage"), app passwords, and the connection settings, each with Copy.
+- Settings, Storage's breakdown gains "Mail".
+- Phone first: the preview and the people list are cards at 375 pixels.
+
+### Acceptance criteria
+
+Backend (`internal/mailbox`, `internal/quota`, `internal/org`):
+
+- MB-1 Turning on is refused without a verified primary domain with green checks, naming what is missing.
+- MB-2 The preview gives `asha.patel`, `a.patel`, `asha` or `ashapatel` per pattern, folds "Zoë Ñúñez" to `zoe.nunez`, and numbers a clash with a live or reserved address.
+- MB-3 Turning on makes one mailbox and one main address per active member, and the accounts in Stalwart with those addresses (read back); a member added afterwards gets one with their account.
+- MB-4 Mail sent to a person's address on Stalwart's port 25 arrives in their Inbox, read over IMAP with an app password and the address as user name.
+- MB-5 A role name such as `postmaster@` is refused as a person's address and delivers to `mail.manage` holders.
+- MB-6 Changing a main address keeps the old one delivering into the same mailbox, and the old one is listed as `old`.
+- MB-7 An address used before cannot be given to somebody else without `confirm`; with it, it moves and an audit row is written.
+- MB-8 An app password is shown once, works for IMAP and SMTP, stops working when revoked, and is never returned by any later route; the eleventh is refused.
+- MB-9 The person's main TeamUp password does not open IMAP.
+- MB-10 Deactivating a person revokes their app passwords (IMAP refuses them), keeps their mailbox receiving, and reserves their address.
+- MB-11 Mail usage appears in the person's usage and breakdown after a delivery event, and a Drive upload is refused when files plus mail fill the quota.
+- MB-12 With files using all but 1 MB of a person's quota, a 2 MB message from outside is refused by Stalwart as "mailbox full" and nothing of theirs is deleted.
+- MB-13 A message over the organization's largest size is refused at SMTP; a 26th message in a day over submission with a cap of 25 is refused.
+- MB-14 A message Stalwart marks as spam lands in Junk; mail in Junk older than 30 days is gone after Stalwart's purge (tested with the purge period shortened in the test configuration).
+- MB-15 Without `mail.manage`, every admin route answers 403; `/api/mail/me` for a member without a mailbox answers `{on: false}`.
+- MB-16 Stalwart stopped while turning on: TeamUp's rows commit, jobs wait, and the accounts appear when it is back.
+
+UI (`meetings.y-mail-mailboxes.spec.ts`):
+
+- MB-17 The administrator previews, edits one address, turns on, and sees the people list and the live MX row; phone and dark screenshots.
+- MB-18 A clash while editing shows "... is taken by ..." beside the field.
+- MB-19 A member makes an app password, sees it once with Copy, and after closing sees only its label; revoking removes it.
+- MB-20 Settings, Storage shows Mail in the breakdown.
+- MB-21 At 375 pixels the people list and Settings, Mail have no horizontal scrolling.
+
+---
+
+## 3. Reading mail in TeamUp (stage 3)
+
+### Design
+
+Migration `0076_mail_reading`:
+
+```sql
+CREATE TABLE mail_notify_prefs (
+    user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    org_id      UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    level       VARCHAR(10) NOT NULL DEFAULT 'inside' CHECK (level IN ('all', 'inside', 'none')),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- Senders whose pictures a person always shows.
+CREATE TABLE mail_trusted_senders (
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    address     VARCHAR(320) NOT NULL,
+    PRIMARY KEY (user_id, address)
+);
+```
+
+Everything else is read live from Stalwart over JMAP through `internal/webmail` (ADR 0005).
+
+Routes, all under `/api/mail`, all needing a mailbox the caller may open (`mailbox.Open`), answering 404 otherwise:
+
+| Route | What |
+| --- | --- |
+| `GET /boxes` | the mailboxes the caller may open: their own (and from stage 5, shared inboxes), each with its folders `{id, role: inbox \| sent \| drafts \| archive \| junk \| trash, name, unread, total}` |
+| `GET /boxes/:box/threads?folder=&q=&before=` | 50 conversations a page, newest first: `{id, subject, from: [{name, address}], snippet, receivedAt, unread, hasAttachments, count}` |
+| `GET /boxes/:box/threads/:thread` | the conversation's messages, each `{id, from, to, cc, date, subject, html (cleaned), text, attachments: [{id, name, type, size}], unread, hasOutsidePictures}`; marks them read unless `?peek=1` |
+| `POST /boxes/:box/messages/flags` | `{ids, read?: bool}` |
+| `POST /boxes/:box/messages/move` | `{ids, to: archive \| inbox \| trash \| junk \| notjunk}`; junk and notjunk also set `$junk` and `$notjunk` to train the filter (S-13) |
+| `POST /boxes/:box/trash/empty` | deletes everything in Trash |
+| `GET /boxes/:box/messages/:id/attachments/:att` | streams the attachment: in place only for kinds `files.ContentMatches` passes, else as a download under its own name |
+| `GET /boxes/:box/messages/:id/raw` | the original message as `.eml`, for "Download message" |
+| `GET /unread` | `{total, boxes: [{id, unread}]}` for the tab's badge |
+| `GET /prefs`, `PUT /prefs` | `{level}` and trusted senders |
+
+- Search (`q`) is JMAP `Email/query` with a text filter, plus `from:`, `to:`, `subject:` and `has:attachment` when typed; Stalwart's Postgres search store does the work (S-8).
+- HTML is cleaned in Go with an allow-list (bluemonday's UGC policy plus tables and inline styles limited to colour, font and spacing); outside pictures are replaced by a placeholder unless the caller asked with `?pictures=1` or the sender is trusted; `cid:` pictures attached to the message are rewritten to the attachment route.
+- Trash keeps mail 30 days (Stalwart's auto-expunge), like Spam.
+- Live updates: a delivery event for an account sends the WebSocket event `mail.changed {boxId, unread}` to the person, and from stage 5 to everybody who may open that shared inbox; the web refetches the open folder and the badge; screens also refetch on focus and every 5 minutes.
+- Notifications: on a delivery event that is not spam, the person's level decides: `all` notifies, `inside` notifies when the sender's address is on one of the organization's verified domains, `none` never; the desktop and phone notification says "Mail from Ravi Kumar: Quarterly plan" and opens the conversation; it is not added to the bell's list.
+  One notification per conversation per 5 minutes, so a burst of replies buzzes once.
+
+UI (`web/src/features/mail/`):
+
+- Nav: "Mail" in `Sidebar.tsx` after Chat, with the `Mail` icon, the unread badge and a `go.mail` shortcut, shown only when the person has a mailbox.
+- Phone: when the person has a mailbox, `BottomNav.tsx` shows Mail in place of Settings, and Settings moves into the drawer menu where Organization already is; without a mailbox the bar is as today.
+  **Decided here (owner can change):** six tabs is the most that fit at 360 pixels, Settings is the tab people open least, and it stays one tap away in the drawer.
+- Routes: `/mail` (the Inbox of the person's own mailbox), `/mail/:box/:folder`, `/mail/:box/:folder/:thread`.
+- Phone layout (designed first): a folder picker at the top, the list full width (sender, subject, snippet, time, a paper-clip and a dot for unread), tapping opens the conversation full screen with a back arrow; actions in a bar at the bottom: Archive, Trash, Report spam, More (Mark unread, Move, Download message); swiping a row left archives it, with Undo for 10 seconds.
+- Laptop layout: folders on the left, the list in the middle, the conversation on the right; keyboard: J and K move, Enter opens, E archives, # trashes, Shift+I and Shift+U mark read and unread, / searches, all in the shortcuts sheet.
+- A conversation shows each message collapsed to one line except the newest and unread ones; HTML in a sandboxed `iframe` that sizes to its content, with "Show pictures" and "Always show pictures from this sender" when outside pictures were held back.
+- Attachments as `AttachmentChip`s, opening in `ImageLightbox`, `PdfViewer` or the media players when shown in place, otherwise downloading with the risky-download warning.
+- Empty states: Inbox "No mail yet." ; a search "Nothing matches."; Spam "No spam. Spam is deleted after 30 days."; Trash "Trash is empty. Mail in the trash is deleted after 30 days."
+- Settings, Notifications gains "Mail": All new mail, Mail from inside the organization, None.
+- What's new gains an area `mail` and an entry.
+
+### Acceptance criteria
+
+Backend (`internal/webmail`):
+
+- MR-1 `GET /boxes` lists the caller's own mailbox with its six folders and counts; another member's mailbox is never listed and its routes answer 404.
+- MR-2 A delivered message appears first in the Inbox list with sender, subject, snippet and unread; opening the conversation marks it read in IMAP too, and `?peek=1` does not.
+- MR-3 A message marked read in IMAP shows read in TeamUp on the next list.
+- MR-4 A conversation of three messages, one a reply from outside, comes back as one thread in date order.
+- MR-5 HTML with a script, an `onerror` attribute, a form, a `javascript:` link and an outside picture comes back without the first four and with the picture held back; with `?pictures=1` the picture's address is kept; a `cid:` picture points at the attachment route.
+- MR-6 An attachment named `photo.png` whose bytes are a PNG is served in place; one named `photo.png` whose bytes are not is served as a download; a `.html` attachment always downloads.
+- MR-7 Moving to junk sets `$junk` and moves to Junk; notjunk moves to Inbox and sets `$notjunk`.
+- MR-8 Search by a word in the body, by `from:`, and by `has:attachment` finds the right messages.
+- MR-9 A delivery event sends `mail.changed` to the owner's WebSocket with the new unread count, and nothing to anybody else.
+- MR-10 With level `inside`, mail from a verified domain notifies and mail from outside does not; with `all` both do; with `none` neither; spam never does; three messages in one conversation within 5 minutes notify once; the notification is not in `GET /api/notifications`.
+- MR-11 `GET /unread` counts unread conversations in the Inbox only, not in Spam.
+- MR-12 With Stalwart stopped, mail routes answer 503 with "Mail is not reachable just now. Try again in a minute.", and the rest of TeamUp works.
+
+UI (`meetings.y-mail-read.spec.ts`):
+
+- MR-13 A delivered message shows in the Inbox with an unread dot and the tab's badge; opening it clears both; phone and dark screenshots.
+- MR-14 On a phone the bottom bar shows Mail instead of Settings for a person with a mailbox, Settings is in the drawer, and a person without a mailbox sees the bar unchanged.
+- MR-15 An HTML message with an outside picture shows "Show pictures"; pressing it shows the picture.
+- MR-16 Archive, Trash and Report spam move the conversation, with Undo for 10 seconds.
+- MR-17 Search finds a message by a word in its body.
+- MR-18 A message arriving while the Inbox is open appears without a reload.
+- MR-19 Keyboard: J, K, Enter and E work on a laptop and are in the shortcuts sheet.
+
+---
+
+## 4. Writing mail in TeamUp (stage 4)
+
+### Design
+
+No migration.
+
+| Route | What |
+| --- | --- |
+| `POST /api/mail/boxes/:box/drafts` | `{to, cc, bcc, subject, html, inReplyTo?, forwardOf?, attachments: [blobId], driveLinks: [itemId]}`; saves into Drafts, answers its id |
+| `PUT /api/mail/boxes/:box/drafts/:id` | replaces it (autosave every 5 seconds while typing, and on leaving) |
+| `POST /api/mail/boxes/:box/uploads` | streams one attachment (up to the attachment limit) to Stalwart's JMAP upload; answers `{blobId, name, size, type}` |
+| `POST /api/mail/boxes/:box/drafts/:id/send` | checks, submits, moves to Sent |
+| `GET /api/mail/contacts?q=` | addresses for the To field: members of the organization by name, then addresses the person sent to or received from recently |
+
+- Sending checks, in order, refusing in words: at least one recipient, every address valid ("ravi@example is not a complete address."), at most 100 recipients, attachments within the limit ("Attachments can be 25 MB in all. Send report.mp4 as a Drive link instead." with a button that does it), today's sends under the cap ("You have sent 500 messages today, the most allowed. You can send again from 14:20.").
+- From: the person's main address; a person with old addresses or (stage 5) shared inboxes may choose another they may send as.
+- Reply quotes the message below a line "On 19 Dec 2026, at 14:03, Ravi Kumar wrote:", sets `In-Reply-To` and `References`; Reply all leaves out the person's own addresses; Forward includes the attachments.
+- A Drive file too big to attach, or chosen as a link, is added as a link to the Drive item; a recipient inside the organization opens it if they may, and the composer warns when a recipient is outside: "People outside your organization cannot open Drive links."
+  **Decided here (owner can change):** Drive links never work outside the organization (Drive's own rule 10), so the warning is the answer rather than a public link.
+- "Attach from Drive" copies the chosen file's bytes into the mail as an attachment (counted once, in the mailbox, when sent).
+- A signature per person on Settings, Mail, plain text, added below new messages and above quoted text.
+- Uploading an attachment runs `files.ContentMatches` on its first bytes and refuses a file whose bytes are not what its name says, as chat does.
+
+UI:
+
+- Compose opens as a full screen on a phone (To, Cc and Bcc behind "Cc/Bcc", Subject, the body, attachments, Send at the top right) and as a panel at the bottom right on a laptop that can be expanded; several can be open at once on a laptop.
+- The body is a small editor: bold, italic, lists, links, quote; pasting HTML keeps only those.
+- Address chips with the person's name for members; an outside address shows as typed.
+- Drafts autosave with "Saved" beside Send; closing keeps the draft; Discard asks first.
+- Sent shows "Sent." with View.
+
+### Acceptance criteria
+
+Backend (`internal/webmail`):
+
+- MW-1 Sending a new message delivers it to an outside address (Mailpit as the relay in tests) from the person's main address, DKIM-signed, and it is in Sent.
+- MW-2 A reply carries `In-Reply-To` and `References`, joins the conversation in the sender's and the recipient's mailboxes, and Reply all leaves the sender's own address out.
+- MW-3 Forward includes the original's attachments.
+- MW-4 26 MB of attachments is refused with the sentence; 25 MB is sent.
+- MW-5 With a cap of 3, the fourth message sent from TeamUp in 24 hours is refused with the time it can send again, and nothing is submitted.
+- MW-6 A From address the person may not send as is refused with 403, and Stalwart refuses it over SMTP too.
+- MW-7 A draft saved and changed is one draft, in Drafts, readable over IMAP; sending removes it from Drafts.
+- MW-8 A Drive link to a file the recipient may open opens for them; the warning flag is set when a recipient is outside.
+- MW-9 An attachment named `.pdf` whose bytes are not a PDF is refused on upload with the mismatch sentence.
+- MW-10 `GET /contacts?q=as` finds the member Asha Patel first, then recent outside addresses.
+
+UI (`meetings.y-mail-write.spec.ts`):
+
+- MW-11 Compose on a phone is full screen; writing, adding an attachment and sending puts it in Sent and in the recipient's Inbox; phone and dark screenshots.
+- MW-12 Closing a half-written message keeps it in Drafts, and opening it continues it.
+- MW-13 Attaching a file over the limit offers "Send as a Drive link", which replaces it with a link.
+- MW-14 Reply quotes the message and sends; the conversation shows both.
+
+---
+
+## 5. Shared inboxes, aliases and team addresses (stage 5)
+
+### Design
+
+Migration `0077_mail_shared`:
+
+```sql
+CREATE TABLE mail_inbox_grants (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,  -- a shared inbox
+    user_id       UUID REFERENCES users(id) ON DELETE CASCADE,
+    team_id       UUID REFERENCES teams(id) ON DELETE CASCADE,
+    role          VARCHAR(10) NOT NULL CHECK (role IN ('read', 'reply')),
+    granted_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK ((user_id IS NULL) <> (team_id IS NULL))
+);
+CREATE UNIQUE INDEX mail_grant_user ON mail_inbox_grants(mailbox_id, user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX mail_grant_team ON mail_inbox_grants(mailbox_id, team_id) WHERE team_id IS NOT NULL;
+
+-- Who handled or replied to a conversation in a shared inbox.
+CREATE TABLE mail_handled (
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    thread_id     VARCHAR(64) NOT NULL,           -- JMAP thread id
+    state         VARCHAR(10) NOT NULL CHECK (state IN ('replied', 'handled')),
+    by_user       UUID REFERENCES users(id) ON DELETE SET NULL,
+    at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (mailbox_id, thread_id, state, at)
+);
+
+-- Who switched on notifications for a shared inbox.
+CREATE TABLE mail_inbox_watchers (
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (mailbox_id, user_id)
+);
+
+-- Aliases to several people, and team addresses.
+CREATE TABLE mail_lists (
+    address_id    UUID PRIMARY KEY REFERENCES mail_addresses(id) ON DELETE CASCADE,
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    team_id       UUID REFERENCES teams(id) ON DELETE SET NULL,   -- team addresses
+    engine_name   VARCHAR(64) NOT NULL UNIQUE
+);
+CREATE TABLE mail_list_people (
+    address_id    UUID NOT NULL REFERENCES mail_lists(address_id) ON DELETE CASCADE,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (address_id, user_id)
+);
+```
+
+Shared inbox:
+
+- Made by `mail.manage` with an address and a name ("Orders"), as a `shared` mailbox in Stalwart with no credentials (S-5).
+- Grants to people or teams, `read` (read, archive, mark, move) or `reply` (also reply and send as the shared address); a team grant follows the team's direct members and manager at the time, as Drive's team folders do.
+- It appears in `GET /api/mail/boxes` for everybody it is granted to, below their own mailbox, with its unread count.
+- Each conversation shows who replied ("Replied by Asha Patel, 14:05") or who marked it handled ("Handled by Ravi Kumar"), from `mail_handled`; "Mark handled" is a button for anybody with access; replies sent as the shared address go to its Sent and record `replied`.
+- Notifications: nobody, until a person switches on "Notify me about new mail here" in that inbox, which puts them in `mail_inbox_watchers`; their level (all, inside, none) applies.
+- Counts against nobody's quota, only the organization's total.
+- Not in mail apps in v1 (see Not in v1).
+
+Alias:
+
+- An alias to one person is an extra address on their account; to several people it is a Stalwart `MailingList` whose recipients are their main addresses, kept in step when a main address changes.
+
+Team address:
+
+- Made by `mail.manage` for a team, with an address ("sales@"); a `MailingList` whose recipients are the team's direct members and manager, recomputed through the outbox whenever the team's membership or manager changes (an `internal/org` hook) and every hour.
+- A deleted team's address becomes reserved and stops delivering ("This address is no longer in use" as a refusal at SMTP).
+- Mail to a team address arrives in each member's own Inbox, with the team address in To.
+
+`noreply@`: mail to it now gets the automatic reply from stage 1, through a Sieve vacation script Stalwart runs for that account.
+
+Routes, under `/api/mail/admin`, needing `mail.manage`: `GET/POST /shared`, `PATCH/DELETE /shared/:id`, `PUT /shared/:id/grants` (`[{userId \| teamId, role}]`), `GET/POST /aliases`, `PUT/DELETE /aliases/:id`, `GET/POST /team-addresses`, `DELETE /team-addresses/:id`.
+Under `/api/mail`: `POST /boxes/:box/threads/:thread/handled`, `PUT /boxes/:box/watch` (`{on}`).
+
+Audit rows: `mail.shared_made`, `mail.shared_grants_changed`, `mail.alias_changed`, `mail.team_address_changed`.
+
+UI:
+
+- Organization, Mail gains "Shared inboxes", "Aliases" and "Team addresses" cards, each a list with Add and Edit; the grant editor is Drive's share dialog's people-and-teams picker with Read or "Read and reply".
+- In Mail, shared inboxes are listed under the person's own mailbox in the folder column (on a phone, in the box picker at the top); a shared conversation shows its handled line and "Mark handled".
+- The From picker in compose offers shared inboxes the person may reply as.
+
+### Acceptance criteria
+
+Backend (`internal/mailbox`, `internal/webmail`, `internal/org`):
+
+- MS-1 A shared inbox granted to team Sales as `read` is listed for every Sales member and opens; a member who leaves Sales loses it at once; a non-member gets 404.
+- MS-2 A `read` grant cannot send as the shared address (403); a `reply` grant can, and the reply is in the shared inbox's Sent and recorded as replied by that person.
+- MS-3 "Mark handled" records the person and the time, visible to everybody with access.
+- MS-4 A shared inbox notifies nobody until a person watches it, then that person by their level.
+- MS-5 Mail in a shared inbox adds to nobody's usage and to the organization's total.
+- MS-6 An alias to two people delivers one copy to each Inbox; changing one person's main address keeps the alias delivering to them.
+- MS-7 A team address delivers to the team's direct members and manager; adding a member makes the next message reach them; removing one stops it.
+- MS-8 Deleting a team makes its address refuse mail and stay reserved.
+- MS-9 Mail to `noreply@` gets the automatic reply once.
+- MS-10 IMAP for a person with a shared inbox grant does not show the shared inbox.
+- MS-11 Without `mail.manage`, every admin route answers 403.
+
+UI (`meetings.y-mail-shared.spec.ts`):
+
+- MS-12 The administrator makes `orders@` and grants a team "Read and reply"; a member sees Orders under their mailbox, replies as orders@, and the conversation shows "Replied by"; phone and dark screenshots.
+- MS-13 "Notify me about new mail here" switches on and a new message notifies.
+- MS-14 A team address and an alias can be made and edited from Organization, Mail.
+
+---
+
+## 6. Mail and the rest of TeamUp (stage 6)
+
+### Design
+
+Migration `0078_mail_links`:
+
+```sql
+-- A task made from a mail remembers where it came from.
+CREATE TABLE task_mail_sources (
+    task_id       UUID PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    email_id      VARCHAR(64) NOT NULL,       -- JMAP id
+    message_id    TEXT NOT NULL,              -- the Message-ID header, which survives moves
+    subject       TEXT NOT NULL,
+    from_address  VARCHAR(320) NOT NULL,
+    created_by    UUID REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE mail_out_of_office (
+    user_id       UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    source        VARCHAR(10) NOT NULL CHECK (source IN ('manual', 'leave')),
+    leave_id      UUID,
+    starts_on     DATE NOT NULL,
+    ends_on       DATE NOT NULL,
+    subject       VARCHAR(200) NOT NULL,
+    body          TEXT NOT NULL,
+    enabled       BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+- **Make a task**: "Make a task" on a message opens the task form with the subject as title, the sender and a link back as the description's first line, and the message's text below; the task keeps `task_mail_sources`, and the task page shows "From mail: <subject>", which opens the message for anybody who may open that mailbox and says "From a mail you cannot open" to anybody else.
+  Attachments are not copied unless ticked; ticked ones become task attachments owned by the person (a copy, as Save to Drive does).
+- **Share into a conversation**: "Share to chat" picks channels or people (the forward picker) and posts a message with a card: sender, subject, date and the first 300 characters of text, plus the attachments ticked, copied as chat files counted against the sharer; the card never links into the mailbox, because the readers may not be able to open it.
+  **Decided here (owner can change):** a copy rather than a live link, for the same reason forwarding a chat message copies its files.
+- **Save attachments to Drive**: "Save to Drive" on an attachment (or "Save all") picks a folder the person may edit and copies the bytes from Stalwart into a new Drive item owned by the person, checked against the quota like `drive.Save`; the mail keeps its attachment, so the bytes count twice, as ADR 0004 says for any copy.
+- **Out-of-office**: Settings, Mail gains "Automatic reply" (on or off, from and to dates, subject, message).
+  When leave is approved (`leave.Decide`) for a person with a mailbox, a `leave` out-of-office is made for its dates with "I am on leave until <last day>. I will reply when I am back." unless the person already has a manual one covering those dates; the person can change the words or turn it off; cancelling the leave removes it.
+  TeamUp applies it as the account's JMAP `VacationResponse` (S-12) with `fromDate` and `toDate`, so Stalwart sends at most one reply per sender per 7 days and never to mailing lists or bulk mail.
+  **Decided here (owner can change):** one automatic reply at a time per person; a leave that overlaps a manual one keeps the manual one.
+
+Routes: `POST /api/mail/boxes/:box/messages/:id/task`, `POST /api/mail/boxes/:box/messages/:id/share`, `POST /api/mail/boxes/:box/messages/:id/attachments/save` (`{attachmentIds, folderId}`), `GET/PUT /api/mail/me/out-of-office`.
+
+### Acceptance criteria
+
+Backend (`internal/webmail`, `internal/tasks`, `internal/chat`, `internal/drive`, `internal/leave`):
+
+- MI-1 Making a task from a message fills the title and description, records the source, and the task page's link opens the message for the maker and shows "From a mail you cannot open" for another member.
+- MI-2 A ticked attachment becomes a task attachment counted against the maker.
+- MI-3 Sharing into a channel posts a card with sender, subject, date and at most 300 characters, readable by every member of the channel, with the ticked attachments as chat files counted against the sharer.
+- MI-4 Saving an attachment to a folder makes a Drive item with the same bytes owned by the saver, refused when it does not fit the quota, and refused for a folder the saver cannot edit.
+- MI-5 Approving leave for 22 to 26 December makes an out-of-office for those dates; mail from outside on 23 December gets one reply, a second mail from the same sender the same day gets none, and mail on 27 December gets none.
+- MI-6 Cancelling the leave removes the out-of-office; a manual one covering the dates is kept and not replaced.
+- MI-7 A person can edit the leave-made wording, and the edit is what Stalwart sends.
+
+UI (`meetings.y-mail-together.spec.ts`):
+
+- MI-8 "Make a task" from a message makes the task and the task shows "From mail"; phone and dark screenshots.
+- MI-9 "Share to chat" posts the card in the chosen channel.
+- MI-10 "Save to Drive" puts the attachment in the chosen folder.
+- MI-11 Settings, Mail shows the automatic reply made from approved leave, and turning it off works.
+
+---
+
+## 7. Calendar invitations by mail (stage 7)
+
+### Design
+
+Migration `0079_mail_invitations`:
+
+```sql
+-- An invitation that arrived by mail and was put on somebody's calendar.
+CREATE TABLE mail_calendar_invites (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id         UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ical_uid       TEXT NOT NULL,
+    sequence       INT NOT NULL DEFAULT 0,
+    organizer      VARCHAR(320) NOT NULL,
+    event_id       UUID,                 -- the calendar event made for it
+    response       VARCHAR(10) CHECK (response IN ('accepted', 'declined', 'tentative')),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, ical_uid)
+);
+
+-- Replies from outside guests to a TeamUp meeting.
+ALTER TABLE call_guest_invites ADD COLUMN response VARCHAR(10) CHECK (response IN ('accepted', 'declined', 'tentative'));
+ALTER TABLE call_guest_invites ADD COLUMN responded_at TIMESTAMPTZ;
+ALTER TABLE meeting_series_guest_invites ADD COLUMN response VARCHAR(10) CHECK (response IN ('accepted', 'declined', 'tentative'));
+ALTER TABLE meeting_series_guest_invites ADD COLUMN responded_at TIMESTAMPTZ;
+```
+
+- **Invitations from outside**: a delivery event for a message with a `text/calendar` part (`METHOD:REQUEST`) puts the event on the recipient's TeamUp calendar as "Invited" (busy time counts it once accepted), with the organizer, the place or the link, and Accept, Maybe and Decline in the message and on the calendar event.
+  Answering sends the iMIP `REPLY` from the person's own address and records the response; a later `REQUEST` with a higher `SEQUENCE` moves the event; a `CANCEL` removes it.
+- **Invitations to outside guests**, for an organization with mailboxes on: `InviteGuests` sends the invitation from the organizer's own address through Stalwart (as the organizer's account), with `ORGANIZER` the organizer's address, rather than from `noreply@`; a guest's Accept or Decline arrives in the organizer's mailbox as an iMIP `REPLY`, which TeamUp reads on delivery and records on the guest's row, and the meeting's guest list shows "Accepted", "Declined" or "No answer yet".
+  The reply message stays in the organizer's mailbox.
+- Organizations without mailboxes keep today's guest invitations through `internal/mail`, unchanged.
+
+### Acceptance criteria
+
+Backend (`internal/webmail`, `internal/calendar`, `internal/calls`):
+
+- MC-1 A `REQUEST` from outside makes a calendar event for the recipient; Accept sends a `REPLY` with `PARTSTAT=ACCEPTED` from the recipient's address and marks the event accepted.
+- MC-2 An updated `REQUEST` with a higher `SEQUENCE` moves the event; a lower one is ignored; a `CANCEL` removes it.
+- MC-3 With mailboxes on, inviting a guest to a TeamUp meeting sends the invitation from the organizer's address with `ORGANIZER` set to it, DKIM-signed.
+- MC-4 The guest's `REPLY` with `PARTSTAT=DECLINED` marks the guest declined on the meeting; a reply naming an unknown `UID` changes nothing.
+- MC-5 For an organization without mailboxes, guest invitations go as today (Mailpit receives them from the wizard's settings).
+
+UI (`meetings.y-mail-invites.spec.ts`):
+
+- MC-6 An invitation in the Inbox shows Accept, Maybe and Decline; Accept puts it on the calendar; phone and dark screenshots.
+- MC-7 A meeting's guest list shows a guest's answer after their reply arrives.
+
+---
+
+## 8. Audited access and leavers (stage 8)
+
+### Design
+
+Migration `0080_mail_access`:
+
+```sql
+CREATE TABLE mail_access_sessions (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    actor_id      UUID NOT NULL REFERENCES users(id),
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id),
+    reason        TEXT NOT NULL CHECK (length(reason) >= 10),
+    started_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ends_at       TIMESTAMPTZ NOT NULL
+);
+
+-- Audit rows about mail access can be added, never changed or deleted.
+CREATE FUNCTION mail_audit_append_only() RETURNS trigger AS $$
+BEGIN
+    IF OLD.resource_type = 'mail_access' THEN
+        RAISE EXCEPTION 'mail access audit rows cannot be changed or deleted';
+    END IF;
+    RETURN OLD;
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER mail_audit_append_only BEFORE UPDATE OR DELETE ON audit_logs
+    FOR EACH ROW EXECUTE FUNCTION mail_audit_append_only();
+
+ALTER TABLE mailboxes ADD COLUMN leaver_mode VARCHAR(10) CHECK (leaver_mode IN ('forward', 'keep', 'close'));
+ALTER TABLE mailboxes ADD COLUMN leaver_receiver UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE mailboxes ADD COLUMN leaver_forward_until TIMESTAMPTZ;
+
+```
+
+`PermMailAccess = "mail.access"`: "Read somebody else's mail", "Open another person's mailbox read-only, for a legal hold or an investigation. Every opening is recorded and cannot be deleted."
+**Decided here (owner can change):** it is not given to the admin role by the migration, only to whoever the owner ticks it for, because it is the most sensitive power in TeamUp; the owner role already has `*`.
+
+Audited access:
+
+- Organization, Mail, "Read a mailbox" (shown to `mail.access`): pick the person, type a reason (at least 10 characters), choose how long (1 hour to 7 days), confirm "Opening Asha Patel's mail is recorded permanently with your reason. Asha is not told.".
+- That makes an access session and an audit row `mail_access.opened` (actor, mailbox, reason, until).
+- During the session the mailbox shows in the actor's Mail as "Asha Patel (read-only)" with a red band "You are reading Asha Patel's mail. This is recorded."; every conversation opened writes `mail_access.read` with its subject and id; every attachment downloaded writes `mail_access.downloaded`.
+- Read-only: no sending, moving, flagging or deleting; opening does not mark anything read (`peek`).
+- Spam is not shown.
+- The audit list on the same screen shows every access session and what was read, newest first, to `mail.access` holders and the owner.
+- Nothing tells the person.
+- Because those rows cannot be deleted, deleting an organization that has any fails in the database; closing such an organization is a job for the server's operator, done deliberately.
+
+Leavers:
+
+- The deactivate dialog gains, for a person with a mailbox, "Their mail", with three choices:
+  - "Forward new mail to <manager> for 30 days, with an automatic reply, then keep it read-only for them" (the default, with the manager found as for Drive's hand-over);
+  - "Keep receiving, read-only for <person>" (no forward, no automatic reply);
+  - "Stop receiving" (new mail is refused with "This address is no longer in use.").
+- Forward: a Sieve script on the account (S-12, including the `managed` vacation) redirects a copy of each new message to the receiver's main address and sends the automatic reply "Asha Patel no longer works at Cognecto. Your message has been passed to Ravi Kumar." once per sender; after 30 days a sweep removes the script, sets mode `keep`, and the mailbox stays read-only for the receiver.
+- Read-only for the receiver: the mailbox appears in their Mail as "Asha Patel (left)" like a shared inbox with a `read` grant; this is not audited access (the administrator chose it at deactivation, which is audited as `mail.leaver_mode`).
+- The address stays reserved in every case; the mailbox counts in the organization's total, not against the receiver.
+  **Decided here (owner can change):** the receiver does not pay for the leaver's mail, unlike Drive files, because the mail is not moved into the receiver's mailbox and cannot be trimmed by them.
+
+### Acceptance criteria
+
+Backend (`internal/mailbox`, `internal/org`, `internal/audit`):
+
+- ML-1 Without `mail.access`, opening another person's mailbox answers 403, including for a holder of `mail.manage`.
+- ML-2 Opening needs a reason of at least 10 characters and writes `mail_access.opened`; reading a conversation writes `mail_access.read`; downloading writes `mail_access.downloaded`.
+- ML-3 `UPDATE` and `DELETE` of a `mail_access` audit row fail in the database, even as the table's owner role; other audit rows are unaffected.
+- ML-4 During a session nothing is marked read, sending and moving answer 403, and Junk is not listed.
+- ML-5 After the session ends the mailbox answers 404 to the actor.
+- ML-6 Deactivating with the default forwards a new message to the manager, sends the leaver's automatic reply once per sender, and the manager can read the mailbox read-only.
+- ML-7 After 30 days (time moved in the test) forwarding and the automatic reply stop and the manager can still read.
+- ML-8 "Stop receiving" makes Stalwart refuse new mail to the address with the sentence; the address stays reserved.
+- ML-9 The leaver's mail counts in the organization's total and not in the receiver's usage.
+- ML-10 Migration 0080 gives `mail.access` to no admin role.
+
+UI (`meetings.y-mail-access.spec.ts`):
+
+- ML-11 A holder of `mail.access` opens a mailbox with a reason, sees the red band, and the audit list shows the opening and each conversation read; phone and dark screenshots.
+- ML-12 The deactivate dialog shows "Their mail" with the manager chosen; confirming the default makes the mailbox appear for the manager as "(left)".
+
+---
+
+## How the tests run Stalwart
+
+No Go test that needs Stalwart is ever skipped in CI, because CI fails any run with a skipped test; so Stalwart is a test service like Postgres, MinIO and LiveKit.
+
+- **Locally**: `scripts/test-services.sh up` starts `<prefix>-stalwart` from the same pinned image as production, with a test `config.json` (`scripts/stalwart/test-config.json`) whose data store is the database `stalwart_test` on the test Postgres (made by the script when missing), whose blob store is the bucket `teamup-mail-test` on the test MinIO, and whose engine account's secret is `stalwart-test`.
+  Its ports are on the slot's base, next to the others in `web/e2e/test-services.env`: `+70` HTTP (8080), `+71` SMTP (25), `+72` submission (587), `+73` submission over TLS (465), `+74` IMAP over TLS (993); its certificate is a self-signed one the script makes, which only the test helpers trust.
+- **Every remote delivery goes to Mailpit**: the test configuration's only outbound route is a relay to the Mailpit container, so no test mail ever leaves the machine, and tests read what was sent from Mailpit's API.
+- **Its webhook** posts to the server under test (`http://host.docker.internal:$E2E_PORT/internal/mail/events`, as LiveKit's does) and to `TEAMUP_TEST_STALWART_HOOK_PORT` (`+75`), on which only `internal/mailhost`'s event tests listen.
+- **DNS**: `internal/mailsetup/dnstest` is an in-process DNS server (on `github.com/miekg/dns`) that Go tests fill with records; `cmd/fakedns` wraps it for the browser tests on `+76` (DNS) and `+77` (an HTTP API the specs use to set records), and the server under test gets `TEAMUP_MAIL_DNS_SERVERS=127.0.0.1:<+76>`.
+- **Environment** for `go test`: `TEAMUP_TEST_STALWART_URL`, `TEAMUP_TEST_STALWART_SECRET`, `TEAMUP_TEST_STALWART_SMTP`, `TEAMUP_TEST_STALWART_SUBMISSION`, `TEAMUP_TEST_STALWART_IMAP`, `TEAMUP_TEST_STALWART_HOOK_PORT`; a test that needs Stalwart calls `mailtest.Engine(t)`, which skips when they are unset (and CI's guard turns that into a failure).
+- **CI**: the Go job's "Start MinIO and LiveKit" step also makes the `stalwart_test` database with `psql`, starts Stalwart on the host network with the same test configuration and Mailpit beside it, and waits for `GET /healthz/ready`; the job's `env:` gains the six variables.
+  The browser-test job uses `scripts/test-services.sh up`, which already starts everything.
+- **Isolation**: every test makes its own domain (`t<random>.test`) and its own accounts and deletes them in `t.Cleanup`, so packages run in parallel against one Stalwart.
+  Settings that belong to the whole server (the throttle, the largest message, the Junk purge period, the relay route, the webhook) are changed only inside `mailtest.WithServerSettings(t, func())`, which holds a Postgres advisory lock for the duration and puts the settings back afterwards, so two packages never change them at once.
+
+## Stages
+
+Each stage is its own PR, test-first, passing `make check`, with its own What's new entry where people see a change, and shipped from `main` as usual with Mail off until the owner turns it on.
+Migration numbers follow the stage order; a stage that merges out of order takes the next free number.
+Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over 1,500, tests not counted.
+
+| Stage | What | Migration | Size | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | The engine (compose, test services, `mailhost`, `Apply`, outbox), mail domains, TXT proof, DNS checks, port-25 test, relay, daily recheck, `noreply@` for TeamUp's own messages, `mail.manage` | 0074 | L | |
+| 2 | Turning mailboxes on, address pattern, addresses and reserved addresses, app passwords and mail apps, the MX step, mail in the quota, limits, spam, leavers' safe default | 0075 | L | 1 |
+| 3 | Reading in TeamUp: Mail tab, folders, conversations, clean HTML, attachments, search, unread badge, live updates, notifications | 0076 | L | 2 |
+| 4 | Writing in TeamUp: compose, reply, forward, drafts, attachments and Drive links, signature, the daily cap | none | M | 3 |
+| 5 | Shared inboxes with grants and "handled by", aliases to several people, team addresses, `noreply@`'s automatic reply | 0077 | L | 3 (4 for replying as) |
+| 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0078 | M | 3 |
+| 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0079 | M | 4 |
+| 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0080 | M | 3 (5 for read-only views) |
+
+Why this order:
+
+- Stage 1 changes nothing about where mail goes, so it is safe on a live domain, and it proves the hardest outside parts (port 25 or a relay, SPF, DKIM, reputation) before any person depends on them.
+- Stage 2 gives an organization working mail with the least TeamUp code, through mail apps people already have; receiving, IMAP, quotas and spam are proven before screens are built on them.
+  Its leaver default (keep receiving, nobody reads) is safe until stage 8.
+- Stage 3 before stage 4, because reading on the phone is the most-used part and is useful while people still write in a mail app; writing has its own checks (the cap, sizes, sending as).
+- Stage 5 after the screens, because a shared inbox is read only in TeamUp's screens.
+- Stages 6 and 7 are the reasons Mail is inside TeamUp rather than beside it, and need the screens; they can be built in parallel once 4 is merged.
+- Stage 8 last, because until it ships nobody can read another person's mail at all, which is the safe default, and leavers' mail is kept.
+
+## Rollout
+
+**Owner decision (20 December 2026):** TeamUp Mail is tried first on the subdomain `test.cognecto.com`, not on cognecto.com.
+
+- cognecto.com's DNS is at Wix (`ns12.wixdns.net`, `ns13.wixdns.net`), and its MX stays on Google Workspace throughout the trial; nobody's existing mail moves.
+- `teamup.cognecto.com` is a CNAME to the EC2 host, and a name that is a CNAME cannot carry other records (MX, TXT), so the trial uses its own subdomain.
+- The mail server's host name is `mail.cognecto.com`, an A record (not a CNAME, because an MX target must not be one) to the Elastic IP 13.207.85.73; it serves the trial and later domains alike, and the reverse DNS of the Elastic IP is set to it.
+- The trial's records are added in Wix: the TXT proof `_teamup-verify.test.cognecto.com`, MX `test.cognecto.com` to `10 mail.cognecto.com.`, SPF on `test.cognecto.com`, the DKIM keys Stalwart makes under `<selector>._domainkey.test.cognecto.com`, and DMARC on `_dmarc.test.cognecto.com`.
+- Trial addresses look like `himanshu@test.cognecto.com`; each stage is turned on for the trial when it ships, and the trial runs with the owner and a few volunteers.
+
+Moving cognecto.com later, once the trial has proved itself:
+
+1. Add cognecto.com as a second mail domain in the same organization and prove it with its TXT record; set its SPF (keeping Google's include while Google still sends), DKIM and DMARC records until every check but MX is green.
+2. Make cognecto.com the primary domain and give people their cognecto.com addresses (their `test.cognecto.com` addresses stay, as old addresses, delivering).
+3. Lower the MX record's TTL a day before; switch cognecto.com's MX from Google to `mail.cognecto.com`; watch the DMARC reports.
+4. Keep the Google Workspace subscription for a month as the fallback; old mail stays in Google until importing exists (not in v1).
+
+## Infrastructure the owner must approve
+
+Nothing here is done by a stage's PR: each is an action on AWS, DNS or the server that the owner approves before the stage that needs it is turned on in production.
+The code ships with Mail off, so every stage can merge and deploy before any of this happens.
+
+1. **Outbound port 25.**
+   AWS blocks outbound port 25 on EC2 until the account asks for it to be lifted, with the "Request to remove email sending limitations" form.
+   The request names the Elastic IP (13.207.85.73) and the reverse DNS name (`mail.cognecto.com`), and states the use: one organization's own staff mail, no bulk sending.
+   AWS can refuse; until it is lifted, the port-25 test says blocked and the trial uses a relay (point 4).
+2. **Reverse DNS (PTR) for the Elastic IP**, today `ec2-13-207-85-73.ap-south-1.compute.amazonaws.com`, set to `mail.cognecto.com` with "Update reverse DNS" on the Elastic IP (it needs the A record first, and may come with the port-25 request).
+   Large receivers treat mail from an address whose PTR does not match its greeting name as likely spam.
+3. **Security group**: inbound TCP 25, 465, 587 and 993 from anywhere.
+   143, 110, 995 and 4190 stay closed; no v1 mail app needs them.
+   443 stays nginx's; Stalwart's web port is not published.
+   Docker's published ports bypass ufw, so the security group is the real gate.
+4. **A relay, if port 25 stays blocked**: Amazon SES in ap-south-1 (an account, `test.cognecto.com` verified there, SMTP credentials, and a production-access request, since SES starts in a sandbox that sends only to verified addresses) or Postmark (an account and a server token).
+   Inbound mail never goes through the relay, and AWS does not block inbound port 25.
+5. **Server size**: none needed for stages 1 to 8 without ClamAV.
+   Stalwart runs with a 768 MB limit and its caches set to fit (S-16), inside the about 2.4 GB free; the trial's few mailboxes use far less.
+   ClamAV needs 1.2 to 1.5 GB more, which does not fit beside calls with no swap; if the owner wants ClamAV (open question 1), the server moves from t3.medium (4 GB) to t3.large (8 GB, about double the price), or ClamAV waits.
+6. **The certificate for `mail.cognecto.com`**: certbot issues it next to `teamup.cognecto.com` (`docs/DEPLOYMENT.md`, step 6), and its renewal hook also copies it to where Stalwart reads it and asks Stalwart to reload.
+7. **DNS records in Wix**: the A record `mail.cognecto.com`, and the five trial records listed under Rollout; the setup screen shows the exact values with a live check for each.
+   A 2048-bit RSA DKIM key is longer than 255 characters, so it is entered as one value Wix splits; the DKIM check reads it back, so a wrong split shows red rather than failing quietly.
+8. **`.env` and the profile**: `COMPOSE_PROFILES=mail` and the four new settings, added on the server when the owner turns the engine on.
+
+## Decided here (owner can change)
+
+1. Stalwart's metadata lives in its own database, `stalwart`, on TeamUp's Postgres server, not in TeamUp's schema; TeamUp reads it only through the API.
+2. TeamUp keeps no copy of mail; its screens read through Go over JMAP (ADR 0005).
+3. The ownership TXT record sits on `_teamup-verify.<domain>`.
+4. A full mailbox refuses new mail rather than accepting it over quota.
+5. Shared inboxes and leavers' mailboxes count against nobody, only the organization's total.
+6. The daily cap is for the organization, not per person, and counts messages, not recipients.
+7. The notification default is "Mail from inside the organization", and new mail does not go into the bell's list.
+8. On a phone with a mailbox, Mail replaces Settings in the bottom bar; Settings moves to the drawer.
+9. Mailboxes cannot be turned off in one click once they hold mail.
+10. A leaver's mailbox keeps receiving until stage 8 gives the administrator the choice.
+11. Shared inboxes are in TeamUp's screens only, not in mail apps, in v1.
+12. Drive links in mail work only inside the organization; the composer warns about outside recipients.
+13. Sharing a mail into chat posts a copy, not a link into the mailbox.
+14. One automatic reply per person at a time; a manual one wins over one made from leave.
+15. `mail.access` is given to no role by the migration.
+16. The receiver of a leaver's mailbox does not pay for its bytes.
+17. Joining by domain ships with single sign-on, not here.
+
+## Owner decisions (20 December 2026)
+
+1. The trial runs on `test.cognecto.com`; cognecto.com's MX stays on Google until the trial has proved itself, and moving it is adding a second domain and switching its MX (see Rollout).
+
+## Open questions for the owner
+
+1. **ClamAV.** The proposal says attachments are scanned by ClamAV in its own container; on 19 December ClamAV was deferred because it needs 1.2 to 1.5 GB, which the t3.medium does not have, and Stalwart can reach ClamAV only through a milter (S-17).
+   Recommended: run the `test.cognecto.com` trial without it, keeping the attachment rules every stage has (in place only when the bytes match, downloads warned); add ClamAV through `clamav-milter` as its own small stage, and require it before any customer turns mailboxes on, on a server with 8 GB.
+2. **Stalwart's pace.** It releases a minor every week or two, fixes security only in the newest minor, and now develops privately (S-1, S-19).
+   Recommended: pin a minor, and move to the newest one in a monthly PR that runs the whole mail suite; reopen the engine choice (ADR 0002) only if a release breaks TeamUp twice.
+3. **Who is in the trial.**
+   Recommended: the owner and two or three volunteers, each with a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
