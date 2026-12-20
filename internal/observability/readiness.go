@@ -45,6 +45,9 @@ type Dependency struct {
 	// Check reports the dependency reachable by returning nil. It must respect
 	// the context's deadline.
 	Check func(ctx context.Context) error
+	// Optional is reported like the others but never makes the server not
+	// ready: the mail engine, whose outage must not take TeamUp down with it.
+	Optional bool
 }
 
 const (
@@ -125,7 +128,7 @@ func (r *Readiness) Evaluate(ctx context.Context) (HealthResponse, bool) {
 	ready := true
 	for i, dep := range r.deps {
 		checks[dep.Name] = results[i]
-		if results[i].Status != "pass" {
+		if results[i].Status != "pass" && !dep.Optional {
 			ready = false
 		}
 	}

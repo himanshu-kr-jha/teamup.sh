@@ -37,6 +37,8 @@ import (
 	"github.com/teamup/teamup/internal/integrations"
 	"github.com/teamup/teamup/internal/leave"
 	"github.com/teamup/teamup/internal/mail"
+	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/notetaker"
 	"github.com/teamup/teamup/internal/notifications"
 	"github.com/teamup/teamup/internal/observability"
@@ -282,6 +284,32 @@ type Config struct {
 	SMTPUser     string `env:"TEAMUP_SMTP_USER"`
 	SMTPPassword string `env:"TEAMUP_SMTP_PASSWORD"`
 	SMTPFrom     string `env:"TEAMUP_SMTP_FROM"`
+
+	// TeamUp Mail (.scratch/mail/spec.md). Off unless the engine's address
+	// is set: then every mail route answers 404 and the admin screen says
+	// TeamUp Mail is not installed on this server.
+	MailEngineURL    string `env:"TEAMUP_MAIL_ENGINE_URL"`
+	MailEngineSecret string `env:"TEAMUP_MAIL_ENGINE_SECRET"`
+	// Where the engine posts its events (this server's /internal/mail/events
+	// on the compose network) and the key it signs them with.
+	MailEventsURL    string `env:"TEAMUP_MAIL_EVENTS_URL"`
+	MailEventsSecret string `env:"TEAMUP_MAIL_EVENTS_SECRET"`
+	// The mail host name every domain's MX points to, and the server's
+	// public address, which the DNS checks compare against.
+	MailHostname string `env:"TEAMUP_MAIL_HOSTNAME"`
+	PublicIP     string `env:"TEAMUP_PUBLIC_IP"`
+	// The resolvers the DNS checks ask, not the container's.
+	MailDNSServers []string `env:"TEAMUP_MAIL_DNS_SERVERS" envSeparator:","`
+	// Where the port-25 test connects; empty is the first MX of gmail.com.
+	MailPort25Probe string `env:"TEAMUP_MAIL_PORT25_PROBE"`
+	// The engine's outbound route without a relay; tests route to Mailpit.
+	MailDefaultRoute string `env:"TEAMUP_MAIL_DEFAULT_ROUTE" envDefault:"mx"`
+	// Where TeamUp's own messages enter the engine, over TLS; empty is the
+	// engine's host on 465.
+	MailSubmission string `env:"TEAMUP_MAIL_SUBMISSION"`
+	// The mail host's certificate as paths inside the engine's container.
+	MailTLSCert string `env:"TEAMUP_MAIL_TLS_CERT"`
+	MailTLSKey  string `env:"TEAMUP_MAIL_TLS_KEY"`
 
 	// Web Push (VAPID)
 	VAPIDPublicKey  string `env:"TEAMUP_VAPID_PUBLIC_KEY"`
@@ -729,6 +757,17 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Outgoing mail reads its settings from the organization, which is where
 	// the setup wizard puts them.
 	mailService := mail.NewService(orgService, cfg.BaseURL, logger)
+	// TeamUp Mail's setup. Without an engine it is "not installed", and the
+	// organization's own messages keep going through the wizard's server.
+	mailSetup, err := newMailSetup(&cfg, dbPool, logger)
+	if err != nil {
+		return err
+	}
+	mailSetup.SetNotifier(notificationsService)
+	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
+		n, ok := mailSetup.Noreply(ctx, orgID)
+		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok
+	})
 	// Somebody who forgot their password is emailed a link, or, where mail is
 	// not set up, the administrators are asked to reset it for them.
 	authService.SetPasswordResets(mailService, notificationsService.NotifyMany)
@@ -836,6 +875,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if target := liveKitProxyTarget(cfg.LiveKitURL); target != nil {
 		readyDeps = append(readyDeps, observability.HTTPCheck("livekit", target.String()))
 	}
+	// The mail engine is its own line and never fails readiness: a stopped
+	// Stalwart must not take TeamUp itself out of service.
+	if engine := mailSetup.Engine(); engine != nil {
+		readyDeps = append(readyDeps, observability.Dependency{Name: "mail-engine", Check: engine.Ready, Optional: true})
+	}
 	readiness := observability.NewReadiness(readyDeps...)
 	readyHandler := readiness.Handler
 
@@ -936,6 +980,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			leave.RegisterRoutes(protected, leaveService)
 			quota.RegisterRoutes(protected, quotaService)
 			drive.RegisterRoutes(protected, driveService)
+			mailsetup.RegisterRoutes(protected, mailSetup)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
@@ -946,6 +991,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 		// LiveKit has no session. The signature on the request is its credential.
 		calls.RegisterWebhook(api, callsService)
 	}
+	// The mail engine's events, signed; nginx keeps /internal/ to the compose network.
+	mailsetup.RegisterEvents(router, mailSetup, cfg.MailEventsSecret)
 
 	// WebSocket endpoint. Sessions are tracked so shutdown can close them; see
 	// wsSessions for why http.Server cannot do it.
@@ -1105,6 +1152,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}()
 
 	// Meeting reminders. Every replica sweeps, and claiming one is atomic.
+	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
+	go mailSetup.Run(sweepCtx)
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
 	// A year of occurrences ahead of every recurring meeting. Every replica
 	// sweeps, and each series is extended by one of them at a time.
@@ -1411,4 +1460,40 @@ func useStoredVAPIDKeys(ctx context.Context, orgService *org.Service, notifier *
 	if notifier.HasVAPIDKeys() {
 		logger.Info().Msg("Web push enabled using the organization's stored VAPID keys")
 	}
+}
+
+// newMailSetup is TeamUp Mail's setup, with the engine when this server has
+// one (TEAMUP_MAIL_ENGINE_URL), or "not installed".
+func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailsetup.Service, error) {
+	var engine *mailhost.Client
+	submission := cfg.MailSubmission
+	if cfg.MailEngineURL != "" {
+		engine = mailhost.New(cfg.MailEngineURL, cfg.MailEngineSecret)
+		if submission == "" {
+			if u, err := url.Parse(cfg.MailEngineURL); err == nil && u.Hostname() != "" {
+				submission = net.JoinHostPort(u.Hostname(), "465")
+			}
+		}
+	}
+	svc, err := mailsetup.NewService(db, engine, mailsetup.Config{
+		OwnHost:      cfg.BaseURL,
+		MailHostname: cfg.MailHostname,
+		PublicIP:     cfg.PublicIP,
+		DNSServers:   cfg.MailDNSServers,
+		Port25Probe:  cfg.MailPort25Probe,
+		DefaultRoute: cfg.MailDefaultRoute,
+		Submission:   submission,
+		EventsURL:    cfg.MailEventsURL,
+		EventsSecret: cfg.MailEventsSecret,
+		CertFile:     cfg.MailTLSCert,
+		KeyFile:      cfg.MailTLSKey,
+	}, cfg.AuthSecret)
+	if err != nil {
+		return nil, err
+	}
+	svc.SetLogger(logger)
+	if engine != nil {
+		logger.Info().Str("engine", cfg.MailEngineURL).Msg("TeamUp Mail is installed on this server")
+	}
+	return svc, nil
 }
