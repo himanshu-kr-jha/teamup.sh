@@ -1026,6 +1026,13 @@ MAIL_TLS_CERT=/etc/stalwart/certs/fullchain.pem
 MAIL_TLS_KEY=/etc/stalwart/certs/privkey.pem
 ```
 
+Message bodies and attachments are kept in the Drive bucket under `mail/`, which the engine reaches with the same keys as TeamUp (`FILES_*`, or MinIO's).
+With the built-in MinIO nothing more is needed; with an outside bucket, also set its endpoint as the engine reaches it:
+
+```
+MAIL_BLOB_URL=https://s3.ap-south-1.amazonaws.com
+```
+
 `STALWART_ENGINE_SECRET` is the password of `teamup-engine`, the engine's recovery administrator and the only account TeamUp signs in as; it travels only on the compose network.
 `STALWART_WEBHOOK_SECRET` signs the events the engine posts to `/internal/mail/events`, which nginx refuses from outside.
 `.env` is in the nightly backup, so the secrets are too.
@@ -1052,8 +1059,8 @@ docker compose logs -f teamup | grep -i mail
 
 `stalwart-db` makes the `stalwart` role and database on the same Postgres and exits; the role cannot connect to `teamup`.
 The engine's first start makes its tables, which takes a minute or more.
-TeamUp then applies the engine's settings (the 587 listener, the largest message, the daily sending cap, the webhook, the certificate) at start and every 10 minutes, changing only what differs.
-The 587 listener opens only when the engine starts again, so restart it once after the first start, when the log says so:
+TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate) at start and every 10 minutes, changing only what differs.
+The 587 listener and the bucket are taken only when the engine starts again, so restart it once after the first start, when the log says so, and before anybody turns mailboxes on:
 
 ```sh
 docker compose restart stalwart
@@ -1063,7 +1070,9 @@ docker compose restart stalwart
 `scripts/backup-db.sh` dumps the `stalwart` database next to `teamup` every night, and before every deploy.
 
 Then, in TeamUp, an administrator holding "Manage mail" opens Organization, Mail, adds the domain and follows the checks.
-Stage 1 never asks for an MX change, so nobody's mail moves.
+Nothing asks for an MX change until mailboxes are on, so nobody's mail moves.
+"Turn on mailboxes" waits until every check but MX is green and the engine keeps mail in the bucket; it then makes everybody's mailbox, and the MX row says where to point MX.
+TeamUp never moves mail between buckets: once mailboxes hold mail, the bucket stays.
 
 #### Upgrading the engine
 

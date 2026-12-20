@@ -38,6 +38,8 @@ type Service struct {
 	// transaction, and what people use, for the dialog; see leavers.go.
 	leaverFiles LeaverFiles
 	usage       StorageUsage
+	// TeamUp Mail's mailboxes: a new member's, and a leaver's; see leavers.go.
+	memberMail MemberMail
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
@@ -387,8 +389,19 @@ func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, h
 			return err
 		}
 	}
+	var afterMail func(context.Context)
+	if s.memberMail != nil {
+		fn, err := s.memberMail.LeaverTx(ctx, tx, orgID, userID)
+		if err != nil {
+			return fmt.Errorf("close their mailbox to them: %w", err)
+		}
+		afterMail = fn
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	// What they have open elsewhere goes too. Revoking sessions stops HTTP at once,
 	// but a socket and a connection to a room carry on by themselves.
@@ -1524,9 +1537,21 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	`, userID, roleID); err != nil {
 		return nil, "", fmt.Errorf("assign role: %w", err)
 	}
+	// With TeamUp Mail's mailboxes on, their mailbox is made with them.
+	var afterMail func(context.Context)
+	if s.memberMail != nil {
+		fn, err := s.memberMail.ProvisionTx(ctx, tx, orgID, userID)
+		if err != nil {
+			return nil, "", fmt.Errorf("make their mailbox: %w", err)
+		}
+		afterMail = fn
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, "", err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 
 	// A new member belongs in the channels that belong to everybody, so the

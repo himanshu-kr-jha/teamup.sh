@@ -35,13 +35,15 @@ const (
 )
 
 // Breakdown is where a person's usage comes from. MyFiles and Trash are the
-// Drive files they own, out of the trash and in it.
+// Drive files they own, out of the trash and in it; Mail is their mailbox,
+// as the mail engine last measured it.
 type Breakdown struct {
 	MyFiles  int64 `json:"myFiles"`
 	Trash    int64 `json:"trash"`
 	Chat     int64 `json:"chat"`
 	Tasks    int64 `json:"tasks"`
 	Meetings int64 `json:"meetings"`
+	Mail     int64 `json:"mail"`
 }
 
 // Me is what GET /storage/me answers.
@@ -133,7 +135,10 @@ type querier interface {
 //     so it counts once it is sent, when its stored size replaces that; until
 //     then the declared size is checked on adding and the stored one on sending;
 //   - Drive files they own, wherever they sit, in the trash too, until they
-//     are deleted forever: "myFiles" out of the trash, "trash" in it.
+//     are deleted forever: "myFiles" out of the trash, "trash" in it;
+//   - their own mailbox while they are active, as the mail engine last
+//     measured it (mail_usage, TeamUp Mail stage 2): "mail". A leaver's
+//     mailbox and a shared inbox count in the organization's total only.
 const personSources = `
 	SELECT d.owner_id AS user_id, CASE WHEN d.trashed_at IS NULL THEN 'myFiles' ELSE 'trash' END AS kind, d.size_bytes AS bytes
 	FROM drive_items d
@@ -153,7 +158,12 @@ const personSources = `
 	UNION ALL
 	SELECT f.uploaded_by_user, 'meetings', f.size_bytes
 	FROM call_message_files f
-	WHERE f.org_id = $1 AND f.uploaded_by_user IS NOT NULL AND f.removed_at IS NULL AND f.message_id IS NOT NULL`
+	WHERE f.org_id = $1 AND f.uploaded_by_user IS NOT NULL AND f.removed_at IS NULL AND f.message_id IS NOT NULL
+	UNION ALL
+	SELECT mb.user_id, 'mail', mu.bytes
+	FROM mail_usage mu
+	JOIN mailboxes mb ON mb.id = mu.mailbox_id
+	WHERE mu.org_id = $1 AND mb.kind = 'personal' AND mb.state = 'active' AND mb.user_id IS NOT NULL`
 
 // personSourcesFor is personSources narrowed to one person, $2.
 const personSourcesFor = `
@@ -175,7 +185,12 @@ const personSourcesFor = `
 	UNION ALL
 	SELECT 'meetings', f.size_bytes
 	FROM call_message_files f
-	WHERE f.org_id = $1 AND f.uploaded_by_user = $2 AND f.removed_at IS NULL AND f.message_id IS NOT NULL`
+	WHERE f.org_id = $1 AND f.uploaded_by_user = $2 AND f.removed_at IS NULL AND f.message_id IS NOT NULL
+	UNION ALL
+	SELECT 'mail', mu.bytes
+	FROM mail_usage mu
+	JOIN mailboxes mb ON mb.id = mu.mailbox_id
+	WHERE mu.org_id = $1 AND mb.user_id = $2 AND mb.kind = 'personal' AND mb.state = 'active'`
 
 // orgOnlySources is what counts in the organization's total and against
 // nobody: guests' meeting files, call recordings not deleted, and Drive files
@@ -191,7 +206,12 @@ const orgOnlySources = `
 	UNION ALL
 	SELECT 'recordings', COALESCE(r.size_bytes, 0)
 	FROM call_recordings r
-	WHERE r.org_id = $1 AND r.deleted_at IS NULL AND r.status <> 'deleted'`
+	WHERE r.org_id = $1 AND r.deleted_at IS NULL AND r.status <> 'deleted'
+	UNION ALL
+	SELECT 'mailboxes', mu.bytes
+	FROM mail_usage mu
+	JOIN mailboxes mb ON mb.id = mu.mailbox_id
+	WHERE mu.org_id = $1 AND (mb.kind <> 'personal' OR mb.state <> 'active')`
 
 func breakdownOf(ctx context.Context, q querier, orgID, userID uuid.UUID) (Breakdown, error) {
 	var b Breakdown
@@ -217,13 +237,37 @@ func breakdownOf(ctx context.Context, q querier, orgID, userID uuid.UUID) (Break
 			b.Tasks = n
 		case "meetings":
 			b.Meetings = n
+		case "mail":
+			b.Mail = n
 		}
 	}
 	return b, rows.Err()
 }
 
 func (b Breakdown) total() int64 {
-	return b.MyFiles + b.Trash + b.Chat + b.Tasks + b.Meetings
+	return b.MyFiles + b.Trash + b.Chat + b.Tasks + b.Meetings + b.Mail
+}
+
+// MailRoom is how much a person's mailbox may hold: their quota less
+// everything else they store (Drive, chat, task and meeting files), never
+// below nothing; nil when they have no limit. The mail engine is told it, so
+// it refuses new mail once files and mail together fill the quota (spec,
+// "Mail and the quota").
+func (s *Service) MailRoom(ctx context.Context, orgID, userID uuid.UUID) (*int64, error) {
+	b, err := breakdownOf(ctx, s.db, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defaultQuota, _, err := orgSettings(ctx, s.db, orgID)
+	if err != nil {
+		return nil, err
+	}
+	q, _, err := personQuota(ctx, s.db, orgID, userID, defaultQuota)
+	if err != nil || q == nil {
+		return nil, err
+	}
+	room := max(*q-(b.total()-b.Mail), 0)
+	return &room, nil
 }
 
 func usedBy(ctx context.Context, q querier, orgID, userID uuid.UUID) (int64, error) {

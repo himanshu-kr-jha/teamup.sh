@@ -39,6 +39,11 @@ type Declaration struct {
 	// the engine reads inside its own container; empty leaves the engine's
 	// own certificate.
 	CertFile, KeyFile string
+	// Blobs is where the engine keeps message bodies: TeamUp's bucket under
+	// mail/. Nil leaves the engine's blob store as it is. The engine moves to
+	// it only when it starts again, and only from its default store: blobs
+	// already written somewhere else are never moved by TeamUp.
+	Blobs *BlobStore
 }
 
 // DefaultDeclaration is the spec's: 36 MB messages (25 MB of attachments
@@ -53,9 +58,11 @@ type ApplyResult struct {
 	// Changed names each setting that was not as declared, such as
 	// "x:Email.maxMessageSize" or "x:WebHook".
 	Changed []string
-	// RestartNeeded is a new listener: the engine opens it only when it
-	// starts again.
+	// RestartNeeded is a new listener or a new blob store: the engine takes
+	// either only when it starts again.
 	RestartNeeded bool
+	// Warnings are what Apply would not change, with the reason.
+	Warnings []string
 }
 
 // The names TeamUp gives what it makes, so it finds them again.
@@ -131,6 +138,11 @@ func (c *Client) Apply(ctx context.Context, d Declaration) (ApplyResult, error) 
 	}
 	if d.CertFile != "" && d.KeyFile != "" {
 		if err := c.applyCertificate(ctx, d, changed); err != nil {
+			return res, err
+		}
+	}
+	if d.Blobs != nil {
+		if err := c.applyBlobStore(ctx, *d.Blobs, &res); err != nil {
 			return res, err
 		}
 	}
@@ -326,6 +338,47 @@ func (c *Client) applyCertificate(ctx context.Context, d Declaration, changed fu
 		return c.update(ctx, "x:SystemSettings", "singleton", map[string]any{"defaultCertificateId": id})
 	}
 	return nil
+}
+
+// applyBlobStore moves the engine's blobs to the declared bucket: from its
+// default store (inside its database) to S3, which it takes on its next
+// start, before any mailbox holds mail. An S3 store on another bucket or
+// prefix is never changed, since the mail already there would be lost to the
+// engine; that is reported as a warning.
+func (c *Client) applyBlobStore(ctx context.Context, b BlobStore, res *ApplyResult) error {
+	have, err := c.Singleton(ctx, "x:BlobStore")
+	if err != nil {
+		return fmt.Errorf("read the blob store: %w", err)
+	}
+	want := b.object()
+	switch have["@type"] {
+	case "Default":
+	case "S3":
+		if !same(have["bucket"], want["bucket"]) || !same(have["keyPrefix"], want["keyPrefix"]) {
+			res.Warnings = append(res.Warnings, fmt.Sprintf(
+				"the mail engine keeps its mail in the bucket %v under %v, not %v under %v as declared; TeamUp does not move mail between buckets",
+				have["bucket"], have["keyPrefix"], want["bucket"], want["keyPrefix"]))
+			return nil
+		}
+		patch := map[string]any{}
+		for k, v := range want {
+			if !same(have[k], v) {
+				patch[k] = v
+			}
+		}
+		if len(patch) == 0 {
+			return nil
+		}
+		res.Changed = append(res.Changed, "x:BlobStore")
+		res.RestartNeeded = true
+		return c.update(ctx, "x:BlobStore", "singleton", patch)
+	default:
+		res.Warnings = append(res.Warnings, fmt.Sprintf("the mail engine keeps its mail in a %v store, not in the declared bucket; TeamUp leaves it", have["@type"]))
+		return nil
+	}
+	res.Changed = append(res.Changed, "x:BlobStore")
+	res.RestartNeeded = true
+	return c.update(ctx, "x:BlobStore", "singleton", want)
 }
 
 func isNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

@@ -33,6 +33,21 @@ type StorageUsage interface {
 	People(ctx context.Context, orgID uuid.UUID) (*quota.People, error)
 }
 
+// MemberMail is TeamUp Mail's side of a member joining and leaving, inside
+// the transaction that adds or deactivates them; *mailbox.Service satisfies
+// it. Each answered function (nil allowed) runs once that has committed.
+type MemberMail interface {
+	// ProvisionTx gives a new member a mailbox while mailboxes are on.
+	ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error)
+	// LeaverTx revokes a leaver's app passwords and keeps their mailbox
+	// receiving, reserved, opened by nobody.
+	LeaverTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error)
+}
+
+// SetMemberMail wires the mailboxes. Without it adding and deactivating
+// somebody touch no mail.
+func (s *Service) SetMemberMail(m MemberMail) { s.memberMail = m }
+
 // SetLeaverFiles wires Drive. Without it deactivating somebody hands nothing
 // over and works as it did before Drive.
 func (s *Service) SetLeaverFiles(f LeaverFiles) { s.leaverFiles = f }

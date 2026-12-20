@@ -74,6 +74,8 @@ type target struct {
 	Primary      bool
 	DKIM         []DKIMKey
 	RelayKind    string // none | ses | postmark | other
+	// MailboxesOn makes the MX row live: from then mail is to come here.
+	MailboxesOn bool
 }
 
 // relayIncludes is the SPF include each relay's mail is sent under.
@@ -489,9 +491,39 @@ func checkDMARC(ctx context.Context, r *Resolver, t target) Check {
 	return c
 }
 
-// checkMX is stage 1's grey MX row: mail keeps going where it goes now.
+// checkMX is the grey MX row before mailboxes are on: mail keeps going
+// where it goes now.
 func checkMX(t target) Check {
 	return Check{Record: "mx", State: StateNotYet, Expected: fmt.Sprintf("MX %s = 10 %s", t.Domain, t.MailHostname), Fix: SentenceMXNotYet}
+}
+
+// SentenceMXPoint is the MX row's advice once mailboxes are on.
+func SentenceMXPoint(domain, mailHostname string) string {
+	return fmt.Sprintf("Point MX for %s to %s. Until you do, mail keeps going where it goes today.", domain, mailHostname)
+}
+
+// checkMXLive is the MX row once mailboxes are on (stage 2): OK when the
+// mail host is among the domain's MX hosts. TeamUp never changes MX itself.
+func checkMXLive(ctx context.Context, r *Resolver, t target) Check {
+	if !t.MailboxesOn {
+		return checkMX(t)
+	}
+	c := Check{Record: "mx", Expected: fmt.Sprintf("MX %s = 10 %s", t.Domain, t.MailHostname), Fix: SentenceMXPoint(t.Domain, t.MailHostname)}
+	hosts, err := r.MX(ctx, t.Domain)
+	if err != nil {
+		return dnsError(c)
+	}
+	c.Found = strings.Join(hosts, "\n")
+	c.State = StateWrong
+	if len(hosts) == 0 {
+		c.State = StateMissing
+	}
+	for _, h := range hosts {
+		if strings.EqualFold(h, t.MailHostname) {
+			c.State = StateOK
+		}
+	}
+	return c
 }
 
 // runChecks is every check of a verified domain, in the screen's order.
@@ -500,7 +532,7 @@ func runChecks(ctx context.Context, r *Resolver, t target, now time.Time) []Chec
 	if t.Primary {
 		out = append(out, checkPTR(ctx, r, t))
 	}
-	out = append(out, checkSPF(ctx, r, t), checkDKIM(ctx, r, t), checkDMARC(ctx, r, t), checkMX(t))
+	out = append(out, checkSPF(ctx, r, t), checkDKIM(ctx, r, t), checkDMARC(ctx, r, t), checkMXLive(ctx, r, t))
 	for i := range out {
 		out[i].CheckedAt = now
 	}

@@ -37,6 +37,7 @@ import (
 	"github.com/teamup/teamup/internal/integrations"
 	"github.com/teamup/teamup/internal/leave"
 	"github.com/teamup/teamup/internal/mail"
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/notetaker"
@@ -310,6 +311,13 @@ type Config struct {
 	// The mail host's certificate as paths inside the engine's container.
 	MailTLSCert string `env:"TEAMUP_MAIL_TLS_CERT"`
 	MailTLSKey  string `env:"TEAMUP_MAIL_TLS_KEY"`
+	// The bucket the engine keeps message bodies in, as the engine reaches
+	// it: the Drive bucket under mail/ (TEAMUP_MAIL_BLOB_URL empty leaves the
+	// engine's store as it is). Its keys are in the engine's own environment.
+	MailBlobURL    string `env:"TEAMUP_MAIL_BLOB_URL"`
+	MailBlobRegion string `env:"TEAMUP_MAIL_BLOB_REGION" envDefault:"us-east-1"`
+	MailBlobBucket string `env:"TEAMUP_MAIL_BLOB_BUCKET"`
+	MailBlobPrefix string `env:"TEAMUP_MAIL_BLOB_PREFIX" envDefault:"mail/"`
 
 	// Web Push (VAPID)
 	VAPIDPublicKey  string `env:"TEAMUP_VAPID_PUBLIC_KEY"`
@@ -764,6 +772,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	mailSetup.SetNotifier(notificationsService)
+	// The mailboxes (stage 2): a member's is made with them and a leaver's
+	// closed to them in the same transaction.
+	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
+	mailboxService.SetLogger(logger)
+	orgService.SetMemberMail(mailboxService)
 	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
 		n, ok := mailSetup.Noreply(ctx, orgID)
 		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok
@@ -981,6 +994,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			quota.RegisterRoutes(protected, quotaService)
 			drive.RegisterRoutes(protected, driveService)
 			mailsetup.RegisterRoutes(protected, mailSetup)
+			mailbox.RegisterRoutes(protected, mailboxService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
@@ -1154,6 +1168,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Meeting reminders. Every replica sweeps, and claiming one is atomic.
 	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
 	go mailSetup.Run(sweepCtx)
+	go mailboxService.Run(sweepCtx)
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
 	// A year of occurrences ahead of every recurring meeting. Every replica
 	// sweeps, and each series is extended by one of them at a time.
@@ -1487,6 +1502,7 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 		EventsSecret: cfg.MailEventsSecret,
 		CertFile:     cfg.MailTLSCert,
 		KeyFile:      cfg.MailTLSKey,
+		Blobs:        mailBlobs(cfg),
 	}, cfg.AuthSecret)
 	if err != nil {
 		return nil, err
@@ -1496,4 +1512,13 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 		logger.Info().Str("engine", cfg.MailEngineURL).Msg("TeamUp Mail is installed on this server")
 	}
 	return svc, nil
+}
+
+// mailBlobs is the bucket the engine keeps message bodies in, or nil to leave
+// the engine's store as it is.
+func mailBlobs(cfg *Config) *mailhost.BlobStore {
+	if cfg.MailBlobURL == "" || cfg.MailBlobBucket == "" {
+		return nil
+	}
+	return &mailhost.BlobStore{URL: cfg.MailBlobURL, Region: cfg.MailBlobRegion, Bucket: cfg.MailBlobBucket, KeyPrefix: cfg.MailBlobPrefix}
 }

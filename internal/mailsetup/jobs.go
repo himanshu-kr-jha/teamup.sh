@@ -17,6 +17,48 @@ import (
 // The outbox: changes for the engine, written in the same transaction as
 // TeamUp's own change and applied in order by RunJobs.
 
+// Job is one outbox row, as a handler of another package receives it.
+type Job struct {
+	ID      int64
+	OrgID   uuid.UUID
+	Kind    string
+	Subject *uuid.UUID
+	Payload json.RawMessage
+}
+
+// JobHandler applies one kind of job to the engine inside the transaction
+// that marks it done; it must be safe to repeat.
+type JobHandler func(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, j Job) error
+
+// HandleJobs registers the handler for every job whose kind starts with
+// prefix (such as "mailbox."), so a package built on mail setup (mailboxes,
+// stage 2) puts its own changes through the same ordered outbox.
+func (s *Service) HandleJobs(prefix string, h JobHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handlers[prefix] = h
+}
+
+func (s *Service) handlerFor(kind string) JobHandler {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for prefix, h := range s.handlers {
+		if strings.HasPrefix(kind, prefix) {
+			return h
+		}
+	}
+	return nil
+}
+
+// Enqueue adds a job for the engine inside the caller's transaction, which
+// writes TeamUp's own change; RunSoon applies it once that has committed.
+func Enqueue(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, kind string, subject *uuid.UUID, payload any) error {
+	return enqueue(ctx, tx, orgID, kind, subject, payload)
+}
+
+// RunSoon applies the outbox now, as far as the engine lets it.
+func (s *Service) RunSoon(ctx context.Context) { s.runSoon(ctx) }
+
 // enqueue adds a job for the engine.
 func enqueue(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, kind string, subject *uuid.UUID, payload any) error {
 	raw, err := json.Marshal(payload)
@@ -191,6 +233,17 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, j job) error {
 		if err != nil {
 			return err
 		}
+		// The role addresses on it (stage 2) go with it: a domain is removed
+		// only once no address of a person is on it.
+		lists, err := s.engine.ListsOnDomain(ctx, d.ID)
+		if err != nil {
+			return err
+		}
+		for _, id := range lists {
+			if err := s.engine.DeleteMailingList(ctx, id); err != nil {
+				return err
+			}
+		}
 		err = s.engine.DeleteDomain(ctx, d.ID)
 		if errors.Is(err, mailhost.ErrDomainIsDefault) {
 			s.logger.Info().Str("domain", p.Name).Msg("mail: the engine keeps its last domain as its default; it holds nothing")
@@ -202,6 +255,9 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, j job) error {
 	case "relay.apply":
 		return s.applyRelay(ctx, tx, j.OrgID)
 	default:
+		if h := s.handlerFor(j.Kind); h != nil {
+			return h(ctx, tx, s.engine, Job{ID: j.ID, OrgID: j.OrgID, Kind: j.Kind, Subject: j.Subject, Payload: j.Payload})
+		}
 		return fmt.Errorf("mail: unknown engine job %q", j.Kind)
 	}
 }
@@ -257,10 +313,15 @@ func (s *Service) noreplyDomains(ctx context.Context, q pgx.Tx, orgID uuid.UUID)
 	return out, rows.Err()
 }
 
+// noreplyName is the noreply@ account's own name: like every account, it is
+// named after its address (owner decision 6), on the first of domains, and
+// noreplyAliases puts noreply@ on the others.
+const noreplyName = "noreply"
+
 func noreplyAliases(domains []Domain) []mailhost.Alias {
 	out := make([]mailhost.Alias, 0, len(domains))
-	for _, d := range domains {
-		out = append(out, mailhost.Alias{Name: "noreply", DomainID: d.engineID})
+	for _, d := range domains[min(1, len(domains)):] {
+		out = append(out, mailhost.Alias{Name: noreplyName, DomainID: d.engineID})
 	}
 	return out
 }
@@ -297,12 +358,12 @@ func (s *Service) ensureNoreply(ctx context.Context, orgID uuid.UUID) (string, e
 		if len(domains) == 0 || !domains[0].Primary {
 			return errNoDomainYet
 		}
-		// Named by TeamUp's id for it, never by its address (spec, "Identity").
-		name := "m-" + uuid.NewSHA1(uuid.NameSpaceOID, []byte("teamup noreply "+orgID.String())).String()
-		acc, err := s.engine.AccountByName(ctx, name)
+		// Named after its address, noreply@ the primary domain; TeamUp keeps
+		// its engine id, never relying on the name (spec, "Identity").
+		acc, err := s.engine.AccountAt(ctx, noreplyName, domains[0].engineID)
 		if errors.Is(err, mailhost.ErrNotFound) {
 			acc, err = s.engine.CreateAccount(ctx, mailhost.Account{
-				Name: name, DomainID: domains[0].engineID, Aliases: noreplyAliases(domains),
+				Name: noreplyName, DomainID: domains[0].engineID, Aliases: noreplyAliases(domains),
 				Description: "TeamUp's own messages",
 			})
 		}
@@ -346,7 +407,7 @@ func (s *Service) applyNoreplySync(ctx context.Context, tx pgx.Tx, orgID uuid.UU
 	if len(domains) == 0 {
 		return s.engine.DeleteAccount(ctx, *r.NoreplyAccountID)
 	}
-	return s.engine.SetAliases(ctx, *r.NoreplyAccountID, noreplyAliases(domains))
+	return s.engine.SetAddresses(ctx, *r.NoreplyAccountID, noreplyName, domains[0].engineID, noreplyAliases(domains))
 }
 
 // NoreplySender is how TeamUp's own messages reach the engine for one
@@ -390,9 +451,14 @@ func (s *Service) Declaration(ctx context.Context) (mailhost.Declaration, error)
 	d.Hostname = s.cfg.MailHostname
 	d.EventsURL, d.EventsSecret = s.cfg.EventsURL, s.cfg.EventsSecret
 	d.CertFile, d.KeyFile = s.cfg.CertFile, s.cfg.KeyFile
+	d.Blobs = s.cfg.Blobs
 	var limit *int
-	if err := s.db.QueryRow(ctx, `SELECT max(daily_send_limit) FROM org_mail_settings`).Scan(&limit); err != nil {
+	var attachments *int64
+	if err := s.db.QueryRow(ctx, `SELECT max(daily_send_limit), max(max_attachment_bytes) FROM org_mail_settings`).Scan(&limit, &attachments); err != nil {
 		return d, err
+	}
+	if attachments != nil {
+		d.MaxMessageBytes = LargestMessage(*attachments)
 	}
 	// The first primary domain the engine has: the engine's default domain.
 	if err := s.db.QueryRow(ctx, `
@@ -405,6 +471,14 @@ func (s *Service) Declaration(ctx context.Context) (mailhost.Declaration, error)
 		d.DailySendLimit = *limit
 	}
 	return d, nil
+}
+
+// LargestMessage is the largest message the engine takes for an
+// organization whose attachments in one mail may add up to attachments
+// bytes: base64 makes them a third bigger, and the rest is room for the text
+// and headers, so 25 MB of attachments is a 36 MB message (spec, "Limits").
+func LargestMessage(attachments int64) int64 {
+	return attachments * 36 / 25
 }
 
 // ApplyEngine brings the engine's settings to the declared ones.
@@ -423,8 +497,11 @@ func (s *Service) ApplyEngine(ctx context.Context) error {
 	if len(res.Changed) > 0 {
 		s.logger.Info().Strs("changed", res.Changed).Msg("mail: the engine's settings were brought to the declared ones")
 	}
+	for _, w := range res.Warnings {
+		s.logger.Error().Str("warning", w).Msg("mail: an engine setting was left as it is")
+	}
 	if res.RestartNeeded {
-		s.logger.Warn().Msg("mail: the engine has a new listener (587); restart it once to open it: docker compose restart stalwart")
+		s.logger.Warn().Strs("changed", res.Changed).Msg("mail: the engine has a new listener (587) or blob store; restart it once to take them: docker compose restart stalwart")
 	}
 	return nil
 }
@@ -466,6 +543,9 @@ func (s *Service) Run(ctx context.Context) {
 				apply()
 			}
 		case <-s.kick:
+		case <-s.applyKick:
+			apply()
+			continue
 		case <-settings.C:
 			apply()
 			continue

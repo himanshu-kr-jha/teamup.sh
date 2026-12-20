@@ -61,6 +61,10 @@ type Config struct {
 	// CertFile and KeyFile are the mail host's certificate, as paths the
 	// engine reads.
 	CertFile, KeyFile string
+	// Blobs is the bucket the engine keeps message bodies in, as the engine
+	// reaches it (TEAMUP_MAIL_BLOB_*); nil leaves the engine's store as it
+	// is, as in the tests, whose engine is set up by its own script.
+	Blobs *mailhost.BlobStore
 }
 
 // Notifier tells people something; *notifications.Service satisfies it.
@@ -88,6 +92,17 @@ type Service struct {
 	// pass that finds it back takes every waiting job at once.
 	engineWasDown bool
 	kick          chan struct{}
+	// applyKick brings the engine's settings to the declared ones at the
+	// worker's next turn, after a change to the limits.
+	applyKick chan struct{}
+	// blobsInBucket is set once the engine has been seen keeping mail in
+	// the bucket (MailboxesNeeds).
+	blobsInBucket bool
+	// handlers apply the outbox jobs of packages built on this one, by the
+	// prefix of their kind (HandleJobs).
+	handlers map[string]JobHandler
+	// listeners are told the engine's events (OnEvents).
+	listeners []func(context.Context, []mailhost.Event)
 }
 
 // NewService is mail setup with engine (nil when TeamUp Mail is not
@@ -108,6 +123,8 @@ func NewService(db *pgxpool.Pool, engine *mailhost.Client, cfg Config, authSecre
 		Now:       time.Now,
 		lastCheck: map[uuid.UUID]time.Time{},
 		kick:      make(chan struct{}, 1),
+		applyKick: make(chan struct{}, 1),
+		handlers:  map[string]JobHandler{},
 	}, nil
 }
 
@@ -162,11 +179,14 @@ type EngineView struct {
 
 // Settings is GET /api/mail/admin/settings.
 type Settings struct {
-	Installed          bool       `json:"installed"`
-	MailboxesOn        bool       `json:"mailboxesOn"`
-	NoreplyOn          bool       `json:"noreplyOn"`
-	NoreplyAddress     string     `json:"noreplyAddress"`
-	NoreplyNeeds       []string   `json:"noreplyNeeds"`
+	Installed      bool     `json:"installed"`
+	MailboxesOn    bool     `json:"mailboxesOn"`
+	NoreplyOn      bool     `json:"noreplyOn"`
+	NoreplyAddress string   `json:"noreplyAddress"`
+	NoreplyNeeds   []string `json:"noreplyNeeds"`
+	// MailboxesNeeds is what turning mailboxes on still waits for; empty
+	// when it may, and once they are on.
+	MailboxesNeeds     []string   `json:"mailboxesNeeds"`
 	AddressPattern     string     `json:"addressPattern"`
 	DailySendLimit     int        `json:"dailySendLimit"`
 	MaxAttachmentBytes int64      `json:"maxAttachmentBytes"`
@@ -276,6 +296,14 @@ func (s *Service) GetSettings(ctx context.Context, orgID uuid.UUID) (*Settings, 
 	if err := s.engine.Ready(pingCtx); err != nil {
 		out.Engine.State = "down"
 	}
+	out.MailboxesNeeds = []string{}
+	if !r.MailboxesOn {
+		if out.Engine.State == "down" {
+			out.MailboxesNeeds = []string{"the mail server"}
+		} else if out.MailboxesNeeds, err = s.MailboxesNeeds(ctx, orgID, false); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -322,6 +350,11 @@ func (s *Service) UpdateLimits(ctx context.Context, orgID, actor uuid.UUID, l Li
 	})
 	if err != nil {
 		return nil, err
+	}
+	// The engine's largest message and daily cap follow the limits.
+	select {
+	case s.applyKick <- struct{}{}:
+	default:
 	}
 	return s.GetSettings(ctx, orgID)
 }
@@ -411,7 +444,12 @@ func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	var on bool
+	if err := s.db.QueryRow(ctx, `SELECT COALESCE((SELECT mailboxes_on FROM org_mail_settings WHERE org_id = $1), FALSE)`, d.orgID).Scan(&on); err != nil {
+		return err
+	}
 	t := s.target(d, "none")
+	t.MailboxesOn = on
 	d.Checks = nil
 	for _, rec := range recordOrder {
 		if !d.Verified && rec != "verify" {
@@ -420,7 +458,7 @@ func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 		if rec == "ptr" && !d.Primary {
 			continue
 		}
-		if rec == "mx" {
+		if rec == "mx" && !on {
 			d.Checks = append(d.Checks, checkMX(t))
 			continue
 		}
@@ -465,6 +503,8 @@ func fixFor(c Check, t target) (string, string) {
 		return "Add each TXT record exactly as shown. A long key may be split into several strings by your DNS provider; that is fine, as long as nothing is left out.", ""
 	case "dmarc":
 		return fmt.Sprintf("Add one TXT record named %s starting v=DMARC1 with a policy, such as p=quarantine.", DMARCName(t.Domain)), note
+	case "mx":
+		return SentenceMXPoint(t.Domain, t.MailHostname), ""
 	}
 	return "", note
 }
@@ -667,7 +707,9 @@ func (s *Service) runDomainChecks(ctx context.Context, d *Domain) ([]Check, erro
 	if err != nil {
 		return nil, err
 	}
-	checks := runChecks(ctx, s.resolver, s.target(d, r.RelayKind), s.Now())
+	t := s.target(d, r.RelayKind)
+	t.MailboxesOn = r.MailboxesOn
+	checks := runChecks(ctx, s.resolver, t, s.Now())
 	if err := s.storeChecks(ctx, s.db, d.ID, checks); err != nil {
 		return nil, err
 	}
@@ -770,6 +812,15 @@ func (s *Service) RemoveDomain(ctx context.Context, orgID, actor, id uuid.UUID) 
 		d, err := s.domain(ctx, tx, orgID, id)
 		if err != nil {
 			return err
+		}
+		// An address on it, live or reserved, keeps it (stage 2).
+		var used bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM mail_addresses WHERE domain_id = $1 AND removed_at IS NULL AND released_at IS NULL)`, id).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return refuse(SentenceDomainHasAddresses(d.Name))
 		}
 		if d.Primary {
 			var others int

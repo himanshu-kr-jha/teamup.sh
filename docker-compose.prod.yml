@@ -278,6 +278,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       STALWART_RECOVERY_ADMIN: teamup-engine:${STALWART_ENGINE_SECRET:-}
+      # The keys of the bucket message bodies are kept in (the Drive bucket,
+      # under mail/), read by the engine from here, never stored in its
+      # database. TeamUp tells the engine where the bucket is.
+      TEAMUP_BLOB_ACCESS_KEY: ${FILES_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}
+      TEAMUP_BLOB_SECRET_KEY: ${FILES_SECRET_KEY:-${MINIO_SECRET_KEY:-}}
     configs:
       - source: stalwart-config
         target: /etc/stalwart/config.json
@@ -430,6 +435,12 @@ services:
       TEAMUP_PUBLIC_IP: ${TEAMUP_PUBLIC_IP:-}
       TEAMUP_MAIL_TLS_CERT: ${MAIL_TLS_CERT:-}
       TEAMUP_MAIL_TLS_KEY: ${MAIL_TLS_KEY:-}
+      # Where the engine keeps message bodies: the Drive bucket under mail/,
+      # as the engine reaches it. With an outside bucket, set MAIL_BLOB_URL to
+      # its endpoint with https:// (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
+      TEAMUP_MAIL_BLOB_URL: ${MAIL_BLOB_URL:-http://minio:9000}
+      TEAMUP_MAIL_BLOB_BUCKET: ${FILES_BUCKET:-teamup-files}
+      TEAMUP_MAIL_BLOB_REGION: ${FILES_REGION:-us-east-1}
     depends_on:
       migrate:
         condition: service_completed_successfully
