@@ -39,6 +39,24 @@ An address once used, by a leaver or as an old address, which is never given to 
 **App password**:
 A password made in TeamUp for one mail app to use over IMAP and SMTP, never the person's main password.
 
+**Mail engine**:
+The Stalwart server underneath TeamUp Mail, which TeamUp drives through its API and never shows to anybody.
+_Avoid_: mail server (ambiguous with the SMTP server the setup wizard is given).
+
+**Mail host name**:
+The one name, such as `mail.cognecto.com`, that every mail domain's MX points to and that mail apps connect to.
+
+**Automatic reply**:
+The reply a mailbox sends while its person is away, set by hand or made from approved leave.
+_Avoid_: vacation (the engine's word), auto-responder.
+
+**Audited access**:
+An administrator holding `mail.access` opening somebody else's mailbox read-only, with a written reason, every opening and every message read recorded in an audit log nobody can delete.
+_Avoid_: admin access, impersonation.
+
+**Leaver's mailbox**:
+A deactivated person's mailbox, which forwards for 30 days, keeps receiving or stops receiving, as the administrator chose, and stays readable by a receiver.
+
 **Joining by domain**:
 The admin's setting, Off or Admin approval, for whether somebody signing in with an address on a verified domain may join the organization.
 
