@@ -123,6 +123,18 @@ if ! grep -q '"name":"TEAMUP_TEST_VERDICT"' <<<"$rules"; then
   say "  $NAME takes a test message's spam verdict from its X-Teamup-Test header"
 fi
 
+# Every test talks to the engine from this one machine, so the engine's own
+# limit on one sender's address (5 connections a second) would refuse tests
+# that only happen to run at once. The test configuration switches that one
+# throttle off; every other limit, and TeamUp's own daily cap, stay as in
+# production.
+ip_throttle="$(jmap '[["x:MtaInboundThrottle/get",{"ids":null},"0"]]' |
+  python3 -c 'import json,sys; print(" ".join(t["id"] for t in json.load(sys.stdin)["methodResponses"][0][1]["list"] if t.get("description") == "Sender IP throttle" and t.get("enable")))')"
+for id in $ip_throttle; do
+  jmap "[[\"x:MtaInboundThrottle/set\",{\"update\":{\"$id\":{\"enable\":false}}},\"0\"]]" >/dev/null
+  say "  $NAME does not limit how often this machine connects"
+done
+
 # Submission on 587, which the engine has no listener for by default, and
 # message bodies in the bucket under mail/, as production declares them
 # (internal/mailhost, Apply). The engine takes either only when it starts

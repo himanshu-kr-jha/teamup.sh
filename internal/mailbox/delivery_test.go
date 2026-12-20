@@ -5,6 +5,7 @@ package mailbox
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -100,13 +101,16 @@ func TestDailyCapRefusesOverSubmission(t *testing.T) {
 		if _, err := w.engine.Apply(w.ctx(), d); err != nil {
 			t.Fatal(err)
 		}
-		to := "cap-" + strings.TrimSuffix(mailtest.Name(), ".test") + "@example.org"
+		// Each to its own recipient: the engine also limits one sender domain to
+		// one recipient to 25 an hour, which must not be what refuses here.
+		run := strings.TrimSuffix(mailtest.Name(), ".test")
+		to := func(i int) string { return fmt.Sprintf("cap-%s-%d@example.org", run, i) }
 		for i := range 25 {
-			if err := mailtest.Submit(t, address, secret, address, to, "within the cap"); err != nil {
+			if err := mailtest.Submit(t, address, secret, address, to(i), "within the cap"); err != nil {
 				t.Fatalf("message %d of 25 was refused: %v", i+1, err)
 			}
 		}
-		err = mailtest.Submit(t, address, secret, address, to, "over the cap")
+		err = mailtest.Submit(t, address, secret, address, to(26), "over the cap")
 		if err == nil {
 			t.Fatal("the 26th message in a day was taken")
 		}
