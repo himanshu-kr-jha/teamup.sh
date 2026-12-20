@@ -229,7 +229,7 @@ The mailbox counts against the person's one quota, shared with Drive (ADR 0004 l
   Administrators never see anybody's Spam; audited access (stage 8) leaves Spam out.
   Stalwart's classifier waits for 100 spam and 100 ham samples before it classifies (S-13); until then its rules, blocklists and greylisting still work, and the setup screen says so.
 - **Viruses**: the proposal says attachments are scanned by ClamAV in its own container; on 19 December the owner deferred ClamAV because it needs 1.2 to 1.5 GB of memory, which the production server does not have.
-  This spec does not decide it: see open question 1.
+  The owner decided it on 20 December 2026: not in the trial, required before any customer turns mailboxes on (owner decision 3).
   What every stage does regardless: mail screens never open an attachment in place except pictures, PDFs, audio and video whose bytes match their names (`files.ContentMatches`), everything else downloads under its own name, and the risky-download warning of PR #237 applies to mail attachments as it does to chat files.
 - **HTML mail**: Go cleans every HTML body with an allow-list sanitizer before it leaves the server (no scripts, no forms, no event attributes, no `<style>` that reaches outside the message), and the web shows it inside a sandboxed `iframe` with a strict CSP.
   Pictures from outside are not loaded until the person presses "Show pictures" for that mail, because a loaded picture tells the sender the mail was opened; pictures attached to the mail show at once.
