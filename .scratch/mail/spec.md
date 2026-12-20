@@ -1,6 +1,6 @@
 # TeamUp Mail, version 1
 
-Status: draft for the owner, not yet ready-for-agent (see "Open questions for the owner").
+Status: approved by the owner on 20 December 2026, ready-for-agent from stage 1; the two open questions left do not block building.
 Date: 2026-12-20
 Built from: `.scratch/workspace-suite/proposal.md`, section "4. TeamUp Mail: our own mail server", settled with the owner on 13 December 2026.
 Decision records: `docs/adr/0002-teamup-mail.md` (opt-in per organization, unmodified Stalwart behind its API, the licence boundary) and `docs/adr/0005-mail-reads-through-stalwart.md` (TeamUp keeps no copy of mail; its screens read through the Go server).
@@ -1145,7 +1145,7 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
    Inbound mail never goes through the relay, and AWS does not block inbound port 25.
 5. **Server size**: none needed for stages 1 to 8 without ClamAV.
    Stalwart runs with a 768 MB limit and its caches set to fit (S-16), inside the about 2.4 GB free; the trial's few mailboxes use far less.
-   ClamAV needs 1.2 to 1.5 GB more, which does not fit beside calls with no swap; if the owner wants ClamAV (open question 1), the server moves from t3.medium (4 GB) to t3.large (8 GB, about double the price), or ClamAV waits.
+   ClamAV needs 1.2 to 1.5 GB more, which does not fit beside calls with no swap; ClamAV waits until after the trial (owner decision 3), and then the server moves from t3.medium (4 GB) to t3.large (8 GB, about double the price).
 6. **The certificate for `mail.cognecto.com`**: certbot issues it next to `teamup.cognecto.com` (`docs/DEPLOYMENT.md`, step 6), and its renewal hook also copies it to where Stalwart reads it and asks Stalwart to reload.
 7. **DNS records in Wix**: the A record `mail.cognecto.com`, and the five trial records listed under Rollout; the setup screen shows the exact values with a live check for each.
    A 2048-bit RSA DKIM key is longer than 255 characters, so it is entered as one value Wix splits; the DKIM check reads it back, so a wrong split shows red rather than failing quietly.
