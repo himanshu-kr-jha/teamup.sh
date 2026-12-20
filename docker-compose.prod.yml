@@ -232,6 +232,83 @@ services:
           cpus: '1'
           memory: 1G
 
+  # TeamUp Mail's engine (.scratch/mail/spec.md; ADR 0002): Stalwart,
+  # unmodified, driven by the app over its API on the compose network. Both
+  # services are in the compose profile "mail", so a plain `docker compose up
+  # -d` (and so `make deploy`) never starts them and their memory stays free.
+  # Turn the engine on as docs/DEPLOYMENT.md, "Installing TeamUp Mail", says:
+  # COMPOSE_PROFILES=mail and TEAMUP_MAIL_ENGINE_URL=http://stalwart:8080 in
+  # .env, after the owner has approved the infrastructure it needs.
+  #
+  # stalwart-db makes the engine's own role and database, stalwart, on the
+  # same Postgres, when they are missing; a migration cannot, because it runs
+  # in a transaction. The role cannot connect to teamup.
+  stalwart-db:
+    image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
+    profiles: ["mail"]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["sh", "/stalwart-db.sh"]
+    configs:
+      - source: stalwart-db
+        target: /stalwart-db.sh
+    environment:
+      PGHOST: postgres
+      PGUSER: teamup
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          pids: 32
+
+  # The engine. It reads only its data store from config.json (below); the
+  # app applies everything else through the API at start and every 10
+  # minutes (internal/mailhost, Apply). Its API and JMAP on 8080 stay on the
+  # compose network, and nginx has no route to them. teamup-engine, the
+  # account the app signs in as, is the engine's recovery administrator.
+  stalwart:
+    image: stalwartlabs/stalwart:v1.3.1@sha256:da0483a0799aee8ceba5233e85c89ca7aff26ad07c4b14aeab4c56a2e37d402a
+    profiles: ["mail"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      STALWART_RECOVERY_ADMIN: teamup-engine:${STALWART_ENGINE_SECRET:-}
+    configs:
+      - source: stalwart-config
+        target: /etc/stalwart/config.json
+    volumes:
+      - stalwart-data:/var/lib/stalwart
+      # The mail host's certificate, which certbot's renewal hook copies here
+      # (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
+      - ./certs/mail:/etc/stalwart/certs:ro
+    # SMTP from other servers, submission (implicit TLS and STARTTLS) and
+    # IMAP over TLS. 143, 110, 995 and 4190 stay closed.
+    ports:
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+    depends_on:
+      stalwart-db:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          # The engine sizes its buffers and caches from this (spec S-16).
+          memory: 768M
+          pids: 512
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
   # Applies pending migrations and exits. The server does not migrate on its
   # own, and on an empty database it exits at once, so it waits for this.
   # This is what makes `docker compose up -d` the whole upgrade.
@@ -341,6 +418,18 @@ services:
       TEAMUP_GCAL_CLIENT_ID: ${GCAL_CLIENT_ID:-}
       TEAMUP_GCAL_CLIENT_SECRET: ${GCAL_CLIENT_SECRET:-}
       TEAMUP_GCAL_TOKEN_KEY: ${GCAL_TOKEN_KEY:-}
+      # TeamUp Mail. Empty TEAMUP_MAIL_ENGINE_URL, as on every server until
+      # the owner installs it: every mail route answers 404, the admin screen
+      # says it is not installed, and the organization's own messages go
+      # through the setup wizard's mail server exactly as before.
+      TEAMUP_MAIL_ENGINE_URL: ${TEAMUP_MAIL_ENGINE_URL:-}
+      TEAMUP_MAIL_ENGINE_SECRET: ${STALWART_ENGINE_SECRET:-}
+      TEAMUP_MAIL_EVENTS_URL: http://teamup:8080/internal/mail/events
+      TEAMUP_MAIL_EVENTS_SECRET: ${STALWART_WEBHOOK_SECRET:-}
+      TEAMUP_MAIL_HOSTNAME: ${MAIL_HOSTNAME:-}
+      TEAMUP_PUBLIC_IP: ${TEAMUP_PUBLIC_IP:-}
+      TEAMUP_MAIL_TLS_CERT: ${MAIL_TLS_CERT:-}
+      TEAMUP_MAIL_TLS_KEY: ${MAIL_TLS_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -414,6 +503,7 @@ volumes:
   redis-data:
   minio-data:
   egress-tmp:
+  stalwart-data:
 
 # Put into the container by Compose from .env when it creates it, so the
 # password still lives in .env alone. A password made as docs/DEPLOYMENT.md
@@ -422,3 +512,21 @@ configs:
   redis-conf:
     content: |
       requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  # The engine's data store, its only start-up setting: the stalwart database
+  # on the same Postgres, as the role stalwart-db makes.
+  stalwart-config:
+    content: |
+      {"@type": "PostgreSql", "host": "postgres", "port": 5432, "database": "stalwart",
+       "authUsername": "stalwart", "authSecret": {"@type": "Value", "secret": "${STALWART_DB_PASSWORD:-}"}}
+  # Makes the engine's role and database when missing, and keeps the role out
+  # of TeamUp's own database. Safe to run on every start.
+  stalwart-db:
+    content: |
+      set -eu
+      [ -n "$${STALWART_DB_PASSWORD}" ] || { echo "set STALWART_DB_PASSWORD in .env" >&2; exit 1; }
+      psql -d teamup -v ON_ERROR_STOP=1 -q -v pw="$${STALWART_DB_PASSWORD}" <<'SQL'
+      SELECT format('CREATE ROLE stalwart LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stalwart') \gexec
+      SELECT format('ALTER ROLE stalwart PASSWORD %L', :'pw') \gexec
+      SELECT 'CREATE DATABASE stalwart OWNER stalwart' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'stalwart') \gexec
+      REVOKE CONNECT ON DATABASE teamup FROM PUBLIC;
+      SQL

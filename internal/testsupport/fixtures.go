@@ -27,7 +27,7 @@ var DefaultRoles = []string{"owner", "admin", "manager", "member"}
 // internal/org keeps the two the same.
 var DefaultRolePermissions = map[string]string{
 	"owner":   `["*"]`,
-	"admin":   `["org.settings","members.manage","roles.manage","teams.manage","storage.manage","tasks.all","channels.all","meetings.all","calls.record","notes.settings","notes.read_own","notes.read_all","attendance.view","attendance.review","leave.approve"]`,
+	"admin":   `["org.settings","members.manage","roles.manage","teams.manage","storage.manage","mail.manage","tasks.all","channels.all","meetings.all","calls.record","notes.settings","notes.read_own","notes.read_all","attendance.view","attendance.review","leave.approve"]`,
 	"manager": `["calls.record"]`,
 	"member":  `[]`,
 }

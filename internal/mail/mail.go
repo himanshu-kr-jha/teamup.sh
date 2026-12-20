@@ -82,7 +82,30 @@ type Service struct {
 	logger zerolog.Logger
 	// baseURL is where people should go to sign in.
 	baseURL string
+	// noreply, when set, says how an organization that switched on TeamUp
+	// Mail's noreply@ sends its own messages through the mail engine.
+	noreply NoreplySource
 }
+
+// EngineSender is how one organization's own messages reach the mail
+// engine (TeamUp Mail, internal/mailsetup): its submission port over TLS,
+// signed in as noreply@ the primary domain with the app password TeamUp
+// holds for it.
+type EngineSender struct {
+	Addr     string // host:port, on the compose network
+	Username string
+	Password string
+	From     string
+}
+
+// NoreplySource answers an organization's EngineSender when it has switched
+// noreply@ on, and false otherwise.
+type NoreplySource func(ctx context.Context, orgID uuid.UUID) (EngineSender, bool)
+
+// SetNoreply lets organizations send their own messages from noreply@ on
+// their own domain through the mail engine. Organizations that have not
+// switched it on keep the setup wizard's mail server exactly as before.
+func (s *Service) SetNoreply(src NoreplySource) { s.noreply = src }
 
 func NewService(config ConfigReader, baseURL string, logger zerolog.Logger) *Service {
 	return &Service{config: config, baseURL: baseURL, logger: logger}
@@ -163,13 +186,27 @@ type Calendar struct {
 	ICS string
 }
 
-// Send delivers a message using the organization's own settings.
+// Send delivers a message using the organization's own settings: from
+// noreply@ through the mail engine when the organization switched that on,
+// otherwise (and whenever the engine cannot take it) through the setup
+// wizard's mail server.
 func (s *Service) Send(ctx context.Context, orgID uuid.UUID, msg Message) error {
 	var settings Settings
-	if err := s.config.GetConfigInto(ctx, orgID, "smtp", &settings); err != nil {
-		return ErrNotConfigured
+	wizard := s.config.GetConfigInto(ctx, orgID, "smtp", &settings) == nil && settings.configured()
+	if s.noreply != nil {
+		if engine, ok := s.noreply(ctx, orgID); ok {
+			err := sendToEngine(engine, msg)
+			if err == nil {
+				return nil
+			}
+			if !wizard {
+				return err
+			}
+			s.logger.Warn().Err(err).Str("org_id", orgID.String()).
+				Msg("mail: the mail engine did not take the message from noreply@; sending through the setup wizard's mail server instead")
+		}
 	}
-	if !settings.configured() {
+	if !wizard {
 		return ErrNotConfigured
 	}
 	return send(settings, msg)
@@ -194,6 +231,11 @@ func (s *Service) SendTest(ctx context.Context, orgID uuid.UUID, to string) erro
 // Configured reports whether mail can be sent for this organization, so a
 // caller can tell somebody up front rather than after the fact.
 func (s *Service) Configured(ctx context.Context, orgID uuid.UUID) bool {
+	if s.noreply != nil {
+		if _, ok := s.noreply(ctx, orgID); ok {
+			return true
+		}
+	}
 	var settings Settings
 	if err := s.config.GetConfigInto(ctx, orgID, "smtp", &settings); err != nil {
 		return false
@@ -201,18 +243,48 @@ func (s *Service) Configured(ctx context.Context, orgID uuid.UUID) bool {
 	return settings.configured()
 }
 
+// engineDialTimeout bounds reaching the mail engine on the compose network,
+// so a stopped engine falls back quickly.
+const engineDialTimeout = 5 * time.Second
+
+// sendToEngine hands a message to the mail engine's submission port. The
+// engine is TeamUp's own, on the compose network, at an address that comes
+// from the server's configuration rather than from an administrator, so it
+// is not dialled through safedial. Its certificate names the mail host, not
+// the compose name, so it is not checked; the connection is still encrypted,
+// and the password never crosses a network outside the server.
+func sendToEngine(e EngineSender, msg Message) error {
+	host, portText, err := net.SplitHostPort(e.Addr)
+	if err != nil {
+		return failed(ErrUnreachable, "the mail engine's address %q: %w", e.Addr, err)
+	}
+	port, _ := strconv.Atoi(portText)
+	ctx, cancel := context.WithTimeout(context.Background(), engineDialTimeout)
+	defer cancel()
+	conn, err := (&net.Dialer{Timeout: engineDialTimeout}).DialContext(ctx, "tcp", e.Addr)
+	if err != nil {
+		return failed(ErrUnreachable, "could not reach the mail engine at %s: %w", e.Addr, err)
+	}
+	tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}) //nolint:gosec // the engine on the compose network, see above
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return failed(ErrUnreachable, "could not reach the mail engine at %s over TLS: %w", e.Addr, err)
+	}
+	return deliver(tlsConn, Settings{Host: host, Port: port, User: e.Username, Pass: e.Password, From: e.From}, msg, true)
+}
+
 func send(settings Settings, msg Message) error {
 	if !settings.configured() {
 		return ErrNotConfigured
 	}
-	from, err := netmail.ParseAddress(settings.From)
-	if err != nil {
+	if _, err := netmail.ParseAddress(settings.From); err != nil {
 		return fmt.Errorf("the from address %q is not an email address", settings.From)
 	}
 	port := settings.Port
 	if port == 0 {
 		port = 587
 	}
+	settings.Port = port
 	addr := dialAddress(settings.Host, port)
 
 	// The checked dialer refuses loopback, private and metadata addresses
@@ -224,19 +296,30 @@ func send(settings Settings, msg Message) error {
 	if err != nil {
 		return failed(ErrUnreachable, "could not reach %s: %w", addr, err)
 	}
-	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
-	// A server that stops responding must not hold the request open.
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-
 	encrypted := implicitTLS(port)
 	if encrypted {
 		tlsConn := tls.Client(conn, tlsConfig(settings.Host))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
 			return failed(ErrUnreachable, "could not reach %s over TLS: %w", addr, err)
 		}
 		conn = tlsConn
 	}
 
+	return deliver(conn, settings, msg, encrypted)
+}
+
+// deliver speaks SMTP on conn: STARTTLS when it is not encrypted yet and the
+// server offers it, the sign-in, and the message. It closes conn.
+func deliver(conn net.Conn, settings Settings, msg Message, encrypted bool) error {
+	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
+	// A server that stops responding must not hold the request open.
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	port := settings.Port
+	from, err := netmail.ParseAddress(settings.From)
+	if err != nil {
+		return fmt.Errorf("the from address %q is not an email address", settings.From)
+	}
 	client, err := smtp.NewClient(conn, settings.Host)
 	if err != nil {
 		return failed(ErrUnreachable, "smtp handshake: %w", err)

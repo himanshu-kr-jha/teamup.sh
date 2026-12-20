@@ -24,6 +24,7 @@ import {
   Plug,
   Gauge,
   HardDrive,
+  AtSign,
   Palmtree,
   Search,
   X,
@@ -42,6 +43,7 @@ import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
 import { StorageTab } from './StorageTab';
+import { MailTab } from '@/features/mail/admin/MailTab';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
@@ -96,6 +98,7 @@ export function AdminPage() {
     notes: can(user, PERMS.notesSettings),
     leave: can(user, PERMS.leaveApprove),
     storage: can(user, PERMS.storage),
+    mail: can(user, PERMS.mail),
   };
   const mayAnything = Object.values(may).some(Boolean);
   // Somebody who runs a team can manage that team without administering the
@@ -134,6 +137,7 @@ export function AdminPage() {
           {may.settings && <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>}
           {may.settings && <TabsTrigger value="calls"><Video className="mr-2 h-4 w-4" />Calls</TabsTrigger>}
           {may.storage && <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>}
+          {may.mail && <TabsTrigger value="mail"><AtSign className="mr-2 h-4 w-4" />Mail</TabsTrigger>}
           {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
           <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
           {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
@@ -185,6 +189,11 @@ export function AdminPage() {
         {may.notes && (
           <TabsContent value="notes" className="p-4 md:p-6">
             <NotetakerTab />
+          </TabsContent>
+        )}
+        {may.mail && (
+          <TabsContent value="mail" className="p-4 md:p-6">
+            <MailTab />
           </TabsContent>
         )}
         {may.storage && (

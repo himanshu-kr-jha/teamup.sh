@@ -237,6 +237,11 @@ MINIO_SECRET_KEY=$(openssl rand -hex 24)
 LIVEKIT_API_KEY=API$(openssl rand -hex 8)
 LIVEKIT_API_SECRET=$(openssl rand -hex 32)
 AUTH_SECRET=$(openssl rand -hex 32)
+# TeamUp Mail's engine, used only once COMPOSE_PROFILES=mail and
+# TEAMUP_MAIL_ENGINE_URL are added (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
+STALWART_ENGINE_SECRET=$(openssl rand -hex 32)
+STALWART_DB_PASSWORD=$(openssl rand -hex 24)
+STALWART_WEBHOOK_SECRET=$(openssl rand -hex 32)
 EOF
 if [ -n "$FILES_BUCKET" ]; then
   # Files in an outside bucket: docker-compose.prod.yml reads these instead of

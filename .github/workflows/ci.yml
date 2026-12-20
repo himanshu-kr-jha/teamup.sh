@@ -211,10 +211,24 @@ jobs:
       # --dev serves the key "devkey" with the secret "secret".
       TEAMUP_TEST_LIVEKIT_URL: ws://localhost:7880
       TEAMUP_TEST_LIVEKIT_SECRET: secret
+      # TeamUp Mail's engine (Stalwart) and the Mailpit everything it sends
+      # out lands in, started below by scripts/stalwart/test-engine.sh. The
+      # mail tests skip without these, and the skip guard turns a skip into
+      # a failed build (.scratch/mail/spec.md, "How the tests run Stalwart").
+      TEAMUP_TEST_STALWART_URL: http://127.0.0.1:55470
+      TEAMUP_TEST_STALWART_SECRET: stalwart-test
+      TEAMUP_TEST_STALWART_SMTP: 127.0.0.1:55471
+      TEAMUP_TEST_STALWART_SUBMISSION: 127.0.0.1:55473
+      TEAMUP_TEST_STALWART_IMAP: 127.0.0.1:55474
+      TEAMUP_TEST_STALWART_HOOK_PORT: '55475'
+      TEAMUP_TEST_STALWART_RELAY: mailpit:1025
+      TEAMUP_TEST_STALWART_ROUTE: test-mailpit
+      TEAMUP_TEST_MAILPIT_API: http://127.0.0.1:55481
+      TEAMUP_TEST_MAILPIT_SMTP: 127.0.0.1:55480
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '480'
+      MIN_EXPECTED_TESTS: '520'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -308,6 +322,24 @@ jobs:
           echo "minio: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/minio/health/live)"
           echo "livekit: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7880/)"
 
+      # The mail engine, on the Postgres service above (reached from its
+      # container through the host), with Mailpit beside it on their own
+      # network: every message the engine sends out goes to Mailpit. Pinned
+      # to the image production runs, so no mail test ever skips.
+      - name: Start the mail engine and Mailpit
+        run: |
+          PGPASSWORD=teamup psql -h localhost -U teamup -d postgres -v ON_ERROR_STOP=1 -q \
+            -c 'CREATE DATABASE stalwart_test'
+          docker network create mailnet
+          docker run -d --name mailpit --network mailnet -p 127.0.0.1:55480:1025 -p 127.0.0.1:55481:8025 \
+            axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a \
+            --smtp-auth-accept-any --smtp-auth-allow-insecure
+          STALWART_CONTAINER=stalwart STALWART_NETWORK=mailnet \
+            STALWART_PG_HOST=host.docker.internal STALWART_PG_PORT=5432 STALWART_RELAY=mailpit:1025 \
+            STALWART_SECRET=stalwart-test STALWART_PORTS="55470 55471 55472 55473 55474" \
+            scripts/stalwart/test-engine.sh
+          echo "mailpit: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:55481/api/v1/info)"
+
       - name: Run the suite
         run: |
           set -o pipefail
@@ -346,12 +378,19 @@ jobs:
 
       # For reading, nothing downloads it, so a full artifact store must not
       # fail the check.
+      - name: Keep the mail engine's log
+        if: failure()
+        continue-on-error: true
+        run: docker logs stalwart > stalwart.log 2>&1 || true
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         continue-on-error: true
         with:
           name: go-test-log
-          path: test.log
+          path: |
+            test.log
+            stalwart.log
           retention-days: 2
 
   # ── Multi-arch binaries ─────────────────────────────────────────────────

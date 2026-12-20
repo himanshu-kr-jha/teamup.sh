@@ -80,9 +80,29 @@ export E2E_GEOCODER_PORT="${E2E_GEOCODER_PORT:-18094}"
 export TEAMUP_GEOCODER_URL="http://127.0.0.1:$E2E_GEOCODER_PORT"
 # Phones, faked by meetings.y-push.spec.ts on this machine: the only push service it may deliver to.
 export TEAMUP_PUSH_SERVICE_HOSTS=127.0.0.1
+# TeamUp Mail, against the test engine scripts/test-services.sh starts, and
+# DNS answered by cmd/fakedns, which the mail specs fill through its API.
+# Without the engine (run.sh alone, outside the test services) mail stays
+# "not installed", as on a server that never turned it on.
+if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
+  export TEAMUP_MAIL_ENGINE_URL="$TEAMUP_TEST_STALWART_URL" TEAMUP_MAIL_ENGINE_SECRET="$TEAMUP_TEST_STALWART_SECRET"
+  export TEAMUP_MAIL_EVENTS_URL="http://host.docker.internal:$PORT/internal/mail/events" TEAMUP_MAIL_EVENTS_SECRET=e2e-mail-events-secret
+  export TEAMUP_MAIL_HOSTNAME=mail.e2e.test TEAMUP_PUBLIC_IP=192.0.2.10
+  export TEAMUP_MAIL_DNS_SERVERS="127.0.0.1:${E2E_FAKEDNS_PORT:?}" TEAMUP_MAIL_DEFAULT_ROUTE="${TEAMUP_TEST_STALWART_ROUTE:-test-mailpit}"
+  export TEAMUP_MAIL_SUBMISSION="$TEAMUP_TEST_STALWART_SUBMISSION"
+  # "Test sending" greets at Mailpit's SMTP, so it says open here.
+  export TEAMUP_MAIL_PORT25_PROBE="127.0.0.1:${E2E_MAILPIT_SMTP_PORT:?}"
+fi
 
 cd "$ROOT"
 "$ROOT/bin/teamup" migrate up
+# The fake DNS the mail specs fill, for as long as the run lasts.
+FAKEDNS=
+if [ -n "${TEAMUP_MAIL_DNS_SERVERS:-}" ]; then
+  go build -o "$ROOT/bin/fakedns" ./cmd/fakedns
+  "$ROOT/bin/fakedns" -dns "127.0.0.1:$E2E_FAKEDNS_PORT" -api "127.0.0.1:$E2E_FAKEDNS_API_PORT" >"${LOG%.log}-fakedns.log" 2>&1 &
+  FAKEDNS=$!
+fi
 # The server of a run that has just ended can hold the test port for a few
 # seconds, and then the server cannot listen there: "address already in use".
 # That passes, so starting again a little later is the cure; anything that
@@ -90,7 +110,7 @@ cd "$ROOT"
 # Linux's range for outgoing connections, so a passing connection cannot be
 # what holds it, as it could when it was 55470.)
 SERVER=
-trap 'if [ -n "$SERVER" ]; then kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; fi' EXIT
+trap 'if [ -n "$SERVER" ]; then kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; fi; if [ -n "$FAKEDNS" ]; then kill "$FAKEDNS" 2>/dev/null || true; fi' EXIT
 for attempt in $(seq 1 10); do
   "$ROOT/bin/teamup" server >"$LOG" 2>&1 &
   SERVER=$!

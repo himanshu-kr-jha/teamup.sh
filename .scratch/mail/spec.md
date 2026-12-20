@@ -1,6 +1,6 @@
 # TeamUp Mail, version 1
 
-Status: approved by the owner on 20 December 2026, ready-for-agent from stage 1; the two open questions left do not block building.
+Status: approved by the owner on 20 December 2026, ready-for-agent from stage 1; no open questions remain.
 Date: 2026-12-20
 Built from: `.scratch/workspace-suite/proposal.md`, section "4. TeamUp Mail: our own mail server", settled with the owner on 13 December 2026.
 Decision records: `docs/adr/0002-teamup-mail.md` (opt-in per organization, unmodified Stalwart behind its API, the licence boundary) and `docs/adr/0005-mail-reads-through-stalwart.md` (TeamUp keeps no copy of mail; its screens read through the Go server).
@@ -93,12 +93,26 @@ The builder of stage 1 checks each against the pinned version; a fact that turns
 | S-18 | Default listeners are 25, 465, 993, 995, 4190, 443 and 8080; there is no default listener on 587 or 143, so 587 is added in the configuration. A first start with no configuration serves only a setup wizard on 8080; a declarative plan applied with `stalwart-cli apply` sets a server up without it. | D:server/listener/, D:configuration/bootstrap-mode, D:management/cli/ |
 | S-19 | The Community edition is AGPL-3.0; Stalwart states that running it unmodified triggers no source-disclosure duty. Development is now private, with source published for each release. | https://stalw.art/open-source/, https://stalw.art/legal/license/, https://github.com/stalwartlabs/stalwart/releases/tag/v1.0.0 |
 
-Not confirmed, and proven by a stage 1 test before anything leans on it:
+Not confirmed when the spec was written, and each now proven by a stage 1 test in `internal/mailhost/facts_test.go` (MD-18), against v1.3.1:
 
-- that an API key holding `impersonate` can read and send mail over JMAP for another `accountId` (S-10 says it should; the docs show it only for management);
-- that a person can log in to IMAP and SMTP with their address rather than the account's name;
-- that the `message-ingest.*` and `delivery.delivered` events carry the receiving account's id or address;
-- the exact field names of the `Relay` route's authentication.
+- that the engine account can read and send mail over JMAP for another `accountId`: confirmed for the recovery administrator TeamUp signs in as (`TestFactImpersonationReadsAnotherAccountsMail`); TeamUp does not use an API key for it;
+- that a person can log in to IMAP and SMTP with their address rather than the account's name: confirmed, by the account's own address or any alias; the bare account name is refused (`TestFactLoginByAddress`);
+- that the `message-ingest.*` and `delivery.delivered` events carry the receiving account's id or address: an ingest event carries the account as the engine's internal number (`accountId`, not the JMAP id) and the addresses it was delivered to (`to`, a list), and a delivery event carries `from` and `to` (one address); TeamUp matches on the address (`TestFactIngestEventNamesTheAccount`);
+- the exact field names of the `Relay` route's authentication: `auth: {"@type": "Basic", "username": ..., "secret": {"@type": "Value", "secret": ...}}` (`TestFactRelayRouteAuthentication`).
+
+Found while building stage 1, against v1.3.1 (20 December 2026), where the facts above were not quite right; the code follows the engine:
+
+- S-2 and S-18: `config.json` holds only the data store object (`{"@type": "PostgreSql", ...}`); everything else, including the other stores, lives in the data store.
+  There is no fallback administrator in it: TeamUp's `teamup-engine` is the engine's recovery administrator, `STALWART_RECOVERY_ADMIN=teamup-engine:<STALWART_ENGINE_SECRET>` in the container's environment, which works outside recovery mode, holds every permission and may act for any account.
+  The engine logs a warning at start because of it; it is reachable only on the compose network.
+  With `config.json` present, a first start makes the default listeners (25, 465, 993, 995, 4190, 443 and 8080) and no setup wizard.
+- Settings written through the API take effect only after an `x:Action` of `@type` `ReloadSettings`, which `Apply` and the relay change send; a new listener opens only when the engine restarts, so the 587 listener `Apply` makes needs one restart, which the install guide says and the log asks for.
+- An account's own address is always `<name>@<its domain>`, so an account named `m-<uuid>` also receives mail at `m-<uuid>@<domain>`; the person's addresses are aliases beside it.
+  Stage 2 must decide whether that is acceptable (nobody is told the address) or whether accounts take a different name.
+- DKIM keys are made a moment after the domain (the RSA key a second or two after the Ed25519 one), as `x:DkimSignature` objects with `selector` and `publicKey`; with DNS management Manual, which TeamUp uses, the engine never rotates them.
+- TeamUp's own messages go to the engine's port 465 (implicit TLS, a default listener) rather than 587, so sending never waits for the restart that opens 587; mail apps use either.
+- Blobs: stage 1 keeps the engine's blob store at its default, inside its data store (the `stalwart` database).
+  Moving blobs to the bucket under `mail/` (S-8) is a setting that needs an engine restart; it is left to the stage that turns mailboxes on (stage 2), before any mailbox holds mail, and the install guide does not set it yet.
 
 ## Overall design
 ### The pieces
@@ -286,6 +300,11 @@ CREATE TABLE org_mail_settings (
     updated_by             UUID REFERENCES users(id) ON DELETE SET NULL
 );
 
+-- Added while building stage 1, in org_mail_settings: noreply_account_id (the
+-- engine's id of the noreply@ account) and noreply_secret (its app password,
+-- secretbox); and in mail_domains: engine_id (the domain's id in the engine)
+-- and dkim_keys (the keys the engine made, as it last reported them, which the
+-- DKIM check compares against).
 CREATE TABLE mail_domains (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     org_id          UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -1071,13 +1090,13 @@ UI (`meetings.y-mail-access.spec.ts`):
 
 No Go test that needs Stalwart is ever skipped in CI, because CI fails any run with a skipped test; so Stalwart is a test service like Postgres, MinIO and LiveKit.
 
-- **Locally**: `scripts/test-services.sh up` starts `<prefix>-stalwart` from the same pinned image as production, with a test `config.json` (`scripts/stalwart/test-config.json`) whose data store is the database `stalwart_test` on the test Postgres (made by the script when missing), whose blob store is the bucket `teamup-mail-test` on the test MinIO, and whose engine account's secret is `stalwart-test`.
-  Its ports are on the slot's base, next to the others in `web/e2e/test-services.env`: `+70` HTTP (8080), `+71` SMTP (25), `+72` submission (587), `+73` submission over TLS (465), `+74` IMAP over TLS (993); its certificate is a self-signed one the script makes, which only the test helpers trust.
+- **Locally**: `scripts/test-services.sh up` starts `<prefix>-stalwart` from the same pinned image as production, through `scripts/stalwart/test-engine.sh`, with a test `config.json` (from the template `scripts/stalwart/test-config.json`) whose data store is the database `stalwart_test` on the test Postgres (made by the script when missing), with its blobs in that database as in production's stage 1, and whose engine account's secret is `stalwart-test`.
+  Its ports are on the slot's base, next to the others in `web/e2e/test-services.env`: `+70` HTTP (8080), `+71` SMTP (25), `+72` submission (587), `+73` submission over TLS (465), `+74` IMAP over TLS (993); its certificate is the engine's own self-signed one, which only the test helpers trust.
 - **Every remote delivery goes to Mailpit**: the test configuration's only outbound route is a relay to the Mailpit container, so no test mail ever leaves the machine, and tests read what was sent from Mailpit's API.
-- **Its webhook** posts to the server under test (`http://host.docker.internal:$E2E_PORT/internal/mail/events`, as LiveKit's does) and to `TEAMUP_TEST_STALWART_HOOK_PORT` (`+75`), on which only `internal/mailhost`'s event tests listen.
-- **DNS**: `internal/mailsetup/dnstest` is an in-process DNS server (on `github.com/miekg/dns`) that Go tests fill with records; `cmd/fakedns` wraps it for the browser tests on `+76` (DNS) and `+77` (an HTTP API the specs use to set records), and the server under test gets `TEAMUP_MAIL_DNS_SERVERS=127.0.0.1:<+76>`.
-- **Environment** for `go test`: `TEAMUP_TEST_STALWART_URL`, `TEAMUP_TEST_STALWART_SECRET`, `TEAMUP_TEST_STALWART_SMTP`, `TEAMUP_TEST_STALWART_SUBMISSION`, `TEAMUP_TEST_STALWART_IMAP`, `TEAMUP_TEST_STALWART_HOOK_PORT`; a test that needs Stalwart calls `mailtest.Engine(t)`, which skips when they are unset (and CI's guard turns that into a failure).
-- **CI**: the Go job's "Start MinIO and LiveKit" step also makes the `stalwart_test` database with `psql`, starts Stalwart on the host network with the same test configuration and Mailpit beside it, and waits for `GET /healthz/ready`; the job's `env:` gains the six variables.
+- **Its webhook** is not in its configuration (webhooks live in the data store): the server under test makes its own with `Apply`, posting to `http://host.docker.internal:$E2E_PORT/internal/mail/events` as LiveKit's does, and `internal/mailhost`'s event tests make one for `TEAMUP_TEST_STALWART_HOOK_PORT` (`+75`) inside `WithServerSettings`.
+- **DNS**: `internal/mailsetup/dnstest` is an in-process DNS server (on `github.com/miekg/dns`) that Go tests fill with records; `cmd/fakedns` wraps it for the browser tests on `+76` (DNS) and `+77` (an HTTP API the specs use to set records), and the server under test gets `TEAMUP_MAIL_DNS_SERVERS=127.0.0.1:<+76>`; `web/e2e/run.sh` starts it for the length of the run.
+- **Environment** for `go test`: `TEAMUP_TEST_STALWART_URL`, `TEAMUP_TEST_STALWART_SECRET`, `TEAMUP_TEST_STALWART_SMTP`, `TEAMUP_TEST_STALWART_SUBMISSION` (the 465 port), `TEAMUP_TEST_STALWART_IMAP`, `TEAMUP_TEST_STALWART_HOOK_PORT`, and, found needed while building, `TEAMUP_TEST_STALWART_RELAY` (Mailpit as the engine's container reaches it), `TEAMUP_TEST_STALWART_ROUTE` (the engine's outbound route to Mailpit, `test-mailpit`), `TEAMUP_TEST_MAILPIT_API` and `TEAMUP_TEST_MAILPIT_SMTP`; a test that needs Stalwart calls `mailtest.Engine(t)`, which skips when they are unset (and CI's guard turns that into a failure).
+- **CI**: the Go job's step "Start the mail engine and Mailpit" makes the `stalwart_test` database with `psql`, starts Mailpit and Stalwart on a network of their own with ports published on the runner (a container on the host network cannot bind port 25 as Stalwart's unprivileged user), and runs `scripts/stalwart/test-engine.sh`, which waits for `GET /healthz/ready`, routes all outbound mail to Mailpit and opens 587; the job's `env:` gains the variables above.
   The browser-test job uses `scripts/test-services.sh up`, which already starts everything.
 - **Isolation**: every test makes its own domain (`t<random>.test`) and its own accounts and deletes them in `t.Cleanup`, so packages run in parallel against one Stalwart.
   Settings that belong to the whole server (the throttle, the largest message, the Junk purge period, the relay route, the webhook) are changed only inside `mailtest.WithServerSettings(t, func())`, which holds a Postgres advisory lock for the duration and puts the settings back afterwards, so two packages never change them at once.
@@ -1176,10 +1195,10 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
 1. The trial runs on `test.cognecto.com`; cognecto.com's MX stays on Google until the trial has proved itself, and moving it is adding a second domain and switching its MX (see Rollout).
 2. The owner approved this spec, and with it these points from "Decided here": the daily cap is for the organization, not per person (6); a full mailbox refuses new mail (4); on a phone Mail replaces Settings in the bottom bar (8); TeamUp keeps no copy of mail, so ADR 0005 is accepted (2).
 3. ClamAV is not part of the trial: the `test.cognecto.com` trial runs with the attachment rules every stage has, ClamAV comes later through `clamav-milter` as its own small stage, and it is required before any customer turns mailboxes on, on a server with 8 GB.
+4. Stalwart is pinned to one minor version and moved to the newest minor in a monthly PR that runs the whole mail suite (S-1, S-19).
+   The engine choice (ADR 0002) is reopened only if a release breaks TeamUp twice.
+5. The trial is the owner plus two or three volunteers, each using a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
 
 ## Open questions for the owner
 
-1. **Stalwart's pace.** It releases a minor every week or two, fixes security only in the newest minor, and now develops privately (S-1, S-19).
-   Recommended: pin a minor, and move to the newest one in a monthly PR that runs the whole mail suite; reopen the engine choice (ADR 0002) only if a release breaks TeamUp twice.
-2. **Who is in the trial.**
-   Recommended: the owner and two or three volunteers, each with a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
+None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
