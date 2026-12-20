@@ -149,6 +149,13 @@ With no domain of your own, `<a>-<b>-<c>-<d>.sslip.io` resolves to the IP `a.b.c
 Everybody signs in again at the new address.
 A fixed address avoids all of this.
 
+### Installing TeamUp Mail
+
+A deploy never starts TeamUp Mail's engine and needs no new setting: its services are in the compose profile `mail`, and with `TEAMUP_MAIL_ENGINE_URL` empty the app says mail is not installed and sends each organization's messages as before.
+Turning it on is a step on the server, after the owner approves the infrastructure it needs; `docs/DEPLOYMENT.md`, "Installing TeamUp Mail", gives the profile, the secrets, the ports, the certificate and the PTR record.
+The engine (Stalwart) is pinned by tag and digest, and moves to a new minor only in a pull request that runs the whole mail suite against it.
+CI's Go job runs that suite against the same image, started by `scripts/stalwart/test-engine.sh`, as `scripts/test-services.sh up` does locally.
+
 ## Rolling back
 
 Every deploy leaves the previous image on the server; `docker images teamup` lists them.

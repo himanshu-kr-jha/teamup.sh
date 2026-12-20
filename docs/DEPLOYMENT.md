@@ -982,6 +982,94 @@ Without them a deleted recording is still hidden from everybody and its link ref
 Egress reaches LiveKit over the compose network, but LiveKit advertises its public address (`use_external_ip: true`) for media.
 If a recording ends at once as failed with a connection error, the media path from inside Docker to the public address is blocked; add the compose network's address as an internal candidate in LiveKit's `rtc` configuration and try again.
 
+### Installing TeamUp Mail
+
+TeamUp Mail gives an organization mailboxes on its own domains (`.scratch/mail/spec.md`).
+Its engine is Stalwart, unmodified, in its own container; TeamUp drives it only over its API on the compose network and never shows its own screens to anybody (ADR 0002).
+Every server ships with it off: the `stalwart` and `stalwart-db` services of `docker-compose.prod.yml` are in the compose profile `mail`, so a plain `docker compose up -d`, and so `make deploy`, never starts them.
+With `TEAMUP_MAIL_ENGINE_URL` empty, every mail route answers 404, Organization, Mail says "TeamUp Mail is not installed on this server.", and each organization's own messages go through its mail server under Organization, Email, exactly as before.
+
+Nothing below is done by a deploy.
+Each step is something the owner approves first (spec, "Infrastructure the owner must approve").
+
+#### What it needs
+
+- Outbound port 25, or a relay.
+  AWS blocks outbound port 25 on EC2 until the account asks with "Request to remove email sending limitations", naming the Elastic IP and the reverse DNS name.
+  Until it is lifted, Organization, Mail, Sending says the port is blocked, and mail goes out through Amazon SES or Postmark instead.
+- The reverse DNS (PTR) of the Elastic IP set to the mail host name, such as `mail.cognecto.com`, with "Update reverse DNS" on the Elastic IP.
+  It needs the A record first.
+- The security group open for inbound TCP 25, 465, 587 and 993 from anywhere.
+  143, 110, 995 and 4190 stay closed, and Stalwart's web port is never published.
+  Docker's published ports bypass ufw, so the security group is the real gate.
+- An A record (not a CNAME) for the mail host name, pointing at the Elastic IP.
+- About 768 MB of memory: the engine's limit in the compose file, inside the 2.4 GB free on a t3.medium.
+
+#### The settings
+
+The secrets are already in `.env` on a server made by `scripts/new-server.sh`; on an older one, add them with `openssl rand -hex 32` (and `-hex 24` for the database password):
+
+```
+STALWART_ENGINE_SECRET=<64 hex characters>
+STALWART_DB_PASSWORD=<48 hex characters>
+STALWART_WEBHOOK_SECRET=<64 hex characters>
+```
+
+Then turn the engine on in `.env`:
+
+```
+COMPOSE_PROFILES=mail
+TEAMUP_MAIL_ENGINE_URL=http://stalwart:8080
+MAIL_HOSTNAME=mail.cognecto.com
+TEAMUP_PUBLIC_IP=13.207.85.73
+MAIL_TLS_CERT=/etc/stalwart/certs/fullchain.pem
+MAIL_TLS_KEY=/etc/stalwart/certs/privkey.pem
+```
+
+`STALWART_ENGINE_SECRET` is the password of `teamup-engine`, the engine's recovery administrator and the only account TeamUp signs in as; it travels only on the compose network.
+`STALWART_WEBHOOK_SECRET` signs the events the engine posts to `/internal/mail/events`, which nginx refuses from outside.
+`.env` is in the nightly backup, so the secrets are too.
+
+#### The certificate
+
+certbot issues one for the mail host name next to the site's, and its renewal hook copies it to `certs/mail/`, which the engine reads:
+
+```sh
+sudo certbot certonly --standalone -d mail.cognecto.com --pre-hook "cd /opt/teamup && docker compose stop nginx" --post-hook "cd /opt/teamup && docker compose start nginx"
+mkdir -p certs/mail
+sudo install -m 644 /etc/letsencrypt/live/mail.cognecto.com/fullchain.pem certs/mail/fullchain.pem
+sudo install -m 644 /etc/letsencrypt/live/mail.cognecto.com/privkey.pem certs/mail/privkey.pem
+printf '#!/bin/sh\n[ "$RENEWED_LINEAGE" = /etc/letsencrypt/live/mail.cognecto.com ] || exit 0\ninstall -m 644 "$RENEWED_LINEAGE/fullchain.pem" /opt/teamup/certs/mail/fullchain.pem\ninstall -m 644 "$RENEWED_LINEAGE/privkey.pem" /opt/teamup/certs/mail/privkey.pem\ncd /opt/teamup && docker compose restart stalwart\n' | sudo tee /etc/letsencrypt/renewal-hooks/deploy/teamup-mail.sh >/dev/null
+sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/teamup-mail.sh
+```
+
+#### Starting it
+
+```sh
+docker compose up -d
+docker compose logs -f teamup | grep -i mail
+```
+
+`stalwart-db` makes the `stalwart` role and database on the same Postgres and exits; the role cannot connect to `teamup`.
+The engine's first start makes its tables, which takes a minute or more.
+TeamUp then applies the engine's settings (the 587 listener, the largest message, the daily sending cap, the webhook, the certificate) at start and every 10 minutes, changing only what differs.
+The 587 listener opens only when the engine starts again, so restart it once after the first start, when the log says so:
+
+```sh
+docker compose restart stalwart
+```
+
+`/readyz` reports the engine on a line of its own, `mail-engine`, which never fails readiness: a stopped engine does not take TeamUp down.
+`scripts/backup-db.sh` dumps the `stalwart` database next to `teamup` every night, and before every deploy.
+
+Then, in TeamUp, an administrator holding "Manage mail" opens Organization, Mail, adds the domain and follows the checks.
+Stage 1 never asks for an MX change, so nobody's mail moves.
+
+#### Upgrading the engine
+
+The engine is pinned by tag and digest.
+It moves to a new minor version only in a monthly pull request that runs the whole mail suite against it, never by hand on the server (owner decision 4).
+
 ### Trying it on a local network
 
 For a phone or a second laptop on your own network, you do not need any of this.
