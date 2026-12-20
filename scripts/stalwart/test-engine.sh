@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+#
+# Starts the mail engine the tests run against: Stalwart, from the same pinned
+# image as production, on the test Postgres (.scratch/mail/spec.md, "How the
+# tests run Stalwart"). scripts/test-services.sh and CI's Go job both use it.
+#
+#   scripts/stalwart/test-engine.sh
+#
+# Read from the environment:
+#   STALWART_CONTAINER   the container's name
+#   STALWART_NETWORK     a docker network to join, where Mailpit is (optional)
+#   STALWART_PG_HOST     Postgres as the container reaches it, and its port
+#   STALWART_PG_PORT
+#   STALWART_RELAY       Mailpit's SMTP as the container reaches it (host:port):
+#                        every message the engine sends out goes there
+#   STALWART_PORTS       the published ports, "HTTP SMTP SUBMISSION SUBMISSIONS IMAPS"
+#   STALWART_SECRET      teamup-engine's password (default stalwart-test)
+#
+# The database stalwart_test must exist; the caller makes it. The engine's
+# own self-signed certificate serves TLS, which only the test helpers trust.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+IMAGE=stalwartlabs/stalwart:v1.3.1@sha256:da0483a0799aee8ceba5233e85c89ca7aff26ad07c4b14aeab4c56a2e37d402a
+NAME="${STALWART_CONTAINER:?set STALWART_CONTAINER}"
+SECRET="${STALWART_SECRET:-stalwart-test}"
+read -r HTTP SMTP SUB SUBS IMAPS <<<"${STALWART_PORTS:?set STALWART_PORTS}"
+RELAY_HOST="${STALWART_RELAY%:*}"
+RELAY_PORT="${STALWART_RELAY##*:}"
+API="http://127.0.0.1:$HTTP"
+
+say() { printf '%s\n' "$*"; }
+
+running() { [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]; }
+
+wait_ready() {
+  # The first start on an empty database makes its tables, which takes a
+  # minute or more on a small machine.
+  for _ in $(seq 1 150); do
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' "$API/healthz/ready")" = 200 ]; then
+      return 0
+    fi
+    sleep 2
+  done
+  say "the mail engine did not become ready; see: docker logs $NAME" >&2
+  docker logs --tail 50 "$NAME" >&2 || true
+  exit 1
+}
+
+# jmap sends one JMAP request as teamup-engine and prints the answer.
+jmap() {
+  curl -sf -u "teamup-engine:$SECRET" -H 'Content-Type: application/json' "$API/jmap/" \
+    -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":$1}"
+}
+
+if running; then
+  say "  $NAME already running"
+else
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  # Kept where it lasts, so the container starts again after a reboot.
+  CONFIG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/teamup-tests/$NAME"
+  mkdir -p "$CONFIG_DIR"
+  sed -e "s/__PG_HOST__/${STALWART_PG_HOST:?set STALWART_PG_HOST}/" -e "s/__PG_PORT__/${STALWART_PG_PORT:?set STALWART_PG_PORT}/" \
+    "$HERE/test-config.json" >"$CONFIG_DIR/config.json"
+  chmod 755 "$CONFIG_DIR"
+  chmod 644 "$CONFIG_DIR/config.json"
+  network=()
+  [ -n "${STALWART_NETWORK:-}" ] && network=(--network "$STALWART_NETWORK")
+  docker run -d --name "$NAME" "${network[@]}" --add-host host.docker.internal:host-gateway \
+    -e STALWART_RECOVERY_ADMIN="teamup-engine:$SECRET" \
+    -v "$CONFIG_DIR/config.json:/etc/stalwart/config.json:ro" \
+    -p "127.0.0.1:$HTTP:8080" -p "127.0.0.1:$SMTP:25" -p "127.0.0.1:$SUB:587" \
+    -p "127.0.0.1:$SUBS:465" -p "127.0.0.1:$IMAPS:993" \
+    "$IMAGE" >/dev/null
+  say "  $NAME created"
+fi
+wait_ready
+
+# Every message the engine sends out goes to Mailpit, so no test mail ever
+# leaves the machine: a relay route, and the outbound strategy sending all
+# outside mail by it.
+routes="$(jmap '[["x:MtaRoute/get",{"ids":null,"properties":["name"]},"0"]]')"
+if ! grep -q '"name":"test-mailpit"' <<<"$routes"; then
+  jmap "[[\"x:MtaRoute/set\",{\"create\":{\"r\":{\"@type\":\"Relay\",\"name\":\"test-mailpit\",\"host\":\"$RELAY_HOST\",\"port\":$RELAY_PORT,\"implicitTls\":false,\"auth\":{\"@type\":\"None\"},\"description\":\"Tests: everything to Mailpit\"}}},\"0\"]]" >/dev/null
+  say "  $NAME sends everything to Mailpit at $STALWART_RELAY"
+fi
+jmap "[[\"x:MtaOutboundStrategy/set\",{\"update\":{\"singleton\":{\"route\":{\"match\":{\"0\":{\"if\":\"is_local_domain(rcpt_domain)\",\"then\":\"'local'\"}},\"else\":\"'test-mailpit'\"}}}},\"0\"]]" >/dev/null
+
+# Submission on 587, which the engine has no listener for by default. TeamUp
+# applies it in production (internal/mailhost, Apply); a new listener opens
+# only when the engine starts again.
+listeners="$(jmap '[["x:NetworkListener/get",{"ids":null,"properties":["name"]},"0"]]')"
+if ! grep -q '"name":"submission"' <<<"$listeners"; then
+  jmap '[["x:NetworkListener/set",{"create":{"l":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","useTls":true,"implicitTls":false}}},"0"]]' >/dev/null
+  docker restart "$NAME" >/dev/null
+  wait_ready
+  say "  $NAME listens for submission on 587"
+fi
+jmap '[["x:Action/set",{"create":{"a":{"@type":"ReloadSettings"}}},"0"]]' >/dev/null
+say "  $NAME ready at $API"

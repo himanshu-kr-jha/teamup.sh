@@ -185,6 +185,16 @@ migrate() {
   (cd "$ROOT" && TEAMUP_DATABASE_URL="$TEAMUP_TEST_DATABASE_URL" go run ./cmd/teamup migrate up 2>&1 | tail -1)
 }
 
+# The engine's own database, made once; the engine makes its tables in it.
+stalwart_database() {
+  wait_for_postgres
+  if ! docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc \
+    "SELECT 1 FROM pg_database WHERE datname = 'stalwart_test'" | grep -q 1; then
+    docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -q -c 'CREATE DATABASE stalwart_test' >/dev/null
+    say "  made the database stalwart_test"
+  fi
+}
+
 up() {
   command -v docker >/dev/null || { say "Docker is needed: https://docs.docker.com/engine/install/" >&2; exit 1; }
   say "Starting the test services"
@@ -215,6 +225,16 @@ up() {
     -e EGRESS_CONFIG_BODY="$(egress_config)" "$EGRESS_IMAGE"
   ensure "$PREFIX-mailpit" -p "127.0.0.1:$E2E_MAILPIT_SMTP_PORT:1025" -p "127.0.0.1:$E2E_MAILPIT_API_PORT:8025" \
     "$MAILPIT_IMAGE" --smtp-auth-accept-any --smtp-auth-allow-insecure
+  # TeamUp Mail's engine, on the test Postgres, sending everything it sends
+  # out to Mailpit (scripts/stalwart/test-engine.sh).
+  on_network "$PREFIX-pg"
+  on_network "$PREFIX-mailpit"
+  stalwart_database
+  STALWART_CONTAINER="$PREFIX-stalwart" STALWART_NETWORK="$NETWORK" \
+    STALWART_PG_HOST="$PREFIX-pg" STALWART_PG_PORT=5432 STALWART_RELAY="$PREFIX-mailpit:1025" \
+    STALWART_SECRET="$TEAMUP_TEST_STALWART_SECRET" \
+    STALWART_PORTS="$E2E_STALWART_HTTP_PORT $E2E_STALWART_SMTP_PORT $E2E_STALWART_SUBMISSION_PORT $E2E_STALWART_SUBMISSIONS_PORT $E2E_STALWART_IMAPS_PORT" \
+    "$ROOT/scripts/stalwart/test-engine.sh"
   if [ ! -f "$ROOT/cmd/teamup/web/dist/index.html" ]; then
     # The binary embeds the web app and will not compile without it.
     say "  building the web app once, because the server embeds it"
@@ -226,7 +246,7 @@ up() {
 }
 
 status() {
-  for s in pg:$E2E_PG_SERVICE_PORT redis:$E2E_REDIS_SERVICE_PORT minio:$E2E_MINIO_SERVICE_PORT livekit:$E2E_LIVEKIT_SERVICE_PORT mailpit:$E2E_MAILPIT_API_PORT; do
+  for s in pg:$E2E_PG_SERVICE_PORT redis:$E2E_REDIS_SERVICE_PORT minio:$E2E_MINIO_SERVICE_PORT livekit:$E2E_LIVEKIT_SERVICE_PORT mailpit:$E2E_MAILPIT_API_PORT stalwart:$E2E_STALWART_HTTP_PORT; do
     name="$PREFIX-${s%%:*}"
     if running "$name"; then state="running"; else state="not running"; fi
     printf '  %-26s %-12s 127.0.0.1:%s\n' "$name" "$state" "${s##*:}"
@@ -237,7 +257,7 @@ status() {
 
 down() {
   say "Removing the test services"
-  for s in egress pg redis minio livekit mailpit; do
+  for s in egress stalwart pg redis minio livekit mailpit; do
     docker rm -f "$PREFIX-$s" >/dev/null 2>&1 && say "  $PREFIX-$s removed" || true
   done
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
