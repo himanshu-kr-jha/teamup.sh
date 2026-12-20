@@ -229,10 +229,12 @@ up() {
   # out to Mailpit (scripts/stalwart/test-engine.sh).
   on_network "$PREFIX-pg"
   on_network "$PREFIX-mailpit"
+  on_network "$PREFIX-minio"
   stalwart_database
   STALWART_CONTAINER="$PREFIX-stalwart" STALWART_NETWORK="$NETWORK" \
     STALWART_PG_HOST="$PREFIX-pg" STALWART_PG_PORT=5432 STALWART_RELAY="$PREFIX-mailpit:1025" \
     STALWART_SECRET="$TEAMUP_TEST_STALWART_SECRET" \
+    STALWART_BLOB_URL="http://$PREFIX-minio:9000" STALWART_BLOB_BUCKET="$TEAMUP_TEST_MINIO_BUCKET" \
     STALWART_PORTS="$E2E_STALWART_HTTP_PORT $E2E_STALWART_SMTP_PORT $E2E_STALWART_SUBMISSION_PORT $E2E_STALWART_SUBMISSIONS_PORT $E2E_STALWART_IMAPS_PORT" \
     "$ROOT/scripts/stalwart/test-engine.sh"
   if [ ! -f "$ROOT/cmd/teamup/web/dist/index.html" ]; then

@@ -228,7 +228,7 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '520'
+      MIN_EXPECTED_TESTS: '552'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -337,6 +337,7 @@ jobs:
           STALWART_CONTAINER=stalwart STALWART_NETWORK=mailnet \
             STALWART_PG_HOST=host.docker.internal STALWART_PG_PORT=5432 STALWART_RELAY=mailpit:1025 \
             STALWART_SECRET=stalwart-test STALWART_PORTS="55470 55471 55472 55473 55474" \
+            STALWART_BLOB_URL=http://host.docker.internal:9000 STALWART_BLOB_BUCKET=teamup-files-test \
             scripts/stalwart/test-engine.sh
           echo "mailpit: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:55481/api/v1/info)"
 
