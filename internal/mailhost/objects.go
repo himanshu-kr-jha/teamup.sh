@@ -339,7 +339,22 @@ func (c *Client) SetRecipients(ctx context.Context, id string, recipients []stri
 
 // ListsOnDomain is the ids of the lists on a domain.
 func (c *Client) ListsOnDomain(ctx context.Context, domainID string) ([]string, error) {
-	return c.query(ctx, "x:MailingList", map[string]any{"domainId": domainID}, "")
+	// x:MailingList/query takes no domainId filter (v1.3.1 answers
+	// unsupportedFilter), so the lists are read and picked here.
+	var list []struct {
+		ID       string `json:"id"`
+		DomainID string `json:"domainId"`
+	}
+	if err := c.getInto(ctx, "x:MailingList", map[string]any{"ids": nil, "properties": []string{"id", "domainId"}}, &list); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, l := range list {
+		if l.DomainID == domainID {
+			out = append(out, l.ID)
+		}
+	}
+	return out, nil
 }
 
 // DeleteMailingList removes a list; one already gone is not an error.

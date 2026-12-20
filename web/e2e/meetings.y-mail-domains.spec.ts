@@ -105,9 +105,12 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
   });
 
   test('MD-20: the Mail tab is only for mail.manage, and says so when the engine is not installed', async ({ as }) => {
+    // Somebody holding no permission is not offered the Organization page at
+    // all: asking for its Mail tab lands them back in chat, with no Mail tab.
     const sam = await as(SAM);
-    await sam.page.goto('/organization');
-    await expect(sam.page.getByRole('tab', { name: 'Members' })).toBeVisible();
+    await sam.page.goto('/organization?tab=mail');
+    await expect(sam.page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    await expect(sam.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organization' })).toHaveCount(0);
     await expect(sam.page.getByRole('tab', { name: 'Mail', exact: true })).toHaveCount(0);
     const samApi = await apiAs(SAM);
     expect(await samApi.status('get', '/mail/admin/settings')).toBe(403);

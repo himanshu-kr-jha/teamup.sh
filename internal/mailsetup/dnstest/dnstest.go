@@ -79,17 +79,35 @@ func hdr(name string, typ uint16) dns.RR_Header {
 	return dns.RR_Header{Name: fqdn(name), Rrtype: typ, Class: dns.ClassINET, Ttl: 60}
 }
 
-// SetTXT adds one TXT record per value, each a single string.
+// SetTXT adds one TXT record per value. A string in DNS holds at most 255
+// bytes, so a longer value (a 2048-bit DKIM key) is stored as several
+// strings, as every DNS provider stores it; a resolver joins them again.
 func (s *Server) SetTXT(name string, values ...string) {
 	for _, v := range values {
-		s.put(name, &dns.TXT{Hdr: hdr(name, dns.TypeTXT), Txt: []string{v}})
+		s.put(name, &dns.TXT{Hdr: hdr(name, dns.TypeTXT), Txt: chunks(v)})
 	}
+}
+
+// maxTXTString is the most one string of a TXT record holds (RFC 1035).
+const maxTXTString = 255
+
+func chunks(v string) []string {
+	out := []string{}
+	for len(v) > maxTXTString {
+		out = append(out, v[:maxTXTString])
+		v = v[maxTXTString:]
+	}
+	return append(out, v)
 }
 
 // SetTXTSplit adds one TXT record made of several strings, as a long DKIM
 // key is published.
 func (s *Server) SetTXTSplit(name string, parts ...string) {
-	s.put(name, &dns.TXT{Hdr: hdr(name, dns.TypeTXT), Txt: parts})
+	var txt []string
+	for _, p := range parts {
+		txt = append(txt, chunks(p)...)
+	}
+	s.put(name, &dns.TXT{Hdr: hdr(name, dns.TypeTXT), Txt: txt})
 }
 
 // SetA adds A records.
