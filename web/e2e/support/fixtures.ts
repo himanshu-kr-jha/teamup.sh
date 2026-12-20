@@ -46,6 +46,10 @@ const EXPECTED_NOISE = [
   // change, as they do when another test run on the machine starts or stops its
   // containers (each has a Docker network). Nothing the page did; the app asks again.
   /Failed to load resource: net::ERR_NETWORK_CHANGED/,
+  // TeamUp Mail's setup: a server without the engine answers 404, and a request the
+  // administrator can fix (a domain typed wrong, Check again too soon) answers in words
+  // the page shows (.scratch/mail/spec.md section 1).
+  /status of (400|404|409|429) .*\/api\/mail\/admin\//,
   // Opening the calendar of somebody you do not manage is refused on purpose (decision 64).
   /status of 403 .*\/api\/calendar\?/,
   // Test 39 makes the send fail with a 500 on purpose.
