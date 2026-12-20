@@ -38,14 +38,8 @@ func Start(t testing.TB) *Server {
 // Listen runs a server on addr (host:port; port 0 picks one).
 func Listen(addr string) (*Server, error) {
 	s := &Server{records: map[string][]dns.RR{}, dropped: map[string]bool{}}
-	pc, err := net.ListenPacket("udp", addr)
+	pc, ln, err := listenBoth(addr)
 	if err != nil {
-		return nil, err
-	}
-	// TCP on the same port, for answers too large for UDP.
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		_ = pc.Close()
 		return nil, err
 	}
 	s.addr = pc.LocalAddr().String()
@@ -54,6 +48,31 @@ func Listen(addr string) (*Server, error) {
 	go func() { _ = s.udp.ActivateAndServe() }()
 	go func() { _ = s.tcp.ActivateAndServe() }()
 	return s, nil
+}
+
+// listenBoth listens for UDP and for TCP on one port, for answers too large
+// for UDP. With port 0 the system picks the UDP port, and that port can
+// already be someone else's for TCP (another test's connection on the same
+// machine): then another port is tried.
+func listenBoth(addr string) (net.PacketConn, net.Listener, error) {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	for attempt := 0; ; attempt++ {
+		pc, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		ln, err := net.Listen("tcp", pc.LocalAddr().String())
+		if err == nil {
+			return pc, ln, nil
+		}
+		_ = pc.Close()
+		if port != "0" || attempt == 20 {
+			return nil, nil, err
+		}
+	}
 }
 
 // Addr is the server's host:port.

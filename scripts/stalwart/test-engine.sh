@@ -15,9 +15,15 @@
 #                        every message the engine sends out goes there
 #   STALWART_PORTS       the published ports, "HTTP SMTP SUBMISSION SUBMISSIONS IMAPS"
 #   STALWART_SECRET      teamup-engine's password (default stalwart-test)
+#   STALWART_BLOB_URL    MinIO as the container reaches it, such as http://minio:9000:
+#                        the engine keeps message bodies there, in
+#   STALWART_BLOB_BUCKET (default teamup-files-test) under mail/, as production
+#                        keeps them in the Drive bucket, signing in with
+#   STALWART_BLOB_KEY    and STALWART_BLOB_SECRET (default minioadmin, minioadmin)
 #
-# The database stalwart_test must exist; the caller makes it. The engine's
-# own self-signed certificate serves TLS, which only the test helpers trust.
+# The database stalwart_test must exist; the caller makes it, and the bucket
+# is made here when missing. The engine's own self-signed certificate serves
+# TLS, which only the test helpers trust.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,6 +34,11 @@ read -r HTTP SMTP SUB SUBS IMAPS <<<"${STALWART_PORTS:?set STALWART_PORTS}"
 RELAY_HOST="${STALWART_RELAY%:*}"
 RELAY_PORT="${STALWART_RELAY##*:}"
 API="http://127.0.0.1:$HTTP"
+BLOB_URL="${STALWART_BLOB_URL:?set STALWART_BLOB_URL}"
+BLOB_BUCKET="${STALWART_BLOB_BUCKET:-teamup-files-test}"
+BLOB_KEY="${STALWART_BLOB_KEY:-minioadmin}"
+BLOB_SECRET="${STALWART_BLOB_SECRET:-minioadmin}"
+MC_IMAGE=cgr.dev/chainguard/minio-client@sha256:8dc1dceb7371c9091b17b450e4da67a492f6de3a22d716af14888a7d8597457e
 
 say() { printf '%s\n' "$*"; }
 
@@ -53,6 +64,22 @@ jmap() {
     -d "{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":$1}"
 }
 
+network=()
+[ -n "${STALWART_NETWORK:-}" ] && network=(--network "$STALWART_NETWORK")
+
+# The bucket the engine keeps message bodies in, made beside the engine so it
+# reaches MinIO the same way.
+docker run --rm "${network[@]}" --add-host host.docker.internal:host-gateway \
+  -e MC_HOST_t="${BLOB_URL%%://*}://$BLOB_KEY:$BLOB_SECRET@${BLOB_URL#*://}" \
+  "$MC_IMAGE" mb --ignore-existing "t/$BLOB_BUCKET" >/dev/null
+
+# A container from before the engine kept its blobs in the bucket has no keys
+# for it: it is made again, on the same database.
+if running && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | grep -q '^TEAMUP_BLOB_ACCESS_KEY='; then
+  docker rm -f "$NAME" >/dev/null
+  say "  $NAME made again, with the bucket's keys"
+fi
+
 if running; then
   say "  $NAME already running"
 else
@@ -64,10 +91,9 @@ else
     "$HERE/test-config.json" >"$CONFIG_DIR/config.json"
   chmod 755 "$CONFIG_DIR"
   chmod 644 "$CONFIG_DIR/config.json"
-  network=()
-  [ -n "${STALWART_NETWORK:-}" ] && network=(--network "$STALWART_NETWORK")
   docker run -d --name "$NAME" "${network[@]}" --add-host host.docker.internal:host-gateway \
     -e STALWART_RECOVERY_ADMIN="teamup-engine:$SECRET" \
+    -e TEAMUP_BLOB_ACCESS_KEY="$BLOB_KEY" -e TEAMUP_BLOB_SECRET_KEY="$BLOB_SECRET" \
     -v "$CONFIG_DIR/config.json:/etc/stalwart/config.json:ro" \
     -p "127.0.0.1:$HTTP:8080" -p "127.0.0.1:$SMTP:25" -p "127.0.0.1:$SUB:587" \
     -p "127.0.0.1:$SUBS:465" -p "127.0.0.1:$IMAPS:993" \
@@ -86,15 +112,48 @@ if ! grep -q '"name":"test-mailpit"' <<<"$routes"; then
 fi
 jmap "[[\"x:MtaOutboundStrategy/set\",{\"update\":{\"singleton\":{\"route\":{\"match\":{\"0\":{\"if\":\"is_local_domain(rcpt_domain)\",\"then\":\"'local'\"}},\"else\":\"'test-mailpit'\"}}}},\"0\"]]" >/dev/null
 
-# Submission on 587, which the engine has no listener for by default. TeamUp
-# applies it in production (internal/mailhost, Apply); a new listener opens
-# only when the engine starts again.
+# A message a test marks with the header "X-Teamup-Test: spam" or "ham" gets
+# that verdict from the engine's own spam filter, whatever the internet's DNS
+# says of its sender: a rule and two scores the test configuration adds, so
+# the spam tests never depend on the world (.scratch/mail/spec.md, "How the
+# tests run Stalwart").
+rules="$(jmap '[["x:SpamRule/get",{"ids":null,"properties":["name"]},"0"]]')"
+if ! grep -q '"name":"TEAMUP_TEST_VERDICT"' <<<"$rules"; then
+  jmap '[["x:SpamTag/set",{"create":{"s":{"@type":"Score","tag":"TEAMUP_TEST_SPAM","score":50},"h":{"@type":"Score","tag":"TEAMUP_TEST_HAM","score":-50}}},"0"],["x:SpamRule/set",{"create":{"r":{"@type":"Header","name":"TEAMUP_TEST_VERDICT","description":"Tests: the verdict a test message asks for","enable":true,"priority":5000,"condition":{"match":{"0":{"if":"name_lower == '"'"'x-teamup-test'"'"' && contains(value_lower, '"'"'spam'"'"')","then":"'"'"'TEAMUP_TEST_SPAM'"'"'"},"1":{"if":"name_lower == '"'"'x-teamup-test'"'"' && contains(value_lower, '"'"'ham'"'"')","then":"'"'"'TEAMUP_TEST_HAM'"'"'"}},"else":"false"}}}},"1"]]' >/dev/null
+  say "  $NAME takes a test message's spam verdict from its X-Teamup-Test header"
+fi
+
+# Every test talks to the engine from this one machine, so the engine's own
+# limit on one sender's address (5 connections a second) would refuse tests
+# that only happen to run at once. The test configuration switches that one
+# throttle off; every other limit, and TeamUp's own daily cap, stay as in
+# production.
+ip_throttle="$(jmap '[["x:MtaInboundThrottle/get",{"ids":null},"0"]]' |
+  python3 -c 'import json,sys; print(" ".join(t["id"] for t in json.load(sys.stdin)["methodResponses"][0][1]["list"] if t.get("description") == "Sender IP throttle" and t.get("enable")))')"
+for id in $ip_throttle; do
+  jmap "[[\"x:MtaInboundThrottle/set\",{\"update\":{\"$id\":{\"enable\":false}}},\"0\"]]" >/dev/null
+  say "  $NAME does not limit how often this machine connects"
+done
+
+# Submission on 587, which the engine has no listener for by default, and
+# message bodies in the bucket under mail/, as production declares them
+# (internal/mailhost, Apply). The engine takes either only when it starts
+# again, so one restart covers both.
+restart=
 listeners="$(jmap '[["x:NetworkListener/get",{"ids":null,"properties":["name"]},"0"]]')"
 if ! grep -q '"name":"submission"' <<<"$listeners"; then
   jmap '[["x:NetworkListener/set",{"create":{"l":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","useTls":true,"implicitTls":false}}},"0"]]' >/dev/null
+  restart=1
+fi
+blobs="$(jmap '[["x:BlobStore/get",{"ids":["singleton"]},"0"]]')"
+if ! grep -q "\"bucket\":\"$BLOB_BUCKET\"" <<<"$blobs" || ! grep -q "\"url\":\"$BLOB_URL\"" <<<"$blobs" || ! grep -q "\"variableName\":\"TEAMUP_BLOB_SECRET_KEY\"" <<<"$blobs"; then
+  jmap "[[\"x:BlobStore/set\",{\"update\":{\"singleton\":{\"@type\":\"S3\",\"bucket\":\"$BLOB_BUCKET\",\"keyPrefix\":\"mail/\",\"region\":{\"@type\":\"Custom\",\"region\":\"us-east-1\",\"url\":\"$BLOB_URL\"},\"accessKeyId\":{\"@type\":\"EnvironmentVariable\",\"variableName\":\"TEAMUP_BLOB_ACCESS_KEY\"},\"secretKey\":{\"@type\":\"EnvironmentVariable\",\"variableName\":\"TEAMUP_BLOB_SECRET_KEY\"}}}},\"0\"]]" >/dev/null
+  restart=1
+fi
+if [ -n "$restart" ]; then
   docker restart "$NAME" >/dev/null
   wait_ready
-  say "  $NAME listens for submission on 587"
+  say "  $NAME listens for submission on 587 and keeps message bodies in $BLOB_BUCKET under mail/"
 fi
 jmap '[["x:Action/set",{"create":{"a":{"@type":"ReloadSettings"}}},"0"]]' >/dev/null
 say "  $NAME ready at $API"

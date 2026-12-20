@@ -50,6 +50,11 @@ const EXPECTED_NOISE = [
   // administrator can fix (a domain typed wrong, Check again too soon) answers in words
   // the page shows (.scratch/mail/spec.md section 1).
   /status of (400|404|409|429) .*\/api\/mail\/admin\//,
+  // A person's own mail: a server without the engine answers 404 to Settings' question,
+  // and making an app password the server refuses (a bad label, the eleventh, the mail
+  // server down) answers in words the dialog shows (.scratch/mail/spec.md section 2).
+  /status of 404 .*\/api\/mail\/me$/,
+  /status of (400|409|503) .*\/api\/mail\/me\/app-passwords/,
   // Opening the calendar of somebody you do not manage is refused on purpose (decision 64).
   /status of 403 .*\/api\/calendar\?/,
   // Test 39 makes the send fail with a 500 on purpose.

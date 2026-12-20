@@ -319,9 +319,23 @@ func (s *Service) SetNoreply(ctx context.Context, orgID, actor uuid.UUID, on boo
 	return s.GetSettings(ctx, orgID)
 }
 
-// HandleEvents is what the engine tells TeamUp. Stage 1 only logs delivery
-// failures from noreply@; later stages count unread mail from the rest.
-func (s *Service) HandleEvents(_ context.Context, events []mailhost.Event) {
+// OnEvents adds a listener for the engine's events, such as the mailboxes'
+// usage, which is measured again after each delivery.
+func (s *Service) OnEvents(fn func(context.Context, []mailhost.Event)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.listeners = append(s.listeners, fn)
+}
+
+// HandleEvents is what the engine tells TeamUp: delivery failures from
+// noreply@ are logged, and every listener (OnEvents) hears every event.
+func (s *Service) HandleEvents(ctx context.Context, events []mailhost.Event) {
+	s.mu.Lock()
+	listeners := append([]func(context.Context, []mailhost.Event){}, s.listeners...)
+	s.mu.Unlock()
+	for _, fn := range listeners {
+		fn(ctx, events)
+	}
 	for _, e := range events {
 		if e.Type != "delivery.dsn-perm-fail" && e.Type != "delivery.dsn-temp-fail" {
 			continue

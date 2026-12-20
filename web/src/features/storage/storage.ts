@@ -14,7 +14,7 @@ export interface StorageMe {
   orgState: StorageState;
   /** The organization's total, for the banner when it is full; null: no limit. */
   orgQuotaBytes: number | null;
-  breakdown: { myFiles: number; trash: number; chat: number; tasks: number; meetings: number };
+  breakdown: { myFiles: number; trash: number; chat: number; tasks: number; meetings: number; mail: number };
 }
 
 /** A gigabyte as the rest of TeamUp counts it: 1,073,741,824 bytes. */
