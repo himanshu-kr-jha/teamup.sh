@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { cn } from '@/shared/utils/cn';
+import { useMailMe } from '@/features/mail/api';
 import { useStorageMe } from './api';
 import { formatBytes, usageLine, usedAllText, usedPercent, type StorageState } from './storage';
 
@@ -32,6 +33,9 @@ export function UsageBar({ used, quota, state, label, className }: { used: numbe
 /** Settings, Storage: how much the person stores, of how much, and where it is. */
 export function StorageCard() {
   const { data: me, isLoading, isError } = useStorageMe();
+  // Mail is listed for somebody with a mailbox, or whose mail still takes space.
+  const mailMe = useMailMe();
+  const withMail = !!mailMe.data?.on || (me?.breakdown.mail ?? 0) > 0;
 
   return (
     <Card data-testid="storage-card">
@@ -80,6 +84,7 @@ export function StorageCard() {
                   ['Chat', me.breakdown.chat],
                   ['Task comments', me.breakdown.tasks],
                   ['Meetings', me.breakdown.meetings],
+                  ...(withMail ? ([['Mail', me.breakdown.mail ?? 0]] as const) : []),
                 ] as const
               ).map(([label, bytes]) => (
                 <div key={label} className="flex items-center justify-between gap-3 px-3 py-2">
@@ -89,7 +94,9 @@ export function StorageCard() {
               ))}
             </dl>
             <p className="text-xs text-muted-foreground">
-              Your files in Drive, its trash, and files you send in chat, on task comments and in a meeting&apos;s chat count here. Emptying the trash or removing a file you sent frees its space.
+              {withMail
+                ? "Your files in Drive, its trash, files you send in chat, on task comments and in a meeting's chat, and your mail count here. Emptying the trash, removing a file you sent or deleting mail frees its space."
+                : "Your files in Drive, its trash, and files you send in chat, on task comments and in a meeting's chat count here. Emptying the trash or removing a file you sent frees its space."}
             </p>
             <Link
               to="/drive"

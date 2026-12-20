@@ -28,7 +28,7 @@ function me(over: Partial<StorageMe> = {}): StorageMe {
     state: 'ok',
     orgState: 'ok',
     orgQuotaBytes: null,
-    breakdown: { myFiles: 0, trash: 0, chat: 0, tasks: 0, meetings: 0 },
+    breakdown: { myFiles: 0, trash: 0, chat: 0, tasks: 0, meetings: 0, mail: 0 },
     ...over,
   };
 }

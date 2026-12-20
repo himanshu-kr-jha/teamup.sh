@@ -11,7 +11,8 @@ import { Switch } from '@/shared/components/ui/switch';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
-import { mailAdminApi, type MailDomain, type MailSettings, type RelayKind } from './api';
+import { MAIL_DOMAINS_KEY, MAIL_SETTINGS_KEY, mailAdminApi, type MailDomain, type MailSettings, type RelayKind } from './api';
+import { MailboxesCard } from './MailboxesCard';
 import {
   ADDRESS_PATTERNS,
   bytesToMB,
@@ -34,8 +35,8 @@ const PORT25_BLOCKED =
 const WARM_UP =
   "A new mail server's mail can land in spam for its first weeks, until receivers learn to trust it. Send a little at first, and keep every check above green.";
 
-const SETTINGS = ['mail', 'settings'] as const;
-const DOMAINS = ['mail', 'domains'] as const;
+const SETTINGS = MAIL_SETTINGS_KEY;
+const DOMAINS = MAIL_DOMAINS_KEY;
 
 function notInstalled(err: unknown): boolean {
   return (err as AxiosError | undefined)?.response?.status === 404;
@@ -96,6 +97,7 @@ export function MailTab() {
         </div>
       )}
       <DomainsCard />
+      <MailboxesCard settings={s} />
       <SendingCard settings={s} />
       <LimitsCard settings={s} />
     </div>
