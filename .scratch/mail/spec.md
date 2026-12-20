@@ -1,6 +1,6 @@
 # TeamUp Mail, version 1
 
-Status: approved by the owner on 20 December 2026, ready-for-agent from stage 1; the two open questions left do not block building.
+Status: approved by the owner on 20 December 2026, ready-for-agent from stage 1; no open questions remain.
 Date: 2026-12-20
 Built from: `.scratch/workspace-suite/proposal.md`, section "4. TeamUp Mail: our own mail server", settled with the owner on 13 December 2026.
 Decision records: `docs/adr/0002-teamup-mail.md` (opt-in per organization, unmodified Stalwart behind its API, the licence boundary) and `docs/adr/0005-mail-reads-through-stalwart.md` (TeamUp keeps no copy of mail; its screens read through the Go server).
@@ -1176,10 +1176,10 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
 1. The trial runs on `test.cognecto.com`; cognecto.com's MX stays on Google until the trial has proved itself, and moving it is adding a second domain and switching its MX (see Rollout).
 2. The owner approved this spec, and with it these points from "Decided here": the daily cap is for the organization, not per person (6); a full mailbox refuses new mail (4); on a phone Mail replaces Settings in the bottom bar (8); TeamUp keeps no copy of mail, so ADR 0005 is accepted (2).
 3. ClamAV is not part of the trial: the `test.cognecto.com` trial runs with the attachment rules every stage has, ClamAV comes later through `clamav-milter` as its own small stage, and it is required before any customer turns mailboxes on, on a server with 8 GB.
+4. Stalwart is pinned to one minor version and moved to the newest minor in a monthly PR that runs the whole mail suite (S-1, S-19).
+   The engine choice (ADR 0002) is reopened only if a release breaks TeamUp twice.
+5. The trial is the owner plus two or three volunteers, each using a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
 
 ## Open questions for the owner
 
-1. **Stalwart's pace.** It releases a minor every week or two, fixes security only in the newest minor, and now develops privately (S-1, S-19).
-   Recommended: pin a minor, and move to the newest one in a monthly PR that runs the whole mail suite; reopen the engine choice (ADR 0002) only if a release breaks TeamUp twice.
-2. **Who is in the trial.**
-   Recommended: the owner and two or three volunteers, each with a mail app and the TeamUp screens, for at least two weeks per stage before cognecto.com moves.
+None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
