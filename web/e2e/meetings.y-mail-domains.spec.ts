@@ -221,9 +221,9 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
       await expect(relay.getByRole('radio', { name: option })).toBeVisible();
     }
     await relay.getByRole('radio', { name: 'Other' }).check();
-    await page.getByLabel('Host').fill(MAILPIT_FOR_ENGINE);
-    await page.getByLabel('Port', { exact: true }).fill('1025');
-    await page.getByLabel('User name').fill('relay-user');
+    await page.getByRole('textbox', { name: 'Host', exact: true }).fill(MAILPIT_FOR_ENGINE);
+    await page.getByRole('textbox', { name: 'Port', exact: true }).fill('1025');
+    await page.getByRole('textbox', { name: 'User name', exact: true }).fill('relay-user');
     await page.getByLabel('Password', { exact: true }).fill('relay-secret');
     await page.getByRole('button', { name: 'Save relay' }).click();
     await expect(page.getByText('Relay saved.')).toBeVisible();
