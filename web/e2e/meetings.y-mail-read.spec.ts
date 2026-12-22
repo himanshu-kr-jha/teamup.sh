@@ -390,6 +390,8 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await page.keyboard.press('k');
       await expect.poll(index).toBe(0);
       await page.keyboard.press('j');
+      await expect.poll(index).toBe(1);
+      await page.keyboard.press('j');
       await expect.poll(index).toBe(2);
       await page.keyboard.press('k');
       await expect.poll(index).toBe(1);
@@ -398,6 +400,12 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await page.keyboard.press('Enter');
       await expect(conversation(page)).toContainText(order[1]);
       await shot(page, 'keys-open');
+
+      // With a conversation open, J and K open the next and the previous one.
+      await page.keyboard.press('j');
+      await expect(conversation(page)).toContainText(order[2]);
+      await page.keyboard.press('k');
+      await expect(conversation(page)).toContainText(order[1]);
 
       // E archives it: it leaves the Inbox, and Undo is offered.
       await page.keyboard.press('e');
