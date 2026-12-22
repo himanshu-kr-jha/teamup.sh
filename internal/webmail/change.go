@@ -2,6 +2,7 @@ package webmail
 
 import (
 	"context"
+	"sort"
 
 	"github.com/google/uuid"
 
@@ -9,65 +10,112 @@ import (
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
-// Read and unread, moves, and emptying the trash. Each acts on messages by
-// id, or on whole conversations by thread id; a conversation's messages in
-// Sent and Drafts stay where they are when the rest of it moves.
+// Read and unread, moves, Undo, and emptying the trash. Each acts on
+// messages by id, or on whole conversations by thread id.
+//
+// A move never touches a message in Sent or Drafts, however it is named: the
+// person's own replies and drafts stay where they are when the conversation
+// around them is archived, trashed or reported. A move takes a message out of
+// the folders it is leaving (Inbox, Archive, Spam, Trash) and into the one it
+// goes to, so any other folder a mail app put it in is kept. Each move answers
+// where every message was before, so Undo puts them back exactly.
 
-// Selection is the messages a change acts on.
+// Selection is the messages a change acts on. From, the folder the person is
+// looking at (a role), narrows a conversation to its messages there.
 type Selection struct {
 	IDs       []string `json:"ids"`
 	ThreadIDs []string `json:"threadIds"`
+	From      string   `json:"from"`
 }
 
 // maxSelection bounds one change.
 const maxSelection = 1000
 
-// resolve answers the message ids a selection names in the account.
-func (s *Service) resolve(ctx context.Context, accountID string, byRole map[string]mailhost.Folder, sel Selection, keepSent bool) ([]string, error) {
-	if len(sel.IDs)+len(sel.ThreadIDs) == 0 {
-		return nil, apperrors.New(apperrors.CodeBadRequest, SentenceNoIDs)
+// placeRoles are the folders a move takes a message out of.
+var placeRoles = []string{"inbox", "archive", "junk", "trash"}
+
+func checkSize(n int) error {
+	if n == 0 {
+		return apperrors.New(apperrors.CodeBadRequest, SentenceNoIDs)
 	}
-	if len(sel.IDs)+len(sel.ThreadIDs) > maxSelection {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "Choose at most 1000 messages at once.")
+	if n > maxSelection {
+		return apperrors.New(apperrors.CodeBadRequest, "Choose at most 1000 messages at once.")
 	}
+	return nil
+}
+
+// resolve answers the messages a selection names in the account, as the
+// engine has them. With forMove, messages in Sent or Drafts are left out.
+func (s *Service) resolve(ctx context.Context, accountID string, byRole map[string]mailhost.Folder, sel Selection, forMove bool) ([]mailhost.Email, error) {
+	if err := checkSize(len(sel.IDs) + len(sel.ThreadIDs)); err != nil {
+		return nil, err
+	}
+	fromThreads := map[string]bool{}
 	ids := append([]string{}, sel.IDs...)
 	if len(sel.ThreadIDs) > 0 {
 		members, err := s.engine.ThreadEmailIDs(ctx, accountID, sel.ThreadIDs)
 		if err != nil {
 			return nil, engineErr(err, errThreadNotFound)
 		}
-		var all []string
 		for _, t := range sel.ThreadIDs {
 			if len(members[t]) == 0 {
 				return nil, errThreadNotFound
 			}
-			all = append(all, members[t]...)
-		}
-		if keepSent {
-			heads, err := s.engine.EmailHeads(ctx, accountID, all)
-			if err != nil {
-				return nil, engineErr(err, errThreadNotFound)
-			}
-			all = all[:0]
-			for _, e := range heads {
-				if e.MailboxIDs[byRole["sent"].ID] || e.MailboxIDs[byRole["drafts"].ID] {
-					continue
-				}
-				all = append(all, e.ID)
+			for _, id := range members[t] {
+				fromThreads[id] = true
+				ids = append(ids, id)
 			}
 		}
-		ids = append(ids, all...)
 	}
-	return ids, nil
+	heads, err := s.engine.EmailHeads(ctx, accountID, ids)
+	if err != nil {
+		return nil, engineErr(err, errMessageNotFound)
+	}
+	if len(heads) == 0 {
+		return nil, errMessageNotFound
+	}
+	from, hasFrom := mailhost.Folder{}, false
+	if sel.From != "" {
+		if from, hasFrom = resolveFolder(byRole, sel.From); !hasFrom {
+			return nil, errFolderNotFound
+		}
+	}
+	seen := map[string]bool{}
+	out := make([]mailhost.Email, 0, len(heads))
+	for _, e := range heads {
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
+		if forMove && (e.MailboxIDs[byRole["sent"].ID] || e.MailboxIDs[byRole["drafts"].ID]) {
+			continue
+		}
+		if fromThreads[e.ID] {
+			// A conversation's messages where the person is looking, or,
+			// without a folder, everywhere but Spam and Trash.
+			if hasFrom && !e.MailboxIDs[from.ID] {
+				continue
+			}
+			if !hasFrom && !visible(&e, byRole, "") {
+				continue
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
-// SetRead marks messages read or unread.
+// SetRead marks messages read or unread, and answers how many changed.
 func (s *Service) SetRead(ctx context.Context, orgID, userID, boxID uuid.UUID, sel Selection, read bool) (int, error) {
 	o, err := s.open(ctx, orgID, userID, boxID)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := s.resolve(ctx, o.EngineID, nil, sel, false)
+	byRole, err := s.folders(ctx, o.EngineID)
+	if err != nil {
+		return 0, engineErr(err, errFolderNotFound)
+	}
+	emails, err := s.resolve(ctx, o.EngineID, byRole, sel, false)
 	if err != nil {
 		return 0, err
 	}
@@ -75,10 +123,15 @@ func (s *Service) SetRead(ctx context.Context, orgID, userID, boxID uuid.UUID, s
 	if read {
 		seen = true
 	}
-	if err := s.engine.UpdateEmails(ctx, o.EngineID, ids, map[string]any{"keywords/$seen": seen}); err != nil {
-		return 0, engineErr(err, errMessageNotFound)
+	patches := map[string]map[string]any{}
+	for _, e := range emails {
+		patches[e.ID] = map[string]any{"keywords/$seen": seen}
 	}
-	return len(ids), nil
+	done, err := s.engine.UpdateEach(ctx, o.EngineID, patches)
+	if err != nil {
+		return len(done), engineErr(err, errMessageNotFound)
+	}
+	return len(done), nil
 }
 
 // Move targets.
@@ -90,44 +143,123 @@ const (
 	ToNotJunk = "notjunk"
 )
 
+// Previous is where a message was before a move, and its spam keywords:
+// what Undo puts back.
+type Previous struct {
+	ID         string   `json:"id"`
+	MailboxIDs []string `json:"mailboxIds"`
+	Junk       bool     `json:"junk"`
+	NotJunk    bool     `json:"notjunk"`
+}
+
+// MoveResult is what a move did: how many messages moved, and how to put
+// each back.
+type MoveResult struct {
+	Moved   int        `json:"moved"`
+	Restore []Previous `json:"restore"`
+}
+
 // Move moves messages to a folder. Junk and notjunk also set the $junk and
 // $notjunk keywords, which train the engine's spam filter for the account.
-func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel Selection, to string) (int, error) {
-	patch := map[string]any{}
+func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel Selection, to string) (*MoveResult, error) {
+	keywords := map[string]any{}
 	role := to
 	switch to {
 	case ToArchive, ToInbox, ToTrash:
 	case ToJunk:
-		patch["keywords/$junk"] = true
-		patch["keywords/$notjunk"] = nil
+		keywords["keywords/$junk"] = true
+		keywords["keywords/$notjunk"] = nil
 	case ToNotJunk:
 		role = "inbox"
-		patch["keywords/$notjunk"] = true
-		patch["keywords/$junk"] = nil
+		keywords["keywords/$notjunk"] = true
+		keywords["keywords/$junk"] = nil
 	default:
-		return 0, apperrors.New(apperrors.CodeBadRequest, SentenceBadTarget)
+		return nil, apperrors.New(apperrors.CodeBadRequest, SentenceBadTarget)
+	}
+	o, err := s.open(ctx, orgID, userID, boxID)
+	if err != nil {
+		return nil, err
+	}
+	byRole, err := s.folders(ctx, o.EngineID)
+	if err != nil {
+		return nil, engineErr(err, errFolderNotFound)
+	}
+	target, ok := byRole[role]
+	if !ok {
+		return nil, errFolderNotFound
+	}
+	emails, err := s.resolve(ctx, o.EngineID, byRole, sel, true)
+	if err != nil {
+		return nil, err
+	}
+	patches := map[string]map[string]any{}
+	before := map[string]Previous{}
+	for _, e := range emails {
+		p := map[string]any{}
+		for k, v := range keywords {
+			p[k] = v
+		}
+		for _, r := range placeRoles {
+			if f, ok := byRole[r]; ok && f.ID != target.ID && e.MailboxIDs[f.ID] {
+				p["mailboxIds/"+f.ID] = nil
+			}
+		}
+		p["mailboxIds/"+target.ID] = true
+		patches[e.ID] = p
+		prev := Previous{ID: e.ID, Junk: e.Keywords["$junk"], NotJunk: e.Keywords["$notjunk"]}
+		for id, in := range e.MailboxIDs {
+			if in {
+				prev.MailboxIDs = append(prev.MailboxIDs, id)
+			}
+		}
+		sort.Strings(prev.MailboxIDs)
+		before[e.ID] = prev
+	}
+	done, err := s.engine.UpdateEach(ctx, o.EngineID, patches)
+	out := &MoveResult{Moved: len(done), Restore: make([]Previous, 0, len(done))}
+	sort.Strings(done)
+	for _, id := range done {
+		out.Restore = append(out.Restore, before[id])
+	}
+	if err != nil {
+		return out, engineErr(err, errMessageNotFound)
+	}
+	return out, nil
+}
+
+// Restore puts messages back where a move found them, spam keywords and
+// all: Undo.
+func (s *Service) Restore(ctx context.Context, orgID, userID, boxID uuid.UUID, items []Previous) (int, error) {
+	if err := checkSize(len(items)); err != nil {
+		return 0, err
 	}
 	o, err := s.open(ctx, orgID, userID, boxID)
 	if err != nil {
 		return 0, err
 	}
-	byRole, err := s.folders(ctx, o.EngineID)
+	patches := map[string]map[string]any{}
+	for _, it := range items {
+		if it.ID == "" || len(it.MailboxIDs) == 0 {
+			return 0, apperrors.New(apperrors.CodeBadRequest, "Say where each message goes back to.")
+		}
+		boxes := map[string]bool{}
+		for _, id := range it.MailboxIDs {
+			boxes[id] = true
+		}
+		var junk, notJunk any
+		if it.Junk {
+			junk = true
+		}
+		if it.NotJunk {
+			notJunk = true
+		}
+		patches[it.ID] = map[string]any{"mailboxIds": boxes, "keywords/$junk": junk, "keywords/$notjunk": notJunk}
+	}
+	done, err := s.engine.UpdateEach(ctx, o.EngineID, patches)
 	if err != nil {
-		return 0, engineErr(err, errFolderNotFound)
+		return len(done), engineErr(err, errMessageNotFound)
 	}
-	target, ok := byRole[role]
-	if !ok {
-		return 0, errFolderNotFound
-	}
-	ids, err := s.resolve(ctx, o.EngineID, byRole, sel, true)
-	if err != nil {
-		return 0, err
-	}
-	patch["mailboxIds"] = map[string]bool{target.ID: true}
-	if err := s.engine.UpdateEmails(ctx, o.EngineID, ids, patch); err != nil {
-		return 0, engineErr(err, errMessageNotFound)
-	}
-	return len(ids), nil
+	return len(done), nil
 }
 
 // EmptyTrash deletes everything in the mailbox's Trash for good.

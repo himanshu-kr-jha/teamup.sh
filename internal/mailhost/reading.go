@@ -26,18 +26,21 @@ type Folder struct {
 	UnreadEmails  int    `json:"unreadEmails"`
 	TotalThreads  int    `json:"totalThreads"`
 	UnreadThreads int    `json:"unreadThreads"`
+	// ParentID is the folder it is inside, "" at the top.
+	ParentID string `json:"-"`
 }
 
 // Folders is every mailbox of an account.
 func (c *Client) Folders(ctx context.Context, accountID string) ([]Folder, error) {
 	var list []struct {
 		Folder
-		Role *string `json:"role"`
+		Role     *string `json:"role"`
+		ParentID *string `json:"parentId"`
 	}
 	err := c.getInto(ctx, "Mailbox", map[string]any{
 		"accountId":  accountID,
 		"ids":        nil,
-		"properties": []string{"id", "name", "role", "totalEmails", "unreadEmails", "totalThreads", "unreadThreads"},
+		"properties": []string{"id", "name", "role", "parentId", "totalEmails", "unreadEmails", "totalThreads", "unreadThreads"},
 	}, &list)
 	if err != nil {
 		return nil, err
@@ -46,6 +49,9 @@ func (c *Client) Folders(ctx context.Context, accountID string) ([]Folder, error
 	for _, f := range list {
 		if f.Role != nil {
 			f.Folder.Role = *f.Role
+		}
+		if f.ParentID != nil {
+			f.Folder.ParentID = *f.ParentID
 		}
 		out = append(out, f.Folder)
 	}
@@ -57,6 +63,13 @@ func (c *Client) Folders(ctx context.Context, accountID string) ([]Folder, error
 func (c *Client) MakeFolder(ctx context.Context, accountID, name, role string) (string, error) {
 	id, _, err := c.create(ctx, "Mailbox", map[string]any{"name": name, "role": role}, accountID)
 	return id, err
+}
+
+// SetFolderRole gives an existing mailbox a role, such as "archive" for an
+// Archive folder a mail app made without one.
+func (c *Client) SetFolderRole(ctx context.Context, accountID, id, role string) error {
+	_, err := c.set(ctx, "Mailbox/set", map[string]any{"accountId": accountID, "update": map[string]any{id: map[string]any{"role": role}}})
+	return err
 }
 
 // MailAddress is a name and an address, as JMAP writes them.
@@ -94,6 +107,10 @@ type Email struct {
 	Subject       string          `json:"subject"`
 	Preview       string          `json:"preview"`
 	HasAttachment bool            `json:"hasAttachment"`
+	// AuthResults and Received are the Authentication-Results and Received
+	// headers, top first, read only by EmailHeadsAuth and EmailBodies.
+	AuthResults []string `json:"header:Authentication-Results:asText:all"`
+	Received    []string `json:"header:Received:all"`
 
 	HTMLBody    []BodyPart `json:"htmlBody"`
 	TextBody    []BodyPart `json:"textBody"`
@@ -110,6 +127,21 @@ func (e *Email) Seen() bool { return e.Keywords["$seen"] }
 var headProperties = []string{
 	"id", "threadId", "blobId", "mailboxIds", "keywords", "size", "receivedAt", "sentAt",
 	"messageId", "from", "to", "cc", "subject", "preview", "hasAttachment",
+}
+
+// authProperties are the headers that say how a message reached the engine.
+var authProperties = []string{"header:Authentication-Results:asText:all", "header:Received:all"}
+
+// EmailHeadsAuth is EmailHeads with the headers that say how each message
+// reached the engine.
+func (c *Client) EmailHeadsAuth(ctx context.Context, accountID string, ids []string) ([]Email, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	props := append(append([]string{}, headProperties...), authProperties...)
+	var list []Email
+	err := c.getInto(ctx, "Email", map[string]any{"accountId": accountID, "ids": ids, "properties": props}, &list)
+	return list, err
 }
 
 // maxBodyValue is the most of each text part read; a longer one is cut.
@@ -132,6 +164,7 @@ func (c *Client) EmailBodies(ctx context.Context, accountID string, ids []string
 		return nil, nil
 	}
 	props := append(append([]string{}, headProperties...), "htmlBody", "textBody", "attachments", "bodyValues")
+	props = append(props, authProperties...)
 	var list []Email
 	err := c.getInto(ctx, "Email", map[string]any{
 		"accountId":           accountID,
@@ -159,8 +192,8 @@ type ConversationPage struct {
 
 // Conversations is up to limit conversations matching filter (a JMAP
 // Email/query filter), each by its newest matching message, newest first,
-// starting after the message after (empty for the first page).
-func (c *Client) Conversations(ctx context.Context, accountID string, filter map[string]any, after string, limit int) (*ConversationPage, error) {
+// starting after the message after, or else at position.
+func (c *Client) Conversations(ctx context.Context, accountID string, filter map[string]any, after string, position, limit int) (*ConversationPage, error) {
 	q := map[string]any{
 		"accountId":       accountID,
 		"filter":          filter,
@@ -171,6 +204,8 @@ func (c *Client) Conversations(ctx context.Context, accountID string, filter map
 	if after != "" {
 		q["anchor"] = after
 		q["anchorOffset"] = 1
+	} else if position > 0 {
+		q["position"] = position
 	}
 	replies, err := c.do(ctx,
 		call{"Email/query", q, "q"},
@@ -266,6 +301,77 @@ func (c *Client) UpdateEmails(ctx context.Context, accountID string, ids []strin
 	}
 	_, err := c.set(ctx, "Email/set", map[string]any{"accountId": accountID, "update": update})
 	return err
+}
+
+// UpdateEach applies each message's own patch and answers the ids the engine
+// changed. A message it no longer has is skipped rather than failing the
+// rest; any other refusal is an error.
+func (c *Client) UpdateEach(ctx context.Context, accountID string, patches map[string]map[string]any) ([]string, error) {
+	if len(patches) == 0 {
+		return nil, nil
+	}
+	update := map[string]any{}
+	for id, p := range patches {
+		update[id] = p
+	}
+	replies, err := c.do(ctx, call{"Email/set", map[string]any{"accountId": accountID, "update": update}, "0"})
+	if err != nil {
+		return nil, err
+	}
+	var res setResult
+	if err := json.Unmarshal(replies[0].Args, &res); err != nil {
+		return nil, fmt.Errorf("mailhost: reading Email/set: %w", err)
+	}
+	done := make([]string, 0, len(res.Updated))
+	for id := range res.Updated {
+		done = append(done, id)
+	}
+	for _, e := range res.NotUpdated {
+		if e.Type != "notFound" {
+			return done, e.err("Email/set")
+		}
+	}
+	return done, nil
+}
+
+// FindByMessageID is the message whose Message-ID is messageID among the
+// account's newest scan messages, or nil. The engine's Email/query does not
+// filter on Message-ID, so the newest are read, their ids and Message-IDs
+// only.
+func (c *Client) FindByMessageID(ctx context.Context, accountID, messageID string, scan int) (string, error) {
+	want := strings.Trim(strings.TrimSpace(messageID), "<>")
+	replies, err := c.do(ctx,
+		call{"Email/query", map[string]any{
+			"accountId": accountID,
+			"sort":      []map[string]any{{"property": "receivedAt", "isAscending": false}},
+			"limit":     scan,
+		}, "q"},
+		call{"Email/get", map[string]any{
+			"accountId":  accountID,
+			"#ids":       map[string]any{"resultOf": "q", "name": "Email/query", "path": "/ids"},
+			"properties": []string{"id", "messageId"},
+		}, "g"},
+	)
+	if err != nil {
+		return "", err
+	}
+	var got struct {
+		List []struct {
+			ID        string   `json:"id"`
+			MessageID []string `json:"messageId"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(replies[1].Args, &got); err != nil {
+		return "", err
+	}
+	for _, e := range got.List {
+		for _, m := range e.MessageID {
+			if want != "" && strings.EqualFold(m, want) {
+				return e.ID, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // DestroyEmails deletes messages for good.

@@ -36,6 +36,8 @@ const (
 	SentenceNoIDs           = "Choose at least one message."
 	SentenceBadTarget       = "Move to archive, inbox, trash, junk or notjunk."
 	SentenceBadLevel        = "Choose all, inside or none."
+	SentenceListChanged     = "The list changed. Start again from the top."
+	SentenceTooManyTrusted  = "Keep at most 1000 trusted senders."
 )
 
 // Broadcaster sends a frame to one person's open screens; the WebSocket hub
@@ -93,6 +95,7 @@ var (
 	errMessageNotFound = apperrors.New(apperrors.CodeNotFound, SentenceMessageNotFound)
 	errThreadNotFound  = apperrors.New(apperrors.CodeNotFound, SentenceThreadNotFound)
 	errFolderNotFound  = apperrors.New(apperrors.CodeNotFound, SentenceFolderNotFound)
+	errListChanged     = apperrors.New(apperrors.CodeConflict, SentenceListChanged)
 )
 
 // engineErr turns what the engine answered into what the screens are told:

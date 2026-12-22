@@ -29,6 +29,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.GET("/boxes/:box/threads/:thread", h.thread)
 	g.POST("/boxes/:box/messages/flags", h.flags)
 	g.POST("/boxes/:box/messages/move", h.move)
+	g.POST("/boxes/:box/messages/restore", h.restore)
 	g.POST("/boxes/:box/trash/empty", h.emptyTrash)
 	g.GET("/boxes/:box/messages/:id/attachments/:att", h.attachment)
 	g.GET("/boxes/:box/messages/:id/raw", h.raw)
@@ -159,12 +160,33 @@ func (h *handler) move(c *gin.Context) {
 	if !httpx.Bind(c, &body) {
 		return
 	}
-	n, err := h.s.Move(c.Request.Context(), org, user, box, body.Selection, body.To)
+	out, err := h.s.Move(c.Request.Context(), org, user, box, body.Selection, body.To)
 	if err != nil {
 		fail(c, err, "Could not move those messages.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"moved": n})
+	c.JSON(http.StatusOK, out)
+}
+
+type restoreBody struct {
+	Items []Previous `json:"items"`
+}
+
+func (h *handler) restore(c *gin.Context) {
+	org, user, box, ok := target(c)
+	if !ok {
+		return
+	}
+	var body restoreBody
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	n, err := h.s.Restore(c.Request.Context(), org, user, box, body.Items)
+	if err != nil {
+		fail(c, err, "Could not put those messages back.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"restored": n})
 }
 
 func (h *handler) emptyTrash(c *gin.Context) {
