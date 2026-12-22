@@ -8,7 +8,7 @@ import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useToast } from '@/shared/hooks/useToast';
-import { MessageFrame } from './MessageFrame';
+import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
   collapsedLine,
@@ -175,11 +175,7 @@ function MessageView({
             }}
           />
         )}
-        {message.html?.trim() ? (
-          <MessageFrame html={message.html} title={frameTitle(sender)} />
-        ) : (
-          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text}</div>
-        )}
+        <MessageFrame html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')} title={frameTitle(sender)} />
         <AttachmentRow box={box} message={message} />
       </div>
     </article>

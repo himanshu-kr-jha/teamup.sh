@@ -22,6 +22,15 @@ const BASE_STYLE = `
  */
 const CSP = "default-src 'none'; img-src 'self' data: https: http:; style-src 'unsafe-inline'; font-src data: https:; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'";
 
+/**
+ * A plain-text message as HTML for the same frame, so every message reads the
+ * same way: its characters escaped, its lines kept.
+ */
+export function textAsHtml(text: string): string {
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return `<div style="white-space: pre-wrap">${escaped}</div>`;
+}
+
 /** The page the frame shows: the cleaned HTML in the wall above. */
 export function frameDocument(html: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank"><style>${BASE_STYLE}</style></head><body>${html}</body></html>`;
