@@ -62,10 +62,11 @@ func (s *Service) HandleEvents(_ context.Context, events []mailhost.Event) {
 	s.pending.Add(1)
 	go func() {
 		defer s.pending.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
+		// Each message has its own time, so a burst is never cut short.
 		for _, a := range arrivals {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			s.arrived(ctx, a)
+			cancel()
 		}
 	}()
 }
@@ -124,11 +125,14 @@ func (s *Service) notify(ctx context.Context, d *mailbox.Delivered, messageID st
 		return
 	}
 	from := e.From[0]
+	// The From header alone could be anybody's: inside only when the engine
+	// vouches for the sender too.
 	inside, err := s.fromInside(ctx, d.OrgID, from.Email)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("mail: could not read the organization's domains")
 		return
 	}
+	inside = inside && senderVerified(e)
 	name := strings.TrimSpace(from.Name)
 	if name == "" {
 		name = from.Email
@@ -195,25 +199,20 @@ func (s *Service) quietPassed(reader, boxID uuid.UUID, threadID string) bool {
 // filter on Message-ID, and it may index a message a moment after telling of
 // it, so it is looked for a few times.
 func (s *Service) findArrival(ctx context.Context, accountID, messageID string) (*mailhost.Email, error) {
-	want := strings.Trim(strings.TrimSpace(messageID), "<>")
+	if strings.Trim(strings.TrimSpace(messageID), "<>") == "" {
+		ids, err := s.engine.EmailIDs(ctx, accountID, nil, 1)
+		if err != nil || len(ids) == 0 {
+			return nil, err
+		}
+		return s.headWithAuth(ctx, accountID, ids[0])
+	}
 	for attempt := range 10 {
-		ids, err := s.engine.EmailIDs(ctx, accountID, nil, 25)
+		id, err := s.engine.FindByMessageID(ctx, accountID, messageID, arrivalScan)
 		if err != nil {
 			return nil, err
 		}
-		heads, err := s.engine.EmailHeads(ctx, accountID, ids)
-		if err != nil {
-			return nil, err
-		}
-		for i := range heads {
-			for _, m := range heads[i].MessageID {
-				if want != "" && strings.EqualFold(m, want) {
-					return &heads[i], nil
-				}
-			}
-		}
-		if want == "" && len(heads) > 0 {
-			return &heads[0], nil
+		if id != "" {
+			return s.headWithAuth(ctx, accountID, id)
 		}
 		if attempt < 9 {
 			select {
@@ -224,6 +223,18 @@ func (s *Service) findArrival(ctx context.Context, accountID, messageID string) 
 		}
 	}
 	return nil, nil
+}
+
+// arrivalScan is how many of the newest messages are searched for one that
+// just arrived: more than any burst the engine reports in one batch.
+const arrivalScan = 500
+
+func (s *Service) headWithAuth(ctx context.Context, accountID, id string) (*mailhost.Email, error) {
+	heads, err := s.engine.EmailHeadsAuth(ctx, accountID, []string{id})
+	if err != nil || len(heads) == 0 {
+		return nil, err
+	}
+	return &heads[0], nil
 }
 
 // fromInside says whether an address is on one of the organization's

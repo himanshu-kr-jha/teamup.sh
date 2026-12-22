@@ -123,7 +123,7 @@ func (s *Service) SetPrefs(ctx context.Context, orgID, userID uuid.UUID, c Prefs
 	var replace []string
 	if c.TrustedSenders != nil {
 		if len(*c.TrustedSenders) > maxTrusted {
-			return nil, apperrors.New(apperrors.CodeBadRequest, "Keep at most 1000 trusted senders.")
+			return nil, apperrors.New(apperrors.CodeBadRequest, SentenceTooManyTrusted)
 		}
 		for _, raw := range *c.TrustedSenders {
 			a, err := sender(raw)
@@ -162,6 +162,13 @@ func (s *Service) SetPrefs(ctx context.Context, orgID, userID uuid.UUID, c Prefs
 		}
 	}
 	if trust != "" {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM mail_trusted_senders WHERE user_id = $1 AND address <> $2`, userID, trust).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n >= maxTrusted {
+			return nil, apperrors.New(apperrors.CodeBadRequest, SentenceTooManyTrusted)
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mail_trusted_senders (user_id, address) VALUES ($1, $2) ON CONFLICT DO NOTHING`, userID, trust); err != nil {
 			return nil, err
 		}

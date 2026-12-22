@@ -55,40 +55,61 @@ type Box struct {
 }
 
 // folders is an account's six folders by role. The engine makes every one
-// but Archive with the account; Archive is made the first time it is needed.
+// but Archive with the account. Archive is the top-level folder named
+// Archive a mail app may already have made without a role, given the role;
+// or else one TeamUp makes. When neither works the mailbox is read without
+// an Archive rather than not at all.
 func (s *Service) folders(ctx context.Context, accountID string) (map[string]mailhost.Folder, error) {
 	list, err := s.engine.Folders(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
+	byRole := byRoleOf(list)
+	if _, ok := byRole["archive"]; ok {
+		return byRole, nil
+	}
+	for _, f := range list {
+		if f.Role == "" && f.ParentID == "" && strings.EqualFold(strings.TrimSpace(f.Name), "Archive") {
+			if err := s.engine.SetFolderRole(ctx, accountID, f.ID, "archive"); err != nil {
+				if errors.Is(err, mailhost.ErrUnavailable) {
+					return nil, err
+				}
+				s.logger.Warn().Err(err).Msg("mail: could not make a mail app's Archive folder the Archive")
+				return byRole, nil
+			}
+			f.Role = "archive"
+			byRole["archive"] = f
+			return byRole, nil
+		}
+	}
+	id, err := s.engine.MakeFolder(ctx, accountID, "Archive", "archive")
+	if err == nil {
+		byRole["archive"] = mailhost.Folder{ID: id, Name: "Archive", Role: "archive"}
+		return byRole, nil
+	}
+	if errors.Is(err, mailhost.ErrUnavailable) {
+		return nil, err
+	}
+	// Made at the same moment by another request, perhaps: read it again.
+	again, err2 := s.engine.Folders(ctx, accountID)
+	if err2 != nil {
+		return nil, err2
+	}
+	byRole = byRoleOf(again)
+	if _, ok := byRole["archive"]; !ok {
+		s.logger.Warn().Err(err).Msg("mail: the mailbox has no Archive and none could be made")
+	}
+	return byRole, nil
+}
+
+func byRoleOf(list []mailhost.Folder) map[string]mailhost.Folder {
 	byRole := map[string]mailhost.Folder{}
 	for _, f := range list {
 		if f.Role != "" {
 			byRole[f.Role] = f
 		}
 	}
-	if _, ok := byRole["archive"]; !ok {
-		if id, err := s.engine.MakeFolder(ctx, accountID, "Archive", "archive"); err == nil {
-			byRole["archive"] = mailhost.Folder{ID: id, Name: "Archive", Role: "archive"}
-		} else if errors.Is(err, mailhost.ErrUnavailable) {
-			return nil, err
-		} else {
-			// Made at the same moment by another request: read it again.
-			list, err := s.engine.Folders(ctx, accountID)
-			if err != nil {
-				return nil, err
-			}
-			for _, f := range list {
-				if f.Role == "archive" {
-					byRole["archive"] = f
-				}
-			}
-			if _, ok := byRole["archive"]; !ok {
-				return nil, fmt.Errorf("webmail: the account has no Archive and none could be made")
-			}
-		}
-	}
-	return byRole, nil
+	return byRole
 }
 
 func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
@@ -191,6 +212,7 @@ type ThreadRow struct {
 	// MessageIDs is the conversation's messages counted here, oldest first,
 	// for acting on the row without opening it.
 	MessageIDs []string `json:"messageIds"`
+	newestID   string
 }
 
 // ThreadPage is one page of a folder: pass Next back as ?before= for the
@@ -244,18 +266,127 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		conds = append(conds, map[string]any{"inMailbox": f.ID})
 	}
 	conds = append(conds, SearchFilter(q)...)
-	page, err := s.engine.Conversations(ctx, o.EngineID, map[string]any{"operator": "AND", "conditions": conds}, before, PageSize)
-	if errors.Is(err, mailhost.ErrAnchorGone) {
-		return &ThreadPage{Threads: []ThreadRow{}}, nil
+	// A folder pages by time: the next page is what arrived before the last
+	// row, less the conversations already shown above it. A search pages
+	// after the last row's message, and starts again if that is gone.
+	var cursor time.Time
+	shownAt := map[string]bool{}
+	anchor := ""
+	switch {
+	case strings.HasPrefix(before, "t:"):
+		// t:<time>~<conversations of that very second already shown>
+		at, listed, _ := strings.Cut(before[2:], "~")
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			cursor = t
+		}
+		for _, id := range strings.Split(listed, ",") {
+			if id != "" {
+				shownAt[id] = true
+			}
+		}
+	case before != "":
+		anchor = strings.TrimPrefix(before, "a:")
 	}
-	if err != nil {
-		return nil, engineErr(err, errFolderNotFound)
+	byTime := inFolder != ""
+	var folderID string
+	if byTime {
+		folderID = byRole[inFolder].ID
+		anchor = ""
+		if !cursor.IsZero() {
+			// The engine counts whole seconds: up to and including the
+			// cursor's second, less what was shown of it.
+			conds = append(conds, map[string]any{"before": cursor.Add(time.Second).UTC().Format(time.RFC3339)})
+		}
 	}
-	threadIDs := make([]string, 0, len(page.Newest))
-	for _, e := range page.Newest {
+	filter := map[string]any{"operator": "AND", "conditions": conds}
+	out := &ThreadPage{Threads: make([]ThreadRow, 0, PageSize)}
+	more := false
+	position := 0
+	for range 5 {
+		page, err := s.engine.Conversations(ctx, o.EngineID, filter, anchor, position, PageSize)
+		if errors.Is(err, mailhost.ErrAnchorGone) {
+			return nil, errListChanged
+		}
+		if err != nil {
+			return nil, engineErr(err, errFolderNotFound)
+		}
+		rows, err := s.rows(ctx, o.EngineID, byRole, inFolder, page.Newest)
+		if err != nil {
+			return nil, err
+		}
+		full := false
+		for _, r := range rows {
+			if byTime && !cursor.IsZero() && r.shownBefore(folderID, cursor, shownAt) {
+				continue
+			}
+			if len(out.Threads) == PageSize {
+				full = true
+				break
+			}
+			out.Threads = append(out.Threads, r.ThreadRow)
+		}
+		more = full || page.More
+		// A page short of conversations already shown above reads on, by
+		// time only; a search page is one read.
+		if !more || len(out.Threads) == PageSize || !byTime {
+			break
+		}
+		position += len(page.Newest)
+	}
+	if more && len(out.Threads) > 0 {
+		last := out.Threads[len(out.Threads)-1]
+		next := "a:" + last.newestID
+		if byTime {
+			at := last.ReceivedAt.UTC().Truncate(time.Second)
+			var same []string
+			for _, r := range out.Threads {
+				if r.ReceivedAt.UTC().Truncate(time.Second).Equal(at) {
+					same = append(same, r.ID)
+				}
+			}
+			// The ones of that second shown on earlier pages are still shown.
+			if at.Equal(cursor.UTC().Truncate(time.Second)) {
+				for id := range shownAt {
+					same = append(same, id)
+				}
+			}
+			next = "t:" + at.Format(time.RFC3339) + "~" + strings.Join(same, ",")
+		}
+		out.Next = &next
+	}
+	return out, nil
+}
+
+// listRow is a conversation's row with what paging needs to know of it.
+type listRow struct {
+	ThreadRow
+	members []*mailhost.Email
+}
+
+// shownBefore says whether a page above, which ended at cursor, already
+// listed the conversation: a message of it in the folder is newer than the
+// cursor, or as new and the conversation was listed at that second.
+func (r listRow) shownBefore(folderID string, cursor time.Time, shownAt map[string]bool) bool {
+	at := cursor.UTC().Truncate(time.Second)
+	for _, e := range r.members {
+		if !e.MailboxIDs[folderID] {
+			continue
+		}
+		got := e.ReceivedAt.UTC().Truncate(time.Second)
+		if got.After(at) || (got.Equal(at) && shownAt[r.ID]) {
+			return true
+		}
+	}
+	return false
+}
+
+// rows builds the rows of conversations from their newest messages.
+func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]mailhost.Folder, inFolder string, newest []mailhost.Email) ([]listRow, error) {
+	threadIDs := make([]string, 0, len(newest))
+	for _, e := range newest {
 		threadIDs = append(threadIDs, e.ThreadID)
 	}
-	members, err := s.engine.ThreadEmailIDs(ctx, o.EngineID, threadIDs)
+	members, err := s.engine.ThreadEmailIDs(ctx, accountID, threadIDs)
 	if err != nil {
 		return nil, engineErr(err, errFolderNotFound)
 	}
@@ -263,7 +394,7 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 	for _, ids := range members {
 		all = append(all, ids...)
 	}
-	heads, err := s.engine.EmailHeads(ctx, o.EngineID, all)
+	heads, err := s.engine.EmailHeads(ctx, accountID, all)
 	if err != nil {
 		return nil, engineErr(err, errFolderNotFound)
 	}
@@ -271,43 +402,45 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 	for i := range heads {
 		byID[heads[i].ID] = &heads[i]
 	}
-	out := &ThreadPage{Threads: make([]ThreadRow, 0, len(page.Newest))}
-	for _, newest := range page.Newest {
-		var shown []*mailhost.Email
-		for _, id := range members[newest.ThreadID] {
-			if e, ok := byID[id]; ok && visible(e, byRole, inFolder) {
+	out := make([]listRow, 0, len(newest))
+	for i := range newest {
+		n := &newest[i]
+		var every, shown []*mailhost.Email
+		for _, id := range members[n.ThreadID] {
+			e, ok := byID[id]
+			if !ok {
+				continue
+			}
+			every = append(every, e)
+			if visible(e, byRole, inFolder) {
 				shown = append(shown, e)
 			}
 		}
 		if len(shown) == 0 {
-			shown = []*mailhost.Email{&newest}
+			shown = []*mailhost.Email{n}
 		}
-		row := ThreadRow{
-			ID: newest.ThreadID, Subject: newest.Subject, Snippet: snippet(newest.Preview),
-			ReceivedAt: newest.ReceivedAt, Count: len(shown), From: []Person{},
-		}
+		r := listRow{ThreadRow: ThreadRow{
+			ID: n.ThreadID, Subject: n.Subject, Snippet: snippet(n.Preview),
+			ReceivedAt: n.ReceivedAt, Count: len(shown), From: []Person{}, newestID: n.ID,
+		}, members: every}
 		seen := map[string]bool{}
-		row.MessageIDs = make([]string, 0, len(shown))
+		r.MessageIDs = make([]string, 0, len(shown))
 		for _, e := range shown {
-			row.MessageIDs = append(row.MessageIDs, e.ID)
+			r.MessageIDs = append(r.MessageIDs, e.ID)
 			if !e.Seen() {
-				row.Unread = true
+				r.Unread = true
 			}
 			if e.HasAttachment {
-				row.HasAttachments = true
+				r.HasAttachments = true
 			}
 			for _, p := range people(e.From) {
 				if !seen[p.Address] {
 					seen[p.Address] = true
-					row.From = append(row.From, p)
+					r.From = append(r.From, p)
 				}
 			}
 		}
-		out.Threads = append(out.Threads, row)
-	}
-	if page.More && len(page.Newest) > 0 {
-		next := page.Newest[len(page.Newest)-1].ID
-		out.Next = &next
+		out = append(out, r)
 	}
 	return out, nil
 }
@@ -350,18 +483,24 @@ type Attachment struct {
 
 // Message is one message of a conversation, its HTML already cleaned.
 type Message struct {
-	ID                 string       `json:"id"`
-	From               Person       `json:"from"`
-	To                 []Person     `json:"to"`
-	Cc                 []Person     `json:"cc"`
+	ID   string   `json:"id"`
+	From Person   `json:"from"`
+	To   []Person `json:"to"`
+	Cc   []Person `json:"cc"`
+	// Date is when the message arrived, as the list shows it; SentAt is the
+	// date its sender's mail put on it.
 	Date               time.Time    `json:"date"`
+	SentAt             *time.Time   `json:"sentAt"`
 	Subject            string       `json:"subject"`
 	HTML               string       `json:"html"`
 	Text               string       `json:"text"`
 	Attachments        []Attachment `json:"attachments"`
 	Unread             bool         `json:"unread"`
 	HasOutsidePictures bool         `json:"hasOutsidePictures"`
-	Folder             string       `json:"folder"`
+	// SenderVerified says the engine vouches for the sender's address: the
+	// only senders whose pictures can always show.
+	SenderVerified bool   `json:"senderVerified"`
+	Folder         string `json:"folder"`
 }
 
 // Conversation is a thread's messages, oldest first.
@@ -430,19 +569,11 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 	if err != nil {
 		return nil, err
 	}
-	roleOf := map[string]string{}
-	for role, f := range byRole {
-		roleOf[f.ID] = role
-	}
 	out := &Conversation{ID: threadID, BoxID: boxID, Messages: make([]Message, 0, len(shown))}
 	var unread []string
 	for _, e := range shown {
 		m := s.message(boxID, e, o.Pictures, trusted)
-		for id := range e.MailboxIDs {
-			if r, ok := roleOf[id]; ok {
-				m.Folder = r
-			}
-		}
+		m.Folder = folderOf(e, byRole, inFolder)
 		if m.Unread {
 			unread = append(unread, e.ID)
 		}
@@ -465,9 +596,11 @@ func (s *Service) message(boxID uuid.UUID, e *mailhost.Email, pictures bool, tru
 	m := Message{
 		ID: e.ID, To: people(e.To), Cc: people(e.Cc), Subject: e.Subject,
 		Date: e.ReceivedAt, Unread: !e.Seen(), Attachments: []Attachment{},
+		SenderVerified: senderVerified(e),
 	}
 	if e.SentAt != nil && !e.SentAt.IsZero() {
-		m.Date = *e.SentAt
+		sent := *e.SentAt
+		m.SentAt = &sent
 	}
 	if from := people(e.From); len(from) > 0 {
 		m.From = from[0]
@@ -496,7 +629,7 @@ func (s *Service) message(boxID uuid.UUID, e *mailhost.Email, pictures bool, tru
 	m.Text = text.String()
 	if html.Len() > 0 {
 		m.HTML, m.HasOutsidePictures = Clean(html.String(), CleanOptions{
-			Pictures: pictures || trusted[strings.ToLower(m.From.Address)],
+			Pictures: pictures || (m.SenderVerified && trusted[strings.ToLower(m.From.Address)]),
 			Attached: func(cid string) (string, bool) {
 				p, ok := byCid[strings.ToLower(cid)]
 				if !ok {
@@ -540,4 +673,18 @@ func (s *Service) judgeAttachments(ctx context.Context, accountID string, list [
 		list[i].Inline = files.ContentMatches(list[i].Name, head)
 	}
 	return nil
+}
+
+// folderOrder is which folder a message in several is said to be in, after
+// the one the person is looking at.
+var folderOrder = []string{"inbox", "archive", "sent", "drafts", "junk", "trash"}
+
+// folderOf is the role of the folder a message is said to be in.
+func folderOf(e *mailhost.Email, byRole map[string]mailhost.Folder, viewing string) string {
+	for _, r := range append([]string{viewing}, folderOrder...) {
+		if f, ok := byRole[r]; ok && r != "" && e.MailboxIDs[f.ID] {
+			return r
+		}
+	}
+	return ""
 }
