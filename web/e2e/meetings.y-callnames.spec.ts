@@ -252,8 +252,14 @@ test.describe('a guest in the call sees it renamed', () => {
       await guest.page.waitForTimeout(3_000);
       await guest.context.setOffline(false);
       await expect(guestBarName(guest.page)).toContainText(renamed, { timeout: 45_000 });
-      // The browser reports the requests that failed while it was offline.
-      guest.problems.splice(0, guest.problems.length, ...guest.problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|net::ERR_/.test(p)));
+      // The browser reports the requests that failed while it was offline, and LiveKit's
+      // client, reconnecting, can try to renegotiate a moment before its signal connection
+      // is back ("cannot send signal request before connected"); it sends it once it is.
+      guest.problems.splice(
+        0,
+        guest.problems.length,
+        ...guest.problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected/.test(p))
+      );
     } finally {
       await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
       await owner.dispose();
