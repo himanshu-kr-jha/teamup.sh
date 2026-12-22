@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Archive, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { Button } from '@/shared/components/ui/button';
+import { cn } from '@/shared/utils/cn';
+import {
+  attachmentNote,
+  emptyWords,
+  mailHref,
+  offersArchive,
+  rowTime,
+  senderLine,
+  subjectLine,
+  unreadDot,
+  type FolderRole,
+  type ThreadItem,
+} from './list';
+import { mailError } from './readApi';
+
+/** How far a row is pulled before letting go archives it, as a share of its width, and at least this many pixels. */
+const SWIPE_SHARE = 0.35;
+const SWIPE_MIN_PX = 72;
+
+/**
+ * A row that archives when it is pulled to the left on a touch screen. The
+ * drag follows the finger; letting go past the line archives, anywhere short
+ * of it springs back. Vertical scrolling is left to the browser.
+ */
+function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; enabled: boolean; children: ReactNode }) {
+  const [dx, setDx] = useState(0);
+  const [away, setAway] = useState(false);
+  const start = useRef<{ x: number; y: number; id: number; locked: boolean } | null>(null);
+  const moved = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  const down = (e: ReactPointerEvent) => {
+    if (!enabled || e.pointerType !== 'touch') return;
+    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, locked: false };
+    moved.current = false;
+  };
+  const move = (e: ReactPointerEvent) => {
+    const s = start.current;
+    if (!s || s.id !== e.pointerId) return;
+    const mx = e.clientX - s.x;
+    const my = e.clientY - s.y;
+    if (!s.locked) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) {
+        start.current = null;
+        return;
+      }
+      if (Math.abs(mx) < 8) return;
+      s.locked = true;
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    }
+    moved.current = true;
+    setDx(Math.min(0, mx));
+  };
+  const up = (e: ReactPointerEvent) => {
+    const s = start.current;
+    start.current = null;
+    if (!s || s.id !== e.pointerId || !s.locked) return;
+    const width = box.current?.offsetWidth ?? 360;
+    if (-dx >= Math.max(SWIPE_MIN_PX, width * SWIPE_SHARE)) {
+      setAway(true);
+      setDx(-width);
+      window.setTimeout(onArchive, 160);
+    } else {
+      setDx(0);
+    }
+  };
+
+  return (
+    <div ref={box} className="relative overflow-hidden">
+      {dx < 0 && (
+        <div className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-primary px-6 text-primary-foreground" aria-hidden="true">
+          <Archive className="mr-2 h-5 w-5" />
+          <span className="text-sm font-medium">Archive</span>
+        </div>
+      )}
+      <div
+        className={cn('relative bg-background', (dx === 0 || away) && 'transition-transform duration-150')}
+        style={{ transform: dx ? `translateX(${dx}px)` : undefined, touchAction: enabled ? 'pan-y' : undefined }}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={() => {
+          start.current = null;
+          setDx(0);
+        }}
+        // A swipe ends with a click on whatever the finger was over.
+        onClickCapture={(e) => {
+          if (moved.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            moved.current = false;
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Row({
+  box,
+  folder,
+  item,
+  q,
+  open,
+  cursor,
+  onArchive,
+}: {
+  box: string;
+  folder: FolderRole;
+  item: ThreadItem;
+  q: string;
+  open: boolean;
+  cursor: boolean;
+  onArchive: (id: string) => void;
+}) {
+  const dot = unreadDot(item);
+  const ref = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (cursor) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [cursor]);
+  return (
+    <li
+      data-testid="mail-thread"
+      data-thread-id={item.id}
+      data-unread={item.unread ? 'true' : 'false'}
+      data-cursor={cursor ? 'true' : undefined}
+      className="border-b border-border"
+    >
+      <SwipeRow enabled={offersArchive(folder)} onArchive={() => onArchive(item.id)}>
+        <Link
+          ref={ref}
+          to={mailHref(box, folder, item.id, q)}
+          aria-current={open || cursor ? 'true' : undefined}
+          className={cn(
+            'relative flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none',
+            open && 'bg-accent',
+            cursor && !open && 'bg-accent/50 shadow-[inset_3px_0_0_hsl(var(--primary))]'
+          )}
+        >
+          <span className="mt-1.5 flex h-2.5 w-2.5 shrink-0 items-start" aria-hidden={!dot.shown}>
+            {dot.shown && <span className="h-2.5 w-2.5 rounded-full bg-primary" data-testid="mail-unread-dot" />}
+          </span>
+          {dot.shown && <span className="sr-only">{dot.spoken}. </span>}
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className={cn('min-w-0 flex-1 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-foreground/90')}>
+                {senderLine(item.from, item.count)}
+              </span>
+              <span className={cn('shrink-0 text-xs tabular-nums', item.unread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                {rowTime(item.receivedAt)}
+              </span>
+            </span>
+            <span className={cn('block truncate text-sm', item.unread ? 'font-medium text-foreground' : 'text-foreground/80')}>
+              {subjectLine(item.subject)}
+            </span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.snippet}</span>
+              {item.hasAttachments && (
+                <>
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="sr-only">{attachmentNote(item)}</span>
+                </>
+              )}
+            </span>
+          </span>
+        </Link>
+      </SwipeRow>
+    </li>
+  );
+}
+
+/** A grey stand-in for a row while the first page is on its way. */
+function RowSkeleton() {
+  return (
+    <li className="flex gap-2.5 border-b border-border px-3 py-3" aria-hidden="true">
+      <span className="mt-1.5 h-2.5 w-2.5 shrink-0" />
+      <span className="min-w-0 flex-1 space-y-2">
+        <span className="block h-3.5 w-2/5 animate-pulse rounded bg-muted" />
+        <span className="block h-3.5 w-4/5 animate-pulse rounded bg-muted" />
+        <span className="block h-3 w-3/5 animate-pulse rounded bg-muted" />
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The folder's conversations, newest first, a page at a time. Says what an
+ * empty folder is for in the spec's words, and when the mail server is down
+ * says so in its own.
+ */
+export function ThreadList({
+  box,
+  folder,
+  items,
+  q,
+  openId,
+  cursorId,
+  loading,
+  error,
+  hasMore,
+  loadingMore,
+  onMore,
+  onRetry,
+  onArchive,
+}: {
+  box: string;
+  folder: FolderRole;
+  items: ThreadItem[];
+  q: string;
+  openId?: string;
+  cursorId: string | null;
+  loading: boolean;
+  error: unknown;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onMore: () => void;
+  onRetry: () => void;
+  onArchive: (id: string) => void;
+}) {
+  if (loading && items.length === 0) {
+    return (
+      <ul aria-label="Conversations" aria-busy="true" className="min-h-0 flex-1 overflow-hidden">
+        {Array.from({ length: 8 }, (_, i) => (
+          <RowSkeleton key={i} />
+        ))}
+      </ul>
+    );
+  }
+  if (error && items.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="alert" data-testid="mail-error">
+        <p className="max-w-xs text-sm text-muted-foreground">{mailError(error, 'Could not load your mail.')}</p>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-8 text-center" data-testid="mail-empty">
+        <p className="max-w-xs text-sm text-muted-foreground">{emptyWords(folder, !!q.trim())}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <ul aria-label="Conversations">
+        {items.map((item) => (
+          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} />
+        ))}
+      </ul>
+      {hasMore && (
+        <div className="flex justify-center p-3">
+          <Button size="sm" variant="ghost" onClick={onMore} disabled={loadingMore}>
+            {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            Show older mail
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

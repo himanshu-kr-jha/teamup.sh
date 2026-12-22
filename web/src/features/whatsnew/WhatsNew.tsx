@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarDays, CheckSquare, GitPullRequest, HardDrive, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarDays, CheckSquare, GitPullRequest, HardDrive, Mail, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -18,6 +18,7 @@ const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
   calendar: { Icon: CalendarDays, label: 'Calendar', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   code: { Icon: GitPullRequest, label: 'Code', tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
   drive: { Icon: HardDrive, label: 'Drive', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
+  mail: { Icon: Mail, label: 'Mail', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
   app: { Icon: Sparkles, label: 'TeamUp', tone: 'bg-primary/10 text-primary' },
 };
 

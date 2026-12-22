@@ -8,6 +8,7 @@ import {
   HardDrive,
   Hash,
   Keyboard,
+  Mail,
   Megaphone,
   MessageSquare,
   NotebookPen,
@@ -99,6 +100,7 @@ function Palette({ onDone }: { onDone: () => void }) {
     const channels: any[] = channelsData?.data ?? [];
     const pages: Item[] = [
       { key: 'p-chat', group: 'Pages', label: 'Chat', icon: icon(MessageSquare), run: go('/chat') },
+      ...(places.mail ? [{ key: 'p-mail', group: 'Pages' as const, label: 'Mail', icon: icon(Mail), run: go('/mail') }] : []),
       { key: 'p-calls', group: 'Pages', label: 'Calls', icon: icon(Video), run: go('/calls') },
       ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meeting-notes') }] : []),
       { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/calendar') },
@@ -183,7 +185,7 @@ function Palette({ onDone }: { onDone: () => void }) {
     ];
     // go and openPerson are remade each render but only close over navigate and onDone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, usersData, channelsData, tasksData, places.notes, places.organization, user?.id]);
+  }, [query, usersData, channelsData, tasksData, places.notes, places.organization, places.mail, user?.id]);
 
   // A new list starts at its top.
   useEffect(() => setActive(0), [query]);

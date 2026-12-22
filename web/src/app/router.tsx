@@ -33,6 +33,7 @@ import { SearchPage as DriveSearchPage } from '@/features/drive/SearchPage';
 import { SharedPage } from '@/features/drive/SharedPage';
 import { ConversationsPage } from '@/features/drive/ConversationsPage';
 import { TrashPage } from '@/features/drive/TrashPage';
+import { MailPage } from '@/features/mail/MailPage';
 import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
 import { loginPathFor } from '@/features/auth/nextPath';
@@ -161,6 +162,9 @@ export const router = createBrowserRouter([
           { path: 'search', element: <DriveSearchPage /> },
         ],
       },
+      { path: 'mail', element: <MailPage /> },
+      { path: 'mail/:box/:folder', element: <MailPage /> },
+      { path: 'mail/:box/:folder/:thread', element: <MailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'whats-new', element: <WhatsNewPage /> },
       { path: 'share', element: <SharePage /> },

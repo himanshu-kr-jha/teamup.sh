@@ -58,7 +58,10 @@ export function CheatSheet({ open, onOpenChange }: { open: boolean; onOpenChange
   const places = usePlaces();
   const singleKeys = useSingleKeys();
   const shown = SHORTCUTS.filter(
-    (s) => (s.id !== 'go.notes' || places.notes) && (s.id !== 'go.organization' || places.organization)
+    (s) =>
+      (s.id !== 'go.notes' || places.notes) &&
+      (s.id !== 'go.organization' || places.organization) &&
+      ((s.section !== 'Mail' && s.id !== 'go.mail') || places.mail)
   );
 
   return (

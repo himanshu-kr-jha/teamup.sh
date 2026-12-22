@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, MessageSquare, Video, CheckSquare, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
+import { CalendarDays, Mail, MessageSquare, Video, CheckSquare, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
 import { useUIStore } from '@/shared/store';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
@@ -10,11 +10,13 @@ import { UserAvatar } from '@/shared/components/UserAvatar';
 import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
 import { useUnreadTasks } from '@/features/notifications/unreadTasks';
 import { navBadge } from './navBadge';
+import { useHasMailbox, useUnreadMail } from '@/features/mail/readApi';
 import { shortcutHint, type ShortcutId } from '@/shared/shortcuts/catalogue';
 
 /** The G-then-letter key for each place, shown when hovering its link. */
 const GO_KEYS: Record<string, ShortcutId> = {
   '/chat': 'go.chat',
+  '/mail': 'go.mail',
   '/meeting-notes': 'go.notes',
   '/calendar': 'go.calendar',
   '/tasks': 'go.tasks',
@@ -33,11 +35,14 @@ export function Sidebar() {
   const { allowed: mayAdminister } = useOrganizationAccess();
   const unreadChats = useUnreadChatCount();
   const unreadTasks = useUnreadTasks().size;
+  const hasMailbox = useHasMailbox();
+  const unreadMail = useUnreadMail();
   // A call's minutes live under /calls but belong with the meeting notes.
   const onMinutes = useLocation().pathname.endsWith('/minutes');
 
   const navItems = [
     { path: '/chat', label: 'Chat', icon: MessageSquare },
+    ...(hasMailbox ? [{ path: '/mail', label: 'Mail', icon: Mail }] : []),
     { path: '/calls', label: 'Calls', icon: Video },
     ...(readsNotes(user) ? [{ path: '/meeting-notes', label: 'Meeting notes', icon: NotebookPen }] : []),
     { path: '/calendar', label: 'Calendar', icon: CalendarDays },
@@ -98,7 +103,7 @@ export function Sidebar() {
               }
             >
               {({ isActive }) => {
-                const badge = navBadge(item.path, { chats: unreadChats, tasks: unreadTasks });
+                const badge = navBadge(item.path, { chats: unreadChats, tasks: unreadTasks, mail: unreadMail });
                 return (
                   <>
                     <span className="relative flex-shrink-0">
