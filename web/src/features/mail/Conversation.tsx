@@ -80,14 +80,14 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm">
       <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 basis-40 text-muted-foreground">Pictures in this message are not shown.</span>
-      <div className="flex w-full flex-wrap gap-2">
-        <Button size="sm" variant="outline" className="h-auto min-h-8 py-1.5" onClick={onShow}>
+      <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+        <Button size="sm" variant="outline" className="h-8" onClick={onShow}>
           Show pictures
         </Button>
         <Button
           size="sm"
           variant="outline"
-          className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
+          className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left"
           disabled={busy}
           title={`Always show pictures from ${sender}`}
           onClick={() => {
@@ -187,8 +187,9 @@ function MessageView({
 export function ActionBar({ folder, actions }: { folder: FolderRole; actions: ConversationActions }) {
   const btn =
     'flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-9 lg:flex-none lg:flex-row lg:gap-2 lg:px-3 lg:text-sm';
-  // Named by their own words, shown or not, with a tooltip where only the icon is.
-
+  // Beside the list on a laptop the pane is narrow: the words show only
+  // where they fit, and stay the buttons' names for everybody else.
+  const label = 'lg:sr-only 2xl:not-sr-only';
   return (
     <div
       role="toolbar"
@@ -198,26 +199,26 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
       {offersArchive(folder) && (
         <button type="button" className={btn} title="Archive" onClick={actions.archive}>
           <Archive className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span className="lg:sr-only 2xl:not-sr-only">Archive</span>
+          <span className={label}>Archive</span>
         </button>
       )}
       {folder !== 'trash' && (
         <button type="button" className={btn} title="Move to trash" onClick={actions.trash}>
           <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span className="lg:sr-only 2xl:not-sr-only">Move to trash</span>
+          <span className={label}>Move to trash</span>
         </button>
       )}
       {folder === 'junk' ? (
         <button type="button" className={btn} title="Not spam" onClick={actions.notSpam}>
           <ShieldCheck className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span className="lg:sr-only 2xl:not-sr-only">Not spam</span>
+          <span className={label}>Not spam</span>
         </button>
       ) : (
         folder !== 'sent' &&
         folder !== 'drafts' && (
           <button type="button" className={btn} title="Report spam" onClick={actions.spam}>
             <MailX className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-            <span className="lg:sr-only 2xl:not-sr-only">Report spam</span>
+            <span className={label}>Report spam</span>
           </button>
         )
       )}
@@ -225,7 +226,7 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
         <DropdownMenuTrigger asChild>
           <button type="button" className={btn} aria-label="More" title="More">
             <MoreHorizontal className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-            <span className="lg:sr-only 2xl:not-sr-only">More</span>
+            <span className={label}>More</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="min-w-52">
