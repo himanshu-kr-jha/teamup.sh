@@ -1,6 +1,6 @@
 # Mail stage 3: the test contract
 
-Status: tests written and passing against Stalwart v1.3.1 on the stage 3 branch (22 December 2026), 32 Go tests in `internal/webmail`.
+Status: tests written and passing against Stalwart v1.3.1 on the stage 3 branch (22 December 2026), 43 Go tests in `internal/webmail`.
 What the real engine changed is in the spec's "Found while building stage 3" and stage 3's "Settled while building".
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "3. Reading mail in TeamUp (stage 3)", criteria MR-1 to MR-19.
@@ -24,7 +24,7 @@ The builder implements to this file; a change to anything here is a change to th
 | `web/e2e/meetings.y-mail-read.spec.ts` | MR-13 to MR-19 |
 
 Test support: `mail_notify_prefs`, `mail_trusted_senders` join `tablesToClean`; `mailtest.DeliverEML(t, path, mailtest.EML{From, To, Subject, Verdict})` delivers a `.eml` from `testdata` (stage 1's `mailtest.Deliver` keeps its signature).
-`mailtest.IMAPSeen` reads, and with `mark` sets, a message's `\Seen` flag over IMAP as a mail app does.
+`mailtest.IMAPSeen` reads, and with `mark` sets, a message's `\Seen` flag over IMAP as a mail app does; `mailtest.IMAPCreate` and `mailtest.IMAPAppend` make a folder and save a sent copy as a mail app does; `mailtest.EML.MessageID` replaces a fixture's Message-ID.
 
 ## How the Go tests run
 
@@ -40,6 +40,7 @@ MR-10's "within 5 minutes" uses the service's clock.
 - `TestMatchingPictureServedInPlace`, `TestMismatchedPictureDownloads`, `TestHTMLAttachmentDownloads`.
 - `TestReportSpamMovesAndFlags`, `TestNotSpamMovesAndFlags`.
 - `TestDeliveryEventReachesOwnerOnly`, `TestNotifyInsideOnly`, `TestNotifyAll`, `TestNotifyNone`, `TestSpamNeverNotifies`, `TestBurstNotifiesOnce`, `TestMailIsNotInTheBell`.
+- Added after review (`undo_test.go`, `guards_test.go`, `clean_test.go`): `TestConversationMoveLeavesOwnReplyInSent`, `TestMoveKeepsOtherFolders`, `TestUndoRestoresExactly`, `TestMailAppArchiveIsAdopted`, `TestMovePartlyGoneCountsWhatMoved`, `TestAnotherAccountsIDsAre404`, `TestPagesFollowEachOtherAfterAMove`, `TestForgedInsideSenderDoesNotNotify`, `TestBurstOfArrivalsAllReachTheScreens`, `TestTrustedSendersAreCapped`, `TestCleanBlocksEveryWayOut`.
 
 ## Fixed here
 
