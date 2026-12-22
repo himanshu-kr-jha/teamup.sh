@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
  * in both.
  */
 const BASE_STYLE = `
-  html { background: #ffffff; color-scheme: light; }
+  html { background: #ffffff; color-scheme: light; overflow-y: hidden; }
   body { margin: 0; padding: 14px 16px; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1f2328; overflow-wrap: anywhere; word-break: break-word; }
   img { max-width: 100%; height: auto; }
   table { max-width: 100%; }

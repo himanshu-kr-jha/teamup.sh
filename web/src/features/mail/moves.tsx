@@ -4,11 +4,11 @@ import { create } from 'zustand';
 import { Undo2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { useToast } from '@/shared/hooks/useToast';
-import { MAIL_UNDO_MS, movedWords, undoOf, type MailMessage, type MoveTo, type ThreadItem } from './list';
-import { MAIL_KEYS, mailError, mailReadApi } from './readApi';
+import { MAIL_UNDO_MS, movedWords, undoOf, type FolderRole, type MailMessage, type MoveTo } from './list';
+import { MAIL_KEYS, mailError, mailReadApi, type ThreadPage } from './readApi';
 
 /** The key of a conversation's messages; `pictures` is whether outside pictures were asked for. */
-export const threadKey = (box: string, id: string, pictures = false) => [...MAIL_KEYS.thread, box, id, pictures] as const;
+export const threadKey = (box: string, id: string, pictures = false, folder = '') => [...MAIL_KEYS.thread, box, id, pictures, folder] as const;
 
 interface UndoState {
   box: string;
@@ -39,17 +39,17 @@ export function refreshMail(client: QueryClient) {
 /** Takes conversations out of every cached list of this mailbox, so a row goes at once. */
 function dropRows(client: QueryClient, box: string, threadIds: string[]) {
   const gone = new Set(threadIds);
-  client.setQueriesData<InfiniteData<ThreadItem[]>>({ queryKey: [...MAIL_KEYS.threads, box] }, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => page.filter((t) => !gone.has(t.id))) } : data
+  client.setQueriesData<InfiniteData<ThreadPage>>({ queryKey: [...MAIL_KEYS.threads, box] }, (data) =>
+    data ? { ...data, pages: data.pages.map((page) => ({ ...page, threads: page.threads.filter((t) => !gone.has(t.id)) })) } : data
   );
 }
 
 /** Marks rows read or unread in every cached list, so their dots change at once. */
 function markRows(client: QueryClient, box: string, threadIds: string[], unread: boolean) {
   const set = new Set(threadIds);
-  client.setQueriesData<InfiniteData<ThreadItem[]>>({ queryKey: [...MAIL_KEYS.threads, box] }, (data) =>
+  client.setQueriesData<InfiniteData<ThreadPage>>({ queryKey: [...MAIL_KEYS.threads, box] }, (data) =>
     data
-      ? { ...data, pages: data.pages.map((page) => page.map((t) => (set.has(t.id) ? { ...t, unread } : t))) }
+      ? { ...data, pages: data.pages.map((page) => ({ ...page, threads: page.threads.map((t) => (set.has(t.id) ? { ...t, unread } : t)) })) }
       : data
   );
 }
@@ -59,22 +59,22 @@ function markRows(client: QueryClient, box: string, threadIds: string[], unread:
  * opened conversation already has them; a row in a list is asked for with
  * peek, which does not mark it read.
  */
-async function messageIds(client: QueryClient, box: string, thread: string): Promise<string[]> {
+async function messageIds(client: QueryClient, box: string, folder: FolderRole, thread: string): Promise<string[]> {
   const cached = client.getQueriesData<MailMessage[]>({ queryKey: [...MAIL_KEYS.thread, box, thread] });
   for (const [, data] of cached) if (data && data.length > 0) return data.map((m) => m.id);
-  const messages = await mailReadApi.thread(box, thread, { peek: true, pictures: false });
+  const messages = await mailReadApi.thread(box, thread, { peek: true, pictures: false, folder });
   return messages.map((m) => m.id);
 }
 
 /** Archive, trash, spam and the read flag, for whole conversations of one mailbox. */
-export function useMailMoves(box: string) {
+export function useMailMoves(box: string, folder: FolderRole) {
   const client = useQueryClient();
   const toast = useToast();
   const show = useMailUndo((s) => s.show);
 
   const ids = useCallback(
-    async (threads: string[]) => (await Promise.all(threads.map((t) => messageIds(client, box, t)))).flat(),
-    [client, box]
+    async (threads: string[]) => (await Promise.all(threads.map((t) => messageIds(client, box, folder, t)))).flat(),
+    [client, box, folder]
   );
 
   const move = useCallback(
@@ -144,7 +144,7 @@ export function UndoToast() {
     <div
       role="status"
       data-testid="mail-undo"
-      className="absolute bottom-20 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
+      className="absolute bottom-4 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
     >
       <Undo2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>{movedWords(to)}</span>

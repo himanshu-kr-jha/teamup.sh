@@ -36,9 +36,6 @@ export const MAIL_REFRESH_MS = 5 * 60 * 1000;
 /** The sentence the server gives when the mail engine is down. */
 export const MAIL_UNREACHABLE = 'Mail is not reachable just now. Try again in a minute.';
 
-/** Rows the server sends for one page of a folder. */
-export const PAGE_SIZE = 50;
-
 export function isFolderRole(value: string | undefined): value is FolderRole {
   return !!value && (FOLDER_ROLES as string[]).includes(value);
 }
@@ -145,12 +142,6 @@ export function unreadDot(item: Pick<ThreadItem, 'unread'>): { shown: boolean; s
 /** The paper-clip's words for a screen reader. */
 export function attachmentNote(item: Pick<ThreadItem, 'hasAttachments'>): string {
   return item.hasAttachments ? 'Has attachments' : '';
-}
-
-/** The time the next page asks to go before: the last row's, when the page was full. */
-export function nextCursor(items: ThreadItem[], pageSize = PAGE_SIZE): string | null {
-  if (items.length < pageSize) return null;
-  return items[items.length - 1]?.receivedAt ?? null;
 }
 
 /**

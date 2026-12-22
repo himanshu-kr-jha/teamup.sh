@@ -31,6 +31,12 @@ export interface MailBox {
   folders: MailFolder[];
 }
 
+/** One page of a folder's conversations; `next` is where the following page starts. */
+export interface ThreadPage {
+  threads: ThreadItem[];
+  next: string | null;
+}
+
 export interface UnreadCounts {
   total: number;
   boxes: Array<{ id: string; unread: number }>;
@@ -53,17 +59,18 @@ export const mailReadApi = {
       folders: [...(b.folders ?? [])].sort((a, b2) => FOLDER_ROLES.indexOf(a.role) - FOLDER_ROLES.indexOf(b2.role)),
     }));
   },
-  threads: async (box: string, folder: FolderRole, q: string, before: string | null): Promise<ThreadItem[]> => {
+  threads: async (box: string, folder: FolderRole, q: string, before: string | null): Promise<ThreadPage> => {
     const params: Record<string, string> = {};
     // A search looks across the mailbox; a folder lists its own.
     if (q.trim()) params.q = q.trim();
     else params.folder = folder;
     if (before) params.before = before;
-    const { data } = await api.get<ThreadItem[] | { threads: ThreadItem[] }>(`/mail/boxes/${box}/threads`, { params });
-    return Array.isArray(data) ? data : (data?.threads ?? []);
+    const { data } = await api.get<{ threads: ThreadItem[]; next?: string | null }>(`/mail/boxes/${box}/threads`, { params });
+    return { threads: data?.threads ?? [], next: data?.next ?? null };
   },
-  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean }) => {
-    const params: Record<string, string> = {};
+  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean; folder: FolderRole }) => {
+    // The folder says which messages of the conversation show: Spam's own in Spam, everything else elsewhere.
+    const params: Record<string, string> = { folder: opts.folder };
     if (opts.peek) params.peek = '1';
     if (opts.pictures) params.pictures = '1';
     const { data } = await api.get<MailMessage[] | { messages: MailMessage[] }>(`/mail/boxes/${box}/threads/${id}`, { params });

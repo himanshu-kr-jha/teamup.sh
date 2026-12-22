@@ -12,9 +12,9 @@ import { useMailMe } from './api';
 import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
-import { MAIL_REFRESH_MS, PAGE_SIZE, isFolderRole, mailHref, nextCursor, stepCursor, type FolderRole, type ThreadItem } from './list';
+import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
-import { MAIL_KEYS, mailError, mailReadApi, mailUnreachable, useMailBoxes } from './readApi';
+import { MAIL_KEYS, mailError, mailReadApi, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
 const SEARCH_PAUSE_MS = 300;
@@ -219,7 +219,7 @@ function MailScreen({
   onSearch: (q: string) => void;
 }) {
   const navigate = useNavigate();
-  const { move, mark } = useMailMoves(box);
+  const { move, mark } = useMailMoves(box, folder);
   const searchRef = useRef<HTMLInputElement>(null);
   const [cursor, setCursor] = useState<string | null>(null);
 
@@ -227,7 +227,7 @@ function MailScreen({
     queryKey: [...MAIL_KEYS.threads, box, folder, q],
     queryFn: ({ pageParam }) => mailReadApi.threads(box, folder, q, pageParam),
     initialPageParam: null as string | null,
-    getNextPageParam: (last: ThreadItem[]) => nextCursor(last, PAGE_SIZE),
+    getNextPageParam: (last: ThreadPage) => last.next,
     staleTime: 15_000,
     refetchInterval: MAIL_REFRESH_MS,
     refetchOnWindowFocus: true,
@@ -235,7 +235,7 @@ function MailScreen({
   });
   const items = useMemo(() => {
     const seen = new Set<string>();
-    return (list.data?.pages ?? []).flat().filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
+    return (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
   }, [list.data]);
   const ids = useMemo(() => items.map((t) => t.id), [items]);
 

@@ -10,7 +10,6 @@ import {
   mailBadgeSpoken,
   mailHref,
   movedWords,
-  nextCursor,
   offersArchive,
   openMessages,
   rowTime,
@@ -19,7 +18,6 @@ import {
   subjectLine,
   undoOf,
   unreadDot,
-  type ThreadItem,
 } from './list';
 
 // TeamUp Mail stage 3, the words and rules of the screens (spec section 3, UI;
@@ -147,25 +145,7 @@ describe('moving mail', () => {
   });
 });
 
-describe('paging and the keyboard', () => {
-  const row = (id: string, receivedAt: string): ThreadItem => ({
-    id,
-    subject: id,
-    from: [ravi],
-    snippet: '',
-    receivedAt,
-    unread: false,
-    hasAttachments: false,
-    count: 1,
-  });
-
-  it('asks for the next page only after a full one, from the last row\'s time', () => {
-    const full = Array.from({ length: 50 }, (_, i) => row(`t${i}`, `2026-12-22T10:${String(59 - i).padStart(2, '0')}:00Z`));
-    expect(nextCursor(full)).toBe(full[49].receivedAt);
-    expect(nextCursor(full.slice(0, 49))).toBeNull();
-    expect(nextCursor([])).toBeNull();
-  });
-
+describe('the keyboard', () => {
   it('moves J and K one row, from the top or bottom when there is no cursor, and stops at the ends', () => {
     const ids = ['a', 'b', 'c'];
     expect(stepCursor(ids, null, 1)).toBe('a');
