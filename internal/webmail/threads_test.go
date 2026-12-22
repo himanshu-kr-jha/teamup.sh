@@ -36,6 +36,9 @@ func TestDeliveredMessageIsFirstAndUnread(t *testing.T) {
 	if !r.Unread || r.Count != 1 || r.HasAttachments || r.ReceivedAt.IsZero() {
 		t.Errorf("unread, one message, no file: %+v", r)
 	}
+	if len(r.MessageIDs) != 1 || r.MessageIDs[0] != e.ID {
+		t.Errorf("the row names its message: %v", r.MessageIDs)
+	}
 	if page.Next != nil {
 		t.Errorf("one page only: %v", *page.Next)
 	}
@@ -112,6 +115,9 @@ func TestConversationIsOneThread(t *testing.T) {
 	page := w.threads(w.asha, "folder=inbox")
 	if len(page.Threads) != 1 || page.Threads[0].Count != 3 || page.Threads[0].ID != one.ThreadID {
 		t.Fatalf("one row of three messages: %+v", page.Threads)
+	}
+	if ids := page.Threads[0].MessageIDs; len(ids) != 3 || ids[0] != one.ID || ids[2] != three.ID {
+		t.Errorf("the row names its three messages, oldest first: %v", ids)
 	}
 	if len(page.Threads[0].From) != 2 {
 		t.Errorf("each sender once, Bob and Carol: %+v", page.Threads[0].From)

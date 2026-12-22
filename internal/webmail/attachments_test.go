@@ -39,8 +39,8 @@ func TestMatchingPictureServedInPlace(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("answered %d", code)
 	}
-	if a.Type != "image/png" || a.Size == 0 {
-		t.Errorf("listed with its type and size: %+v", a)
+	if a.Type != "image/png" || a.Size == 0 || !a.Inline {
+		t.Errorf("listed with its type and size, as shown in place: %+v", a)
 	}
 	if got := h.Get("Content-Disposition"); !strings.HasPrefix(got, "inline") || !strings.Contains(got, "photo.png") {
 		t.Errorf("shown in place: %q", got)
@@ -55,9 +55,12 @@ func TestMatchingPictureServedInPlace(t *testing.T) {
 
 func TestMismatchedPictureDownloads(t *testing.T) {
 	w := newWorld(t)
-	_, code, h, body := fetchAttachment(w, "png-fake.eml", "photo.png")
+	a, code, h, body := fetchAttachment(w, "png-fake.eml", "photo.png")
 	if code != http.StatusOK {
 		t.Fatalf("answered %d", code)
+	}
+	if a.Inline {
+		t.Errorf("the conversation says it downloads, so no thumbnail is tried: %+v", a)
 	}
 	if got := h.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") || !strings.Contains(got, `filename="photo.png"`) {
 		t.Errorf("a photo.png that is not a PNG downloads under its own name: %q", got)
@@ -72,9 +75,12 @@ func TestMismatchedPictureDownloads(t *testing.T) {
 
 func TestHTMLAttachmentDownloads(t *testing.T) {
 	w := newWorld(t)
-	_, code, h, _ := fetchAttachment(w, "html-attachment.eml", "page.html")
+	a, code, h, _ := fetchAttachment(w, "html-attachment.eml", "page.html")
 	if code != http.StatusOK {
 		t.Fatalf("answered %d", code)
+	}
+	if a.Inline {
+		t.Errorf("listed as a download: %+v", a)
 	}
 	if got := h.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") || !strings.Contains(got, "page.html") {
 		t.Errorf("a page always downloads: %q", got)

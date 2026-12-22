@@ -62,6 +62,14 @@ function markRows(client: QueryClient, box: string, threadIds: string[], unread:
 async function messageIds(client: QueryClient, box: string, folder: FolderRole, thread: string): Promise<string[]> {
   const cached = client.getQueriesData<MailMessage[]>({ queryKey: [...MAIL_KEYS.thread, box, thread] });
   for (const [, data] of cached) if (data && data.length > 0) return data.map((m) => m.id);
+  // The row in the list already names its messages.
+  const lists = client.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: [...MAIL_KEYS.threads, box] });
+  for (const [, data] of lists) {
+    for (const page of data?.pages ?? []) {
+      const row = page.threads.find((t) => t.id === thread);
+      if (row?.messageIds?.length) return row.messageIds;
+    }
+  }
   const messages = await mailReadApi.thread(box, thread, { peek: true, pictures: false, folder });
   return messages.map((m) => m.id);
 }

@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/files"
+
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 )
@@ -186,6 +188,9 @@ type ThreadRow struct {
 	Unread         bool      `json:"unread"`
 	HasAttachments bool      `json:"hasAttachments"`
 	Count          int       `json:"count"`
+	// MessageIDs is the conversation's messages counted here, oldest first,
+	// for acting on the row without opening it.
+	MessageIDs []string `json:"messageIds"`
 }
 
 // ThreadPage is one page of a folder: pass Next back as ?before= for the
@@ -282,7 +287,9 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 			ReceivedAt: newest.ReceivedAt, Count: len(shown), From: []Person{},
 		}
 		seen := map[string]bool{}
+		row.MessageIDs = make([]string, 0, len(shown))
 		for _, e := range shown {
+			row.MessageIDs = append(row.MessageIDs, e.ID)
 			if !e.Seen() {
 				row.Unread = true
 			}
@@ -335,6 +342,10 @@ type Attachment struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
+	// Inline says the server shows it in place: a kind shown in place whose
+	// bytes are what its name says. Anything else downloads.
+	Inline bool `json:"inline"`
+	blob   string
 }
 
 // Message is one message of a conversation, its HTML already cleaned.
@@ -435,6 +446,9 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		if m.Unread {
 			unread = append(unread, e.ID)
 		}
+		if err := s.judgeAttachments(ctx, opened.EngineID, m.Attachments); err != nil {
+			return nil, engineErr(err, errThreadNotFound)
+		}
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
@@ -497,7 +511,7 @@ func (s *Service) message(boxID uuid.UUID, e *mailhost.Email, pictures bool, tru
 		if used[p.PartID] {
 			continue
 		}
-		m.Attachments = append(m.Attachments, Attachment{ID: p.PartID, Name: attachmentName(p), Type: p.Type, Size: p.Size})
+		m.Attachments = append(m.Attachments, Attachment{ID: p.PartID, Name: attachmentName(p), Type: p.Type, Size: p.Size, blob: p.BlobID})
 	}
 	return m
 }
@@ -507,4 +521,23 @@ func attachmentName(p mailhost.BodyPart) string {
 		return p.Name
 	}
 	return "attachment"
+}
+
+// judgeAttachments sets Inline on each attachment as the attachment route
+// will serve it, reading only the first bytes of the kinds shown in place.
+func (s *Service) judgeAttachments(ctx context.Context, accountID string, list []Attachment) error {
+	for i := range list {
+		if _, shown := files.ContentKind(list[i].Name); !shown || list[i].blob == "" {
+			continue
+		}
+		head, err := s.engine.BlobHead(ctx, accountID, list[i].blob, files.SniffBytes)
+		if errors.Is(err, mailhost.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		list[i].Inline = files.ContentMatches(list[i].Name, head)
+	}
+	return nil
 }

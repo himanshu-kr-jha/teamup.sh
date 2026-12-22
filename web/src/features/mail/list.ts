@@ -51,6 +51,8 @@ export interface ThreadItem {
   hasAttachments: boolean;
   /** How many messages the conversation holds. */
   count: number;
+  /** Its messages, oldest first, to act on the row without opening it. */
+  messageIds?: string[];
 }
 
 export interface MailAttachment {
@@ -58,6 +60,8 @@ export interface MailAttachment {
   name: string;
   type: string;
   size: number;
+  /** Whether the server shows it in place; otherwise it downloads. */
+  inline?: boolean;
 }
 
 /** A message of an opened conversation. */

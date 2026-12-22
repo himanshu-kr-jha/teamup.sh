@@ -66,7 +66,10 @@ function AttachmentRow({ box, message }: { box: string; message: MailMessage }) 
     <FileLinksContext.Provider value={links}>
       <div className="mt-3 flex flex-wrap items-start gap-2" data-testid="mail-attachments">
         {message.attachments.map((a) => {
-          const file: Attachment = { id: a.id, objectKey: a.id, filename: a.name, contentType: a.type, sizeBytes: a.size };
+          // The server says what it shows in place; anything else is a plain
+          // file, so no thumbnail is tried for bytes it will only download.
+          const contentType = a.inline === false ? 'application/octet-stream' : a.type;
+          const file: Attachment = { id: a.id, objectKey: a.id, filename: a.name, contentType, sizeBytes: a.size };
           return <AttachmentChip key={a.id} attachment={file} from={{ name: personLabel(sender), at: message.date }} />;
         })}
       </div>

@@ -316,3 +316,29 @@ func (c *Client) Download(ctx context.Context, accountID, blobID, name, typ stri
 		return nil, fmt.Errorf("mailhost: download answered %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 }
+
+// BlobHead is the first n bytes of a blob, or all of it when shorter: enough
+// to tell what a file really is.
+func (c *Client) BlobHead(ctx context.Context, accountID, blobID string, n int) ([]byte, error) {
+	u := fmt.Sprintf("%s/jmap/download/%s/%s/head?accept=application/octet-stream", c.url, url.PathEscape(accountID), url.PathEscape(blobID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.SetBasicAuth(EngineUser, c.secret)
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", n-1))
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent:
+		return io.ReadAll(io.LimitReader(resp.Body, int64(n)))
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden:
+		return nil, ErrNotFound
+	case resp.StatusCode >= 500:
+		return nil, fmt.Errorf("%w: download answered %d", ErrUnavailable, resp.StatusCode)
+	}
+	return nil, fmt.Errorf("mailhost: download answered %d", resp.StatusCode)
+}
