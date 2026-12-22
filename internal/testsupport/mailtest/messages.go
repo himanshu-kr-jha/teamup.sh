@@ -249,3 +249,58 @@ func Eventually(t testing.TB, within time.Duration, what string, fn func() bool)
 		time.Sleep(300 * time.Millisecond)
 	}
 }
+
+// IMAPSeen signs in to the engine's IMAP as a mail app does and says
+// whether the message in folder whose subject contains subject carries the
+// \Seen flag; with mark it first sets the flag, as a mail app reading the
+// message does.
+func IMAPSeen(t testing.TB, user, password, folder, subject string, mark bool) bool {
+	t.Helper()
+	e := Environment(t)
+	if e.IMAP == "" {
+		t.Skipf("set %s to sign in to the mail engine over IMAP", EnvIMAP)
+	}
+	c, err := imapclient.DialTLS(e.IMAP, &imapclient.Options{TLSConfig: TLS(), Dialer: &net.Dialer{Timeout: 10 * time.Second}})
+	if err != nil {
+		t.Fatalf("reach the engine's IMAP at %s: %v", e.IMAP, err)
+	}
+	defer func() { _ = c.Close() }()
+	if err := c.Login(user, password).Wait(); err != nil {
+		t.Fatalf("sign in over IMAP as %s: %v", user, err)
+	}
+	defer func() { _ = c.Logout().Wait() }()
+	sel, err := c.Select(folder, &imap.SelectOptions{ReadOnly: !mark}).Wait()
+	if err != nil {
+		t.Fatalf("select %s over IMAP: %v", folder, err)
+	}
+	if sel.NumMessages == 0 {
+		t.Fatalf("%s is empty over IMAP", folder)
+	}
+	var all imap.SeqSet
+	all.AddRange(1, sel.NumMessages)
+	msgs, err := c.Fetch(all, &imap.FetchOptions{Envelope: true, Flags: true}).Collect()
+	if err != nil {
+		t.Fatalf("fetch %s over IMAP: %v", folder, err)
+	}
+	for _, m := range msgs {
+		if m.Envelope == nil || !strings.Contains(m.Envelope.Subject, subject) {
+			continue
+		}
+		if mark {
+			var one imap.SeqSet
+			one.AddNum(m.SeqNum)
+			if err := c.Store(one, &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close(); err != nil {
+				t.Fatalf("mark %q seen over IMAP: %v", subject, err)
+			}
+			return true
+		}
+		for _, f := range m.Flags {
+			if f == imap.FlagSeen {
+				return true
+			}
+		}
+		return false
+	}
+	t.Fatalf("no message with %q in its subject in %s over IMAP", subject, folder)
+	return false
+}
