@@ -55,6 +55,10 @@ const EXPECTED_NOISE = [
   // server down) answers in words the dialog shows (.scratch/mail/spec.md section 2).
   /status of 404 .*\/api\/mail\/me$/,
   /status of (400|409|503) .*\/api\/mail\/me\/app-passwords/,
+  // A mail is shown in a frame sandboxed without scripts (.scratch/mail/spec.md section 3),
+  // and Chrome says so whenever a script is asked to run there, the test's own frame
+  // look-ups included: the wall doing its job.
+  /Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set/,
   // Opening the calendar of somebody you do not manage is refused on purpose (decision 64).
   /status of 403 .*\/api\/calendar\?/,
   // Test 39 makes the send fail with a 500 on purpose.
