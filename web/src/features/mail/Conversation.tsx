@@ -17,6 +17,7 @@ import {
   mailHref,
   offersArchive,
   peopleOf,
+  rowTime,
   personLabel,
   subjectLine,
   type FolderRole,
@@ -79,14 +80,14 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm">
       <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 basis-40 text-muted-foreground">Pictures in this message are not shown.</span>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" className="h-8" onClick={onShow}>
+      <div className="flex w-full flex-wrap gap-2">
+        <Button size="sm" variant="outline" className="h-auto min-h-8 py-1.5" onClick={onShow}>
           Show pictures
         </Button>
         <Button
           size="sm"
           variant="outline"
-          className="h-8"
+          className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
           disabled={busy}
           title={`Always show pictures from ${sender}`}
           onClick={() => {
@@ -94,7 +95,7 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
             void onAlways().finally(() => setBusy(false));
           }}
         >
-          {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5" aria-hidden="true" />}
+          {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
           Always show pictures from this sender
         </Button>
       </div>
@@ -132,10 +133,10 @@ function MessageView({
         className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
       >
         <SenderAvatar person={sender} />
-        <span className="w-28 shrink-0 truncate font-medium sm:w-40">{line.who}</span>
+        <span className="w-24 shrink-0 truncate font-medium sm:w-32">{line.who}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{line.said}</span>
         {!!message.attachments?.length && <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Has attachments" />}
-        <span className="shrink-0 text-xs text-muted-foreground">{fullTime(message.date).replace(/^\w+ /, '')}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{rowTime(message.date)}</span>
       </button>
     );
   }
@@ -153,9 +154,10 @@ function MessageView({
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="truncate text-sm font-semibold">{who}</span>
-            {sender?.name && <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">&lt;{sender.address}&gt;</span>}
           </span>
-          <span className="block truncate text-xs text-muted-foreground">{recipientsLine(message)}</span>
+          <span className="block truncate text-xs text-muted-foreground" title={recipientsLine(message)}>
+            {[sender?.name ? sender.address : '', recipientsLine(message)].filter(Boolean).join(' \u00b7 ')}
+          </span>
         </span>
         <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{fullTime(message.date)}</span>
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -185,6 +187,8 @@ function MessageView({
 export function ActionBar({ folder, actions }: { folder: FolderRole; actions: ConversationActions }) {
   const btn =
     'flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-9 lg:flex-none lg:flex-row lg:gap-2 lg:px-3 lg:text-sm';
+  // Named by their own words, shown or not, with a tooltip where only the icon is.
+
   return (
     <div
       role="toolbar"
@@ -192,36 +196,36 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
       className="flex shrink-0 items-stretch gap-1 border-t border-border bg-card px-2 py-1 lg:order-first lg:items-center lg:border-b lg:border-t-0 lg:py-1.5"
     >
       {offersArchive(folder) && (
-        <button type="button" className={btn} onClick={actions.archive}>
+        <button type="button" className={btn} title="Archive" onClick={actions.archive}>
           <Archive className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span>Archive</span>
+          <span className="lg:sr-only 2xl:not-sr-only">Archive</span>
         </button>
       )}
       {folder !== 'trash' && (
-        <button type="button" className={btn} onClick={actions.trash}>
+        <button type="button" className={btn} title="Move to trash" onClick={actions.trash}>
           <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span>Move to trash</span>
+          <span className="lg:sr-only 2xl:not-sr-only">Move to trash</span>
         </button>
       )}
       {folder === 'junk' ? (
-        <button type="button" className={btn} onClick={actions.notSpam}>
+        <button type="button" className={btn} title="Not spam" onClick={actions.notSpam}>
           <ShieldCheck className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-          <span>Not spam</span>
+          <span className="lg:sr-only 2xl:not-sr-only">Not spam</span>
         </button>
       ) : (
         folder !== 'sent' &&
         folder !== 'drafts' && (
-          <button type="button" className={btn} onClick={actions.spam}>
+          <button type="button" className={btn} title="Report spam" onClick={actions.spam}>
             <MailX className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-            <span>Report spam</span>
+            <span className="lg:sr-only 2xl:not-sr-only">Report spam</span>
           </button>
         )
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" className={btn} aria-label="More">
+          <button type="button" className={btn} aria-label="More" title="More">
             <MoreHorizontal className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
-            <span>More</span>
+            <span className="lg:sr-only 2xl:not-sr-only">More</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="min-w-52">
@@ -319,7 +323,7 @@ export function Conversation({
   }, [data, known]);
 
   const newest = data?.[data.length - 1];
-  const subject = subjectLine(newest?.subject ?? data?.[0]?.subject);
+  const subject = data ? subjectLine(newest?.subject ?? data[0]?.subject) : '';
 
   const toList = useCallback(() => void navigate(mailHref(box, folder, undefined, q)), [navigate, box, folder, q]);
 
