@@ -3,9 +3,9 @@
 //
 // It exists because every package used to carry its own copy of the same
 // connect-and-skip helper, and all of those copies shared one database. Tests
-// in different packages then interfered with each other — seeding an
+// in different packages then interfered with each other - seeding an
 // organization in one package broke another package's assertion that only one
-// organization existed — and the suite had to be pinned to serial execution to
+// organization existed - and the suite had to be pinned to serial execution to
 // hide it.
 //
 // Sharing one database and truncating between tests does not fix that: with
@@ -140,7 +140,7 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	// Build the pool from a parsed config rather than a connection string:
 	// pgx's ConnString() returns the DSN it was parsed from, so overriding
 	// .Database on a copy and handing back ConnString() silently reconnects to
-	// the template — which is exactly the shared-database collision this
+	// the template - which is exactly the shared-database collision this
 	// harness exists to prevent.
 	poolCfg, err := pgxpool.ParseConfig(templateDSN)
 	if err != nil {

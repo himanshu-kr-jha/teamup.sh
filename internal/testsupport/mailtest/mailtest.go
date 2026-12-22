@@ -360,6 +360,12 @@ func Deliver(t testing.TB, to, subject string) string {
 type EML struct {
 	From string
 	To   string
+	// Subject, when set, replaces the fixture's subject, so a test can find
+	// its own copy among others.
+	Subject string
+	// Verdict is Ham or Spam to ask the test engine's spam filter for that
+	// verdict (the X-Teamup-Test header), "" to leave it to the filter.
+	Verdict string
 }
 
 // DeliverEML hands the .eml file at path (relative to the test's package, such
@@ -409,7 +415,12 @@ func withAddresses(t testing.TB, path string, raw []byte, o EML) []byte {
 			lines[i] = "From: " + o.From
 		case o.To != "" && hasHeader(line, "To"):
 			lines[i] = "To: " + o.To
+		case o.Subject != "" && hasHeader(line, "Subject"):
+			lines[i] = "Subject: " + o.Subject
 		}
+	}
+	if o.Verdict != "" {
+		lines = append(lines, "X-Teamup-Test: "+o.Verdict)
 	}
 	return append([]byte(strings.Join(lines, "\r\n")), raw[end:]...)
 }
