@@ -702,8 +702,8 @@ Routes, all under `/api/mail`, all needing a mailbox the caller may open (`mailb
 | Route | What |
 | --- | --- |
 | `GET /boxes` | the mailboxes the caller may open: their own (and from stage 5, shared inboxes), each with its folders `{id, role: inbox \| sent \| drafts \| archive \| junk \| trash, name, unread, total}` |
-| `GET /boxes/:box/threads?folder=&q=&before=` | 50 conversations a page, newest first: `{id, subject, from: [{name, address}], snippet, receivedAt, unread, hasAttachments, count}` |
-| `GET /boxes/:box/threads/:thread` | the conversation's messages, each `{id, from, to, cc, date, subject, html (cleaned), text, attachments: [{id, name, type, size}], unread, hasOutsidePictures}`; marks them read unless `?peek=1` |
+| `GET /boxes/:box/threads?folder=&q=&before=` | 50 conversations a page, newest first: `{id, subject, from: [{name, address}], snippet, receivedAt, unread, hasAttachments, count, messageIds}` |
+| `GET /boxes/:box/threads/:thread` | the conversation's messages, each `{id, from, to, cc, date, subject, html (cleaned), text, attachments: [{id, name, type, size, inline}], unread, hasOutsidePictures}`; marks them read unless `?peek=1` |
 | `POST /boxes/:box/messages/flags` | `{ids, read?: bool}` |
 | `POST /boxes/:box/messages/move` | `{ids, to: archive \| inbox \| trash \| junk \| notjunk}`; junk and notjunk also set `$junk` and `$notjunk` to train the filter (S-13) |
 | `POST /boxes/:box/trash/empty` | deletes everything in Trash |
@@ -747,6 +747,15 @@ Settled while building (22 December 2026):
 - An outside picture held back is replaced by an empty `<span data-outside-picture>`, its address left out of the HTML entirely; pictures with no address a mail can mean (relative, `data:`) are dropped, and `srcset` and `background` attributes always.
 - The live update and the notification follow the engine's `message-ingest.ham` and `message-ingest.spam` events; a message in Junk or Trash never notifies, whatever the event said.
 - The notification's `Tag` is one per conversation, and its data also carries `kind` and `url` (`/mail/<box>/inbox/<thread>`), as chat's do; the 5 quiet minutes are kept in the server's memory.
+- A row names its messages (`messageIds`, oldest first, the ones counted in that folder), so the screens act on a row without opening it first.
+- Each attachment says `inline`: whether the attachment route shows it in place (its kind is shown in place and its first bytes are what its name says), so the screens never try a thumbnail of bytes the server only downloads.
+- Empty folders also say "Nothing sent yet." (Sent), "No drafts." (Drafts) and "Nothing archived." (Archive).
+- Undo puts a conversation back in the Inbox; undoing Report spam moves it with notjunk, so the filter learns the mistake.
+- Trash has an "Empty trash" button, which asks first.
+- The shortcut to Mail is `g e`, because `g m` was already taken.
+- Shift+letter shortcuts (Shift+I, Shift+U) act as single keys, and no shortcut fires while the person is typing.
+- "Download message" downloads the newest message of the conversation only.
+- J and K move a cursor over the list (`data-cursor`) while no conversation is open, and open the next or the previous conversation while one is.
 - Turning mailboxes off trusts the engine's measure of what each mailbox holds, and brings `mail_usage` up to it, instead of also refusing on the hourly figure, which could be older than a delete.
 
 ### Acceptance criteria
