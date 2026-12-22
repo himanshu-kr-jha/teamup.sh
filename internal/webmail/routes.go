@@ -14,6 +14,7 @@ import (
 	"github.com/teamup/teamup/internal/httpx"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailsetup"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // RegisterRoutes mounts the mail screens' routes on rg (/api, behind the
@@ -84,7 +85,7 @@ func (h *handler) boxes(c *gin.Context) {
 	}
 	out, err := h.s.Boxes(c.Request.Context(), org, user)
 	if err != nil {
-		httpx.Error(c, err, "Could not read your mail.")
+		fail(c, err, "Could not read your mail.")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"boxes": out})
@@ -97,7 +98,7 @@ func (h *handler) threads(c *gin.Context) {
 	}
 	out, err := h.s.Threads(c.Request.Context(), org, user, box, c.Query("folder"), c.Query("q"), c.Query("before"))
 	if err != nil {
-		httpx.Error(c, err, "Could not read your mail.")
+		fail(c, err, "Could not read your mail.")
 		return
 	}
 	c.JSON(http.StatusOK, out)
@@ -112,7 +113,7 @@ func (h *handler) thread(c *gin.Context) {
 		Folder: c.Query("folder"), Peek: flag(c, "peek"), Pictures: flag(c, "pictures"),
 	})
 	if err != nil {
-		httpx.Error(c, err, "Could not open that conversation.")
+		fail(c, err, "Could not open that conversation.")
 		return
 	}
 	c.JSON(http.StatusOK, out)
@@ -138,7 +139,7 @@ func (h *handler) flags(c *gin.Context) {
 	}
 	n, err := h.s.SetRead(c.Request.Context(), org, user, box, body.Selection, *body.Read)
 	if err != nil {
-		httpx.Error(c, err, "Could not change those messages.")
+		fail(c, err, "Could not change those messages.")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"changed": n})
@@ -160,7 +161,7 @@ func (h *handler) move(c *gin.Context) {
 	}
 	n, err := h.s.Move(c.Request.Context(), org, user, box, body.Selection, body.To)
 	if err != nil {
-		httpx.Error(c, err, "Could not move those messages.")
+		fail(c, err, "Could not move those messages.")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"moved": n})
@@ -173,7 +174,7 @@ func (h *handler) emptyTrash(c *gin.Context) {
 	}
 	n, err := h.s.EmptyTrash(c.Request.Context(), org, user, box)
 	if err != nil {
-		httpx.Error(c, err, "Could not empty the trash.")
+		fail(c, err, "Could not empty the trash.")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"deleted": n})
@@ -186,7 +187,7 @@ func (h *handler) attachment(c *gin.Context) {
 	}
 	f, err := h.s.Attachment(c.Request.Context(), org, user, box, c.Param("id"), c.Param("att"))
 	if err != nil {
-		httpx.Error(c, err, "Could not open that attachment.")
+		fail(c, err, "Could not open that attachment.")
 		return
 	}
 	send(c, f)
@@ -199,7 +200,7 @@ func (h *handler) raw(c *gin.Context) {
 	}
 	f, err := h.s.Raw(c.Request.Context(), org, user, box, c.Param("id"))
 	if err != nil {
-		httpx.Error(c, err, "Could not download that message.")
+		fail(c, err, "Could not download that message.")
 		return
 	}
 	send(c, f)
@@ -259,7 +260,7 @@ func (h *handler) unread(c *gin.Context) {
 	}
 	out, err := h.s.Unread(c.Request.Context(), org, user)
 	if err != nil {
-		httpx.Error(c, err, "Could not count your unread mail.")
+		fail(c, err, "Could not count your unread mail.")
 		return
 	}
 	c.JSON(http.StatusOK, out)
@@ -272,7 +273,7 @@ func (h *handler) getPrefs(c *gin.Context) {
 	}
 	out, err := h.s.GetPrefs(c.Request.Context(), org, user)
 	if err != nil {
-		httpx.Error(c, err, "Could not read your mail settings.")
+		fail(c, err, "Could not read your mail settings.")
 		return
 	}
 	c.JSON(http.StatusOK, out)
@@ -289,8 +290,19 @@ func (h *handler) putPrefs(c *gin.Context) {
 	}
 	out, err := h.s.SetPrefs(c.Request.Context(), org, user, body)
 	if err != nil {
-		httpx.Error(c, err, "Could not save your mail settings.")
+		fail(c, err, "Could not save your mail settings.")
 		return
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// fail answers an error. An engine that cannot be reached is said in its
+// own sentence, which httpx.Error would replace with the fallback, as it
+// does for every answer of 500 and above.
+func fail(c *gin.Context, err error, fallback string) {
+	if apperrors.GetCode(err) == apperrors.CodeUnavailable {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": SentenceUnreachable})
+		return
+	}
+	httpx.Error(c, err, fallback)
 }
