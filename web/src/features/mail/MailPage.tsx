@@ -14,7 +14,7 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
-import { MAIL_KEYS, mailError, mailReadApi, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
+import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
 const SEARCH_PAUSE_MS = 300;
@@ -231,8 +231,14 @@ function MailScreen({
     staleTime: 15_000,
     refetchInterval: MAIL_REFRESH_MS,
     refetchOnWindowFocus: true,
-    retry: (count, err) => !mailUnreachable(err) && count < 1,
+    retry: (count, err) => !mailUnreachable(err) && mailStatus(err) !== 409 && count < 1,
   });
+  // A search page whose place in the list has gone (409) starts again from the top.
+  const listClient = useQueryClient();
+  const changed = mailStatus(list.error) === 409;
+  useEffect(() => {
+    if (changed) void listClient.resetQueries({ queryKey: [...MAIL_KEYS.threads, box, folder, q] });
+  }, [changed, listClient, box, folder, q]);
   const items = useMemo(() => {
     const seen = new Set<string>();
     return (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
@@ -277,11 +283,11 @@ function MailScreen({
     open(cursor);
   });
   useShortcut('mail.archive', () => {
-    if (!target || (folder !== 'inbox' && folder !== 'sent' && folder !== 'drafts')) return false;
+    if (!target || folder !== 'inbox') return false;
     void act('archive', target);
   });
   useShortcut('mail.trash', () => {
-    if (!target || folder === 'trash') return false;
+    if (!target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
     void act('trash', target);
   });
   useShortcut('mail.markRead', () => {
@@ -302,7 +308,7 @@ function MailScreen({
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
         <FolderNav box={box} folders={folders} q={q} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[26rem] lg:flex-none lg:border-r lg:border-border">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
           {folder === 'trash' && items.length > 0 && !q && <EmptyTrash box={box} />}
           <ThreadList

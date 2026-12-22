@@ -77,6 +77,10 @@ export interface MailMessage {
   attachments?: MailAttachment[];
   unread: boolean;
   hasOutsidePictures?: boolean;
+  /** The server vouches for the sender's address (DMARC pass, or mail of this server). */
+  senderVerified?: boolean;
+  /** The date the sender's mail put on it; `date` is when it arrived. */
+  sentAt?: string | null;
 }
 
 /** Whoever the server names, as a list: it may send one person or several. */
@@ -238,12 +242,15 @@ export function movedWords(to: MoveTo): string {
   }
 }
 
-/** The move that takes another back. Mail goes back to the Inbox: the route has no way to name another place. */
-export function undoOf(to: MoveTo): MoveTo {
-  return to === 'junk' ? 'notjunk' : 'inbox';
-}
-
 /** Whether a folder offers Archive; mail already archived, in the trash or in spam has other ways out. */
 export function offersArchive(role: FolderRole): boolean {
-  return role === 'inbox' || role === 'sent' || role === 'drafts';
+  return role === 'inbox';
+}
+
+/**
+ * Whether a folder's mail can be moved at all: a move never touches the
+ * person's own mail in Sent or Drafts (the server leaves it where it is).
+ */
+export function offersMoves(role: FolderRole): boolean {
+  return role !== 'sent' && role !== 'drafts';
 }

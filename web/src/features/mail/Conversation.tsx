@@ -16,6 +16,7 @@ import {
   fullTime,
   mailHref,
   offersArchive,
+  offersMoves,
   peopleOf,
   rowTime,
   personLabel,
@@ -77,7 +78,8 @@ function AttachmentRow({ box, message }: { box: string; message: MailMessage }) 
   );
 }
 
-function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlways: () => Promise<void>; sender: string }) {
+/** Outside pictures held back; "Always" only for a sender the server vouches for, since a From line alone could be anybody's. */
+function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlways?: () => Promise<void>; sender: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm">
@@ -87,20 +89,22 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
         <Button size="sm" variant="outline" className="h-8" onClick={onShow}>
           Show pictures
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left"
-          disabled={busy}
-          title={`Always show pictures from ${sender}`}
-          onClick={() => {
-            setBusy(true);
-            void onAlways().finally(() => setBusy(false));
-          }}
-        >
-          {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-          Always show pictures from this sender
-        </Button>
+        {onAlways && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left"
+            disabled={busy}
+            title={`Always show pictures from ${sender}`}
+            onClick={() => {
+              setBusy(true);
+              void onAlways().finally(() => setBusy(false));
+            }}
+          >
+            {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+            Always show pictures from this sender
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -170,9 +174,13 @@ function MessageView({
           <PicturesBar
             sender={who}
             onShow={() => void onShowPictures()}
-            onAlways={async () => {
-              if (sender) await onShowPictures(sender);
-            }}
+            onAlways={
+              message.senderVerified
+                ? async () => {
+                    if (sender) await onShowPictures(sender);
+                  }
+                : undefined
+            }
           />
         )}
         <MessageFrame html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')} title={frameTitle(sender)} />
@@ -201,7 +209,7 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
           <span className={label}>Archive</span>
         </button>
       )}
-      {folder !== 'trash' && (
+      {folder !== 'trash' && offersMoves(folder) && (
         <button type="button" className={btn} title="Move to trash" onClick={actions.trash}>
           <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
           <span className={label}>Move to trash</span>
@@ -230,8 +238,8 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" className="min-w-52">
           <DropdownMenuItem onSelect={actions.markUnread}>Mark unread</DropdownMenuItem>
-          {folder !== 'inbox' && <DropdownMenuItem onSelect={actions.toInbox}>Move to Inbox</DropdownMenuItem>}
-          {folder !== 'archive' && <DropdownMenuItem onSelect={actions.toArchive}>Move to Archive</DropdownMenuItem>}
+          {folder !== 'inbox' && offersMoves(folder) && <DropdownMenuItem onSelect={actions.toInbox}>Move to Inbox</DropdownMenuItem>}
+          {folder !== 'archive' && offersMoves(folder) && <DropdownMenuItem onSelect={actions.toArchive}>Move to Archive</DropdownMenuItem>}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={actions.download}>
             <Download className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -312,6 +320,15 @@ export function Conversation({
     if (!data) return;
     const fresh = data.filter((m) => !known.has(m.id));
     if (fresh.length === 0) return;
+    // A message that arrives while the conversation is open is read by
+    // being shown: the refetch only peeked, so it is marked read here.
+    const arrivedUnread = known.size > 0 ? fresh.filter((m) => m.unread).map((m) => m.id) : [];
+    if (arrivedUnread.length > 0) {
+      void mailReadApi
+        .flags(box, { ids: arrivedUnread }, true)
+        .then(() => refreshMail(client))
+        .catch(() => undefined);
+    }
     setKnown((prev) => new Set([...prev, ...fresh.map((m) => m.id)]));
     setOpenIds((prev) => {
       const next = new Set(prev);
@@ -320,7 +337,7 @@ export function Conversation({
       });
       return next;
     });
-  }, [data, known]);
+  }, [data, known, box, client]);
 
   const newest = data?.[data.length - 1];
   const subject = data ? subjectLine(newest?.subject ?? data[0]?.subject) : '';

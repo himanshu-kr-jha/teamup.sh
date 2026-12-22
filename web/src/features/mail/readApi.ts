@@ -44,6 +44,30 @@ export interface UnreadCounts {
 
 export type NotifyLevel = 'all' | 'inside' | 'none';
 
+/**
+ * The messages a change acts on: whole conversations, narrowed to their
+ * messages in the folder the person is looking at, or messages by id. A
+ * move never touches the person's own mail in Sent or Drafts.
+ */
+export interface Selection {
+  ids?: string[];
+  threadIds?: string[];
+  from?: FolderRole;
+}
+
+/** Where a message was before a move, and its spam keywords: what Undo puts back. */
+export interface Previous {
+  id: string;
+  mailboxIds: string[];
+  junk: boolean;
+  notjunk: boolean;
+}
+
+export interface MoveResult {
+  moved: number;
+  restore: Previous[];
+}
+
 export interface MailPrefs {
   level: NotifyLevel;
   trustedSenders: string[];
@@ -61,9 +85,12 @@ export const mailReadApi = {
   },
   threads: async (box: string, folder: FolderRole, q: string, before: string | null): Promise<ThreadPage> => {
     const params: Record<string, string> = {};
-    // A search looks across the mailbox; a folder lists its own.
-    if (q.trim()) params.q = q.trim();
-    else params.folder = folder;
+    // A search looks across the mailbox but Spam and Trash; in those two it
+    // looks in the folder itself. A folder lists its own.
+    if (q.trim()) {
+      params.q = q.trim();
+      if (folder === 'junk' || folder === 'trash') params.folder = folder;
+    } else params.folder = folder;
     if (before) params.before = before;
     const { data } = await api.get<{ threads: ThreadItem[]; next?: string | null }>(`/mail/boxes/${box}/threads`, { params });
     return { threads: data?.threads ?? [], next: data?.next ?? null };
@@ -76,8 +103,14 @@ export const mailReadApi = {
     const { data } = await api.get<MailMessage[] | { messages: MailMessage[] }>(`/mail/boxes/${box}/threads/${id}`, { params });
     return Array.isArray(data) ? data : (data?.messages ?? []);
   },
-  flags: (box: string, ids: string[], read: boolean) => api.post(`/mail/boxes/${box}/messages/flags`, { ids, read }),
-  move: (box: string, ids: string[], to: MoveTo) => api.post(`/mail/boxes/${box}/messages/move`, { ids, to }),
+  flags: (box: string, sel: Selection, read: boolean) => api.post(`/mail/boxes/${box}/messages/flags`, { ...sel, read }),
+  /** Moves; the answer says where each message was, for Undo. */
+  move: async (box: string, sel: Selection, to: MoveTo): Promise<MoveResult> => {
+    const { data } = await api.post<MoveResult>(`/mail/boxes/${box}/messages/move`, { ...sel, to });
+    return { moved: data?.moved ?? 0, restore: data?.restore ?? [] };
+  },
+  /** Puts messages back exactly where a move found them. */
+  restore: (box: string, items: Previous[]) => api.post(`/mail/boxes/${box}/messages/restore`, { items }),
   emptyTrash: (box: string) => api.post(`/mail/boxes/${box}/trash/empty`),
   unread: async (): Promise<UnreadCounts> => (await api.get<UnreadCounts>('/mail/unread')).data,
   prefs: async (): Promise<MailPrefs> => {

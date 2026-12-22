@@ -4,29 +4,30 @@ import { create } from 'zustand';
 import { Undo2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { useToast } from '@/shared/hooks/useToast';
-import { MAIL_UNDO_MS, movedWords, undoOf, type FolderRole, type MailMessage, type MoveTo } from './list';
-import { MAIL_KEYS, mailError, mailReadApi, type ThreadPage } from './readApi';
+import { MAIL_UNDO_MS, movedWords, type FolderRole, type MoveTo } from './list';
+import { MAIL_KEYS, mailError, mailReadApi, type Previous, type ThreadPage } from './readApi';
 
 /** The key of a conversation's messages; `pictures` is whether outside pictures were asked for. */
 export const threadKey = (box: string, id: string, pictures = false, folder = '') => [...MAIL_KEYS.thread, box, id, pictures, folder] as const;
 
 interface UndoState {
   box: string;
-  ids: string[];
+  /** Where each moved message was: Undo puts it back exactly. */
+  items: Previous[];
   to: MoveTo | null;
   serial: number;
-  show: (box: string, ids: string[], to: MoveTo) => void;
+  show: (box: string, items: Previous[], to: MoveTo) => void;
   clear: () => void;
 }
 
 /** What was last moved, while it can still be taken back. */
 export const useMailUndo = create<UndoState>((set) => ({
   box: '',
-  ids: [],
+  items: [],
   to: null,
   serial: 0,
-  show: (box, ids, to) => set((s) => ({ box, ids, to, serial: s.serial + 1 })),
-  clear: () => set({ ids: [], to: null }),
+  show: (box, items, to) => set((s) => ({ box, items, to, serial: s.serial + 1 })),
+  clear: () => set({ items: [], to: null }),
 }));
 
 /** Everything the lists and counters show is read again. */
@@ -55,44 +56,23 @@ function markRows(client: QueryClient, box: string, threadIds: string[], unread:
 }
 
 /**
- * The messages of a conversation, for the routes that act on messages. The
- * opened conversation already has them; a row in a list is asked for with
- * peek, which does not mark it read.
+ * Archive, trash, spam and the read flag, for whole conversations of one
+ * mailbox, as they are in the folder the person is looking at. The server
+ * leaves the person's own replies in Sent and their drafts where they are.
  */
-async function messageIds(client: QueryClient, box: string, folder: FolderRole, thread: string): Promise<string[]> {
-  const cached = client.getQueriesData<MailMessage[]>({ queryKey: [...MAIL_KEYS.thread, box, thread] });
-  for (const [, data] of cached) if (data && data.length > 0) return data.map((m) => m.id);
-  // The row in the list already names its messages.
-  const lists = client.getQueriesData<InfiniteData<ThreadPage>>({ queryKey: [...MAIL_KEYS.threads, box] });
-  for (const [, data] of lists) {
-    for (const page of data?.pages ?? []) {
-      const row = page.threads.find((t) => t.id === thread);
-      if (row?.messageIds?.length) return row.messageIds;
-    }
-  }
-  const messages = await mailReadApi.thread(box, thread, { peek: true, pictures: false, folder });
-  return messages.map((m) => m.id);
-}
-
-/** Archive, trash, spam and the read flag, for whole conversations of one mailbox. */
 export function useMailMoves(box: string, folder: FolderRole) {
   const client = useQueryClient();
   const toast = useToast();
   const show = useMailUndo((s) => s.show);
 
-  const ids = useCallback(
-    async (threads: string[]) => (await Promise.all(threads.map((t) => messageIds(client, box, folder, t)))).flat(),
-    [client, box, folder]
-  );
-
   const move = useCallback(
     async (threads: string[], to: MoveTo, offerUndo = true): Promise<boolean> => {
       if (threads.length === 0) return false;
       try {
-        const messages = await ids(threads);
         dropRows(client, box, threads);
-        await mailReadApi.move(box, messages, to);
-        if (offerUndo) show(box, messages, to);
+        const done = await mailReadApi.move(box, { threadIds: threads, from: folder }, to);
+        // Undo is offered for what moved, and puts exactly that back.
+        if (offerUndo && done.restore.length > 0) show(box, done.restore, to);
         return true;
       } catch (err) {
         toast.error(mailError(err, 'Could not move that mail.'));
@@ -101,16 +81,15 @@ export function useMailMoves(box: string, folder: FolderRole) {
         refreshMail(client);
       }
     },
-    [client, box, ids, show, toast]
+    [client, box, folder, show, toast]
   );
 
   const mark = useCallback(
     async (threads: string[], read: boolean): Promise<boolean> => {
       if (threads.length === 0) return false;
       try {
-        const messages = await ids(threads);
         markRows(client, box, threads, !read);
-        await mailReadApi.flags(box, messages, read);
+        await mailReadApi.flags(box, { threadIds: threads, from: folder }, read);
         return true;
       } catch (err) {
         toast.error(mailError(err, 'Could not change that mail.'));
@@ -119,7 +98,7 @@ export function useMailMoves(box: string, folder: FolderRole) {
         refreshMail(client);
       }
     },
-    [client, box, ids, toast]
+    [client, box, folder, toast]
   );
 
   return { move, mark };
@@ -127,7 +106,7 @@ export function useMailMoves(box: string, folder: FolderRole) {
 
 /** "Archived." with Undo, for ten seconds. */
 export function UndoToast() {
-  const { box, ids, to, serial, clear } = useMailUndo();
+  const { box, items, to, serial, clear } = useMailUndo();
   const client = useQueryClient();
   const toast = useToast();
 
@@ -139,10 +118,9 @@ export function UndoToast() {
 
   if (!to) return null;
   const undo = async () => {
-    const back = undoOf(to);
     clear();
     try {
-      await mailReadApi.move(box, ids, back);
+      await mailReadApi.restore(box, items);
     } catch (err) {
       toast.error(mailError(err, 'Could not take that back.'));
     }

@@ -249,7 +249,10 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       expect(fetched).toBe(0);
       const show = page.getByRole('button', { name: 'Show pictures', exact: true });
       await expect(show).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Always show pictures from this sender', exact: true })).toBeVisible();
+      // The sender is not vouched for (the test engine's DNS has no DMARC for
+      // outside.test), so "Always show pictures from this sender" is not offered:
+      // a From line alone could be anybody's.
+      await expect(page.getByRole('button', { name: 'Always show pictures from this sender', exact: true })).toHaveCount(0);
       await shot(page, 'pictures-held');
 
       await show.click();

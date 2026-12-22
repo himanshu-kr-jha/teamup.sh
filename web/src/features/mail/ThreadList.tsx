@@ -136,7 +136,7 @@ function Row({
         <Link
           ref={ref}
           to={mailHref(box, folder, item.id, q)}
-          aria-current={open || cursor ? 'true' : undefined}
+          aria-current={open ? 'true' : undefined}
           className={cn(
             'relative flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none',
             open && 'bg-accent',

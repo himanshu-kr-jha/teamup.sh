@@ -59,7 +59,7 @@ export function FolderNav({ box, folders, q }: { box: string; folders: MailFolde
   return (
     <nav
       aria-label="Mail folders"
-      className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] lg:w-56 lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3"
+      className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] lg:w-44 lg:flex-col lg:items-stretch 2xl:w-56 lg:gap-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3"
     >
       {FOLDER_ROLES.map((role) => (
         <FolderLink key={role} box={box} role={role} folder={folders?.find((f) => f.role === role)} q={q} />

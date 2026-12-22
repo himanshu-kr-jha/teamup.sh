@@ -11,12 +11,12 @@ import {
   mailHref,
   movedWords,
   offersArchive,
+  offersMoves,
   openMessages,
   rowTime,
   senderLine,
   stepCursor,
   subjectLine,
-  undoOf,
   unreadDot,
 } from './list';
 
@@ -122,8 +122,11 @@ describe('the folders', () => {
   });
 
   it('offer Archive where mail can still be archived', () => {
-    expect(['inbox', 'sent', 'drafts'].every((r) => offersArchive(r as never))).toBe(true);
-    expect(['archive', 'junk', 'trash'].some((r) => offersArchive(r as never))).toBe(false);
+    expect(offersArchive('inbox')).toBe(true);
+    expect(['sent', 'drafts', 'archive', 'junk', 'trash'].some((r) => offersArchive(r as never))).toBe(false);
+    // The person's own mail in Sent and Drafts is never moved.
+    expect(['sent', 'drafts'].some((r) => offersMoves(r as never))).toBe(false);
+    expect(['inbox', 'archive', 'junk', 'trash'].every((r) => offersMoves(r as never))).toBe(true);
   });
 });
 
@@ -136,12 +139,6 @@ describe('moving mail', () => {
     expect(movedWords('archive')).toBe('Archived.');
     expect(movedWords('trash')).toBe('Moved to trash.');
     expect(movedWords('junk')).toBe('Reported as spam.');
-  });
-
-  it('takes spam back as not spam, and anything else back to the Inbox', () => {
-    expect(undoOf('junk')).toBe('notjunk');
-    expect(undoOf('archive')).toBe('inbox');
-    expect(undoOf('trash')).toBe('inbox');
   });
 });
 
