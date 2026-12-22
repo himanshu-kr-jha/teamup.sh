@@ -50,6 +50,7 @@ import (
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
 	"github.com/teamup/teamup/internal/tasks"
+	"github.com/teamup/teamup/internal/webmail"
 	"github.com/teamup/teamup/internal/websocket"
 	"github.com/teamup/teamup/internal/wizard"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -777,6 +778,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
 	mailboxService.SetLogger(logger)
 	orgService.SetMemberMail(mailboxService)
+	// Reading mail in TeamUp (stage 3): the mail screens' routes, and new
+	// mail's live updates and notifications.
+	webmailService := webmail.NewService(dbPool, mailboxService, mailSetup.Engine())
+	webmailService.SetLogger(logger)
+	webmailService.SetBroadcaster(wsHub)
+	webmailService.SetNotifier(notificationsService)
+	webmailService.Listen(mailSetup)
 	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
 		n, ok := mailSetup.Noreply(ctx, orgID)
 		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok
@@ -995,6 +1003,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			drive.RegisterRoutes(protected, driveService)
 			mailsetup.RegisterRoutes(protected, mailSetup)
 			mailbox.RegisterRoutes(protected, mailboxService)
+			webmail.RegisterRoutes(protected, webmailService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)

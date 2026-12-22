@@ -129,6 +129,16 @@ Found while building stage 2, against v1.3.1 (20 December 2026):
 - The blob store is the singleton `x:BlobStore`; `@type` `S3` with `region` `{"@type": "Custom", "region", "url"}`, `bucket` and `keyPrefix` keeps blobs in any S3 (path style), and its keys can be read from the engine's own environment (`{"@type": "EnvironmentVariable", "variableName"}`), so no secret sits in its database.
   The engine takes a new blob store only when it starts again; mail written before stays where it was, so the move must come before any mailbox holds mail.
 
+Found while building stage 3, against v1.3.1 (22 December 2026):
+
+- An account is made with five mailboxes (Inbox, Sent Items, Drafts, Junk Mail and Deleted Items, with the roles inbox, sent, drafts, junk and trash) and no Archive; TeamUp makes a mailbox with the role `archive`, named Archive, the first time it lists the account's folders.
+- `Email/query` with `collapseThreads` and `anchor` pages conversations as it should when a `sort` is given; without one an anchor in the list can answer `anchorNotFound`.
+- The `header` filter of `Email/query` finds nothing for `Message-ID`, so TeamUp finds the message an ingest event names by reading the `messageId` of the account's newest messages.
+- A message's text appears in the search index a moment after it is delivered, so a search can miss mail that arrived a second ago; listing a folder does not wait for it.
+- An HTML-only message is listed in `textBody` as its HTML part; TeamUp takes text only from `text/plain` parts.
+- The recovery administrator downloads any account's blobs at `/jmap/download/{accountId}/{blobId}/{name}`, as it acts for any account in methods.
+- `x:DataRetention.expungeTrashAfter`, already set to 30 days by `Apply` for Junk, empties Trash after the same 30 days, so stage 3 adds no setting.
+
 ## Overall design
 ### The pieces
 
@@ -722,6 +732,22 @@ UI (`web/src/features/mail/`):
 - Empty states: Inbox "No mail yet." ; a search "Nothing matches."; Spam "No spam. Spam is deleted after 30 days."; Trash "Trash is empty. Mail in the trash is deleted after 30 days."
 - Settings, Notifications gains "Mail": All new mail, Mail from inside the organization, None.
 - What's new gains an area `mail` and an entry.
+
+Settled while building (22 December 2026):
+
+- A mailbox in the routes is TeamUp's mailbox id; `mailbox.Open(ctx, org, caller, mailbox, purpose)` answers it with its engine account, or 404, and `mailbox.Openable` lists them.
+- `GET /boxes` answers `{boxes: [{id, kind, name, address, folders}]}`, the folders always in the order Inbox, Sent, Drafts, Archive, Spam, Trash, with `unread` and `total` counting conversations; folders a mail app made are not listed in v1.
+- `GET /boxes/:box/threads` answers `{threads, next}`; `next` is null on the last page and otherwise goes back as `?before=` (the id of the last row's message, a JMAP anchor); `folder` is a role (`spam` is taken for `junk`) or a folder's id, and a search with no folder looks everywhere but Spam and Trash.
+- In a conversation, `count`, `unread`, `from` and the messages shown leave out what is in Spam and Trash, unless that is where the person is looking (`?folder=`); a message's `from` is one person, `to` and `cc` lists, and `folder` its role.
+- `GET /boxes/:box/threads/:thread` answers `{id, boxId, subject, messages}`, oldest first, each message's `unread` as it was before this opening marked it read.
+- Flags and moves take `ids` (messages) or `threadIds` (whole conversations, leaving their messages in Sent and Drafts where they are), and answer `{changed}` or `{moved}`; empty trash answers `{deleted}`.
+- An attachment's id is its JMAP part id; pictures shown in the body through `cid:` are not listed again as attachments.
+- An attachment that downloads is sent as `application/octet-stream` with `Content-Security-Policy: sandbox`, and every one with `X-Content-Type-Options: nosniff`.
+- `PUT /prefs` takes `{level?, trustedSenders?, trustSender?}`: `trustedSenders` replaces the list, `trustSender` adds one sender (the button "Always show pictures from this sender").
+- An outside picture held back is replaced by an empty `<span data-outside-picture>`, its address left out of the HTML entirely; pictures with no address a mail can mean (relative, `data:`) are dropped, and `srcset` and `background` attributes always.
+- The live update and the notification follow the engine's `message-ingest.ham` and `message-ingest.spam` events; a message in Junk or Trash never notifies, whatever the event said.
+- The notification's `Tag` is one per conversation, and its data also carries `kind` and `url` (`/mail/<box>/inbox/<thread>`), as chat's do; the 5 quiet minutes are kept in the server's memory.
+- Turning mailboxes off trusts the engine's measure of what each mailbox holds, and brings `mail_usage` up to it, instead of also refusing on the hourly figure, which could be older than a delete.
 
 ### Acceptance criteria
 

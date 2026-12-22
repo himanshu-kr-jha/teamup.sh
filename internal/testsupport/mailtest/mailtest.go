@@ -10,6 +10,7 @@ package mailtest
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"os"
@@ -344,11 +346,97 @@ func (m *Mailbox) Raw(id string) []byte {
 // from bob@example.org, and answers the Message-ID it carried.
 func Deliver(t testing.TB, to, subject string) string {
 	t.Helper()
+	id := fmt.Sprintf("<%08x@example.org>", rand.Uint32())
+	msg := "From: Bob <bob@example.org>\r\nTo: " + to + "\r\nSubject: " + subject +
+		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\nMessage-ID: " + id +
+		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello from outside.\r\n"
+	sendSMTP(t, "bob@example.org", []string{to}, []byte(msg))
+	return id
+}
+
+// EML is what a test changes in a fixture from testdata: the addresses it
+// carries. An empty field keeps what the fixture says. Each is a bare address
+// or "Name <address>"; From also becomes the envelope sender.
+type EML struct {
+	From string
+	To   string
+	// Subject, when set, replaces the fixture's subject, so a test can find
+	// its own copy among others.
+	Subject string
+	// Verdict is Ham or Spam to ask the test engine's spam filter for that
+	// verdict (the X-Teamup-Test header), "" to leave it to the filter.
+	Verdict string
+}
+
+// DeliverEML hands the .eml file at path (relative to the test's package, such
+// as "testdata/png-real.eml") to the engine's port 25 as a server outside
+// would. Its From and To headers become o's where o sets them, so one fixture
+// serves any test mailbox; the envelope recipients are the To addresses.
+// It answers the Message-ID the file carries.
+func DeliverEML(t testing.TB, path string, o EML) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the fixture %s: %v", path, err)
+	}
+	msg := withAddresses(t, path, raw, o)
+	parsed, err := mail.ReadMessage(bytes.NewReader(msg))
+	if err != nil {
+		t.Fatalf("the fixture %s is not a message: %v", path, err)
+	}
+	from, err := mail.ParseAddress(parsed.Header.Get("From"))
+	if err != nil {
+		t.Fatalf("the From of %s: %v", path, err)
+	}
+	to, err := mail.ParseAddressList(parsed.Header.Get("To"))
+	if err != nil || len(to) == 0 {
+		t.Fatalf("the To of %s: %v", path, err)
+	}
+	rcpts := make([]string, 0, len(to))
+	for _, a := range to {
+		rcpts = append(rcpts, a.Address)
+	}
+	sendSMTP(t, from.Address, rcpts, msg)
+	return parsed.Header.Get("Message-ID")
+}
+
+// withAddresses rewrites the From and To header lines of a fixture to o's
+// addresses, where o sets them; the header block ends at the first blank line.
+func withAddresses(t testing.TB, path string, raw []byte, o EML) []byte {
+	t.Helper()
+	end := bytes.Index(raw, []byte("\r\n\r\n"))
+	if end < 0 {
+		t.Fatalf("the fixture %s has no end of headers", path)
+	}
+	lines := strings.Split(string(raw[:end]), "\r\n")
+	for i, line := range lines {
+		switch {
+		case o.From != "" && hasHeader(line, "From"):
+			lines[i] = "From: " + o.From
+		case o.To != "" && hasHeader(line, "To"):
+			lines[i] = "To: " + o.To
+		case o.Subject != "" && hasHeader(line, "Subject"):
+			lines[i] = "Subject: " + o.Subject
+		}
+	}
+	if o.Verdict != "" {
+		lines = append(lines, "X-Teamup-Test: "+o.Verdict)
+	}
+	return append([]byte(strings.Join(lines, "\r\n")), raw[end:]...)
+}
+
+func hasHeader(line, name string) bool {
+	return len(line) > len(name) && strings.EqualFold(line[:len(name)+1], name+":")
+}
+
+// sendSMTP hands msg to the engine's port 25 from from to every address in
+// rcpts, as a server outside would, and fails the test on any refusal.
+func sendSMTP(t testing.TB, from string, rcpts []string, msg []byte) {
+	t.Helper()
 	e := Environment(t)
 	if e.SMTP == "" {
 		t.Skipf("set %s to deliver to the mail engine", EnvSMTP)
 	}
-	id := fmt.Sprintf("<%08x@example.org>", rand.Uint32())
 	c, err := smtp.Dial(e.SMTP)
 	if err != nil {
 		t.Fatalf("reach the engine's port 25 at %s: %v", e.SMTP, err)
@@ -357,27 +445,25 @@ func Deliver(t testing.TB, to, subject string) string {
 	if err := c.Hello("mx.example.org"); err != nil {
 		t.Fatalf("EHLO: %v", err)
 	}
-	if err := c.Mail("bob@example.org"); err != nil {
+	if err := c.Mail(from); err != nil {
 		t.Fatalf("MAIL FROM: %v", err)
 	}
-	if err := c.Rcpt(to); err != nil {
-		t.Fatalf("RCPT TO %s: %v", to, err)
+	for _, rcpt := range rcpts {
+		if err := c.Rcpt(rcpt); err != nil {
+			t.Fatalf("RCPT TO %s: %v", rcpt, err)
+		}
 	}
 	w, err := c.Data()
 	if err != nil {
 		t.Fatalf("DATA: %v", err)
 	}
-	msg := "From: Bob <bob@example.org>\r\nTo: " + to + "\r\nSubject: " + subject +
-		"\r\nDate: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\nMessage-ID: " + id +
-		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello from outside.\r\n"
-	if _, err := w.Write([]byte(msg)); err != nil {
+	if _, err := w.Write(msg); err != nil {
 		t.Fatalf("write the message: %v", err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatalf("the engine did not take the message: %v", err)
 	}
 	_ = c.Quit()
-	return id
 }
 
 // IMAPLogin signs in to the engine's IMAP over TLS, as a mail app does, and

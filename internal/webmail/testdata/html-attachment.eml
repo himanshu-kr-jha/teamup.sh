@@ -1,0 +1,21 @@
+From: Ravi Kumar <ravi@outside.test>
+To: Asha Patel <asha@example.test>
+Subject: Site notes page
+Date: Thu, 10 Dec 2026 10:10:00 +0000
+Message-ID: <html-attachment@outside.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-boundary-41c9"
+
+--mixed-boundary-41c9
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+The site notes are attached as a web page.
+--mixed-boundary-41c9
+Content-Type: text/html; name="page.html"
+Content-Disposition: attachment; filename="page.html"
+Content-Transfer-Encoding: base64
+
+PCFET0NUWVBFIGh0bWw+CjxodG1sPjxib2R5PjxoMT5TaXRlIG5vdGVzPC9oMT48c2NyaXB0PmFs
+ZXJ0KCdmcm9tIGF0dGFjaG1lbnQnKTwvc2NyaXB0PjwvYm9keT48L2h0bWw+Cg==
+--mixed-boundary-41c9--

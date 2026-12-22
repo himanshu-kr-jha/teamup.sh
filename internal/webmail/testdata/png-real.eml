@@ -1,0 +1,21 @@
+From: Ravi Kumar <ravi@outside.test>
+To: Asha Patel <asha@example.test>
+Subject: Photo from the site
+Date: Thu, 10 Dec 2026 10:00:00 +0000
+Message-ID: <png-real@outside.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-boundary-41c9"
+
+--mixed-boundary-41c9
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+The photo from today's visit is attached.
+--mixed-boundary-41c9
+Content-Type: image/png; name="photo.png"
+Content-Disposition: attachment; filename="photo.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx
+0gAAAABJRU5ErkJggg==
+--mixed-boundary-41c9--
