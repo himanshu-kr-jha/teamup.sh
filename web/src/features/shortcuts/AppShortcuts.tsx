@@ -28,6 +28,7 @@ export function AppShortcuts() {
   );
 
   useShortcut('go.chat', () => void navigate('/chat'));
+  useShortcut('go.mail', () => void navigate('/mail'), { enabled: places.mail });
   useShortcut('go.tasks', () => void navigate('/tasks'));
   useShortcut('go.drive', () => void navigate('/drive'));
   useShortcut('go.calendar', () => void navigate('/calendar'));

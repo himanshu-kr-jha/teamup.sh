@@ -12,6 +12,7 @@ export type ShortcutId =
   | 'search'
   | 'close'
   | 'go.chat'
+  | 'go.mail'
   | 'go.tasks'
   | 'go.drive'
   | 'go.calendar'
@@ -34,11 +35,19 @@ export type ShortcutId =
   | 'chat.next'
   | 'chat.nextUnread'
   | 'chat.previousUnread'
+  | 'mail.next'
+  | 'mail.previous'
+  | 'mail.open'
+  | 'mail.archive'
+  | 'mail.trash'
+  | 'mail.markRead'
+  | 'mail.markUnread'
+  | 'mail.search'
   | 'drive.open'
   | 'drive.rename'
   | 'drive.trash';
 
-export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Chat' | 'Drive';
+export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Chat' | 'Mail' | 'Drive';
 
 export interface ShortcutInfo {
   id: ShortcutId;
@@ -55,6 +64,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'close', section: 'Anywhere', label: 'Close a dialog, menu or panel', keys: ['escape'] },
 
   { id: 'go.chat', section: 'Go to', label: 'Chat', keys: ['g c'] },
+  { id: 'go.mail', section: 'Go to', label: 'Mail', keys: ['g e'] },
   { id: 'go.tasks', section: 'Go to', label: 'Tasks', keys: ['g t'] },
   { id: 'go.drive', section: 'Go to', label: 'Drive', keys: ['g d'] },
   { id: 'go.calendar', section: 'Go to', label: 'Calendar', keys: ['g k'] },
@@ -81,6 +91,15 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'chat.previousUnread', section: 'Chat', label: 'Previous unread conversation', keys: ['alt+shift+arrowup'] },
   { id: 'chat.nextUnread', section: 'Chat', label: 'Next unread conversation', keys: ['alt+shift+arrowdown'] },
 
+  { id: 'mail.next', section: 'Mail', label: 'Next conversation', keys: ['j'] },
+  { id: 'mail.previous', section: 'Mail', label: 'Previous conversation', keys: ['k'] },
+  { id: 'mail.open', section: 'Mail', label: 'Open the conversation', keys: ['enter'] },
+  { id: 'mail.archive', section: 'Mail', label: 'Archive', keys: ['e'] },
+  { id: 'mail.trash', section: 'Mail', label: 'Move to trash', keys: ['#'] },
+  { id: 'mail.markRead', section: 'Mail', label: 'Mark as read', keys: ['shift+i'] },
+  { id: 'mail.markUnread', section: 'Mail', label: 'Mark as unread', keys: ['shift+u'] },
+  { id: 'mail.search', section: 'Mail', label: 'Search mail', keys: ['/'] },
+
   { id: 'drive.open', section: 'Drive', label: 'Open the file or folder', keys: ['enter'] },
   { id: 'drive.rename', section: 'Drive', label: 'Rename', keys: ['f2'] },
   { id: 'drive.trash', section: 'Drive', label: 'Move to trash', keys: ['delete'] },
@@ -92,6 +111,7 @@ export const SECTIONS: { name: ShortcutSection; note?: string }[] = [
   { name: 'In a call', note: 'While a call is open, here or in its corner window.' },
   { name: 'Tasks', note: 'New task on the task pages; the rest on a task.' },
   { name: 'Chat' },
+  { name: 'Mail', note: 'On the Mail page; J and K step through the list, or between conversations once one is open.' },
   { name: 'Drive', note: 'On a file or folder in Drive.' },
 ];
 
