@@ -1,0 +1,254 @@
+/**
+ * The words and rules of TeamUp Mail's screens (.scratch/mail/spec.md, section
+ * 3): how a row reads, how a time is said, which messages of a conversation
+ * are open, what an empty folder says. Pure: no React, no requests, so each can
+ * be tested on its own.
+ */
+import { format, isThisYear, parseISO } from 'date-fns';
+
+/** Somebody on a message: a name when the mail had one, and always an address. */
+export interface Person {
+  name?: string;
+  address: string;
+}
+
+export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash';
+
+/** In the order the folders are listed: the order the spec names them. */
+export const FOLDER_ROLES: FolderRole[] = ['inbox', 'sent', 'drafts', 'archive', 'junk', 'trash'];
+
+/** Words for each folder; the junk folder is called Spam wherever people see it. */
+export const FOLDER_LABEL: Record<FolderRole, string> = {
+  inbox: 'Inbox',
+  sent: 'Sent',
+  drafts: 'Drafts',
+  archive: 'Archive',
+  junk: 'Spam',
+  trash: 'Trash',
+};
+
+/** How long Archive, Trash and Report spam offer Undo. */
+export const MAIL_UNDO_MS = 10_000;
+
+/** How often an open screen asks again, in case a live update was missed. */
+export const MAIL_REFRESH_MS = 5 * 60 * 1000;
+
+/** The sentence the server gives when the mail engine is down. */
+export const MAIL_UNREACHABLE = 'Mail is not reachable just now. Try again in a minute.';
+
+/** Rows the server sends for one page of a folder. */
+export const PAGE_SIZE = 50;
+
+export function isFolderRole(value: string | undefined): value is FolderRole {
+  return !!value && (FOLDER_ROLES as string[]).includes(value);
+}
+
+/** A row of the list: one conversation. */
+export interface ThreadItem {
+  id: string;
+  subject: string;
+  from: Person[];
+  snippet: string;
+  receivedAt: string;
+  unread: boolean;
+  hasAttachments: boolean;
+  /** How many messages the conversation holds. */
+  count: number;
+}
+
+export interface MailAttachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+/** A message of an opened conversation. */
+export interface MailMessage {
+  id: string;
+  from: Person[] | Person;
+  to?: Person[];
+  cc?: Person[];
+  date: string;
+  subject: string;
+  html?: string;
+  text?: string;
+  attachments?: MailAttachment[];
+  unread: boolean;
+  hasOutsidePictures?: boolean;
+}
+
+/** Whoever the server names, as a list: it may send one person or several. */
+export function peopleOf(value: Person[] | Person | undefined | null): Person[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+/** What somebody is called: their name, or their address when the mail gave none. */
+export function personLabel(p: Person | undefined): string {
+  if (!p) return '';
+  return p.name?.trim() || p.address;
+}
+
+/**
+ * The sender column of a row: the people in the conversation, each once, as
+ * many as fit in words ("Ravi Kumar, Asha Patel +2"), with the conversation's
+ * size after it when it holds more than one message.
+ */
+export function senderLine(from: Person[], count = 1, shown = 2): string {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const p of from) {
+    const key = p.address.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(personLabel(p));
+  }
+  if (names.length === 0) return 'Unknown sender';
+  const head = names.slice(0, shown).join(', ');
+  const more = names.length > shown ? ` +${names.length - shown}` : '';
+  const size = count > 1 ? ` (${count})` : '';
+  return `${head}${more}${size}`;
+}
+
+/** The subject of a row, or the words for a mail that had none. */
+export function subjectLine(subject: string | undefined): string {
+  return subject?.trim() || '(no subject)';
+}
+
+/**
+ * When a row's mail arrived, as short as it can be said: the time for today,
+ * the day and month for this year, the year too before that. Drive says the
+ * same.
+ */
+export function rowTime(iso: string, now: Date = new Date()): string {
+  const d = parseISO(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) return format(d, 'HH:mm');
+  return format(d, d.getFullYear() === now.getFullYear() ? 'd MMM' : 'd MMM yyyy');
+}
+
+/** A message's time in full, for the top of an opened message. */
+export function fullTime(iso: string): string {
+  const d = parseISO(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return format(d, isThisYear(d) ? 'EEE d MMM, HH:mm' : 'EEE d MMM yyyy, HH:mm');
+}
+
+/** The dot on an unread row, and what a screen reader says in its place. */
+export function unreadDot(item: Pick<ThreadItem, 'unread'>): { shown: boolean; spoken: string } {
+  return item.unread ? { shown: true, spoken: 'Unread' } : { shown: false, spoken: '' };
+}
+
+/** The paper-clip's words for a screen reader. */
+export function attachmentNote(item: Pick<ThreadItem, 'hasAttachments'>): string {
+  return item.hasAttachments ? 'Has attachments' : '';
+}
+
+/** The time the next page asks to go before: the last row's, when the page was full. */
+export function nextCursor(items: ThreadItem[], pageSize = PAGE_SIZE): string | null {
+  if (items.length < pageSize) return null;
+  return items[items.length - 1]?.receivedAt ?? null;
+}
+
+/**
+ * The words of an empty list. A search says it found nothing; each folder says
+ * what it is for. The first four are the spec's; the rest follow their manner.
+ */
+export function emptyWords(role: FolderRole, searching: boolean): string {
+  if (searching) return 'Nothing matches.';
+  switch (role) {
+    case 'inbox':
+      return 'No mail yet.';
+    case 'junk':
+      return 'No spam. Spam is deleted after 30 days.';
+    case 'trash':
+      return 'Trash is empty. Mail in the trash is deleted after 30 days.';
+    case 'sent':
+      return 'Nothing sent yet.';
+    case 'drafts':
+      return 'No drafts.';
+    case 'archive':
+      return 'Nothing archived.';
+  }
+}
+
+/** Where a folder, or a conversation in it, lives in the address bar. */
+export function mailHref(box: string, folder: FolderRole, thread?: string, q?: string): string {
+  const base = `/mail/${box}/${folder}${thread ? `/${thread}` : ''}`;
+  return q?.trim() ? `${base}?q=${encodeURIComponent(q.trim())}` : base;
+}
+
+/** The unread number on Mail's tab, and how a screen reader says it. */
+export function mailBadgeSpoken(n: number): string {
+  return n === 1 ? '1 unread conversation in Mail' : `${n} unread conversations in Mail`;
+}
+
+/** The title of the frame holding a message's body. */
+export function frameTitle(from: Person | undefined): string {
+  return `Message from ${personLabel(from) || 'unknown sender'}`;
+}
+
+/**
+ * Which messages of a conversation show their body: the newest, and every
+ * unread one. The others are one line each, opened by a click.
+ */
+export function openMessages(messages: Pick<MailMessage, 'unread'>[]): boolean[] {
+  return messages.map((m, i) => i === messages.length - 1 || m.unread);
+}
+
+/** A collapsed message's one line: who, and the start of what they said. */
+export function collapsedLine(m: Pick<MailMessage, 'from' | 'text' | 'html'>, max = 120): { who: string; said: string } {
+  const who = personLabel(peopleOf(m.from)[0]) || 'Unknown sender';
+  const plain = (m.text?.trim() ? m.text : stripTags(m.html ?? '')).replace(/\s+/g, ' ').trim();
+  return { who, said: plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain };
+}
+
+function stripTags(html: string): string {
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+/** Where J and K go: one row along, staying on the first or last row at the ends. */
+export function stepCursor(ids: string[], current: string | null | undefined, delta: 1 | -1): string | null {
+  if (ids.length === 0) return null;
+  const at = current ? ids.indexOf(current) : -1;
+  if (at < 0) return delta === 1 ? ids[0] : ids[ids.length - 1];
+  return ids[Math.min(ids.length - 1, Math.max(0, at + delta))];
+}
+
+/** Where the route can move mail to. */
+export type MoveTo = 'archive' | 'inbox' | 'trash' | 'junk' | 'notjunk';
+
+/** What a move is called in the toast that offers to take it back. */
+export function movedWords(to: MoveTo): string {
+  switch (to) {
+    case 'archive':
+      return 'Archived.';
+    case 'trash':
+      return 'Moved to trash.';
+    case 'junk':
+      return 'Reported as spam.';
+    case 'notjunk':
+      return 'Moved to Inbox. Not spam.';
+    case 'inbox':
+      return 'Moved to Inbox.';
+  }
+}
+
+/** The move that takes another back. Mail goes back to the Inbox: the route has no way to name another place. */
+export function undoOf(to: MoveTo): MoveTo {
+  return to === 'junk' ? 'notjunk' : 'inbox';
+}
+
+/** Whether a folder offers Archive; mail already archived, in the trash or in spam has other ways out. */
+export function offersArchive(role: FolderRole): boolean {
+  return role === 'inbox' || role === 'sent' || role === 'drafts';
+}

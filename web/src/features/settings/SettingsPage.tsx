@@ -27,6 +27,7 @@ import { ConnectedAccounts } from './ConnectedAccounts';
 import { StorageCard } from '@/features/storage/StorageCard';
 import { useMailMe } from '@/features/mail/api';
 import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
+import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
 import { Switch } from '@/shared/components/ui/switch';
@@ -168,6 +169,7 @@ export function SettingsPage() {
 
         <TabsContent value="notifications" className="p-4 md:p-6 space-y-6 max-w-2xl">
           <PushSettings />
+          <MailNotifySettings />
         </TabsContent>
 
         <TabsContent value="security" className="p-4 md:p-6 space-y-6 max-w-2xl">

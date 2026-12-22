@@ -10,6 +10,7 @@ import { UpdateOffer } from "@/sw/UpdateOffer";
 import { KnockCenter } from "@/features/calls/KnockCenter";
 import { TaskNotifications } from '@/features/notifications/TaskNotifications';
 import { ChatNotifications } from "@/features/chat/ChatNotifications";
+import { MailLive } from "@/features/mail/MailLive";
 import { usePushSubscription } from "@/features/notifications/usePushSubscription";
 import { cn } from "@/shared/utils/cn";
 import { OutageBanner } from "@/features/status/OutageBanner";
@@ -81,6 +82,8 @@ export function Layout() {
       <ChatNotifications />
       {/* And news about a task, with its sound. */}
       <TaskNotifications />
+      {/* And new mail, which moves the Mail badge and the open folder. */}
+      <MailLive />
         <UpdateOffer />
         {/* A look around for somebody signing in for the first time. */}
         <WelcomeTour />

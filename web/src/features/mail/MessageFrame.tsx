@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+/**
+ * What every message sits in: a light page with the app's font, a body that
+ * never grows wider than the frame, and links that open in a new tab. Mail is
+ * written for white paper whatever the app's theme is, so the frame is white
+ * in both.
+ */
+const BASE_STYLE = `
+  html { background: #ffffff; color-scheme: light; }
+  body { margin: 0; padding: 14px 16px; font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1f2328; overflow-wrap: anywhere; word-break: break-word; }
+  img { max-width: 100%; height: auto; }
+  table { max-width: 100%; }
+  a { color: #1a56db; }
+  blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid #d0d7de; color: #57606a; }
+  pre { white-space: pre-wrap; }
+`;
+
+/**
+ * No script can run in the frame and nothing but pictures may be fetched, even
+ * if the server's cleaning had missed something: a second wall, not the first.
+ */
+const CSP = "default-src 'none'; img-src 'self' data: https: http:; style-src 'unsafe-inline'; font-src data: https:; media-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'";
+
+/** The page the frame shows: the cleaned HTML in the wall above. */
+export function frameDocument(html: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank"><style>${BASE_STYLE}</style></head><body>${html}</body></html>`;
+}
+
+/**
+ * One message's HTML, in a sandboxed frame that is as tall as what it holds.
+ *
+ * The sandbox keeps scripts, forms and top-level navigation out and gives the
+ * frame no powers beyond showing the page. Same-origin is allowed so this page
+ * can read the height, which is safe because no script can run there.
+ */
+export function MessageFrame({ html, title }: { html: string; title: string }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(80);
+  const srcDoc = useMemo(() => frameDocument(html), [html]);
+
+  const fit = useCallback(() => {
+    const doc = ref.current?.contentDocument;
+    if (!doc?.documentElement) return;
+    // Taller of the two, because a body with floats or margins reports less than its page.
+    const h = Math.max(doc.body?.scrollHeight ?? 0, doc.documentElement.scrollHeight);
+    setHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev));
+  }, []);
+
+  useEffect(() => {
+    const frame = ref.current;
+    if (!frame) return;
+    let observer: ResizeObserver | undefined;
+    const attach = () => {
+      fit();
+      const doc = frame.contentDocument;
+      if (!doc?.body || typeof ResizeObserver === 'undefined') return;
+      observer?.disconnect();
+      observer = new ResizeObserver(fit);
+      observer.observe(doc.body);
+      observer.observe(doc.documentElement);
+      // Pictures arrive after the text and move what is under them.
+      doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', fit));
+    };
+    frame.addEventListener('load', attach);
+    window.addEventListener('resize', fit);
+    if (frame.contentDocument?.readyState === 'complete') attach();
+    return () => {
+      frame.removeEventListener('load', attach);
+      window.removeEventListener('resize', fit);
+      observer?.disconnect();
+    };
+  }, [srcDoc, fit]);
+
+  return (
+    <iframe
+      ref={ref}
+      title={title}
+      srcDoc={srcDoc}
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      referrerPolicy="no-referrer"
+      className="block w-full rounded-md border border-border bg-white"
+      style={{ height }}
+    />
+  );
+}
