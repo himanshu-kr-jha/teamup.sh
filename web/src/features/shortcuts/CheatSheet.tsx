@@ -34,7 +34,7 @@ function Keys({ text }: { text: string }) {
 
 const COLUMNS: ShortcutSection[][] = [
   ['Anywhere', 'Go to', 'Drive'],
-  ['In a call', 'Tasks', 'Chat'],
+  ['In a call', 'Tasks', 'Chat', 'Mail'],
 ];
 
 function Row({ shortcut }: { shortcut: ShortcutInfo }) {
@@ -87,6 +87,8 @@ export function CheatSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               {column.map((name) => {
                 const section = SECTIONS.find((s) => s.name === name)!;
                 const rows = shown.filter((s) => s.section === name);
+                // Mail's keys are only for people with a mailbox.
+                if (rows.length === 0) return null;
                 const headingId = `shortcuts-${name.replace(/\s+/g, '-').toLowerCase()}`;
                 return (
                   <section key={name} aria-labelledby={headingId} className="min-w-0">
