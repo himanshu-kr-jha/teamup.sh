@@ -172,7 +172,7 @@ func TestBurstNotifiesOnce(t *testing.T) {
 	w := newWorld(t)
 	w.level(w.asha, LevelAll)
 	one := w.deliver(w.asha, "thread-1.eml", mailtest.EML{Subject: "Quarterly plan"})
-	two := w.deliver(w.asha, "thread-2.eml", mailtest.EML{Subject: "Re: Quarterly plan"})
+	two := w.deliver(w.asha, "thread-2.eml", mailtest.EML{Subject: "Re: Quarterly plan"}, one.ID)
 	if one.ThreadID != two.ThreadID {
 		t.Fatalf("one conversation: %s %s", one.ThreadID, two.ThreadID)
 	}

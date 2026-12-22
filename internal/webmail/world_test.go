@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -266,7 +267,7 @@ func subject(what string) string {
 // deliver hands a fixture to the engine's port 25 for a person, from outside
 // unless o says otherwise, with its own subject, and waits until it is in
 // their mailbox; it answers the message as the engine has it.
-func (w *world) deliver(user uuid.UUID, fixture string, o mailtest.EML) mailhost.Email {
+func (w *world) deliver(user uuid.UUID, fixture string, o mailtest.EML, skip ...string) mailhost.Email {
 	w.t.Helper()
 	if o.To == "" {
 		o.To = w.address(user)
@@ -278,12 +279,13 @@ func (w *world) deliver(user uuid.UUID, fixture string, o mailtest.EML) mailhost
 		o.Subject = subject(strings.TrimSuffix(fixture, ".eml"))
 	}
 	mailtest.DeliverEML(w.t, "testdata/"+fixture, o)
-	return w.arrived(user, o.Subject)
+	return w.arrived(user, o.Subject, skip...)
 }
 
 // arrived waits for a message whose subject is subject in a person's
-// mailbox.
-func (w *world) arrived(user uuid.UUID, subject string) mailhost.Email {
+// mailbox, other than the messages skip names (earlier ones with the same
+// subject).
+func (w *world) arrived(user uuid.UUID, subject string, skip ...string) mailhost.Email {
 	w.t.Helper()
 	acc := w.accountID(user)
 	var found mailhost.Email
@@ -299,7 +301,7 @@ func (w *world) arrived(user uuid.UUID, subject string) mailhost.Email {
 			w.t.Fatal(err)
 		}
 		for _, e := range heads {
-			if e.Subject == subject {
+			if e.Subject == subject && !slices.Contains(skip, e.ID) {
 				found = e
 				return true
 			}

@@ -108,7 +108,7 @@ func TestConversationIsOneThread(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	two := w.deliver(w.asha, "thread-2.eml", mailtest.EML{Subject: "Re: Quarterly plan"})
 	time.Sleep(1100 * time.Millisecond)
-	three := w.deliver(w.asha, "thread-3.eml", mailtest.EML{Subject: "Re: Quarterly plan"})
+	three := w.deliver(w.asha, "thread-3.eml", mailtest.EML{Subject: "Re: Quarterly plan"}, two.ID)
 	if one.ThreadID != two.ThreadID || two.ThreadID != three.ThreadID {
 		t.Fatalf("one thread in the engine: %s %s %s", one.ThreadID, two.ThreadID, three.ThreadID)
 	}
