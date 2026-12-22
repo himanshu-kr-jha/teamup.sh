@@ -33,11 +33,11 @@ type Prefs struct {
 }
 
 // PrefsChange is what PUT /api/mail/prefs changes: each field left out stays.
-// Trust adds one sender; TrustedSenders replaces them all.
+// TrustSender adds one sender; TrustedSenders replaces them all.
 type PrefsChange struct {
 	Level          *string   `json:"level"`
 	TrustedSenders *[]string `json:"trustedSenders"`
-	Trust          *string   `json:"trust"`
+	TrustSender    *string   `json:"trustSender"`
 }
 
 // needsMailbox is a person with no mailbox to set mail choices for.
@@ -134,8 +134,8 @@ func (s *Service) SetPrefs(ctx context.Context, orgID, userID uuid.UUID, c Prefs
 		}
 	}
 	var trust string
-	if c.Trust != nil {
-		a, err := sender(*c.Trust)
+	if c.TrustSender != nil {
+		a, err := sender(*c.TrustSender)
 		if err != nil {
 			return nil, err
 		}
