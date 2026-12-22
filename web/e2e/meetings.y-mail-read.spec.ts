@@ -106,7 +106,9 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await expect(bar.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
 
       const laptop = await as(SAM);
-      await laptop.page.goto('/chat');
+      await laptop.page.goto('/mail');
+      // There is nothing for them in Mail: they are sent back to Chat.
+      await expect(laptop.page).toHaveURL(/\/chat/);
       const main = laptop.page.getByRole('navigation', { name: 'Main' });
       await expect(main.getByRole('link', { name: 'Chat' })).toBeVisible();
       await expect(main.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
@@ -143,6 +145,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       const item = thread(laptop.page, subject);
       await expect(item).toBeVisible({ timeout: 30_000 });
       await expect(item).toHaveAttribute('data-unread', 'true');
+      await expect(item.getByTestId('mail-unread-dot')).toBeVisible();
       await expect(item).toContainText(SENDER);
       await expect(item).toContainText(`The plan is ready, ${word}.`);
       await expect(badge(laptop.page)).toHaveText('1');
@@ -166,6 +169,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await openConversation(laptop.page, subject);
       await expect(messageFrame(laptop.page).getByText(`The plan is ready, ${word}.`)).toBeVisible();
       await expect(item).toHaveAttribute('data-unread', 'false');
+      await expect(item.getByTestId('mail-unread-dot')).toHaveCount(0);
       await expect(badge(laptop.page)).toBeHidden();
       await shot(laptop.page, 'laptop-light-read');
       await openInbox(laptop.page);
@@ -259,9 +263,9 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
     });
 
     for (const move of [
-      { id: 'archive', button: 'Archive', folder: 'Archive' },
-      { id: 'trash', button: 'Move to trash', folder: 'Trash' },
-      { id: 'spam', button: 'Report spam', folder: 'Spam' },
+      { id: 'archive', button: 'Archive', folder: 'Archive', toast: 'Archived.' },
+      { id: 'trash', button: 'Move to trash', folder: 'Trash', toast: 'Moved to trash.' },
+      { id: 'spam', button: 'Report spam', folder: 'Spam', toast: 'Reported as spam.' },
     ]) {
       test(`MR-16: ${move.button} moves the conversation to ${move.folder}, with Undo`, async ({ as }) => {
         const { subject } = unique(`Move ${move.id}`);
@@ -275,6 +279,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
         // Gone from the Inbox, and Undo is offered.
         await expect(thread(page, subject)).toHaveCount(0);
         await expect(undo(page)).toBeVisible();
+        await expect(page.getByTestId('mail-undo')).toContainText(move.toast);
         await shot(page, `undo-${move.id}`);
 
         // Pressing it brings the conversation back to the Inbox, and the folder is empty of it.
@@ -373,7 +378,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
 
       // The conversation under the cursor is the one marked as selected.
       const index = async () => {
-        const marks = await threads(page).evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-current') === 'true'));
+        const marks = await threads(page).evaluateAll((rows) => rows.map((r) => r.getAttribute('data-cursor') === 'true'));
         return marks.indexOf(true);
       };
 
