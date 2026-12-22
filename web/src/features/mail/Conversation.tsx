@@ -274,7 +274,7 @@ export function Conversation({
   const [pictures, setPictures] = useState(false);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [known, setKnown] = useState<Set<string>>(new Set());
-  const { move, mark } = useMailMoves(box);
+  const { move, mark } = useMailMoves(box, folder);
 
   // Another conversation is a fresh start.
   useEffect(() => {
@@ -288,11 +288,11 @@ export function Conversation({
   }, [box, threadId]);
 
   const { data, error, isLoading, refetch } = useQuery({
-    queryKey: threadKey(box, threadId, pictures),
+    queryKey: threadKey(box, threadId, pictures, folder),
     queryFn: async () => {
       const key = `${box}/${threadId}`;
       const peek = opened.has(key);
-      const messages = await mailReadApi.thread(box, threadId, { peek, pictures });
+      const messages = await mailReadApi.thread(box, threadId, { peek, pictures, folder });
       if (!peek) {
         opened.add(key);
         // Opening read it, here and in IMAP: the list and the badge follow.
