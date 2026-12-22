@@ -277,6 +277,11 @@ func (w *world) deliver(user uuid.UUID, fixture string, o mailtest.EML, skip ...
 	}
 	if o.Subject == "" {
 		o.Subject = subject(strings.TrimSuffix(fixture, ".eml"))
+		// Its own Message-ID too, unless the test keeps the fixture's to
+		// thread it: two copies of one fixture are two conversations.
+		if o.MessageID == "" {
+			o.MessageID = "<" + uuid.NewString() + "@outside.test>"
+		}
 	}
 	mailtest.DeliverEML(w.t, "testdata/"+fixture, o)
 	return w.arrived(user, o.Subject, skip...)
@@ -346,6 +351,11 @@ func (w *world) keywords(user uuid.UUID, id string) map[string]bool {
 // handled.
 func (w *world) event(e mailhost.Email, to string, spam bool) {
 	w.t.Helper()
+	w.events([]mailhost.Event{ingest(e, to, spam)})
+}
+
+// ingest is the engine's event of a message taken for an address.
+func ingest(e mailhost.Email, to string, spam bool) mailhost.Event {
 	typ := "message-ingest.ham"
 	if spam {
 		typ = "message-ingest.spam"
@@ -355,9 +365,14 @@ func (w *world) event(e mailhost.Email, to string, spam bool) {
 		messageID = e.MessageID[0]
 	}
 	data, _ := json.Marshal(map[string]any{"accountId": 1, "to": []string{to}, "messageId": messageID, "size": e.Size})
-	body, _ := json.Marshal(map[string]any{"events": []mailhost.Event{{
-		ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Type: typ, Data: data,
-	}}})
+	return mailhost.Event{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Type: typ, Data: data}
+}
+
+// events posts a batch of the engine's events to the events route, signed
+// as the engine signs them, and waits for them to be handled.
+func (w *world) events(batch []mailhost.Event) {
+	w.t.Helper()
+	body, _ := json.Marshal(map[string]any{"events": batch})
 	r := gin.New()
 	mailsetup.RegisterEvents(r, w.setup, eventSecret)
 	req := httptest.NewRequest(http.MethodPost, "/internal/mail/events", bytes.NewReader(body))

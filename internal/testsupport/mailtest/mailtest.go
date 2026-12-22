@@ -366,6 +366,8 @@ type EML struct {
 	// Verdict is Ham or Spam to ask the test engine's spam filter for that
 	// verdict (the X-Teamup-Test header), "" to leave it to the filter.
 	Verdict string
+	// MessageID, when set, replaces the fixture's Message-ID.
+	MessageID string
 }
 
 // DeliverEML hands the .eml file at path (relative to the test's package, such
@@ -417,6 +419,8 @@ func withAddresses(t testing.TB, path string, raw []byte, o EML) []byte {
 			lines[i] = "To: " + o.To
 		case o.Subject != "" && hasHeader(line, "Subject"):
 			lines[i] = "Subject: " + o.Subject
+		case o.MessageID != "" && hasHeader(line, "Message-ID"):
+			lines[i] = "Message-ID: " + o.MessageID
 		}
 	}
 	if o.Verdict != "" {

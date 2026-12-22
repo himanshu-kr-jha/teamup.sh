@@ -168,13 +168,68 @@ func TestPicturesShownWhenAsked(t *testing.T) {
 }
 
 func TestTrustedSenderPicturesShown(t *testing.T) {
-	m := shown(t, false, map[string]bool{"renewals@outside.test": true})
-	if !strings.Contains(m.HTML, `src="https://images.example.com/x.png"`) || m.HasOutsidePictures {
-		t.Errorf("a trusted sender's pictures show at once: %s", m.HTML)
+	box := uuid.MustParse("11111111-2222-3333-4444-555555555555")
+	trusted := map[string]bool{"renewals@outside.test": true}
+	// As the engine takes it from outside: DMARC passed for the From domain.
+	e := fixtureEmail(t, "html-dangerous.eml")
+	e.Received = []string{"from mx.outside.test by mail.example.test"}
+	e.AuthResults = []string{"mail.example.test; spf=pass smtp.mailfrom=outside.test; dmarc=pass header.from=outside.test policy.dmarc=reject"}
+	m := (&Service{}).message(box, e, false, trusted)
+	if !m.SenderVerified || !strings.Contains(m.HTML, `src="https://images.example.com/x.png"`) || m.HasOutsidePictures {
+		t.Errorf("a trusted, vouched-for sender's pictures show at once: %v %s", m.SenderVerified, m.HTML)
 	}
-	m = shown(t, false, map[string]bool{"someone@else.test": true})
+	m = (&Service{}).message(box, e, false, map[string]bool{"someone@else.test": true})
 	if strings.Contains(m.HTML, "images.example.com") {
 		t.Errorf("another sender's trust does not count: %s", m.HTML)
+	}
+	// The same From header with no DMARC pass may be anybody's: its pictures
+	// stay held back however the address is trusted.
+	for _, ar := range []string{
+		"mail.example.test; spf=none smtp.mailfrom=outside.test; dmarc=none header.from=outside.test",
+		"mail.example.test; dmarc=fail header.from=outside.test",
+		"mail.example.test; dmarc=pass header.from=other.test",
+	} {
+		e.AuthResults = []string{ar, "forged.example; dmarc=pass header.from=outside.test"}
+		m = (&Service{}).message(box, e, false, trusted)
+		if m.SenderVerified || strings.Contains(m.HTML, "images.example.com") || !m.HasOutsidePictures {
+			t.Errorf("not vouched for by %q: %v %s", ar, m.SenderVerified, m.HTML)
+		}
+	}
+	// A message that never came over SMTP from outside is the server's own.
+	e.AuthResults, e.Received = nil, nil
+	if !senderVerified(e) {
+		t.Error("mail handed in by an account of the server is vouched for")
+	}
+}
+
+// Every other way HTML could load something from outside is blocked too.
+func TestCleanBlocksEveryWayOut(t *testing.T) {
+	for _, h := range []string{
+		`<img src="HTTPS://evil.example/a.png">`,
+		`<img src="//evil.example/a.png">`,
+		`<img src="/\evil.example/a.png">`,
+		`<img srcset="https://evil.example/a.png 2x" alt="x">`,
+		`<img src="cid:none" srcset="https://evil.example/a.png 2x">`,
+		`<table background="https://evil.example/a.png"><tr><td background="https://evil.example/b.png">x</td></tr></table>`,
+		`<div style="background:url(https://evil.example/a.png);color:red">x</div>`,
+		`<p style="background-image: url('https://evil.example/c.png')">y</p>`,
+		`<svg><image href="https://evil.example/a.png"/></svg>`,
+		`<noscript><img src="https://evil.example/a.png"></noscript>`,
+		`<base href="https://evil.example/"><img src="a.png">`,
+		`<meta http-equiv="refresh" content="0;url=https://evil.example/">hi`,
+		`<head><style>body{background:url(https://evil.example/s.png)}</style></head><body>z</body>`,
+		`<link rel="stylesheet" href="https://evil.example/s.css">`,
+		`<video poster="https://evil.example/p.png"></video><audio src="https://evil.example/a.mp3"></audio>`,
+		`<iframe src="https://evil.example/"></iframe><object data="https://evil.example/o"></object>`,
+	} {
+		out, _ := Clean(h, CleanOptions{})
+		if strings.Contains(strings.ToLower(out), "evil.example") {
+			t.Errorf("%s came out as %s", h, out)
+		}
+	}
+	// Asked for, a picture's own address is kept, in any case of scheme.
+	if out, _ := Clean(`<img src="HTTPS://pics.example/a.png">`, CleanOptions{Pictures: true}); !strings.Contains(out, "pics.example") {
+		t.Errorf("shown when asked: %s", out)
 	}
 }
 
