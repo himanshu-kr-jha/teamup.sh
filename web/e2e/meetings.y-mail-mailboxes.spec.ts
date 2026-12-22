@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
+import { MAIL_HOST, ours, provenDomain } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
 
@@ -18,19 +19,10 @@ const MIA = { key: 'mia-mailadmin', name: 'Mia Mailadmin', email: 'mia.mailadmin
 const ASHA = { key: 'asha-patel', name: 'Asha Patel', email: 'asha.patel@e2e.test', password: PASSWORD };
 const RAVI = { key: 'ravi-kumar', name: 'Ravi Kumar', email: 'ravi.kumar@e2e.test', password: PASSWORD };
 const DOMAIN = `e2e-${Date.now().toString(36)}.test`;
-const FAKEDNS = process.env.E2E_FAKEDNS_API ?? 'http://127.0.0.1:55477';
-// The server under test's mail host name and public address (web/e2e/run.sh).
-const MAIL_HOST = 'mail.e2e.test';
-const PUBLIC_IP = '192.0.2.10';
 
 const ASHA_LOCAL = 'asha';
 const RAVI_LOCAL = 'ravi.k';
 const MX_SENTENCE = `Point MX for ${DOMAIN} to ${MAIL_HOST}. Until you do, mail keeps going where it goes today.`;
-
-async function dns(record: { type: string; name: string; values?: string[]; parts?: string[] }) {
-  const res = await fetch(`${FAKEDNS}/records`, { method: 'POST', body: JSON.stringify(record) });
-  if (!res.ok) throw new Error(`fakedns: ${res.status} ${await res.text()}`);
-}
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/mail-mailboxes-${name}.png`, fullPage: true });
 
@@ -47,61 +39,6 @@ async function openSettingsMail(page: Page) {
   await page.goto('/settings?tab=mail');
   await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('mail-card')).toBeVisible();
-}
-
-interface Domain {
-  id: string;
-  name: string;
-  primary: boolean;
-  verified: boolean;
-  verifyName: string;
-  verifyValue: string;
-  checks: Array<{ record: string; state: string; expected: string }>;
-}
-
-async function ours(api: Api): Promise<Domain> {
-  const { domains } = await api.get<{ domains: Domain[] }>('/mail/admin/domains');
-  const d = domains.find((x) => x.name === DOMAIN);
-  if (!d) throw new Error(`${DOMAIN} is not listed`);
-  return d;
-}
-
-/** Adds the domain, proves it, publishes every record the checks expect and checks again until they are green. */
-async function provenDomain(api: Api) {
-  const added = await api.post<Domain>('/mail/admin/domains', { name: DOMAIN });
-  await dns({ type: 'TXT', name: added.verifyName, values: [added.verifyValue] });
-  await api.post(`/mail/admin/domains/${added.id}/verify`);
-  if (!(await ours(api)).primary) await api.put(`/mail/admin/domains/${added.id}/primary`, {});
-
-  // The DKIM keys are the engine's, so its check carries them once the engine has the domain.
-  let dkim = '';
-  await expect
-    .poll(async () => (dkim = (await ours(api)).checks.find((c) => c.record === 'dkim')?.expected ?? ''), { timeout: 30_000 })
-    .not.toBe('');
-  await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
-  await dns({ type: 'PTR', name: PUBLIC_IP, values: [MAIL_HOST] });
-  await dns({ type: 'TXT', name: DOMAIN, values: [`v=spf1 ip4:${PUBLIC_IP} ~all`] });
-  await dns({ type: 'TXT', name: `_dmarc.${DOMAIN}`, values: ['v=DMARC1; p=quarantine'] });
-  for (const line of dkim.split('\n')) {
-    const m = /^TXT (\S+) = (.+)$/.exec(line.trim());
-    if (!m) throw new Error(`a DKIM line the spec cannot read: ${line}`);
-    const value = m[2];
-    await dns({ type: 'TXT', name: m[1], parts: value.length > 255 ? [value.slice(0, 255), value.slice(255)] : [value] });
-  }
-  // Check again waits 10 seconds after the last check (the verify was one).
-  await expect
-    .poll(
-      async () => {
-        const status = await api.status('post', `/mail/admin/domains/${added.id}/check`);
-        if (status !== 200) return 'waiting';
-        const d = await ours(api);
-        return ['verify', 'host', 'ptr', 'spf', 'dkim', 'dmarc']
-          .map((r) => `${r}:${d.checks.find((c) => c.record === r)?.state}`)
-          .join(' ');
-      },
-      { timeout: 60_000, intervals: [2_000, 5_000, 11_000] }
-    )
-    .toBe('verify:ok host:ok ptr:ok spf:ok dkim:ok dmarc:ok');
 }
 
 test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
@@ -123,13 +60,13 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
     if (!role) role = await owner.post('/roles', { name: 'Mailroom', permissions: ['mail.manage'] });
     await owner.call('post', `/users/${miaId}/roles`, { roleId: role!.id }, [200, 201, 204, 409]);
     mia = await apiAs(MIA);
-    await provenDomain(mia);
+    await provenDomain(mia, DOMAIN);
   });
 
   test.afterAll(async () => {
     // Leave the server as other specs expect it: no mailboxes, no domain.
     await mia.post('/mail/admin/mailboxes/turn-off').catch(() => undefined);
-    await ours(mia)
+    await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);
     await Promise.all([owner.dispose(), mia.dispose()]);

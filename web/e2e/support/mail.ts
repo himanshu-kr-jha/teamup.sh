@@ -1,0 +1,283 @@
+import { connect } from 'node:net';
+import { expect } from '@playwright/test';
+import type { Api } from './api';
+import { apiAs, ensureMember, sql } from './meetings';
+import { PASSWORD } from './people';
+
+// What the TeamUp Mail specs share: the domain they prove, the person who may
+// turn mailboxes on, mail delivered to the test engine over SMTP as a server
+// outside would, and clearing the engine again so that mailboxes can be turned
+// off (which is allowed only while no mailbox holds mail).
+
+const FAKEDNS = process.env.E2E_FAKEDNS_API ?? 'http://127.0.0.1:55477';
+// The server under test's mail host name and public address (web/e2e/run.sh).
+export const MAIL_HOST = 'mail.e2e.test';
+export const PUBLIC_IP = '192.0.2.10';
+
+export const MAIL_ADMIN = { key: 'mia-mailadmin', name: 'Mia Mailadmin', email: 'mia.mailadmin@e2e.test', password: PASSWORD };
+
+export async function dns(record: { type: string; name: string; values?: string[]; parts?: string[] }) {
+  const res = await fetch(`${FAKEDNS}/records`, { method: 'POST', body: JSON.stringify(record) });
+  if (!res.ok) throw new Error(`fakedns: ${res.status} ${await res.text()}`);
+}
+
+export interface Domain {
+  id: string;
+  name: string;
+  primary: boolean;
+  verified: boolean;
+  verifyName: string;
+  verifyValue: string;
+  checks: Array<{ record: string; state: string; expected: string }>;
+}
+
+export async function ours(api: Api, domain: string): Promise<Domain> {
+  const { domains } = await api.get<{ domains: Domain[] }>('/mail/admin/domains');
+  const d = domains.find((x) => x.name === domain);
+  if (!d) throw new Error(`${domain} is not listed`);
+  return d;
+}
+
+/** Signs in the person who manages mail: Mia Mailadmin, through a role of her own and nothing else. */
+export async function mailAdmin(): Promise<Api> {
+  const miaId = await ensureMember(MAIL_ADMIN);
+  const owner = await apiAs('owner');
+  try {
+    const { roles } = await owner.get<{ roles: Array<{ id: string; name: string }> }>('/roles');
+    let role = roles.find((r) => r.name === 'Mailroom');
+    if (!role) role = await owner.post('/roles', { name: 'Mailroom', permissions: ['mail.manage'] });
+    await owner.call('post', `/users/${miaId}/roles`, { roleId: role!.id }, [200, 201, 204, 409]);
+  } finally {
+    await owner.dispose();
+  }
+  return apiAs(MAIL_ADMIN);
+}
+
+/** Adds the domain, proves it, publishes every record the checks expect and checks again until they are green. */
+export async function provenDomain(api: Api, domain: string) {
+  const added = await api.post<Domain>('/mail/admin/domains', { name: domain });
+  await dns({ type: 'TXT', name: added.verifyName, values: [added.verifyValue] });
+  await api.post(`/mail/admin/domains/${added.id}/verify`);
+  if (!(await ours(api, domain)).primary) await api.put(`/mail/admin/domains/${added.id}/primary`, {});
+
+  // The DKIM keys are the engine's, so its check carries them once the engine has the domain.
+  let dkim = '';
+  await expect
+    .poll(async () => (dkim = (await ours(api, domain)).checks.find((c) => c.record === 'dkim')?.expected ?? ''), { timeout: 30_000 })
+    .not.toBe('');
+  await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
+  await dns({ type: 'PTR', name: PUBLIC_IP, values: [MAIL_HOST] });
+  await dns({ type: 'TXT', name: domain, values: [`v=spf1 ip4:${PUBLIC_IP} ~all`] });
+  await dns({ type: 'TXT', name: `_dmarc.${domain}`, values: ['v=DMARC1; p=quarantine'] });
+  for (const line of dkim.split('\n')) {
+    const m = /^TXT (\S+) = (.+)$/.exec(line.trim());
+    if (!m) throw new Error(`a DKIM line the spec cannot read: ${line}`);
+    const value = m[2];
+    await dns({ type: 'TXT', name: m[1], parts: value.length > 255 ? [value.slice(0, 255), value.slice(255)] : [value] });
+  }
+  // Check again waits 10 seconds after the last check (the verify was one).
+  await expect
+    .poll(
+      async () => {
+        const status = await api.status('post', `/mail/admin/domains/${added.id}/check`);
+        if (status !== 200) return 'waiting';
+        const d = await ours(api, domain);
+        return ['verify', 'host', 'ptr', 'spf', 'dkim', 'dmarc']
+          .map((r) => `${r}:${d.checks.find((c) => c.record === r)?.state}`)
+          .join(' ');
+      },
+      { timeout: 60_000, intervals: [2_000, 5_000, 11_000] }
+    )
+    .toBe('verify:ok host:ok ptr:ok spf:ok dkim:ok dmarc:ok');
+}
+
+// ---------------------------------------------------------------------------
+// Delivering mail, as a server outside would.
+
+export interface Outside {
+  /** The sender's name, which is what TeamUp shows ("Message from <name>"). */
+  name: string;
+  address: string;
+}
+
+export interface Message {
+  to: string;
+  from?: Outside;
+  subject: string;
+  text: string;
+  /** When given, the message is multipart/alternative with this as its HTML part. */
+  html?: string;
+}
+
+export const OUTSIDE: Outside = { name: 'Priya Outside', address: 'priya@outside.test' };
+
+let counter = 0;
+
+function wire(m: Message): string {
+  const from = m.from ?? OUTSIDE;
+  const id = `<${Date.now().toString(36)}.${(counter++).toString(36)}.${Math.random().toString(36).slice(2, 8)}@outside.test>`;
+  const head = [
+    `From: "${from.name}" <${from.address}>`,
+    `To: ${m.to}`,
+    `Subject: ${m.subject}`,
+    `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+    `Message-ID: ${id}`,
+    'MIME-Version: 1.0',
+    // The test engine's spam filter calls a message with this header ham, whatever the internet's DNS says of the sender.
+    'X-Teamup-Test: ham',
+  ];
+  let body: string[];
+  if (m.html) {
+    const boundary = `b-${Math.random().toString(36).slice(2, 12)}`;
+    head.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+    body = [
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      m.text,
+      `--${boundary}`,
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      m.html,
+      `--${boundary}--`,
+    ];
+  } else {
+    head.push('Content-Type: text/plain; charset=utf-8');
+    body = [m.text];
+  }
+  return [...head, '', ...body].join('\r\n') + '\r\n';
+}
+
+/** Speaks SMTP to the test engine's port 25 and answers the first refusal (a reply of 4xx or 5xx), or '' once the message is accepted. */
+function smtp(from: string, to: string, data: string): Promise<string> {
+  const port = Number(process.env.E2E_STALWART_SMTP_PORT);
+  if (!port) throw new Error('E2E_STALWART_SMTP_PORT is not set; run through web/e2e/run-meetings.sh with the test services');
+  const steps: Array<{ send: string | null; want: string }> = [
+    { send: null, want: '220' },
+    { send: 'EHLO mx.outside.test', want: '250' },
+    { send: `MAIL FROM:<${from}>`, want: '250' },
+    { send: `RCPT TO:<${to}>`, want: '250' },
+    { send: 'DATA', want: '354' },
+    // Lines that start with a dot are doubled (RFC 5321, 4.5.2); a line of one dot ends the data.
+    { send: data.replace(/^\./gm, '..') + '.', want: '250' },
+    { send: 'QUIT', want: '221' },
+  ];
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    socket.setTimeout(20_000, () => socket.destroy(new Error('the test engine did not answer on its SMTP port')));
+    socket.setEncoding('utf8');
+    let step = 0;
+    let buffer = '';
+    let done = false;
+    const finish = (refusal: string) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(refusal);
+    };
+    socket.on('error', (e) => {
+      if (!done) {
+        done = true;
+        reject(e);
+      }
+    });
+    socket.on('close', () => finish(step >= steps.length ? '' : `the connection closed at step ${step}`));
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
+      // A reply ends at a line whose fourth character is a space ("250 OK"), not a dash ("250-SIZE").
+      for (;;) {
+        const lines = buffer.split('\r\n');
+        const partial = lines.pop() ?? ''; // the line still arriving
+        const last = lines.findIndex((l) => /^\d{3} /.test(l));
+        if (last < 0) return;
+        const reply = lines.slice(0, last + 1).join('\n');
+        buffer = [...lines.slice(last + 1), partial].join('\r\n');
+        if (!reply.startsWith(steps[step].want)) return finish(reply);
+        step++;
+        if (step >= steps.length) return finish('');
+        const next = steps[step].send;
+        if (next !== null) socket.write(next + '\r\n');
+      }
+    });
+  });
+}
+
+/** Hands one message to the engine as a server outside would, and answers the engine's refusal ('' when it took it). */
+export function send(m: Message): Promise<string> {
+  return smtp((m.from ?? OUTSIDE).address, m.to, wire(m));
+}
+
+/**
+ * Delivers a message and waits until the engine takes it. A mailbox's account is made by the engine a moment
+ * after mailboxes are turned on, and until it is there the address is refused, so a refusal is tried again.
+ */
+export async function deliver(m: Message): Promise<void> {
+  await expect
+    .poll(() => send(m), { message: `the engine takes mail for ${m.to}`, timeout: 45_000, intervals: [500, 1_000, 2_000] })
+    .toBe('');
+}
+
+// ---------------------------------------------------------------------------
+// Clearing the engine.
+
+async function jmap(accountId: string, calls: Array<[string, Record<string, unknown>, string]>) {
+  const url = process.env.TEAMUP_TEST_STALWART_URL;
+  const secret = process.env.TEAMUP_TEST_STALWART_SECRET;
+  if (!url || !secret) throw new Error('TEAMUP_TEST_STALWART_URL and TEAMUP_TEST_STALWART_SECRET are not set; run through the test services');
+  const res = await fetch(`${url}/jmap/`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${Buffer.from(`teamup-engine:${secret}`).toString('base64')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
+      methodCalls: calls.map(([name, args, id]) => [name, { accountId, ...args }, id]),
+    }),
+  });
+  if (!res.ok) throw new Error(`the engine answered ${res.status}: ${await res.text()}`);
+  return (await res.json()) as { methodResponses: Array<[string, any, string]> };
+}
+
+const inList = (ids: string[]) => ids.map((id) => `'${id}'`).join(',');
+
+/** The engine's account ids of these people's mailboxes, or of every mailbox (fewer until the outbox has made them). */
+function engineIds(userIds?: string[]): string[] {
+  const who = userIds ? `AND user_id IN (${inList(userIds)})` : '';
+  const out = sql(`SELECT engine_id FROM mailboxes WHERE state <> 'closed' AND engine_id IS NOT NULL ${who}`);
+  return out ? out.split('\n') : [];
+}
+
+/** Waits until the engine has an account for every one of these people. */
+export async function mailboxesReady(userIds: string[]) {
+  await expect.poll(() => engineIds(userIds).length, { message: 'the engine has made their accounts', timeout: 45_000 }).toBe(userIds.length);
+}
+
+/** Deletes every message in these people's mailboxes (everybody's when none are named), straight in the engine, so that a test starts from an empty Inbox. */
+export async function clearMail(userIds?: string[]) {
+  for (const accountId of engineIds(userIds)) {
+    for (let round = 0; round < 10; round++) {
+      const found = await jmap(accountId, [['Email/query', { limit: 200 }, 'q']]);
+      const ids: string[] = found.methodResponses[0][1].ids ?? [];
+      if (ids.length === 0) break;
+      const done = await jmap(accountId, [['Email/set', { destroy: ids }, 'd']]);
+      const kept = done.methodResponses[0][1].notDestroyed ?? {};
+      if (Object.keys(kept).length > 0) throw new Error(`the engine kept messages: ${JSON.stringify(kept)}`);
+    }
+  }
+}
+
+/**
+ * Leaves the server as other specs expect it: no mail, no mailboxes. Turning mailboxes off is refused while any
+ * mailbox holds mail, by the engine's own count and by TeamUp's last measure of it (taken after each delivery,
+ * and otherwise every hour), so the mail goes first and the stale measure is reset until the engine agrees.
+ */
+export async function turnMailboxesOff(admin: Api) {
+  await clearMail();
+  await expect
+    .poll(
+      async () => {
+        sql(`UPDATE mail_usage SET bytes = 0`);
+        return admin.status('post', '/mail/admin/mailboxes/turn-off');
+      },
+      { message: 'mailboxes turn off once no mailbox holds mail', timeout: 45_000, intervals: [500, 1_000, 2_000] }
+    )
+    .toBe(200);
+}
