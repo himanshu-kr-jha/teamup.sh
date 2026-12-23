@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, PenLine, Search, Trash2, X } from 'lucide-react';
+import { Switch } from '@/shared/components/ui/switch';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { cn } from '@/shared/utils/cn';
@@ -15,6 +16,7 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
+import { isShared } from './shared';
 import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
@@ -90,6 +92,38 @@ function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string)
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "Notify me about new mail here": nobody is told about a shared inbox until they switch this on. */
+function WatchSwitch({ box }: { box: { id: string; watching?: boolean } }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const id = useId();
+  const [on, setOn] = useState(!!box.watching);
+  const [busy, setBusy] = useState(false);
+  // The server's answer wins when the list of boxes comes again.
+  useEffect(() => setOn(!!box.watching), [box.watching]);
+  const change = async (next: boolean) => {
+    setOn(next);
+    setBusy(true);
+    try {
+      await mailReadApi.watch(box.id, next);
+      await client.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
+    } catch (err) {
+      setOn(!next);
+      toast.error(mailError(err, 'Could not change that.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer text-sm">
+        Notify me about new mail here
+      </label>
+      <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} />
     </div>
   );
 }
@@ -174,7 +208,7 @@ export function MailPage() {
       </div>
     );
   }
-  const own = boxes.data[0];
+  const own = boxes.data.find((b) => !isShared(b)) ?? boxes.data[0];
   if (!own) return <Navigate to="/chat" replace />;
   if (!boxParam || !isFolderRole(folderParam)) {
     return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
@@ -185,7 +219,7 @@ export function MailPage() {
   return (
     <MailScreen
       box={box.id}
-      folders={box.folders}
+      boxes={boxes.data}
       folder={folderParam}
       threadId={threadId}
       q={q}
@@ -206,14 +240,14 @@ export function MailPage() {
 
 function MailScreen({
   box,
-  folders,
+  boxes,
   folder,
   threadId,
   q,
   onSearch,
 }: {
   box: string;
-  folders: NonNullable<ReturnType<typeof useMailBoxes>['data']>[number]['folders'];
+  boxes: NonNullable<ReturnType<typeof useMailBoxes>['data']>;
   folder: FolderRole;
   threadId?: string;
   q: string;
@@ -225,6 +259,8 @@ function MailScreen({
   const { compose } = useOpenCompose(box);
   const write = useCallback(() => void compose(), [compose]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const here = boxes.find((b) => b.id === box);
+  const watchBox = isShared(here) ? here : undefined;
 
   const list = useInfiniteQuery({
     queryKey: [...MAIL_KEYS.threads, box, folder, q],
@@ -324,8 +360,9 @@ function MailScreen({
     <div className="relative flex h-full min-h-0 bg-background" data-testid="mail-page">
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
-        <FolderNav box={box} folders={folders} q={q} onCompose={write} />
+        <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
+          {watchBox && <WatchSwitch box={watchBox} />}
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
           {folder === 'trash' && items.length > 0 && !q && <EmptyTrash box={box} />}
           <ThreadList

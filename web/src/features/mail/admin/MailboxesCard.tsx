@@ -25,7 +25,7 @@ import {
 const RELEASE_WORDS = 'Give this address to somebody else. Mail sent to it will go to them from now on.';
 
 /** A local part's field with the domain beside it, as one box: "asha.patel" "@example.com". */
-function AddressField({
+export function AddressField({
   id,
   label,
   value,

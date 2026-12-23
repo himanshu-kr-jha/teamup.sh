@@ -1,12 +1,13 @@
 import { useId } from 'react';
-import { NavLink } from 'react-router-dom';
-import { Archive, FileText, Inbox, MailX, PenLine, Send, Trash2, type LucideIcon } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { Archive, ChevronDown, FileText, Inbox, MailX, PenLine, Send, Trash2, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
-import type { MailFolder } from './readApi';
+import type { MailBox, MailFolder } from './readApi';
+import { isShared } from './shared';
 
 const ICONS: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
@@ -17,7 +18,23 @@ const ICONS: Record<FolderRole, LucideIcon> = {
   trash: Trash2,
 };
 
-function FolderLink({ box, role, folder, q }: { box: string; role: FolderRole; folder?: MailFolder; q: string }) {
+/** What a screen reader hears for a folder: nested under a shared inbox, it says whose. */
+function FolderLink({
+  box,
+  role,
+  folder,
+  q,
+  of,
+  nested,
+}: {
+  box: string;
+  role: FolderRole;
+  folder?: MailFolder;
+  q: string;
+  /** The shared inbox it belongs to, said in words so two Inboxes are never one name. */
+  of?: string;
+  nested?: boolean;
+}) {
   const Icon = ICONS[role];
   const id = useId();
   // Spam never counts as unread; Drafts and the rest show no number either.
@@ -25,11 +42,12 @@ function FolderLink({ box, role, folder, q }: { box: string; role: FolderRole; f
   return (
     <NavLink
       to={mailHref(box, role, undefined, q)}
-      aria-label={FOLDER_LABEL[role]}
+      aria-label={of ? `${FOLDER_LABEL[role]} of ${of}` : FOLDER_LABEL[role]}
       aria-describedby={unread > 0 ? id : undefined}
       className={({ isActive }) =>
         cn(
           'flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors lg:w-full lg:rounded-lg lg:border-transparent lg:py-2',
+          nested && 'lg:py-1.5 lg:pl-8',
           isActive
             ? 'border-primary/30 bg-primary/10 text-primary lg:bg-primary lg:text-primary-foreground'
             : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground lg:border-transparent'
@@ -52,12 +70,102 @@ function FolderLink({ box, role, folder, q }: { box: string; role: FolderRole; f
   );
 }
 
+function folders(box: MailBox | undefined, q: string, of?: string, nested?: boolean) {
+  return FOLDER_ROLES.map((role) => (
+    <FolderLink key={role} box={box?.id ?? ''} role={role} folder={box?.folders.find((f) => f.role === role)} q={q} of={of} nested={nested} />
+  ));
+}
+
+const inboxUnread = (b: MailBox) => b.folders.find((f) => f.role === 'inbox')?.unread ?? 0;
+
+/** A shared inbox in the column: its name, its unread count, and its folders under it while it is the one open. */
+function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string }) {
+  const id = useId();
+  const unread = inboxUnread(box);
+  const name = box.name || box.address || 'Shared inbox';
+  return (
+    <li className="space-y-1">
+      <NavLink
+        to={mailHref(box.id, 'inbox', undefined, q)}
+        aria-current={open ? 'true' : undefined}
+        aria-describedby={unread > 0 ? id : undefined}
+        data-testid="shared-box"
+        className={cn(
+          'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+          open ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+        )}
+      >
+        <UsersRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {unread > 0 && (
+          <>
+            <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums text-primary" aria-hidden="true">
+              {badgeText(unread)}
+            </span>
+            <span id={id} className="sr-only">
+              {unread} unread
+            </span>
+          </>
+        )}
+      </NavLink>
+      {open && <div className="space-y-1">{folders(box, q, name, true)}</div>}
+    </li>
+  );
+}
+
+/** On a phone: which mailbox is open, and the way to another. A native select, so the phone's own picker opens. */
+function BoxPicker({ boxes, current, q }: { boxes: MailBox[]; current: MailBox; q: string }) {
+  const navigate = useNavigate();
+  const own = boxes.find((b) => !isShared(b));
+  const text = (b: MailBox) => {
+    const unread = inboxUnread(b);
+    const name = isShared(b) ? b.name || b.address || 'Shared inbox' : 'My mail';
+    return unread > 0 ? `${name} (${unread})` : name;
+  };
+  return (
+    <div className="relative shrink-0">
+      <select
+        aria-label="Mailbox"
+        data-testid="box-picker"
+        value={current.id}
+        onChange={(e) => void navigate(mailHref(e.target.value, 'inbox', undefined, q))}
+        className="h-9 max-w-[12rem] appearance-none truncate rounded-full border border-primary/30 bg-card py-1.5 pl-3 pr-8 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {own && <option value={own.id}>{text(own)}</option>}
+        <optgroup label="Shared">
+          {boxes.filter(isShared).map((b) => (
+            <option key={b.id} value={b.id}>
+              {text(b)}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+    </div>
+  );
+}
+
 /**
  * The six folders: a row of chips under the header on a phone, a column on
  * the left of a laptop. One element for both, so there is never a second
- * "Inbox" for a screen reader to find.
+ * "Inbox" for a screen reader to find. Shared inboxes come under the person's
+ * own folders on a laptop, and in a picker before the chips on a phone.
  */
-export function FolderNav({ box, folders, q, onCompose }: { box: string; folders: MailFolder[] | undefined; q: string; onCompose: () => void }) {
+export function FolderNav({
+  box,
+  boxes,
+  q,
+  onCompose,
+}: {
+  box: string;
+  boxes: MailBox[];
+  q: string;
+  onCompose: () => void;
+}) {
+  const current = boxes.find((b) => b.id === box) ?? boxes[0];
+  const own = boxes.find((b) => !isShared(b)) ?? boxes[0];
+  const shared = boxes.filter(isShared);
+
   return (
     <nav
       aria-label="Mail folders"
@@ -68,9 +176,27 @@ export function FolderNav({ box, folders, q, onCompose }: { box: string; folders
         <PenLine className="h-4 w-4" aria-hidden="true" />
         Compose
       </Button>
-      {FOLDER_ROLES.map((role) => (
-        <FolderLink key={role} box={box} role={role} folder={folders?.find((f) => f.role === role)} q={q} />
-      ))}
+      {shared.length === 0 ? (
+        folders(current, q)
+      ) : (
+        <>
+          {/* A phone: the picker, then the open mailbox's folders. */}
+          <div className="contents lg:hidden">
+            {current && <BoxPicker boxes={boxes} current={current} q={q} />}
+            {folders(current, q, isShared(current) ? current?.name || current?.address : undefined)}
+          </div>
+          {/* A laptop: the person's own folders, then the shared inboxes. */}
+          <div className="hidden lg:contents">
+            {folders(own, q)}
+            <h2 className="mt-4 px-3 pb-1 text-xs font-semibold text-muted-foreground">Shared</h2>
+            <ul className="space-y-1">
+              {shared.map((b) => (
+                <SharedEntry key={b.id} box={b} open={b.id === box} q={q} />
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
     </nav>
   );
 }

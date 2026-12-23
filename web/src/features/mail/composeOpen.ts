@@ -1,10 +1,12 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useToast } from '@/shared/hooks/useToast';
 import { tidyStart } from './compose';
 import { composeApi, peopleAsRecipients, recipientsOf } from './composeApi';
 import { useCompose } from './composeStore';
 import { type MailMessage } from './list';
-import { mailError } from './readApi';
+import { fromChoices, isShared, mayAnswer } from './shared';
+import { mailError, useMailBoxes } from './readApi';
+import { useMailMe } from './api';
 import { sanitizeHtml } from './sanitize';
 
 export type Answer = 'reply' | 'all' | 'forward';
@@ -16,18 +18,30 @@ export type Answer = 'reply' | 'all' | 'forward';
  */
 export function useOpenCompose(box: string) {
   const toast = useToast();
+  const loaded = useMailBoxes().data;
+  const boxes = useMemo(() => loaded ?? [], [loaded]);
+  const here = boxes.find((b) => b.id === box);
+  const own = boxes.find((b) => !isShared(b));
+  const me = useMailMe().data;
+  const mine = useMemo(() => (me?.on === true ? me.addresses.map((a) => a.address) : []), [me]);
 
   const compose = useCallback(
     async (kind?: Answer, message?: MailMessage) => {
+      // An answer is made in the box its message is in, and only with the right to. A new message is
+      // the person's own, from their address or from a shared address they may reply as.
+      if (kind && !mayAnswer(here)) return;
+      const via = !kind && own ? own.id : box;
       try {
-        const start = await composeApi.start(box, kind && message ? { message: message.id, mode: kind } : undefined);
+        const start = await composeApi.start(via, kind && message ? { message: message.id, mode: kind } : undefined);
+        const options = fromChoices([...start.fromOptions, ...mine.filter((a) => !start.fromOptions.some((o) => o.toLowerCase() === a.toLowerCase()))], boxes);
+        const asShared = isShared(here) && here?.role === 'reply' && here.address ? here.address : '';
         useCompose.getState().open({
-          box,
+          box: via,
           html: tidyStart(sanitizeHtml(start.html), start.signature),
           quoted: !!kind,
           signature: start.signature,
-          from: '',
-          fromOptions: start.fromOptions,
+          from: asShared && options.some((a) => a.toLowerCase() === asShared.toLowerCase()) ? asShared : '',
+          fromOptions: options,
           orgDomains: start.orgDomains,
           ...(start.maxAttachmentBytes > 0 ? { limit: start.maxAttachmentBytes } : {}),
           to: peopleAsRecipients(start.to),
@@ -43,7 +57,7 @@ export function useOpenCompose(box: string) {
         toast.error(mailError(err, 'Could not start a new message.'));
       }
     },
-    [box, toast]
+    [box, toast, boxes, here, own, mine]
   );
 
   return { compose };
