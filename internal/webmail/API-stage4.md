@@ -18,8 +18,8 @@ type DraftBody = {
   subject: string;
   html: string;             // the composer's HTML; cleaned by the server's allow-list
   inReplyTo?: string;       // the JMAP id of the message replied to (sets In-Reply-To and References)
-  forwardOf?: string;       // the JMAP id of the message forwarded: its attachments go along, each once
-  attachments: Attached[];  // from an upload or from Drive, as those routes answered them
+  forwardOf?: string;       // the JMAP id of the message forwarded (of this mailbox); its attachments go only as listed below
+  attachments: Attached[];  // this mailbox's own blobs only; after every save take the answer's, as a draft's blobs go with it
   driveLinks: string[];     // Drive item ids, added below the body as links
 };
 

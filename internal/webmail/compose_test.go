@@ -63,9 +63,9 @@ func TestReferencesChain(t *testing.T) {
 func TestOneLineStripsControls(t *testing.T) {
 	for in, want := range map[string]string{
 		"Plan\r\nBcc: evil@outside.test": "Plan Bcc: evil@outside.test",
-		"  Asha\tPatel \x00 ":             "Asha Patel",
-		"Line break here\u0085": "Line break here",
-		"Ünïcode stays":                   "Ünïcode stays",
+		"  Asha\tPatel \x00 ":            "Asha Patel",
+		"Line break here\u0085":          "Line break here",
+		"Ünïcode stays":                  "Ünïcode stays",
 	} {
 		if got := OneLine(in); got != want {
 			t.Errorf("OneLine(%q) = %q, want %q", in, got, want)

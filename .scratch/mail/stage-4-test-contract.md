@@ -35,6 +35,8 @@ MW-5 sets the organization's cap to 3 in `org_mail_settings` (TeamUp's own count
 - `TestDriveLinkOpensForMember`, `TestOutsideRecipientWarning`, `TestAttachFromDriveCopiesBytes`.
 - `TestMismatchedAttachmentRefused`.
 - `TestContactsMembersFirst`.
+- Added after the review (23 December), in `compose_test.go`: `TestOneLineStripsControls`, `TestReplyAllUsesReplyTo`, `TestNamesReadBackDecoded`; in `write_safety_test.go`: `TestBccNotDelivered`, `TestSendsAtOnceAtTheCap`, `TestForwardWithAttachmentRemoved`, `TestReplyGoesToReplyTo`, `TestReopenedDraftSavedTwiceThenSent`, `TestForeignBlobRefused`, `TestOtherMailboxMessageRefused`, `TestAttachFromDriveRefusesUnseenFile`.
+- A draft whose attachment is not the mailbox's own answers 404 "An attachment was not found. Attach it again.".
 
 ## Fixed here
 
