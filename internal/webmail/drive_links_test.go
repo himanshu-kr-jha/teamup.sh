@@ -23,7 +23,8 @@ func TestDriveLinkOpensForMember(t *testing.T) {
 	d := w.withDrive()
 	data := []byte("The plan, in a file too big to attach.")
 	item := w.driveFile(d, w.asha, "plan.txt", data)
-	if _, err := d.SetSharing(w.ctx(), w.org.ID, w.asha, item, []drive.GrantInput{{UserID: &w.ravi, Role: drive.RoleViewer}}, nil); err != nil {
+	none := "none"
+	if _, err := d.SetSharing(w.ctx(), w.org.ID, w.asha, item, []drive.GrantInput{{UserID: &w.ravi, Role: drive.RoleViewer}}, &none); err != nil {
 		t.Fatal(err)
 	}
 

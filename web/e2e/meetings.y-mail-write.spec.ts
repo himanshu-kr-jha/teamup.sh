@@ -204,7 +204,8 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await expect(thread(ravi.page, subject)).toContainText(ASHA.name);
     await openConversation(ravi.page, subject);
     await expect(messageFrame(ravi.page, ASHA.name).getByText(`The review is on Thursday, ${word}.`)).toBeVisible();
-    await expect(conversation(ravi.page)).toContainText('picture.png');
+    // A picture shows as a thumbnail, named by its label rather than by text.
+    await expect(conversation(ravi.page).getByRole('img', { name: 'picture.png' })).toBeVisible();
     await shot(ravi.page, 'laptop-light-received');
   });
 

@@ -11,7 +11,11 @@ import (
 	"time"
 
 	"github.com/teamup/teamup/internal/mailhost"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
+
+// said is the sentence a refusal shows the person, without its code.
+func said(err error) string { return apperrors.PublicMessage(err, "") }
 
 func TestQuoteLine(t *testing.T) {
 	at := time.Date(2026, 12, 19, 8, 33, 0, 0, time.UTC)
@@ -71,11 +75,11 @@ func TestReplyAllLeavesOutOwnAddresses(t *testing.T) {
 }
 
 func TestAddressRefusals(t *testing.T) {
-	if _, err := ParseRecipient("ravi@example"); err == nil || err.Error() != "ravi@example is not a complete address." {
+	if _, err := ParseRecipient("ravi@example"); err == nil || said(err) != "ravi@example is not a complete address." {
 		t.Errorf("an address without a full domain is refused in words: %v", err)
 	}
 	for _, bad := range []string{"ravi", "ravi@", "@example.com", "ravi@example.", "ravi@-x.com", "ravi@example.c0m"} {
-		if _, err := ParseRecipient(bad); err == nil || !strings.HasSuffix(err.Error(), " is not a complete address.") {
+		if _, err := ParseRecipient(bad); err == nil || !strings.HasSuffix(said(err), " is not a complete address.") {
 			t.Errorf("%q is refused as incomplete: %v", bad, err)
 		}
 	}
@@ -84,17 +88,17 @@ func TestAddressRefusals(t *testing.T) {
 		t.Errorf("a named address is read with its name: %+v %v", a, err)
 	}
 
-	if _, _, _, err := CheckRecipients(nil, []string{" "}, nil); err == nil || err.Error() != SentenceNoRecipient {
+	if _, _, _, err := CheckRecipients(nil, []string{" "}, nil); err == nil || said(err) != SentenceNoRecipient {
 		t.Errorf("no recipient is refused first: %v", err)
 	}
-	if _, _, _, err := CheckRecipients([]string{"ravi@example.com"}, []string{"sam@example"}, nil); err == nil || err.Error() != "sam@example is not a complete address." {
+	if _, _, _, err := CheckRecipients([]string{"ravi@example.com"}, []string{"sam@example"}, nil); err == nil || said(err) != "sam@example is not a complete address." {
 		t.Errorf("one bad address refuses the message: %v", err)
 	}
 	many := make([]string, 0, 101)
 	for i := range 101 {
 		many = append(many, fmt.Sprintf("p%d@example.com", i))
 	}
-	if _, _, _, err := CheckRecipients(many[:60], nil, many[60:]); err == nil || err.Error() != SentenceTooManyPeople {
+	if _, _, _, err := CheckRecipients(many[:60], nil, many[60:]); err == nil || said(err) != SentenceTooManyPeople {
 		t.Errorf("101 people across To and Bcc is refused: %v", err)
 	}
 	if _, _, _, err := CheckRecipients(many[:100], nil, nil); err != nil {
