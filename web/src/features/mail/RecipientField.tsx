@@ -146,7 +146,7 @@ export function RecipientField({
             data-address={r.address}
             title={r.address}
             className={cn(
-              'inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border border-border bg-muted py-0.5 pl-2 pr-0.5 text-sm',
+              'inline-flex min-h-7 max-w-[calc(100%-1.75rem)] items-center gap-1 rounded-full border border-border bg-muted py-0.5 pl-2 pr-0.5 text-sm',
               r.member && 'border-primary/30 bg-primary/10'
             )}
           >

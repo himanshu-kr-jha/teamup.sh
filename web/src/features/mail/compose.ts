@@ -254,7 +254,8 @@ export function saveState(w: { saving: boolean; saved: boolean }): 'saving' | 's
  * sits under a "-- " line of its own.
  */
 export function tidyStart(html: string, signature: string): string {
-  let out = html.replace(/(?:<div><br\s*\/?><\/div>\s*){2,}/gi, '<div><br></div>');
+  // The server's empty line is a paragraph and the editor's is a div: both are the same empty line.
+  let out = html.replace(/<(?:p|div)>\s*<br\s*\/?>\s*<\/(?:p|div)>/gi, '<div><br></div>').replace(/(?:<div><br><\/div>\s*){2,}/gi, '<div><br></div>');
   const first = signature.trim().split(/\r?\n/)[0]?.trim();
   if (first) {
     const at = out.indexOf(first.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
@@ -262,6 +263,10 @@ export function tidyStart(html: string, signature: string): string {
     // A signature that opens on the very first line is left as the server made it.
     if (block > 0) out = `${out.slice(0, block)}<div>-- </div>${out.slice(block)}`;
   }
+  // One empty line between a signature and the quote under it.
+  const quote = out.indexOf('<blockquote');
+  const line = quote < 0 ? -1 : out.lastIndexOf('<p>', quote);
+  if (first && line > 0 && !/<div><br><\/div>\s*$/i.test(out.slice(0, line))) out = `${out.slice(0, line)}<div><br></div>${out.slice(line)}`;
   // Always a first empty line to write in.
   return /^<div><br><\/div>/i.test(out) ? out : `<div><br></div>${out}`;
 }

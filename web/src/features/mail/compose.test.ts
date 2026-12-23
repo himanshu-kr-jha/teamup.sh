@@ -196,6 +196,13 @@ describe('the body a message starts with', () => {
     expect(out.indexOf('Asha')).toBeLessThan(out.indexOf('wrote:'));
   });
 
+  it('makes the server\'s empty paragraph the one line to write in, with one empty line before a quote', () => {
+    const reply = '<p><br></p><p>On 19 Dec 2026, at 14:03, Ravi wrote:</p><blockquote>Hi</blockquote>';
+    expect(tidyStart(reply, '')).toBe('<div><br></div><p>On 19 Dec 2026, at 14:03, Ravi wrote:</p><blockquote>Hi</blockquote>');
+    const signed = '<p><br></p><div data-signature="">Asha</div><p>On 19 Dec 2026, at 14:03, Ravi wrote:</p><blockquote>Hi</blockquote>';
+    expect(tidyStart(signed, 'Asha')).toBe('<div><br></div><div>-- </div><div data-signature="">Asha</div><div><br></div><p>On 19 Dec 2026, at 14:03, Ravi wrote:</p><blockquote>Hi</blockquote>');
+  });
+
   it('adds the first empty line when the server did not', () => {
     expect(tidyStart('<div>Asha</div>', 'Asha').startsWith('<div><br></div>')).toBe(true);
   });
