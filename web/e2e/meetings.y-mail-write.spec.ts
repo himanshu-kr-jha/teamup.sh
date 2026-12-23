@@ -46,7 +46,7 @@ const folder = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Mail folders' }).getByRole('link', { name: new RegExp(`^${name}\\b`) });
 const messageFrame = (page: Page, from: string) => page.frameLocator(`iframe[title="Message from ${from}"]`);
 const recipient = (page: Page, address: string) => page.locator(`[data-testid="recipient"][data-address="${address}"]`);
-const field = (page: Page, name: 'To' | 'Cc' | 'Bcc' | 'Subject') => page.getByRole('textbox', { name, exact: true });
+const field = (page: Page, name: 'To' | 'Cc' | 'Bcc' | 'Subject') => page.getByRole(name === 'Subject' ? 'textbox' : 'combobox', { name, exact: true });
 const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const sentToast = (page: Page) => page.getByText('Sent.', { exact: true });
 
@@ -314,7 +314,7 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await page.getByRole('button', { name: 'Reply', exact: true }).click();
 
     // The reply goes to the sender, under "Re:", with the message quoted below a line that says who wrote it and when.
-    const panel = page.getByRole('dialog', { name: 'New message' });
+    const panel = page.getByRole('dialog', { name: 'Reply' });
     await expect(panel).toBeVisible();
     await expect(recipient(page, SENDER_ADDRESS)).toBeVisible();
     await expect(field(page, 'Subject')).toHaveValue(`Re: ${first.subject}`);
