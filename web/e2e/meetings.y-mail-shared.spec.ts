@@ -74,9 +74,9 @@ async function openMail(page: Page) {
   await expect(folders(page)).toBeVisible();
 }
 
-/** Picks a person or a team in Drive's people-and-teams picker, which is named "Add people or teams". */
-async function pick(page: Page, dialog: Locator, name: string) {
-  const picker = dialog.getByRole('combobox', { name: 'Add people or teams' });
+/** Picks a person or a team in Drive's people-and-teams picker: "Add people or teams", or "Add people" where only people fit. */
+async function pick(page: Page, dialog: Locator, name: string, label = 'Add people or teams') {
+  const picker = dialog.getByRole('combobox', { name: label, exact: true });
   await picker.fill(name);
   await page.getByRole('option', { name: new RegExp(`^${name}`) }).click();
 }
@@ -399,8 +399,8 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     const aliasDialog = admin.page.getByRole('dialog', { name: 'Add an alias' });
     await expect(aliasDialog).toBeVisible();
     await aliasDialog.getByRole('textbox', { name: 'Address', exact: true }).fill('help');
-    await pick(admin.page, aliasDialog, ASHA.name);
-    await pick(admin.page, aliasDialog, RAVI.name);
+    await pick(admin.page, aliasDialog, ASHA.name, 'Add people');
+    await pick(admin.page, aliasDialog, RAVI.name, 'Add people');
     await aliasDialog.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(aliasDialog).toHaveCount(0);
     const aliasRow = rowOf(admin.page, 'Aliases', HELP);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasPeopleProblem, cleanLocalPart, fromChoices, handledLine, mayAnswer, ownUnread } from './shared';
+import { aliasPeopleProblem, canWrite, cleanLocalPart, fromChoices, handledLine, mayAnswer, newMessageBox, ownUnread } from './shared';
 
 describe('handledLine', () => {
   it('says who replied and when', () => {
@@ -20,7 +20,7 @@ describe('handledLine', () => {
 
 describe('mayAnswer', () => {
   it('is always so in the own mailbox', () => {
-    expect(mayAnswer({ id: 'a', kind: 'own' })).toBe(true);
+    expect(mayAnswer({ id: 'a', kind: 'personal' })).toBe(true);
     expect(mayAnswer({ id: 'a' })).toBe(true);
   });
   it('needs a reply grant in a shared inbox', () => {
@@ -77,5 +77,27 @@ describe('cleanLocalPart', () => {
   it('refuses an at sign or a space', () => {
     expect(cleanLocalPart('a@b')).toBe('');
     expect(cleanLocalPart('a b')).toBe('');
+  });
+});
+
+describe('where a new message is written', () => {
+  const own = { id: 'a', kind: 'personal' as const };
+  const orders = { id: 'o', kind: 'shared' as const, role: 'reply' as const, address: 'orders@x.test' };
+  const help = { id: 'h', kind: 'shared' as const, role: 'read' as const, address: 'help@x.test' };
+  it('in a shared inbox the person may reply from: there, so it goes from its address', () => {
+    expect(newMessageBox(orders, [own, orders, help])).toBe(orders);
+  });
+  it("anywhere else: in the person's own mailbox", () => {
+    expect(newMessageBox(help, [own, orders, help])).toBe(own);
+    expect(newMessageBox(own, [own, orders, help])).toBe(own);
+  });
+  it('without an own mailbox: a shared inbox they may reply from, or nowhere', () => {
+    expect(newMessageBox(help, [orders, help])).toBe(orders);
+    expect(newMessageBox(help, [help])).toBeUndefined();
+  });
+  it('can write only with an own mailbox or a reply grant', () => {
+    expect(canWrite([help])).toBe(false);
+    expect(canWrite([help, orders])).toBe(true);
+    expect(canWrite([own])).toBe(true);
   });
 });
