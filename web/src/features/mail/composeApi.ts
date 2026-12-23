@@ -112,7 +112,7 @@ export const composeApi = {
   },
   /** A copy of a Drive file's bytes as an attachment. */
   attachFromDrive: async (box: string, itemId: string): Promise<Attached> => {
-    const { data } = await api.post<Attached>(`/mail/boxes/${box}/uploads/drive`, { itemId });
+    const { data } = await api.post<Attached>(`/mail/boxes/${box}/uploads/drive`, { itemId }, { timeout: 0 });
     return data;
   },
   send: async (box: string, id: string): Promise<SendAnswer> => (await api.post<SendAnswer>(`/mail/boxes/${box}/drafts/${id}/send`)).data,

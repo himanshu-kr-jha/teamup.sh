@@ -243,6 +243,9 @@ func (s *Service) Contacts(ctx context.Context, orgID, userID uuid.UUID, q strin
 		if k == "" || seen[k] || own[k] {
 			continue
 		}
+		if _, err := ParseRecipient(a.Email); err != nil {
+			continue
+		}
 		if !strings.Contains(k, lq) && !strings.Contains(strings.ToLower(a.Name), lq) {
 			continue
 		}

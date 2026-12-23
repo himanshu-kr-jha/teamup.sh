@@ -230,19 +230,3 @@ func (w *world) driveFile(d *drive.Service, user uuid.UUID, name string, data []
 	}
 	return item.ID
 }
-
-// bodyOf is the whole text of a message as the engine has it, headers and
-// all.
-func (w *world) bodyOf(user uuid.UUID, e mailhost.Email) string {
-	w.t.Helper()
-	blob, err := w.engine.Download(w.ctx(), w.accountID(user), e.BlobID, "message.eml", "message/rfc822")
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	defer func() { _ = blob.Body.Close() }()
-	raw, err := io.ReadAll(blob.Body)
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return string(raw)
-}
