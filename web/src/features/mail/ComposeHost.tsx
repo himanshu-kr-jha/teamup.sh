@@ -358,16 +358,20 @@ function SavedMark({ w }: { w: ComposeWin }) {
     saving: w.saving,
     saved: w.draftId !== null && w.rev === w.savedRev,
   });
-  if (state === 'saved') {
-    return (
-      <span data-testid="draft-saved" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        <Check className="h-3 w-3" aria-hidden="true" />
-        Saved
-      </span>
-    );
-  }
-  if (state === 'saving') return <span className="shrink-0 text-xs text-muted-foreground">Saving...</span>;
-  return null;
+  // Always the same width, whatever it says: the buttons beside it must not
+  // move while a save starts or ends, or a click begun on Attach (whose
+  // pointer-down ends the body's focus, which saves) lands beside it.
+  return (
+    <span aria-live="polite" className="inline-flex w-[4.25rem] shrink-0 items-center justify-end text-xs text-muted-foreground">
+      {state === 'saved' && (
+        <span data-testid="draft-saved" className="inline-flex items-center gap-1">
+          <Check className="h-3 w-3" aria-hidden="true" />
+          Saved
+        </span>
+      )}
+      {state === 'saving' && 'Saving...'}
+    </span>
+  );
 }
 
 /** One message on screen: the same fields in a panel on a laptop and on a page on a phone. */
