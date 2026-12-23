@@ -18,6 +18,12 @@ export const MAX_RECIPIENTS = 100;
 /** How long typing rests before the draft is saved. */
 export const AUTOSAVE_MS = 5000;
 
+/** The same with attachments on the message: every save sends them all again, so it waits longer. */
+export const AUTOSAVE_FILES_MS = 30000;
+
+/** The most a request may carry when it has to outlive the page (the browser's keepalive limit is 64 KB). */
+export const KEEPALIVE_LIMIT_BYTES = 60000;
+
 /** The sentence under the fields when a Drive link goes to somebody outside. */
 export const OUTSIDE_DRIVE_WARNING = 'People outside your organization cannot open Drive links.';
 
@@ -70,7 +76,10 @@ export function addRecipients(list: Recipient[], added: Recipient[]): Recipient[
     // A name or a membership learned later is kept.
     else {
       const learned = { name: r.name, member: r.member };
-      next[known] = { ...next[known], ...Object.fromEntries(Object.entries(learned).filter(([, v]) => v !== undefined)) };
+      next[known] = {
+        ...next[known],
+        ...Object.fromEntries(Object.entries(learned).filter(([, v]) => v !== undefined)),
+      };
     }
   }
   return next;
@@ -191,7 +200,10 @@ export function formatAddress(r: Recipient): string {
 export function parseAddress(text: string): Recipient {
   const named = /^\s*(.*?)\s*<([^<>\s]+)>\s*$/.exec(text);
   if (!named) return { address: text.trim() };
-  const name = named[1].replace(/^"(.*)"$/, '$1').replace(/\\(.)/g, '$1').trim();
+  const name = named[1]
+    .replace(/^"(.*)"$/, '$1')
+    .replace(/\\(.)/g, '$1')
+    .trim();
   return name ? { address: named[2], name } : { address: named[2] };
 }
 
@@ -222,7 +234,11 @@ export function isBlank(d: { to: Recipient[]; cc: Recipient[]; bcc: Recipient[];
   const text = bodyText(d.html);
   if (!text) return true;
   // The signature sits under a "-- " line, which is not words either.
-  const flat = (t: string) => t.replace(/^\s*--\s/, '').replace(/\s+/g, ' ').trim();
+  const flat = (t: string) =>
+    t
+      .replace(/^\s*--\s/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   return !!d.signature?.trim() && flat(text) === flat(d.signature);
 }
 
@@ -248,4 +264,53 @@ export function tidyStart(html: string, signature: string): string {
   }
   // Always a first empty line to write in.
   return /^<div><br><\/div>/i.test(out) ? out : `<div><br></div>${out}`;
+}
+
+/** Whether the draft is due a timed save: 5 seconds after the last, 30 when files are attached. */
+export function autosaveDue(files: number, sinceLastSaveMs: number): boolean {
+  return sinceLastSaveMs >= (files > 0 ? AUTOSAVE_FILES_MS : AUTOSAVE_MS);
+}
+
+/** Whether a body of this text fits a request that must outlive the page. */
+export function fitsKeepalive(body: string): boolean {
+  return new TextEncoder().encode(body).length <= KEEPALIVE_LIMIT_BYTES;
+}
+
+/**
+ * Takes the blob ids the server answered a save with. `sent` is what the save
+ * carried and `answered` what came back, in the same order; a file is matched
+ * by its place and, when the places do not agree, by its name. A file still
+ * uploading, or added after the save began, is left as it is.
+ */
+export function adoptAttachments<T extends { blobId?: string; name: string }>(
+  current: T[],
+  sent: Array<{ blobId: string; name: string }>,
+  answered: Array<{ blobId: string; name: string }>
+): T[] {
+  const taken = new Set<number>();
+  return current.map((a) => {
+    if (!a.blobId) return a;
+    let at = sent.findIndex((s, i) => !taken.has(i) && s.blobId === a.blobId);
+    if (at < 0) return a;
+    taken.add(at);
+    if (answered[at]?.name !== sent[at].name) {
+      const byName = answered.findIndex((r) => r.name === sent[at].name);
+      if (byName < 0) return a;
+      at = byName;
+    }
+    const next = answered[at];
+    return next && next.blobId !== a.blobId ? { ...a, blobId: next.blobId } : a;
+  });
+}
+
+/** The title of a message being written, which is also the name of its panel and the heading of its page. */
+export function composeTitle(w: { inReplyTo?: string; forwardOf?: string }): 'New message' | 'Reply' | 'Forward' {
+  if (w.forwardOf) return 'Forward';
+  if (w.inReplyTo) return 'Reply';
+  return 'New message';
+}
+
+/** An address on the From line that the person may no longer send as. */
+export function fromGone(from: string, options: string[]): boolean {
+  return !!from && options.length > 0 && !options.some((o) => o.toLowerCase() === from.toLowerCase());
 }

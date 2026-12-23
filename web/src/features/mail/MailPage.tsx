@@ -355,7 +355,7 @@ function MailScreen({
         <Button
           type="button"
           onClick={write}
-          className="absolute bottom-4 right-4 z-20 h-12 gap-2 rounded-full px-5 shadow-lg lg:hidden"
+          className="absolute bottom-[calc(1rem+var(--update-offer-lift,0px))] right-4 z-20 h-12 gap-2 rounded-full px-5 shadow-lg lg:hidden"
         >
           <PenLine className="h-5 w-5" aria-hidden="true" />
           Compose

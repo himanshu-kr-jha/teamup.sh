@@ -848,6 +848,7 @@ UI:
 - Compose opens as a full screen on a phone (To, Cc and Bcc behind "Cc/Bcc", Subject, the body, attachments, Send at the top right) and as a panel at the bottom right on a laptop that can be expanded; several can be open at once on a laptop.
 - The body is a small editor: bold, italic, lists, links, quote; pasting HTML keeps only those.
 - Address chips with the person's name for members; an outside address shows as typed.
+- The panel and the phone page are titled "New message", "Reply" or "Forward" by what is being written, and the dialog and the heading carry that same name.
 - Drafts autosave with "Saved" beside Send; closing keeps the draft; Discard asks first.
 - Sent shows "Sent." with View.
 

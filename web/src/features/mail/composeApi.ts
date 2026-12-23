@@ -1,6 +1,6 @@
 import { api } from '@/shared/api/client';
 import type { Person } from './list';
-import { formatAddress, fromPerson, parseAddress, type Recipient } from './compose';
+import { fitsKeepalive, formatAddress, fromPerson, parseAddress, type Recipient } from './compose';
 
 /** A file kept by the server for a message: from an upload, from Drive, or a forwarded original's. */
 export interface Attached {
@@ -77,8 +77,17 @@ export const composeApi = {
   /** What a new message, or a reply (`mode` reply or all) or forward of message `reply`, starts with. */
   start: async (box: string, from?: { message: string; mode: 'reply' | 'all' | 'forward' }): Promise<ComposeStart> => {
     const params = from ? { reply: from.message, mode: from.mode } : undefined;
-    const { data } = await api.get<ComposeStart>(`/mail/boxes/${box}/compose`, { params });
-    return { ...data, to: data.to ?? [], cc: data.cc ?? [], attachments: data.attachments ?? [], fromOptions: data.fromOptions ?? [], orgDomains: data.orgDomains ?? [] };
+    const { data } = await api.get<ComposeStart>(`/mail/boxes/${box}/compose`, {
+      params,
+    });
+    return {
+      ...data,
+      to: data.to ?? [],
+      cc: data.cc ?? [],
+      attachments: data.attachments ?? [],
+      fromOptions: data.fromOptions ?? [],
+      orgDomains: data.orgDomains ?? [],
+    };
   },
   /** Members by name first, then the people written to or heard from lately. */
   contacts: async (q: string, signal?: AbortSignal): Promise<Contact[]> => {
@@ -87,14 +96,47 @@ export const composeApi = {
   },
   draft: async (box: string, id: string): Promise<DraftDoc> => {
     const { data } = await api.get<DraftDoc>(`/mail/boxes/${box}/drafts/${id}`);
-    return { ...data, to: data.to ?? [], cc: data.cc ?? [], bcc: data.bcc ?? [], attachments: data.attachments ?? [], driveLinks: data.driveLinks ?? [], links: data.links ?? [] };
+    return {
+      ...data,
+      to: data.to ?? [],
+      cc: data.cc ?? [],
+      bcc: data.bcc ?? [],
+      attachments: data.attachments ?? [],
+      driveLinks: data.driveLinks ?? [],
+      links: data.links ?? [],
+    };
   },
   /** Saves into Drafts: the first save makes the draft, the next ones replace it under a new id. */
   saveDraft: async (box: string, id: string | null, body: DraftBody): Promise<DraftDoc> => {
-    const { data } = id
-      ? await api.put<DraftDoc>(`/mail/boxes/${box}/drafts/${id}`, body)
-      : await api.post<DraftDoc>(`/mail/boxes/${box}/drafts`, body);
+    const { data } = id ? await api.put<DraftDoc>(`/mail/boxes/${box}/drafts/${id}`, body) : await api.post<DraftDoc>(`/mail/boxes/${box}/drafts`, body);
     return data;
+  },
+  /**
+   * The save of a page being left: a request the browser finishes after the page is gone.
+   * It goes the way the client's requests go (same origin, the cookies, the CSRF header).
+   * Answers false, sending nothing, when the body is too big for such a request.
+   * `onSaved` is called with the answer if the page is still there to take it.
+   */
+  saveDraftOnLeave: (box: string, id: string | null, body: DraftBody, onSaved?: (saved: DraftDoc) => void): boolean => {
+    const json = JSON.stringify(body);
+    if (!fitsKeepalive(json)) return false;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+    fetch(id ? `/api/mail/boxes/${box}/drafts/${id}` : `/api/mail/boxes/${box}/drafts`, {
+      method: id ? 'PUT' : 'POST',
+      headers,
+      body: json,
+      credentials: 'same-origin',
+      keepalive: true,
+    })
+      .then(async (res) => {
+        if (res.ok && onSaved) onSaved((await res.json()) as DraftDoc);
+      })
+      .catch(() => undefined);
+    return true;
   },
   deleteDraft: (box: string, id: string) => api.delete(`/mail/boxes/${box}/drafts/${id}`),
   /** One attachment, streamed; the server checks its bytes are what its name says. */
