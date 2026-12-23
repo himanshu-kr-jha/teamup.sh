@@ -63,3 +63,21 @@ func IMAPAppend(t testing.TB, user, password, folder string, raw []byte) {
 		t.Fatalf("append to %s over IMAP: %v", folder, err)
 	}
 }
+
+// IMAPFolders signs in over IMAP as a mail app does and lists the names of
+// every folder the account can see, so a test can check which folders a
+// person's mail app is shown.
+func IMAPFolders(t testing.TB, address, password string) []string {
+	t.Helper()
+	c := imapSession(t, address, password)
+	defer endSession(c)
+	list, err := c.List("", "*", nil).Collect()
+	if err != nil {
+		t.Fatalf("list folders over IMAP as %s: %v", address, err)
+	}
+	names := make([]string, 0, len(list))
+	for _, l := range list {
+		names = append(names, l.Mailbox)
+	}
+	return names
+}
