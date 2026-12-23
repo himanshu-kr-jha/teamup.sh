@@ -82,8 +82,8 @@ function ListCard({
 
 function Row({ testid, children, actions }: { testid: string; children: ReactNode; actions: ReactNode }) {
   return (
-    <li data-testid={testid} className="flex min-w-0 items-center gap-3 rounded-lg border border-border p-3">
-      <div className="min-w-0 flex-1 space-y-0.5">{children}</div>
+    <li data-testid={testid} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border p-3 sm:flex-nowrap">
+      <div className="min-w-0 basis-full space-y-0.5 sm:basis-0 sm:flex-1">{children}</div>
       <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </li>
   );
@@ -369,7 +369,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
                   <li key={r.key} data-testid="grant-row" data-name={nameOf(r)} className="flex min-h-14 items-center gap-3 py-2">
                     {r.kind === 'user' ? <UserAvatar name={nameOf(r)} src={pictureOf(r.id)} className="h-9 w-9 shrink-0" decorative /> : <TeamBadge className="h-9 w-9" />}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium" title={nameOf(r)}>
+                      <span className="block break-words text-sm font-medium leading-snug" title={nameOf(r)}>
                         {nameOf(r)}
                       </span>
                       {r.kind === 'team' && <span className="block truncate text-xs text-muted-foreground">Team</span>}
@@ -652,7 +652,7 @@ export function TeamAddressesCard() {
                 }
               >
                 <p className="break-all font-mono text-sm font-medium">{t.address}</p>
-                <p className="truncate text-xs text-muted-foreground">{t.teamName ? `Reaches the ${t.teamName} team` : 'Its team is gone, so it no longer delivers'}</p>
+                <p className="truncate text-xs text-muted-foreground">{t.teamActive !== false && t.teamName ? `Reaches the ${t.teamName} team` : `${t.teamName ? `The ${t.teamName} team is gone. ` : ''}No longer delivering`}</p>
               </Row>
             ))}
           </ul>
