@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -264,7 +265,8 @@ func (s *Service) Restore(ctx context.Context, orgID, userID, boxID uuid.UUID, i
 
 // EmptyTrash deletes everything in the mailbox's Trash for good.
 func (s *Service) EmptyTrash(ctx context.Context, orgID, userID, boxID uuid.UUID) (int, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	// Deleting for good: in a shared inbox only with the reply grant.
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeDelete)
 	if err != nil {
 		return 0, err
 	}

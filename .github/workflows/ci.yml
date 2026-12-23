@@ -228,7 +228,7 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '640'
+      MIN_EXPECTED_TESTS: '643'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -165,6 +165,10 @@ func (s *Service) syncMailbox(ctx context.Context, tx pgx.Tx, engine *mailhost.C
 	}
 	if engineID != nil {
 		err := engine.SetAddresses(ctx, *engineID, spec.Name, spec.DomainID, spec.Aliases)
+		if err == nil {
+			// A renamed shared inbox, or person, is shown by its new name.
+			return engine.SetDescription(ctx, *engineID, name)
+		}
 		if !errors.Is(err, mailhost.ErrNotFound) {
 			return err
 		}

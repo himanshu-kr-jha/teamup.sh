@@ -29,8 +29,8 @@ export interface MailBox {
   /** Its address or name, when the server says it. */
   name?: string;
   address?: string;
-  /** "shared" for a shared inbox the person was given; their own mailbox has no kind, or "own". */
-  kind?: 'own' | 'shared';
+  /** "shared" for a shared inbox the person was given, "personal" for their own mailbox. */
+  kind?: 'personal' | 'shared';
   /** What a shared inbox lets the person do. */
   role?: GrantRole;
   /** Whether the person switched on notifications for a shared inbox. */

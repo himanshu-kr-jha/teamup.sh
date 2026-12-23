@@ -117,6 +117,12 @@ func (c *Client) SetAddresses(ctx context.Context, accountID, name, domainID str
 	})
 }
 
+// SetDescription sets the name an account is shown by in the engine: the
+// person's, or a shared inbox's.
+func (c *Client) SetDescription(ctx context.Context, accountID, description string) error {
+	return c.update(ctx, "x:Account", accountID, map[string]any{"description": description})
+}
+
 // SetDiskQuota sets the most an account may store; nil is no limit.
 func (c *Client) SetDiskQuota(ctx context.Context, accountID string, maxDisk *int64) error {
 	return c.update(ctx, "x:Account", accountID, map[string]any{"quotas": quotasOf(maxDisk)})

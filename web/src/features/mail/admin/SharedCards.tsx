@@ -24,6 +24,27 @@ import {
 import { AddressField } from './MailboxesCard';
 import { PeoplePicker, TeamBadge, useDirectory, type Choice } from './PeoplePicker';
 
+/**
+ * An address on a line of its own that, when it must wrap, wraps after the "@" rather than inside a
+ * word; only a part too long for the line on its own is broken.
+ */
+function AddressLine({ address }: { address: string }) {
+  return <span className="my-1 block font-mono text-foreground [overflow-wrap:anywhere]">{breakAfterAt(address)}</span>;
+}
+
+/** An address with a place to wrap right after its "@". */
+function breakAfterAt(address: string): ReactNode {
+  const at = address.lastIndexOf('@');
+  if (at < 0) return address;
+  return (
+    <>
+      {address.slice(0, at + 1)}
+      <wbr />
+      {address.slice(at + 1)}
+    </>
+  );
+}
+
 const selectClass =
   'h-9 shrink-0 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60';
 
@@ -144,7 +165,7 @@ export function SharedInboxesCard() {
                 }
               >
                 <p className="truncate font-medium">{s.name}</p>
-                <p className="break-all font-mono text-xs">{s.address}</p>
+                <p className="font-mono text-xs [overflow-wrap:anywhere]">{breakAfterAt(s.address)}</p>
                 <p className="text-xs text-muted-foreground">{grantsSentence(s)}</p>
                 {s.inEngine === false && (
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -172,10 +193,11 @@ function useAddressInput() {
   const chosen = domainId || domains[0]?.id || '';
   const name = domains.find((d) => d.id === chosen)?.name ?? '';
   const part = cleanLocalPart(local);
-  const field = (id: string, label: string, error: string, errorId: string, onChange: () => void) => (
+  const field = (id: string, label: string, error: string, errorId: string, onChange: () => void, placeholder?: string) => (
     <AddressField
       id={id}
       label={label}
+      placeholder={placeholder}
       value={local}
       onChange={(v) => {
         setLocal(v);
@@ -254,7 +276,7 @@ function SharedDialog({ row, onClose }: { row: SharedInbox | null; onClose: () =
             {row ? (
               <>
                 Its address is
-                <span className="my-1 block break-all font-mono text-foreground">{row.address}</span>
+                <AddressLine address={row.address} />
                 and does not change.
               </>
             ) : (
@@ -266,7 +288,7 @@ function SharedDialog({ row, onClose }: { row: SharedInbox | null; onClose: () =
           {!row && (
             <div className="space-y-1.5">
               <Label htmlFor={ids.address}>Address</Label>
-              {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''))}
+              {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''), 'orders')}
             </div>
           )}
           <div className="space-y-1.5">
@@ -355,7 +377,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-4 pt-5 sm:px-6">
           <DialogTitle className="break-anywhere pr-8 text-lg leading-snug">Who can use {row.name}</DialogTitle>
           <DialogDescription>
-            Everybody here sees <span className="break-all font-mono">{row.address}</span> in Mail. A team follows its members as they come and go.
+            Everybody here sees <AddressLine address={row.address} /> in Mail. A team follows its members as they come and go.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-5 py-5 sm:px-6">
@@ -369,7 +391,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
                   <li key={r.key} data-testid="grant-row" data-name={nameOf(r)} className="flex min-h-14 items-center gap-3 py-2">
                     {r.kind === 'user' ? <UserAvatar name={nameOf(r)} src={pictureOf(r.id)} className="h-9 w-9 shrink-0" decorative /> : <TeamBadge className="h-9 w-9" />}
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words text-sm font-medium leading-snug" title={nameOf(r)}>
+                      <span className="block truncate text-sm font-medium leading-snug" title={nameOf(r)}>
                         {nameOf(r)}
                       </span>
                       {r.kind === 'team' && <span className="block truncate text-xs text-muted-foreground">Team</span>}
@@ -378,7 +400,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
                       aria-label={`Role for ${nameOf(r)}`}
                       value={r.role}
                       onChange={(e) => setRows((now) => now.map((x) => (x.key === r.key ? { ...x, role: e.target.value as GrantRole } : x)))}
-                      className={selectClass}
+                      className={cn(selectClass, 'max-sm:w-[8.5rem]')}
                     >
                       <option value="read">{GRANT_LABEL.read}</option>
                       <option value="reply">{GRANT_LABEL.reply}</option>
@@ -511,7 +533,7 @@ export function AliasesCard() {
                   </>
                 }
               >
-                <p className="break-all font-mono text-sm font-medium">{a.address}</p>
+                <p className="font-mono text-sm font-medium [overflow-wrap:anywhere]">{breakAfterAt(a.address)}</p>
                 <p className="truncate text-xs text-muted-foreground">{a.people.map((p) => p.name || 'Unknown').join(', ') || 'Nobody'}</p>
               </Row>
             ))}
@@ -564,7 +586,7 @@ function AliasDialog({ row, onClose }: { row: MailAlias | null; onClose: () => v
             {row ? (
               <>
                 Everything sent to
-                <span className="my-1 block break-all font-mono text-foreground">{row.address}</span>
+                <AddressLine address={row.address} />
                 is delivered to each person below.
               </>
             ) : (
@@ -582,12 +604,12 @@ function AliasDialog({ row, onClose }: { row: MailAlias | null; onClose: () => v
           {!row && (
             <div className="space-y-1.5">
               <Label htmlFor={ids.address}>Address</Label>
-              {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''))}
+              {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''), 'help')}
             </div>
           )}
           <div className="space-y-2">
             <Label>People</Label>
-            <PeoplePicker label="Add people or teams" teams={false} taken={taken} onPick={(c) => setPeople((now) => [...now, { id: c.id, name: c.name }])} autoFocus={!!row} />
+            <PeoplePicker label="Add people" teams={false} taken={taken} onPick={(c) => setPeople((now) => [...now, { id: c.id, name: c.name }])} autoFocus={!!row} />
             {people.length > 0 && (
               <ul className="flex flex-wrap gap-2" aria-label="People on this alias">
                 {people.map((p) => (
@@ -645,13 +667,12 @@ export function TeamAddressesCard() {
                 key={t.id}
                 testid="team-address-row"
                 actions={
-                  <Button size="sm" variant="outline" className="shrink-0" aria-label={`Delete ${t.address}`} title={`Delete ${t.address}`} onClick={() => setDialog({ kind: 'delete', row: t })}>
-                    <Trash2 className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-                    <span className="hidden sm:inline">Delete</span>
+                  <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${t.address}`} title={`Delete ${t.address}`} onClick={() => setDialog({ kind: 'delete', row: t })}>
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 }
               >
-                <p className="break-all font-mono text-sm font-medium">{t.address}</p>
+                <p className="font-mono text-sm font-medium [overflow-wrap:anywhere]">{breakAfterAt(t.address)}</p>
                 <p className="truncate text-xs text-muted-foreground">{t.teamActive !== false && t.teamName ? `Reaches the ${t.teamName} team` : `${t.teamName ? `The ${t.teamName} team is gone. ` : ''}No longer delivering`}</p>
               </Row>
             ))}
@@ -722,7 +743,7 @@ function TeamAddressDialog({ onClose }: { onClose: () => void }) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={ids.address}>Address</Label>
-            {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''))}
+            {input.field(ids.address, 'Address', error, `${ids.address}-error`, () => setError(''), 'sales')}
           </div>
           <DialogFooter className="pt-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>

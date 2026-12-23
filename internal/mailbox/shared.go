@@ -47,6 +47,12 @@ func SentenceCannotSendFrom(name string) string {
 	return "You can read " + name + " but not reply from it."
 }
 
+// SentenceCannotDeleteFrom refuses deleting for good from a shared inbox the
+// caller may only read.
+func SentenceCannotDeleteFrom(name string) string {
+	return "You can read " + name + " but not delete from it."
+}
+
 // Grant is who may use a shared inbox: one person or one team, and how.
 type Grant struct {
 	UserID *uuid.UUID `json:"userId,omitempty"`
@@ -249,8 +255,8 @@ func lockShared(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (string, er
 	return name, err
 }
 
-// ChangeShared renames a shared inbox; the engine's account is described by
-// the new name too.
+// ChangeShared renames a shared inbox; the outbox describes the engine's
+// account by the new name too.
 func (s *Service) ChangeShared(ctx context.Context, orgID, actor, id uuid.UUID, name string) (*SharedInbox, error) {
 	if !s.Installed() {
 		return nil, errNotInstalled
@@ -270,12 +276,17 @@ func (s *Service) ChangeShared(ctx context.Context, orgID, actor, id uuid.UUID, 
 		if _, err := tx.Exec(ctx, `UPDATE mailboxes SET name = $2 WHERE id = $1`, id, name); err != nil {
 			return err
 		}
+		// The engine's account is described by the name too.
+		if err := mailsetup.Enqueue(ctx, tx, orgID, jobSync, &id, map[string]any{"mailboxId": id}); err != nil {
+			return err
+		}
 		return audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actor, Action: "mail.shared_changed", ResourceType: "mail",
 			ResourceID: &id, Old: map[string]string{"name": old}, New: map[string]string{"name": name}})
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.runSoon(ctx)
 	return s.sharedOne(ctx, orgID, id)
 }
 

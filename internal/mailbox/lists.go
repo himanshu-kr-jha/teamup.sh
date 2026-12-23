@@ -247,11 +247,12 @@ func (s *Service) ChangeAlias(ctx context.Context, orgID, actor, aliasID uuid.UU
 		return nil, apperrors.Field(apperrors.CodeValidation, "userIds", SentenceNeedPeople)
 	}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var address string
+		var address, local string
+		var domainID uuid.UUID
 		var oldMailbox *uuid.UUID
 		err := tx.QueryRow(ctx, `
-			SELECT address, mailbox_id FROM mail_addresses
-			WHERE id = $1 AND org_id = $2 AND kind = 'alias' AND removed_at IS NULL AND released_at IS NULL FOR UPDATE`, aliasID, orgID).Scan(&address, &oldMailbox)
+			SELECT address, local_part, domain_id, mailbox_id FROM mail_addresses
+			WHERE id = $1 AND org_id = $2 AND kind = 'alias' AND removed_at IS NULL AND released_at IS NULL FOR UPDATE`, aliasID, orgID).Scan(&address, &local, &domainID, &oldMailbox)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperrors.New(apperrors.CodeNotFound, SentenceNoAlias)
 		}
@@ -264,7 +265,9 @@ func (s *Service) ChangeAlias(ctx context.Context, orgID, actor, aliasID uuid.UU
 		}
 		var engineID *string
 		wasList := true
-		if err := tx.QueryRow(ctx, `SELECT engine_id FROM mail_lists WHERE address_id = $1`, aliasID).Scan(&engineID); errors.Is(err, pgx.ErrNoRows) {
+		// Locked, so a list job applying it now finishes, and its engine id is
+		// read as that job left it.
+		if err := tx.QueryRow(ctx, `SELECT engine_id FROM mail_lists WHERE address_id = $1 FOR UPDATE`, aliasID).Scan(&engineID); errors.Is(err, pgx.ErrNoRows) {
 			wasList = false
 		} else if err != nil {
 			return err
@@ -279,10 +282,15 @@ func (s *Service) ChangeAlias(ctx context.Context, orgID, actor, aliasID uuid.UU
 		case len(userIDs) == 1:
 			mb := boxes[userIDs[0]]
 			if wasList {
+				// The list goes before the address moves onto the person's
+				// account. Without its engine id (a job that made it stopped
+				// before keeping the id) it is found by its address.
+				remove := map[string]any{"name": local, "domainId": domainID}
 				if engineID != nil {
-					if err := mailsetup.Enqueue(ctx, tx, orgID, jobListRemove, nil, map[string]any{"engineId": *engineID}); err != nil {
-						return err
-					}
+					remove["engineId"] = *engineID
+				}
+				if err := mailsetup.Enqueue(ctx, tx, orgID, jobListRemove, nil, remove); err != nil {
+					return err
 				}
 				if _, err := tx.Exec(ctx, `DELETE FROM mail_lists WHERE address_id = $1`, aliasID); err != nil {
 					return err
@@ -771,6 +779,8 @@ func (s *Service) applyLists(ctx context.Context, tx pgx.Tx, engine *mailhost.Cl
 				if _, err := tx.Exec(ctx, `UPDATE mail_lists SET engine_id = NULL WHERE address_id = $1`, l.addressID); err != nil {
 					return err
 				}
+			} else if err := removeListNamed(ctx, tx, engine, l.local, l.domainID); err != nil {
+				return err
 			}
 			continue
 		}
@@ -822,6 +832,36 @@ func (s *Service) applyLists(ctx context.Context, tx pgx.Tx, engine *mailhost.Cl
 	return nil
 }
 
+// removeListNamed deletes the engine's list at <local>@<the domain>, if it
+// has one: a list TeamUp never kept the engine id of.
+func removeListNamed(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, local string, domainID uuid.UUID) error {
+	if local == "" {
+		return nil
+	}
+	var de *string
+	if err := tx.QueryRow(ctx, `SELECT engine_id FROM mail_domains WHERE id = $1`, domainID).Scan(&de); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if de == nil {
+		return nil
+	}
+	lists, err := engine.MailingLists(ctx)
+	if err != nil {
+		return err
+	}
+	for _, l := range lists {
+		if l.Name == local && l.DomainID == *de {
+			if err := engine.DeleteMailingList(ctx, l.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // applyRetired makes the engine refuse every retired team address of the
 // organization, and stop refusing the ones the payload says were let go.
 func (s *Service) applyRetired(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, orgID uuid.UUID, remove []string) error {
@@ -853,6 +893,8 @@ func (s *Service) applyListJob(ctx context.Context, tx pgx.Tx, engine *mailhost.
 	var p struct {
 		AddressID *uuid.UUID `json:"addressId"`
 		EngineID  string     `json:"engineId"`
+		Name      string     `json:"name"`
+		DomainID  uuid.UUID  `json:"domainId"`
 		Remove    []string   `json:"remove"`
 	}
 	if len(j.Payload) > 0 {
@@ -864,7 +906,10 @@ func (s *Service) applyListJob(ctx context.Context, tx pgx.Tx, engine *mailhost.
 	case jobLists:
 		return true, s.applyLists(ctx, tx, engine, j.OrgID, p.AddressID)
 	case jobListRemove:
-		return true, engine.DeleteMailingList(ctx, p.EngineID)
+		if p.EngineID != "" {
+			return true, engine.DeleteMailingList(ctx, p.EngineID)
+		}
+		return true, removeListNamed(ctx, tx, engine, p.Name, p.DomainID)
 	case jobRetired:
 		return true, s.applyRetired(ctx, tx, engine, j.OrgID, p.Remove)
 	}

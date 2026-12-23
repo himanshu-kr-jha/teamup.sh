@@ -16,7 +16,7 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
-import { isShared } from './shared';
+import { canWrite, isShared } from './shared';
 import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
@@ -97,7 +97,7 @@ function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string)
 }
 
 /** "Notify me about new mail here": nobody is told about a shared inbox until they switch this on. */
-function WatchSwitch({ box }: { box: { id: string; watching?: boolean } }) {
+function WatchSwitch({ box }: { box: { id: string; watching?: boolean; role?: string } }) {
   const client = useQueryClient();
   const toast = useToast();
   const id = useId();
@@ -124,6 +124,12 @@ function WatchSwitch({ box }: { box: { id: string; watching?: boolean } }) {
       <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer text-sm">
         Notify me about new mail here
       </label>
+      {/* A read grant reads, archives, marks and moves, but neither replies nor deletes for good. */}
+      {box.role === 'read' && (
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="You can read and tidy this inbox, but not reply from it.">
+          Read only
+        </span>
+      )}
       <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} />
     </div>
   );
@@ -365,7 +371,7 @@ function MailScreen({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
           {watchBox && <WatchSwitch box={watchBox} />}
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
-          {folder === 'trash' && items.length > 0 && !q && <EmptyTrash box={box} />}
+          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && <EmptyTrash box={box} />}
           <ThreadList
             box={box}
             folder={folder}
@@ -389,7 +395,7 @@ function MailScreen({
         <NothingOpen />
       )}
       {/* On a phone Compose floats over the list, above the bottom bar. */}
-      {!threadId && (
+      {!threadId && canWrite(boxes) && (
         <Button
           type="button"
           onClick={write}

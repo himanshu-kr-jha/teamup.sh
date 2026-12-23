@@ -7,7 +7,7 @@ import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
 import type { MailBox, MailFolder } from './readApi';
-import { isShared } from './shared';
+import { canWrite, isShared } from './shared';
 
 const ICONS: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
@@ -163,7 +163,8 @@ export function FolderNav({
   onCompose: () => void;
 }) {
   const current = boxes.find((b) => b.id === box) ?? boxes[0];
-  const own = boxes.find((b) => !isShared(b)) ?? boxes[0];
+  // Only a mailbox of the person's own: somebody with shared inboxes alone has none.
+  const own = boxes.find((b) => !isShared(b));
   const shared = boxes.filter(isShared);
 
   return (
@@ -171,11 +172,14 @@ export function FolderNav({
       aria-label="Mail folders"
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] lg:w-44 lg:flex-col lg:items-stretch 2xl:w-56 lg:gap-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3"
     >
-      {/* On a laptop Compose tops the column; on a phone it floats over the list (MailPage). */}
-      <Button type="button" className="mb-2 hidden w-full justify-start gap-2 lg:flex" onClick={onCompose} {...shortcutHint('mail.compose', 'Compose')}>
-        <PenLine className="h-4 w-4" aria-hidden="true" />
-        Compose
-      </Button>
+      {/* On a laptop Compose tops the column; on a phone it floats over the list (MailPage). Nobody
+          who may only read gets it. */}
+      {canWrite(boxes) && (
+        <Button type="button" className="mb-2 hidden w-full justify-start gap-2 lg:flex" onClick={onCompose} {...shortcutHint('mail.compose', 'Compose')}>
+          <PenLine className="h-4 w-4" aria-hidden="true" />
+          Compose
+        </Button>
+      )}
       {shared.length === 0 ? (
         folders(current, q)
       ) : (
@@ -187,8 +191,8 @@ export function FolderNav({
           </div>
           {/* A laptop: the person's own folders, then the shared inboxes. */}
           <div className="hidden lg:contents">
-            {folders(own, q)}
-            <h2 className="mt-4 px-3 pb-1 text-xs font-semibold text-muted-foreground">Shared</h2>
+            {own && folders(own, q)}
+            <h2 className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', own && 'mt-4')}>Shared</h2>
             <ul className="space-y-1">
               {shared.map((b) => (
                 <SharedEntry key={b.id} box={b} open={b.id === box} q={q} />

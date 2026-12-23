@@ -17,7 +17,7 @@ export const GRANT_LABEL: Record<GrantRole, string> = {
 export interface BoxKind {
   id: string;
   address?: string;
-  kind?: 'own' | 'shared';
+  kind?: 'personal' | 'shared';
   role?: GrantRole;
 }
 
@@ -66,8 +66,8 @@ export function ownUnread(
   counts: { total: number; boxes?: Array<{ id: string; unread: number }> } | undefined,
   ownId: string | undefined
 ): number {
-  if (!counts) return 0;
-  if (!ownId || !counts.boxes) return counts.total;
+  // Only the person's own mailbox: without one, or without a word on it, nothing counts.
+  if (!counts || !ownId || !counts.boxes) return 0;
   return counts.boxes.find((b) => b.id === ownId)?.unread ?? 0;
 }
 
@@ -88,4 +88,19 @@ export function aliasPeopleProblem(ids: string[]): string {
 export function cleanLocalPart(text: string): string {
   const t = text.trim().toLowerCase();
   return /[@\s]/.test(t) ? '' : t;
+}
+
+/** Whether the person can write a new message at all: from their own mailbox, or from a shared inbox they may reply from. */
+export function canWrite(boxes: BoxKind[]): boolean {
+  return boxes.some((b) => !isShared(b) || b.role === 'reply');
+}
+
+/**
+ * The box a new message started while looking at `here` is written in: a shared inbox the person may reply
+ * from is its own; anywhere else it is the person's own mailbox, or failing that the first shared inbox they
+ * may reply from.
+ */
+export function newMessageBox<B extends BoxKind>(here: B | undefined, boxes: B[]): B | undefined {
+  if (here && isShared(here) && here.role === 'reply') return here;
+  return boxes.find((b) => !isShared(b)) ?? boxes.find((b) => isShared(b) && b.role === 'reply');
 }

@@ -34,9 +34,11 @@ export function AddressField({
   error,
   errorId,
   autoFocus,
+  placeholder,
 }: {
   id: string;
   label: string;
+  placeholder?: string;
   value: string;
   onChange: (v: string) => void;
   domain: ReactNode;
@@ -63,6 +65,7 @@ export function AddressField({
           autoCapitalize="none"
           spellCheck={false}
           autoFocus={autoFocus}
+          placeholder={placeholder}
           className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
         />
         <span className="flex max-w-[60%] shrink-0 items-center break-all border-l border-input bg-muted px-3 py-1 text-sm text-muted-foreground">

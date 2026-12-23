@@ -494,7 +494,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
             aria-label="From"
             value={w.from || main}
             onChange={(e) => chooseFrom(e.target.value)}
-            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent pr-7 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent px-1 pr-7 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {/* An address the person can no longer send as stays visible, so it is clear why saving is refused. */}
             {gone && (

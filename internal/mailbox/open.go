@@ -29,6 +29,10 @@ const (
 	// and sends. A grant that only lets somebody read (stage 5's read-only
 	// shared inboxes, stage 8's audited access) never opens a mailbox for it.
 	PurposeSend Purpose = "send"
+	// PurposeDelete is deleting mail for good (emptying Trash). A shared
+	// inbox's read grant moves mail to Trash but never deletes it for good
+	// (owner's decision, 24 December 2026), so it needs the reply grant.
+	PurposeDelete Purpose = "delete"
 )
 
 // Mailbox kinds.
@@ -111,7 +115,8 @@ func scanOpened(row pgx.Row) (*Opened, error) {
 // Open answers the mailbox the caller may open for purpose, or 404 when it
 // does not exist, is neither theirs nor a shared inbox granted to them (or to
 // a team of theirs), is not active, or has no account in the engine yet. A
-// shared inbox the caller may only read is refused for PurposeSend with 403.
+// shared inbox the caller may only read is refused for PurposeSend and
+// PurposeDelete with 403.
 func (s *Service) Open(ctx context.Context, orgID, callerID, mailboxID uuid.UUID, purpose Purpose) (*Opened, error) {
 	o, err := scanOpened(s.db.QueryRow(ctx, openableSQL+` AND mb.id = $3`, orgID, callerID, mailboxID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -120,8 +125,13 @@ func (s *Service) Open(ctx context.Context, orgID, callerID, mailboxID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	if purpose == PurposeSend && o.Kind == KindShared && o.Role != RoleReply {
-		return nil, apperrors.New(apperrors.CodeForbidden, SentenceCannotSendFrom(o.Name))
+	if o.Kind == KindShared && o.Role != RoleReply {
+		switch purpose {
+		case PurposeSend:
+			return nil, apperrors.New(apperrors.CodeForbidden, SentenceCannotSendFrom(o.Name))
+		case PurposeDelete:
+			return nil, apperrors.New(apperrors.CodeForbidden, SentenceCannotDeleteFrom(o.Name))
+		}
 	}
 	return o, nil
 }

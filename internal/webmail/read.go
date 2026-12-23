@@ -146,11 +146,28 @@ func (s *Service) Boxes(ctx context.Context, orgID, userID uuid.UUID) ([]Box, er
 	for _, o := range opened {
 		byRole, err := s.folders(ctx, o.EngineID)
 		if err != nil {
+			if s.skipBroken(o, err) {
+				continue
+			}
 			return nil, engineErr(err, errFolderNotFound)
 		}
 		out = append(out, box(o, byRole))
 	}
 	return out, nil
+}
+
+// skipBroken says whether a mailbox the engine could not read is left out of
+// a list rather than failing it: a shared inbox, while the engine itself
+// answers. One shared inbox whose account went wrong in the engine must not
+// take its people's own mail, and every other shared inbox, down with it;
+// the person's own mailbox, or an engine that does not answer at all, still
+// fails the list.
+func (s *Service) skipBroken(o *mailbox.Opened, err error) bool {
+	if o.Kind != mailbox.KindShared || errors.Is(err, mailhost.ErrUnavailable) {
+		return false
+	}
+	s.logger.Warn().Err(err).Str("mailbox", o.ID.String()).Msg("mail: a shared inbox could not be read, so it is left out of the list")
+	return true
 }
 
 // Unread is the tab's badge: unread conversations in each mailbox's Inbox.
@@ -176,6 +193,9 @@ func (s *Service) Unread(ctx context.Context, orgID, userID uuid.UUID) (*Unread,
 	for _, o := range opened {
 		n, err := s.inboxUnread(ctx, o.EngineID)
 		if err != nil {
+			if s.skipBroken(o, err) {
+				continue
+			}
 			return nil, engineErr(err, errFolderNotFound)
 		}
 		out.Boxes = append(out.Boxes, BoxUnread{ID: o.ID, Unread: n})
