@@ -409,6 +409,16 @@ async function leave(page: Page) {
 test.describe('starting the camera and microphone in a call', () => {
   test.describe.configure({ timeout: 420_000 });
 
+  // Every call a test makes is ended however the test ends: one left ringing
+  // rings Alice through the tests after it, and each of them fails in turn.
+  const made: string[] = [];
+  test.afterEach(async () => {
+    if (made.length === 0) return;
+    const owner = await apiAs('owner');
+    for (const id of made.splice(0)) await owner.post(`/calls/${id}/end`).catch(() => undefined);
+    await owner.dispose();
+  });
+
   for (const scenario of [
     { background: true, noise: true },
     { background: true, noise: false },
@@ -432,6 +442,7 @@ test.describe('starting the camera and microphone in a call', () => {
       for (const [i, how] of (['first call, cold cache', 'second call, same tab', 'first call after reload, warm cache'] as const).entries()) {
         const call = await createCall(owner, `Media start ${i} ${Date.now()}`, [idOf('alice')]);
         calls.push(call.id);
+        made.push(call.id);
         await joinCall(alice.page, call.id);
         if (i === 2) await olivia.page.goto('/chat');
         const timing = await measureJoin(olivia.page, alice.page, call.id, how, { spa: i === 1, noise: scenario.noise });
@@ -468,6 +479,7 @@ test.describe('starting the camera and microphone in a call', () => {
   test('a background chosen during the call stays on: no frame of the room after the switch', async ({ as }) => {
     const owner = await apiAs('owner');
     const call = await createCall(owner, `Blur in the call ${Date.now()}`, [idOf('alice')]);
+    made.push(call.id);
     const alice = await as('alice');
     const olivia = await as('owner');
     await instrument(olivia);
