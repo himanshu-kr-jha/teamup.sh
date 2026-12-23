@@ -407,7 +407,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   );
 
   const notes = (
-    <>
+    <div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-border pt-2 empty:hidden">
       <Attachments w={w} actions={actions} />
       {warning && (
         <p role="status" data-testid="outside-warning" className="mx-3 mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -419,7 +419,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           {problem}
         </p>
       )}
-    </>
+    </div>
   );
 
   const picker = picking && (
@@ -499,8 +499,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {fields}
           {editorEl}
-          {notes}
         </div>
+        {notes}
         <div className="flex shrink-0 items-center gap-0.5 border-t border-border bg-card px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
             <FormatBar editor={editor} />
@@ -520,8 +520,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {fields}
         {editorEl}
-        {notes}
       </div>
+      {notes}
       <div className="flex shrink-0 items-center gap-1 border-t border-border bg-card px-2 py-2">
         {sendButton}
         <div className="ml-1 flex min-w-0 flex-1 items-center">

@@ -182,7 +182,7 @@ export function RecipientField({
             setFocused(false);
             commitTyped();
           }}
-          className="h-7 min-w-[8rem] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="h-7 min-w-[5rem] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {trailing}
