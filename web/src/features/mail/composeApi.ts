@@ -104,6 +104,9 @@ export const composeApi = {
     const { data } = await api.post<Attached>(`/mail/boxes/${box}/uploads`, form, {
       signal,
       timeout: 0,
+      // The client's default JSON type would make axios send the form as JSON;
+      // with this one it sends the form, and the browser adds the boundary.
+      headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (e) => {
         if (e.total) onProgress?.(Math.min(100, Math.round((e.loaded / e.total) * 100)));
       },

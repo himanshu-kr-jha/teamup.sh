@@ -26,7 +26,7 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-23-mail-write',
+    id: '2026-12-23-mailwrite',
     date: '2026-12-23',
     title: 'Write mail in TeamUp',
     changes: [
