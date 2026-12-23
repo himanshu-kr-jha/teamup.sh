@@ -38,7 +38,10 @@ func TestDriveLinkOpensForMember(t *testing.T) {
 	w.send(w.asha, draft.ID)
 
 	got := w.arrived(w.ravi, subj)
-	body := w.bodyOf(w.ravi, got)
+	// Read as Ravi's screens read it: the HTML part travels quoted-printable.
+	var conv Conversation
+	w.must(http.StatusOK, w.ravi, http.MethodGet, w.boxPath(w.ravi)+"/threads/"+got.ThreadID+"?peek=1", nil, &conv)
+	body := conv.Messages[len(conv.Messages)-1].HTML
 	if !strings.Contains(body, `href="`+siteURL+`/drive/f/`+item.String()+`"`) || !strings.Contains(body, ">plan.txt</a>") {
 		t.Errorf("the message carries a link to the file, named:\n%s", body)
 	}
