@@ -128,6 +128,8 @@ export interface TeamAddress {
   address: string;
   teamId: string | null;
   teamName?: string;
+  /** False once the team is deleted: the address no longer delivers. */
+  teamActive?: boolean;
 }
 
 export const SHARED_KEY = ['mail', 'admin', 'shared'] as const;
