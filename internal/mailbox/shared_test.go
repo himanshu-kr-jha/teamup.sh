@@ -454,6 +454,32 @@ func TestReadGrantCannotSendAs(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("her own mailbox cannot send as %s: %d %s", orders.Address, rec.Code, rec.Body)
 	}
+	// Sam, with no grant at all, cannot either: Orders is not there for him,
+	// and his own mailbox cannot send as its address.
+	if rec := w.raw(w.sam, http.MethodPost, "/api/mail/boxes/"+orders.ID.String()+"/drafts",
+		webmail.DraftBody{To: webmail.Recipients{customer}, Subject: "Hello", HTML: "<p>Hi</p>"}); rec.Code != http.StatusNotFound {
+		t.Errorf("Sam writing in Orders answers 404, not %d", rec.Code)
+	}
+	var samBox uuid.UUID
+	for _, b := range w.listed(w.sam) {
+		if b.Kind == "personal" {
+			samBox = b.ID
+		}
+	}
+	if rec := w.raw(w.sam, http.MethodPost, "/api/mail/boxes/"+samBox.String()+"/drafts", webmail.DraftBody{
+		From: orders.Address, To: webmail.Recipients{customer}, Subject: "Hello", HTML: "<p>Hi</p>",
+	}); rec.Code != http.StatusForbidden {
+		t.Errorf("Sam's own mailbox cannot send as %s: %d %s", orders.Address, rec.Code, rec.Body)
+	}
+	// Even a reply grant does not let her own mailbox send as Orders: a
+	// message from orders@ is written in Orders, into its Drafts and Sent.
+	w.grant(orders.ID, []map[string]any{{"userId": w.asha, "role": "reply"}})
+	if rec := w.raw(w.asha, http.MethodPost, "/api/mail/boxes/"+own.String()+"/drafts", webmail.DraftBody{
+		From: orders.Address, To: webmail.Recipients{customer}, Subject: "Re: " + subj, HTML: "<p>Hi</p>",
+	}); rec.Code != http.StatusForbidden {
+		t.Errorf("her own mailbox never sends as %s: %d %s", orders.Address, rec.Code, rec.Body)
+	}
+	w.grant(orders.ID, []map[string]any{{"userId": w.asha, "role": "read"}})
 	if got := w.inRole(orders.ID, "sent"); len(got) != 0 {
 		t.Errorf("nothing went from Orders: %+v", got)
 	}
