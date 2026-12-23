@@ -157,7 +157,7 @@ Found while building stage 4, against v1.3.1 (23 December 2026):
 - The JMAP upload limit is 50,000,000 bytes and 4 uploads at once; a 25 MB message (35.8 MB after base64) went through to Mailpit, and a 26 MB set of attachments was refused by TeamUp before the engine saw it.
 - Acting for an account, the recovery administrator may put any other account's blob (an upload or a part of a message) into a message, so TeamUp checks every attachment is the account's own.
 - `Blob/lookup` (RFC 9404) answers a blob only in the account that has it, uploads and parts of its messages alike, and is how TeamUp checks; `Blob/get` answers for any account and cannot be used for it.
-- A message's part blobs go with the message: once a draft is replaced (destroyed), its attachments' blob ids are refused with `blobNotFound`, even when the new draft was made from them.
+- A message's part blobs go with the message: a moment after a draft is replaced (destroyed), its attachments' blob ids are refused with `blobNotFound`, even when the new draft was made from them; right after, in CI, they still worked, so when exactly is the engine's and TeamUp never relies on either.
 - A header of TeamUp's own on a draft (`header:X-TeamUp-Forward-Of:asText`) is kept and read back over JMAP.
 
 ## Overall design

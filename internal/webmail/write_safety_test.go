@@ -146,8 +146,8 @@ func TestReplyGoesToReplyTo(t *testing.T) {
 
 // A draft opened again carries its attachment under the draft's own blob
 // ids, which go with that draft: saving takes the answer's ids each time,
-// and the message sent carries the attachment. An id of a draft already
-// replaced is refused rather than sending a message without it.
+// and the message sent carries the attachment. (The engine removes a replaced
+// draft's blobs a moment later, so a stale id may still work for a while.)
 func TestReopenedDraftSavedTwiceThenSent(t *testing.T) {
 	w := newWorld(t)
 	att := w.attach(w.asha, mailtest.RealAttachment("plan.pdf", "pdf", 3000))
@@ -161,11 +161,8 @@ func TestReopenedDraftSavedTwiceThenSent(t *testing.T) {
 	var second Draft
 	w.must(http.StatusOK, w.asha, http.MethodPut, w.boxPath(w.asha)+"/drafts/"+opened.ID,
 		DraftBody{To: []string{w.address(w.ravi)}, Subject: subj, HTML: "<p>One</p>", Attachments: opened.Attachments}, &second)
-	// The first draft's ids went with it.
-	rec := w.raw(w.asha, http.MethodPut, w.boxPath(w.asha)+"/drafts/"+second.ID,
-		DraftBody{To: []string{w.address(w.ravi)}, Subject: subj, Attachments: opened.Attachments})
-	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), SentenceAttachmentGone) {
-		t.Errorf("a replaced draft's attachment ids answered %d: %s", rec.Code, rec.Body)
+	if len(second.Attachments) != 1 || second.Attachments[0].BlobID == opened.Attachments[0].BlobID {
+		t.Errorf("the save answers the attachment under the new draft's own blob: %+v", second.Attachments)
 	}
 	var third Draft
 	w.must(http.StatusOK, w.asha, http.MethodPut, w.boxPath(w.asha)+"/drafts/"+second.ID,

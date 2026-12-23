@@ -83,6 +83,9 @@ function useMessageActions(w: ComposeWin) {
               : a
           ),
         }));
+        // A new file goes into the draft at once rather than at the next
+        // timed save: until then the engine holds it for nobody.
+        void saveDraft(key);
       } catch (err) {
         const words = mailError(err, `Could not attach ${file.name}.`);
         const name = tooBigName(words);
@@ -175,6 +178,8 @@ function useMessageActions(w: ComposeWin) {
             ],
           }));
         }
+        // The copies go into the draft at once, as an upload's do.
+        void saveDraft(key);
       } catch (err) {
         // The server's own sentence, shown with the message; what was attached before it stays.
         patch(key, {
