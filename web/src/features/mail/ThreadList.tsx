@@ -15,6 +15,7 @@ import {
   type FolderRole,
   type ThreadItem,
 } from './list';
+import { openDraft } from './composeOpen';
 import { mailError } from './readApi';
 
 /** How far a row is pulled before letting go archives it, as a share of its width, and at least this many pixels. */
@@ -137,6 +138,15 @@ function Row({
           ref={ref}
           to={mailHref(box, folder, item.id, q)}
           aria-current={open ? 'true' : undefined}
+          // A draft is not read: opening it goes on with writing it.
+          onClick={
+            folder === 'drafts'
+              ? (e) => {
+                  e.preventDefault();
+                  openDraft(box, item.messageIds?.[item.messageIds.length - 1] ?? item.id);
+                }
+              : undefined
+          }
           className={cn(
             'relative flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none',
             open && 'bg-accent',

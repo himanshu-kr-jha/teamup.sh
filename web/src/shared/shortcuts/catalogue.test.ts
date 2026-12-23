@@ -45,10 +45,11 @@ describe('Mail in the shortcuts', () => {
     expect(ids.indexOf('go.mail')).toBe(ids.indexOf('go.chat') + 1);
   });
 
-  it('has a Mail section with J, K, Enter, E, #, Shift+I, Shift+U and /', () => {
+  it('has a Mail section with C, J, K, Enter, E, #, Shift+I, Shift+U and /', () => {
     expect(SECTIONS.map((s) => s.name)).toContain('Mail');
     const mail = SHORTCUTS.filter((s) => s.section === 'Mail');
     expect(mail.map((s) => [s.id, s.keys])).toEqual([
+      ['mail.compose', ['c']],
       ['mail.next', ['j']],
       ['mail.previous', ['k']],
       ['mail.open', ['enter']],

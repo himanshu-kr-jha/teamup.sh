@@ -35,6 +35,7 @@ export type ShortcutId =
   | 'chat.next'
   | 'chat.nextUnread'
   | 'chat.previousUnread'
+  | 'mail.compose'
   | 'mail.next'
   | 'mail.previous'
   | 'mail.open'
@@ -91,6 +92,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'chat.previousUnread', section: 'Chat', label: 'Previous unread conversation', keys: ['alt+shift+arrowup'] },
   { id: 'chat.nextUnread', section: 'Chat', label: 'Next unread conversation', keys: ['alt+shift+arrowdown'] },
 
+  { id: 'mail.compose', section: 'Mail', label: 'Write a new message', keys: ['c'] },
   { id: 'mail.next', section: 'Mail', label: 'Next conversation', keys: ['j'] },
   { id: 'mail.previous', section: 'Mail', label: 'Previous conversation', keys: ['k'] },
   { id: 'mail.open', section: 'Mail', label: 'Open the conversation', keys: ['enter'] },

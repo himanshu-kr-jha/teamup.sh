@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
 import { Copy, KeyRound, Loader2, Plus } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -7,12 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { Textarea } from '@/shared/components/ui/textarea';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { useStorageMe } from '@/features/storage/api';
 import { MAIL_ME_KEY, mailApi, type AppPassword, type MailMeOn } from './api';
+import { MAIL_KEYS, mailReadApi } from './readApi';
+import { SIGNATURE_MAX, signatureProblem } from './settings';
 import { addressKindNote, connectionSettings, groupSecret, LABEL_MAX, labelProblem, mailUsageLine } from './settings';
 
 const NOT_ANSWERING = 'The mail server is not answering. Try again in a few minutes.';
@@ -132,6 +135,8 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
           </div>
         </section>
 
+        <SignatureSection />
+
         <section aria-label="App passwords" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-medium">App passwords</h4>
@@ -181,6 +186,65 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
         }}
       />
     </Card>
+  );
+}
+
+/** The person's signature: plain text, added below what they write and above what they quote. */
+function SignatureSection() {
+  const id = useId();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data } = useQuery({ queryKey: MAIL_KEYS.prefs, queryFn: mailReadApi.prefs });
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const saved = data?.signature ?? '';
+  // The saved text fills the box once it is known, and again when it changes elsewhere.
+  useEffect(() => {
+    setText(saved);
+  }, [saved]);
+  const problem = signatureProblem(text);
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await mailReadApi.setSignature(text.trim());
+      await qc.invalidateQueries({ queryKey: MAIL_KEYS.prefs });
+      toast.success('Signature saved.');
+    } catch (err) {
+      setError(refusal(err, 'Could not save the signature.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-label="Signature" className="space-y-2" data-testid="mail-signature">
+      <Label htmlFor={id} className="text-sm font-medium">
+        Signature
+      </Label>
+      <Textarea
+        id={id}
+        value={text}
+        rows={4}
+        maxLength={SIGNATURE_MAX}
+        placeholder="Your name, your role"
+        onChange={(e) => {
+          setText(e.target.value);
+          setError('');
+        }}
+        className="max-w-xl"
+      />
+      <p className="text-sm text-muted-foreground">Plain text. It is added below what you write in a new message, and above the quoted message in a reply.</p>
+      {(problem || error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem || error}
+        </p>
+      )}
+      <Button size="sm" onClick={() => void save()} disabled={busy || !!problem || text.trim() === saved.trim()}>
+        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+        Save signature
+      </Button>
+    </section>
   );
 }
 
