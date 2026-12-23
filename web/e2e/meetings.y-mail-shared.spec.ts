@@ -288,6 +288,41 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
       .toBeGreaterThan(0);
     expect(caught[0].From.Address).toBe(ORDERS);
     expect(caught[0].To.map((t) => t.Address)).toEqual([SENDER_ADDRESS]);
+
+    // A new message written while looking at Orders goes from orders@: it saves and sends there.
+    const fresh = unique('From the orders desk');
+    const customer = `customer-${Date.now().toString(36)}@outside.test`;
+    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    const newPanel = page.getByRole('dialog', { name: 'New message' });
+    await expect(newPanel).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'From', exact: true }).locator('option:checked')).toContainText(ORDERS);
+    const to = page.getByRole('combobox', { name: 'To', exact: true });
+    await to.fill(customer);
+    await to.press('Enter');
+    await expect(recipient(page, customer)).toBeVisible();
+    await page.getByRole('textbox', { name: 'Subject', exact: true }).fill(fresh.subject);
+    await messageBox(page).click();
+    await page.keyboard.type(`Your order is on its way, ${fresh.word}.`);
+    await expect(page.getByTestId('draft-saved')).toHaveText(/Saved/, { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(sentToast(page)).toBeVisible();
+    let fromOrders: Awaited<ReturnType<typeof relayed>> = [];
+    await expect
+      .poll(async () => (fromOrders = await relayed(fresh.subject)).length, { message: 'Mailpit caught the new message', timeout: 45_000 })
+      .toBeGreaterThan(0);
+    expect(fromOrders[0].From.Address).toBe(ORDERS);
+
+    // With only "Read", Orders says so, and a new message started there goes from the person's own address.
+    await mia.put(`/mail/admin/shared/${(rowsOf(await mia.get('/mail/admin/shared')).find((r) => r.address === ORDERS))!.id}/grants`, [{ teamId, role: 'read' }]);
+    const reader = await as(RAVI);
+    await openMail(reader.page);
+    await folder(reader.page, 'Orders').click();
+    await expect(reader.page.getByText('Read only', { exact: true })).toBeVisible();
+    await reader.page.getByRole('button', { name: 'Compose', exact: true }).click();
+    await expect(reader.page.getByRole('dialog', { name: 'New message' })).toBeVisible();
+    await expect(reader.page.getByRole('combobox', { name: 'From', exact: true }).locator('option', { hasText: ORDERS })).toHaveCount(0);
+    await shot(reader.page, 'laptop-light-read-only');
+    await mia.put(`/mail/admin/shared/${(rowsOf(await mia.get('/mail/admin/shared')).find((r) => r.address === ORDERS))!.id}/grants`, [{ teamId, role: 'reply' }]);
   });
 
   test('MS-13: "Notify me about new mail here" switches on, and a new message notifies', async ({ as }) => {

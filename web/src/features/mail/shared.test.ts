@@ -57,9 +57,10 @@ describe('ownUnread', () => {
   it('counts only the own mailbox', () => {
     expect(ownUnread(counts, 'a')).toBe(2);
   });
-  it('falls back to the total when it cannot tell the own mailbox', () => {
-    expect(ownUnread(counts, undefined)).toBe(9);
+  it('counts nothing without an own mailbox, never a shared inbox', () => {
+    expect(ownUnread(counts, undefined)).toBe(0);
     expect(ownUnread(undefined, 'a')).toBe(0);
+    expect(ownUnread({ total: 7 }, 'a')).toBe(0);
   });
 });
 

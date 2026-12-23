@@ -192,3 +192,48 @@ func TestAliasFollowsMainAddressChange(t *testing.T) {
 		t.Errorf("Ravi gets one copy, not %d", n)
 	}
 }
+
+// An alias whose list the engine made but whose id TeamUp never kept (the
+// job stopped between the two) leaves no list behind when it goes to one
+// person: the engine would otherwise keep the list, and refuse the address
+// on the person's account as already taken.
+func TestAliasLeavesNoListBehindWhenItsIDWasLost(t *testing.T) {
+	w := newWorld(t)
+	asha := w.person("Asha Patel")
+	ravi := w.person("Ravi Kumar")
+	w.domain()
+	w.turnOn()
+	id := w.makeAlias("help", asha, ravi)
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_lists SET engine_id = NULL WHERE address_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	w.must(http.StatusOK, w.mia, http.MethodPut, "/api/mail/admin/aliases/"+id, map[string]any{"userIds": []string{asha.String()}})
+	w.jobs()
+
+	var domainEngine string
+	if err := w.pool.QueryRow(w.ctx(), `SELECT engine_id FROM mail_domains WHERE id = $1`, w.domainID).Scan(&domainEngine); err != nil {
+		t.Fatal(err)
+	}
+	lists, err := w.engine.MailingLists(w.ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range lists {
+		if l.Name == "help" && l.DomainID == domainEngine {
+			t.Errorf("the list behind help@ is gone from the engine: %+v", l)
+		}
+	}
+	found := false
+	for _, a := range w.account(asha).Aliases {
+		found = found || a.Name == "help"
+	}
+	if !found {
+		t.Fatalf("help@ is an alias on Asha's account: %+v", w.account(asha).Aliases)
+	}
+	subject := "help after the change " + mailtest.Name()
+	mailtest.DeliverMsg(t, mailtest.Msg{To: "help@" + w.domainName, Subject: subject, Verdict: mailtest.Ham})
+	w.waitFor(asha, subject)
+	if n := w.copies(ravi, subject); n != 0 {
+		t.Errorf("Ravi is off the alias but got %d copies", n)
+	}
+}

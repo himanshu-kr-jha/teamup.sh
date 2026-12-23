@@ -692,6 +692,10 @@ func TestSharedAdminRoutesNeedMailManage(t *testing.T) {
 	if renamed.Name != "Customer orders" {
 		t.Errorf("renamed: %+v", renamed)
 	}
+	// The engine's account is described by the new name too.
+	if acc, err := w.engine.Account(w.ctx(), w.engineID(orders.ID)); err != nil || acc.Description != "Customer orders" {
+		t.Errorf("the account's description follows the name: %+v %v", acc, err)
+	}
 	var list struct {
 		Shared []mailbox.SharedInbox `json:"shared"`
 	}
@@ -716,5 +720,62 @@ func TestSharedAdminRoutesNeedMailManage(t *testing.T) {
 	w.must(http.StatusNoContent, w.mia, http.MethodDelete, "/api/mail/admin/shared/"+orders.ID.String(), nil, nil)
 	if slices.Contains(boxIDs(w.listed(w.asha)), orders.ID) {
 		t.Error("a removed shared inbox is listed for nobody")
+	}
+}
+
+// A read grant tidies a shared inbox (moves to Trash included) but never
+// deletes for good: emptying its Trash needs the reply grant (owner's
+// decision, 24 December 2026).
+func TestReadGrantCannotDeleteForGood(t *testing.T) {
+	w := newSharedWorld(t)
+	orders := w.makeShared("Orders", "orders")
+	w.grant(orders.ID, []map[string]any{{"userId": w.asha, "role": "read"}, {"userId": w.ravi, "role": "reply"}})
+	subj := sharedSubject("Old order")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: orders.Address, Subject: subj, Verdict: mailtest.Ham})
+	original := w.arrived(orders.ID, subj)
+	base := "/api/mail/boxes/" + orders.ID.String()
+
+	w.must(http.StatusOK, w.asha, http.MethodPost, base+"/messages/move", map[string]any{"ids": []string{original.ID}, "to": "trash"}, nil)
+	rec := w.raw(w.asha, http.MethodPost, base+"/trash/empty", nil)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "You can read Orders but not delete from it.") {
+		t.Fatalf("a read grant cannot empty the Trash: %d %s", rec.Code, rec.Body)
+	}
+	if got := w.inRole(orders.ID, "trash"); len(got) != 1 {
+		t.Fatalf("the message is still in the Trash: %+v", got)
+	}
+	var out struct {
+		Deleted int `json:"deleted"`
+	}
+	w.must(http.StatusOK, w.ravi, http.MethodPost, base+"/trash/empty", nil, &out)
+	if out.Deleted != 1 || len(w.inRole(orders.ID, "trash")) != 0 {
+		t.Errorf("a reply grant empties it: %+v", out)
+	}
+}
+
+// One shared inbox the engine cannot read (its account gone behind
+// TeamUp's back) does not take the person's other mailboxes down with it:
+// the list of boxes and the unread count still answer, without it.
+func TestBrokenSharedInboxLeavesTheRest(t *testing.T) {
+	w := newSharedWorld(t)
+	orders := w.makeShared("Orders", "orders")
+	help := w.makeShared("Help desk", "helpdesk")
+	for _, s := range []mailbox.SharedInbox{orders, help} {
+		w.grant(s.ID, []map[string]any{{"userId": w.asha, "role": "read"}})
+	}
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mailboxes SET engine_id = $2 WHERE id = $1`, orders.ID, "gone"+uuid.NewString()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	listed := boxIDs(w.listed(w.asha))
+	if len(listed) != 2 || slices.Contains(listed, orders.ID) || !slices.Contains(listed, help.ID) {
+		t.Errorf("her own mailbox and Help desk are listed, without Orders: %v", listed)
+	}
+	var unread struct {
+		Boxes []struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"boxes"`
+	}
+	w.must(http.StatusOK, w.asha, http.MethodGet, "/api/mail/unread", nil, &unread)
+	if len(unread.Boxes) != 2 {
+		t.Errorf("the unread count answers for the other two: %+v", unread.Boxes)
 	}
 }
