@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { aliasPeopleProblem, cleanLocalPart, fromChoices, handledLine, mayAnswer, ownUnread } from './shared';
+
+describe('handledLine', () => {
+  it('says who replied and when', () => {
+    const at = new Date(2026, 11, 23, 14, 5).toISOString();
+    expect(handledLine({ state: 'replied', by: 'Asha Patel', at })).toBe('Replied by Asha Patel, 14:05');
+  });
+  it('says who marked it handled', () => {
+    expect(handledLine({ state: 'handled', by: 'Ravi Kumar', at: '2026-12-23T09:00:00Z' })).toBe('Handled by Ravi Kumar');
+  });
+  it('says nothing when nobody has', () => {
+    expect(handledLine(null)).toBe('');
+    expect(handledLine(undefined)).toBe('');
+  });
+  it('drops a time it cannot read', () => {
+    expect(handledLine({ state: 'replied', by: 'Asha Patel', at: 'soon' })).toBe('Replied by Asha Patel');
+  });
+});
+
+describe('mayAnswer', () => {
+  it('is always so in the own mailbox', () => {
+    expect(mayAnswer({ id: 'a', kind: 'own' })).toBe(true);
+    expect(mayAnswer({ id: 'a' })).toBe(true);
+  });
+  it('needs a reply grant in a shared inbox', () => {
+    expect(mayAnswer({ id: 's', kind: 'shared', role: 'read' })).toBe(false);
+    expect(mayAnswer({ id: 's', kind: 'shared', role: 'reply' })).toBe(true);
+  });
+  it('is not so for a box that is not there', () => {
+    expect(mayAnswer(undefined)).toBe(false);
+  });
+});
+
+describe('fromChoices', () => {
+  const boxes = [
+    { id: 'a', address: 'asha@x.test' },
+    { id: 's1', address: 'orders@x.test', kind: 'shared' as const, role: 'reply' as const },
+    { id: 's2', address: 'info@x.test', kind: 'shared' as const, role: 'read' as const },
+  ];
+  it('adds the shared addresses the person may reply as, and only those', () => {
+    expect(fromChoices(['asha@x.test'], boxes)).toEqual(['asha@x.test', 'orders@x.test']);
+  });
+  it('never lists an address twice', () => {
+    expect(fromChoices(['asha@x.test', 'Orders@x.test'], boxes)).toEqual(['asha@x.test', 'Orders@x.test']);
+  });
+});
+
+describe('ownUnread', () => {
+  const counts = {
+    total: 9,
+    boxes: [
+      { id: 'a', unread: 2 },
+      { id: 's', unread: 7 },
+    ],
+  };
+  it('counts only the own mailbox', () => {
+    expect(ownUnread(counts, 'a')).toBe(2);
+  });
+  it('falls back to the total when it cannot tell the own mailbox', () => {
+    expect(ownUnread(counts, undefined)).toBe(9);
+    expect(ownUnread(undefined, 'a')).toBe(0);
+  });
+});
+
+describe('aliasPeopleProblem', () => {
+  it('needs somebody, each once', () => {
+    expect(aliasPeopleProblem([])).toBe('Choose at least one person.');
+    expect(aliasPeopleProblem(['a', 'a'])).toBe('Each person may be added only once.');
+    expect(aliasPeopleProblem(['a', 'b'])).toBe('');
+  });
+});
+
+describe('cleanLocalPart', () => {
+  it('trims and lowers', () => expect(cleanLocalPart('  Orders ')).toBe('orders'));
+  it('refuses an at sign or a space', () => {
+    expect(cleanLocalPart('a@b')).toBe('');
+    expect(cleanLocalPart('a b')).toBe('');
+  });
+});

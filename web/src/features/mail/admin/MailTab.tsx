@@ -13,6 +13,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { MAIL_DOMAINS_KEY, MAIL_SETTINGS_KEY, mailAdminApi, type MailDomain, type MailSettings, type RelayKind } from './api';
 import { MailboxesCard } from './MailboxesCard';
+import { AliasesCard, SharedInboxesCard, TeamAddressesCard } from './SharedCards';
 import {
   ADDRESS_PATTERNS,
   bytesToMB,
@@ -98,6 +99,13 @@ export function MailTab() {
       )}
       <DomainsCard />
       <MailboxesCard settings={s} />
+      {s.mailboxesOn && (
+        <>
+          <SharedInboxesCard />
+          <AliasesCard />
+          <TeamAddressesCard />
+        </>
+      )}
       <SendingCard settings={s} />
       <LimitsCard settings={s} />
     </div>
