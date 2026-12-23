@@ -9,6 +9,8 @@ export interface AttachItem {
   name: string;
   size: number;
   blobId?: string;
+  /** What the server sends it as, once kept. */
+  type?: string;
   /** 0 to 100 while it goes up. */
   progress: number;
   uploading: boolean;
@@ -150,7 +152,9 @@ function bodyOf(w: ComposeWin): DraftBody {
     html: w.html,
     inReplyTo: w.inReplyTo,
     forwardOf: w.forwardOf,
-    attachments: w.attachments.filter((a) => a.blobId).map((a) => a.blobId!),
+    attachments: w.attachments
+      .filter((a) => a.blobId)
+      .map((a) => ({ blobId: a.blobId!, name: a.name, type: a.type ?? '', size: a.size })),
     driveLinks: w.links.map((l) => l.itemId),
   };
 }

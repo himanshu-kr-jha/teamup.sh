@@ -16,7 +16,11 @@ export interface DriveLink {
   name: string;
 }
 
-/** What is saved of a draft: PUT and POST take this. Attachments and links go as ids. */
+/**
+ * What is saved of a draft: PUT and POST take this (internal/webmail/API-stage4.md).
+ * Attachments go as the files the server kept, links as Drive item ids; a
+ * forward's original attachments go along by `forwardOf`.
+ */
 export interface DraftBody {
   from?: string;
   to: Person[];
@@ -26,11 +30,11 @@ export interface DraftBody {
   html: string;
   inReplyTo?: string;
   forwardOf?: string;
-  attachments: string[];
+  attachments: UploadedFile[];
   driveLinks: string[];
 }
 
-/** A saved draft, read back to continue it. */
+/** A saved draft, read back to continue it; `links` names its Drive links. */
 export interface DraftDoc {
   id: string;
   from?: string;
@@ -42,7 +46,10 @@ export interface DraftDoc {
   inReplyTo?: string;
   forwardOf?: string;
   attachments: UploadedFile[];
-  driveLinks: DriveLink[];
+  driveLinks: string[];
+  links: Array<{ id: string; name: string; url: string }>;
+  /** A Drive link goes to somebody outside the organization, who cannot open it. */
+  outsideRecipients?: boolean;
 }
 
 export interface SendAnswer {
@@ -66,7 +73,15 @@ export const composeApi = {
   },
   draft: async (box: string, id: string): Promise<DraftDoc> => {
     const { data } = await api.get<DraftDoc>(`/mail/boxes/${box}/drafts/${id}`);
-    return { ...data, to: data.to ?? [], cc: data.cc ?? [], bcc: data.bcc ?? [], attachments: data.attachments ?? [], driveLinks: data.driveLinks ?? [] };
+    return {
+      ...data,
+      to: data.to ?? [],
+      cc: data.cc ?? [],
+      bcc: data.bcc ?? [],
+      attachments: data.attachments ?? [],
+      driveLinks: data.driveLinks ?? [],
+      links: data.links ?? [],
+    };
   },
   /** Saves into Drafts; the first save makes the draft, the next ones replace it. Answers the draft's id. */
   saveDraft: async (box: string, id: string | null, body: DraftBody): Promise<string> => {
@@ -91,7 +106,7 @@ export const composeApi = {
   },
   /** A copy of a Drive file's bytes as an attachment; answers as an upload does. */
   attachFromDrive: async (box: string, itemId: string): Promise<UploadedFile> => {
-    const { data } = await api.post<UploadedFile>(`/mail/boxes/${box}/uploads`, { driveItem: itemId });
+    const { data } = await api.post<UploadedFile>(`/mail/boxes/${box}/uploads/drive`, { itemId }, { timeout: 0 });
     return data;
   },
   send: async (box: string, id: string): Promise<SendAnswer> => (await api.post<SendAnswer>(`/mail/boxes/${box}/drafts/${id}/send`)).data,

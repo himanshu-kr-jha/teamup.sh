@@ -65,7 +65,7 @@ function useMessageActions(w: ComposeWin) {
           patch(key, (cur) => ({ attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, progress } : a)) }))
         );
         edit(key, (cur) => ({
-          attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, blobId: done.blobId, name: done.name, size: done.size, progress: 100, uploading: false } : a)),
+          attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, blobId: done.blobId, type: done.type, name: done.name, size: done.size, progress: 100, uploading: false } : a)),
         }));
       } catch (err) {
         const words = mailError(err, `Could not attach ${file.name}.`);
@@ -113,7 +113,7 @@ function useMessageActions(w: ComposeWin) {
       for (const item of fit) {
         const done = await composeApi.attachFromDrive(box, item.id);
         edit(key, (c) => ({
-          attachments: [...c.attachments, { key: newKey('att'), name: done.name, size: done.size, blobId: done.blobId, progress: 100, uploading: false }],
+          attachments: [...c.attachments, { key: newKey('att'), name: done.name, size: done.size, blobId: done.blobId, type: done.type, progress: 100, uploading: false }],
         }));
       }
     },

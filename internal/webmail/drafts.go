@@ -2,6 +2,7 @@ package webmail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -35,15 +36,50 @@ type Attached struct {
 // DraftBody is what the composer saves.
 type DraftBody struct {
 	From        string     `json:"from"`
-	To          []string   `json:"to"`
-	Cc          []string   `json:"cc"`
-	Bcc         []string   `json:"bcc"`
+	To          Recipients `json:"to"`
+	Cc          Recipients `json:"cc"`
+	Bcc         Recipients `json:"bcc"`
 	Subject     string     `json:"subject"`
 	HTML        string     `json:"html"`
 	InReplyTo   string     `json:"inReplyTo"`
 	ForwardOf   string     `json:"forwardOf"`
 	Attachments []Attached `json:"attachments"`
 	DriveLinks  []string   `json:"driveLinks"`
+}
+
+// Recipients is To, Cc or Bcc as the composer sends them: each an address
+// as typed ("Ravi Kumar <ravi@example.com>"), or a person, {name, address}.
+type Recipients []string
+
+// UnmarshalJSON reads either.
+func (r *Recipients) UnmarshalJSON(b []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	out := make(Recipients, 0, len(raw))
+	for _, item := range raw {
+		var s string
+		if json.Unmarshal(item, &s) == nil {
+			out = append(out, s)
+			continue
+		}
+		var p Person
+		if err := json.Unmarshal(item, &p); err != nil {
+			return err
+		}
+		name := strings.TrimSpace(p.Name)
+		switch {
+		case name == "":
+			out = append(out, p.Address)
+		case strings.ContainsAny(name, `"<>,;:\@()[].`):
+			out = append(out, (&mail.Address{Name: name, Address: p.Address}).String())
+		default:
+			out = append(out, name+" <"+strings.TrimSpace(p.Address)+">")
+		}
+	}
+	*r = out
+	return nil
 }
 
 // DriveLink is a Drive file linked from a message.
@@ -58,9 +94,9 @@ type Draft struct {
 	ID          string      `json:"id"`
 	ThreadID    string      `json:"threadId"`
 	From        string      `json:"from"`
-	To          []string    `json:"to"`
-	Cc          []string    `json:"cc"`
-	Bcc         []string    `json:"bcc"`
+	To          []Person    `json:"to"`
+	Cc          []Person    `json:"cc"`
+	Bcc         []Person    `json:"bcc"`
 	Subject     string      `json:"subject"`
 	HTML        string      `json:"html"`
 	InReplyTo   string      `json:"inReplyTo,omitempty"`
@@ -380,6 +416,35 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 		// and mail apps may show the file in the body.
 		atts = append(atts, map[string]any{"blobId": a.BlobID, "name": name, "type": typ, "disposition": "attachment"})
 	}
+	// A forward takes the original's attachments along, whether the
+	// composer names them or not; each goes once.
+	if b.ForwardOf != "" {
+		orig, err := s.engine.EmailBodies(ctx, w.opened.EngineID, []string{b.ForwardOf})
+		if err != nil {
+			return nil, engineErr(err, errMessageNotFound)
+		}
+		if len(orig) == 0 {
+			return nil, errMessageNotFound
+		}
+		have := map[string]bool{}
+		for _, a := range b.Attachments {
+			have[a.BlobID] = true
+		}
+		for _, p := range orig[0].Attachments {
+			if have[p.BlobID] || p.BlobID == "" {
+				continue
+			}
+			have[p.BlobID] = true
+			typ := p.Type
+			if typ == "" {
+				typ = "application/octet-stream"
+			}
+			atts = append(atts, map[string]any{"blobId": p.BlobID, "name": attachmentName(p), "type": typ, "disposition": "attachment"})
+		}
+		if len(atts) > maxAttachments {
+			return nil, apperrors.New(apperrors.CodeBadRequest, SentenceTooManyAttach)
+		}
+	}
 	if len(atts) > 0 {
 		email["attachments"] = atts
 	}
@@ -421,7 +486,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 // draftOf is a draft as the engine has it, for the composer.
 func (s *Service) draftOf(w *author, d *mailhost.Draft, links []DriveLink) *Draft {
 	out := &Draft{
-		ID: d.ID, ThreadID: d.ThreadID, To: written(d.To), Cc: written(d.Cc), Bcc: written(d.Bcc),
+		ID: d.ID, ThreadID: d.ThreadID, To: people(d.To), Cc: people(d.Cc), Bcc: people(d.Bcc),
 		Subject: d.Subject, SavedAt: d.ReceivedAt, Attachments: []Attached{}, Links: links,
 	}
 	if len(d.From) > 0 {

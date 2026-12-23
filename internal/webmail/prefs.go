@@ -30,6 +30,9 @@ const maxTrusted = 1000
 type Prefs struct {
 	Level          string   `json:"level"`
 	TrustedSenders []string `json:"trustedSenders"`
+	// Signature is the person's plain text signature, kept on their
+	// mailbox's identities in the engine; "" while the engine is away.
+	Signature string `json:"signature"`
 }
 
 // PrefsChange is what PUT /api/mail/prefs changes: each field left out stays.
@@ -38,6 +41,7 @@ type PrefsChange struct {
 	Level          *string   `json:"level"`
 	TrustedSenders *[]string `json:"trustedSenders"`
 	TrustSender    *string   `json:"trustSender"`
+	Signature      *string   `json:"signature"`
 }
 
 // needsMailbox is a person with no mailbox to set mail choices for.
@@ -101,7 +105,17 @@ func (s *Service) GetPrefs(ctx context.Context, orgID, userID uuid.UUID) (*Prefs
 		}
 		out.TrustedSenders = append(out.TrustedSenders, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The other choices are TeamUp's own, and still answer while the engine
+	// that keeps the signature is away.
+	if sig, err := s.GetSignature(ctx, orgID, userID); err == nil {
+		out.Signature = sig.Signature
+	} else {
+		s.logger.Warn().Err(err).Msg("mail: could not read a signature from the engine")
+	}
+	return out, nil
 }
 
 func sender(raw string) (string, error) {
@@ -140,6 +154,11 @@ func (s *Service) SetPrefs(ctx context.Context, orgID, userID uuid.UUID, c Prefs
 			return nil, err
 		}
 		trust = a
+	}
+	if c.Signature != nil {
+		if _, err := s.SetSignature(ctx, orgID, userID, *c.Signature); err != nil {
+			return nil, err
+		}
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {

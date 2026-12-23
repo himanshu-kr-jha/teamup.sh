@@ -92,8 +92,8 @@ export function openDraft(box: string, id: string): void {
         inReplyTo: d.inReplyTo,
         forwardOf: d.forwardOf,
         quoted: /<blockquote/i.test(d.html || ''),
-        attachments: d.attachments.map((a) => ({ key: a.blobId, name: a.name, size: a.size, blobId: a.blobId, progress: 100, uploading: false })),
-        links: d.driveLinks,
+        attachments: d.attachments.map((a) => ({ key: a.blobId, name: a.name, size: a.size, blobId: a.blobId, type: a.type, progress: 100, uploading: false })),
+        links: d.links.map((l) => ({ itemId: l.id, name: l.name })),
         // What is on screen is what is saved.
         rev: 0,
         savedRev: 0,
