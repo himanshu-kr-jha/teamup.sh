@@ -82,6 +82,24 @@ func TestTeamAddressReachesMembersAndManager(t *testing.T) {
 	if n := w.copies(s.outsider, subject); n != 0 {
 		t.Errorf("somebody outside the team got %d copies", n)
 	}
+	// Each copy says it went to the team address.
+	acc := w.account(s.asha).ID
+	ids, err := w.engine.EmailIDs(w.ctx(), acc, nil, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heads, err := w.engine.EmailHeads(w.ctx(), acc, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range heads {
+		if e.Subject != subject {
+			continue
+		}
+		if len(e.To) != 1 || !strings.EqualFold(e.To[0].Email, "sales@"+w.domainName) {
+			t.Errorf("the copy in Asha's Inbox has the team address in To: %+v", e.To)
+		}
+	}
 
 	list := w.must(http.StatusOK, w.mia, http.MethodGet, "/api/mail/admin/team-addresses", nil)
 	rows, _ := list["teamAddresses"].([]any)
