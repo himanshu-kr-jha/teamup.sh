@@ -10,6 +10,11 @@ const DROP = new Set(['SCRIPT', 'STYLE', 'HEAD', 'TITLE', 'META', 'LINK', 'IFRAM
 /** Elements whose end is a line break, which are lost with their tags. */
 const BREAKS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TR', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'TABLE']);
 
+/** Text as it goes inside an HTML attribute or element. */
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 /** Whether a link's target is one the editor keeps: a web address or an email address. */
 export function safeHref(href: string): boolean {
   return /^(https?:|mailto:)/i.test(href.trim());

@@ -36,7 +36,7 @@ func TestDraftSavedOnce(t *testing.T) {
 
 	var opened Draft
 	w.must(http.StatusOK, w.asha, http.MethodGet, w.boxPath(w.asha)+"/drafts/"+again.ID, nil, &opened)
-	if opened.Subject != second || !strings.Contains(opened.HTML, "<i>done</i>") || len(opened.Cc) != 1 || opened.Cc[0].Address != "sam@example" {
+	if opened.Subject != second || !strings.Contains(opened.HTML, "<i>done</i>") || !slices.Contains(opened.Cc, "sam@example") {
 		t.Errorf("opening the draft continues it, an incomplete address kept: %+v", opened)
 	}
 	if w.raw(w.asha, http.MethodGet, w.boxPath(w.asha)+"/drafts/"+d.ID, nil).Code != http.StatusNotFound {

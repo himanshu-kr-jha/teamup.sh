@@ -27,7 +27,7 @@ type Draft = {
   id: string;               // the draft's JMAP id; it CHANGES on every PUT (mail is immutable): use the new one
   threadId: string;
   from: string;
-  to: Person[]; cc: Person[]; bcc: Person[];
+  to: string[]; cc: string[]; bcc: string[]; // "Ravi Kumar <ravi@x.test>" or a bare address, as typed
   subject: string;
   html: string;             // without the block of Drive links, which `driveLinks` and `links` carry
   inReplyTo?: string;

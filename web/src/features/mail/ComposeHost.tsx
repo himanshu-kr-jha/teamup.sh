@@ -14,6 +14,7 @@ import { useMailMe } from './api';
 import { BodyEditor, FormatBar, type BodyEditorHandle } from './BodyEditor';
 import {
   AUTOSAVE_MS,
+  OUTSIDE_DRIVE_WARNING,
   attachmentsTotal,
   outsideWarning,
   ownDomainsOf,
@@ -65,7 +66,7 @@ function useMessageActions(w: ComposeWin) {
           patch(key, (cur) => ({ attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, progress } : a)) }))
         );
         edit(key, (cur) => ({
-          attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, blobId: done.blobId, type: done.type, name: done.name, size: done.size, progress: 100, uploading: false } : a)),
+          attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, blobId: done.blobId, name: done.name, size: done.size, type: done.type, progress: 100, uploading: false } : a)),
         }));
       } catch (err) {
         const words = mailError(err, `Could not attach ${file.name}.`);
@@ -86,9 +87,9 @@ function useMessageActions(w: ComposeWin) {
     (files: File[]) => {
       const cur = now();
       if (!cur || files.length === 0) return;
-      const already = attachmentsTotal(cur.attachments) + attachmentsTotal(cur.forwarded);
+      const already = attachmentsTotal(cur.attachments);
       const { fit, offered } = splitByLimit(already, files);
-      const items: AttachItem[] = fit.map((f) => ({ key: newKey('att'), name: f.name, size: f.size, progress: 0, uploading: true, file: f }));
+      const items: AttachItem[] = fit.map((f) => ({ key: newKey('att'), name: f.name, size: f.size, type: f.type || 'application/octet-stream', progress: 0, uploading: true, file: f }));
       patch(key, (c) => ({
         error: '',
         attachments: [...c.attachments, ...items],
@@ -105,7 +106,7 @@ function useMessageActions(w: ComposeWin) {
     async (items: Array<{ id: string; name: string; sizeBytes: number }>) => {
       const cur = now();
       if (!cur) return;
-      const already = attachmentsTotal(cur.attachments) + attachmentsTotal(cur.forwarded);
+      const already = attachmentsTotal(cur.attachments);
       const { fit, offered } = splitByLimit(already, items.map((i) => ({ ...i, size: i.sizeBytes })));
       if (offered.length > 0) {
         patch(key, (c) => ({ tooBig: [...c.tooBig, ...offered.map((i): TooBig => ({ id: newKey('big'), name: i.name, size: i.size, driveItemId: i.id }))] }));
@@ -113,7 +114,7 @@ function useMessageActions(w: ComposeWin) {
       for (const item of fit) {
         const done = await composeApi.attachFromDrive(box, item.id);
         edit(key, (c) => ({
-          attachments: [...c.attachments, { key: newKey('att'), name: done.name, size: done.size, blobId: done.blobId, type: done.type, progress: 100, uploading: false }],
+          attachments: [...c.attachments, { key: newKey('att'), name: done.name, size: done.size, type: done.type, blobId: done.blobId, progress: 100, uploading: false }],
         }));
       }
     },
@@ -122,7 +123,7 @@ function useMessageActions(w: ComposeWin) {
   );
 
   const removeAttachment = (id: string) => edit(key, (c) => ({ attachments: c.attachments.filter((a) => a.key !== id) }));
-  const removeLink = (itemId: string) => edit(key, (c) => ({ links: c.links.filter((l) => l.itemId !== itemId) }));
+  const removeLink = (itemId: string) => edit(key, (c) => ({ links: c.links.filter((l) => l.id !== itemId) }));
   const dropTooBig = (id: string) => patch(key, (c) => ({ tooBig: c.tooBig.filter((t) => t.id !== id) }));
 
   /** "Send as a Drive link": a file from Drive only needs its link; one from this computer goes up to My files first. */
@@ -141,7 +142,7 @@ function useMessageActions(w: ComposeWin) {
         }
         edit(key, (c) => ({
           tooBig: c.tooBig.filter((x) => x.id !== t.id),
-          links: c.links.some((l) => l.itemId === itemId) ? c.links : [...c.links, { itemId: itemId!, name: t.name }],
+          links: c.links.some((l) => l.id === itemId) ? c.links : [...c.links, { id: itemId!, name: t.name, url: '' }],
           linking: null,
         }));
       } catch (err) {
@@ -196,17 +197,14 @@ function FileChip({ icon, name, size, onRemove, progress, testid }: { icon: Reac
 
 /** The files and links on a message, what they weigh, and what to do about a file that is too big. */
 function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof useMessageActions> }) {
-  const total = attachmentsTotal(w.attachments) + attachmentsTotal(w.forwarded);
+  const total = attachmentsTotal(w.attachments);
   const offer = actions.offerFromSentence();
-  const hasFiles = w.attachments.length + w.forwarded.length + w.links.length > 0;
+  const hasFiles = w.attachments.length + w.links.length > 0;
   if (!hasFiles && w.tooBig.length === 0 && !offer) return null;
   return (
     <div className="space-y-2 px-3 pb-2 pt-1" data-testid="compose-attachments">
       {hasFiles && (
         <ul aria-label="Attachments" className="flex flex-wrap gap-1.5">
-          {w.forwarded.map((f, i) => (
-            <FileChip key={`fwd-${i}`} testid="attachment" icon={<Paperclip className="h-3.5 w-3.5" aria-hidden="true" />} name={f.name} size={f.size} />
-          ))}
           {w.attachments.map((a) => (
             <FileChip
               key={a.key}
@@ -220,16 +218,16 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
           ))}
           {w.links.map((l) => (
             <FileChip
-              key={l.itemId}
+              key={l.id}
               testid="drive-link"
               icon={<Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
               name={l.name}
-              onRemove={() => actions.removeLink(l.itemId)}
+              onRemove={() => actions.removeLink(l.id)}
             />
           ))}
         </ul>
       )}
-      {w.attachments.length + w.forwarded.length > 0 && (
+      {w.attachments.length > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="attachment-size">
           {sizeSum(total)}
         </p>
@@ -295,11 +293,17 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   const { edit, patch } = useCompose.getState();
   const key = w.key;
 
-  const addresses = me.data?.on === true ? me.data.addresses.map((a) => a.address) : [];
-  const main = me.data?.on === true ? (me.data.addresses.find((a) => a.kind === 'main')?.address ?? addresses[0] ?? '') : '';
-  const domains = useMemo(() => ownDomainsOf(addresses), [addresses.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const own = me.data?.on === true ? me.data.addresses.map((a) => a.address) : [];
+  const addresses = w.fromOptions.length > 0 ? w.fromOptions : own;
+  const main = w.fromOptions[0] ?? (me.data?.on === true ? (me.data.addresses.find((a) => a.kind === 'main')?.address ?? own[0] ?? '') : '');
+  const orgDomains = w.orgDomains.join(',');
+  const domains = useMemo(() => (orgDomains ? orgDomains.split(',') : ownDomainsOf(own)), [orgDomains, own.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const everyone: Recipient[] = [...w.to, ...w.cc, ...w.bcc];
-  const warning = outsideWarning(w.links.length > 0, everyone, domains);
+  // The screen works it out at once from the organization's domains; a draft opened
+  // from Drafts has none yet, and then the server's word from its last save stands.
+  const warning = orgDomains
+    ? outsideWarning(w.links.length > 0, everyone, domains)
+    : outsideWarning(w.links.length > 0, everyone, domains) || (w.links.length > 0 && w.outside ? OUTSIDE_DRIVE_WARNING : '');
   const tooMany = tooManyRecipients(recipientCount(w.to, w.cc, w.bcc));
   const problem = w.error || tooMany;
 
@@ -407,7 +411,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   );
 
   const notes = (
-    <>
+    <div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-border pt-2 empty:hidden">
       <Attachments w={w} actions={actions} />
       {warning && (
         <p role="status" data-testid="outside-warning" className="mx-3 mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -419,7 +423,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           {problem}
         </p>
       )}
-    </>
+    </div>
   );
 
   const picker = picking && (
@@ -499,8 +503,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {fields}
           {editorEl}
-          {notes}
         </div>
+        {notes}
         <div className="flex shrink-0 items-center gap-0.5 border-t border-border bg-card px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1">
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
             <FormatBar editor={editor} />
@@ -520,8 +524,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {fields}
         {editorEl}
-        {notes}
       </div>
+      {notes}
       <div className="flex shrink-0 items-center gap-1 border-t border-border bg-card px-2 py-2">
         {sendButton}
         <div className="ml-1 flex min-w-0 flex-1 items-center">

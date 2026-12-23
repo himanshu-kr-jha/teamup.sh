@@ -94,9 +94,9 @@ type Draft struct {
 	ID          string      `json:"id"`
 	ThreadID    string      `json:"threadId"`
 	From        string      `json:"from"`
-	To          []Person    `json:"to"`
-	Cc          []Person    `json:"cc"`
-	Bcc         []Person    `json:"bcc"`
+	To          []string    `json:"to"`
+	Cc          []string    `json:"cc"`
+	Bcc         []string    `json:"bcc"`
 	Subject     string      `json:"subject"`
 	HTML        string      `json:"html"`
 	InReplyTo   string      `json:"inReplyTo,omitempty"`
@@ -486,7 +486,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 // draftOf is a draft as the engine has it, for the composer.
 func (s *Service) draftOf(w *author, d *mailhost.Draft, links []DriveLink) *Draft {
 	out := &Draft{
-		ID: d.ID, ThreadID: d.ThreadID, To: people(d.To), Cc: people(d.Cc), Bcc: people(d.Bcc),
+		ID: d.ID, ThreadID: d.ThreadID, To: written(d.To), Cc: written(d.Cc), Bcc: written(d.Bcc),
 		Subject: d.Subject, SavedAt: d.ReceivedAt, Attachments: []Attached{}, Links: links,
 	}
 	if len(d.From) > 0 {
