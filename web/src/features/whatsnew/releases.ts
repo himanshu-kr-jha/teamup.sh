@@ -6,7 +6,7 @@
  * and a new id is what makes What's new open by itself, once, for everybody.
  */
 
-export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'drive' | 'app';
+export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'drive' | 'mail' | 'app';
 
 export interface Change {
   area: Area;
@@ -25,6 +25,30 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: '2026-12-22-mail',
+    date: '2026-12-22',
+    title: 'Read your mail in TeamUp',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Mail',
+        body: 'If you have a mailbox, Mail is in the menu after Chat, and on a phone it takes the place of Settings along the bottom, which moves into your user menu. Folders are on the left, your conversations in the middle and the one you opened on the right; on a phone each is a screen of its own. Opening a conversation reads it everywhere, including in your mail app.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Archive, trash and spam, with Undo',
+        body: 'Archive, move to trash or report spam from a conversation, or swipe a row to the left on a phone to archive it. Undo stays for ten seconds. On a laptop, J and K move through the list, Enter opens, E archives, # moves to trash, Shift+I and Shift+U mark read and unread, and / searches. Press ? for all of them.',
+      },
+      {
+        area: 'mail',
+        title: 'Pictures stay hidden until you say so',
+        body: 'Pictures that live on other websites are not loaded until you press Show pictures, because loading one tells the sender you opened the mail. Always show pictures from this sender remembers a sender you trust. Settings, Notifications now says which new mail you want to hear about: all of it, only mail from inside the organization, or none.',
+        link: '/settings',
+      },
+    ],
+  },
   {
     id: '2026-12-19-viewer',
     date: '2026-12-19',

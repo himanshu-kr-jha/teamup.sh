@@ -13,6 +13,7 @@ import { applyTheme, useIsDark } from '@/shared/theme';
 import { useOrganizationAccess } from './useOrganizationAccess';
 import { useLeaveRequestCount } from '@/features/leave/LeavePage';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
+import { useHasMailbox } from '@/features/mail/readApi';
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -21,6 +22,7 @@ export function Header() {
   const { allowed: mayAdminister } = useOrganizationAccess();
   // Whoever decides somebody's leave has their requests a click away.
   const { data: requests } = useLeaveRequestCount();
+  const hasMailbox = useHasMailbox();
   const isDark = useIsDark();
   const showShortcuts = useShortcutPanels((s) => s.setHelp);
 
@@ -91,6 +93,12 @@ export function Header() {
                     {requests.pending}
                   </span>
                 )}
+              </DropdownMenuItem>
+            )}
+            {/* With a mailbox, Mail takes Settings' place along the bottom of a phone. */}
+            {hasMailbox && (
+              <DropdownMenuItem className="lg:hidden" onSelect={() => navigate('/settings')}>
+                Settings
               </DropdownMenuItem>
             )}
             {mayAdminister && (

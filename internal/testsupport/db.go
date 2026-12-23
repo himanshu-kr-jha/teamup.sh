@@ -3,9 +3,9 @@
 //
 // It exists because every package used to carry its own copy of the same
 // connect-and-skip helper, and all of those copies shared one database. Tests
-// in different packages then interfered with each other — seeding an
+// in different packages then interfered with each other - seeding an
 // organization in one package broke another package's assertion that only one
-// organization existed — and the suite had to be pinned to serial execution to
+// organization existed - and the suite had to be pinned to serial execution to
 // hide it.
 //
 // Sharing one database and truncating between tests does not fix that: with
@@ -43,7 +43,7 @@ const EnvDatabaseURL = "TEAMUP_TEST_DATABASE_URL"
 // migrations honest: a new table holding state has to be added here.
 var tablesToClean = []string{
 	"attendance_reviews", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
-	"mail_sends", "mail_usage", "mail_app_passwords", "mail_addresses", "mailboxes",
+	"mail_sends", "mail_usage", "mail_app_passwords", "mail_addresses", "mailboxes", "mail_trusted_senders", "mail_notify_prefs",
 	"mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",
 	"org_storage_settings", "storage_quotas", "drive_grants", "drive_uploads", "drive_items",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
@@ -140,7 +140,7 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	// Build the pool from a parsed config rather than a connection string:
 	// pgx's ConnString() returns the DSN it was parsed from, so overriding
 	// .Database on a copy and handing back ConnString() silently reconnects to
-	// the template — which is exactly the shared-database collision this
+	// the template - which is exactly the shared-database collision this
 	// harness exists to prevent.
 	poolCfg, err := pgxpool.ParseConfig(templateDSN)
 	if err != nil {

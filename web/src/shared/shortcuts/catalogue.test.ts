@@ -31,3 +31,37 @@ describe('Drive in the shortcuts', () => {
     for (const s of drive) expect(parseCombo(s.keys[0])).toEqual({ kind: 'single', key: s.keys[0] });
   });
 });
+
+// TeamUp Mail stage 3: Mail has a "go to" key and its own section in the
+// shortcuts sheet, with J, K, Enter, E, #, Shift+I, Shift+U and / (spec
+// section 3, "Laptop layout"; .scratch/mail/stage-3-test-contract.md).
+describe('Mail in the shortcuts', () => {
+  it('goes to Mail with G then E, a key no other place uses, right after Chat', () => {
+    const go = shortcutInfo('go.mail');
+    expect(go).toMatchObject({ section: 'Go to', label: 'Mail', keys: ['g e'] });
+    const goKeys = SHORTCUTS.filter((s) => s.section === 'Go to').map((s) => s.keys[0]);
+    expect(new Set(goKeys).size).toBe(goKeys.length);
+    const ids = SHORTCUTS.filter((s) => s.section === 'Go to').map((s) => s.id);
+    expect(ids.indexOf('go.mail')).toBe(ids.indexOf('go.chat') + 1);
+  });
+
+  it('has a Mail section with J, K, Enter, E, #, Shift+I, Shift+U and /', () => {
+    expect(SECTIONS.map((s) => s.name)).toContain('Mail');
+    const mail = SHORTCUTS.filter((s) => s.section === 'Mail');
+    expect(mail.map((s) => [s.id, s.keys])).toEqual([
+      ['mail.next', ['j']],
+      ['mail.previous', ['k']],
+      ['mail.open', ['enter']],
+      ['mail.archive', ['e']],
+      ['mail.trash', ['#']],
+      ['mail.markRead', ['shift+i']],
+      ['mail.markUnread', ['shift+u']],
+      ['mail.search', ['/']],
+    ]);
+  });
+
+  it('writes Shift+I as a key that works only outside a text box, like a capital letter', () => {
+    expect(parseCombo('shift+i')).toEqual({ kind: 'chord', mod: false, shift: true, alt: false, key: 'i' });
+    expect(parseCombo('#')).toEqual({ kind: 'single', key: '#' });
+  });
+});

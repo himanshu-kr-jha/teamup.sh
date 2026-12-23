@@ -129,6 +129,21 @@ Found while building stage 2, against v1.3.1 (20 December 2026):
 - The blob store is the singleton `x:BlobStore`; `@type` `S3` with `region` `{"@type": "Custom", "region", "url"}`, `bucket` and `keyPrefix` keeps blobs in any S3 (path style), and its keys can be read from the engine's own environment (`{"@type": "EnvironmentVariable", "variableName"}`), so no secret sits in its database.
   The engine takes a new blob store only when it starts again; mail written before stays where it was, so the move must come before any mailbox holds mail.
 
+Found while building stage 3, against v1.3.1 (22 December 2026):
+
+- An account is made with five mailboxes (Inbox, Sent Items, Drafts, Junk Mail and Deleted Items, with the roles inbox, sent, drafts, junk and trash) and no Archive; TeamUp makes a mailbox with the role `archive`, named Archive, the first time it lists the account's folders.
+- `Email/query` with `collapseThreads` and `anchor` pages conversations as it should when a `sort` is given; without one an anchor in the list can answer `anchorNotFound`.
+- The `header` filter of `Email/query` finds nothing for `Message-ID`, so TeamUp finds the message an ingest event names by reading the `messageId` of the account's newest messages.
+- A message's text appears in the search index a moment after it is delivered, so a search can miss mail that arrived a second ago; listing a folder does not wait for it.
+- An HTML-only message is listed in `textBody` as its HTML part; TeamUp takes text only from `text/plain` parts.
+- The recovery administrator downloads any account's blobs at `/jmap/download/{accountId}/{blobId}/{name}`, as it acts for any account in methods.
+- `x:DataRetention.expungeTrashAfter`, already set to 30 days by `Apply` for Junk, empties Trash after the same 30 days, so stage 3 adds no setting.
+- A folder a mail app makes over IMAP (CREATE "Archive") has no role, and then `Mailbox/set` cannot make another named Archive (`alreadyExists`, with `existingId`); `Mailbox/set` can give the existing one the role `archive`.
+- Every message taken over SMTP from outside carries a Received header and, on top, an Authentication-Results header the engine wrote (`<host>; spf=...; iprev=...; dmarc=<result> header.from=<domain>`); a message an account of the server handed in over submission is delivered with neither.
+- Submission does not save a copy of what is sent into the sender's Sent; mail apps save it themselves over IMAP.
+- The inbound throttle "Sender address to recipient throttle" lets one sender's domain send one recipient 25 messages an hour, then answers `452 4.4.5 Rate limit exceeded`; tests that deliver more than 25 to one person send from different domains.
+- One SMTP session takes a limited number of messages (`452 4.4.5 Maximum number of messages per session exceeded.`).
+
 ## Overall design
 ### The pieces
 
@@ -692,10 +707,11 @@ Routes, all under `/api/mail`, all needing a mailbox the caller may open (`mailb
 | Route | What |
 | --- | --- |
 | `GET /boxes` | the mailboxes the caller may open: their own (and from stage 5, shared inboxes), each with its folders `{id, role: inbox \| sent \| drafts \| archive \| junk \| trash, name, unread, total}` |
-| `GET /boxes/:box/threads?folder=&q=&before=` | 50 conversations a page, newest first: `{id, subject, from: [{name, address}], snippet, receivedAt, unread, hasAttachments, count}` |
-| `GET /boxes/:box/threads/:thread` | the conversation's messages, each `{id, from, to, cc, date, subject, html (cleaned), text, attachments: [{id, name, type, size}], unread, hasOutsidePictures}`; marks them read unless `?peek=1` |
+| `GET /boxes/:box/threads?folder=&q=&before=` | 50 conversations a page, newest first: `{id, subject, from: [{name, address}], snippet, receivedAt, unread, hasAttachments, count, messageIds}` |
+| `GET /boxes/:box/threads/:thread` | the conversation's messages, each `{id, from, to, cc, date, subject, html (cleaned), text, attachments: [{id, name, type, size, inline}], unread, hasOutsidePictures}`; marks them read unless `?peek=1` |
 | `POST /boxes/:box/messages/flags` | `{ids, read?: bool}` |
 | `POST /boxes/:box/messages/move` | `{ids, to: archive \| inbox \| trash \| junk \| notjunk}`; junk and notjunk also set `$junk` and `$notjunk` to train the filter (S-13) |
+| `POST /boxes/:box/messages/restore` | `{items: [{id, mailboxIds, junk, notjunk}]}` as a move answered them: Undo (added while building) |
 | `POST /boxes/:box/trash/empty` | deletes everything in Trash |
 | `GET /boxes/:box/messages/:id/attachments/:att` | streams the attachment: in place only for kinds `files.ContentMatches` passes, else as a download under its own name |
 | `GET /boxes/:box/messages/:id/raw` | the original message as `.eml`, for "Download message" |
@@ -722,6 +738,46 @@ UI (`web/src/features/mail/`):
 - Empty states: Inbox "No mail yet." ; a search "Nothing matches."; Spam "No spam. Spam is deleted after 30 days."; Trash "Trash is empty. Mail in the trash is deleted after 30 days."
 - Settings, Notifications gains "Mail": All new mail, Mail from inside the organization, None.
 - What's new gains an area `mail` and an entry.
+
+Settled while building (22 December 2026):
+
+- A mailbox in the routes is TeamUp's mailbox id; `mailbox.Open(ctx, org, caller, mailbox, purpose)` answers it with its engine account, or 404, and `mailbox.Openable` lists them.
+- `GET /boxes` answers `{boxes: [{id, kind, name, address, folders}]}`, the folders always in the order Inbox, Sent, Drafts, Archive, Spam, Trash, with `unread` and `total` counting conversations; folders a mail app made are not listed in v1.
+- `GET /boxes/:box/threads` answers `{threads, next}`; `next` is null on the last page and otherwise goes back as `?before=`.
+- A folder pages by time: `next` is `t:<the last row's second>~<the conversations of that second already shown>`, and the next page is what arrived up to that second less what was shown, so moving or deleting a row between pages neither repeats nor skips a conversation.
+- A search pages after the last row's message (`a:<id>`); when that message has gone the route answers 409 "The list changed. Start again from the top.", and the screen reads the list again from the top.
+- In a conversation, `count`, `unread`, `from` and the messages shown leave out what is in Spam and Trash, unless that is where the person is looking (`?folder=`); a message's `from` is one person, `to` and `cc` lists, and `folder` its role.
+- `GET /boxes/:box/threads/:thread` answers `{id, boxId, subject, messages}`, oldest first, each message's `unread` as it was before this opening marked it read.
+- Flags and moves take `ids` (messages) or `threadIds` (whole conversations) with `from`, the folder the person is looking at, which narrows a conversation to its messages there; flags answer `{changed}`, moves `{moved, restore}`, empty trash `{deleted}`, each counting what the engine changed, a message already gone being skipped rather than failing the rest.
+- A move never touches a message in Sent or Drafts, however it is named, so archiving, trashing or reporting a conversation leaves the person's own replies and drafts where they are, without `$junk`.
+- A move takes a message out of the folders it leaves (Inbox, Archive, Spam, Trash) and puts it in the one it goes to, so a folder a mail app also filed it in is kept.
+- The screens send `threadIds` and `from` for every conversation action.
+- Sent and Drafts offer no Archive, Move to trash, Report spam or Move to in their screens, since a move never touches the person's own mail there; Archive is offered in the Inbox only.
+- An attachment's id is its JMAP part id; pictures shown in the body through `cid:` are not listed again as attachments.
+- An attachment that downloads is sent as `application/octet-stream` with `Content-Security-Policy: sandbox`, and every one with `X-Content-Type-Options: nosniff`.
+- `PUT /prefs` takes `{level?, trustedSenders?, trustSender?}`: `trustedSenders` replaces the list, `trustSender` adds one sender (the button "Always show pictures from this sender"); either way a person keeps at most 1,000.
+- An outside picture held back is replaced by an empty `<span data-outside-picture>`, its address left out of the HTML entirely; pictures with no address a mail can mean (relative, `data:`) are dropped, and `srcset` and `background` attributes always.
+- The live update and the notification follow the engine's `message-ingest.ham` and `message-ingest.spam` events; a message in Junk or Trash never notifies, whatever the event said.
+- The notification's `Tag` is one per conversation, and its data also carries `kind` and `url` (`/mail/<box>/inbox/<thread>`), as chat's do; the 5 quiet minutes are kept in the server's memory.
+- A row names its messages (`messageIds`, oldest first, the ones counted in that folder), so the screens act on a row without opening it first.
+- Each attachment says `inline`: whether the attachment route shows it in place (its kind is shown in place and its first bytes are what its name says), so the screens never try a thumbnail of bytes the server only downloads.
+- Empty folders also say "Nothing sent yet." (Sent), "No drafts." (Drafts) and "Nothing archived." (Archive).
+- A move answers, for each message it moved, the folders it was in and whether it carried `$junk` and `$notjunk` (`restore`); Undo sends that back to `POST /boxes/:box/messages/restore {items}`, which puts every message back exactly, keywords included, whatever folder the move started from; Undo is offered only for what moved.
+- Trash has an "Empty trash" button, which asks first.
+- The shortcut to Mail is `g e`, because `g m` was already taken.
+- Shift+letter shortcuts (Shift+I, Shift+U) act as single keys, and no shortcut fires while the person is typing.
+- "Download message" downloads the newest message of the conversation only.
+- J and K move a cursor over the list (`data-cursor`) while no conversation is open, and open the next or the previous conversation while one is.
+- Archive is the account's mailbox with the role `archive`; when there is none, a top-level folder named Archive (any case) that a mail app made is given the role, and only failing that does TeamUp make one; when neither works, the mailbox is read without Archive rather than not at all.
+- A sender counts as inside the organization for notifications, and a trusted sender's pictures show, only when the engine vouches for the sender: the topmost Authentication-Results header, which the engine adds, says `dmarc=pass` for the From address's domain, or the message never came over SMTP from outside (no Received and no Authentication-Results header: handed in by an account of this server).
+- A message says `senderVerified`, and "Always show pictures from this sender" is offered only when it is true.
+- A message's `date` is when it arrived, as the list shows it; `sentAt` is the date its sender's mail put on it.
+- A message's `folder` is the one the person is looking at when it is in several, then Inbox, Archive, Sent, Drafts, Spam, Trash in that order.
+- Each arrival in a batch of the engine's events is handled with its own deadline, `mail.changed` is sent before the notification is worked out, and the arrival is found among the account's newest 500 messages.
+- A message that arrives while its conversation is open is marked read by being shown.
+- A search while looking at Spam or Trash searches that folder; elsewhere a search looks everywhere but Spam and Trash.
+- The message frame's document says `<meta name="referrer" content="no-referrer">`, so a picture shown in it does not tell its server where TeamUp is.
+- Turning mailboxes off trusts the engine's measure of what each mailbox holds, and brings `mail_usage` up to it, instead of also refusing on the hourly figure, which could be older than a delete.
 
 ### Acceptance criteria
 

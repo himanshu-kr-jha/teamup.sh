@@ -151,6 +151,14 @@ function eventKey(e: KeyEventLike): string {
 
 const PLAIN = /^[a-z0-9]$/;
 
+/**
+ * Shift and a letter, with no Ctrl, Cmd or Alt. That is how capital letters
+ * are typed, so it is treated like a single key: never while somebody writes.
+ */
+function shiftOnly(combo: Combo): combo is Combo & { kind: 'chord' } {
+  return combo.kind === 'chord' && combo.shift && !combo.mod && !combo.alt;
+}
+
 export function chordMatches(combo: Combo & { kind: 'chord' }, e: KeyEventLike, mac: boolean): boolean {
   // Ctrl on a Mac and Cmd elsewhere are different keys there, and each has
   // jobs of its own, so only the one this platform calls "mod" counts.
@@ -243,7 +251,7 @@ export function createShortcutEngine(options: EngineOptions) {
 
     // Held keys auto-repeat; a shortcut fires once per press. Its key is still
     // kept from the page, or Ctrl+D held down would end up bookmarking.
-    const chords = all.filter((b) => b.combos.some((c) => c.kind === 'chord' && chordMatches(c, e, options.mac)));
+    const chords = all.filter((b) => b.combos.some((c) => c.kind === 'chord' && !shiftOnly(c) && chordMatches(c, e, options.mac)));
     if (chords.length > 0) {
       if (e.repeat) {
         e.preventDefault();
@@ -293,7 +301,11 @@ export function createShortcutEngine(options: EngineOptions) {
       return true;
     }
 
-    const singles = all.filter((b) => allowed(b) && b.combos.some((c) => c.kind === 'single' && singleMatches(c.key, e)));
+    const singles = all.filter(
+      (b) =>
+        allowed(b) &&
+        b.combos.some((c) => (c.kind === 'single' && singleMatches(c.key, e)) || (shiftOnly(c) && chordMatches(c, e, options.mac)))
+    );
     if (singles.length === 0) return false;
     if (key === 'space' && spaceIsTaken(e.target)) return false;
     const took = run(singles, e);

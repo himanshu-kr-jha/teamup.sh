@@ -392,14 +392,13 @@ func (s *Service) TurnOff(ctx context.Context, orgID, actor uuid.UUID) error {
 		if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
 			return err
 		}
-		var held bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM mail_usage mu JOIN mailboxes mb ON mb.id = mu.mailbox_id
-			               WHERE mb.org_id = $1 AND mb.state <> 'closed' AND mu.bytes > 0)`, orgID).Scan(&held); err != nil {
+		// The engine was just asked what each mailbox holds, and is the
+		// truth; the hourly figures in mail_usage may be older than a
+		// delete, so they are brought up to it rather than trusted.
+		if _, err := tx.Exec(ctx, `
+			UPDATE mail_usage SET bytes = 0, measured_at = NOW()
+			WHERE mailbox_id IN (SELECT id FROM mailboxes WHERE org_id = $1 AND state <> 'closed')`, orgID); err != nil {
 			return err
-		}
-		if held {
-			return conflict(SentenceHoldMail)
 		}
 		ids := []uuid.UUID{}
 		rows, err := tx.Query(ctx, `UPDATE mailboxes SET state = 'closed' WHERE org_id = $1 AND state <> 'closed' RETURNING id`, orgID)
