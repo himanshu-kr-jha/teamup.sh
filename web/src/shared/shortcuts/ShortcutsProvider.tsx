@@ -8,12 +8,13 @@ const EngineContext = createContext<ShortcutEngine | null>(null);
 
 /**
  * Something over the page that single keys must not act behind. One already
- * closing, still fading out, does not count: a key pressed just after picking
+ * closing, still fading out, does not count, and neither does a panel that
+ * is not modal (data-nonmodal), such as a message being written: a key pressed just after picking
  * from the palette is meant for the page it opened.
  */
 export function overlayOpen(): boolean {
   return !!document.querySelector(
-    ['dialog', 'alertdialog', 'menu', 'listbox'].map((role) => `[role="${role}"]:not([data-state="closed"])`).join(', ')
+    ['dialog', 'alertdialog', 'menu', 'listbox'].map((role) => `[role="${role}"]:not([data-state="closed"]):not([data-nonmodal])`).join(', ')
   );
 }
 

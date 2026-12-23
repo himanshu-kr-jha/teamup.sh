@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Search, Trash2, X } from 'lucide-react';
+import { Loader2, PenLine, Search, Trash2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { cn } from '@/shared/utils/cn';
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { useToast } from '@/shared/hooks/useToast';
 import { useMailMe } from './api';
+import { openDraft, useOpenCompose } from './composeOpen';
 import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
@@ -221,6 +222,8 @@ function MailScreen({
   const navigate = useNavigate();
   const { move, mark } = useMailMoves(box, folder);
   const searchRef = useRef<HTMLInputElement>(null);
+  const { compose } = useOpenCompose(box);
+  const write = useCallback(() => void compose(), [compose]);
   const [cursor, setCursor] = useState<string | null>(null);
 
   const list = useInfiniteQuery({
@@ -250,7 +253,18 @@ function MailScreen({
     setCursor(null);
   }, [box, folder, q]);
 
-  const open = useCallback((id: string) => void navigate(mailHref(box, folder, id, q)), [navigate, box, folder, q]);
+  const open = useCallback(
+    (id: string) => {
+      // A draft is continued, not read.
+      if (folder === 'drafts') {
+        const item = items.find((t) => t.id === id);
+        openDraft(box, item?.messageIds?.[item.messageIds.length - 1] ?? id);
+        return;
+      }
+      void navigate(mailHref(box, folder, id, q));
+    },
+    [navigate, box, folder, q, items]
+  );
   const toList = useCallback(() => void navigate(mailHref(box, folder, undefined, q)), [navigate, box, folder, q]);
   const target = threadId ?? cursor;
 
@@ -266,6 +280,9 @@ function MailScreen({
     await move([id], to);
   };
 
+  useShortcut('mail.compose', () => {
+    write();
+  });
   useShortcut('mail.next', () => {
     const next = stepCursor(ids, threadId ?? cursor, 1);
     if (!next) return false;
@@ -307,7 +324,7 @@ function MailScreen({
     <div className="relative flex h-full min-h-0 bg-background" data-testid="mail-page">
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
-        <FolderNav box={box} folders={folders} q={q} />
+        <FolderNav box={box} folders={folders} q={q} onCompose={write} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
           {folder === 'trash' && items.length > 0 && !q && <EmptyTrash box={box} />}
@@ -332,6 +349,17 @@ function MailScreen({
         <Conversation key={`${box}/${threadId}`} box={box} folder={folder} threadId={threadId} q={q} />
       ) : (
         <NothingOpen />
+      )}
+      {/* On a phone Compose floats over the list, above the bottom bar. */}
+      {!threadId && (
+        <Button
+          type="button"
+          onClick={write}
+          className="absolute bottom-[calc(1rem+var(--update-offer-lift,0px))] right-4 z-20 h-12 gap-2 rounded-full px-5 shadow-lg lg:hidden"
+        >
+          <PenLine className="h-5 w-5" aria-hidden="true" />
+          Compose
+        </Button>
       )}
       <UndoToast />
     </div>

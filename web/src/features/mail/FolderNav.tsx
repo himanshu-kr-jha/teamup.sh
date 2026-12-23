@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Archive, FileText, Inbox, MailX, Send, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, FileText, Inbox, MailX, PenLine, Send, Trash2, type LucideIcon } from 'lucide-react';
+import { Button } from '@/shared/components/ui/button';
+import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
@@ -55,12 +57,17 @@ function FolderLink({ box, role, folder, q }: { box: string; role: FolderRole; f
  * the left of a laptop. One element for both, so there is never a second
  * "Inbox" for a screen reader to find.
  */
-export function FolderNav({ box, folders, q }: { box: string; folders: MailFolder[] | undefined; q: string }) {
+export function FolderNav({ box, folders, q, onCompose }: { box: string; folders: MailFolder[] | undefined; q: string; onCompose: () => void }) {
   return (
     <nav
       aria-label="Mail folders"
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] lg:w-44 lg:flex-col lg:items-stretch 2xl:w-56 lg:gap-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3"
     >
+      {/* On a laptop Compose tops the column; on a phone it floats over the list (MailPage). */}
+      <Button type="button" className="mb-2 hidden w-full justify-start gap-2 lg:flex" onClick={onCompose} {...shortcutHint('mail.compose', 'Compose')}>
+        <PenLine className="h-4 w-4" aria-hidden="true" />
+        Compose
+      </Button>
       {FOLDER_ROLES.map((role) => (
         <FolderLink key={role} box={box} role={role} folder={folders?.find((f) => f.role === role)} q={q} />
       ))}

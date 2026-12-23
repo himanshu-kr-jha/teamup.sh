@@ -1,7 +1,9 @@
 // Package webmail is the /api/mail routes a person's own mail screens use
-// (.scratch/mail/spec.md, section 3): folders, conversations, messages with
-// their HTML cleaned, attachments, search, read and unread, moves, the unread
-// badge, and the live updates and notifications new mail brings.
+// (.scratch/mail/spec.md, sections 3 and 4): folders, conversations, messages
+// with their HTML cleaned, attachments, search, read and unread, moves, the
+// unread badge, and the live updates and notifications new mail brings; and
+// writing: drafts, attachments, Drive links, sending, replies and forwards,
+// contacts and the signature.
 //
 // TeamUp keeps no copy of mail (ADR 0005): every route reads the engine
 // (Stalwart) live over JMAP through internal/mailhost, acting for the account
@@ -13,6 +15,7 @@ package webmail
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/drive"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailsetup"
@@ -59,6 +63,8 @@ type Service struct {
 	engine      *mailhost.Client
 	broadcaster Broadcaster
 	notifier    Notifier
+	drive       Drive
+	baseURL     string
 	logger      zerolog.Logger
 	// Now is the clock; the notifications' 5 minutes count by it.
 	Now func() time.Time
@@ -82,6 +88,20 @@ func (s *Service) SetBroadcaster(b Broadcaster) { s.broadcaster = b }
 
 // SetNotifier wires desktop and phone notifications.
 func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
+
+// Drive is what writing mail needs of Drive: a file the caller may view, to
+// link to or to copy into a message. *drive.Service satisfies it.
+type Drive interface {
+	FileForMail(ctx context.Context, orgID, userID, id uuid.UUID) (*drive.MailFile, error)
+	OpenForMail(ctx context.Context, orgID, userID, id uuid.UUID) (*drive.MailFile, io.ReadCloser, error)
+}
+
+// SetDrive wires Drive links and Attach from Drive; baseURL is TeamUp's own
+// address, which a link to a Drive file starts with.
+func (s *Service) SetDrive(d Drive, baseURL string) {
+	s.drive = d
+	s.baseURL = baseURL
+}
 
 // Listen hands the engine's events to the service, for live updates and
 // notifications.

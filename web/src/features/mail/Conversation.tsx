@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, ChevronDown, Download, Loader2, MailX, MoreHorizontal, Paperclip, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, ChevronDown, Download, Forward, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useToast } from '@/shared/hooks/useToast';
+import { useOpenCompose } from './composeOpen';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -283,6 +284,7 @@ export function Conversation({
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [known, setKnown] = useState<Set<string>>(new Set());
   const { move, mark } = useMailMoves(box, folder);
+  const { compose } = useOpenCompose(box);
 
   // Another conversation is a fresh start.
   useEffect(() => {
@@ -452,6 +454,22 @@ export function Conversation({
                 onShowPictures={showPictures}
               />
             ))}
+            {newest && folder !== 'drafts' && (
+              <div role="group" aria-label="Answer" className="flex flex-wrap gap-2 pt-1">
+                <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => void compose('reply', newest)}>
+                  <Reply className="h-4 w-4" aria-hidden="true" />
+                  Reply
+                </Button>
+                <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => void compose('all', newest)}>
+                  <ReplyAll className="h-4 w-4" aria-hidden="true" />
+                  Reply all
+                </Button>
+                <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => void compose('forward', newest)}>
+                  <Forward className="h-4 w-4" aria-hidden="true" />
+                  Forward
+                </Button>
+              </div>
+            )}
           </div>
         </div>
         <ActionBar folder={folder} actions={actions} />

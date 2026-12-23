@@ -16,11 +16,18 @@ import (
 // the engine. Until stage 5 a person opens only their own active mailbox;
 // shared inboxes and audited access add their grants here.
 
-// Purpose says why a mailbox is opened. Only reading exists until stage 4.
+// Purpose says why a mailbox is opened: to read it, or to send from it.
 type Purpose string
 
-// PurposeRead is reading and tidying one's mail in TeamUp's screens.
-const PurposeRead Purpose = "read"
+// Purposes a mailbox is opened for.
+const (
+	// PurposeRead is reading and tidying one's mail in TeamUp's screens.
+	PurposeRead Purpose = "read"
+	// PurposeSend is writing and sending from the mailbox: drafts, uploads
+	// and sends. A grant that only lets somebody read (stage 5's read-only
+	// shared inboxes, stage 8's audited access) never opens a mailbox for it.
+	PurposeSend Purpose = "send"
+)
 
 // SentenceMailboxNotFound answers a mailbox the caller may not open, the
 // same as one that does not exist.

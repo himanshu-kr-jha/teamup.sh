@@ -1,6 +1,7 @@
 package webmail
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,7 +24,10 @@ import (
 func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	h := &handler{s: s}
 	g := rg.Group("/mail")
-	g.Use(h.installed)
+	// The session rides on the request's context, so Drive's checks (Drive
+	// links, Attach from Drive) see the caller's permissions as Drive's own
+	// routes do.
+	g.Use(h.installed, auth.CarrySession)
 	g.GET("/boxes", h.boxes)
 	g.GET("/boxes/:box/threads", h.threads)
 	g.GET("/boxes/:box/threads/:thread", h.thread)
@@ -36,6 +40,18 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.GET("/unread", h.unread)
 	g.GET("/prefs", h.getPrefs)
 	g.PUT("/prefs", h.putPrefs)
+	// Writing (stage 4).
+	g.GET("/boxes/:box/compose", h.compose)
+	g.POST("/boxes/:box/drafts", h.createDraft)
+	g.GET("/boxes/:box/drafts/:id", h.getDraft)
+	g.PUT("/boxes/:box/drafts/:id", h.replaceDraft)
+	g.DELETE("/boxes/:box/drafts/:id", h.deleteDraft)
+	g.POST("/boxes/:box/drafts/:id/send", h.sendDraft)
+	g.POST("/boxes/:box/uploads", h.upload)
+	g.POST("/boxes/:box/uploads/drive", h.uploadFromDrive)
+	g.GET("/contacts", h.contacts)
+	g.GET("/signature", h.getSignature)
+	g.PUT("/signature", h.putSignature)
 }
 
 type handler struct{ s *Service }
@@ -324,6 +340,15 @@ func (h *handler) putPrefs(c *gin.Context) {
 func fail(c *gin.Context, err error, fallback string) {
 	if apperrors.GetCode(err) == apperrors.CodeUnavailable {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": SentenceUnreachable})
+		return
+	}
+	var r *Refusal
+	if errors.As(err, &r) {
+		body := gin.H{"error": r.Message}
+		for k, v := range r.Details {
+			body[k] = v
+		}
+		c.JSON(r.Status, body)
 		return
 	}
 	httpx.Error(c, err, fallback)
