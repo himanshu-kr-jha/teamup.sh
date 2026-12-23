@@ -20,7 +20,7 @@ import (
 // salesTeam is a team with a manager and two members, each with a mailbox,
 // and its address sales@ made through the route.
 type salesTeam struct {
-	team, address       string
+	address             string
 	teamID              uuid.UUID
 	manager, asha, ravi uuid.UUID
 	outsider            uuid.UUID

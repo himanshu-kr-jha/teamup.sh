@@ -97,12 +97,10 @@ func (c *Client) SetRetired(ctx context.Context, add, remove []string) error {
 	sort.Strings(want)
 	switch {
 	case id == "":
-		var err error
-		id, _, err = c.create(ctx, "x:SieveSystemScript", map[string]any{
+		if _, _, err := c.create(ctx, "x:SieveSystemScript", map[string]any{
 			"name": RetiredScript, "contents": retiredContents(want), "isActive": true,
 			"description": "Addresses TeamUp refuses: a deleted team's.",
-		}, "")
-		if err != nil {
+		}, ""); err != nil {
 			return err
 		}
 	case !slices.Equal(want, have) || !active:
