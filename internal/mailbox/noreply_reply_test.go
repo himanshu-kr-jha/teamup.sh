@@ -4,6 +4,10 @@ package mailbox
 // through the vacation response the engine runs for that account.
 
 import (
+	"encoding/base64"
+	"io"
+	"mime/quotedprintable"
+	"net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +39,8 @@ func TestNoreplyAnswersOnce(t *testing.T) {
 	}
 	msg := mp.To(asker, noreplyAnswer)
 	raw := string(mp.Raw(msg.ID))
-	if !strings.Contains(raw, "Reply to the person who wrote to you, or sign in to TeamUp.") {
-		t.Errorf("the reply says what to do:\n%s", raw)
+	if body := bodyText(t, raw); !strings.Contains(body, "Reply to the person who wrote to you, or sign in to TeamUp.") {
+		t.Errorf("the reply says what to do: %q\n%s", body, raw)
 	}
 	if !strings.Contains(strings.ToLower(raw), "noreply@"+w.domainName) {
 		t.Errorf("the reply comes from noreply@:\n%s", raw)
@@ -53,4 +57,27 @@ func TestNoreplyAnswersOnce(t *testing.T) {
 	other := "other-" + strings.ToLower(uuid.NewString()[:8]) + "@outside.test"
 	mailtest.DeliverMsg(t, mailtest.Msg{From: other, To: "noreply@" + w.domainName, Subject: "hello", Verdict: mailtest.Ham})
 	mp.To(other, noreplyAnswer)
+}
+
+// bodyText is a single-part message's body as text, its transfer encoding
+// (the engine writes base64) undone.
+func bodyText(t *testing.T, raw string) string {
+	t.Helper()
+	m, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatalf("read the reply: %v", err)
+	}
+	var r io.Reader = m.Body
+	switch strings.ToLower(strings.TrimSpace(m.Header.Get("Content-Transfer-Encoding"))) {
+	case "base64":
+		// The decoder skips the line breaks the body is wrapped with.
+		r = base64.NewDecoder(base64.StdEncoding, m.Body)
+	case "quoted-printable":
+		r = quotedprintable.NewReader(m.Body)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("decode the reply's body: %v", err)
+	}
+	return strings.TrimSpace(string(b))
 }

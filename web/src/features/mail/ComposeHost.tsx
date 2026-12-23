@@ -33,7 +33,7 @@ import { composeApi } from './composeApi';
 import { autosave, bindKept, closeMessage, discardMessage, hasUnsaved, saveDraft, saveOnLeave, sendMessage, useCompose, type AttachItem, type ComposeWin } from './composeStore';
 import { mailHref } from './list';
 import { refreshMail } from './moves';
-import { mailError, useMailBoxes } from './readApi';
+import { MAIL_KEYS, mailError, useMailBoxes } from './readApi';
 import { isShared } from './shared';
 import { RecipientField } from './RecipientField';
 
@@ -809,11 +809,14 @@ function SentToast() {
   const sent = useCompose((s) => s.sent);
   const clear = useCompose((s) => s.clearSent);
   const navigate = useNavigate();
+  const client = useQueryClient();
   useEffect(() => {
     if (!sent) return;
+    // An open conversation shows the reply, and in a shared inbox who replied.
+    void client.invalidateQueries({ queryKey: MAIL_KEYS.thread });
     const t = setTimeout(clear, 8000);
     return () => clearTimeout(t);
-  }, [sent, clear]);
+  }, [sent, clear, client]);
   if (!sent) return null;
   return (
     <div
