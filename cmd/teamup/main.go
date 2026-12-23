@@ -785,6 +785,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	webmailService.SetBroadcaster(wsHub)
 	webmailService.SetNotifier(notificationsService)
 	webmailService.Listen(mailSetup)
+	// Writing mail (stage 4): Drive links and Attach from Drive.
+	webmailService.SetDrive(driveService, cfg.BaseURL)
 	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
 		n, ok := mailSetup.Noreply(ctx, orgID)
 		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok
