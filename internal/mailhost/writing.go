@@ -119,16 +119,23 @@ func (c *Client) CreateEmail(ctx context.Context, accountID string, email map[st
 type Draft struct {
 	Email
 	Bcc        []MailAddress `json:"bcc"`
+	ReplyTo    []MailAddress `json:"replyTo"`
 	InReplyTo  []string      `json:"inReplyTo"`
 	References []string      `json:"references"`
+	// ForwardOf is the message a draft forwards, kept in a header of the
+	// draft's own (ForwardOfHeader).
+	ForwardOf string `json:"header:X-TeamUp-Forward-Of:asText"`
 }
+
+// ForwardOfHeader is the header a draft names the message it forwards in.
+const ForwardOfHeader = "X-TeamUp-Forward-Of"
 
 // Drafts reads messages with everything the composer needs to continue them.
 func (c *Client) Drafts(ctx context.Context, accountID string, ids []string) ([]Draft, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	props := append(append([]string{}, headProperties...), "bcc", "inReplyTo", "references",
+	props := append(append([]string{}, headProperties...), "bcc", "replyTo", "inReplyTo", "references", "header:"+ForwardOfHeader+":asText",
 		"htmlBody", "textBody", "attachments", "bodyValues")
 	var list []Draft
 	err := c.getInto(ctx, "Email", map[string]any{
@@ -141,6 +148,34 @@ func (c *Client) Drafts(ctx context.Context, accountID string, ids []string) ([]
 		"maxBodyValueBytes":   maxBodyValue,
 	}, &list)
 	return list, err
+}
+
+// OwnedBlobs answers which of ids are the account's own: uploaded into it,
+// or parts of its messages. The engine lets the recovery administrator use
+// any account's blob in any other's message, so this is the check that a
+// message is made only of its own account's bytes (JMAP Blob/lookup, RFC
+// 9404, knows a blob only in the account that has it).
+func (c *Client) OwnedBlobs(ctx context.Context, accountID string, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	replies, err := c.do(ctx, call{"Blob/lookup", map[string]any{"accountId": accountID, "typeNames": []string{"Email"}, "ids": ids}, "0"})
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		List []struct {
+			ID string `json:"id"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(replies[0].Args, &res); err != nil {
+		return nil, fmt.Errorf("mailhost: reading Blob/lookup: %w", err)
+	}
+	for _, b := range res.List {
+		out[b.ID] = true
+	}
+	return out, nil
 }
 
 // Submission is a message handed to the engine to deliver.

@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/mailhost"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -91,7 +92,7 @@ func (s *Service) Compose(ctx context.Context, orgID, userID, boxID uuid.UUID, m
 	quoted := s.quotable(orig)
 	switch mode {
 	case ModeReply, ModeAll:
-		to, cc := ReplyAll(orig.From, orig.To, orig.Cc, w.addresses)
+		to, cc := ReplyAll(orig.From, orig.ReplyTo, orig.To, orig.Cc, w.addresses)
 		if mode == ModeReply {
 			cc = nil
 			if len(to) > 1 {
@@ -226,9 +227,23 @@ func (s *Service) Contacts(ctx context.Context, orgID, userID uuid.UUID, q strin
 	if len(out) >= maxContacts {
 		return out, nil
 	}
+	// Every address of the person's own: main, old and aliases.
 	own := map[string]bool{}
+	ids := make([]uuid.UUID, 0, len(boxes))
 	for _, b := range boxes {
 		own[strings.ToLower(b.Address)] = true
+		ids = append(ids, b.ID)
+	}
+	addrRows, err := s.db.Query(ctx, `SELECT lower(address) FROM mail_addresses WHERE mailbox_id = ANY($1) AND removed_at IS NULL`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("webmail: read the person's addresses: %w", err)
+	}
+	mine, err := pgx.CollectRows(addrRows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("webmail: read the person's addresses: %w", err)
+	}
+	for _, a := range mine {
+		own[a] = true
 	}
 	recent, err := s.engine.RecentAddresses(ctx, boxes[0].EngineID, 300)
 	if err != nil {

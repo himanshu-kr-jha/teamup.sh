@@ -102,15 +102,16 @@ func (h *handler) sendDraft(c *gin.Context) {
 }
 
 // upload streams the one part named "file" of a multipart body to the
-// engine, for as long as its bytes keep coming.
+// engine. 25 MB over a slow phone line takes minutes, so the server's usual
+// 30 seconds is lifted, to a limit that still ends a stalled upload.
 func (h *handler) upload(c *gin.Context) {
 	org, user, box, ok := target(c)
 	if !ok {
 		return
 	}
 	rc := http.NewResponseController(c.Writer)
-	_ = rc.SetReadDeadline(time.Time{})
-	_ = rc.SetWriteDeadline(time.Time{})
+	_ = rc.SetReadDeadline(time.Now().Add(uploadDeadline))
+	_ = rc.SetWriteDeadline(time.Now().Add(uploadDeadline))
 	mr, err := c.Request.MultipartReader()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": SentenceChooseFile})

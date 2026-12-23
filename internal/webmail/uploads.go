@@ -8,6 +8,7 @@ import (
 	"mime"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -51,19 +52,24 @@ func (c *capped) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// typeOf is what an attachment is sent as: what the device said, or else
-// what its name says.
+// typeOf is what an attachment is sent as: what its name says, or else
+// what the device said.
 func typeOf(name, said string) string {
-	if t, _, err := mime.ParseMediaType(said); err == nil && t != "" && t != "application/octet-stream" {
-		return t
-	}
+	// The name decides, as it does when the mail is read (the attachment
+	// route goes by the name): a device's type is only the fallback.
 	if t := mime.TypeByExtension(strings.ToLower(path.Ext(name))); t != "" {
 		if base, _, err := mime.ParseMediaType(t); err == nil {
 			return base
 		}
 	}
+	if t, _, err := mime.ParseMediaType(said); err == nil && t != "" {
+		return t
+	}
 	return "application/octet-stream"
 }
+
+// uploadDeadline is the longest one attachment's upload may take.
+const uploadDeadline = 30 * time.Minute
 
 // cleanName is a file name as the person's device sent it, without
 // any folder.

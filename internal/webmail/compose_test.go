@@ -50,6 +50,63 @@ func TestReferencesChain(t *testing.T) {
 	if want := []string{"a@x.test", "C@x.test"}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("each id is in the chain once: %v", got)
 	}
+	long := make([]string, 0, 40)
+	for i := range 40 {
+		long = append(long, fmt.Sprintf("m%d@x.test", i))
+	}
+	got = ReferencesChain(long, "new@x.test")
+	if len(got) != 20 || got[0] != "m0@x.test" || got[19] != "new@x.test" || got[18] != "m39@x.test" {
+		t.Errorf("a long chain keeps its first and its newest 19: %v", got)
+	}
+}
+
+func TestOneLineStripsControls(t *testing.T) {
+	for in, want := range map[string]string{
+		"Plan\r\nBcc: evil@outside.test": "Plan Bcc: evil@outside.test",
+		"  Asha\tPatel \x00 ":             "Asha Patel",
+		"Line break here\u0085": "Line break here",
+		"Ünïcode stays":                   "Ünïcode stays",
+	} {
+		if got := OneLine(in); got != want {
+			t.Errorf("OneLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestReplyAllUsesReplyTo(t *testing.T) {
+	carol := mailhost.MailAddress{Name: "Carol", Email: "carol@client.test"}
+	desk := mailhost.MailAddress{Name: "Help desk", Email: "help@client.test"}
+	asha := mailhost.MailAddress{Email: "asha@team.test"}
+	sam := mailhost.MailAddress{Email: "sam@client.test"}
+	to, cc := ReplyAll([]mailhost.MailAddress{carol}, []mailhost.MailAddress{desk}, []mailhost.MailAddress{asha, sam}, nil, []string{"asha@team.test"})
+	if fmt.Sprint(to) != fmt.Sprint([]mailhost.MailAddress{desk}) {
+		t.Errorf("a reply goes to the Reply-To the sender asked for, not the sender: %v", to)
+	}
+	if fmt.Sprint(cc) != fmt.Sprint([]mailhost.MailAddress{sam}) {
+		t.Errorf("everybody else is copied as before: %v", cc)
+	}
+	// On one's own message the Reply-To is one's own wish, not a recipient.
+	to, _ = ReplyAll([]mailhost.MailAddress{asha}, []mailhost.MailAddress{desk}, []mailhost.MailAddress{carol}, nil, []string{"asha@team.test"})
+	if fmt.Sprint(to) != fmt.Sprint([]mailhost.MailAddress{carol}) {
+		t.Errorf("replying to one's own message goes to whom it went to: %v", to)
+	}
+}
+
+func TestNamesReadBackDecoded(t *testing.T) {
+	got := written([]mailhost.MailAddress{
+		{Name: "Zoë Ünal", Email: "zoe@client.test"},
+		{Name: "Patel, Asha", Email: "asha@team.test"},
+		{Name: `Say "hi"`, Email: "hi@client.test"},
+	})
+	want := []string{`Zoë Ünal <zoe@client.test>`, `"Patel, Asha" <asha@team.test>`, `"Say \"hi\"" <hi@client.test>`}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("names read back as written, never encoded: %q, want %q", got, want)
+	}
+	for _, s := range got {
+		if _, err := ParseRecipient(s); err != nil {
+			t.Errorf("%q does not read back: %v", s, err)
+		}
+	}
 }
 
 func TestReplyAllLeavesOutOwnAddresses(t *testing.T) {
@@ -59,7 +116,7 @@ func TestReplyAllLeavesOutOwnAddresses(t *testing.T) {
 	sam := mailhost.MailAddress{Email: "sam@client.test"}
 	own := []string{"Asha.Patel@team.test", "asha@team.test"}
 
-	to, cc := ReplyAll([]mailhost.MailAddress{ravi}, []mailhost.MailAddress{asha, sam}, []mailhost.MailAddress{old, ravi}, own)
+	to, cc := ReplyAll([]mailhost.MailAddress{ravi}, nil, []mailhost.MailAddress{asha, sam}, []mailhost.MailAddress{old, ravi}, own)
 	if fmt.Sprint(to) != fmt.Sprint([]mailhost.MailAddress{ravi}) {
 		t.Errorf("Reply all goes to the sender: %v", to)
 	}
@@ -68,7 +125,7 @@ func TestReplyAllLeavesOutOwnAddresses(t *testing.T) {
 	}
 
 	// Replying to all on a message the person sent goes to whom it went to.
-	to, cc = ReplyAll([]mailhost.MailAddress{asha}, []mailhost.MailAddress{ravi}, []mailhost.MailAddress{sam}, own)
+	to, cc = ReplyAll([]mailhost.MailAddress{asha}, nil, []mailhost.MailAddress{ravi}, []mailhost.MailAddress{sam}, own)
 	if fmt.Sprint(to) != fmt.Sprint([]mailhost.MailAddress{ravi}) || fmt.Sprint(cc) != fmt.Sprint([]mailhost.MailAddress{sam}) {
 		t.Errorf("replying to one's own message: to %v cc %v", to, cc)
 	}

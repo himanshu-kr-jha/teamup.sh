@@ -35,6 +35,7 @@ const (
 	SentenceTooManyAttach  = "A message can have at most 100 attachments."
 	SentenceTooManyLinks   = "A message can have at most 20 Drive links."
 	SentenceSubjectTooLong = "A subject can be at most 998 characters."
+	SentenceAttachmentGone = "An attachment was not found. Attach it again."
 )
 
 // MaxRecipients is the most people one message goes to, To, Cc and Bcc
@@ -58,10 +59,46 @@ func QuoteLine(sender mailhost.MailAddress, at time.Time, loc *time.Location) st
 	return fmt.Sprintf("On %s, at %s, %s wrote:", at.In(loc).Format("2 Jan 2006"), at.In(loc).Format("15:04"), who)
 }
 
+// OneLine is text that goes into a header (a subject, a name) with nothing
+// that could end the line or hide in it: control characters, and Unicode's
+// line and paragraph separators, become spaces, runs of space one.
+func OneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == ' ' || r == ' ' || r == '\u0085' {
+			return ' '
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// quotedName is a display name as an RFC 5322 quoted string, its quotes and
+// backslashes escaped, its letters as they are (net/mail reads UTF-8 in it).
+func quotedName(name string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(OneLine(name)) + `"`
+}
+
+// forwardHeaderName is the header a draft keeps the forwarded message's id
+// in, so it opens again as a forward; it is never on what is sent.
+const forwardHeaderName = mailhost.ForwardOfHeader
+
+// maxReferences is the most Message-IDs a reply's References carries: the
+// conversation's first and its newest, as RFC 5322 suggests trimming.
+const maxReferences = 20
+
 // ReferencesChain is the References of a reply to a message whose own
 // References are refs and whose Message-ID is id: the chain so far with the
-// message itself at the end, each once.
+// message itself at the end, each once, at most maxReferences of them (the
+// first and the newest).
 func ReferencesChain(refs []string, id string) []string {
+	out := referencesChain(refs, id)
+	if len(out) > maxReferences {
+		out = append([]string{out[0]}, out[len(out)-(maxReferences-1):]...)
+	}
+	return out
+}
+
+func referencesChain(refs []string, id string) []string {
 	out := make([]string, 0, len(refs)+1)
 	seen := map[string]bool{}
 	for _, r := range append(append([]string{}, refs...), id) {
@@ -75,10 +112,22 @@ func ReferencesChain(refs []string, id string) []string {
 	return out
 }
 
-// ReplyAll is who Reply all goes to: the sender (or else the original's To,
-// when the person is replying to their own message), with everybody else on
-// To and Cc on Cc, leaving out the person's own addresses and anybody twice.
-func ReplyAll(from, to, cc []mailhost.MailAddress, own []string) (outTo, outCc []mailhost.MailAddress) {
+// ReplyAll is who Reply all goes to: the sender, or the Reply-To they asked
+// for when there is one (or else the original's To, when the person is
+// replying to their own message), with everybody else on To and Cc on Cc,
+// leaving out the person's own addresses and anybody twice.
+func ReplyAll(from, replyTo, to, cc []mailhost.MailAddress, own []string) (outTo, outCc []mailhost.MailAddress) {
+	mine := map[string]bool{}
+	for _, a := range own {
+		mine[strings.ToLower(strings.TrimSpace(a))] = true
+	}
+	if len(from) > 0 && !mine[strings.ToLower(strings.TrimSpace(from[0].Email))] && len(replyTo) > 0 {
+		from = replyTo
+	}
+	return replyAll(from, to, cc, own)
+}
+
+func replyAll(from, to, cc []mailhost.MailAddress, own []string) (outTo, outCc []mailhost.MailAddress) {
 	mine := map[string]bool{}
 	for _, a := range own {
 		mine[strings.ToLower(strings.TrimSpace(a))] = true

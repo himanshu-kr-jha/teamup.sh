@@ -73,7 +73,7 @@ func (r *Recipients) UnmarshalJSON(b []byte) error {
 		case name == "":
 			out = append(out, p.Address)
 		case strings.ContainsAny(name, `"<>,;:\@()[].`):
-			out = append(out, (&mail.Address{Name: name, Address: p.Address}).String())
+			out = append(out, quotedName(name)+" <"+strings.TrimSpace(p.Address)+">")
 		default:
 			out = append(out, name+" <"+strings.TrimSpace(p.Address)+">")
 		}
@@ -126,6 +126,8 @@ var driveLinkHref = regexp.MustCompile(`/drive/f/([0-9a-fA-F-]{36})`)
 var (
 	errDraftNotFound = apperrors.New(apperrors.CodeNotFound, SentenceDraftNotFound)
 	errNotADraft     = apperrors.New(apperrors.CodeBadRequest, SentenceNotADraft)
+	// An attachment that is not this mailbox's, or no longer anybody's.
+	errAttachmentNotFound = apperrors.New(apperrors.CodeNotFound, SentenceAttachmentGone)
 )
 
 // author is who writes from a mailbox: their name, their time zone, the
@@ -145,7 +147,7 @@ type author struct {
 
 // writer opens a mailbox to write from, with what writing needs.
 func (s *Service) writer(ctx context.Context, orgID, userID, boxID uuid.UUID) (*author, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeSend)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +178,8 @@ func (s *Service) writer(ctx context.Context, orgID, userID, boxID uuid.UUID) (*
 	if err != nil {
 		return nil, fmt.Errorf("webmail: read the mailbox's addresses: %w", err)
 	}
+	// A name goes into a header: nothing in it may end the line.
+	w.name = OneLine(w.name)
 	if w.mainAddr == "" && len(w.addresses) > 0 {
 		w.mainAddr = w.addresses[0]
 	}
@@ -267,7 +271,7 @@ func loose(list []string) []map[string]string {
 		if a, err := mail.ParseAddress(raw); err == nil {
 			m := map[string]string{"email": a.Address}
 			if a.Name != "" {
-				m["name"] = a.Name
+				m["name"] = OneLine(a.Name)
 			}
 			out = append(out, m)
 			continue
@@ -281,10 +285,12 @@ func loose(list []string) []map[string]string {
 func written(list []mailhost.MailAddress) []string {
 	out := make([]string, 0, len(list))
 	for _, a := range list {
-		name := strings.TrimSpace(a.Name)
+		name := OneLine(a.Name)
 		switch {
 		case name != "" && strings.ContainsAny(name, `"<>,;:\@()[].`):
-			out = append(out, (&mail.Address{Name: name, Address: a.Email}).String())
+			// Quoted as RFC 5322 writes it, but never encoded, so a name in
+			// any script reads back as it was written.
+			out = append(out, quotedName(name)+" <"+a.Email+">")
 		case name != "":
 			out = append(out, name+" <"+a.Email+">")
 		default:
@@ -390,7 +396,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 		"to":         loose(b.To),
 		"cc":         loose(b.Cc),
 		"bcc":        loose(b.Bcc),
-		"subject":    strings.TrimSpace(b.Subject),
+		"subject":    OneLine(b.Subject),
 		"bodyValues": map[string]any{
 			"t": map[string]any{"value": TextOf(html)},
 			"h": map[string]any{"value": html},
@@ -404,7 +410,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 		if strings.TrimSpace(a.BlobID) == "" {
 			return nil, apperrors.New(apperrors.CodeBadRequest, SentenceChooseFile)
 		}
-		name := strings.TrimSpace(a.Name)
+		name := OneLine(a.Name)
 		if name == "" {
 			name = "attachment"
 		}
@@ -416,34 +422,38 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 		// and mail apps may show the file in the body.
 		atts = append(atts, map[string]any{"blobId": a.BlobID, "name": name, "type": typ, "disposition": "attachment"})
 	}
-	// A forward takes the original's attachments along, whether the
-	// composer names them or not; each goes once.
+	// Every attachment is this mailbox's own: uploaded into it, from Drive,
+	// or a part of one of its messages (a forward's original).
+	if len(b.Attachments) > 0 {
+		ids := make([]string, 0, len(b.Attachments))
+		for _, a := range b.Attachments {
+			ids = append(ids, a.BlobID)
+		}
+		owned, err := s.engine.OwnedBlobs(ctx, w.opened.EngineID, ids)
+		if err != nil {
+			return nil, engineErr(err, errAttachmentNotFound)
+		}
+		for _, id := range ids {
+			if !owned[id] {
+				return nil, errAttachmentNotFound
+			}
+		}
+	}
+	// A forward's original must be a message of this mailbox; its
+	// attachments go only as the composer lists them, so one the person took
+	// off stays off. The id is kept on the draft, never on what is sent.
+	if b.ForwardOf == "" && keep != nil {
+		b.ForwardOf = strings.TrimSpace(keep.ForwardOf)
+	}
 	if b.ForwardOf != "" {
-		orig, err := s.engine.EmailBodies(ctx, w.opened.EngineID, []string{b.ForwardOf})
+		orig, err := s.engine.EmailHeads(ctx, w.opened.EngineID, []string{b.ForwardOf})
 		if err != nil {
 			return nil, engineErr(err, errMessageNotFound)
 		}
 		if len(orig) == 0 {
 			return nil, errMessageNotFound
 		}
-		have := map[string]bool{}
-		for _, a := range b.Attachments {
-			have[a.BlobID] = true
-		}
-		for _, p := range orig[0].Attachments {
-			if have[p.BlobID] || p.BlobID == "" {
-				continue
-			}
-			have[p.BlobID] = true
-			typ := p.Type
-			if typ == "" {
-				typ = "application/octet-stream"
-			}
-			atts = append(atts, map[string]any{"blobId": p.BlobID, "name": attachmentName(p), "type": typ, "disposition": "attachment"})
-		}
-		if len(atts) > maxAttachments {
-			return nil, apperrors.New(apperrors.CodeBadRequest, SentenceTooManyAttach)
-		}
+		email["header:"+forwardHeaderName+":asText"] = orig[0].ID
 	}
 	if len(atts) > 0 {
 		email["attachments"] = atts
@@ -487,7 +497,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 func (s *Service) draftOf(w *author, d *mailhost.Draft, links []DriveLink) *Draft {
 	out := &Draft{
 		ID: d.ID, ThreadID: d.ThreadID, To: written(d.To), Cc: written(d.Cc), Bcc: written(d.Bcc),
-		Subject: d.Subject, SavedAt: d.ReceivedAt, Attachments: []Attached{}, Links: links,
+		Subject: d.Subject, SavedAt: d.ReceivedAt, Attachments: []Attached{}, Links: links, ForwardOf: strings.TrimSpace(d.ForwardOf),
 	}
 	if len(d.From) > 0 {
 		out.From = d.From[0].Email
@@ -552,7 +562,7 @@ func (s *Service) save(ctx context.Context, orgID, userID uuid.UUID, w *author, 
 		return nil, err
 	}
 	out := s.draftOf(w, d, bt.links)
-	out.InReplyTo, out.ForwardOf = b.InReplyTo, b.ForwardOf
+	out.InReplyTo = b.InReplyTo
 	return out, nil
 }
 

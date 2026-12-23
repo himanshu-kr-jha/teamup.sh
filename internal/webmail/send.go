@@ -111,35 +111,29 @@ func (s *Service) SendDraft(ctx context.Context, orgID, userID, boxID uuid.UUID,
 		return nil, engineErr(err, errDraftNotFound)
 	}
 
-	// The cap is counted and the send recorded with the mailbox's row
-	// locked, so two sends at once cannot both take the last place.
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM mailboxes WHERE id = $1 FOR UPDATE`, w.opened.ID); err != nil {
-		return nil, fmt.Errorf("webmail: lock the mailbox: %w", err)
-	}
+	// The place under the cap is taken before anything is submitted, with
+	// the mailbox's row locked, so two sends at once cannot both take the
+	// last place; it is given back only when the engine definitely refused.
 	now := s.Now().UTC()
-	n, again, err := sendsSince(ctx, tx, w.opened.ID, now, w.dailyCap)
+	place, err := s.takePlace(ctx, w, userID, now)
 	if err != nil {
 		return nil, err
 	}
-	if n >= w.dailyCap {
-		return nil, CapReached(n, again, w.loc)
-	}
-
+	// From here on the request's end does not stop the send halfway: a
+	// person who closes the tab has still sent what the engine took.
+	ctx = context.WithoutCancel(ctx)
 	sent, err := s.submit(ctx, w, d, from, to, cc, bcc, identity.ID, now)
 	if err != nil {
+		var refused *refusedSend
+		if errors.As(err, &refused) {
+			if _, derr := s.db.Exec(ctx, `DELETE FROM mail_sends WHERE ctid = $1::tid AND mailbox_id = $2`, place, w.opened.ID); derr != nil {
+				s.logger.Warn().Err(derr).Msg("mail: could not give back a place under the cap after a refused send")
+			}
+			return nil, refused.err
+		}
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mail_sends (mailbox_id, sent_by, sent_at) VALUES ($1, $2, $3)`, w.opened.ID, userID, now); err != nil {
-		s.logger.Error().Err(err).Msg("mail: a message was sent but not counted toward the daily cap")
-	}
-	if err := tx.Commit(ctx); err != nil {
-		s.logger.Error().Err(err).Msg("mail: a message was sent but not counted toward the daily cap")
-	}
+	s.markOriginal(ctx, w, d)
 	if err := s.engine.DestroyEmails(ctx, w.opened.EngineID, []string{d.ID}); err != nil {
 		s.logger.Warn().Err(err).Msg("mail: could not delete a draft after sending it")
 	}
@@ -158,7 +152,7 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 		for _, a := range list {
 			m := map[string]string{"email": a.Email}
 			if a.Name != "" {
-				m["name"] = a.Name
+				m["name"] = OneLine(a.Name)
 			}
 			out = append(out, m)
 		}
@@ -188,7 +182,7 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 		"to":         addrs(to),
 		"cc":         addrs(cc),
 		"bcc":        addrs(bcc),
-		"subject":    d.Subject,
+		"subject":    OneLine(d.Subject),
 		"bodyValues": map[string]any{"t": map[string]any{"value": text}},
 		"textBody":   []map[string]string{{"partId": "t", "type": "text/plain"}},
 	}
@@ -216,22 +210,96 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 	}
 	made, err := s.engine.CreateEmail(ctx, w.opened.EngineID, email)
 	if err != nil {
-		return nil, engineErr(err, errDraftNotFound)
+		// Nothing was submitted.
+		return nil, &refusedSend{engineErr(err, errDraftNotFound)}
 	}
 	drafts, sentBox := w.byRole["drafts"].ID, w.byRole["sent"].ID
-	if _, err := s.engine.Submit(ctx, w.opened.EngineID, identityID, made.ID, map[string]any{
+	toSent := map[string]any{
 		"mailboxIds/" + drafts:  nil,
 		"mailboxIds/" + sentBox: true,
 		"keywords/$draft":       nil,
-	}); err != nil {
-		if derr := s.engine.DestroyEmails(context.WithoutCancel(ctx), w.opened.EngineID, []string{made.ID}); derr != nil {
-			s.logger.Warn().Err(derr).Msg("mail: could not delete a copy the engine refused to send")
+	}
+	submission, err := s.engine.Submit(ctx, w.opened.EngineID, identityID, made.ID, toSent)
+	switch {
+	case err == nil:
+	case submission != nil:
+		// The engine took the message; only moving it to Sent failed. It
+		// is sent: move it again, and say so in the log if that fails too.
+		s.logger.Warn().Err(err).Msg("mail: a sent message could not be moved to Sent; trying again")
+		if _, err := s.engine.UpdateEach(ctx, w.opened.EngineID, map[string]map[string]any{made.ID: toSent}); err != nil {
+			s.logger.Error().Err(err).Str("email", made.ID).Msg("mail: a sent message is still in Drafts")
+		}
+	default:
+		if derr := s.engine.DestroyEmails(ctx, w.opened.EngineID, []string{made.ID}); derr != nil {
+			s.logger.Warn().Err(derr).Msg("mail: could not delete a copy the engine did not send")
 		}
 		var me *mailhost.MethodError
-		if errors.As(err, &me) && me.Type == "forbiddenFrom" {
-			return nil, apperrors.New(apperrors.CodeForbidden, "You cannot send from "+from+".")
+		if errors.As(err, &me) || errors.Is(err, mailhost.ErrNotFound) {
+			// A definite refusal: nothing went.
+			if me != nil && me.Type == "forbiddenFrom" {
+				return nil, &refusedSend{apperrors.New(apperrors.CodeForbidden, "You cannot send from "+from+".")}
+			}
+			return nil, &refusedSend{engineErr(err, errDraftNotFound)}
 		}
+		// The engine did not answer: whether it took the message is not
+		// known, so the place under the cap stays taken.
 		return nil, engineErr(err, errDraftNotFound)
 	}
 	return &Sent{ID: made.ID, ThreadID: made.ThreadID, SentAt: now}, nil
+}
+
+// refusedSend is a send the engine definitely did not make.
+type refusedSend struct{ err error }
+
+func (r *refusedSend) Error() string { return r.err.Error() }
+func (r *refusedSend) Unwrap() error { return r.err }
+
+// takePlace counts today's sends with the mailbox's row locked and, under
+// the cap, records this one; it answers the row, to give back on a refusal.
+func (s *Service) takePlace(ctx context.Context, w *author, userID uuid.UUID, now time.Time) (string, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM mailboxes WHERE id = $1 FOR UPDATE`, w.opened.ID); err != nil {
+		return "", fmt.Errorf("webmail: lock the mailbox: %w", err)
+	}
+	n, again, err := sendsSince(ctx, tx, w.opened.ID, now, w.dailyCap)
+	if err != nil {
+		return "", err
+	}
+	if n >= w.dailyCap {
+		return "", CapReached(n, again, w.loc)
+	}
+	var place string
+	if err := tx.QueryRow(ctx, `INSERT INTO mail_sends (mailbox_id, sent_by, sent_at) VALUES ($1, $2, $3) RETURNING ctid::text`,
+		w.opened.ID, userID, now).Scan(&place); err != nil {
+		return "", fmt.Errorf("webmail: count a send: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("webmail: count a send: %w", err)
+	}
+	return place, nil
+}
+
+// markOriginal marks the message a sent reply answers $answered, and the
+// one a forward forwards $forwarded, as mail apps do.
+func (s *Service) markOriginal(ctx context.Context, w *author, d *mailhost.Draft) {
+	keyword, id := "", ""
+	switch {
+	case strings.TrimSpace(d.ForwardOf) != "":
+		keyword, id = "$forwarded", strings.TrimSpace(d.ForwardOf)
+	case len(d.InReplyTo) > 0:
+		found, err := s.engine.FindByMessageID(ctx, w.opened.EngineID, d.InReplyTo[0], 500)
+		if err != nil || found == "" {
+			return
+		}
+		keyword, id = "$answered", found
+	default:
+		return
+	}
+	if _, err := s.engine.UpdateEach(ctx, w.opened.EngineID, map[string]map[string]any{id: {"keywords/" + keyword: true}}); err != nil {
+		s.logger.Warn().Err(err).Msg("mail: could not mark the original of a reply or forward")
+	}
 }
