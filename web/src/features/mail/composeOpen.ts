@@ -33,7 +33,12 @@ export function useOpenCompose(box: string) {
       const via = !kind && own ? own.id : box;
       try {
         const start = await composeApi.start(via, kind && message ? { message: message.id, mode: kind } : undefined);
-        const options = fromChoices([...start.fromOptions, ...mine.filter((a) => !start.fromOptions.some((o) => o.toLowerCase() === a.toLowerCase()))], boxes);
+        // An answer goes from the box its message is in, so it offers that box's addresses only; a new
+        // message offers the person's own and every shared address they may reply as, and choosing one
+        // moves the message to that box (ComposeHost).
+        const options = kind
+          ? start.fromOptions
+          : fromChoices([...start.fromOptions, ...mine.filter((a) => !start.fromOptions.some((o) => o.toLowerCase() === a.toLowerCase()))], boxes);
         const asShared = isShared(here) && here?.role === 'reply' && here.address ? here.address : '';
         useCompose.getState().open({
           box: via,

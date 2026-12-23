@@ -33,8 +33,8 @@ export function mayAnswer(box: BoxKind | undefined): boolean {
 /** Who answered or handled a conversation, as the server says it. */
 export interface Handled {
   state: 'replied' | 'handled';
-  /** The person's name. */
-  by: string;
+  /** The person's name ("a former member" once their account is gone). */
+  byName: string;
   /** When, as an ISO time. */
   at: string;
 }
@@ -42,7 +42,7 @@ export interface Handled {
 /** "Replied by Asha Patel, 14:05" or "Handled by Ravi Kumar". */
 export function handledLine(h: Handled | null | undefined): string {
   if (!h) return '';
-  const who = h.by.trim() || 'somebody';
+  const who = h.byName.trim() || 'somebody';
   if (h.state === 'handled') return `Handled by ${who}`;
   const at = parseISO(h.at);
   return Number.isNaN(at.getTime()) ? `Replied by ${who}` : `Replied by ${who}, ${format(at, 'HH:mm')}`;

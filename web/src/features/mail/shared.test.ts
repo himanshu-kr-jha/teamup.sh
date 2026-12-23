@@ -4,17 +4,17 @@ import { aliasPeopleProblem, cleanLocalPart, fromChoices, handledLine, mayAnswer
 describe('handledLine', () => {
   it('says who replied and when', () => {
     const at = new Date(2026, 11, 23, 14, 5).toISOString();
-    expect(handledLine({ state: 'replied', by: 'Asha Patel', at })).toBe('Replied by Asha Patel, 14:05');
+    expect(handledLine({ state: 'replied', byName: 'Asha Patel', at })).toBe('Replied by Asha Patel, 14:05');
   });
   it('says who marked it handled', () => {
-    expect(handledLine({ state: 'handled', by: 'Ravi Kumar', at: '2026-12-23T09:00:00Z' })).toBe('Handled by Ravi Kumar');
+    expect(handledLine({ state: 'handled', byName: 'Ravi Kumar', at: '2026-12-23T09:00:00Z' })).toBe('Handled by Ravi Kumar');
   });
   it('says nothing when nobody has', () => {
     expect(handledLine(null)).toBe('');
     expect(handledLine(undefined)).toBe('');
   });
   it('drops a time it cannot read', () => {
-    expect(handledLine({ state: 'replied', by: 'Asha Patel', at: 'soon' })).toBe('Replied by Asha Patel');
+    expect(handledLine({ state: 'replied', byName: 'Asha Patel', at: 'soon' })).toBe('Replied by Asha Patel');
   });
 });
 
