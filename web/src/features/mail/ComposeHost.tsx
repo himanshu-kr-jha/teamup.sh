@@ -362,7 +362,7 @@ function SavedMark({ w }: { w: ComposeWin }) {
   // move while a save starts or ends, or a click begun on Attach (whose
   // pointer-down ends the body's focus, which saves) lands beside it.
   return (
-    <span aria-live="polite" className="inline-flex w-[4.25rem] shrink-0 items-center justify-end text-xs text-muted-foreground">
+    <span aria-live="polite" className="inline-flex w-[3.75rem] shrink-0 items-center justify-end text-xs text-muted-foreground">
       {state === 'saved' && (
         <span data-testid="draft-saved" className="inline-flex items-center gap-1">
           <Check className="h-3 w-3" aria-hidden="true" />
@@ -457,7 +457,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   const fields = (
     <>
       {(addresses.length > 1 || gone) && (
-        <div className="flex min-h-10 items-center gap-2 border-b border-border px-3 py-1">
+        <div className="flex min-h-10 flex-wrap items-center gap-x-2 border-b border-border px-3 py-1">
           <label htmlFor={`from-${key}`} className="w-8 shrink-0 text-sm text-muted-foreground">
             From
           </label>
@@ -480,6 +480,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
               </option>
             ))}
           </select>
+          {/* The select cuts a long address short, and with it the reason, so the reason is also said in a line of its own. */}
+          {gone && <p className="basis-full pb-1 pl-10 text-xs text-destructive">You can no longer send from this address. Choose another.</p>}
         </div>
       )}
       <RecipientField
@@ -601,7 +603,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     </FooterButton>
   );
   const sendButton = (
-    <Button type="button" size="sm" className="h-9 shrink-0 gap-2 px-4 lg:h-8" disabled={w.sending || w.attachments.some((a) => a.uploading)} onClick={send}>
+    <Button type="button" size="sm" className="h-9 shrink-0 gap-2 px-4 lg:h-8 lg:px-3" disabled={w.sending || w.attachments.some((a) => a.uploading)} onClick={send}>
       {w.sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
       Send
     </Button>
@@ -638,9 +640,9 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         {editorEl}
       </div>
       {notes}
-      <div className="flex shrink-0 items-center gap-1 border-t border-border bg-card px-2 py-2">
+      <div className="flex shrink-0 items-center gap-0.5 border-t border-border bg-card px-2 py-2">
         {sendButton}
-        <div className="ml-1 flex min-w-0 flex-1 items-center">
+        <div className="flex min-w-0 flex-1 items-center pl-1">
           <FormatBar editor={editor} className="min-w-0 flex-1" />
         </div>
         {tools}
