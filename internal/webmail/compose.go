@@ -262,7 +262,8 @@ func prefixed(prefix, s string, already ...string) string {
 	return prefix + t
 }
 
-// SignatureHTML is a plain text signature as HTML, below a "-- " line.
+// SignatureHTML is a plain text signature as HTML, one line to a line; the
+// composer puts the "-- " line above it.
 func SignatureHTML(sig string) string {
 	sig = strings.TrimSpace(sig)
 	if sig == "" {
@@ -272,7 +273,7 @@ func SignatureHTML(sig string) string {
 	for i, l := range lines {
 		lines[i] = html.EscapeString(l)
 	}
-	return `<div data-signature="">-- <br>` + strings.Join(lines, "<br>") + `</div>`
+	return `<div data-signature="">` + strings.Join(lines, "<br>") + `</div>`
 }
 
 // Quote is a message quoted below line, as HTML: its cleaned HTML when it
