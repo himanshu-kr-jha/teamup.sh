@@ -67,7 +67,7 @@ func bodyText(t *testing.T, raw string) string {
 	if err != nil {
 		t.Fatalf("read the reply: %v", err)
 	}
-	var r io.Reader = m.Body
+	r := m.Body
 	switch strings.ToLower(strings.TrimSpace(m.Header.Get("Content-Transfer-Encoding"))) {
 	case "base64":
 		// The decoder skips the line breaks the body is wrapped with.

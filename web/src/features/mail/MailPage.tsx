@@ -105,14 +105,15 @@ function WatchSwitch({ box }: { box: { id: string; watching?: boolean } }) {
   const [busy, setBusy] = useState(false);
   // The server's answer wins when the list of boxes comes again.
   useEffect(() => setOn(!!box.watching), [box.watching]);
+  // The switch moves once the server has kept the choice, so it never shows a choice that a
+  // reload or a dropped request would lose.
   const change = async (next: boolean) => {
-    setOn(next);
     setBusy(true);
     try {
       await mailReadApi.watch(box.id, next);
+      setOn(next);
       await client.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
     } catch (err) {
-      setOn(!next);
       toast.error(mailError(err, 'Could not change that.'));
     } finally {
       setBusy(false);
