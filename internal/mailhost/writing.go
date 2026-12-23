@@ -225,7 +225,9 @@ func (c *Client) RecentAddresses(ctx context.Context, accountID string, limit in
 	}
 	var out []MailAddress
 	for _, e := range got.List {
-		if e.Keywords["$junk"] {
+		// Spam's senders are nobody to offer, and a draft's addresses may be
+		// half typed.
+		if e.Keywords["$junk"] || e.Keywords["$draft"] {
 			continue
 		}
 		out = append(out, e.From...)
