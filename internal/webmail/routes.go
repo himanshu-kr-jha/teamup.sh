@@ -37,6 +37,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/boxes/:box/trash/empty", h.emptyTrash)
 	g.GET("/boxes/:box/messages/:id/attachments/:att", h.attachment)
 	g.GET("/boxes/:box/messages/:id/raw", h.raw)
+	g.POST("/boxes/:box/threads/:thread/handled", h.markHandled)
+	g.PUT("/boxes/:box/watch", h.watch)
 	g.GET("/unread", h.unread)
 	g.GET("/prefs", h.getPrefs)
 	g.PUT("/prefs", h.putPrefs)

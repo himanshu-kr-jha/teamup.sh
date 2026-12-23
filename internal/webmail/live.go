@@ -81,6 +81,8 @@ func (s *Service) arrived(ctx context.Context, a arrival) {
 		return
 	}
 	for _, d := range boxes {
+		// Everybody who reads the mailbox sees new mail arrive; only its
+		// watchers are notified (a shared inbox's, who switched it on).
 		if len(d.Readers) == 0 {
 			continue
 		}
@@ -95,7 +97,7 @@ func (s *Service) arrived(ctx context.Context, a arrival) {
 				s.broadcaster.BroadcastToUser(r.String(), msg)
 			}
 		}
-		if a.spam || s.notifier == nil {
+		if a.spam || s.notifier == nil || len(d.Watchers) == 0 {
 			continue
 		}
 		s.notify(ctx, d, a.messageID)
@@ -142,7 +144,7 @@ func (s *Service) notify(ctx context.Context, d *mailbox.Delivered, messageID st
 		subject = "(no subject)"
 	}
 	var to []uuid.UUID
-	for _, r := range d.Readers {
+	for _, r := range d.Watchers {
 		level, err := s.level(ctx, r)
 		if err != nil {
 			continue

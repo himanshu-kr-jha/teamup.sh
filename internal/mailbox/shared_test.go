@@ -621,10 +621,16 @@ func TestSharedInboxNotInIMAP(t *testing.T) {
 	if got, err := mailtest.IMAP(t, address, p.Secret, "INBOX"); err != nil || slices.Contains(got, subj) {
 		t.Errorf("Orders' mail is not in her Inbox over IMAP: %v %v", got, err)
 	}
-	// Nobody signs in as Orders: its account has no password, and app
-	// passwords are made only for one's own mailbox.
-	if err := mailtest.IMAPLogin(t, orders.Address, "anything"); err == nil {
-		t.Error("nobody signs in to Orders over IMAP")
+	// Nobody signs in as Orders: its account has no password and no app
+	// password (those are made only for one's own mailbox). A failed
+	// sign-in is not tried here, since the engine bans an address that
+	// fails too often, which would reach other tests.
+	acc, err := w.engine.Account(w.ctx(), w.engineID(orders.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw, err := w.engine.AppPasswords(w.ctx(), acc.ID); err != nil || len(pw) != 0 {
+		t.Errorf("Orders has no app password: %+v %v", pw, err)
 	}
 }
 
