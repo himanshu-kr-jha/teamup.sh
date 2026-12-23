@@ -85,7 +85,13 @@ export function RecipientField({
     add(
       parseTyped(text).map((r) => {
         const known = found.find((c) => c.address.toLowerCase() === r.address.toLowerCase());
-        return known ? { address: r.address, name: r.name ?? known.name, member: known.member } : r;
+        return known
+          ? {
+              address: r.address,
+              name: r.name ?? known.name,
+              member: known.member,
+            }
+          : r;
       })
     );
   };
@@ -163,8 +169,11 @@ export function RecipientField({
           ref={input}
           type="text"
           aria-label={label}
+          role="combobox"
           aria-autocomplete="list"
-          aria-controls={open ? listId : undefined}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={listId}
           aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
           autoComplete="off"
           autoCapitalize="off"
@@ -186,32 +195,32 @@ export function RecipientField({
         />
       </div>
       {trailing}
-      {open && (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label={`${label} suggestions`}
-          className="absolute left-3 right-3 top-full z-50 mt-0.5 max-h-60 overflow-y-auto rounded-md border border-border bg-popover py-1 text-popover-foreground shadow-lg"
-        >
-          {found.map((c, i) => (
-            <li
-              key={c.address}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              // Pressing must not blur the box before the choice is taken.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(c);
-              }}
-              className={cn('flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-2 text-sm', i === active && 'bg-accent')}
-            >
-              <span className="min-w-0 truncate font-medium">{c.name?.trim() || c.address}</span>
-              {c.name?.trim() && <span className="min-w-0 truncate text-xs text-muted-foreground">{c.address}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* Always there for aria-controls to point at; shown only while there is something to choose. */}
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label={`${label} suggestions`}
+        hidden={!open}
+        className="absolute left-3 right-3 top-full z-50 mt-0.5 max-h-60 overflow-y-auto rounded-md border border-border bg-popover py-1 text-popover-foreground shadow-lg"
+      >
+        {found.map((c, i) => (
+          <li
+            key={c.address}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={i === active}
+            // Pressing must not blur the box before the choice is taken.
+            onMouseDown={(e) => {
+              e.preventDefault();
+              pick(c);
+            }}
+            className={cn('flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-2 text-sm', i === active && 'bg-accent')}
+          >
+            <span className="min-w-0 truncate font-medium">{c.name?.trim() || c.address}</span>
+            {c.name?.trim() && <span className="min-w-0 truncate text-xs text-muted-foreground">{c.address}</span>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -13,9 +13,10 @@ import { uploadToDrive, useSpaces } from '@/features/drive/api';
 import { useMailMe } from './api';
 import { BodyEditor, FormatBar, type BodyEditorHandle } from './BodyEditor';
 import {
-  AUTOSAVE_MS,
+  composeTitle,
   OUTSIDE_DRIVE_WARNING,
   attachmentsTotal,
+  fromGone,
   outsideWarning,
   ownDomainsOf,
   recipientCount,
@@ -29,7 +30,7 @@ import {
   type TooBig,
 } from './compose';
 import { composeApi } from './composeApi';
-import { bindKept, closeMessage, discardMessage, saveDraft, sendMessage, useCompose, type AttachItem, type ComposeWin } from './composeStore';
+import { autosave, bindKept, closeMessage, discardMessage, hasUnsaved, saveDraft, saveOnLeave, sendMessage, useCompose, type AttachItem, type ComposeWin } from './composeStore';
 import { mailHref } from './list';
 import { refreshMail } from './moves';
 import { mailError } from './readApi';
@@ -63,10 +64,24 @@ function useMessageActions(w: ComposeWin) {
     async (item: AttachItem, file: File) => {
       try {
         const done = await composeApi.upload(box, file, (progress) =>
-          patch(key, (cur) => ({ attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, progress } : a)) }))
+          patch(key, (cur) => ({
+            attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, progress } : a)),
+          }))
         );
         edit(key, (cur) => ({
-          attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, blobId: done.blobId, name: done.name, size: done.size, type: done.type, progress: 100, uploading: false } : a)),
+          attachments: cur.attachments.map((a) =>
+            a.key === item.key
+              ? {
+                  ...a,
+                  blobId: done.blobId,
+                  name: done.name,
+                  size: done.size,
+                  type: done.type,
+                  progress: 100,
+                  uploading: false,
+                }
+              : a
+          ),
         }));
       } catch (err) {
         const words = mailError(err, `Could not attach ${file.name}.`);
@@ -89,11 +104,27 @@ function useMessageActions(w: ComposeWin) {
       if (!cur || files.length === 0) return;
       const already = attachmentsTotal(cur.attachments);
       const { fit, offered } = splitByLimit(already, files, cur.limit);
-      const items: AttachItem[] = fit.map((f) => ({ key: newKey('att'), name: f.name, size: f.size, type: f.type || 'application/octet-stream', progress: 0, uploading: true, file: f }));
+      const items: AttachItem[] = fit.map((f) => ({
+        key: newKey('att'),
+        name: f.name,
+        size: f.size,
+        type: f.type || 'application/octet-stream',
+        progress: 0,
+        uploading: true,
+        file: f,
+      }));
       patch(key, (c) => ({
         error: '',
         attachments: [...c.attachments, ...items],
-        tooBig: [...c.tooBig, ...offered.map((f): TooBig => ({ id: newKey('big'), name: f.name, size: f.size, file: f }))],
+        tooBig: [
+          ...c.tooBig,
+          ...offered.map((f): TooBig => ({
+            id: newKey('big'),
+            name: f.name,
+            size: f.size,
+            file: f,
+          })),
+        ],
       }));
       items.forEach((item) => void upload(item, item.file!));
     },
@@ -107,22 +138,58 @@ function useMessageActions(w: ComposeWin) {
       const cur = now();
       if (!cur) return;
       const already = attachmentsTotal(cur.attachments);
-      const { fit, offered } = splitByLimit(already, items.map((i) => ({ ...i, size: i.sizeBytes })), cur.limit);
+      const { fit, offered } = splitByLimit(
+        already,
+        items.map((i) => ({ ...i, size: i.sizeBytes })),
+        cur.limit
+      );
       if (offered.length > 0) {
-        patch(key, (c) => ({ tooBig: [...c.tooBig, ...offered.map((i): TooBig => ({ id: newKey('big'), name: i.name, size: i.size, driveItemId: i.id }))] }));
-      }
-      for (const item of fit) {
-        const done = await composeApi.attachFromDrive(box, item.id);
-        edit(key, (c) => ({
-          attachments: [...c.attachments, { key: newKey('att'), name: done.name, size: done.size, type: done.type, blobId: done.blobId, progress: 100, uploading: false }],
+        patch(key, (c) => ({
+          tooBig: [
+            ...c.tooBig,
+            ...offered.map((i): TooBig => ({
+              id: newKey('big'),
+              name: i.name,
+              size: i.size,
+              driveItemId: i.id,
+            })),
+          ],
         }));
+      }
+      patch(key, { error: '' });
+      try {
+        for (const item of fit) {
+          const done = await composeApi.attachFromDrive(box, item.id);
+          edit(key, (c) => ({
+            attachments: [
+              ...c.attachments,
+              {
+                key: newKey('att'),
+                name: done.name,
+                size: done.size,
+                type: done.type,
+                blobId: done.blobId,
+                progress: 100,
+                uploading: false,
+              },
+            ],
+          }));
+        }
+      } catch (err) {
+        // The server's own sentence, shown with the message; what was attached before it stays.
+        patch(key, {
+          error: mailError(err, 'Could not attach that file from Drive.'),
+        });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [box, key, patch, edit]
   );
 
-  const removeAttachment = (id: string) => edit(key, (c) => ({ attachments: c.attachments.filter((a) => a.key !== id) }));
+  const removeAttachment = (id: string) =>
+    edit(key, (c) => ({
+      attachments: c.attachments.filter((a) => a.key !== id),
+    }));
   const removeLink = (itemId: string) => edit(key, (c) => ({ links: c.links.filter((l) => l.id !== itemId) }));
   const dropTooBig = (id: string) => patch(key, (c) => ({ tooBig: c.tooBig.filter((t) => t.id !== id) }));
 
@@ -146,7 +213,10 @@ function useMessageActions(w: ComposeWin) {
           linking: null,
         }));
       } catch (err) {
-        patch(key, { linking: null, error: quotaRefusal(err) ?? apiErrorMessage(err, `Could not put ${t.name} in Drive.`) });
+        patch(key, {
+          linking: null,
+          error: quotaRefusal(err) ?? apiErrorMessage(err, `Could not put ${t.name} in Drive.`),
+        });
       }
     },
     [key, patch, edit, spaces.data?.myFiles]
@@ -160,15 +230,20 @@ function useMessageActions(w: ComposeWin) {
     return a ? { id: a.key, name: a.name, size: a.size, file: a.file } : null;
   };
 
-  return { attach, attachDrive, removeAttachment, removeLink, dropTooBig, asLink, offerFromSentence };
+  return {
+    attach,
+    attachDrive,
+    removeAttachment,
+    removeLink,
+    dropTooBig,
+    asLink,
+    offerFromSentence,
+  };
 }
 
 function FileChip({ icon, name, size, onRemove, progress, testid }: { icon: ReactNode; name: string; size?: number; onRemove?: () => void; progress?: number; testid: string }) {
   return (
-    <li
-      data-testid={testid}
-      className="relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-muted/50 py-1 pl-2 pr-1 text-sm"
-    >
+    <li data-testid={testid} className="relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-muted/50 py-1 pl-2 pr-1 text-sm">
       <span className="shrink-0 text-muted-foreground">{icon}</span>
       <span className="min-w-0 truncate" title={name}>
         {name}
@@ -217,13 +292,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
             />
           ))}
           {w.links.map((l) => (
-            <FileChip
-              key={l.id}
-              testid="drive-link"
-              icon={<Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
-              name={l.name}
-              onRemove={() => actions.removeLink(l.id)}
-            />
+            <FileChip key={l.id} testid="drive-link" icon={<Link2 className="h-3.5 w-3.5" aria-hidden="true" />} name={l.name} onRemove={() => actions.removeLink(l.id)} />
           ))}
         </ul>
       )}
@@ -233,14 +302,26 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
         </p>
       )}
       {[...w.tooBig, ...(offer ? [offer] : [])].map((t) => (
-        <div key={t.id} data-testid="attachment-too-big" className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" role="group" aria-label={`${t.name} is too big to attach`}>
+        <div
+          key={t.id}
+          data-testid="attachment-too-big"
+          className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          role="group"
+          aria-label={`${t.name} is too big to attach`}
+        >
           <p className="break-words">{tooBigSentence(t.name, w.limit)}</p>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" disabled={w.linking !== null} onClick={() => void actions.asLink(t)}>
               {w.linking?.id === t.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Send as a Drive link
             </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={w.linking !== null} onClick={() => (offer?.id === t.id ? actions.removeAttachment(t.id) : actions.dropTooBig(t.id))}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={w.linking !== null}
+              onClick={() => (offer?.id === t.id ? actions.removeAttachment(t.id) : actions.dropTooBig(t.id))}
+            >
               Remove
             </Button>
             {w.linking?.id === t.id && <span className="text-xs tabular-nums text-muted-foreground">{w.linking.progress}%</span>}
@@ -268,7 +349,10 @@ function FooterButton({ label, onClick, children, disabled }: { label: string; o
 }
 
 function SavedMark({ w }: { w: ComposeWin }) {
-  const state = saveState({ saving: w.saving, saved: w.draftId !== null && w.rev === w.savedRev });
+  const state = saveState({
+    saving: w.saving,
+    saved: w.draftId !== null && w.rev === w.savedRev,
+  });
   if (state === 'saved') {
     return (
       <span data-testid="draft-saved" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
@@ -292,10 +376,12 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   const actions = useMessageActions(w);
   const { edit, patch } = useCompose.getState();
   const key = w.key;
+  const title = composeTitle(w);
 
   const own = me.data?.on === true ? me.data.addresses.map((a) => a.address) : [];
   const addresses = w.fromOptions.length > 0 ? w.fromOptions : own;
   const main = w.fromOptions[0] ?? (me.data?.on === true ? (me.data.addresses.find((a) => a.kind === 'main')?.address ?? own[0] ?? '') : '');
+  const gone = fromGone(w.from, addresses);
   const orgDomains = w.orgDomains.join(',');
   const domains = useMemo(() => (orgDomains ? orgDomains.split(',') : ownDomainsOf(own)), [orgDomains, own.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const everyone: Recipient[] = [...w.to, ...w.cc, ...w.bcc];
@@ -307,15 +393,23 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   const tooMany = tooManyRecipients(recipientCount(w.to, w.cc, w.bcc));
   const problem = w.error || tooMany;
 
-  // The draft is kept every few seconds while it changes.
+  // The draft is kept every few seconds while it changes: every 30 when files
+  // are attached, as each save sends them again. The clock is checked every second.
   useEffect(() => {
-    const t = setInterval(() => void saveDraft(key), AUTOSAVE_MS);
+    const t = setInterval(() => autosave(key), 1000);
     return () => clearInterval(t);
   }, [key]);
 
-  const send = () => void sendMessage(key);
-  const close = () => void closeMessage(key);
+  // From the first moment of Send, nothing else may act on the message.
+  const sending = w.sending;
+  const send = () => {
+    if (!useCompose.getState().windows.find((x) => x.key === key)?.sending) void sendMessage(key);
+  };
+  const close = () => {
+    if (!sending) void closeMessage(key);
+  };
   const discard = async () => {
+    if (sending) return;
     setBusy(true);
     const gone = await discardMessage(key);
     setBusy(false);
@@ -341,11 +435,11 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       </div>
     );
     return laptop ? (
-      <PanelFrame w={w} shown={shown} title="New message" onClose={close}>
+      <PanelFrame w={w} shown={shown} title={title} onClose={close}>
         {body}
       </PanelFrame>
     ) : (
-      <PageFrame onClose={close} send={null}>
+      <PageFrame title={title} onClose={close} send={null}>
         {body}
       </PageFrame>
     );
@@ -353,7 +447,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 
   const fields = (
     <>
-      {addresses.length > 1 && (
+      {(addresses.length > 1 || gone) && (
         <div className="flex min-h-10 items-center gap-2 border-b border-border px-3 py-1">
           <label htmlFor={`from-${key}`} className="w-8 shrink-0 text-sm text-muted-foreground">
             From
@@ -365,6 +459,12 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
             onChange={(e) => edit(key, { from: e.target.value === main ? '' : e.target.value })}
             className="h-8 min-w-0 flex-1 rounded-md bg-transparent text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
+            {/* An address the person can no longer send as stays visible, so it is clear why saving is refused. */}
+            {gone && (
+              <option value={w.from} disabled>
+                {w.from} (no longer yours)
+              </option>
+            )}
             {addresses.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -433,8 +533,11 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
       verb="Attaches"
       onClose={() => setPicking(false)}
       onPick={async (items) => {
-        await actions.attachDrive(items);
-        setPicking(false);
+        try {
+          await actions.attachDrive(items);
+        } finally {
+          setPicking(false);
+        }
       }}
     />
   );
@@ -484,7 +587,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     </>
   );
   const discardButton = (
-    <FooterButton label="Discard" onClick={() => setAsking(true)}>
+    <FooterButton label="Discard" disabled={sending} onClick={() => setAsking(true)}>
       <Trash2 className="h-4 w-4" aria-hidden="true" />
     </FooterButton>
   );
@@ -495,11 +598,11 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     </Button>
   );
 
-  const editorEl = <BodyEditor ref={editor} initial={w.html} autoFocus={w.to.length > 0} onHtml={(html) => edit(key, { html })} onSend={send} />;
+  const editorEl = <BodyEditor ref={editor} initial={w.html} autoFocus={w.to.length > 0} onHtml={(html) => edit(key, { html })} onSend={send} onBlur={() => void saveDraft(key)} />;
 
   if (!laptop) {
     return (
-      <PageFrame onClose={close} send={sendButton} saved={<SavedMark w={w} />}>
+      <PageFrame title={title} onClose={close} locked={sending} send={sendButton} saved={<SavedMark w={w} />}>
         <div className="min-h-[9rem] flex-1 overflow-y-auto overscroll-contain">
           {fields}
           {editorEl}
@@ -520,7 +623,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   }
 
   return (
-    <PanelFrame w={w} shown={shown} title="New message" onClose={close}>
+    <PanelFrame w={w} shown={shown} title={title} onClose={close} locked={sending}>
       <div className="min-h-[14rem] flex-1 overflow-y-auto overscroll-contain">
         {fields}
         {editorEl}
@@ -543,7 +646,21 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 }
 
 /** The phone's compose: a screen of its own over the app, Send at the top right. */
-function PageFrame({ children, onClose, send, saved }: { children: ReactNode; onClose: () => void; send: ReactNode; saved?: ReactNode }) {
+function PageFrame({
+  children,
+  title,
+  onClose,
+  locked,
+  send,
+  saved,
+}: {
+  children: ReactNode;
+  title: string;
+  onClose: () => void;
+  locked?: boolean;
+  send: ReactNode;
+  saved?: ReactNode;
+}) {
   return (
     <div
       data-testid="compose-page"
@@ -555,11 +672,12 @@ function PageFrame({ children, onClose, send, saved }: { children: ReactNode; on
           aria-label="Close"
           title="Close, keeping the draft"
           onClick={onClose}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          disabled={locked}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">New message</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
         {saved}
         {send}
       </header>
@@ -569,7 +687,21 @@ function PageFrame({ children, onClose, send, saved }: { children: ReactNode; on
 }
 
 /** A laptop's compose: a panel at the bottom right, or just its title bar when minimized. */
-function PanelFrame({ w, shown, title, onClose, children }: { w: ComposeWin; shown: 'full' | 'min' | 'expanded'; title: string; onClose: () => void; children: ReactNode }) {
+function PanelFrame({
+  w,
+  shown,
+  title,
+  onClose,
+  locked,
+  children,
+}: {
+  w: ComposeWin;
+  shown: 'full' | 'min' | 'expanded';
+  title: string;
+  onClose: () => void;
+  locked?: boolean;
+  children: ReactNode;
+}) {
   const { patch } = useCompose.getState();
   const min = shown === 'min';
   const subject = w.subject.trim();
@@ -592,12 +724,7 @@ function PanelFrame({ w, shown, title, onClose, children }: { w: ComposeWin; sho
     >
       <header className="flex h-10 shrink-0 items-center gap-1 bg-muted/70 pl-3 pr-1">
         <h2 className="min-w-0 flex-1 text-sm font-semibold">
-          <button
-            type="button"
-            tabIndex={min ? 0 : -1}
-            onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}
-            className="block w-full truncate text-left"
-          >
+          <button type="button" tabIndex={min ? 0 : -1} onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })} className="block w-full truncate text-left">
             {min && subject ? subject : title}
           </button>
         </h2>
@@ -626,7 +753,8 @@ function PanelFrame({ w, shown, title, onClose, children }: { w: ComposeWin; sho
           aria-label="Close"
           title="Close, keeping the draft"
           onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          disabled={locked}
+          className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -691,11 +819,22 @@ export function ComposeHost() {
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
-  // Leaving the page keeps what is written, as far as the browser lets a request finish.
+  // Leaving the page keeps what is written: the last save is a request that outlives the page.
   useEffect(() => {
-    const leave = () => useCompose.getState().windows.forEach((w) => void saveDraft(w.key));
+    const leave = () => useCompose.getState().windows.forEach((w) => saveOnLeave(w.key));
+    // And while something is not kept yet the browser asks before the page goes.
+    const ask = (e: BeforeUnloadEvent) => {
+      const open = useCompose.getState().windows.some((w) => hasUnsaved(w) || w.saving || w.attachments.some((a) => a.uploading));
+      if (!open) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
     window.addEventListener('pagehide', leave);
-    return () => window.removeEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('beforeunload', ask);
+    };
   }, []);
 
   const shown = useMemo(() => {

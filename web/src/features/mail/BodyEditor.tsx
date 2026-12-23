@@ -16,8 +16,8 @@ export interface BodyEditorHandle {
  * and quotes, and keeps only those of whatever is pasted into it. Its HTML is
  * the message's; it is set once and the editor is the truth after that.
  */
-export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml: (html: string) => void; onSend: () => void; autoFocus?: boolean; className?: string }>(
-  function BodyEditor({ initial, onHtml, onSend, autoFocus, className }, handle) {
+export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml: (html: string) => void; onSend: () => void; onBlur?: () => void; autoFocus?: boolean; className?: string }>(
+  function BodyEditor({ initial, onHtml, onSend, onBlur, autoFocus, className }, handle) {
     const el = useRef<HTMLDivElement>(null);
     const pristine = useRef(true);
 
@@ -120,6 +120,7 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
           sel?.addRange(range);
         }}
         onInput={changed}
+        onBlur={onBlur}
         onPaste={paste}
         onKeyDown={key}
         // Dropping rich text is pasting it; dropping a file is not the editor's.

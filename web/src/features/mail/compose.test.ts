@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   ATTACH_LIMIT_BYTES,
+  AUTOSAVE_FILES_MS,
+  AUTOSAVE_MS,
+  KEEPALIVE_LIMIT_BYTES,
   OUTSIDE_DRIVE_WARNING,
   addRecipients,
+  adoptAttachments,
   attachmentsTotal,
+  autosaveDue,
   chipLabel,
+  composeTitle,
+  fitsKeepalive,
   formatAddress,
+  fromGone,
   isBlank,
   isOutside,
   looksFinished,
@@ -198,5 +206,85 @@ describe('a limit the server sets', () => {
     expect(tooBigSentence('a.mp4', 10 * MB)).toBe('Attachments can be 10 MB in all. Send a.mp4 as a Drive link instead.');
     expect(sizeSum(2 * MB, 10 * MB)).toBe('2 MB of 10 MB');
     expect(splitByLimit(0, [{ name: 'a', size: 11 * MB }], 10 * MB).offered).toHaveLength(1);
+  });
+});
+
+describe('the timed save', () => {
+  it('waits 5 seconds without files and 30 with them', () => {
+    expect(autosaveDue(0, AUTOSAVE_MS - 1)).toBe(false);
+    expect(autosaveDue(0, AUTOSAVE_MS)).toBe(true);
+    expect(autosaveDue(2, AUTOSAVE_MS)).toBe(false);
+    expect(autosaveDue(2, AUTOSAVE_FILES_MS - 1)).toBe(false);
+    expect(autosaveDue(2, AUTOSAVE_FILES_MS)).toBe(true);
+  });
+});
+
+describe('a save made as the page is left', () => {
+  it('fits a request that outlives the page only while it is under the limit', () => {
+    expect(fitsKeepalive('x'.repeat(KEEPALIVE_LIMIT_BYTES))).toBe(true);
+    expect(fitsKeepalive('x'.repeat(KEEPALIVE_LIMIT_BYTES + 1))).toBe(false);
+    // Bytes count, not characters.
+    expect(fitsKeepalive('é'.repeat(KEEPALIVE_LIMIT_BYTES / 2 + 1))).toBe(false);
+  });
+});
+
+describe('the blob ids a save answers with', () => {
+  const sent = [
+    { blobId: 'a1', name: 'a.pdf' },
+    { blobId: 'b1', name: 'b.png' },
+  ];
+  const answered = [
+    { blobId: 'a2', name: 'a.pdf' },
+    { blobId: 'b2', name: 'b.png' },
+  ];
+
+  it('replace the ones the message holds, by place', () => {
+    const out = adoptAttachments(
+      [
+        { blobId: 'a1', name: 'a.pdf' },
+        { blobId: 'b1', name: 'b.png' },
+      ],
+      sent,
+      answered
+    );
+    expect(out.map((a) => a.blobId)).toEqual(['a2', 'b2']);
+  });
+
+  it('leave a file still uploading, or added after the save began, as it is', () => {
+    const out = adoptAttachments<{ blobId?: string; name: string }>([{ name: 'up.zip' }, { blobId: 'a1', name: 'a.pdf' }, { blobId: 'new', name: 'n.txt' }], sent, answered);
+    expect(out.map((a) => a.blobId)).toEqual([undefined, 'a2', 'new']);
+  });
+
+  it('follow a file removed while the save ran', () => {
+    const out = adoptAttachments([{ blobId: 'b1', name: 'b.png' }], sent, answered);
+    expect(out).toEqual([{ blobId: 'b2', name: 'b.png' }]);
+  });
+
+  it('match by name when the places do not agree', () => {
+    const swapped = [answered[1], answered[0]];
+    const out = adoptAttachments([{ blobId: 'a1', name: 'a.pdf' }], sent, swapped);
+    expect(out).toEqual([{ blobId: 'a2', name: 'a.pdf' }]);
+  });
+
+  it('keep the old id when the answer has nothing for the file', () => {
+    expect(adoptAttachments([{ blobId: 'a1', name: 'a.pdf' }], sent, [])).toEqual([{ blobId: 'a1', name: 'a.pdf' }]);
+  });
+});
+
+describe('the title of a message', () => {
+  it('says what is being written', () => {
+    expect(composeTitle({})).toBe('New message');
+    expect(composeTitle({ inReplyTo: '<a@x>' })).toBe('Reply');
+    expect(composeTitle({ forwardOf: 'm1' })).toBe('Forward');
+    expect(composeTitle({ inReplyTo: '<a@x>', forwardOf: 'm1' })).toBe('Forward');
+  });
+});
+
+describe('a From address that is no longer the persons', () => {
+  it('is told from the ones on offer, whatever the case', () => {
+    expect(fromGone('old@x.test', ['me@x.test'])).toBe(true);
+    expect(fromGone('ME@x.test', ['me@x.test'])).toBe(false);
+    expect(fromGone('', ['me@x.test'])).toBe(false);
+    expect(fromGone('old@x.test', [])).toBe(false);
   });
 });

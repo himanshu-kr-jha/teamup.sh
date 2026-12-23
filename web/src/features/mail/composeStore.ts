@@ -1,6 +1,7 @@
+import axios from 'axios';
 import { create } from 'zustand';
-import { ATTACH_LIMIT_BYTES, isBlank, type Recipient, type TooBig } from './compose';
-import { asAddresses, composeApi, type DraftBody, type DriveLink, type SendAnswer } from './composeApi';
+import { ATTACH_LIMIT_BYTES, adoptAttachments, autosaveDue, isBlank, type Recipient, type TooBig } from './compose';
+import { asAddresses, composeApi, type DraftBody, type DraftDoc, type DriveLink, type SendAnswer } from './composeApi';
 import { mailError } from './readApi';
 
 /** A file on the message: uploading, or kept by the server under `blobId`. */
@@ -56,7 +57,10 @@ export interface ComposeWin {
   rev: number;
   savedRev: number;
   saving: boolean;
+  /** From the first moment of Send until it is sent or refused: nothing else may act on the message. */
   sending: boolean;
+  /** The last save was refused for good (403), as when the From address is no longer the person's. */
+  refused: boolean;
   /** The server's words for the last refusal, as returned. */
   error: string;
   minimized: boolean;
@@ -120,6 +124,7 @@ export const useCompose = create<ComposeState>((set) => ({
       savedRev: 0,
       saving: false,
       sending: false,
+      refused: false,
       error: '',
       minimized: false,
       expanded: false,
@@ -135,7 +140,15 @@ export const useCompose = create<ComposeState>((set) => ({
   edit: (key, change) =>
     set((s) => ({
       windows: s.windows.map((w) =>
-        w.key === key ? { ...w, ...(typeof change === 'function' ? change(w) : change), rev: w.rev + 1, error: '' } : w
+        w.key === key
+          ? {
+              ...w,
+              ...(typeof change === 'function' ? change(w) : change),
+              rev: w.rev + 1,
+              error: '',
+              refused: false,
+            }
+          : w
       ),
     })),
   close: (key) => set((s) => ({ windows: s.windows.filter((w) => w.key !== key) })),
@@ -147,7 +160,10 @@ const win = (key: string) => useCompose.getState().windows.find((w) => w.key ===
 
 /** Whether the message holds nothing worth keeping. */
 export function winBlank(w: ComposeWin): boolean {
-  return isBlank({ ...w, files: w.attachments.length + w.links.length + w.tooBig.length });
+  return isBlank({
+    ...w,
+    files: w.attachments.length + w.links.length + w.tooBig.length,
+  });
 }
 
 function bodyOf(w: ComposeWin): DraftBody {
@@ -160,7 +176,14 @@ function bodyOf(w: ComposeWin): DraftBody {
     html: w.html,
     inReplyTo: w.inReplyTo,
     forwardOf: w.forwardOf,
-    attachments: w.attachments.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId!, name: a.name, type: a.type, size: a.size })),
+    attachments: w.attachments
+      .filter((a) => a.blobId)
+      .map((a) => ({
+        blobId: a.blobId!,
+        name: a.name,
+        type: a.type,
+        size: a.size,
+      })),
     driveLinks: w.links.map((l) => l.id),
   };
 }
@@ -168,26 +191,56 @@ function bodyOf(w: ComposeWin): DraftBody {
 // One save at a time per message: the first makes the draft, the rest replace it.
 const chain = new Map<string, Promise<void>>();
 
+/** Takes the server's answer to a save: the draft's new id and the blob ids it now holds. */
+function applySaved(key: string, at: number, sent: DraftBody['attachments'], saved: DraftDoc) {
+  useCompose.getState().patch(key, (w) => ({
+    draftId: saved.id,
+    savedRev: at,
+    saving: false,
+    refused: false,
+    outside: saved.outsideRecipients,
+    attachments: adoptAttachments(w.attachments, sent, saved.attachments ?? []),
+  }));
+}
+
+/** When each message was last saved, for the timed save. */
+const lastSaved = new Map<string, number>();
+
+/** Whether anything on the message is not kept yet. */
+export function hasUnsaved(w: ComposeWin): boolean {
+  if (w.loading || w.loadError) return false;
+  return w.rev !== w.savedRev && !winBlank(w);
+}
+
 /**
  * Keeps the message as a draft if anything changed since it was last kept.
  * Saves one after another, so a second edit never makes a second draft.
  * Answers whether the message is kept now; a refusal is left on the message.
+ * While the message is being sent only the send's own save runs (`bySend`).
  */
-export function saveDraft(key: string, force = false): Promise<boolean> {
+export function saveDraft(key: string, force = false, bySend = false): Promise<boolean> {
   const run = (chain.get(key) ?? Promise.resolve()).then(async () => {
     const w = win(key);
-    if (!w || w.loading || w.sending) return;
+    if (!w || w.loading || (w.sending && !bySend)) return;
     const dirty = w.rev !== w.savedRev;
-    if (!force && (!dirty || winBlank(w))) return;
+    // A save the server refused for good is not tried again until something changes.
+    if (!force && (!dirty || winBlank(w) || w.refused)) return;
     const at = w.rev;
+    const body = bodyOf(w);
     useCompose.getState().patch(key, { saving: true });
     try {
-      const saved = await composeApi.saveDraft(w.box, w.draftId, bodyOf(w));
+      const saved = await composeApi.saveDraft(w.box, w.draftId, body);
+      lastSaved.set(key, Date.now());
       // Every save is a new message to the server: its id is the draft's from now on.
-      useCompose.getState().patch(key, { draftId: saved.id, savedRev: at, saving: false, outside: saved.outsideRecipients });
+      applySaved(key, at, body.attachments, saved);
       onKept?.();
     } catch (err) {
-      useCompose.getState().patch(key, { saving: false, error: mailError(err, 'Could not save the draft.') });
+      lastSaved.set(key, Date.now());
+      useCompose.getState().patch(key, {
+        saving: false,
+        refused: axios.isAxiosError(err) && err.response?.status === 403,
+        error: mailError(err, 'Could not save the draft.'),
+      });
     }
   });
   chain.set(key, run);
@@ -197,28 +250,61 @@ export function saveDraft(key: string, force = false): Promise<boolean> {
   });
 }
 
+/** The timed save: not before the time since the last save has passed, longer when files are attached. */
+export function autosave(key: string): void {
+  const w = win(key);
+  if (!w || w.sending || w.saving) return;
+  const since = Date.now() - (lastSaved.get(key) ?? 0);
+  if (!autosaveDue(w.attachments.length, since)) return;
+  void saveDraft(key);
+}
+
+/**
+ * The save of a page being left: a request that is allowed to outlive the page.
+ * A body too big for that takes the normal way.
+ */
+export function saveOnLeave(key: string): void {
+  const w = win(key);
+  if (!w || w.sending || w.saving || w.refused || !hasUnsaved(w)) return;
+  const at = w.rev;
+  const body = bodyOf(w);
+  const sent = composeApi.saveDraftOnLeave(w.box, w.draftId, body, (saved) => {
+    // Only reached when the page lived on, as when it was kept for going back to.
+    if (win(key)) applySaved(key, at, body.attachments, saved);
+  });
+  if (!sent) void saveDraft(key);
+}
+
 /** Saves, then sends. A refusal stays on the message in the server's own words. */
 export async function sendMessage(key: string): Promise<SendAnswer | null> {
   const first = win(key);
-  if (!first || first.sending) return null;
+  if (!first || first.sending || first.loading) return null;
   if (first.attachments.some((a) => a.uploading)) {
     useCompose.getState().patch(key, { error: 'Wait for the attachments to finish uploading.' });
     return null;
   }
-  useCompose.getState().patch(key, { error: '' });
-  await saveDraft(key, true);
+  // Set before anything is awaited: a second click or Ctrl+Enter finds it and does nothing.
+  useCompose.getState().patch(key, { sending: true, error: '' });
+  await saveDraft(key, true, true);
   const w = win(key);
-  if (!w || w.error || !w.draftId) return null;
-  useCompose.getState().patch(key, { sending: true });
+  if (!w) return null;
+  if (w.error || !w.draftId) {
+    useCompose.getState().patch(key, { sending: false });
+    return null;
+  }
   try {
     const answer = await composeApi.send(w.box, w.draftId);
     useCompose.getState().close(key);
     chain.delete(key);
+    lastSaved.delete(key);
     useCompose.getState().showSent({ box: w.box, threadId: answer.threadId });
     onKept?.();
     return answer;
   } catch (err) {
-    useCompose.getState().patch(key, { sending: false, error: mailError(err, 'Could not send the message.') });
+    useCompose.getState().patch(key, {
+      sending: false,
+      error: mailError(err, 'Could not send the message.'),
+    });
     return null;
   }
 }
@@ -227,6 +313,7 @@ export async function sendMessage(key: string): Promise<SendAnswer | null> {
 export async function discardMessage(key: string): Promise<boolean> {
   const w = win(key);
   if (!w) return true;
+  if (w.sending) return false;
   // A save still running would bring the draft back.
   await (chain.get(key) ?? Promise.resolve());
   const id = win(key)?.draftId;
@@ -240,6 +327,7 @@ export async function discardMessage(key: string): Promise<boolean> {
   }
   useCompose.getState().close(key);
   chain.delete(key);
+  lastSaved.delete(key);
   onKept?.();
   return true;
 }
@@ -247,12 +335,14 @@ export async function discardMessage(key: string): Promise<boolean> {
 /** Closing keeps the draft: it is saved, then the message goes from the screen. */
 export async function closeMessage(key: string): Promise<void> {
   const w = win(key);
-  if (!w) return;
+  if (!w || w.sending) return;
   if (!winBlank(w)) {
     const kept = await saveDraft(key);
     if (!kept) {
-      // The refusal stays on screen rather than being lost with the message.
-      if (win(key)?.error) return;
+      // The refusal stays on screen rather than being lost with the message,
+      // unless it is one that no retry will change: then the way out is open.
+      const now = win(key);
+      if (now?.error && !now.refused) return;
     }
   } else if (w.draftId) {
     // Everything was taken out of a kept draft: nothing is left to keep.
@@ -261,4 +351,5 @@ export async function closeMessage(key: string): Promise<void> {
   }
   useCompose.getState().close(key);
   chain.delete(key);
+  lastSaved.delete(key);
 }

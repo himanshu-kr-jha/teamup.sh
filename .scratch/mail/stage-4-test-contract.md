@@ -51,8 +51,9 @@ Settled while building (the routes' shapes are in `internal/webmail/API-stage4.m
 
 ## UI: test ids, labels and words
 
-- Button `Compose`; `dialog` "New message" (laptop panel) or a page with `h1` "New message" (phone).
-- Textboxes `To`, `Cc`, `Bcc` (behind `Cc/Bcc`), `Subject`; the body `textbox` "Message"; buttons `Attach`, `Attach from Drive`, `Send`, `Discard`; `data-testid="draft-saved"` showing "Saved".
+- Button `Compose`; `dialog` "New message", "Reply" or "Forward" (laptop panel, by what is being written) or a page with `h1` of the same words (phone).
+- To, Cc and Bcc are comboboxes with a listbox of suggestions (`aria-expanded`, `aria-controls`, `aria-activedescendant`); Subject is a textbox.
+- Fields `To`, `Cc`, `Bcc` (behind `Cc/Bcc`), `Subject`; the body `textbox` "Message"; buttons `Attach`, `Attach from Drive`, `Send`, `Discard`; `data-testid="draft-saved"` showing "Saved".
 - Chips `data-testid="recipient"` with `data-address`.
 - Over the limit: `data-testid="attachment-too-big"` with button `Send as a Drive link`.
 - Toast "Sent." with `View`.
