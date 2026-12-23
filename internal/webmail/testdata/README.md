@@ -1,4 +1,4 @@
-# Mail fixtures for stage 3
+# Mail fixtures for stages 3 and 4
 
 Messages from outside for the reading tests; deliver them with `mailtest.DeliverEML`, which replaces the From and To headers so one fixture serves any test mailbox.
 
@@ -11,3 +11,4 @@ Messages from outside for the reading tests; deliver them with `mailtest.Deliver
 - `thread-3.eml` serves MR-4: the last reply, with References to both earlier messages.
 - `body-word.eml` serves MR-8: a plain message whose body holds the unusual word `zanzibarquokka`.
 - `with-attachment.eml` serves MR-8: a message with a real PDF attachment, found by `has:attachment`.
+- `reply-source.eml` serves the stage 4 reply and forward tests (MW-2, MW-3): a message from outside with a fixed Message-ID and one small valid PDF attachment, `survey.pdf`.

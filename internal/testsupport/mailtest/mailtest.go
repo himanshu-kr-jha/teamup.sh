@@ -340,6 +340,34 @@ func (m *Mailbox) Raw(id string) []byte {
 	return raw
 }
 
+// RawTo waits for the message to address whose subject contains subject (any
+// subject when it is "") and answers it as it was sent, headers and all.
+func (m *Mailbox) RawTo(address, subject string) []byte {
+	m.t.Helper()
+	return m.Raw(m.To(address, subject).ID)
+}
+
+// HasDKIMSignature reports whether the raw message carries a DKIM-Signature
+// header whose d= tag is domain (compared without case). Each signature
+// header is checked, so a message signed for two domains answers true for
+// either.
+func HasDKIMSignature(t testing.TB, raw []byte, domain string) bool {
+	t.Helper()
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("the message is not readable: %v", err)
+	}
+	for _, sig := range msg.Header["Dkim-Signature"] {
+		for _, tag := range strings.Split(sig, ";") {
+			key, value, ok := strings.Cut(strings.TrimSpace(tag), "=")
+			if ok && strings.TrimSpace(key) == "d" && strings.EqualFold(strings.TrimSpace(value), domain) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ── talking to the engine as the outside world does ──────────────────────
 
 // Deliver hands a message to the engine's port 25 as a server outside would,
