@@ -129,3 +129,11 @@ export function localPartOf(address: string): string {
   const at = address.lastIndexOf('@');
   return at < 0 ? address : address.slice(0, at);
 }
+
+/** The longest signature a person may keep. */
+export const SIGNATURE_MAX = 1000;
+
+/** Why a signature cannot be kept, or '' when it can. */
+export function signatureProblem(text: string): string {
+  return [...text].length > SIGNATURE_MAX ? `Keep the signature to ${SIGNATURE_MAX} characters.` : '';
+}

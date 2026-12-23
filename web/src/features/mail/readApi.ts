@@ -71,6 +71,8 @@ export interface MoveResult {
 export interface MailPrefs {
   level: NotifyLevel;
   trustedSenders: string[];
+  /** Plain text, added below new messages and above quoted text. */
+  signature: string;
 }
 
 /** The pieces of the stage 3 routes that the web depends on, all in one place. */
@@ -115,9 +117,10 @@ export const mailReadApi = {
   unread: async (): Promise<UnreadCounts> => (await api.get<UnreadCounts>('/mail/unread')).data,
   prefs: async (): Promise<MailPrefs> => {
     const { data } = await api.get<Partial<MailPrefs>>('/mail/prefs');
-    return { level: data?.level ?? 'inside', trustedSenders: data?.trustedSenders ?? [] };
+    return { level: data?.level ?? 'inside', trustedSenders: data?.trustedSenders ?? [], signature: data?.signature ?? '' };
   },
   setLevel: (level: NotifyLevel) => api.put('/mail/prefs', { level }),
+  setSignature: (signature: string) => api.put('/mail/prefs', { signature }),
   trustSender: (address: string) => api.put('/mail/prefs', { trustSender: address }),
 };
 

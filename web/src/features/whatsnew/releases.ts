@@ -26,6 +26,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-23-mail-write',
+    date: '2026-12-23',
+    title: 'Write mail in TeamUp',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Write, reply and forward',
+        body: 'Press Compose in Mail, or C on a laptop, to write a message. On a laptop it opens as a panel at the bottom right, and you can keep several open while you read other mail; on a phone it takes the whole screen with Send at the top right. Reply, Reply all and Forward are under every conversation, with the message quoted below your answer. People in your organization show by name; any other address stays as you typed it.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Drafts keep themselves',
+        body: 'What you write is saved every few seconds and when you leave, and Saved shows beside Send. Closing a message keeps it in Drafts, and opening it from Drafts carries on where you stopped. Discard asks first and deletes it.',
+      },
+      {
+        area: 'mail',
+        title: 'Attachments, Drive files and your signature',
+        body: 'Attach files from your computer or from Drive. A message can carry 25 MB of attachments in all; a larger file is offered as a link to Drive instead, which people inside your organization can open, but people outside cannot, and the message says so. Your signature is in Settings, Mail, and goes below your new text and above the quote.',
+        link: '/settings',
+      },
+    ],
+  },
+  {
     id: '2026-12-22-mail',
     date: '2026-12-22',
     title: 'Read your mail in TeamUp',

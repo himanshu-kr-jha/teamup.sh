@@ -11,6 +11,7 @@ import { KnockCenter } from "@/features/calls/KnockCenter";
 import { TaskNotifications } from '@/features/notifications/TaskNotifications';
 import { ChatNotifications } from "@/features/chat/ChatNotifications";
 import { MailLive } from "@/features/mail/MailLive";
+import { ComposeHost } from "@/features/mail/ComposeHost";
 import { usePushSubscription } from "@/features/notifications/usePushSubscription";
 import { cn } from "@/shared/utils/cn";
 import { OutageBanner } from "@/features/status/OutageBanner";
@@ -84,6 +85,8 @@ export function Layout() {
       <TaskNotifications />
       {/* And new mail, which moves the Mail badge and the open folder. */}
       <MailLive />
+      {/* Messages being written stay open wherever you go. */}
+      <ComposeHost />
         <UpdateOffer />
         {/* A look around for somebody signing in for the first time. */}
         <WelcomeTour />
