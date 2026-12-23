@@ -61,6 +61,9 @@ func holderOf(ctx context.Context, q mailsetup.Querier, address string) (*holder
 // clash is the refusal of address because of who holds it: taken by a
 // person whose main address it is, or reserved (used before) otherwise.
 func clash(address string, h *holder) (sentence string, reserved bool) {
+	if !h.removed && (h.kind == "alias" || h.kind == "team") {
+		return fmt.Sprintf("%s is already an alias or a team address. Delete that first.", address), false
+	}
 	if h.live() {
 		name := h.name
 		if name == "" {
@@ -196,6 +199,11 @@ func (s *Service) ChangeAddress(ctx context.Context, orgID, actor, userID uuid.U
 		if err := mailsetup.Enqueue(ctx, tx, orgID, jobRoles, nil, map[string]any{}); err != nil {
 			return err
 		}
+		// An alias or a team address that lists this person names their new
+		// main address.
+		if err := refreshPeopleTx(ctx, tx, orgID); err != nil {
+			return err
+		}
 		return audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actor, Action: "mail.address_changed", ResourceType: "mail",
 			ResourceID: &mailboxID, Old: map[string]string{"address": out.Old}, New: map[string]string{"address": address, "user": userID.String()}})
 	})
@@ -233,6 +241,15 @@ func (s *Service) Release(ctx context.Context, orgID, actor, addressID uuid.UUID
 		}
 		if h.live() {
 			return conflict(fmt.Sprintf("%s is %s's address now. Give them another one first.", address, h.name))
+		}
+		if !h.removed && (h.kind == "alias" || h.kind == "team") {
+			return conflict(fmt.Sprintf("%s is an alias or a team address now. Delete that first.", address))
+		}
+		if h.kind == "team" {
+			// The engine stops refusing mail to it once it is let go.
+			if err := mailsetup.Enqueue(ctx, tx, orgID, jobRetired, nil, map[string]any{"remove": []string{address}}); err != nil {
+				return err
+			}
 		}
 		return s.release(ctx, tx, orgID, actor, h, address)
 	})

@@ -27,6 +27,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	admin.GET("/addresses", h.addresses)
 	admin.PUT("/people/:id/address", h.changeAddress)
 	admin.POST("/addresses/:id/release", h.release)
+	registerListRoutes(admin, h)
 
 	me := rg.Group("/mail/me")
 	me.Use(h.installed)

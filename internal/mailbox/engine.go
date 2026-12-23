@@ -32,6 +32,9 @@ const (
 )
 
 func (s *Service) applyJob(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, j mailsetup.Job) error {
+	if mine, err := s.applyListJob(ctx, tx, engine, j); mine {
+		return err
+	}
 	var p struct {
 		MailboxID uuid.UUID `json:"mailboxId"`
 		EngineID  string    `json:"engineId"`

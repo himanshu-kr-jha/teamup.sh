@@ -38,6 +38,7 @@ var using = []string{
 	"urn:ietf:params:jmap:mail",
 	"urn:ietf:params:jmap:submission",
 	"urn:ietf:params:jmap:blob",
+	"urn:ietf:params:jmap:vacationresponse",
 	"urn:stalwart:jmap",
 }
 
