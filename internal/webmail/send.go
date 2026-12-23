@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -134,6 +135,12 @@ func (s *Service) SendDraft(ctx context.Context, orgID, userID, boxID uuid.UUID,
 		return nil, err
 	}
 	s.markOriginal(ctx, w, d)
+	if w.opened.Kind == mailbox.KindShared && len(d.InReplyTo) > 0 && sent.ThreadID != "" {
+		// A reply from a shared inbox says who replied, for everybody in it.
+		if err := s.recordHandled(ctx, w.opened.ID, sent.ThreadID, StateReplied, userID); err != nil {
+			s.logger.Warn().Err(err).Msg("mail: could not record who replied in a shared inbox")
+		}
+	}
 	if err := s.engine.DestroyEmails(ctx, w.opened.EngineID, []string{d.ID}); err != nil {
 		s.logger.Warn().Err(err).Msg("mail: could not delete a draft after sending it")
 	}
