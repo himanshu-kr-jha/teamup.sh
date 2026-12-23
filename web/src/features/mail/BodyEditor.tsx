@@ -2,8 +2,7 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, typ
 import { Bold, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
-import { escapeHtml } from './compose';
-import { linkTarget, sanitizeHtml } from './sanitize';
+import { escapeHtml, linkTarget, sanitizeHtml } from './sanitize';
 
 export interface BodyEditorHandle {
   focus: () => void;

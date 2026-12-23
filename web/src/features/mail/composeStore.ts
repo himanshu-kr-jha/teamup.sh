@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { isBlank, type Recipient, type TooBig } from './compose';
-import { asPeople, composeApi, type DraftBody, type DriveLink, type SendAnswer } from './composeApi';
+import { asAddresses, composeApi, type DraftBody, type DriveLink, type SendAnswer } from './composeApi';
 import { mailError } from './readApi';
 
 /** A file on the message: uploading, or kept by the server under `blobId`. */
@@ -8,6 +8,7 @@ export interface AttachItem {
   key: string;
   name: string;
   size: number;
+  type: string;
   blobId?: string;
   /** 0 to 100 while it goes up. */
   progress: number;
@@ -34,8 +35,12 @@ export interface ComposeWin {
   html: string;
   inReplyTo?: string;
   forwardOf?: string;
-  /** The original's attachments, which a forward takes along: shown and counted, kept by the server. */
-  forwarded: Array<{ name: string; size: number }>;
+  /** Every address the person may send as, when the server said; otherwise their own. */
+  fromOptions: string[];
+  /** The organization's mail domains: an address on any other is outside. */
+  orgDomains: string[];
+  /** The server's word that a Drive link is going to somebody outside. */
+  outside: boolean;
   attachments: AttachItem[];
   links: DriveLink[];
   tooBig: TooBig[];
@@ -99,7 +104,9 @@ export const useCompose = create<ComposeState>((set) => ({
       showCc: false,
       subject: '',
       html: '',
-      forwarded: [],
+      fromOptions: [],
+      orgDomains: [],
+      outside: false,
       attachments: [],
       links: [],
       tooBig: [],
@@ -137,21 +144,21 @@ const win = (key: string) => useCompose.getState().windows.find((w) => w.key ===
 
 /** Whether the message holds nothing worth keeping. */
 export function winBlank(w: ComposeWin): boolean {
-  return isBlank({ ...w, files: w.attachments.length + w.links.length + w.forwarded.length + w.tooBig.length });
+  return isBlank({ ...w, files: w.attachments.length + w.links.length + w.tooBig.length });
 }
 
 function bodyOf(w: ComposeWin): DraftBody {
   return {
     from: w.from || undefined,
-    to: asPeople(w.to),
-    cc: asPeople(w.cc),
-    bcc: asPeople(w.bcc),
+    to: asAddresses(w.to),
+    cc: asAddresses(w.cc),
+    bcc: asAddresses(w.bcc),
     subject: w.subject,
     html: w.html,
     inReplyTo: w.inReplyTo,
     forwardOf: w.forwardOf,
-    attachments: w.attachments.filter((a) => a.blobId).map((a) => a.blobId!),
-    driveLinks: w.links.map((l) => l.itemId),
+    attachments: w.attachments.filter((a) => a.blobId).map((a) => ({ blobId: a.blobId!, name: a.name, type: a.type, size: a.size })),
+    driveLinks: w.links.map((l) => l.id),
   };
 }
 
@@ -172,8 +179,9 @@ export function saveDraft(key: string, force = false): Promise<boolean> {
     const at = w.rev;
     useCompose.getState().patch(key, { saving: true });
     try {
-      const id = await composeApi.saveDraft(w.box, w.draftId, bodyOf(w));
-      useCompose.getState().patch(key, { draftId: id, savedRev: at, saving: false });
+      const saved = await composeApi.saveDraft(w.box, w.draftId, bodyOf(w));
+      // Every save is a new message to the server: its id is the draft's from now on.
+      useCompose.getState().patch(key, { draftId: saved.id, savedRev: at, saving: false, outside: saved.outsideRecipients });
       onKept?.();
     } catch (err) {
       useCompose.getState().patch(key, { saving: false, error: mailError(err, 'Could not save the draft.') });

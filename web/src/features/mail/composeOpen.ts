@@ -1,70 +1,50 @@
 import { useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { useMailMe } from './api';
-import {
-  forwardSubject,
-  quoteLine,
-  replySubject,
-  replyTargets,
-  startingBody,
-  textToHtml,
-  type Reply,
-} from './compose';
-import { composeApi } from './composeApi';
+import { useToast } from '@/shared/hooks/useToast';
+import { composeApi, peopleAsRecipients, recipientsOf } from './composeApi';
 import { useCompose } from './composeStore';
-import { peopleOf, type MailMessage } from './list';
-import { MAIL_KEYS, mailError, mailReadApi } from './readApi';
+import { type MailMessage } from './list';
+import { mailError } from './readApi';
 import { sanitizeHtml } from './sanitize';
 
+export type Answer = 'reply' | 'all' | 'forward';
+
 /**
- * Opens a new message, a reply, a reply to all or a forward of one, or goes
- * on with a saved draft. The signature is the person's own, read when the
- * message opens, and sits below the new text and above the quote.
+ * Opens a new message, a reply, a reply to all or a forward of one. The server
+ * starts each: who it goes to, the subject, and a body with the person's
+ * signature below the new text and above the quote.
  */
 export function useOpenCompose(box: string) {
-  const client = useQueryClient();
-  const me = useMailMe();
-  const own = me.data?.on === true ? me.data.addresses.map((a) => a.address) : [];
-  const main = me.data?.on === true ? (me.data.addresses.find((a) => a.kind === 'main')?.address ?? own[0] ?? '') : '';
+  const toast = useToast();
 
-  const signatureNow = useCallback(async () => {
-    const prefs = await client.fetchQuery({ queryKey: MAIL_KEYS.prefs, queryFn: mailReadApi.prefs, staleTime: 60_000 }).catch(() => null);
-    return prefs?.signature ?? '';
-  }, [client]);
-
-  /** A message of nothing, or a reply to / forward of `message`. */
   const compose = useCallback(
-    async (kind?: Reply, message?: MailMessage) => {
-      const signature = await signatureNow();
-      const open = useCompose.getState().open;
-      if (!kind || !message) {
-        return open({ box, signature, html: startingBody({ signature }), from: '' });
+    async (kind?: Answer, message?: MailMessage) => {
+      try {
+        const start = await composeApi.start(box, kind && message ? { message: message.id, mode: kind } : undefined);
+        useCompose.getState().open({
+          box,
+          html: sanitizeHtml(start.html),
+          quoted: !!kind,
+          signature: start.signature,
+          from: '',
+          fromOptions: start.fromOptions,
+          orgDomains: start.orgDomains,
+          to: peopleAsRecipients(start.to),
+          cc: peopleAsRecipients(start.cc),
+          showCc: start.cc.length > 0,
+          subject: start.subject,
+          inReplyTo: start.inReplyTo,
+          forwardOf: start.forwardOf,
+          // A forward takes the original's attachments along; they are the message's own now.
+          attachments: start.attachments.map((a) => ({ key: a.blobId, name: a.name, size: a.size, type: a.type, blobId: a.blobId, progress: 100, uploading: false })),
+        });
+      } catch (err) {
+        toast.error(mailError(err, 'Could not start a new message.'));
       }
-      const sender = peopleOf(message.from)[0];
-      const original = sanitizeHtml(message.html?.trim() ? message.html : textToHtml(message.text ?? ''));
-      const { to, cc } = replyTargets(message, kind, own);
-      const subject = message.subject ?? '';
-      return open({
-        box,
-        signature,
-        html: startingBody({ signature, quote: { line: quoteLine(message.date, sender), html: original } }),
-        quoted: true,
-        to,
-        cc,
-        showCc: cc.length > 0,
-        subject: kind === 'forward' ? forwardSubject(subject) : replySubject(subject),
-        // The message being answered; the server threads the answer by it.
-        inReplyTo: kind === 'forward' ? undefined : message.id,
-        forwardOf: kind === 'forward' ? message.id : undefined,
-        forwarded: kind === 'forward' ? (message.attachments ?? []).map((a) => ({ name: a.name, size: a.size })) : [],
-      });
     },
-    // `own` is rebuilt on each render from the same data.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [box, signatureNow, me.data]
+    [box, toast]
   );
 
-  return { compose, own, main };
+  return { compose };
 }
 
 /** Opens a saved draft to go on with it; one already open is brought forward instead. */
@@ -83,17 +63,18 @@ export function openDraft(box: string, id: string): void {
         loading: false,
         draftId: d.id || id,
         from: d.from ?? '',
-        to: d.to.map((p) => ({ address: p.address, name: p.name })),
-        cc: d.cc.map((p) => ({ address: p.address, name: p.name })),
-        bcc: d.bcc.map((p) => ({ address: p.address, name: p.name })),
+        to: recipientsOf(d.to),
+        cc: recipientsOf(d.cc),
+        bcc: recipientsOf(d.bcc),
         showCc: d.cc.length + d.bcc.length > 0,
         subject: d.subject,
         html: sanitizeHtml(d.html || ''),
         inReplyTo: d.inReplyTo,
         forwardOf: d.forwardOf,
         quoted: /<blockquote/i.test(d.html || ''),
-        attachments: d.attachments.map((a) => ({ key: a.blobId, name: a.name, size: a.size, blobId: a.blobId, progress: 100, uploading: false })),
-        links: d.driveLinks,
+        attachments: d.attachments.map((a) => ({ key: a.blobId, name: a.name, size: a.size, type: a.type, blobId: a.blobId, progress: 100, uploading: false })),
+        links: d.links.length > 0 ? d.links : d.driveLinks.map((item) => ({ id: item, name: item, url: '' })),
+        outside: d.outsideRecipients,
         // What is on screen is what is saved.
         rev: 0,
         savedRev: 0,

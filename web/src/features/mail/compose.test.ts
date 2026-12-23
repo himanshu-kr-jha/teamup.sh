@@ -5,20 +5,17 @@ import {
   addRecipients,
   attachmentsTotal,
   chipLabel,
-  forwardSubject,
+  formatAddress,
   isBlank,
   isOutside,
   looksFinished,
   outsideWarning,
   ownDomainsOf,
+  parseAddress,
   parseTyped,
-  quoteLine,
   recipientCount,
-  replySubject,
-  replyTargets,
   sizeSum,
   splitByLimit,
-  startingBody,
   tooBigName,
   tooBigSentence,
   tooManyRecipients,
@@ -144,61 +141,30 @@ describe('who is outside the organization', () => {
   });
 });
 
-describe('replying and forwarding', () => {
-  const own = ['asha.patel@e2e.test'];
-  const message = {
-    from: [{ name: 'Ravi Kumar', address: 'ravi@e2e.test' }],
-    to: [{ address: 'asha.patel@e2e.test' }, { name: 'Meena', address: 'meena@e2e.test' }],
-    cc: [{ address: 'ASHA.PATEL@e2e.test' }, { address: 'dev@outside.test' }],
-  };
-
-  it('puts a subject under Re: or Fwd: once', () => {
-    expect(replySubject('Plan')).toBe('Re: Plan');
-    expect(replySubject('Re: Plan')).toBe('Re: Plan');
-    expect(replySubject('RE: Plan')).toBe('RE: Plan');
-    expect(forwardSubject('Plan')).toBe('Fwd: Plan');
-    expect(forwardSubject('Fwd: Plan')).toBe('Fwd: Plan');
+describe('addresses as the server takes and gives them', () => {
+  it('writes a member as "Name <address>" and anybody else bare, quoting names that need it', () => {
+    expect(formatAddress({ address: 'priya@outside.test' })).toBe('priya@outside.test');
+    expect(formatAddress({ address: 'asha@e2e.test', name: 'Asha Patel' })).toBe('Asha Patel <asha@e2e.test>');
+    expect(formatAddress({ address: 'ravi@e2e.test', name: 'Kumar, Ravi' })).toBe('"Kumar, Ravi" <ravi@e2e.test>');
   });
 
-  it('says who wrote it and when, as the spec does', () => {
-    const iso = new Date(2026, 11, 19, 14, 3).toISOString();
-    expect(quoteLine(iso, { name: 'Ravi Kumar', address: 'ravi@e2e.test' })).toBe('On 19 Dec 2026, at 14:03, Ravi Kumar wrote:');
-    expect(quoteLine(iso, { address: 'ravi@e2e.test' })).toBe('On 19 Dec 2026, at 14:03, ravi@e2e.test wrote:');
-  });
-
-  it('answers the sender with Reply, and leaves Forward with nobody', () => {
-    expect(replyTargets(message, 'reply', own)).toEqual({ to: [{ address: 'ravi@e2e.test', name: 'Ravi Kumar' }], cc: [] });
-    expect(replyTargets(message, 'forward', own)).toEqual({ to: [], cc: [] });
-  });
-
-  it("adds everybody else with Reply all, and leaves out the person's own addresses", () => {
-    const all = replyTargets(message, 'all', own);
-    expect(all.to.map((r) => r.address)).toEqual(['ravi@e2e.test']);
-    expect(all.cc.map((r) => r.address)).toEqual(['meena@e2e.test', 'dev@outside.test']);
-  });
-
-  it('answers the people a message went to when the person sent it', () => {
-    const sent = { from: [{ address: 'asha.patel@e2e.test' }], to: [{ address: 'ravi@e2e.test' }], cc: [] };
-    expect(replyTargets(sent, 'reply', own).to.map((r) => r.address)).toEqual(['ravi@e2e.test']);
+  it('reads what the server wrote back', () => {
+    expect(parseAddress('Asha Patel <asha@e2e.test>')).toEqual({ address: 'asha@e2e.test', name: 'Asha Patel' });
+    expect(parseAddress('"Kumar, Ravi" <ravi@e2e.test>')).toEqual({ address: 'ravi@e2e.test', name: 'Kumar, Ravi' });
+    expect(parseAddress('priya@outside.test')).toEqual({ address: 'priya@outside.test' });
   });
 });
 
-describe('the body a message starts with', () => {
-  it('puts the signature below new text and above the quote', () => {
-    const html = startingBody({ signature: 'Asha\nPlatform', quote: { line: 'On 19 Dec 2026, at 14:03, Ravi Kumar wrote:', html: '<p>Hello</p>' } });
-    expect(html.indexOf('Asha<br>Platform')).toBeGreaterThan(-1);
-    expect(html.indexOf('Asha<br>Platform')).toBeLessThan(html.indexOf('wrote:'));
-    expect(html.indexOf('wrote:')).toBeLessThan(html.indexOf('<blockquote><p>Hello</p></blockquote>'));
-  });
+describe('a draft with nothing in it', () => {
+  const sig = 'Asha\nPlatform';
+  const blank = { to: [], cc: [], bcc: [], subject: '', html: '<div><br></div><div><br></div><div>Asha<br>Platform</div>', files: 0, signature: sig };
 
-  it('has no signature block without a signature, and writes one as text, not as markup', () => {
-    expect(startingBody({ signature: '  ' })).toBe('<div><br></div>');
-    expect(startingBody({ signature: '<b>x</b>' })).toContain('&lt;b&gt;x&lt;/b&gt;');
-  });
-
-  it('tells a draft with nothing in it from one with something', () => {
-    const blank = { to: [], cc: [], bcc: [], subject: '', html: startingBody({ signature: 'Asha' }), files: 0, signature: 'Asha' };
+  it('is not worth keeping: no people, no subject, no words, no files', () => {
     expect(isBlank(blank)).toBe(true);
+    expect(isBlank({ ...blank, html: '<div><br></div>', signature: '' })).toBe(true);
+  });
+
+  it('is worth keeping with anything in it', () => {
     expect(isBlank({ ...blank, subject: 'Hi' })).toBe(false);
     expect(isBlank({ ...blank, to: [{ address: 'a@x.com' }] })).toBe(false);
     expect(isBlank({ ...blank, files: 1 })).toBe(false);

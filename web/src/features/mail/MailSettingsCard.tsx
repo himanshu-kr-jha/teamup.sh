@@ -194,11 +194,11 @@ function SignatureSection() {
   const id = useId();
   const qc = useQueryClient();
   const toast = useToast();
-  const { data } = useQuery({ queryKey: MAIL_KEYS.prefs, queryFn: mailReadApi.prefs });
+  const { data } = useQuery({ queryKey: MAIL_KEYS.signature, queryFn: mailReadApi.signature });
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const saved = data?.signature ?? '';
+  const saved = data ?? '';
   // The saved text fills the box once it is known, and again when it changes elsewhere.
   useEffect(() => {
     setText(saved);
@@ -209,7 +209,7 @@ function SignatureSection() {
     setError('');
     try {
       await mailReadApi.setSignature(text.trim());
-      await qc.invalidateQueries({ queryKey: MAIL_KEYS.prefs });
+      await qc.invalidateQueries({ queryKey: MAIL_KEYS.signature });
       toast.success('Signature saved.');
     } catch (err) {
       setError(refusal(err, 'Could not save the signature.'));

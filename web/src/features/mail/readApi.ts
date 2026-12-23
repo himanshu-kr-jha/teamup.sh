@@ -71,8 +71,6 @@ export interface MoveResult {
 export interface MailPrefs {
   level: NotifyLevel;
   trustedSenders: string[];
-  /** Plain text, added below new messages and above quoted text. */
-  signature: string;
 }
 
 /** The pieces of the stage 3 routes that the web depends on, all in one place. */
@@ -117,10 +115,12 @@ export const mailReadApi = {
   unread: async (): Promise<UnreadCounts> => (await api.get<UnreadCounts>('/mail/unread')).data,
   prefs: async (): Promise<MailPrefs> => {
     const { data } = await api.get<Partial<MailPrefs>>('/mail/prefs');
-    return { level: data?.level ?? 'inside', trustedSenders: data?.trustedSenders ?? [], signature: data?.signature ?? '' };
+    return { level: data?.level ?? 'inside', trustedSenders: data?.trustedSenders ?? [] };
   },
   setLevel: (level: NotifyLevel) => api.put('/mail/prefs', { level }),
-  setSignature: (signature: string) => api.put('/mail/prefs', { signature }),
+  /** The person's signature: plain text, added below new messages and above quoted text. */
+  signature: async (): Promise<string> => (await api.get<{ signature?: string }>('/mail/signature')).data?.signature ?? '',
+  setSignature: (signature: string) => api.put('/mail/signature', { signature }),
   trustSender: (address: string) => api.put('/mail/prefs', { trustSender: address }),
 };
 
@@ -133,6 +133,7 @@ export const MAIL_KEYS = {
   boxes: ['mail', 'boxes'] as const,
   unread: ['mail', 'unread'] as const,
   prefs: ['mail', 'prefs'] as const,
+  signature: ['mail', 'signature'] as const,
   threads: ['mail', 'threads'] as const,
   thread: ['mail', 'thread'] as const,
 };

@@ -5,9 +5,8 @@
  * quoted and addressed. Pure: no React, no requests, so each can be tested on
  * its own.
  */
-import { format, parseISO } from 'date-fns';
 import { formatBytes } from '@/features/storage/storage';
-import { peopleOf, personLabel, type MailMessage, type Person } from './list';
+import type { Person } from './list';
 import { domainOf } from './settings';
 
 /** Everything a message may carry as attachments, in all: the server says the same. */
@@ -180,79 +179,25 @@ export function outsideWarning(hasDriveLinks: boolean, all: Recipient[], ownDoma
   return outsideRecipients(all, ownDomains).length > 0 ? OUTSIDE_DRIVE_WARNING : '';
 }
 
-/** "Re: Plan", once: a subject already starting that way is left alone. */
-export function replySubject(subject: string): string {
-  const s = subject.trim();
-  return /^re:/i.test(s) ? s : `Re: ${s}`.trim();
+/** An address as the server takes it: "Asha Patel <asha@x.test>", or the bare address. */
+export function formatAddress(r: Recipient): string {
+  const name = r.name?.trim();
+  if (!name) return r.address.trim();
+  const plain = /^[\w .'-]+$/.test(name) ? name : `"${name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `${plain} <${r.address.trim()}>`;
 }
 
-/** "Fwd: Plan", once. */
-export function forwardSubject(subject: string): string {
-  const s = subject.trim();
-  return /^(fwd?):/i.test(s) ? s : `Fwd: ${s}`.trim();
+/** One address as the server writes it: "Name <address>" or bare. */
+export function parseAddress(text: string): Recipient {
+  const named = /^\s*(.*?)\s*<([^<>\s]+)>\s*$/.exec(text);
+  if (!named) return { address: text.trim() };
+  const name = named[1].replace(/^"(.*)"$/, '$1').replace(/\\(.)/g, '$1').trim();
+  return name ? { address: named[2], name } : { address: named[2] };
 }
 
-/** The line above a quoted message: "On 19 Dec 2026, at 14:03, Ravi Kumar wrote:". */
-export function quoteLine(iso: string, from: Person | undefined): string {
-  const d = parseISO(iso);
-  const when = Number.isNaN(d.getTime()) ? '' : format(d, "d MMM yyyy, 'at' HH:mm");
-  const who = personLabel(from) || 'the sender';
-  return when ? `On ${when}, ${who} wrote:` : `${who} wrote:`;
-}
-
-export type Reply = 'reply' | 'all' | 'forward';
-
-function notIn(list: Person[], addresses: string[]): Person[] {
-  const own = new Set(addresses.map((a) => a.toLowerCase()));
-  return list.filter((p) => !own.has(p.address.toLowerCase()));
-}
-
-const asRecipient = (p: Person): Recipient => (p.name?.trim() ? { address: p.address, name: p.name.trim() } : { address: p.address });
-
-/**
- * Who a reply goes to. Reply answers the sender (or, for a message the person
- * sent, the people it went to); Reply all adds everybody else on the message
- * but the person's own addresses. Forward starts with nobody.
- */
-export function replyTargets(message: Pick<MailMessage, 'from' | 'to' | 'cc'>, kind: Reply, own: string[]): { to: Recipient[]; cc: Recipient[] } {
-  if (kind === 'forward') return { to: [], cc: [] };
-  const from = peopleOf(message.from);
-  const sentByMe = from.length > 0 && notIn(from, own).length === 0;
-  const first = sentByMe ? notIn(message.to ?? [], own) : from;
-  const to = addRecipients([], first.map(asRecipient));
-  if (kind === 'reply') return { to, cc: [] };
-  const everyone = [...(sentByMe ? [] : (message.to ?? [])), ...(message.cc ?? [])];
-  const cc = notIn(everyone, own).filter((p) => !to.some((t) => sameAddress(t.address, p.address)));
-  return { to, cc: addRecipients([], cc.map(asRecipient)) };
-}
-
-/** The text of a signature, shown as HTML lines. */
-function signatureHtml(signature: string): string {
-  const text = signature.trim();
-  if (!text) return '';
-  return `<div><br></div><div>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</div>`;
-}
-
-export function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-/** Plain text as lines of HTML, for quoting a message that had no HTML. */
-export function textToHtml(text: string): string {
-  return `<div>${escapeHtml(text.trim()).replace(/\r?\n/g, '<br>')}</div>`;
-}
-
-/**
- * The body a new message starts with: room to write, then the signature, then
- * (for a reply or a forward) the quote line and the quoted message. The
- * signature sits below the new text and above the quote.
- */
-export function startingBody(opts: { signature: string; quote?: { line: string; html: string } }): string {
-  const parts = ['<div><br></div>', signatureHtml(opts.signature)];
-  if (opts.quote) {
-    parts.push('<div><br></div>', `<div>${escapeHtml(opts.quote.line)}</div>`, `<blockquote>${opts.quote.html}</blockquote>`);
-  }
-  return parts.join('');
+/** Somebody the server names, as a chip: it does not say who is a member, so the organization's domains decide. */
+export function fromPerson(p: Person): Recipient {
+  return p.name?.trim() ? { address: p.address, name: p.name.trim() } : { address: p.address };
 }
 
 /** What the body says as plain text: how a draft with nothing in it is told from one with something. */
@@ -276,7 +221,8 @@ export function isBlank(d: { to: Recipient[]; cc: Recipient[]; bcc: Recipient[];
   if (d.quoted) return false;
   const text = bodyText(d.html);
   if (!text) return true;
-  return !!d.signature?.trim() && text === bodyText(`<div>${escapeHtml(d.signature.trim())}</div>`);
+  const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+  return !!d.signature?.trim() && flat(text) === flat(d.signature);
 }
 
 /** What the page says beside Send: nothing while there is nothing to say, then Saving, then Saved. */
