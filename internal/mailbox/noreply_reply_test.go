@@ -19,6 +19,10 @@ func TestNoreplyAnswersOnce(t *testing.T) {
 	w := newWorld(t)
 	w.domain()
 	w.turnOn()
+	// noreply@ needs sending open: the port-25 test reaches the world's greeter.
+	if p, err := w.setup.Port25Test(w.ctx(), w.org.ID, w.mia); err != nil || p.State != "open" {
+		t.Fatalf("test sending: %v %+v", err, p)
+	}
 	if s, err := w.setup.SetNoreply(w.ctx(), w.org.ID, w.mia, true); err != nil || !s.NoreplyOn {
 		t.Fatalf("switch noreply@ on: %v %+v", err, s)
 	}

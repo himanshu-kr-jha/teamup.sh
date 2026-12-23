@@ -257,8 +257,9 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     await expect(panel).toBeVisible();
     await expect(recipient(page, SENDER_ADDRESS)).toBeVisible();
     await chooseFrom(page, ORDERS);
-    // The member's own address is still offered beside it.
-    await expect(page.getByRole('combobox', { name: 'From', exact: true }).locator('option', { hasText: ashaAddress })).toHaveCount(1);
+    // A reply stays in the inbox of the message it answers (its Drafts and Sent), so the member's own
+    // address is not offered here; a new message offers both.
+    await expect(page.getByRole('combobox', { name: 'From', exact: true }).locator('option', { hasText: ashaAddress })).toHaveCount(0);
     const body = messageBox(page);
     await body.click();
     await body.press('Control+Home');
