@@ -16,6 +16,7 @@ import {
   recipientCount,
   sizeSum,
   splitByLimit,
+  tidyStart,
   tooBigName,
   tooBigSentence,
   tooManyRecipients,
@@ -106,7 +107,7 @@ describe('the size of the attachments', () => {
 
 describe('the Drive-link offer', () => {
   it('says what the server says, naming the file', () => {
-    expect(tooBigSentence('report.mp4')).toBe('Attachments can be 25 MB in all. Send report.mp4 as a Drive link instead.');
+    expect(tooBigSentence("report.mp4")).toBe('Attachments can be 25 MB in all. Send report.mp4 as a Drive link instead.');
   });
 
   it("finds the file in the server's own sentence", () => {
@@ -170,5 +171,32 @@ describe('a draft with nothing in it', () => {
     expect(isBlank({ ...blank, files: 1 })).toBe(false);
     expect(isBlank({ ...blank, html: `${blank.html}<div>words</div>` })).toBe(false);
     expect(isBlank({ ...blank, quoted: true })).toBe(false);
+  });
+});
+
+describe('the body a message starts with', () => {
+  it('has one empty line to write in, then the signature under a "-- " line', () => {
+    const html = '<div><br></div><div><br></div><div>Asha<br>Platform</div>';
+    expect(tidyStart(html, 'Asha\nPlatform')).toBe('<div><br></div><div>-- </div><div>Asha<br>Platform</div>');
+  });
+
+  it('leaves a message without a signature alone, and keeps the quote below the signature', () => {
+    expect(tidyStart('<div><br></div>', '')).toBe('<div><br></div>');
+    const reply = '<div><br></div><div>Asha</div><div><br></div><div>On 19 Dec 2026, at 14:03, Ravi wrote:</div><blockquote>Hi</blockquote>';
+    const out = tidyStart(reply, 'Asha');
+    expect(out.indexOf('-- ')).toBeLessThan(out.indexOf('Asha'));
+    expect(out.indexOf('Asha')).toBeLessThan(out.indexOf('wrote:'));
+  });
+
+  it('adds the first empty line when the server did not', () => {
+    expect(tidyStart('<div>Asha</div>', 'Asha').startsWith('<div><br></div>')).toBe(true);
+  });
+});
+
+describe('a limit the server sets', () => {
+  it('is the one the sentence and the sum name', () => {
+    expect(tooBigSentence('a.mp4', 10 * MB)).toBe('Attachments can be 10 MB in all. Send a.mp4 as a Drive link instead.');
+    expect(sizeSum(2 * MB, 10 * MB)).toBe('2 MB of 10 MB');
+    expect(splitByLimit(0, [{ name: 'a', size: 11 * MB }], 10 * MB).offered).toHaveLength(1);
   });
 });

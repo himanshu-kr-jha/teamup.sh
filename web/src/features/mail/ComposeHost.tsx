@@ -88,7 +88,7 @@ function useMessageActions(w: ComposeWin) {
       const cur = now();
       if (!cur || files.length === 0) return;
       const already = attachmentsTotal(cur.attachments);
-      const { fit, offered } = splitByLimit(already, files);
+      const { fit, offered } = splitByLimit(already, files, cur.limit);
       const items: AttachItem[] = fit.map((f) => ({ key: newKey('att'), name: f.name, size: f.size, type: f.type || 'application/octet-stream', progress: 0, uploading: true, file: f }));
       patch(key, (c) => ({
         error: '',
@@ -107,7 +107,7 @@ function useMessageActions(w: ComposeWin) {
       const cur = now();
       if (!cur) return;
       const already = attachmentsTotal(cur.attachments);
-      const { fit, offered } = splitByLimit(already, items.map((i) => ({ ...i, size: i.sizeBytes })));
+      const { fit, offered } = splitByLimit(already, items.map((i) => ({ ...i, size: i.sizeBytes })), cur.limit);
       if (offered.length > 0) {
         patch(key, (c) => ({ tooBig: [...c.tooBig, ...offered.map((i): TooBig => ({ id: newKey('big'), name: i.name, size: i.size, driveItemId: i.id }))] }));
       }
@@ -229,12 +229,12 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
       )}
       {w.attachments.length > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="attachment-size">
-          {sizeSum(total)}
+          {sizeSum(total, w.limit)}
         </p>
       )}
       {[...w.tooBig, ...(offer ? [offer] : [])].map((t) => (
         <div key={t.id} data-testid="attachment-too-big" className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm" role="group" aria-label={`${t.name} is too big to attach`}>
-          <p className="break-words">{tooBigSentence(t.name)}</p>
+          <p className="break-words">{tooBigSentence(t.name, w.limit)}</p>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" disabled={w.linking !== null} onClick={() => void actions.asLink(t)}>
               {w.linking?.id === t.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
@@ -411,7 +411,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   );
 
   const notes = (
-    <div className="max-h-[42%] shrink-0 overflow-y-auto border-t border-border pt-2 empty:hidden">
+    <div className="max-h-[12rem] shrink-0 overflow-y-auto border-t border-border pt-2 empty:hidden">
       <Attachments w={w} actions={actions} />
       {warning && (
         <p role="status" data-testid="outside-warning" className="mx-3 mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
@@ -500,7 +500,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   if (!laptop) {
     return (
       <PageFrame onClose={close} send={sendButton} saved={<SavedMark w={w} />}>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="min-h-[9rem] flex-1 overflow-y-auto overscroll-contain">
           {fields}
           {editorEl}
         </div>
@@ -521,7 +521,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 
   return (
     <PanelFrame w={w} shown={shown} title="New message" onClose={close}>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="min-h-[14rem] flex-1 overflow-y-auto overscroll-contain">
         {fields}
         {editorEl}
       </div>
@@ -578,10 +578,16 @@ function PanelFrame({ w, shown, title, onClose, children }: { w: ComposeWin; sho
       role={min ? 'group' : 'dialog'}
       aria-label={title}
       data-testid="compose-panel"
+      // Not modal: the page behind it keeps its keys unless focus is in a field.
+      data-nonmodal="true"
       data-state={shown}
       className={cn(
         'pointer-events-auto flex flex-col overflow-hidden rounded-t-xl border border-b-0 border-border bg-card shadow-2xl',
-        min ? 'h-10 w-64' : shown === 'expanded' ? 'h-[min(46rem,calc(100dvh-5rem))] w-[min(54rem,calc(100vw-3rem))]' : 'h-[min(34rem,calc(100dvh-5rem))] w-[30rem]'
+        min
+          ? 'h-10 w-64'
+          : shown === 'expanded'
+            ? 'h-[min(46rem,calc(100dvh-5rem))] w-[min(54rem,calc(100vw-3rem))]'
+            : 'max-h-[calc(100dvh-5rem)] min-h-[min(34rem,calc(100dvh-5rem))] w-[30rem]'
       )}
     >
       <header className="flex h-10 shrink-0 items-center gap-1 bg-muted/70 pl-3 pr-1">

@@ -132,15 +132,15 @@ export function RecipientField({
       <span className="w-8 shrink-0 pt-1.5 text-sm text-muted-foreground" aria-hidden="true">
         {label}
       </span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
         {value.map((r) => (
           <span
             key={r.address.toLowerCase()}
             data-testid="recipient"
             data-address={r.address}
-            title={r.name ? r.address : undefined}
+            title={r.address}
             className={cn(
-              'inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border border-border bg-muted py-0.5 pl-2.5 pr-1 text-sm',
+              'inline-flex min-h-7 max-w-[8rem] items-center sm:max-w-full gap-1 rounded-full border border-border bg-muted py-0.5 pl-2 pr-0.5 text-sm',
               r.member && 'border-primary/30 bg-primary/10'
             )}
           >
@@ -182,7 +182,7 @@ export function RecipientField({
             setFocused(false);
             commitTyped();
           }}
-          className="h-7 min-w-[5rem] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="h-6 min-w-[1rem] flex-1 basis-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {trailing}

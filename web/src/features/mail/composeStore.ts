@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { isBlank, type Recipient, type TooBig } from './compose';
+import { ATTACH_LIMIT_BYTES, isBlank, type Recipient, type TooBig } from './compose';
 import { asAddresses, composeApi, type DraftBody, type DriveLink, type SendAnswer } from './composeApi';
 import { mailError } from './readApi';
 
@@ -39,6 +39,8 @@ export interface ComposeWin {
   fromOptions: string[];
   /** The organization's mail domains: an address on any other is outside. */
   orgDomains: string[];
+  /** The most the attachments may weigh in all, as the server says. */
+  limit: number;
   /** The server's word that a Drive link is going to somebody outside. */
   outside: boolean;
   attachments: AttachItem[];
@@ -107,6 +109,7 @@ export const useCompose = create<ComposeState>((set) => ({
       fromOptions: [],
       orgDomains: [],
       outside: false,
+      limit: ATTACH_LIMIT_BYTES,
       attachments: [],
       links: [],
       tooBig: [],

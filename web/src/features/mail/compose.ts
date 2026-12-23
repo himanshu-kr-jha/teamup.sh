@@ -110,8 +110,8 @@ export function wouldExceed(current: number, adding: number, limit = ATTACH_LIMI
 }
 
 /** The server's sentence for attachments over the limit, which names the file offered as a link. */
-export function tooBigSentence(name: string): string {
-  return `Attachments can be ${formatBytes(ATTACH_LIMIT_BYTES)} in all. Send ${name} as a Drive link instead.`;
+export function tooBigSentence(name: string, limit = ATTACH_LIMIT_BYTES): string {
+  return `Attachments can be ${formatBytes(limit)} in all. Send ${name} as a Drive link instead.`;
 }
 
 /** The file the server's own sentence names, when this is that sentence. */
@@ -121,8 +121,8 @@ export function tooBigName(sentence: string): string | null {
 }
 
 /** What the attachments weigh, said beside them: "3.2 MB of 25 MB". */
-export function sizeSum(total: number): string {
-  return `${formatBytes(total)} of ${formatBytes(ATTACH_LIMIT_BYTES)}`;
+export function sizeSum(total: number, limit = ATTACH_LIMIT_BYTES): string {
+  return `${formatBytes(total)} of ${formatBytes(limit)}`;
 }
 
 /** A file refused as an attachment that can go as a link to Drive instead. */
@@ -221,7 +221,8 @@ export function isBlank(d: { to: Recipient[]; cc: Recipient[]; bcc: Recipient[];
   if (d.quoted) return false;
   const text = bodyText(d.html);
   if (!text) return true;
-  const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+  // The signature sits under a "-- " line, which is not words either.
+  const flat = (t: string) => t.replace(/^\s*--\s/, '').replace(/\s+/g, ' ').trim();
   return !!d.signature?.trim() && flat(text) === flat(d.signature);
 }
 
@@ -229,4 +230,22 @@ export function isBlank(d: { to: Recipient[]; cc: Recipient[]; bcc: Recipient[];
 export function saveState(w: { saving: boolean; saved: boolean }): 'saving' | 'saved' | 'idle' {
   if (w.saving) return 'saving';
   return w.saved ? 'saved' : 'idle';
+}
+
+/**
+ * The body the server starts a message with, tidied for writing: runs of empty
+ * lines are one, so there is no gap above the first words, and the signature
+ * sits under a "-- " line of its own.
+ */
+export function tidyStart(html: string, signature: string): string {
+  let out = html.replace(/(?:<div><br\s*\/?><\/div>\s*){2,}/gi, '<div><br></div>');
+  const first = signature.trim().split(/\r?\n/)[0]?.trim();
+  if (first) {
+    const at = out.indexOf(first.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    const block = at < 0 ? -1 : out.lastIndexOf('<div', at);
+    // A signature that opens on the very first line is left as the server made it.
+    if (block > 0) out = `${out.slice(0, block)}<div>-- </div>${out.slice(block)}`;
+  }
+  // Always a first empty line to write in.
+  return /^<div><br><\/div>/i.test(out) ? out : `<div><br></div>${out}`;
 }

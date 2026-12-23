@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useToast } from '@/shared/hooks/useToast';
+import { tidyStart } from './compose';
 import { composeApi, peopleAsRecipients, recipientsOf } from './composeApi';
 import { useCompose } from './composeStore';
 import { type MailMessage } from './list';
@@ -22,12 +23,13 @@ export function useOpenCompose(box: string) {
         const start = await composeApi.start(box, kind && message ? { message: message.id, mode: kind } : undefined);
         useCompose.getState().open({
           box,
-          html: sanitizeHtml(start.html),
+          html: tidyStart(sanitizeHtml(start.html), start.signature),
           quoted: !!kind,
           signature: start.signature,
           from: '',
           fromOptions: start.fromOptions,
           orgDomains: start.orgDomains,
+          ...(start.maxAttachmentBytes > 0 ? { limit: start.maxAttachmentBytes } : {}),
           to: peopleAsRecipients(start.to),
           cc: peopleAsRecipients(start.cc),
           showCc: start.cc.length > 0,

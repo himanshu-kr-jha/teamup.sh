@@ -19,6 +19,7 @@ export interface BodyEditorHandle {
 export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml: (html: string) => void; onSend: () => void; autoFocus?: boolean; className?: string }>(
   function BodyEditor({ initial, onHtml, onSend, autoFocus, className }, handle) {
     const el = useRef<HTMLDivElement>(null);
+    const pristine = useRef(true);
 
     useLayoutEffect(() => {
       if (el.current) el.current.innerHTML = initial || '<div><br></div>';
@@ -27,7 +28,7 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
         // A reply starts above its quote; a new message at its start.
         const sel = window.getSelection();
         const range = document.createRange();
-        range.setStart(el.current, 0);
+        range.setStart(el.current.firstElementChild ?? el.current, 0);
         range.collapse(true);
         sel?.removeAllRanges();
         sel?.addRange(range);
@@ -37,6 +38,7 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
     }, []);
 
     const changed = () => {
+      pristine.current = false;
       if (el.current) onHtml(el.current.innerHTML);
     };
 
@@ -100,6 +102,23 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
         contentEditable
         suppressContentEditableWarning
         spellCheck
+        // Until the person has typed, the first click or Tab into the body lands in its
+        // first empty line, above the signature, before anything can be typed.
+        onMouseDown={(e) => {
+          if (!pristine.current || !el.current || document.activeElement === el.current) return;
+          e.preventDefault();
+          el.current.focus();
+        }}
+        onFocus={() => {
+          if (!pristine.current || !el.current) return;
+          pristine.current = false;
+          const range = document.createRange();
+          range.setStart(el.current.firstElementChild ?? el.current, 0);
+          range.collapse(true);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        }}
         onInput={changed}
         onPaste={paste}
         onKeyDown={key}
@@ -112,7 +131,7 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
           changed();
         }}
         className={cn(
-          'min-h-[10rem] break-words px-3 py-3 text-sm leading-6 outline-none [overflow-wrap:anywhere]',
+          'min-h-[8rem] break-words px-3 pb-3 pt-2 text-sm leading-6 outline-none [overflow-wrap:anywhere]',
           '[&_a]:text-primary [&_a]:underline [&_blockquote]:my-1 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground',
           '[&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6',
           className
