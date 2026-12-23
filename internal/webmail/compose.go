@@ -305,13 +305,26 @@ func TextOf(h string) string {
 	walk = func(n *xhtml.Node, quote int) {
 		switch n.Type {
 		case xhtml.TextNode:
+			// Runs of white space are one space, kept at either end, so
+			// "Hi <b>Carol</b>" stays two words.
 			t := strings.Join(strings.Fields(n.Data), " ")
-			if strings.HasPrefix(n.Data, " ") || strings.HasPrefix(n.Data, "\n") {
-				t = " " + t
+			lead := n.Data != "" && unicode.IsSpace(rune(n.Data[0]))
+			trail := n.Data != "" && unicode.IsSpace(rune(n.Data[len(n.Data)-1]))
+			switch {
+			case t == "" && (lead || trail):
+				t = " "
+			case t != "":
+				if lead {
+					t = " " + t
+				}
+				if trail {
+					t += " "
+				}
 			}
-			if t != "" && t != " " {
-				b.WriteString(t)
+			if t == " " && (b.Len() == 0 || strings.HasSuffix(b.String(), " ") || strings.HasSuffix(b.String(), "\n")) {
+				return
 			}
+			b.WriteString(t)
 			return
 		case xhtml.ElementNode:
 			switch n.DataAtom {

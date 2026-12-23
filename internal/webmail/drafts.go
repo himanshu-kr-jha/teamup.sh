@@ -245,9 +245,13 @@ func loose(list []string) []map[string]string {
 func written(list []mailhost.MailAddress) []string {
 	out := make([]string, 0, len(list))
 	for _, a := range list {
-		if strings.TrimSpace(a.Name) != "" {
-			out = append(out, (&mail.Address{Name: a.Name, Address: a.Email}).String())
-		} else {
+		name := strings.TrimSpace(a.Name)
+		switch {
+		case name != "" && strings.ContainsAny(name, `"<>,;:\@()[].`):
+			out = append(out, (&mail.Address{Name: name, Address: a.Email}).String())
+		case name != "":
+			out = append(out, name+" <"+a.Email+">")
+		default:
 			out = append(out, a.Email)
 		}
 	}
@@ -358,6 +362,7 @@ func (s *Service) build(ctx context.Context, orgID, userID uuid.UUID, w *author,
 		"textBody": []map[string]string{{"partId": "t", "type": "text/plain"}},
 		"htmlBody": []map[string]string{{"partId": "h", "type": "text/html"}},
 	}
+	dropEmpty(email)
 	atts := make([]map[string]any, 0, len(b.Attachments))
 	for _, a := range b.Attachments {
 		if strings.TrimSpace(a.BlobID) == "" {
@@ -580,6 +585,16 @@ func (s *Service) DeleteDraft(ctx context.Context, orgID, userID, boxID uuid.UUI
 		return engineErr(err, errDraftNotFound)
 	}
 	return nil
+}
+
+// dropEmpty leaves out address lists with nobody on them, which the engine
+// would otherwise write as empty headers ("Cc: ").
+func dropEmpty(email map[string]any) {
+	for _, k := range []string{"to", "cc", "bcc"} {
+		if list, ok := email[k].([]map[string]string); ok && len(list) == 0 {
+			delete(email, k)
+		}
+	}
 }
 
 // isNotFound says an error is a 404 of any kind.

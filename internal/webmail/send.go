@@ -37,15 +37,6 @@ type Sent struct {
 func htmlAttr(s string) string { return html.EscapeString(s) }
 func htmlText(s string) string { return html.EscapeString(s) }
 
-// recipients is a draft's addresses as the send checks read them.
-func recipients(list []mailhost.MailAddress) []string {
-	out := make([]string, 0, len(list))
-	for _, a := range list {
-		out = append(out, a.Email)
-	}
-	return out
-}
-
 // checkAttachments refuses attachments over the limit, naming the largest.
 func checkAttachments(parts []mailhost.BodyPart, limit int64) error {
 	var total int64
@@ -105,7 +96,7 @@ func (s *Service) SendDraft(ctx context.Context, orgID, userID, boxID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	to, cc, bcc, err := CheckRecipients(recipients(d.To), recipients(d.Cc), recipients(d.Bcc))
+	to, cc, bcc, err := CheckRecipients(written(d.To), written(d.Cc), written(d.Bcc))
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +192,7 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 		"bodyValues": map[string]any{"t": map[string]any{"value": text}},
 		"textBody":   []map[string]string{{"partId": "t", "type": "text/plain"}},
 	}
+	dropEmpty(email)
 	if htmlBody.Len() > 0 {
 		email["bodyValues"].(map[string]any)["h"] = map[string]any{"value": htmlBody.String()}
 		email["htmlBody"] = []map[string]string{{"partId": "h", "type": "text/html"}}
