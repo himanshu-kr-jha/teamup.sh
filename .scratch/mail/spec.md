@@ -144,6 +144,18 @@ Found while building stage 3, against v1.3.1 (22 December 2026):
 - The inbound throttle "Sender address to recipient throttle" lets one sender's domain send one recipient 25 messages an hour, then answers `452 4.4.5 Rate limit exceeded`; tests that deliver more than 25 to one person send from different domains.
 - One SMTP session takes a limited number of messages (`452 4.4.5 Maximum number of messages per session exceeded.`).
 
+Found while building stage 4, against v1.3.1 (23 December 2026):
+
+- The engine makes an Identity for an account's own address and for each alias, with empty `textSignature` and `htmlSignature`; `Identity/set` changes `textSignature` and `name`, and they stay, so the signature needs no table of TeamUp's (tried on test slot 6).
+- A JMAP submission by the recovery administrator does not check the message's From against the identity: a message from somebody else's address, or a domain the server does not have, is signed with the account's domain key and delivered, so TeamUp's own check of the From is the only one for its screens.
+- Over SMTP the same is refused, as stage 2 found: `501 5.5.4 You are not allowed to send from this address.`
+- The engine leaves Bcc out of what it delivers and keeps it in the account's copy; Mailpit then shows envelope-only recipients as a Bcc header of its own at the top.
+- An attachment's part `blobId` from another message of the account can be used in `Email/set` as it is, which is how a forward takes the original's attachments without copying them.
+- Without a `disposition` an attachment is written with no Content-Disposition, so TeamUp always sends `attachment`.
+- `Email/set` with both `textBody` and `htmlBody` makes `multipart/alternative`, with attachments around it in `multipart/mixed`; empty `to`, `cc` or `bcc` lists are written as empty headers ("Cc: "), so TeamUp leaves them out.
+- `EmailSubmission/set` with `onSuccessUpdateEmail` answers with an extra `Email/set`, and the message is in Sent the moment the call returns; outside mail reached Mailpit within a second or two, with an Ed25519 and an RSA DKIM-Signature for the domain.
+- The JMAP upload limit is 50,000,000 bytes and 4 uploads at once; a 25 MB message (35.8 MB after base64) went through to Mailpit, and a 26 MB set of attachments was refused by TeamUp before the engine saw it.
+
 ## Overall design
 ### The pieces
 
@@ -838,6 +850,23 @@ UI:
 - Address chips with the person's name for members; an outside address shows as typed.
 - Drafts autosave with "Saved" beside Send; closing keeps the draft; Discard asks first.
 - Sent shows "Sent." with View.
+
+Settled while building (23 December 2026):
+
+- The routes and their shapes are in `internal/webmail/API-stage4.md`; besides the table above there are `GET /boxes/:box/compose` (what a new message, reply, reply to all or forward starts with), `GET` and `DELETE /boxes/:box/drafts/:id`, `POST /boxes/:box/uploads/drive` (Attach from Drive) and `GET`/`PUT /signature`.
+- Mail in the engine never changes once made, so saving a draft makes a new message in Drafts and deletes the old one: the draft's id changes with every save, and the answer carries the new one.
+- `attachments` are objects `{blobId, name, type, size}` as the upload routes answer them, not bare blob ids, because a blob in the engine has no name or type of its own.
+- To, Cc and Bcc are sent as addresses as typed ("Ravi Kumar <ravi@example.com>") or as `{name, address}`; a draft keeps an incomplete address as typed, and only sending checks them.
+- `forwardOf` takes the original's attachments along, each once, whether or not the composer lists them.
+- Drive links go below the body as a list of links to `<TeamUp's address>/drive/f/<id>`, each named after the file; nothing is shared by sending a link.
+- The draft says `outsideRecipients` when it holds a Drive link and somebody it goes to is not on one of the organization's verified domains; the compose start also gives the domains, so the composer warns before saving.
+- The send checks, in order: the From (403 "You cannot send from <address>."), at least one recipient ("Add at least one recipient."), complete addresses, at most 100 people, attachments within the limit (413, naming the largest), and the daily cap (429); the From is also checked when a draft is saved.
+- What goes is a fresh copy of the draft dated now, with a Message-ID of TeamUp's on the sender's domain; it is moved from Drafts to Sent by the submission's `onSuccessUpdateEmail`, and the draft is deleted afterwards.
+- The daily cap counts `mail_sends` of the mailbox in the 24 hours before now, with the mailbox's row locked while it counts and sends; the time it names is when the send that holds the cap turns 24 hours old, in the sender's time zone.
+- An attachment that is too big is refused on upload as well as on sending, with the same sentence, so the composer can offer a Drive link at once.
+- An attachment's upload streams to the engine and is exempt from the server's 2 MB cap on request bodies, capped instead at the organization's attachment limit; one whose first bytes are not what its name says is refused with 422 and chat's sentence ("report.pdf is not really a PDF document, so it was not added.").
+- The signature is plain text kept on the engine's identities of the person's mailbox (`textSignature`), set on every address so whichever one sends carries it; there is no table of TeamUp's own, and `GET /prefs` also carries it (empty while the engine is away, so the other choices still answer).
+- The To field offers members of the organization whose name has a word, or whose address, starting with what was typed, then complete addresses from the person's newest 300 messages that contain it, leaving out Spam, drafts and their own addresses; at most 10.
 
 ### Acceptance criteria
 
