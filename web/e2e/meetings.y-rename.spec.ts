@@ -54,7 +54,9 @@ test.describe('renaming the organization', () => {
 
       await card.getByLabel('Name', { exact: true }).fill(`  ${renamed}  `);
       await card.getByRole('button', { name: 'Save', exact: true }).first().click();
-      await expect(page.getByText('Organization renamed.')).toBeVisible();
+      // Exactly the toast: for a moment the toast library also announces it to screen
+      // readers as "Notification Organization renamed.", and a loose match finds both.
+      await expect(page.getByText('Organization renamed.', { exact: true })).toBeVisible();
       const nav = page.getByRole('complementary', { name: 'Main navigation' });
       await expect(nav.getByText(renamed, { exact: true })).toBeVisible();
 
