@@ -250,10 +250,8 @@ func defaultStatus(event string) string {
 
 // kindOf is the card an event is drawn as.
 func kindOf(event string) string {
-	family := event
-	if i := strings.Index(event, "."); i >= 0 {
-		family = event[:i]
-	} else {
+	family, _, ok := strings.Cut(event, ".")
+	if !ok {
 		return KindPlain
 	}
 	switch family {

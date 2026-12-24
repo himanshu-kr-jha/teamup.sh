@@ -414,7 +414,7 @@ func verifyInput(in *VerifyInput) (Verify, string) {
 		return v, msg
 	}
 	for _, r := range v.Header {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+		if !isHeaderChar(r) {
 			return v, msg
 		}
 	}
@@ -423,6 +423,11 @@ func verifyInput(in *VerifyInput) (Verify, string) {
 		return v, msg
 	}
 	return v, ""
+}
+
+// isHeaderChar says whether r may be in a header's name as a feed asks for it.
+func isHeaderChar(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-'
 }
 
 // newVerifySecret makes the secret a verification needs, and what is kept
