@@ -160,6 +160,18 @@ Found while building stage 4, against v1.3.1 (23 December 2026):
 - A message's part blobs go with the message: a moment after a draft is replaced (destroyed), its attachments' blob ids are refused with `blobNotFound`, even when the new draft was made from them; right after, in CI, they still worked, so when exactly is the engine's and TeamUp never relies on either.
 - A header of TeamUp's own on a draft (`header:X-TeamUp-Forward-Of:asText`) is kept and read back over JMAP.
 
+Found while building stage 5, against v1.3.1 (23 December 2026, tried by hand on test slot 6):
+
+- S-5 holds: an `x:Account` is `@type` `User` or `Group`, and there is no `shared` type.
+  A `Group` account is made with its own five folders and takes mail into its own Inbox; a group is how the engine shares a mailbox with its members, over IMAP too, which a shared inbox must not be (MS-10), so TeamUp does not use it.
+  So a shared inbox is a `User` account with empty `credentials`, no members, no app password and no quota of its own, named after its address; nobody can sign in to it, and over IMAP a person with a grant sees only their own six folders.
+- The recovery administrator reads and writes a shared inbox's account as it does a person's, so every reading and writing route works on it unchanged; its Identity for its address exists from the start, and a reply submitted from it is signed for the domain and arrives from `"Orders" <orders@...>`.
+- A reply's copy in the inbox's Sent joins the conversation of the message it answers, so the conversation's JMAP thread id is the key of `mail_handled`.
+- A deleted team's address is refused at RCPT by a Sieve system script (`teamup-retired`) set as `x:MtaStageRcpt.script`: `503 5.5.3 This address is no longer in use.` (503, not 550; the script is replaced as a whole, so TeamUp writes it from all the retired addresses of the server each time).
+- An empty `MailingList` (a team with nobody in it yet) is accepted.
+- noreply@'s automatic reply is JMAP `VacationResponse/set` on its account (`urn:ietf:params:jmap:vacationresponse`), which the engine turns into its `managed` Sieve script; a sender gets one reply however many messages they send.
+- noreply@ has an account only once TeamUp's own messages are switched to it (it needs sending open), so before that mail to it is refused with `550 5.1.1 Mailbox does not exist.`.
+
 ## Overall design
 ### The pieces
 
@@ -1017,6 +1029,22 @@ UI (`meetings.y-mail-shared.spec.ts`):
 - MS-12 The administrator makes `orders@` and grants a team "Read and reply"; a member sees Orders under their mailbox, replies as orders@, and the conversation shows "Replied by"; phone and dark screenshots.
 - MS-13 "Notify me about new mail here" switches on and a new message notifies.
 - MS-14 A team address and an alias can be made and edited from Organization, Mail.
+
+Settled while building (23 December 2026):
+
+- The routes and their shapes are in `internal/webmail/API-stage5.md`.
+- A shared inbox is a mailbox of kind `shared`; `mailbox.Open` opens it for anybody a grant reaches, by name or through a team they are a direct member or the manager of while it is not deleted, read on every request; for `PurposeSend` it needs a `reply` grant and otherwise answers 403 "You can read Orders but not reply from it.", and to anybody else 404.
+- A `read` grant reads, marks, archives and moves mail, to Trash too, but never deletes it for good: emptying a shared inbox's Trash (`PurposeDelete`) needs the `reply` grant, and otherwise answers 403 "You can read Orders but not delete from it."; the screen offers "Empty trash" only with it, and says "Read only" in the inbox (owner's decision, 24 December 2026).
+- A shared inbox the engine cannot read is left out of `GET /boxes` and `GET /unread`, with a line in the log, so it never hides its people's other mail.
+- A person may hold a grant without a mailbox of their own (somebody who joined after mailboxes were turned on): the shared inbox is then their only box.
+- `GET /boxes` lists every box with `unread`, the unread conversations of its Inbox; shared ones also say `role` and `watching`.
+- A message from a shared address is always written in that inbox, into its Drafts and Sent: the person's own mailbox never sends as a shared address, whatever grant they hold. A new message started while looking at a shared inbox the person may reply from is that inbox's from the start; choosing another address as the From moves the message to that address's box (the draft saved so far is deleted, and attachments are taken off first); an answer stays in the box of the message it answers. Somebody who may only read, and has no mailbox of their own, is offered no Compose.
+- Mail from a shared inbox goes out under the inbox's name ("Orders"), not the writer's.
+- A reply sent from a shared inbox records "replied"; "Mark handled" records "handled"; a conversation shows the newest of them, the time in the reader's own time zone; a person whose account is gone is "a former member".
+- Every person a shared inbox's grants reach gets `mail.changed`; only those of them who watch it are notified, each by their level; a watcher who loses their grant is no longer told, though their row stays until the grant comes back or the inbox is removed.
+- The tab's badge counts the person's own mailbox only; a shared inbox's unread count shows beside it in Mail.
+- Renaming a shared inbox (`PATCH /shared/:id`, audit `mail.shared_changed`) changes its name, and the outbox describes its account in the engine by it; removing it (`DELETE /shared/:id`, audit `mail.shared_removed`) deletes its account and mail in the engine and keeps its address reserved, so it is given to somebody else only through Release.
+- Making an alias, a team address or a shared inbox applies it to the engine before answering (the outbox is run at once, and keeps any part the engine did not take for its retries), so mail sent the moment after is delivered.
 
 ---
 

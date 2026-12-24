@@ -178,6 +178,11 @@ func (s *Service) writer(ctx context.Context, orgID, userID, boxID uuid.UUID) (*
 	if err != nil {
 		return nil, fmt.Errorf("webmail: read the mailbox's addresses: %w", err)
 	}
+	// A shared inbox's mail goes out under the inbox's name ("Orders"),
+	// whoever of its people writes it.
+	if o.Kind == mailbox.KindShared {
+		w.name = o.Name
+	}
 	// A name goes into a header: nothing in it may end the line.
 	w.name = OneLine(w.name)
 	if w.mainAddr == "" && len(w.addresses) > 0 {

@@ -1,5 +1,6 @@
 import { api } from '@/shared/api/client';
 import type { DnsCheck } from './checks';
+import type { GrantInput, GrantRole } from '../shared';
 
 /** GET /mail/admin/settings. */
 export interface MailSettings {
@@ -74,7 +75,66 @@ export const mailAdminApi = {
   setAddress: (userId: string, data: { localPart: string; domainId: string; confirm?: boolean }) =>
     api.put<{ address: string; old: string }>(`/mail/admin/people/${userId}/address`, data),
   releaseAddress: (id: string) => api.post(`/mail/admin/addresses/${id}/release`, { confirm: true }),
+  shared: async () => listOf<SharedInbox>((await api.get('/mail/admin/shared')).data, 'shared'),
+  makeShared: (data: { address: string; localPart: string; domainId: string; name: string }) => api.post<SharedInbox>('/mail/admin/shared', data),
+  renameShared: (id: string, name: string) => api.patch<SharedInbox>(`/mail/admin/shared/${id}`, { name }),
+  removeShared: (id: string) => api.delete(`/mail/admin/shared/${id}`),
+  setGrants: (id: string, grants: GrantInput[]) => api.put(`/mail/admin/shared/${id}/grants`, grants),
+  aliases: async () => listOf<MailAlias>((await api.get('/mail/admin/aliases')).data, 'aliases'),
+  makeAlias: (data: { address: string; localPart: string; domainId: string; userIds: string[] }) => api.post<MailAlias>('/mail/admin/aliases', data),
+  setAlias: (id: string, userIds: string[]) => api.put<MailAlias>(`/mail/admin/aliases/${id}`, { userIds }),
+  removeAlias: (id: string) => api.delete(`/mail/admin/aliases/${id}`),
+  teamAddresses: async () => listOf<TeamAddress>((await api.get('/mail/admin/team-addresses')).data, 'teamAddresses'),
+  makeTeamAddress: (data: { address: string; localPart: string; domainId: string; teamId: string }) => api.post<TeamAddress>('/mail/admin/team-addresses', data),
+  removeTeamAddress: (id: string) => api.delete(`/mail/admin/team-addresses/${id}`),
 };
+
+/** A list the server may send bare or wrapped in an object under `key`. */
+export function listOf<T>(data: unknown, key: string): T[] {
+  if (Array.isArray(data)) return data as T[];
+  const inner = (data as Record<string, unknown> | null | undefined)?.[key];
+  return Array.isArray(inner) ? (inner as T[]) : [];
+}
+
+/** One grant of a shared inbox: to a person or to a team. */
+export interface SharedGrant {
+  userId?: string;
+  teamId?: string;
+  /** The person's or the team's name. */
+  name?: string;
+  role: GrantRole;
+}
+
+/** A shared inbox on the Shared inboxes card. */
+export interface SharedInbox {
+  id: string;
+  name: string;
+  address: string;
+  grants: SharedGrant[];
+  /** False until the mail server has made it. */
+  inEngine?: boolean;
+}
+
+/** An alias to several people. */
+export interface MailAlias {
+  id: string;
+  address: string;
+  people: Array<{ userId: string; name?: string }>;
+}
+
+/** The address of a team. */
+export interface TeamAddress {
+  id: string;
+  address: string;
+  teamId: string | null;
+  teamName?: string;
+  /** False once the team is deleted: the address no longer delivers. */
+  teamActive?: boolean;
+}
+
+export const SHARED_KEY = ['mail', 'admin', 'shared'] as const;
+export const ALIASES_KEY = ['mail', 'admin', 'aliases'] as const;
+export const TEAM_ADDRESSES_KEY = ['mail', 'admin', 'team-addresses'] as const;
 
 export const MAIL_SETTINGS_KEY = ['mail', 'settings'] as const;
 export const MAIL_DOMAINS_KEY = ['mail', 'domains'] as const;

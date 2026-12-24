@@ -1,10 +1,12 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useToast } from '@/shared/hooks/useToast';
 import { tidyStart } from './compose';
 import { composeApi, peopleAsRecipients, recipientsOf } from './composeApi';
 import { useCompose } from './composeStore';
 import { type MailMessage } from './list';
-import { mailError } from './readApi';
+import { fromChoices, isShared, mayAnswer, newMessageBox } from './shared';
+import { mailError, useMailBoxes } from './readApi';
+import { useMailMe } from './api';
 import { sanitizeHtml } from './sanitize';
 
 export type Answer = 'reply' | 'all' | 'forward';
@@ -16,18 +18,38 @@ export type Answer = 'reply' | 'all' | 'forward';
  */
 export function useOpenCompose(box: string) {
   const toast = useToast();
+  const loaded = useMailBoxes().data;
+  const boxes = useMemo(() => loaded ?? [], [loaded]);
+  const here = boxes.find((b) => b.id === box);
+  const me = useMailMe().data;
+  const mine = useMemo(() => (me?.on === true ? me.addresses.map((a) => a.address) : []), [me]);
 
   const compose = useCallback(
     async (kind?: Answer, message?: MailMessage) => {
+      // An answer is made in the box its message is in, and only with the right to. A new message is
+      // the person's own, from their address or from a shared address they may reply as.
+      if (kind && !mayAnswer(here)) return;
+      // A message from a shared address is written in that inbox (its Drafts and Sent): a new message
+      // started in a shared inbox the person may reply from is that inbox's; any other is their own.
+      const target = kind ? here : newMessageBox(here, boxes);
+      if (!kind && !target) return;
+      const via = target?.id ?? box;
+      const asShared = isShared(target) && target?.address ? target.address : '';
       try {
-        const start = await composeApi.start(box, kind && message ? { message: message.id, mode: kind } : undefined);
+        const start = await composeApi.start(via, kind && message ? { message: message.id, mode: kind } : undefined);
+        // An answer goes from the box its message is in, so it offers that box's addresses only; a new
+        // message offers the person's own and every shared address they may reply as, and choosing one
+        // moves the message to that box (ComposeHost).
+        const options = kind
+          ? start.fromOptions
+          : fromChoices([...start.fromOptions, ...mine.filter((a) => !start.fromOptions.some((o) => o.toLowerCase() === a.toLowerCase()))], boxes);
         useCompose.getState().open({
-          box,
+          box: via,
           html: tidyStart(sanitizeHtml(start.html), start.signature),
           quoted: !!kind,
           signature: start.signature,
-          from: '',
-          fromOptions: start.fromOptions,
+          from: asShared && options.some((a) => a.toLowerCase() === asShared.toLowerCase()) ? asShared : '',
+          fromOptions: options,
           orgDomains: start.orgDomains,
           ...(start.maxAttachmentBytes > 0 ? { limit: start.maxAttachmentBytes } : {}),
           to: peopleAsRecipients(start.to),
@@ -43,7 +65,7 @@ export function useOpenCompose(box: string) {
         toast.error(mailError(err, 'Could not start a new message.'));
       }
     },
-    [box, toast]
+    [box, toast, boxes, here, mine]
   );
 
   return { compose };

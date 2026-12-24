@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useMailMe } from './api';
+import { ownUnread, type GrantRole, type Handled } from './shared';
 import {
   FOLDER_ROLES,
   MAIL_REFRESH_MS,
@@ -28,7 +29,19 @@ export interface MailBox {
   /** Its address or name, when the server says it. */
   name?: string;
   address?: string;
+  /** "shared" for a shared inbox the person was given, "personal" for their own mailbox. */
+  kind?: 'personal' | 'shared';
+  /** What a shared inbox lets the person do. */
+  role?: GrantRole;
+  /** Whether the person switched on notifications for a shared inbox. */
+  watching?: boolean;
   folders: MailFolder[];
+}
+
+/** An opened conversation: its messages and, in a shared inbox, who answered or handled it. */
+export interface ThreadView {
+  messages: MailMessage[];
+  handled: Handled | null;
 }
 
 /** One page of a folder's conversations; `next` is where the following page starts. */
@@ -95,14 +108,23 @@ export const mailReadApi = {
     const { data } = await api.get<{ threads: ThreadItem[]; next?: string | null }>(`/mail/boxes/${box}/threads`, { params });
     return { threads: data?.threads ?? [], next: data?.next ?? null };
   },
-  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean; folder: FolderRole }) => {
+  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean; folder: FolderRole }): Promise<ThreadView> => {
     // The folder says which messages of the conversation show: Spam's own in Spam, everything else elsewhere.
     const params: Record<string, string> = { folder: opts.folder };
     if (opts.peek) params.peek = '1';
     if (opts.pictures) params.pictures = '1';
-    const { data } = await api.get<MailMessage[] | { messages: MailMessage[] }>(`/mail/boxes/${box}/threads/${id}`, { params });
-    return Array.isArray(data) ? data : (data?.messages ?? []);
+    const { data } = await api.get<MailMessage[] | { messages: MailMessage[]; handled?: Handled | null }>(`/mail/boxes/${box}/threads/${id}`, { params });
+    if (Array.isArray(data)) return { messages: data, handled: null };
+    return { messages: data?.messages ?? [], handled: data?.handled ?? null };
   },
+  /** Marks a conversation of a shared inbox handled by the person; the answer is who and when. */
+  markHandled: async (box: string, id: string): Promise<Handled | null> => {
+    const { data } = await api.post<{ handled?: Handled } | Handled | undefined>(`/mail/boxes/${box}/threads/${id}/handled`);
+    const h = (data as { handled?: Handled } | undefined)?.handled ?? (data as Handled | undefined);
+    return h && h.state ? h : null;
+  },
+  /** Switches the person's notifications for a shared inbox on or off. */
+  watch: (box: string, on: boolean) => api.put(`/mail/boxes/${box}/watch`, { on }),
   flags: (box: string, sel: Selection, read: boolean) => api.post(`/mail/boxes/${box}/messages/flags`, { ...sel, read }),
   /** Moves; the answer says where each message was, for Undo. */
   move: async (box: string, sel: Selection, to: MoveTo): Promise<MoveResult> => {
@@ -157,9 +179,11 @@ export function useMailBoxes() {
   });
 }
 
-/** The number on Mail's tab. Zero until it is known, and for people without a mailbox. */
+/** The number on Mail's tab, of the person's own mailbox. Zero until it is known, and for people without a mailbox. */
 export function useUnreadMail(): number {
   const has = useHasMailbox();
+  const me = useMailMe();
+  const own = me.data?.on === true ? me.data.mailbox.id : undefined;
   const { data } = useQuery({
     queryKey: MAIL_KEYS.unread,
     queryFn: mailReadApi.unread,
@@ -168,7 +192,8 @@ export function useUnreadMail(): number {
     refetchInterval: MAIL_REFRESH_MS,
     refetchOnWindowFocus: true,
   });
-  return data?.total ?? 0;
+  // Only the person's own mailbox: a shared inbox is the team's, and its number stays inside Mail.
+  return ownUnread(data, own);
 }
 
 export function mailStatus(err: unknown): number | undefined {

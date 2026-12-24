@@ -32,6 +32,9 @@ const (
 )
 
 func (s *Service) applyJob(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, j mailsetup.Job) error {
+	if mine, err := s.applyListJob(ctx, tx, engine, j); mine {
+		return err
+	}
 	var p struct {
 		MailboxID uuid.UUID `json:"mailboxId"`
 		EngineID  string    `json:"engineId"`
@@ -162,6 +165,10 @@ func (s *Service) syncMailbox(ctx context.Context, tx pgx.Tx, engine *mailhost.C
 	}
 	if engineID != nil {
 		err := engine.SetAddresses(ctx, *engineID, spec.Name, spec.DomainID, spec.Aliases)
+		if err == nil {
+			// A renamed shared inbox, or person, is shown by its new name.
+			return engine.SetDescription(ctx, *engineID, name)
+		}
 		if !errors.Is(err, mailhost.ErrNotFound) {
 			return err
 		}

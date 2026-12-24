@@ -40,6 +40,9 @@ type Service struct {
 	usage       StorageUsage
 	// TeamUp Mail's mailboxes: a new member's, and a leaver's; see leavers.go.
 	memberMail MemberMail
+	// TeamUp Mail's team addresses, told when a team's people change; see
+	// team_mail.go.
+	teamMail TeamMail
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
@@ -975,8 +978,17 @@ func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor
 		}
 		return nil, fmt.Errorf("update team: %w", err)
 	}
+	var afterMail func(context.Context)
+	if managerID != nil {
+		if afterMail, err = s.teamChanged(ctx, tx, orgID, teamID); err != nil {
+			return nil, fmt.Errorf("tell mail who runs the team: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("update team: %w", err)
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	return &t, nil
 }
@@ -1205,7 +1217,21 @@ func (s *Service) deleteTeam(ctx context.Context, orgID, teamID uuid.UUID, handO
 		return fmt.Errorf("delete team: %w", err)
 	}
 
-	return tx.Commit(ctx)
+	var afterMail func(context.Context)
+	if s.teamMail != nil {
+		fn, err := s.teamMail.TeamDeletedTx(ctx, tx, orgID, teamID)
+		if err != nil {
+			return fmt.Errorf("retire the team's addresses: %w", err)
+		}
+		afterMail = fn
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
+	}
+	return nil
 }
 
 // requireSameOrgUser and requireSameOrgTeam guard the nullable foreign keys.
@@ -1245,7 +1271,12 @@ func (s *Service) requireSameOrgTeam(ctx context.Context, orgID uuid.UUID, teamI
 
 // AddTeamMember is idempotent and refuses users from another organization.
 func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("add team member: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO team_members (team_id, user_id, joined_at)
 		SELECT t.id, u.id, NOW()
 		FROM teams t JOIN users u ON u.org_id = t.org_id
@@ -1258,7 +1289,7 @@ func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.
 	}
 	if tag.RowsAffected() == 0 {
 		var exists bool
-		if err := s.db.QueryRow(ctx,
+		if err := tx.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2)`,
 			teamID, userID).Scan(&exists); err != nil {
 			return fmt.Errorf("verify team membership: %w", err)
@@ -1266,6 +1297,22 @@ func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.
 		if !exists {
 			return apperrors.New(apperrors.CodeNotFound, "team or user not found in this organization")
 		}
+		return nil
+	}
+	return s.commitTeamChange(ctx, tx, orgID, teamID)
+}
+
+// commitTeamChange tells mail that a team's members changed and commits tx.
+func (s *Service) commitTeamChange(ctx context.Context, tx pgx.Tx, orgID, teamID uuid.UUID) error {
+	afterMail, err := s.teamChanged(ctx, tx, orgID, teamID)
+	if err != nil {
+		return fmt.Errorf("tell mail who is in the team: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("change team members: %w", err)
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	return nil
 }
@@ -1312,14 +1359,22 @@ func (s *Service) AddTeamMemberAs(ctx context.Context, orgID, teamID uuid.UUID, 
 }
 
 func (s *Service) RemoveTeamMember(ctx context.Context, orgID, teamID, userID uuid.UUID) error {
-	_, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("remove team member: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	tag, err := tx.Exec(ctx, `
 		DELETE FROM team_members tm USING teams t
 		WHERE tm.team_id = t.id AND tm.team_id = $1 AND tm.user_id = $2 AND t.org_id = $3
 	`, teamID, userID, orgID)
 	if err != nil {
 		return fmt.Errorf("remove team member: %w", err)
 	}
-	return nil
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return s.commitTeamChange(ctx, tx, orgID, teamID)
 }
 
 func (s *Service) ListTeamMembers(ctx context.Context, orgID, teamID uuid.UUID) ([]User, error) {

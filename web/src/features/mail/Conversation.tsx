@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, ChevronDown, Download, Forward, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
@@ -27,7 +27,8 @@ import {
   type Person,
 } from './list';
 import { refreshMail, threadKey, useMailMoves } from './moves';
-import { MAIL_KEYS, attachmentUrl, mailError, mailReadApi, mailUnreachable, rawUrl } from './readApi';
+import { MAIL_KEYS, attachmentUrl, mailError, mailReadApi, mailUnreachable, rawUrl, useMailBoxes } from './readApi';
+import { handledLine, isShared, mayAnswer, type Handled } from './shared';
 
 /** Conversations opened in this tab, so only the first load marks mail read: a refresh must not undo Mark unread. */
 const opened = new Set<string>();
@@ -297,7 +298,12 @@ export function Conversation({
     };
   }, [box, threadId]);
 
-  const { data, error, isLoading, refetch } = useQuery({
+  const boxes = useMailBoxes();
+  const here = boxes.data?.find((b) => b.id === box);
+  const shared = isShared(here);
+  const [marked, setMarked] = useState<Handled | null>(null);
+  const [marking, setMarking] = useState(false);
+  const { data: view, error, isLoading, refetch } = useQuery({
     queryKey: threadKey(box, threadId, pictures, folder),
     queryFn: async () => {
       const key = `${box}/${threadId}`;
@@ -316,6 +322,9 @@ export function Conversation({
     placeholderData: keepPreviousData,
     retry: (count, err) => !mailUnreachable(err) && count < 1,
   });
+
+  const data = view?.messages;
+  const handled = view?.handled ?? marked;
 
   // The newest message and every unread one start open; one that arrives later opens too.
   useEffect(() => {
@@ -345,6 +354,19 @@ export function Conversation({
   const subject = data ? subjectLine(newest?.subject ?? data[0]?.subject) : '';
 
   const toList = useCallback(() => void navigate(mailHref(box, folder, undefined, q)), [navigate, box, folder, q]);
+
+  const markHandled = async () => {
+    setMarking(true);
+    try {
+      const h = await mailReadApi.markHandled(box, threadId);
+      setMarked(h);
+      void client.invalidateQueries({ queryKey: MAIL_KEYS.thread });
+    } catch (err) {
+      toast.error(mailError(err, 'Could not mark that handled.'));
+    } finally {
+      setMarking(false);
+    }
+  };
 
   const actions: ConversationActions = useMemo(
     () => ({
@@ -436,6 +458,23 @@ export function Conversation({
                 </Button>
               </div>
             )}
+            {shared && newest && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="shared-bar">
+                {handled ? (
+                  <span className="min-w-0 flex-1 basis-40 font-medium" data-testid="handled-line">
+                    {handledLine(handled)}
+                  </span>
+                ) : (
+                  <span className="min-w-0 flex-1 basis-40 text-muted-foreground">Not handled yet.</span>
+                )}
+                {handled?.state !== 'handled' && (
+                  <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 gap-2" disabled={marking} onClick={() => void markHandled()}>
+                    {marking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCheck className="h-4 w-4" aria-hidden="true" />}
+                    Mark handled
+                  </Button>
+                )}
+              </div>
+            )}
             {data?.map((m) => (
               <MessageView
                 key={m.id}
@@ -454,7 +493,7 @@ export function Conversation({
                 onShowPictures={showPictures}
               />
             ))}
-            {newest && folder !== 'drafts' && (
+            {newest && folder !== 'drafts' && mayAnswer(here) && (
               <div role="group" aria-label="Answer" className="flex flex-wrap gap-2 pt-1">
                 <Button type="button" variant="outline" className="h-10 gap-2" onClick={() => void compose('reply', newest)}>
                   <Reply className="h-4 w-4" aria-hidden="true" />

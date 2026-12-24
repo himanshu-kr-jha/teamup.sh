@@ -1,6 +1,6 @@
 # Mail stage 5: the test contract
 
-Status: tests not yet written.
+Status: every Go test named below is written (14 tests), the routes are built and were checked by hand against the real engine and Mailpit on test slot 6 (MS-1 to MS-10, the noreply reply included); `shared.test.ts` and `meetings.y-mail-shared.spec.ts` are written; all run in CI only.
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "5. Shared inboxes, aliases and team addresses (stage 5)", criteria MS-1 to MS-14.
 

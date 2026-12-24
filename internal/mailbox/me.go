@@ -260,6 +260,10 @@ func (s *Service) LeaverTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UU
 	if err := mailsetup.Enqueue(ctx, tx, orgID, jobRoles, nil, map[string]any{}); err != nil {
 		return nil, err
 	}
+	// A leaver is taken off every alias and team address.
+	if err := refreshPeopleTx(ctx, tx, orgID); err != nil {
+		return nil, err
+	}
 	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, Action: "mail.mailbox_leaver", ResourceType: "mail", ResourceID: &id,
 		New: map[string]string{"user": userID.String()}}); err != nil {
 		return nil, err

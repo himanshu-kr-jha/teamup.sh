@@ -309,6 +309,19 @@ func (m *Mailbox) To(address, subject string) Message {
 	}
 }
 
+// Count is how many messages to address, whose subject contains subject,
+// Mailpit holds now.
+func (m *Mailbox) Count(address, subject string) int {
+	m.t.Helper()
+	n := 0
+	for _, msg := range m.search(address) {
+		if strings.Contains(msg.Subject, subject) {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *Mailbox) search(address string) []Message {
 	m.t.Helper()
 	resp, err := http.Get(m.api + "/api/v1/search?query=" + url.QueryEscape("to:"+address))

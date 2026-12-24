@@ -191,7 +191,8 @@ func (s *Service) RefreshAddresses(ctx context.Context, addresses []string) erro
 }
 
 // Run is the mailboxes' background work until ctx ends: the quotas every 10
-// minutes, the usage every hour.
+// minutes, the usage and the mailing lists (aliases and team addresses) every
+// hour.
 func (s *Service) Run(ctx context.Context) {
 	if !s.Installed() {
 		return
@@ -211,6 +212,9 @@ func (s *Service) Run(ctx context.Context) {
 		case <-usage.C:
 			if err := s.RefreshAllUsage(ctx); err != nil {
 				s.logger.Warn().Err(err).Msg("mail: could not measure the mailboxes")
+			}
+			if err := s.RefreshLists(ctx); err != nil {
+				s.logger.Warn().Err(err).Msg("mail: could not bring the mailing lists up to date")
 			}
 		}
 	}

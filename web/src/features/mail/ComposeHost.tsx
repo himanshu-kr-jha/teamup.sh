@@ -33,7 +33,8 @@ import { composeApi } from './composeApi';
 import { autosave, bindKept, closeMessage, discardMessage, hasUnsaved, saveDraft, saveOnLeave, sendMessage, useCompose, type AttachItem, type ComposeWin } from './composeStore';
 import { mailHref } from './list';
 import { refreshMail } from './moves';
-import { mailError } from './readApi';
+import { MAIL_KEYS, mailError, useMailBoxes } from './readApi';
+import { isShared } from './shared';
 import { RecipientField } from './RecipientField';
 
 const LAPTOP = '(min-width: 1024px)';
@@ -389,6 +390,33 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 
   const own = me.data?.on === true ? me.data.addresses.map((a) => a.address) : [];
   const addresses = w.fromOptions.length > 0 ? w.fromOptions : own;
+  const boxes = useMailBoxes().data;
+  const inShared = isShared(boxes?.find((b) => b.id === w.box));
+  /**
+   * Chooses the From. A message is written in one mailbox and goes from its addresses, so choosing an
+   * address of another (a shared inbox the person may reply as, or back to their own) moves the message
+   * there: the draft saved so far is deleted from the box it was in. Attachments live in the box they
+   * were added to, so they are taken off first.
+   */
+  const chooseFrom = (address: string) => {
+    const lower = address.toLowerCase();
+    const sharedBox = boxes?.find((b) => isShared(b) && b.address?.toLowerCase() === lower);
+    const ownBox = boxes?.find((b) => !isShared(b));
+    const target = sharedBox?.id ?? (own.some((a) => a.toLowerCase() === lower) ? ownBox?.id : undefined) ?? w.box;
+    const from = address === main ? '' : address;
+    if (target === w.box) {
+      edit(key, { from });
+      return;
+    }
+    // An answer stays in the box of the message it answers.
+    if (w.inReplyTo || w.forwardOf) return;
+    if (w.attachments.length > 0) {
+      patch(key, { error: 'Take the attachments off first: they belong to the mailbox the message started in.' });
+      return;
+    }
+    if (w.draftId) void composeApi.deleteDraft(w.box, w.draftId).catch(() => undefined);
+    edit(key, { from, box: target, draftId: null, error: '' });
+  };
   const main = w.fromOptions[0] ?? (me.data?.on === true ? (me.data.addresses.find((a) => a.kind === 'main')?.address ?? own[0] ?? '') : '');
   const gone = fromGone(w.from, addresses);
   const orgDomains = w.orgDomains.join(',');
@@ -456,7 +484,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
 
   const fields = (
     <>
-      {(addresses.length > 1 || gone) && (
+      {(addresses.length > 1 || gone || inShared) && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-2 border-b border-border px-3 py-1">
           <label htmlFor={`from-${key}`} className="w-8 shrink-0 text-sm text-muted-foreground">
             From
@@ -465,8 +493,8 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
             id={`from-${key}`}
             aria-label="From"
             value={w.from || main}
-            onChange={(e) => edit(key, { from: e.target.value === main ? '' : e.target.value })}
-            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent pr-7 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onChange={(e) => chooseFrom(e.target.value)}
+            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent px-1 pr-7 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {/* An address the person can no longer send as stays visible, so it is clear why saving is refused. */}
             {gone && (
@@ -781,11 +809,14 @@ function SentToast() {
   const sent = useCompose((s) => s.sent);
   const clear = useCompose((s) => s.clearSent);
   const navigate = useNavigate();
+  const client = useQueryClient();
   useEffect(() => {
     if (!sent) return;
+    // An open conversation shows the reply, and in a shared inbox who replied.
+    void client.invalidateQueries({ queryKey: MAIL_KEYS.thread });
     const t = setTimeout(clear, 8000);
     return () => clearTimeout(t);
-  }, [sent, clear]);
+  }, [sent, clear, client]);
   if (!sent) return null;
   return (
     <div

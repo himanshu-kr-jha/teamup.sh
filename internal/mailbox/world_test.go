@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/mailsetup/dnstest"
+	"github.com/teamup/teamup/internal/org"
 	"github.com/teamup/teamup/internal/quota"
 	"github.com/teamup/teamup/internal/testsupport"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
@@ -46,7 +48,10 @@ type world struct {
 	setup  *mailsetup.Service
 	quota  *quota.Service
 	svc    *Service
-	org    *testsupport.Org
+	// orgs is the real organization service, told when a team's members or
+	// manager change, as cmd/teamup wires it.
+	orgs *org.Service
+	org  *testsupport.Org
 	// Mia manages mail (the admin role); Sam holds no permission.
 	mia, sam uuid.UUID
 	// The proved primary domain, once domain() has made it.
@@ -62,6 +67,7 @@ func newWorld(t *testing.T) *world {
 	setup, err := mailsetup.NewService(w.pool, w.engine, mailsetup.Config{
 		OwnHost: ownHost, MailHostname: mailHostname, PublicIP: publicIP,
 		DNSServers: []string{w.dns.Addr()}, DefaultRoute: e.Route, Submission: e.Submission,
+		Port25Probe: greeter(t),
 	}, authSecret)
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +75,9 @@ func newWorld(t *testing.T) *world {
 	w.setup = setup
 	w.quota = quota.NewService(w.pool)
 	w.svc = NewService(w.pool, setup, w.quota)
+	w.orgs = org.NewService(w.pool)
+	w.orgs.SetMemberMail(w.svc)
+	w.orgs.SetTeamMail(w.svc)
 	w.org = testsupport.SeedOrg(t, w.pool)
 	w.mia = testsupport.SeedUser(t, w.pool, w.org, "mia-"+uuid.NewString()[:8]+"@example.test", "admin")
 	w.sam = testsupport.SeedUser(t, w.pool, w.org, "sam-"+uuid.NewString()[:8]+"@example.test", "member")
@@ -268,6 +277,28 @@ func (w *world) must(want int, user uuid.UUID, method, path string, body any) ma
 		w.t.Fatalf("%s %s answered %d, want %d: %v", method, path, code, want, out)
 	}
 	return out
+}
+
+// greeter is a listener that answers every connection with an SMTP greeting,
+// so the port-25 test finds sending open.
+func greeter(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("220 mx.example.org ESMTP\r\n"))
+			_ = c.Close()
+		}
+	}()
+	return ln.Addr().String()
 }
 
 // downEngine is an engine that is never there.

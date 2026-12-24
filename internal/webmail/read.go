@@ -45,13 +45,18 @@ type Folder struct {
 	Total  int    `json:"total"`
 }
 
-// Box is a mailbox the caller may open, with its folders.
+// Box is a mailbox the caller may open, with its folders. A shared inbox
+// also says what the caller may do in it (Role, "read" or "reply") and
+// whether they watch it; Unread is the Inbox's unread conversations.
 type Box struct {
-	ID      uuid.UUID `json:"id"`
-	Kind    string    `json:"kind"`
-	Name    string    `json:"name"`
-	Address string    `json:"address"`
-	Folders []Folder  `json:"folders"`
+	ID       uuid.UUID `json:"id"`
+	Kind     string    `json:"kind"`
+	Name     string    `json:"name"`
+	Address  string    `json:"address"`
+	Role     string    `json:"role,omitempty"`
+	Watching *bool     `json:"watching,omitempty"`
+	Unread   int       `json:"unread"`
+	Folders  []Folder  `json:"folders"`
 }
 
 // folders is an account's six folders by role. The engine makes every one
@@ -114,10 +119,17 @@ func byRoleOf(list []mailhost.Folder) map[string]mailhost.Folder {
 
 func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
 	b := Box{ID: o.ID, Kind: o.Kind, Name: o.Name, Address: o.Address, Folders: []Folder{}}
+	if o.Kind == mailbox.KindShared {
+		watching := o.Watching
+		b.Role, b.Watching = o.Role, &watching
+	}
 	for _, r := range folderRoles {
 		f, ok := byRole[r.role]
 		if !ok {
 			continue
+		}
+		if r.role == "inbox" {
+			b.Unread = f.UnreadThreads
 		}
 		b.Folders = append(b.Folders, Folder{ID: f.ID, Role: r.role, Name: r.name, Unread: f.UnreadThreads, Total: f.TotalThreads})
 	}
@@ -134,11 +146,28 @@ func (s *Service) Boxes(ctx context.Context, orgID, userID uuid.UUID) ([]Box, er
 	for _, o := range opened {
 		byRole, err := s.folders(ctx, o.EngineID)
 		if err != nil {
+			if s.skipBroken(o, err) {
+				continue
+			}
 			return nil, engineErr(err, errFolderNotFound)
 		}
 		out = append(out, box(o, byRole))
 	}
 	return out, nil
+}
+
+// skipBroken says whether a mailbox the engine could not read is left out of
+// a list rather than failing it: a shared inbox, while the engine itself
+// answers. One shared inbox whose account went wrong in the engine must not
+// take its people's own mail, and every other shared inbox, down with it;
+// the person's own mailbox, or an engine that does not answer at all, still
+// fails the list.
+func (s *Service) skipBroken(o *mailbox.Opened, err error) bool {
+	if o.Kind != mailbox.KindShared || errors.Is(err, mailhost.ErrUnavailable) {
+		return false
+	}
+	s.logger.Warn().Err(err).Str("mailbox", o.ID.String()).Msg("mail: a shared inbox could not be read, so it is left out of the list")
+	return true
 }
 
 // Unread is the tab's badge: unread conversations in each mailbox's Inbox.
@@ -164,6 +193,9 @@ func (s *Service) Unread(ctx context.Context, orgID, userID uuid.UUID) (*Unread,
 	for _, o := range opened {
 		n, err := s.inboxUnread(ctx, o.EngineID)
 		if err != nil {
+			if s.skipBroken(o, err) {
+				continue
+			}
 			return nil, engineErr(err, errFolderNotFound)
 		}
 		out.Boxes = append(out.Boxes, BoxUnread{ID: o.ID, Unread: n})
@@ -509,6 +541,9 @@ type Conversation struct {
 	BoxID    uuid.UUID `json:"boxId"`
 	Subject  string    `json:"subject"`
 	Messages []Message `json:"messages"`
+	// Handled is who last replied to or handled the conversation in a
+	// shared inbox, nil when nobody has (and always in one's own mailbox).
+	Handled *Handled `json:"handled"`
 }
 
 // ThreadOptions is how a conversation is opened.
@@ -583,6 +618,11 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
+	if opened.Kind == mailbox.KindShared {
+		if out.Handled, err = s.lastHandled(ctx, userID, boxID, threadID); err != nil {
+			return nil, err
+		}
+	}
 	if !o.Peek && len(unread) > 0 {
 		if err := s.engine.UpdateEmails(ctx, opened.EngineID, unread, map[string]any{"keywords/$seen": true}); err != nil {
 			return nil, engineErr(err, errThreadNotFound)

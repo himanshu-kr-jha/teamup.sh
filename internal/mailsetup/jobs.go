@@ -346,7 +346,7 @@ func (s *Service) ensureNoreply(ctx context.Context, orgID uuid.UUID) (string, e
 		if r.NoreplyAccountID != nil && len(r.NoreplySecret) > 0 {
 			if _, err := s.engine.Account(ctx, *r.NoreplyAccountID); err == nil {
 				accountID = *r.NoreplyAccountID
-				return nil
+				return s.noreplyReply(ctx, accountID)
 			} else if !errors.Is(err, mailhost.ErrNotFound) {
 				return err
 			}
@@ -382,9 +382,21 @@ func (s *Service) ensureNoreply(ctx context.Context, orgID uuid.UUID) (string, e
 			return err
 		}
 		accountID = acc.ID
-		return nil
+		return s.noreplyReply(ctx, accountID)
 	})
 	return accountID, err
+}
+
+// The automatic reply mail to noreply@ gets (spec, "noreply@"): the engine
+// answers each sender once, through the account's vacation response.
+const (
+	noreplyReplySubject = "This address does not read replies."
+	noreplyReplyText    = "This address does not read replies. Reply to the person who wrote to you, or sign in to TeamUp.\n"
+)
+
+// noreplyReply turns the automatic reply on for the noreply@ account.
+func (s *Service) noreplyReply(ctx context.Context, accountID string) error {
+	return s.engine.SetVacation(ctx, accountID, noreplyReplySubject, noreplyReplyText)
 }
 
 func (s *Service) settingsRowForUpdate(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (row, error) {
@@ -407,7 +419,10 @@ func (s *Service) applyNoreplySync(ctx context.Context, tx pgx.Tx, orgID uuid.UU
 	if len(domains) == 0 {
 		return s.engine.DeleteAccount(ctx, *r.NoreplyAccountID)
 	}
-	return s.engine.SetAddresses(ctx, *r.NoreplyAccountID, noreplyName, domains[0].engineID, noreplyAliases(domains))
+	if err := s.engine.SetAddresses(ctx, *r.NoreplyAccountID, noreplyName, domains[0].engineID, noreplyAliases(domains)); err != nil {
+		return err
+	}
+	return s.noreplyReply(ctx, *r.NoreplyAccountID)
 }
 
 // NoreplySender is how TeamUp's own messages reach the engine for one

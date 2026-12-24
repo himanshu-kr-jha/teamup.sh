@@ -228,7 +228,7 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '626'
+      MIN_EXPECTED_TESTS: '643'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -567,6 +567,11 @@ jobs:
     concurrency:
       group: e2e-${{ github.ref }}-${{ matrix.shard }}
       cancel-in-progress: true
+    env:
+      # Slot 1's ports (21061-21081, the server on 18570) sit below Linux's range
+      # for outgoing connections (32768-60999); slot 0's (55461-55481) sit inside
+      # it, and once an outgoing connection held 55480 just as Mailpit started.
+      TEAMUP_TEST_SLOT: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -607,7 +612,7 @@ jobs:
         run: |
           mkdir -p web/test-results/services
           for s in egress livekit; do
-            docker logs teamup-cal-test-$s > web/test-results/services/$s.log 2>&1 || true
+            docker logs teamup-test-s1-$s > web/test-results/services/$s.log 2>&1 || true
           done
 
       - name: Keep what a failure left behind

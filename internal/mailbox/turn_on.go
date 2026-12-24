@@ -352,6 +352,9 @@ func (s *Service) ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid
 	if err := s.makeMailbox(ctx, tx, orgID, uuid.Nil, userID, name, *primary, local); err != nil {
 		return nil, err
 	}
+	if err := refreshPeopleTx(ctx, tx, orgID); err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context) { s.runSoon(ctx) }, nil
 }
 

@@ -66,6 +66,10 @@ const EXPECTED_NOISE = [
   // LiveKit's client logs this at error level whenever somebody hangs up while data is in flight.
   /DataChannel error on (lossy|reliable): User-Initiated Abort/,
   /publisher data channel '[A-Z_]+' closed unexpectedly/,
+  // And this while it reconnects, when a renegotiation starts before the new signal connection
+  // is up; the call carries on once it is, which the reconnecting guest's test in
+  // meetings.y-callnames.spec.ts checks.
+  /cannot send signal request before connected, type: offer/,
   // Playwright contexts are incognito, where Chrome cannot subscribe to push.
   /does not support the Push API in incognito mode/,
   // Following a private call's link meets the door: the token is refused with 403 (knock_required),

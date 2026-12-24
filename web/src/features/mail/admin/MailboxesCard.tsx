@@ -25,7 +25,7 @@ import {
 const RELEASE_WORDS = 'Give this address to somebody else. Mail sent to it will go to them from now on.';
 
 /** A local part's field with the domain beside it, as one box: "asha.patel" "@example.com". */
-function AddressField({
+export function AddressField({
   id,
   label,
   value,
@@ -34,9 +34,11 @@ function AddressField({
   error,
   errorId,
   autoFocus,
+  placeholder,
 }: {
   id: string;
   label: string;
+  placeholder?: string;
   value: string;
   onChange: (v: string) => void;
   domain: ReactNode;
@@ -63,6 +65,7 @@ function AddressField({
           autoCapitalize="none"
           spellCheck={false}
           autoFocus={autoFocus}
+          placeholder={placeholder}
           className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
         />
         <span className="flex max-w-[60%] shrink-0 items-center break-all border-l border-input bg-muted px-3 py-1 text-sm text-muted-foreground">

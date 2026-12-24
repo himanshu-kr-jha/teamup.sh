@@ -26,6 +26,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-mailshare',
+    date: '2026-12-24',
+    title: 'Shared inboxes, aliases and team addresses',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Shared inboxes',
+        body: 'An address like orders@ can now be read by a group. People and teams who were given it see it under Shared in Mail, with its own unread count, and each conversation says who replied or who marked it handled. With the right to reply, pick the shared address in From when you write. Nobody is told about new mail there until they switch on Notify me about new mail here.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Aliases and team addresses',
+        body: 'Administrators can make an alias that delivers to several people, and a team address such as sales@ that reaches a whole team and keeps up as people join and leave. Both are under Organization, Mail, next to shared inboxes.',
+        link: '/organization',
+      },
+    ],
+  },
+  {
     id: '2026-12-23-mailwrite',
     date: '2026-12-23',
     title: 'Write mail in TeamUp',

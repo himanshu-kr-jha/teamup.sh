@@ -778,6 +778,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
 	mailboxService.SetLogger(logger)
 	orgService.SetMemberMail(mailboxService)
+	// Team addresses (stage 5) follow their team's members and manager.
+	orgService.SetTeamMail(mailboxService)
 	// Reading mail in TeamUp (stage 3): the mail screens' routes, and new
 	// mail's live updates and notifications.
 	webmailService := webmail.NewService(dbPool, mailboxService, mailSetup.Engine())
