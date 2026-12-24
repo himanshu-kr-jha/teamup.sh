@@ -24,13 +24,13 @@ importers:
         version: 3.10.0(react-hook-form@7.84.0(react@18.3.1))
       '@livekit/components-react':
         specifier: ^2.1.0
-        version: 2.9.23(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tslib@2.8.1)
+        version: 2.9.23(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tslib@2.8.1)
       '@livekit/components-styles':
         specifier: ^1.2.0
         version: 1.2.0
       '@livekit/track-processors':
         specifier: 0.8.2
-        version: 0.8.2(patch_hash=nrs3oifdbxsn33how5n2437cdm)(@types/dom-mediacapture-transform@0.1.12)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))
+        version: 0.8.2(patch_hash=nrs3oifdbxsn33how5n2437cdm)(@types/dom-mediacapture-transform@0.1.12)(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))
       '@mediapipe/tasks-vision':
         specifier: 0.10.14
         version: 0.10.14
@@ -98,8 +98,8 @@ importers:
         specifier: ^8.0.0
         version: 8.0.3
       livekit-client:
-        specifier: ^2.26.3
-        version: 2.26.3(@types/dom-mediacapture-record@1.0.22)
+        specifier: 2.26.0
+        version: 2.26.0(@types/dom-mediacapture-record@1.0.22)
       lucide-react:
         specifier: ^0.323.0
         version: 0.323.0(react@18.3.1)
@@ -1039,8 +1039,8 @@ packages:
   '@livekit/mutex@1.1.1':
     resolution: {integrity: sha512-EsshAucklmpuUAfkABPxJNhzj9v2sG7JuzFDL4ML1oJQSV14sqrpTYnsaOudMAw9yOaW53NU3QQTlUQoRs4czw==}
 
-  '@livekit/protocol@1.56.0':
-    resolution: {integrity: sha512-HpC/MAyqfKLXZvQFjrtnQAOl809RUfAARxyThyrgACOvo4hh3oONOidHcwSqCT1MlyHtfWGqK7OnxnFVm93QAg==}
+  '@livekit/protocol@1.54.2':
+    resolution: {integrity: sha512-wnzFSGpXhgkKWpzFNIvPkgdPh37L8y+2pyZAE3ohZDX9Z07pePdaKiYnhbpE0juNWyqx92O6wnYLH+W9PnooPA==}
 
   '@livekit/track-processors@0.8.2':
     resolution: {integrity: sha512-e7mBsNMR7Ond4IyJ4afZ2azAdbd9SwQTUQgJvJBySp9M9UlObXjp/H9oKyV5UttBUjTS1h0O7SksN4PJIjYScg==}
@@ -2812,8 +2812,8 @@ packages:
   lines-and-columns@1.2.4:
     resolution: {integrity: sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg==}
 
-  livekit-client@2.26.3:
-    resolution: {integrity: sha512-KCSbg8+TLPjTMmGRs2orkpnqigpRheJO6l/gBmhjYDfUj6owe2uRi8T9eRUdKpen4uQ5u/Qb+9sZ8ckEvtJ39g==}
+  livekit-client@2.26.0:
+    resolution: {integrity: sha512-Zl10MCQtj7FIWOceszPMR8moW/D+j4b4l4wvp0BESxM3xaLv8GtPgK2XbRTLcGK5ffD82wQB7JQnfd6ujf5p3A==}
     peerDependencies:
       '@types/dom-mediacapture-record': ^1
 
@@ -4662,21 +4662,21 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@livekit/components-core@0.12.14(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))(tslib@2.8.1)':
+  '@livekit/components-core@0.12.14(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))(tslib@2.8.1)':
     dependencies:
       '@floating-ui/dom': 1.7.6
-      livekit-client: 2.26.3(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.0(@types/dom-mediacapture-record@1.0.22)
       loglevel: 1.9.1
       rxjs: 7.8.2
       tslib: 2.8.1
 
-  '@livekit/components-react@2.9.23(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tslib@2.8.1)':
+  '@livekit/components-react@2.9.23(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tslib@2.8.1)':
     dependencies:
-      '@livekit/components-core': 0.12.14(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))(tslib@2.8.1)
+      '@livekit/components-core': 0.12.14(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))(tslib@2.8.1)
       clsx: 2.1.1
       events: 3.3.0
       jose: 6.2.8
-      livekit-client: 2.26.3(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.0(@types/dom-mediacapture-record@1.0.22)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       tslib: 2.8.1
@@ -4686,15 +4686,15 @@ snapshots:
 
   '@livekit/mutex@1.1.1': {}
 
-  '@livekit/protocol@1.56.0':
+  '@livekit/protocol@1.54.2':
     dependencies:
       '@bufbuild/protobuf': 1.10.1
 
-  '@livekit/track-processors@0.8.2(patch_hash=nrs3oifdbxsn33how5n2437cdm)(@types/dom-mediacapture-transform@0.1.12)(livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22))':
+  '@livekit/track-processors@0.8.2(patch_hash=nrs3oifdbxsn33how5n2437cdm)(@types/dom-mediacapture-transform@0.1.12)(livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22))':
     dependencies:
       '@mediapipe/tasks-vision': 0.10.14
       '@types/dom-mediacapture-transform': 0.1.12
-      livekit-client: 2.26.3(@types/dom-mediacapture-record@1.0.22)
+      livekit-client: 2.26.0(@types/dom-mediacapture-record@1.0.22)
 
   '@mediapipe/tasks-vision@0.10.14': {}
 
@@ -6541,10 +6541,10 @@ snapshots:
 
   lines-and-columns@1.2.4: {}
 
-  livekit-client@2.26.3(@types/dom-mediacapture-record@1.0.22):
+  livekit-client@2.26.0(@types/dom-mediacapture-record@1.0.22):
     dependencies:
       '@livekit/mutex': 1.1.1
-      '@livekit/protocol': 1.56.0
+      '@livekit/protocol': 1.54.2
       '@types/dom-mediacapture-record': 1.0.22
       '@types/sdp-transform': 2.15.0
       events: 3.3.0
