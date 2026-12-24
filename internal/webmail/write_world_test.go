@@ -160,6 +160,15 @@ const siteURL = "https://teamup.example.test"
 // withDrive wires Drive, over the real object store, into the service.
 func (w *world) withDrive() *drive.Service {
 	w.t.Helper()
+	d, _, _ := w.storage()
+	w.svc.SetDrive(d, siteURL)
+	return d
+}
+
+// storage is Drive, the files service and the quota over the real object
+// store, wired as cmd/teamup wires them.
+func (w *world) storage() (*drive.Service, *files.Service, *quota.Service) {
+	w.t.Helper()
 	endpoint := os.Getenv("TEAMUP_TEST_MINIO_ENDPOINT")
 	if endpoint == "" {
 		w.t.Skip("set TEAMUP_TEST_MINIO_ENDPOINT to run the Drive tests against object storage")
@@ -190,8 +199,7 @@ func (w *world) withDrive() *drive.Service {
 	fs.SetQuota(q)
 	d := drive.NewService(w.pool, fs, q)
 	fs.SetDriveAccess(d)
-	w.svc.SetDrive(d, siteURL)
-	return d
+	return d, fs, q
 }
 
 // driveFile puts a file into a person's My files the way the browser does
