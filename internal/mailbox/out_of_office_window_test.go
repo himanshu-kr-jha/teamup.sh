@@ -8,12 +8,14 @@ package mailbox
 import (
 	"testing"
 	"time"
+	// The zones are in the test binary, so the test runs the same anywhere.
+	_ "time/tzdata"
 )
 
 func TestOutOfOfficeDaysAreThePersonsDays(t *testing.T) {
 	kolkata, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
-		t.Skip("no time zone data:", err)
+		t.Fatal(err)
 	}
 	from, to := vacationWindow("2026-12-22", "2026-12-26", kolkata)
 	if want := time.Date(2026, 12, 21, 18, 30, 0, 0, time.UTC); !from.Equal(want) {
@@ -31,7 +33,7 @@ func TestOutOfOfficeDaysAreThePersonsDays(t *testing.T) {
 	// A day the clocks change on is still the whole day.
 	london, err := time.LoadLocation("Europe/London")
 	if err != nil {
-		t.Skip("no time zone data:", err)
+		t.Fatal(err)
 	}
 	_, to = vacationWindow("2026-03-28", "2026-03-29", london)
 	if want := time.Date(2026, 3, 29, 22, 59, 59, 0, time.UTC); !to.Equal(want) {
