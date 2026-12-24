@@ -2236,6 +2236,9 @@ func (s *Service) pushToChannel(ctx context.Context, channelID, senderID uuid.UU
 	// A file on its own is a message with nothing to quote. A notification
 	// shows only text, so formatting marks are taken off.
 	body := plainText(msg.Content)
+	if msg.Kind == KindMailCard {
+		body = cardSummary(msg.Content)
+	}
 	if body == "" {
 		body = "Sent a file"
 	}
@@ -2288,9 +2291,10 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	var owner, channelID uuid.UUID
 	var createdAt time.Time
 	var deletedAt *time.Time
+	var kind string
 	err := s.db.QueryRow(ctx,
-		`SELECT user_id, channel_id, created_at, deleted_at FROM messages WHERE id = $1`, messageID).
-		Scan(&owner, &channelID, &createdAt, &deletedAt)
+		`SELECT user_id, channel_id, created_at, deleted_at, COALESCE(kind, 'user') FROM messages WHERE id = $1`, messageID).
+		Scan(&owner, &channelID, &createdAt, &deletedAt, &kind)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return apperrors.ErrNotFound
@@ -2302,6 +2306,11 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	}
 	if deletedAt != nil {
 		return apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
+	}
+	// A shared mail's card is what the mail said, and an event is what
+	// happened: neither is somebody's words to change.
+	if kind != "user" {
+		return apperrors.New(apperrors.CodeBadRequest, "only messages somebody wrote can be edited")
 	}
 	if time.Since(createdAt) > ChangeWindow {
 		return ErrPastEditWindow

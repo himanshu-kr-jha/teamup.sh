@@ -72,6 +72,10 @@ type Storage interface {
 	AttachmentObjectKey(orgID uuid.UUID, category, refID, filename string) string
 	RecordAttachment(ctx context.Context, rec files.AttachmentRecord) (*files.Attachment, error)
 	RequireParentAccess(ctx context.Context, orgID uuid.UUID, userID, category, refID string) error
+
+	// For mail (TeamUp Mail stage 6): writing bytes that pass through this
+	// server, a mail's attachment, under a key.
+	PutStored(ctx context.Context, key string, body io.Reader, size int64, contentType string) (int64, error)
 }
 
 // QuotaChecker is the storage quota's check (internal/quota), the same as

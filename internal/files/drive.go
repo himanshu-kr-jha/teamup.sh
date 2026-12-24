@@ -225,3 +225,35 @@ func (s *Service) OpenStored(ctx context.Context, key string) (io.ReadCloser, er
 	}
 	return obj, nil
 }
+
+// PutStored writes body under key, for bytes that pass through this server
+// rather than going up from a browser, such as a mail's attachment saved to
+// Drive or copied onto a task. size is -1 when it is not known; at most the
+// server's largest upload is written, and a body longer than that is
+// refused with nothing left behind. It answers the bytes stored.
+func (s *Service) PutStored(ctx context.Context, key string, body io.Reader, size int64, contentType string) (int64, error) {
+	if s.internal == nil {
+		return 0, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
+	}
+	limit := s.uploadLimit()
+	if size > limit {
+		return 0, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
+			"that file is %s; the largest this server accepts is %s", humanBytes(size), humanBytes(limit)))
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	// One byte more than the limit is read, so a body that is too long is
+	// noticed rather than cut short.
+	info, err := s.internal.PutObject(ctx, s.bucketName, key, io.LimitReader(body, limit+1), size,
+		minio.PutObjectOptions{ContentType: contentType})
+	if err != nil {
+		return 0, fmt.Errorf("store %s: %w", key, err)
+	}
+	if info.Size > limit {
+		s.removeObject(ctx, key)
+		return 0, apperrors.New(apperrors.CodeBadRequest, fmt.Sprintf(
+			"that file is larger than %s, the largest this server accepts", humanBytes(limit)))
+	}
+	return info.Size, nil
+}

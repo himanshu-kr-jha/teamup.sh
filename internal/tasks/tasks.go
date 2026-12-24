@@ -31,6 +31,7 @@ type Service struct {
 	logger      zerolog.Logger
 	notifier    Notifier
 	broadcaster Broadcaster
+	mailSources MailSources
 }
 
 func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
@@ -93,6 +94,10 @@ type Task struct {
 	// Can says what the caller who asked for this task may do to it. Nil when
 	// nobody asked in particular — an internal read rather than a board.
 	Can *Abilities `json:"can,omitempty"`
+	// MailSource is the mail the task was made from, as the caller who asked
+	// for the task's page may see it; absent for a task not made from a mail
+	// and on every other read.
+	MailSource *MailSource `json:"mailSource,omitempty"`
 }
 
 // Abilities is what one caller may do to one task.
@@ -804,6 +809,7 @@ func (s *Service) GetTaskFor(ctx context.Context, orgID, id, viewerID uuid.UUID,
 	if err := s.attachAbilities(ctx, orgID, viewerID, isOrgAdmin, page); err != nil {
 		return nil, err
 	}
+	s.attachMailSource(ctx, orgID, viewerID, &page[0])
 	return &page[0], nil
 }
 

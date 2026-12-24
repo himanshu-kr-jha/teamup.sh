@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -62,4 +63,73 @@ func (s *Service) OpenForMail(ctx context.Context, orgID, userID, id uuid.UUID) 
 		return nil, nil, err
 	}
 	return &MailFile{ID: it.ID, Name: it.Name, Size: it.SizeBytes, ContentType: it.ContentType}, body, nil
+}
+
+// SaveFromMail is Save to Drive for a mail's attachment (.scratch/mail/spec.md,
+// section 6): its bytes, streamed from the mail engine, become a new file
+// owned by the caller in a folder they may edit, checked as Save checks a
+// conversation's file. size is the attachment's size as the engine says it,
+// -1 when it does not; the quota is checked with it before any bytes move and
+// with the size stored when the item is recorded. The mail keeps its own
+// copy, so the bytes count twice (ADR 0004).
+func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid.UUID, filename, contentType string, size int64, body io.Reader) (*Item, error) {
+	if err := s.requireActive(ctx, orgID, userID); err != nil {
+		return nil, err
+	}
+	if err := s.RequireUploadInto(ctx, orgID, userID, parentID); err != nil {
+		return nil, err
+	}
+	name := driveNameFor(filename)
+	if s.quota != nil && size > 0 {
+		if err := s.quota.Check(ctx, orgID, userID, name, size); err != nil {
+			return nil, err
+		}
+	}
+	id := uuid.New()
+	key := s.store.DriveObjectKey(orgID, id, name)
+	stored, err := s.store.PutStored(ctx, key, body, size, contentType)
+	if err != nil {
+		return nil, err
+	}
+	// A file shown in place has to be what its name says, as an upload does.
+	if err := s.store.VerifyContent(ctx, key, name, stored, "saved"); err != nil {
+		s.removeBytes(ctx, key)
+		return nil, err
+	}
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		parent, err := lockFolder(ctx, tx, orgID, userID, parentID)
+		if err != nil {
+			return err
+		}
+		if s.quota != nil {
+			if err := s.quota.CheckTx(ctx, tx, orgID, userID, name, stored); err != nil {
+				return err
+			}
+		}
+		free, err := freeName(ctx, tx, parent.ID, name)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			id, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, free,
+			userID, key, truncate(contentTypeOr(contentType), 128), stored); err != nil {
+			return fmt.Errorf("drive: record a file saved from mail: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		s.removeBytes(ctx, key)
+		return nil, err
+	}
+	return s.itemFor(ctx, orgID, userID, id)
+}
+
+func contentTypeOr(t string) string {
+	if t == "" {
+		return "application/octet-stream"
+	}
+	return t
 }

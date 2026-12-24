@@ -44,7 +44,7 @@ func (tg *together) posted(w *world, ch uuid.UUID) []chat.Message {
 // cardOf reads the card a message carries.
 func cardOf(t *testing.T, m chat.Message) chat.MailCard {
 	t.Helper()
-	if m.Kind != chat.KindMailCard || m.Kind != "mail_card" {
+	if m.Kind != "mail_card" || chat.KindMailCard != "mail_card" {
 		t.Fatalf("a card is a message of kind mail_card: %q", m.Kind)
 	}
 	var c chat.MailCard
@@ -199,7 +199,7 @@ func TestSharedAttachmentsCountAgainstSharer(t *testing.T) {
 		if f.Filename != "report.pdf" || f.UploadedBy != w.asha || f.Size != int64(len(data)) {
 			t.Errorf("the chat file: %+v", f)
 		}
-		if len(m.Attachments) != 1 || m.Attachments[0].ID != f.ID {
+		if len(m.Attachments) != 1 || m.Attachments[0].ID != f.ID.String() {
 			t.Errorf("the card carries the file: %+v", m.Attachments)
 		}
 		if !sameBytes(tg.stored(w, f.Key), data) {
