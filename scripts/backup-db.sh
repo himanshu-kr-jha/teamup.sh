@@ -39,9 +39,10 @@ SIZE=$(stat -c %s "$DUMP")
 UPLOADED=NULL PROBLEM=NULL
 if [ -n "${FILES_BUCKET:-}" ]; then
   URL="https://$FILES_ENDPOINT/$FILES_BUCKET/_backups/teamup-db.dump"
-  # The key goes to curl on stdin, not as an argument anybody could list.
-  # S3 checks the upload against this checksum and refuses a damaged one.
-  code=$(printf 'user = "%s:%s"\n' "$FILES_ACCESS_KEY" "$FILES_SECRET_KEY" |
+  # The key, or the instance role's temporary one, goes to curl on stdin, not
+  # as an argument anybody could list. S3 checks the upload against this
+  # checksum and refuses a damaged one.
+  code=$(scripts/s3-curl-config.sh |
     curl -K - -s --max-time 900 -o /tmp/teamup-backup-upload.out -w '%{http_code}' \
       --aws-sigv4 "aws:amz:$FILES_REGION:s3" \
       -H "x-amz-content-sha256: $(sha256sum "$DUMP" | cut -d' ' -f1)" \

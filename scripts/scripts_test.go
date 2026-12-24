@@ -141,3 +141,33 @@ func TestAnActiveRecordingHoldsTheDeploy(t *testing.T) {
 		t.Errorf("a running recording holds the deploy, as a person in a call does: in_calls says %q", got)
 	}
 }
+
+// Without flock the lock is not taken, but it must still be marked as held:
+// test-services.sh up asks for it again from inside, and when it was not
+// marked the two scripts ran each other for ever.
+func TestWithoutFlockAnInnerAskGoesStraightOn(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"bash", "env", "git", "dirname", "true"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("no %s here", tool)
+		}
+		if err := os.Symlink(p, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "./with-test-lock.sh", "./with-test-lock.sh", "true")
+	cmd.Env = []string{"PATH=" + bin, "TEAMUP_TESTS_LOCK=" + filepath.Join(t.TempDir(), "lock")}
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("the inner ask never returned; it ran itself again and again:\n%.400s", out)
+	}
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if n := strings.Count(string(out), "flock is not installed"); n != 1 {
+		t.Fatalf("the note came %d times, want once: the inner ask should go straight on", n)
+	}
+}

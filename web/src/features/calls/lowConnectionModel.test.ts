@@ -11,7 +11,7 @@ import {
   pauseReasonOf,
   saveChoices,
   type Verdict,
-} from './lowConnection';
+} from './lowConnectionModel';
 
 /** Feeds a verdict every `step` ms from `from` for `ms`, and returns the time after. */
 function feed(watch: ReturnType<typeof createLinkWatch>, verdict: Verdict, from: number, ms: number, step = 1000) {

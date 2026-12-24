@@ -60,7 +60,7 @@ set -eu
 cd "$1"; CMD="$2"; PICK="$3"; VALUE="$4"
 set -a; . ./.env; set +a
 [ -n "${FILES_BUCKET:-}" ] || { echo "this server keeps its files on its own disk, so its backups are in $1/backups" >&2; exit 3; }
-s3() { printf "user = \"%s:%s\"\n" "$FILES_ACCESS_KEY" "$FILES_SECRET_KEY" | curl -K - -sS --aws-sigv4 "aws:amz:$FILES_REGION:s3" "$@"; }
+s3() { scripts/s3-curl-config.sh | curl -K - -sS --aws-sigv4 "aws:amz:$FILES_REGION:s3" "$@"; }
 BASE="https://$FILES_ENDPOINT/$FILES_BUCKET"
 s3 "$BASE/?versions&prefix=_backups/teamup-db.dump" > /tmp/teamup-backups.xml
 CHOSEN=$(python3 - "$CMD" "$PICK" "$VALUE" /tmp/teamup-backups.xml <<"PY"

@@ -407,6 +407,9 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                   <Field id="minioAccessKey" label="Access Key" value={formData.minioAccessKey} onChange={e => setFormData({...formData, minioAccessKey: e.target.value})} />
                   <Field id="minioSecretKey" label="Secret Key" type="password" value={formData.minioSecretKey} onChange={e => setFormData({...formData, minioSecretKey: e.target.value})} />
                 </div>
+                <p className="text-sm text-muted-foreground">
+                  On a server with an IAM role, such as an AWS EC2 instance profile, leave both keys empty and the role is used.
+                </p>
                 <Button type="button" variant="outline" onClick={() => testService('minio')} disabled={loading}>
                   {testResults.minio?.status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Test MinIO Connection'}
                 </Button>

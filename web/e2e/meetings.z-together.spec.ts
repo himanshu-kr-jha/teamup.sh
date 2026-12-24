@@ -602,7 +602,7 @@ test.describe('the new call features together', () => {
       await expect(badge(guest.page, idOf('alice'))).toHaveText('1', { timeout: 20_000 });
       await expect(guest.page.getByRole('button', { name: 'Pause notes' })).toHaveCount(0);
       // Olivia raises hers from the keyboard; the guest sees her second.
-      await olivia.page.keyboard.press('Control+Shift+H');
+      await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
       await expect(badge(guest.page, idOf('owner'))).toHaveText('2', { timeout: 20_000 });
       await expect(olivia.page.getByText('Pat Partner (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
       expect(await scrollsSideways(guest.page)).toBe(false);

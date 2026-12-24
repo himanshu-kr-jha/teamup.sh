@@ -33,7 +33,7 @@ import {
   recordingShown,
   recordingSize,
   stoppedText,
-} from './recording';
+} from './recordingModel';
 
 // ── what the call knows about its recording ──────────────────────────────
 

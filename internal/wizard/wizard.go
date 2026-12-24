@@ -16,9 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
+	"github.com/teamup/teamup/internal/storagecreds"
 
 	livekitproto "github.com/livekit/protocol/livekit"
 	livekit "github.com/livekit/server-sdk-go/v2"
@@ -58,8 +58,13 @@ type objectStore interface {
 type objectStoreFactory func(Data) (objectStore, error)
 
 func minioClientFor(data Data) (objectStore, error) {
+	// No key means the machine's IAM role, as the running app does.
+	creds, err := storagecreds.New(data.MinIOAccessKey, data.MinIOSecretKey)
+	if err != nil {
+		return nil, err
+	}
 	client, err := minio.New(data.MinIOHost(), &minio.Options{
-		Creds:  credentials.NewStaticV4(data.MinIOAccessKey, data.MinIOSecretKey, ""),
+		Creds:  creds,
 		Secure: data.MinIOSecure(),
 	})
 	if err != nil {
@@ -102,8 +107,8 @@ type Data struct {
 	CustomClientID     string `json:"customClientId,omitempty"`
 	CustomClientSecret string `json:"customClientSecret,omitempty"`
 	MinIOEndpoint      string `json:"minioEndpoint" validate:"required"`
-	MinIOAccessKey     string `json:"minioAccessKey" validate:"required"`
-	MinIOSecretKey     string `json:"minioSecretKey" validate:"required"`
+	MinIOAccessKey     string `json:"minioAccessKey"`
+	MinIOSecretKey     string `json:"minioSecretKey"`
 	MinIOBucket        string `json:"minioBucket" validate:"required"`
 	LiveKitURL         string `json:"livekitUrl" validate:"required,url"`
 	LiveKitAPIKey      string `json:"livekitApiKey" validate:"required"`

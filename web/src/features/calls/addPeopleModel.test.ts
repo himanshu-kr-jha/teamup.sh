@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endsTheCallForYou, incomingWording, namesList, outcomeMessage, withRinging, withoutRinging } from './addPeople';
+import { endsTheCallForYou, incomingWording, namesList, outcomeMessage, withRinging, withoutRinging } from './addPeopleModel';
 
 describe('ringing people into a call', () => {
   it('names who else is there, briefly', () => {

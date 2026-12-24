@@ -16,7 +16,7 @@ import { playSound, preloadSounds, type StopSound } from '@/shared/sounds';
 import { callsApi } from '@/shared/api/client';
 import { useActiveCall } from './ActiveCallProvider';
 import type { RingState } from './CallViewPage';
-import { incomingWording } from './addPeople';
+import { incomingWording } from './addPeopleModel';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { inTheCall, whoIsIn, type CallPerson } from './prejoin';
 import { WhoIsHere } from './WhoIsHere';
