@@ -5,7 +5,7 @@ import {
   Hash, Send, Paperclip, Smile, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, MoreVertical, Pencil, Trash2, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
   MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
-  HardDrive, Upload,
+  HardDrive, Upload, Bot,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -88,6 +88,10 @@ import { useStillChangeable } from './changeWindow';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
+import { FeedCard } from '@/features/feeds/FeedCard';
+import { authorKey, botActions, isBotMessage } from '@/features/feeds/botMessage';
+import type { BotAuthor, FeedCardData } from '@/features/feeds/types';
+import { PERMS, can } from '@/shared/permissions';
 
 interface Message {
   id: string;
@@ -113,9 +117,14 @@ interface Message {
   readCount?: number;
   /**
    * "user" for something somebody wrote, "event" for something that happened
-   * — a missed call, say. Absent on older messages, which are all "user".
+   * — a missed call, say, and "bot" for something a feed posted. Absent on
+   * older messages, which are all "user".
    */
   kind?: string;
+  /** Who a "bot" message is from. There is no person: its userId is the nil one. */
+  bot?: BotAuthor;
+  /** What a feed posted, drawn as a card. */
+  card?: FeedCardData;
   pending?: boolean;
   /**
    * The id it was drawn under while sending, kept once the server's id replaces
@@ -528,6 +537,22 @@ export function ChatPage() {
   }, [messages, messagesLoading, loadingOlder, reachedTheStart, loadOlder, reading, targetPending]);
 
   const activeChannel = channels.find((c) => c.id === channelId);
+  // A person's feed conversation shows events a feed posted: it is read-only,
+  // and has nobody to call, nobody to add and no settings of its own.
+  const isFeedConversation = activeChannel?.type === 'feed';
+  // Bot messages are deleted, at any time, by those who administer the
+  // conversation. Who that is in a channel is found from its members, and only
+  // when there is a bot message to delete, so other channels ask nothing.
+  const administersEverything = can(user, PERMS.channelsAll);
+  const mayNeedChannelRole =
+    !administersEverything && !!channelId && activeChannel?.type !== 'dm' && !isFeedConversation && messages.some(isBotMessage);
+  const { data: ownMembership } = useQuery({
+    queryKey: ['channel-members', channelId],
+    queryFn: () => channelsApi.listMembers(channelId!),
+    enabled: mayNeedChannelRole,
+  });
+  const ownRole = ownMembership?.data.find((m: any) => m.userId === user?.id)?.role;
+  const canDeleteBot = administersEverything || ownRole === 'owner' || ownRole === 'admin';
   const { statusOf, personOf } = usePresence();
   const jobTitleOf = useJobTitles();
   // A reaction payload only carries user ids. Availability covers everybody in
@@ -1167,14 +1192,17 @@ export function ChatPage() {
         ]
           .filter(Boolean)
           .join(' · ')
+      : isFeedConversation
+        ? 'Events from a feed. Read-only.'
       : activeChannel?.type === 'announcement'
         ? 'Announcements: only administrators can post'
         : `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`;
 
   // Each section with the latest message on top, so whatever is new is the
   // first thing in it, and conversations nobody writes in sink.
-  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm'));
-  const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm'));
+  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm' && c.type !== 'feed'));
+  // A feed's conversation is listed with the direct messages: it is addressed to you.
+  const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'));
 
   /**
    * Esc closes the open thread, or else the conversation, back to the list.
@@ -1270,7 +1298,7 @@ export function ChatPage() {
   // waits for the one before it, so each file goes up with its own progress.
   const dropQueue = useRef<Promise<void>>(Promise.resolve());
   const fileDrop = useFileDrop({
-    enabled: !!channelId && !selecting,
+    enabled: !!channelId && !selecting && !isFeedConversation,
     onFiles: (files) => {
       dropQueue.current = dropQueue.current.then(() => attachFiles(files));
     },
@@ -1357,6 +1385,8 @@ export function ChatPage() {
                                   className="absolute -bottom-0.5 -right-0.5 h-2 w-2"
                                 />
                               </span>
+                            ) : channel.type === 'feed' ? (
+                              <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
                             ) : channel.type === 'announcement' ? (
                               <Megaphone className="h-4 w-4 shrink-0 opacity-70" />
                             ) : (
@@ -1434,7 +1464,9 @@ export function ChatPage() {
                 <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="h-9 w-9" />
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                  {activeChannel?.type === 'announcement' ? (
+                  {isFeedConversation ? (
+                    <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
+                  ) : activeChannel?.type === 'announcement' ? (
                     <Megaphone className="h-5 w-5 text-primary" />
                   ) : (
                     <Hash className="h-5 w-5 text-primary" />
@@ -1458,16 +1490,18 @@ export function ChatPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Call"
-                title="Call. Your microphone is on; turn your camera on in the call if you want video."
-                disabled={!activeChannel || startingCall}
-                onClick={counterpartOnLeave ? () => setLeaveCallOpen(true) : startCall}
-              >
-                <Phone className="h-5 w-5" />
-              </Button>
+              {!isFeedConversation && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Call"
+                  title="Call. Your microphone is on; turn your camera on in the call if you want video."
+                  disabled={!activeChannel || startingCall}
+                  onClick={counterpartOnLeave ? () => setLeaveCallOpen(true) : startCall}
+                >
+                  <Phone className="h-5 w-5" />
+                </Button>
+              )}
               {counterpartOnLeave && (
                 <OnLeaveCallDialog
                   open={leaveCallOpen}
@@ -1477,15 +1511,17 @@ export function ChatPage() {
                 />
               )}
               <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Channel settings"
-                disabled={!activeChannel}
-                onClick={() => setShowSettings(true)}
-              >
-                <Settings className="h-5 w-5" />
-              </Button>
+              {!isFeedConversation && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Channel settings"
+                  disabled={!activeChannel}
+                  onClick={() => setShowSettings(true)}
+                >
+                  <Settings className="h-5 w-5" />
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1544,7 +1580,9 @@ export function ChatPage() {
                 <p className="text-sm">
                   {activeChannel?.type === 'dm'
                     ? `Say hello to ${activeChannel?.name ?? 'them'}.`
-                    : 'Be the first to say something.'}
+                    : isFeedConversation
+                      ? 'Events appear here as they arrive.'
+                      : 'Be the first to say something.'}
                 </p>
               </div>
             ) : (
@@ -1567,7 +1605,9 @@ export function ChatPage() {
                       This is the beginning of{' '}
                       {activeChannel?.type === 'dm'
                         ? `your conversation with ${activeChannel?.name ?? 'them'}`
-                        : activeChannel?.name
+                        : isFeedConversation
+                          ? `the events of ${activeChannel?.name ?? 'this feed'}`
+                          : activeChannel?.name
                           ? `#${activeChannel.name}`
                           : 'this conversation'}
                       .
@@ -1584,7 +1624,7 @@ export function ChatPage() {
                   // A run of messages from one person in quick succession
                   // reads as one turn in the conversation, so only the first
                   // carries their name and picture.
-                  const sameAuthor = previous?.userId === msg.userId;
+                  const sameAuthor = !!previous && authorKey(previous) === authorKey(msg);
                   const closeInTime =
                     previous != null &&
                     new Date(msg.createdAt).getTime() - new Date(previous.createdAt).getTime() < 5 * 60 * 1000;
@@ -1610,13 +1650,15 @@ export function ChatPage() {
                         grouped={sameAuthor && closeInTime && !newDay}
                         currentUserId={user?.id}
                         nameOf={nameOf}
+                        canDeleteBot={canDeleteBot}
                         selection={{
                           active: selecting,
                           selected: !!selected?.some((x) => x.id === msg.id),
                           start: () => startSelecting(msg),
                           toggle: () => toggleSelected(msg),
                         }}
-                        onOpenThread={() => setOpenThreadId(threadIdOf(msg))}
+                        // A feed's conversation is read-only, so there is nothing to reply to.
+                        onOpenThread={isFeedConversation ? undefined : () => setOpenThreadId(threadIdOf(msg))}
                         onToggleReaction={toggleReaction}
                         onPatch={patchMessage}
                         found={foundIds.includes(msg.id)}
@@ -1685,6 +1727,14 @@ export function ChatPage() {
                 Forward
               </Button>
             </div>
+          ) : isFeedConversation ? (
+            // Nothing is written here: the one line says why, in place of the message box.
+            <p
+              className="border-t border-border px-4 py-4 text-center text-sm text-muted-foreground"
+              data-testid="feed-readonly-note"
+            >
+              This conversation shows events from {activeChannel?.name ?? 'a feed'}. Mute it from its menu if it is too busy.
+            </p>
           ) : (
           <>
           {/* Message input */}
@@ -1986,6 +2036,7 @@ export function ChatPage() {
             nameOf={nameOf}
             onToggleReaction={toggleReaction}
             onPatch={patchMessage}
+            canDeleteBot={canDeleteBot}
             onSend={(content) => sendReply(openThreadId, content)}
             onClose={() => {
               setOpenThreadId(null);
@@ -2097,7 +2148,7 @@ function CallEvent({ message, isOwn }: { message: Message; isOwn: boolean }) {
   );
 }
 
-function MessageBubble({
+export function MessageBubble({
   message,
   isOwn,
   status,
@@ -2110,7 +2161,10 @@ function MessageBubble({
   onPatch,
   selection,
   found = false,
+  canDeleteBot = false,
 }: {
+  /** Whether the viewer administers this conversation, and so may delete what a feed posted. */
+  canDeleteBot?: boolean;
   /** Found by search or linked to: lit for a few seconds, and focusable so it is announced. */
   found?: boolean;
   /**
@@ -2144,6 +2198,9 @@ function MessageBubble({
   const pills = summariseReactions(message.reactions, currentUserId);
 
   const deleted = !!message.deletedAt;
+  // Something a feed posted. Never somebody's own, and shown as a card when it has one.
+  const bot = isBotMessage(message) ? message.bot ?? { name: message.userName, feedId: null } : undefined;
+  const cardShown = !!bot && !!message.card && !deleted;
   const time = new Date(message.createdAt).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
@@ -2250,6 +2307,14 @@ function MessageBubble({
         {!isOwn &&
           (grouped ? (
             <div className="w-8 shrink-0" aria-hidden="true" />
+          ) : bot ? (
+            // A feed is not a person: a robot, with no picture of anybody and no presence.
+            <div
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
+              data-testid="bot-avatar"
+            >
+              <Bot className="h-4 w-4" aria-hidden="true" />
+            </div>
           ) : (
             <div className="relative shrink-0">
               <PersonAvatar userId={message.userId} name={message.userName} src={message.userAvatar} />
@@ -2265,17 +2330,26 @@ function MessageBubble({
         <div
           className={cn(
             'flex min-w-0 flex-col sm:max-w-[75%]',
-            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start'
+            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start',
+            // A card has a width of its own to fill, not the width of its words.
+            cardShown && 'w-full'
           )}
         >
           {!isOwn && !grouped && (
-            <p className="mb-1 px-1 text-xs font-medium text-muted-foreground">{message.userName}</p>
+            <p className="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+              {bot ? bot.name : message.userName}
+              {bot && (
+                <span className="rounded border border-border px-1 text-[0.65rem] font-semibold uppercase tracking-wide">
+                  Bot
+                </span>
+              )}
+            </p>
           )}
 
           {/* The positioning context for the timestamp below, so it stays
               level with the bubble rather than being pushed down the side of
               whatever reactions are underneath it. */}
-          <div className="relative flex min-w-0 max-w-full items-end gap-1">
+          <div className={cn('relative flex min-w-0 max-w-full items-end gap-1', cardShown && 'w-full')}>
             {/* The menu sits on the side the message came from, so it never
                 covers the text. */}
             {isOwn && !deleted && (
@@ -2304,10 +2378,13 @@ function MessageBubble({
                 'w-fit min-w-0 max-w-full break-anywhere rounded-2xl px-3.5 py-2 text-sm shadow-sm',
                 deleted
                   ? 'border border-dashed border-border bg-transparent italic text-muted-foreground'
+                  : cardShown
+                    ? // The card is its own bubble, with its coloured edge.
+                      'w-full max-w-md bg-transparent p-0 shadow-none'
                   : isOwn
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-foreground',
-                !grouped && !deleted && (isOwn ? 'rounded-tr-sm' : 'rounded-tl-sm'),
+                !grouped && !deleted && !cardShown && (isOwn ? 'rounded-tr-sm' : 'rounded-tl-sm'),
                 message.pending && 'opacity-60'
               )}
               data-testid="message"
@@ -2358,7 +2435,12 @@ function MessageBubble({
                       Forwarded
                     </p>
                   )}
-                  {message.content && <MessageText content={message.content} isOwn={isOwn} />}
+                  {cardShown ? (
+                    // Drawn as text by the card, never through the Markdown renderer.
+                    <FeedCard card={message.card!} messageAt={message.createdAt} />
+                  ) : (
+                    message.content && <MessageText content={message.content} isOwn={isOwn} />
+                  )}
                   {message.attachments?.length > 0 && (
                     <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
                       {message.attachments.map((a: any) => (
@@ -2387,12 +2469,15 @@ function MessageBubble({
             {!isOwn && !deleted && (
               <MessageMenu
                 canEdit={false}
-                canDelete={false}
+                // A feed's message is deleted at any time by those who administer the
+                // conversation, with none of the three-minute window of a person's own.
+                canDelete={bot ? botActions(canDeleteBot).canDelete : false}
+                onDelete={bot && canDeleteBot ? remove : undefined}
                 onReply={onOpenThread}
                 onShowReads={() => setShowingReads(true)}
                 content={message.content}
                 attachments={message.attachments}
-                from={isOwn ? false : message.userName}
+                from={isOwn ? false : bot ? bot.name : message.userName}
                 onForward={forward && !message.pending ? () => forward(message) : undefined}
                 onSelectMessages={selectable ? selection!.start : undefined}
               />
@@ -2770,7 +2855,10 @@ function ThreadPanel({
   onSend,
   onClose,
   foundId,
+  canDeleteBot = false,
 }: {
+  /** Whether the viewer administers the conversation, and so may delete what a feed posted. */
+  canDeleteBot?: boolean;
   /** A reply found by search: the thread opens at it, and it is lit for a few seconds. */
   foundId?: string;
   rootId: string;
@@ -2892,6 +2980,7 @@ function ThreadPanel({
               grouped={false}
               currentUserId={currentUserId}
               nameOf={nameOf}
+              canDeleteBot={canDeleteBot}
               onToggleReaction={onToggleReaction}
               onPatch={onPatch}
             />
@@ -2904,7 +2993,7 @@ function ThreadPanel({
             </div>
             {replies.map((reply, i) => {
               const previous = replies[i - 1];
-              const sameAuthor = previous?.userId === reply.userId;
+              const sameAuthor = !!previous && authorKey(previous) === authorKey(reply);
               const closeInTime =
                 previous != null &&
                 new Date(reply.createdAt).getTime() - new Date(previous.createdAt).getTime() <
@@ -2919,6 +3008,7 @@ function ThreadPanel({
                   grouped={sameAuthor && closeInTime}
                   currentUserId={currentUserId}
                   nameOf={nameOf}
+                  canDeleteBot={canDeleteBot}
                   onToggleReaction={onToggleReaction}
                   onPatch={onPatch}
                   found={lit === reply.id}

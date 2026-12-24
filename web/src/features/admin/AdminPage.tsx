@@ -25,6 +25,7 @@ import {
   Gauge,
   HardDrive,
   Palmtree,
+  Radio,
   Search,
   X,
   Video,
@@ -41,6 +42,7 @@ import { CallRecordingTab } from './CallRecordingTab';
 import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
+import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
 import { StorageTab } from './StorageTab';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
@@ -96,6 +98,7 @@ export function AdminPage() {
     notes: can(user, PERMS.notesSettings),
     leave: can(user, PERMS.leaveApprove),
     storage: can(user, PERMS.storage),
+    feeds: can(user, PERMS.channelsAll),
   };
   const mayAnything = Object.values(may).some(Boolean);
   // Somebody who runs a team can manage that team without administering the
@@ -137,6 +140,7 @@ export function AdminPage() {
           {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
           <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
           {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
+          {may.feeds && <TabsTrigger value="feeds"><Radio className="mr-2 h-4 w-4" />Feeds</TabsTrigger>}
           {may.settings && <TabsTrigger value="system"><Gauge className="mr-2 h-4 w-4" />System</TabsTrigger>}
         </ScrollTabsList>
         </div>
@@ -212,6 +216,11 @@ export function AdminPage() {
                 )
               }
             />
+          </TabsContent>
+        )}
+        {may.feeds && (
+          <TabsContent value="feeds" className="p-4 md:p-6">
+            <FeedsAdminTab />
           </TabsContent>
         )}
         {may.settings && (
