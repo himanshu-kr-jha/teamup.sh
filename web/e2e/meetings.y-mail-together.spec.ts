@@ -322,7 +322,7 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     }
 
     const { page } = await as(ASHA);
-    await page.goto('/settings');
+    await page.goto('/settings?tab=mail');
     const card = page.getByTestId('mail-card');
     const reply = card.getByRole('switch', { name: 'Automatic reply', exact: true });
     await expect(reply).toBeChecked();
@@ -339,7 +339,7 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     // The same screen on a phone, light and dark.
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as(ASHA, { phone: 'android', width: 360, height: 800, theme });
-      await phone.page.goto('/settings');
+      await phone.page.goto('/settings?tab=mail');
       const phoneCard = phone.page.getByTestId('mail-card');
       await expect(phoneCard.getByTestId('ooo-from-leave')).toBeVisible();
       await phoneCard.getByTestId('ooo-from-leave').scrollIntoViewIfNeeded();
