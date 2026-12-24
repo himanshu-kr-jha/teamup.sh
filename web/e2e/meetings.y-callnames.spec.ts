@@ -260,10 +260,17 @@ test.describe('a guest in the call sees it renamed', () => {
       // leaves first, so that nothing is still reconnecting once the filter has run.
       await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
+      // Coming back online, LiveKit's client can also be handed the answer to an offer
+      // it made before the drop, after it has already settled the connection again; it
+      // logs "unable to set answer" and its own promise throws "Called in wrong state:
+      // stable", and the call carries on (CI, 25 December). Only these exact notices go.
       guest.problems.splice(
         0,
         guest.problems.length,
-        ...guest.problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected/.test(p))
+        ...guest.problems.filter(
+          (p) =>
+            !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected|\[console\] unable to set answer |Failed to set remote answer sdp: Called in wrong state: stable/.test(p)
+        )
       );
     } finally {
       await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
