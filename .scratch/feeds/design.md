@@ -1210,3 +1210,13 @@ The scripts builder codes against section 3.1's responses and may test `teamup-n
   New card kinds (`pull`) and Tekton's richer card are additions the web already falls back from (unknown kind renders plain).
 - Stage 3 (one thread per change): every card already carries `changeKey`, and `chat.BotPost.ReplyTo` already exists; stage 3 adds the lookup of a conversation's thread root by change key and a `chat.UpdateBotCard` for the root's status badge.
 - Stage 4 (filters and personal feeds): filters are a new `feeds.filters JSONB` column read where choosing happens (section 4.6); personal feeds reuse `feed_inboxes` and the person destination.
+
+## 11. Owner's answers (24 December 2026)
+
+The owner confirmed every assumption this design makes:
+
+1. A High or Critical scan result is an amber warning in the channel and notifies nobody; only a scan that failed to run notifies phones.
+2. A feed to a person gives each person one read-only conversation per feed, named after it; a team feed gives every member theirs.
+3. The same rule everywhere: only failures and rollbacks notify phones, to people and teams as to channels; other events raise the unread badge only.
+4. A deploy that gives up because people stayed in calls posts `deploy.failed` with that reason, and notifies.
+5. Channel admins and organization admins may delete a bot message at any time; people's own messages keep the three-minute window.
