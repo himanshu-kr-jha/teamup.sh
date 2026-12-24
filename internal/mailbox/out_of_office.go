@@ -2,10 +2,12 @@ package mailbox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,7 +34,7 @@ const (
 
 const (
 	dayLayout   = "2006-01-02"
-	maxOOOWords = 20000
+	maxOOOWords = 5000
 	maxSubject  = 200
 )
 
@@ -45,6 +47,20 @@ type OutOfOffice struct {
 	EndsOn   string `json:"endsOn"`
 	Subject  string `json:"subject"`
 	Body     string `json:"body"`
+}
+
+// MarshalJSON writes a person who never had an automatic reply with source
+// null, as the settings screen reads it.
+func (o OutOfOffice) MarshalJSON() ([]byte, error) {
+	type plain OutOfOffice
+	out := struct {
+		plain
+		Source *string `json:"source"`
+	}{plain: plain(o)}
+	if o.Source != "" {
+		out.Source = &o.Source
+	}
+	return json.Marshal(out)
 }
 
 type oooRow struct {
@@ -96,7 +112,7 @@ func (s *Service) OutOfOffice(ctx context.Context, orgID, userID uuid.UUID) (Out
 	}
 	r, err := scanOOO(s.db.QueryRow(ctx, `SELECT `+oooColumns+` FROM mail_out_of_office WHERE user_id = $1`, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return OutOfOffice{Source: SourceManual}, nil
+		return OutOfOffice{}, nil
 	}
 	if err != nil {
 		return OutOfOffice{}, err
@@ -125,8 +141,8 @@ func (s *Service) SetOutOfOffice(ctx context.Context, orgID, userID uuid.UUID, i
 	if len([]rune(in.Subject)) > maxSubject {
 		return OutOfOffice{}, refuse("Keep the subject under 200 characters.")
 	}
-	if len(in.Body) > maxOOOWords {
-		return OutOfOffice{}, refuse("Keep the message shorter.")
+	if utf8.RuneCountInString(in.Body) > maxOOOWords {
+		return OutOfOffice{}, refuse("Keep the message to 5000 characters.")
 	}
 	var saved OutOfOffice
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
@@ -144,7 +160,7 @@ func (s *Service) SetOutOfOffice(ctx context.Context, orgID, userID uuid.UUID, i
 		}
 		if !in.On {
 			if !have {
-				saved = OutOfOffice{Source: SourceManual}
+				saved = OutOfOffice{}
 				return nil
 			}
 			// Off keeps what was there, with any new words.
