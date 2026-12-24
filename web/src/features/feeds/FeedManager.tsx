@@ -62,6 +62,8 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
     try {
       await feedsApi.sendTest(feed.id);
       toast.success('Test event sent');
+      // The row's "Last event" moves too, or it would still say "No events yet".
+      void queryClient.invalidateQueries({ queryKey: ['feeds'] });
       void queryClient.invalidateQueries({ queryKey: ['feed-events', feed.id] });
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not send a test event.'));
@@ -165,7 +167,14 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
         onDone={done}
       />
 
-      <FeedEvents feed={dialog?.kind === 'events' ? dialog.feed : null} onClose={() => setDialog(null)} />
+      <FeedEvents
+        feed={dialog?.kind === 'events' ? dialog.feed : null}
+        onClose={() => {
+          setDialog(null);
+          // What arrived while the events were open shows in the row as well.
+          void queryClient.invalidateQueries({ queryKey: ['feeds'] });
+        }}
+      />
 
       <FormDialog
         open={dialog?.kind === 'replace'}

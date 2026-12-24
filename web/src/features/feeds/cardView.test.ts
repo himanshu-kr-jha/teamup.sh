@@ -187,6 +187,14 @@ describe('viewOf rows', () => {
     expect(viewOf({ ...base, url: 'javascript:alert(1)' }).url).toBeUndefined();
   });
 
+  it('does not say the project twice when the title is the project', () => {
+    // A CloudEvent with no title falls back to its subject, often the project itself.
+    const argo = viewOf({ ...base, source: 'cloudevents', title: 'billing-api', project: 'billing-api' });
+    expect(argo.project).toBeUndefined();
+    expect(argo.title).toBe('billing-api');
+    expect(viewOf({ ...base, title: 'Applied 3 migrations', project: 'billing-api' }).project).toBe('billing-api');
+  });
+
   it('has a label for the status badge', () => {
     expect(viewOf({ ...base, status: 'failure' }).statusLabel).toBe('Failed');
     expect(viewOf({ ...deployDone, event: 'rollback.done' }).statusLabel).toBe('Rolled back');

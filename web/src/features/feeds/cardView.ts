@@ -129,7 +129,8 @@ export function viewOf(card: FeedCardData): CardView {
     kind,
     tone,
     statusLabel: tone === 'rollback' ? 'Rolled back' : STATUS_LABEL[card.status] ?? 'Info',
-    project: card.project || undefined,
+    // A title that is the project (a CloudEvent's subject, say) would read "billing-api: billing-api".
+    project: card.project && card.project !== card.title ? card.project : undefined,
     title: card.title,
     rows,
     text: card.text || undefined,

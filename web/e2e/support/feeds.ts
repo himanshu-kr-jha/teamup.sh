@@ -1,0 +1,161 @@
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect } from '@playwright/test';
+import type { Api } from './api';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const TESTDATA = path.join(ROOT, 'internal', 'feeds', 'testdata');
+export const TEAMUP_NOTIFY = path.join(ROOT, 'scripts', 'teamup-notify');
+
+/** One of the real-shaped payloads the Go reader tests use: the headers a tool sends and its body. */
+export interface Fixture {
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+export function fixture(name: string): Fixture {
+  return JSON.parse(readFileSync(path.join(TESTDATA, `${name}.json`), 'utf8'));
+}
+
+export interface MadeFeed {
+  feed: { id: string; name: string; urlHint: string; events: string[] };
+  url: string;
+  secret?: string;
+}
+
+/** Makes a feed through the API, as whoever `api` is signed in as. */
+export function createFeed(
+  api: Api,
+  body: { name: string; destination: { type: 'channel' | 'person' | 'team'; id: string }; project?: string; events?: string[] }
+): Promise<MadeFeed> {
+  return api.post<MadeFeed>('/feeds', body);
+}
+
+export interface HookAnswer {
+  status: number;
+  body: { id?: string; state?: string; duplicate?: boolean; error?: string };
+}
+
+/**
+ * Posts to a feed's address the way a tool does: no session, no cookies, only
+ * the URL and what the tool itself sends. Node's fetch, not the browser's.
+ */
+export async function postToHook(url: string, payload: Fixture | { body: unknown; headers?: Record<string, string> }): Promise<HookAnswer> {
+  const headers = { 'Content-Type': 'application/json', ...(payload.headers ?? {}) };
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload.body) });
+  const text = await res.text();
+  let body: HookAnswer['body'];
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    body = { error: text };
+  }
+  return { status: res.status, body };
+}
+
+/** A CloudEvent fixture with its id replaced, so it is a new delivery to a feed that has seen the original. */
+export function withCloudEventId(f: Fixture, id: string): Fixture {
+  const headers = { ...f.headers };
+  if (headers['Ce-Id'] !== undefined) headers['Ce-Id'] = id;
+  const body = headers['Ce-Id'] !== undefined ? f.body : { ...(f.body as Record<string, unknown>), id };
+  return { headers, body };
+}
+
+export interface NotifyRun {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Runs scripts/teamup-notify as a deploy script on a VM would: the feed's URL in
+ * the environment, and no config file of this machine's read by accident.
+ */
+export function teamupNotify(args: string[], env: { url: string; secret?: string }): Promise<NotifyRun> {
+  return new Promise((resolve) => {
+    execFile(
+      TEAMUP_NOTIFY,
+      args,
+      {
+        env: {
+          PATH: process.env.PATH ?? '/usr/bin:/bin',
+          HOME: process.env.HOME ?? '/tmp',
+          TEAMUP_NOTIFY_URL: env.url,
+          ...(env.secret ? { TEAMUP_NOTIFY_SECRET: env.secret } : {}),
+          TEAMUP_NOTIFY_CONFIG: '/dev/null',
+        },
+        timeout: 60_000,
+      },
+      (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+        resolve({ code, stdout, stderr });
+      }
+    );
+  });
+}
+
+export interface BotMessage {
+  id: string;
+  kind: string;
+  userId: string;
+  userName: string;
+  content: string;
+  bot: { name: string; feedId: string | null };
+  card: { kind: string; event: string; status: string; title: string; project?: string; alert: boolean; [k: string]: unknown };
+}
+
+/** The bot messages of a conversation, oldest first, as `api`'s person reads them. */
+export async function botMessages(api: Api, channelId: string): Promise<BotMessage[]> {
+  const page = await api.get<{ messages: BotMessage[] }>(`/channels/${channelId}/messages`);
+  return (page.messages ?? []).filter((m) => m.kind === 'bot');
+}
+
+export interface FeedEventRecord {
+  id: string;
+  state: 'pending' | 'delivered' | 'skipped' | 'failed';
+  lastError: string;
+  test: boolean;
+  card: { event: string };
+}
+
+/**
+ * Waits for the worker to be done with an event: delivered, or failed. Once it
+ * is, its message has been posted and any alert written, so what nobody was told
+ * can be asserted without waiting on a clock.
+ */
+export async function waitForDelivery(api: Api, feedId: string, eventId: string): Promise<FeedEventRecord> {
+  let found: FeedEventRecord | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { events } = await api.get<{ events: FeedEventRecord[] }>(`/feeds/${feedId}/events`);
+        found = events.find((e) => e.id === eventId);
+        return found?.state ?? 'not listed';
+      },
+      { message: `event ${eventId} of feed ${feedId} to be delivered`, timeout: 30_000 }
+    )
+    .toBe('delivered');
+  return found!;
+}
+
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: { kind?: string; channelId?: string; messageId?: string; url?: string } | null;
+}
+
+/** The feed alerts in `api`'s person's bell about one message. */
+export async function feedAlertsAbout(api: Api, messageId: string): Promise<Notification[]> {
+  const { notifications } = await api.get<{ notifications: Notification[] }>('/notifications?limit=200');
+  return (notifications ?? []).filter((n) => n.type === 'feed.alert' && n.data?.messageId === messageId);
+}
+
+/** A person's own conversation with a feed, as their channel list has it. */
+export async function feedConversation(api: Api, feedName: string): Promise<{ id: string; name: string } | undefined> {
+  const { channels } = await api.get<{ channels: Array<{ id: string; type: string; name: string }> }>('/channels');
+  return channels.find((c) => c.type === 'feed' && c.name === feedName);
+}

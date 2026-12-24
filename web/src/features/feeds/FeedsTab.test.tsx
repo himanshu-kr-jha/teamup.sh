@@ -113,6 +113,19 @@ describe('Feeds tab in channel settings', () => {
     expect(feedsApi.sendTest).toHaveBeenCalledWith('f1');
   });
 
+  it('after Send test the row shows its last event, not "No events yet"', async () => {
+    feedsApi.list
+      .mockReturnValueOnce(ok({ feeds: [feed()] }))
+      .mockReturnValue(ok({ feeds: [feed({ lastEventAt: new Date().toISOString() })] }));
+    feedsApi.sendTest.mockReturnValue(ok({ event: {} }));
+    const host = await render(<FeedsTab channel={channel} />);
+    expect(host.textContent).toContain('No events yet');
+    await click(byText('button', 'Send test', host));
+    await settle();
+    expect(host.textContent).not.toContain('No events yet');
+    expect(host.textContent).toContain('Last event');
+  });
+
   it('Delete asks first, and only then deletes', async () => {
     feedsApi.list.mockReturnValue(ok({ feeds: [feed()] }));
     feedsApi.remove.mockReturnValue(Promise.resolve({}));
