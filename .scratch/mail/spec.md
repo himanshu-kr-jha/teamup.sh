@@ -175,6 +175,7 @@ Found while building stage 5, against v1.3.1 (23 December 2026, tried by hand on
 Found while building stage 6, against v1.3.1 (24 December 2026, tried by hand on test slot 6):
 
 - `VacationResponse/set` on the account's `singleton` takes `fromDate` and `toDate` as UTC date-times (`2026-12-24T00:00:00Z`); between them the engine answers each outside sender once (a second message from the same sender the same day got no reply), and none once `toDate` has passed or `isEnabled` is false.
+- The automatic reply is the engine's `managed` Sieve script, and it counts in the account's `usedDiskQuota` (about 600 bytes); turning the reply off leaves the script, inactive, still counted, so an account with no mail can store more than nothing. Turning mailboxes off therefore asks whether any account holds a message (`Email/query`), not whether it stores any bytes.
 - The automatic reply goes out from the account's main address with the subject and text as set; Mailpit shows its text part base64-encoded.
 - An attachment's bytes stream from `/jmap/download/{accountId}/{blobId}/{name}` with their decoded length as `Content-Length`, so a copy into the bucket is one `PutObject` of a known size.
 - A JMAP email id stays the same when the message moves between folders (moved to Archive by hand, the task's link then said `archive` with the same conversation), so `task_mail_sources.email_id` finds the message after a move; the Message-ID is kept beside it in case a mail app copies rather than moves.

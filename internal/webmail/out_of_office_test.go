@@ -252,3 +252,30 @@ func TestEditedWordingIsSent(t *testing.T) {
 		t.Error("the edited leave-made reply stayed after the leave was cancelled")
 	}
 }
+
+// An automatic reply leaves the engine's managed Sieve script behind, which
+// counts in what the account stores even once the reply is off; it is not
+// mail, so it never keeps mailboxes from being turned off.
+func TestAutomaticReplyDoesNotHoldMailboxesOn(t *testing.T) {
+	w := newLeaveWorld(t)
+	away := OutOfOffice{On: true, StartsOn: day(-1), EndsOn: day(1), Subject: subject("Away"), Body: "Back soon."}
+	w.writeAway(w.asha, away)
+	away.On = false
+	w.writeAway(w.asha, away)
+	// Everybody's mail goes, as people emptying their mailboxes would.
+	for _, who := range []uuid.UUID{w.mia, w.asha, w.ravi} {
+		acc := w.accountID(who)
+		ids, err := w.engine.EmailIDs(w.ctx(), acc, nil, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ids) > 0 {
+			if err := w.engine.DestroyEmails(w.ctx(), acc, ids); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.boxes.TurnOff(w.ctx(), w.org.ID, w.mia); err != nil {
+		t.Errorf("mailboxes with no mail turn off, automatic reply or not: %v", err)
+	}
+}
