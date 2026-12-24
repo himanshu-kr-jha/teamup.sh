@@ -39,9 +39,12 @@ esac
 if [ "${TEAMUP_TESTS_LOCK_HELD:-}" = "$LOCK" ]; then
   exec "$@"
 fi
+# Marked as held before either way of running: without flock, something the
+# command starts that asks for the lock again (test-services.sh up does) would
+# otherwise come back here, run itself again, and never stop.
+export TEAMUP_TESTS_LOCK_HELD="$LOCK"
 if ! command -v flock >/dev/null 2>&1; then
   echo "note: flock is not installed, so this run does not wait for others using the test services." >&2
   exec "$@"
 fi
-export TEAMUP_TESTS_LOCK_HELD="$LOCK"
 exec flock "$LOCK" "$@"
