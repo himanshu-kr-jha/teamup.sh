@@ -6,6 +6,7 @@ package webmail
 // keeps its attachment, so the bytes count twice (ADR 0004).
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -157,6 +158,36 @@ func TestSaveRefusedIntoFolderYouCannotEdit(t *testing.T) {
 		SaveBody{AttachmentIDs: []string{att.ID}, FolderID: uuid.New()})
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
 		t.Errorf("a folder that is not there is refused: %d %s", rec.Code, rec.Body)
+	}
+	if after := tg.used(w, w.asha); after != before {
+		t.Errorf("nothing counted: %d, was %d", after, before)
+	}
+}
+
+// A file that is not what its name says is not saved, and the refusal says
+// what was saved before it (nothing, here).
+func TestRefusedFileSavesNothing(t *testing.T) {
+	w := newWorld(t)
+	tg := w.withTogether()
+	e := w.deliver(w.asha, "png-fake.eml", mailtest.EML{})
+	att, _ := w.attachmentOf(w.asha, e, "photo.png")
+	folder := tg.myFiles(w, w.asha)
+	before := tg.used(w, w.asha)
+
+	rec := w.raw(w.asha, http.MethodPost, w.messagePath(w.asha, e.ID)+"/attachments/save", SaveBody{AttachmentIDs: []string{att.ID}, FolderID: folder})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a picture that is not one is refused: %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Saved []struct {
+			ID uuid.UUID `json:"id"`
+		} `json:"saved"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Saved) != 0 {
+		t.Errorf("the refusal says nothing was saved: %s", rec.Body)
+	}
+	if items := w.driveItems(folder); len(items) != 0 {
+		t.Errorf("nothing was saved: %+v", items)
 	}
 	if after := tg.used(w, w.asha); after != before {
 		t.Errorf("nothing counted: %d, was %d", after, before)

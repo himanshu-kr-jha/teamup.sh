@@ -234,3 +234,35 @@ func TestSharedAttachmentsCountAgainstSharer(t *testing.T) {
 	w.must(http.StatusNotFound, w.asha, http.MethodPost, w.messagePath(w.asha, e.ID)+"/share",
 		ShareBody{ChannelIDs: []uuid.UUID{sales}, AttachmentIDs: []string{"99"}}, nil)
 }
+
+// Each conversation's card goes with its files or not at all: a file that is
+// not what its name says is refused before any card is posted, and leaves no
+// copy behind.
+func TestRefusedFileSharesNothing(t *testing.T) {
+	w := newWorld(t)
+	tg := w.withTogether()
+	sales := w.channel("Sales", w.asha, w.ravi)
+	ops := w.channel("Ops", w.asha, w.mia)
+	e := w.deliver(w.asha, "png-fake.eml", mailtest.EML{})
+	att, _ := w.attachmentOf(w.asha, e, "photo.png")
+
+	rec := w.raw(w.asha, http.MethodPost, w.messagePath(w.asha, e.ID)+"/share", ShareBody{ChannelIDs: []uuid.UUID{sales, ops}, AttachmentIDs: []string{att.ID}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a picture that is not one is refused: %d %s", rec.Code, rec.Body)
+	}
+	for _, ch := range []uuid.UUID{sales, ops} {
+		if n := len(tg.posted(w, ch)); n != 0 {
+			t.Errorf("a card was posted without its file in %s: %d", ch, n)
+		}
+		if f := w.filesOn("chat", ch); len(f) != 0 {
+			t.Errorf("a copy was left behind in %s: %+v", ch, f)
+		}
+	}
+	var out struct {
+		SharedTo []uuid.UUID `json:"sharedTo"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if len(out.SharedTo) != 0 {
+		t.Errorf("the refusal says it went nowhere: %+v", out.SharedTo)
+	}
+}

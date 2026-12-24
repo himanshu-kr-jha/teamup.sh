@@ -300,6 +300,11 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     first.setDate(first.getDate() + ((8 - first.getDay()) % 7 || 7));
     const last = new Date(first);
     last.setDate(last.getDate() + 2);
+    // Leave asked for in the future is counted against this year's allowance, and in the last days of December
+    // next week is next year's, so this skips on those days, as the leave specs do (meetings.y-leaveapprove.spec.ts).
+    // A past week is no stand-in: past leave is recorded, not asked for, and makes no automatic reply.
+    test.skip(first.getFullYear() !== new Date().getFullYear() || last.getFullYear() !== new Date().getFullYear(),
+      'no future week is left in this year to ask for leave in');
 
     // Asha asks; her organization's owner approves. Mail is not needed to do either.
     const asha = await apiAs(ASHA);

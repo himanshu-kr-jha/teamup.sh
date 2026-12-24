@@ -172,9 +172,9 @@ func TestOneReplyPerSender(t *testing.T) {
 func TestNoReplyAfterLeaveEnded(t *testing.T) {
 	w := newLeaveWorld(t)
 	w.leaveFor(w.asha, day(-4), day(-1))
-	away := w.reply(w.asha)
-	if away.Source != "leave" || away.EndsOn != day(-1) {
-		t.Fatalf("the leave made no reply for its dates: %+v", away)
+	// Leave that is over makes no reply at all (coordinator's decision, 24 December 2026).
+	if away := w.reply(w.asha); away.On || away.Source != "" {
+		t.Fatalf("leave that ended yesterday made a reply: %+v", away)
 	}
 	mp := mailtest.Mailpit(t)
 	sender := outsider()
@@ -277,5 +277,88 @@ func TestAutomaticReplyDoesNotHoldMailboxesOn(t *testing.T) {
 	}
 	if err := w.boxes.TurnOff(w.ctx(), w.org.ID, w.mia); err != nil {
 		t.Errorf("mailboxes with no mail turn off, automatic reply or not: %v", err)
+	}
+}
+
+// One automatic reply at a time, and it follows the current or the next
+// approved leave (coordinator's decision, 24 December 2026): leave approved
+// later for later days does not take it over.
+func TestLaterLeaveKeepsTheEarlierReply(t *testing.T) {
+	w := newLeaveWorld(t)
+	w.leaveFor(w.asha, day(0), day(2))
+	w.leaveFor(w.asha, day(6), day(7))
+	if away := w.reply(w.asha); away.Source != "leave" || !away.On || away.StartsOn != day(0) || away.EndsOn != day(2) {
+		t.Errorf("the reply follows the leave that comes first: %+v", away)
+	}
+}
+
+// Leave recorded for days already past leaves the current reply alone.
+func TestBackdatedLeaveLeavesTheCurrentReply(t *testing.T) {
+	w := newLeaveWorld(t)
+	w.leaveFor(w.asha, day(0), day(2))
+	w.leaveFor(w.asha, day(-8), day(-6))
+	if away := w.reply(w.asha); away.Source != "leave" || !away.On || away.EndsOn != day(2) {
+		t.Errorf("past leave displaced the current reply: %+v", away)
+	}
+}
+
+// A reply the person wrote is theirs, on or off, whatever its days: leave
+// never overwrites it, and cancelling leave never removes it.
+func TestManualReplyOffSurvivesLeave(t *testing.T) {
+	w := newLeaveWorld(t)
+	mine := OutOfOffice{On: true, StartsOn: day(20), EndsOn: day(22), Subject: subject("Conference"), Body: "At a conference."}
+	w.writeAway(w.asha, mine)
+	mine.On = false
+	w.writeAway(w.asha, mine)
+
+	l := w.leaveFor(w.asha, day(0), day(2))
+	if away := w.reply(w.asha); away.Source != "manual" || away.On || away.Subject != mine.Subject || away.StartsOn != day(20) {
+		t.Errorf("approved leave overwrote a reply the person wrote and switched off: %+v", away)
+	}
+	w.cancel(l)
+	if away := w.reply(w.asha); away.Source != "manual" || away.Subject != mine.Subject {
+		t.Errorf("cancelling leave removed a reply the person wrote: %+v", away)
+	}
+}
+
+// When the leave the reply follows is cancelled, the reply moves to the next
+// approved leave, and goes when there is none.
+func TestCancellingTheFollowedLeaveMovesToTheNext(t *testing.T) {
+	w := newLeaveWorld(t)
+	first := w.leaveFor(w.asha, day(0), day(2))
+	second := w.leaveFor(w.asha, day(6), day(7))
+	w.cancel(first)
+	away := w.reply(w.asha)
+	words := lastDayWords(day(7))
+	if away.Source != "leave" || !away.On || away.StartsOn != day(6) || away.EndsOn != day(7) || away.Subject != "Away until "+words {
+		t.Errorf("the reply moved to the next leave: %+v", away)
+	}
+	w.cancel(second)
+	if away := w.reply(w.asha); away.On || away.Source != "" {
+		t.Errorf("with no leave left there is no reply: %+v", away)
+	}
+}
+
+// When the leave the reply follows ends, the hourly pass moves it to the
+// next approved leave.
+func TestEndedLeaveMovesTheReplyOn(t *testing.T) {
+	w := newLeaveWorld(t)
+	first := w.leaveFor(w.asha, day(0), day(2))
+	w.leaveFor(w.asha, day(6), day(7))
+	// Time passes: the first leave is over.
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE leave_periods SET starts_on = $2::date, ends_on = $3::date WHERE id = $1`,
+		first.ID, day(-4), day(-2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_out_of_office SET starts_on = $2::date, ends_on = $3::date WHERE user_id = $1`,
+		w.asha, day(-4), day(-2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.boxes.MoveOnLeaveReplies(w.ctx()); err != nil {
+		t.Fatal(err)
+	}
+	w.jobs()
+	if away := w.reply(w.asha); away.Source != "leave" || !away.On || away.StartsOn != day(6) || away.EndsOn != day(7) {
+		t.Errorf("the reply moved on to the next leave once the first ended: %+v", away)
 	}
 }

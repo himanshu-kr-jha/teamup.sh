@@ -9,13 +9,17 @@ package webmail
 // a file on the task, a copy counted against the maker.
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/tasks"
+	"github.com/teamup/teamup/internal/testsupport"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
 )
 
@@ -205,3 +209,91 @@ func TestTickedAttachmentBecomesTaskFile(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// The task form's fields are checked as POST /api/tasks checks them.
+func TestTaskFromMailRefusesABadStatus(t *testing.T) {
+	w := newWorld(t)
+	w.withTogether()
+	e := w.deliver(w.asha, "with-attachment.eml", mailtest.EML{})
+	for _, body := range []TaskBody{{Status: "nonsense"}, {Priority: "whenever"}, {TaskType: "chore"}} {
+		w.must(http.StatusBadRequest, w.asha, http.MethodPost, w.messagePath(w.asha, e.ID)+"/task", body, nil)
+	}
+	var n int
+	if err := w.pool.QueryRow(w.ctx(), `SELECT COUNT(*) FROM tasks WHERE org_id = $1`, w.org.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("a refused task was made: %d", n)
+	}
+}
+
+// taskNotes records what tasks tells people.
+type taskNotes struct {
+	mu   sync.Mutex
+	sent []uuid.UUID
+}
+
+func (n *taskNotes) Notify(_ context.Context, _ uuid.UUID, userID uuid.UUID, _, _, _ string, _ map[string]any) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.sent = append(n.sent, userID)
+	return nil
+}
+
+func (n *taskNotes) told() []uuid.UUID {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]uuid.UUID(nil), n.sent...)
+}
+
+// A task that cannot be made whole is not made, and nobody hears of it.
+func TestFailedTaskFromMailNotifiesNobody(t *testing.T) {
+	w := newWorld(t)
+	tg := w.withTogether()
+	notes := &taskNotes{}
+	tg.tasks.SetNotifier(notes)
+	// Mia runs a team Ravi is on, so she may give him the task.
+	testsupport.SeedTeam(t, w.pool, w.org, "Site", &w.mia, nil, w.ravi)
+	e := w.deliver(w.mia, "png-fake.eml", mailtest.EML{})
+	att, _ := w.attachmentOf(w.mia, e, "photo.png")
+
+	rec := w.raw(w.mia, http.MethodPost, w.messagePath(w.mia, e.ID)+"/task", TaskBody{AssigneeID: &w.ravi, AttachmentIDs: []string{att.ID}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a picture that is not one is refused: %d %s", rec.Code, rec.Body)
+	}
+	var n int
+	if err := w.pool.QueryRow(w.ctx(), `SELECT COUNT(*) FROM tasks WHERE org_id = $1 AND deleted_at IS NULL`, w.org.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("the task was left behind: %d", n)
+	}
+	if got := notes.told(); len(got) != 0 {
+		t.Errorf("Ravi was told of a task that was never made: %v", got)
+	}
+
+	// Made whole, Ravi hears of it once.
+	w.makeTask(w.mia, e.ID, TaskBody{AssigneeID: &w.ravi})
+	if got := notes.told(); len(got) != 1 || got[0] != w.ravi {
+		t.Errorf("the assignee is told once the task is made: %v", got)
+	}
+}
+
+// The first line's time is the maker's, with its zone, as they read it.
+func TestTaskDateIsInTheMakersTimeZone(t *testing.T) {
+	w := newWorld(t)
+	w.withTogether()
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE users SET timezone = 'Asia/Kolkata' WHERE id = $1`, w.asha); err != nil {
+		t.Fatal(err)
+	}
+	e := w.deliver(w.asha, "with-attachment.eml", mailtest.EML{})
+	task := w.makeTask(w.asha, e.ID, TaskBody{})
+	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := " on " + e.ReceivedAt.In(kolkata).Format("2 January 2006 at 15:04") + " IST"
+	if first, _, _ := strings.Cut(task.Description, "\n"); !strings.HasSuffix(first, want) {
+		t.Errorf("the first line ends %q: %q", want, first)
+	}
+}
