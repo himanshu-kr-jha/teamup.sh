@@ -253,7 +253,8 @@ test.describe('feeds', () => {
     await expect(row).toContainText('Project billing-api');
     await expect(row.getByTestId('feed-url-hint')).toHaveText(/\/api\/hooks\/tuf_…[A-Za-z0-9_-]{4}$/);
     await row.getByRole('button', { name: 'Send test' }).click();
-    await expect(page.getByText('Test event sent')).toBeVisible();
+    // Exactly: the toast also has a screen reader announcement, "Notification Test event sent".
+    await expect(page.getByText('Test event sent', { exact: true })).toBeVisible();
 
     await row.getByRole('button', { name: 'Last events' }).click();
     const last = page.getByRole('dialog', { name: 'Last events of Smoke tests' });
