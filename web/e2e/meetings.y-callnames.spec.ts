@@ -255,6 +255,11 @@ test.describe('a guest in the call sees it renamed', () => {
       // The browser reports the requests that failed while it was offline, and LiveKit's
       // client, reconnecting, can try to renegotiate a moment before its signal connection
       // is back ("cannot send signal request before connected"); it sends it once it is.
+      // The rename can show before LiveKit has finished reconnecting, and that notice then
+      // came after the filter below, while the test ended (CI, 24 December). The guest
+      // leaves first, so that nothing is still reconnecting once the filter has run.
+      await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
       guest.problems.splice(
         0,
         guest.problems.length,
