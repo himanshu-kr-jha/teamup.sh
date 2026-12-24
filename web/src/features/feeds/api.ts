@@ -1,0 +1,25 @@
+import { api } from '@/shared/api/client';
+import type {
+  CatalogueGroup,
+  CreateFeedRequest,
+  Feed,
+  FeedEvent,
+  UpdateFeedRequest,
+} from './types';
+
+/** The Feeds management API (design section 3.2). The hook itself is public and is not called from here. */
+export const feedsApi = {
+  catalogue: () => api.get<{ groups: CatalogueGroup[] }>('/feed-catalogue'),
+  list: (channelId?: string) =>
+    api.get<{ feeds: Feed[] }>('/feeds', { params: channelId ? { channelId } : {} }),
+  get: (id: string) => api.get<{ feed: Feed }>(`/feeds/${id}`),
+  create: (body: CreateFeedRequest) =>
+    api.post<{ feed: Feed; url: string; secret?: string }>('/feeds', body),
+  update: (id: string, body: UpdateFeedRequest) =>
+    api.patch<{ feed: Feed; secret?: string }>(`/feeds/${id}`, body),
+  remove: (id: string) => api.delete(`/feeds/${id}`),
+  replaceToken: (id: string) => api.post<{ feed: Feed; url: string }>(`/feeds/${id}/token`),
+  sendTest: (id: string) => api.post<{ event: FeedEvent }>(`/feeds/${id}/test`),
+  events: (id: string, limit = 50) =>
+    api.get<{ events: FeedEvent[] }>(`/feeds/${id}/events`, { params: { limit } }),
+};
