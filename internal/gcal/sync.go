@@ -228,6 +228,17 @@ func (s *Service) pull(ctx context.Context, client *http.Client, orgID, userID u
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	// Only while she is still connected. Disconnect deletes the link in the same
+	// transaction as these events; locking the link waits for that, and a link
+	// gone by then means writing her Google meetings back would leave them with
+	// nothing to ever clear them, so this sync stops here.
+	var linked bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM google_calendar_links WHERE user_id = $1 FOR UPDATE)`, userID).Scan(&linked); err != nil {
+		return err
+	}
+	if !linked {
+		return nil
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM google_calendar_events WHERE user_id = $1`, userID); err != nil {
 		return fmt.Errorf("clear google events: %w", err)
 	}
