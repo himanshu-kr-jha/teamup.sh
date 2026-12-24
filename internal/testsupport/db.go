@@ -45,7 +45,7 @@ var tablesToClean = []string{
 	"attendance_reviews", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
 	"mail_list_people", "mail_lists", "mail_inbox_watchers", "mail_handled", "mail_inbox_grants",
 	"mail_sends", "mail_usage", "mail_app_passwords", "mail_addresses", "mailboxes", "mail_trusted_senders", "mail_notify_prefs",
-	"mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",
+	"task_mail_sources", "mail_out_of_office", "mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",
 	"org_storage_settings", "storage_quotas", "drive_grants", "drive_uploads", "drive_items",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
 	"notifications", "push_subscriptions", "user_presence",
