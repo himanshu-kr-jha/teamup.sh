@@ -18,18 +18,25 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const daysText = (n: number) => `${Math.round(n * 100) / 100} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
 
-/**
- * A Monday whose fortnight falls in this year: next week's when it does, else
- * one in the past, which can be asked for too.
- */
+/** Next week's Monday. */
 function aMonday(): Date {
   const d = new Date();
   d.setHours(12, 0, 0, 0);
   d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
-  const end = new Date(d);
-  end.setDate(end.getDate() + 9);
-  if (end.getFullYear() !== new Date().getFullYear()) d.setDate(d.getDate() - 28);
   return d;
+}
+
+/**
+ * Whether next week's fortnight still falls in this year. These specs need
+ * leave that is asked for, in the future, against this year's allowance; in
+ * the last days of December there is none. A past fortnight is no stand-in:
+ * past dates are leave being recorded, approved at once with no quote, a
+ * different flow from asking.
+ */
+function aFortnightLeftThisYear(): boolean {
+  const end = aMonday();
+  end.setDate(end.getDate() + 9);
+  return end.getFullYear() === new Date().getFullYear();
 }
 
 const plus = (d: Date, days: number) => {
@@ -50,6 +57,7 @@ async function askForLeave(page: Page, type: string, first: string, last: string
 }
 
 test.describe('leave approvals', () => {
+  test.skip(!aFortnightLeftThisYear(), 'no future fortnight is left in this year to ask for leave in');
   test.beforeEach(() => clean());
   test.afterAll(() => clean());
 
