@@ -339,3 +339,19 @@ func TestBuildAndDeploySaysARecordingHoldsTheDeploy(t *testing.T) {
 		t.Errorf("BUILD-AND-DEPLOY.md says a running recording holds a deploy like a call does")
 	}
 }
+
+// An empty FILES_ACCESS_KEY= line means the instance's IAM role, so the app
+// must get it empty, not the MinIO container's key: ":-" would fall back on
+// empty, "-" only when the line is missing.
+func TestAnEmptyFilesKeyReachesTheAppEmpty(t *testing.T) {
+	c, _ := readCompose(t, "../docker-compose.prod.yml")
+	e := env(c.Services["teamup"])
+	for name, want := range map[string]string{
+		"TEAMUP_MINIO_ACCESS_KEY": "${FILES_ACCESS_KEY-${MINIO_ACCESS_KEY}}",
+		"TEAMUP_MINIO_SECRET_KEY": "${FILES_SECRET_KEY-${MINIO_SECRET_KEY}}",
+	} {
+		if e[name] != want {
+			t.Errorf("%s = %q, want %q", name, e[name], want)
+		}
+	}
+}

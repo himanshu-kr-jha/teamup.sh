@@ -299,6 +299,11 @@ func emailOf(tok *oauth2.Token) string {
 // put there come out, Google is told to forget the token, and what was read
 // from their calendar is dropped.
 func (s *Service) Disconnect(ctx context.Context, userID uuid.UUID) error {
+	// Never beside a sync of hers: one halfway through would write her Google
+	// meetings and pushed events back after they are deleted here.
+	lock := s.lockFor(userID)
+	lock.Lock()
+	defer lock.Unlock()
 	if client, tok, err := s.client(ctx, userID); err == nil {
 		rows, err := s.db.Query(ctx, `SELECT google_event_id FROM google_calendar_pushed WHERE user_id = $1`, userID)
 		if err == nil {

@@ -10,7 +10,7 @@ import {
   previewText,
   startsGroup,
   unreadCount,
-} from './meetingChat';
+} from './meetingChatModel';
 import type { MeetingChatMessage } from '@/shared/api/client';
 
 const msg = (id: string, senderId: string, createdAt: string, content = 'hi'): MeetingChatMessage => ({

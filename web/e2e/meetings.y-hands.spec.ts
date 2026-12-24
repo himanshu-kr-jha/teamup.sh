@@ -128,7 +128,7 @@ test.describe('speaking and raised hands', () => {
 
     // ── a hand raised mid-sentence stays up; speaking after a pause lowers it ──
     const raise = alice.page.getByRole('button', { name: 'Raise your hand' });
-    await expect(raise).toHaveAttribute('title', 'Raise your hand (Ctrl+Shift+H)');
+    await expect(raise).toHaveAttribute('title', /^Raise your hand \((Ctrl|Cmd)\+Shift\+H\)$/);
     await raise.click();
     await expect(olivia.page.getByText('Alice Archer raised their hand', { exact: true }).first()).toBeVisible();
     // The fake microphone never pauses, so this is one long sentence that was
@@ -157,7 +157,7 @@ test.describe('speaking and raised hands', () => {
     await expect(alice.page.getByRole('button', { name: 'Lower your hand' })).toHaveAttribute('aria-pressed', 'true');
 
     // Olivia raises hers from the keyboard, and is second.
-    await olivia.page.keyboard.press('Control+Shift+H');
+    await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
     await expect(badge(alice.page, 'owner')).toHaveText('2');
     await expect(badge(alice.page, 'alice')).toHaveText('1');
     await expect(alice.page.getByText('Olivia Owner raised their hand', { exact: true }).first()).toBeVisible();
@@ -280,7 +280,7 @@ test.describe('speaking and raised hands', () => {
     await alice.page.getByRole('button', { name: 'Raise your hand' }).click();
     const firstUp: string = (await (await raised).json()).raisedAt;
     await expect(badge(olivia.page, 'alice')).toHaveText('1');
-    await olivia.page.keyboard.press('Control+Shift+H');
+    await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
     await expect(badge(olivia.page, 'owner')).toHaveText('2');
 
     // SignalResponse { leave (8): LeaveRequest { action (3): RECONNECT (2) } }
@@ -326,7 +326,7 @@ test.describe('speaking and raised hands', () => {
     await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
     const firstUp: string = (await (await raised).json()).raisedAt;
     await expect(badge(olivia.page, 'sam')).toHaveText('1');
-    await olivia.page.keyboard.press('Control+Shift+H');
+    await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
     await expect(badge(olivia.page, 'owner')).toHaveText('2');
     // Nothing that lets anybody in is kept, only the hand.
     const stored = await sam.page.evaluate(() => JSON.stringify(sessionStorage));
@@ -380,7 +380,7 @@ test.describe('speaking and raised hands', () => {
     await expect(olivia.page.getByTestId('participant-tile')).toHaveCount(5, { timeout: 30_000 });
 
     await sessions[0].page.getByRole('button', { name: 'Raise your hand' }).click();
-    await olivia.page.keyboard.press('Control+Shift+H');
+    await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
     await expect(chip(olivia.page)).toHaveText(/2 hands raised/);
     // Hovering a tile shows its buttons, which the chip used to cover.
     await tile(olivia.page, 'alice').hover();
@@ -419,7 +419,7 @@ test.describe('speaking and raised hands', () => {
     // No button for a guest to raise a hand with.
     await expect(guest.page.getByRole('button', { name: 'Raise your hand' })).toHaveCount(0);
 
-    await olivia.page.keyboard.press('Control+Shift+H');
+    await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
     await expect(badge(guest.page, 'owner')).toHaveText('1');
     await expect(chip(guest.page)).toHaveText(/1 hand raised/);
     expect(await underTheChip(guest.page)).toEqual([]);

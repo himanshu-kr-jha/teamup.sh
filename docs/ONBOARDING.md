@@ -156,8 +156,8 @@ Things worth knowing:
    No co-author or tool trailers.
 8. **Record it**: a comment in the ticket saying what was verified and what was not, and a line in `progress.md`.
 9. **Open a pull request** describing the problem as well as the change.
-   GitHub does not run CI on pull requests, so `make check` on your machine is the check a pull request gets; say in it that it passed.
-   CI runs once the change is merged to `main`, and only a green run is deployed.
+   CI runs every check on the pull request; wait for it to pass before asking for review.
+   It runs again once the change is merged to `main`, and only a green run is deployed.
 
 ### Recipes
 

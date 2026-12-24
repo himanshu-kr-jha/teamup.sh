@@ -9,8 +9,9 @@ Setting up a server for the first time is [DEPLOYMENT.md](DEPLOYMENT.md); this p
 flowchart TD
   A[Change on a branch] --> B[make check on your machine<br/>web, Go and browser tests]
   B --> C[Push, open a pull request]
-  C --> E[Review and merge to main]
-  E --> D[CI on main: every check again,<br/>then the image is built]
+  C --> P[CI on the pull request:<br/>every check]
+  P --> E[Review and merge to main]
+  E --> D[CI on main: every check again,<br/>image built beside them, tagged when green]
   D --> F[make deploy-check]
   F --> G[make deploy<br/>the latest main]
   G --> H{Site answers,<br/>status page green?}
@@ -56,11 +57,19 @@ If a migration fails the server does not start, so a half-migrated database neve
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` (a merge), and by hand from the Actions tab.
-It does not run on branches or pull requests: the repository is private, so Actions minutes are counted, and one run takes about 65 of them.
-A branch is checked with `make check` on your own machine before its pull request is opened; that runs the same checks against the same real services.
-Merging several pull requests in a row costs one run, because a newer push to `main` cancels the run of the one before it.
-Only a green run on `main` gets an image (`image.yml`), and only that is deployed.
+`.github/workflows/ci.yml` runs on every pull request to `main`, on every push to `main` (a merge), and by hand from the Actions tab.
+The repository is public, so Actions minutes are free.
+A pull request's run is the check it gets before review; you can still run `make check` on your own machine, which runs the same checks against the same real services.
+A newer push to the same pull request, or to `main`, cancels the run before it.
+
+On `main` the server image is built at once, beside the tests, and pushed to GHCR by digest with no tag, so nothing can deploy it yet.
+When every check has passed, the `publish` job tags it `sha-<commit>`, which takes seconds, and only that tag is deployed.
+So the image is ready the moment the tests are, and only a green `main` ever reaches the server.
+
+### Urgent fixes
+
+Merge urgent fixes together, after each pull request's own run has passed.
+Merging one, then another a few minutes later, cancels the first run on `main` part way through and starts again, which cost 16 minutes on 24 December.
 
 | Job | What it checks |
 | --- | --- |
@@ -74,7 +83,9 @@ Only a green run on `main` gets an image (`image.yml`), and only that is deploye
 | Browser tests (1/4 to 4/4) | Every Playwright test against the real stack, as `make e2e` runs them, split by file across four machines that run at the same time |
 | Image scan (Trivy) | Known critical or high vulnerabilities with a fix available, in the image's Alpine packages and the Go modules in the binary |
 
-To run one quarter of the browser tests locally, as a CI shard does: `make e2e ARGS="--shard=2/4"`.
+The browser tests run in eight parts of about the same time, from the time each spec file took in CI (`web/e2e/shard-times.json`); `node web/e2e/shards.mjs --plan 8` shows them.
+To run one part locally, as CI does: `make e2e ARGS="$(node web/e2e/shards.mjs 2 8)"`.
+When the parts drift apart, as new specs are added, `make e2e-times` rewrites the times from the latest green run on `main`; commit the file it changes.
 
 CI does not deploy.
 A pushed `v*` tag runs `release.yml`, which builds release binaries and images; releases are no longer published publicly.
@@ -113,7 +124,7 @@ What `scripts/deploy.sh` does:
 3. Decides when: deploys go out between 20:00 and 08:00 India time (`TEAMUP_DEPLOY_WINDOW`, `TEAMUP_DEPLOY_TZ`).
    One asked for during the day is copied to the server and booked there, as a systemd timer, for 20:00, replacing any deploy booked before it; `--now` sends it at once.
 4. Copies the tree to the server, keeping the server's `.env`, `certs/`, `backups/` and `backup.sh`.
-5. On the server: downloads the image GitHub built for the commit, `ghcr.io/<repository>:sha-<commit>` (`.github/workflows/image.yml`, after `main`'s checks pass), and tags it `teamup:<commit>`.
+5. On the server: downloads the image GitHub built for the commit, `ghcr.io/<repository>:sha-<commit>` (the `publish` job in `.github/workflows/ci.yml`, after `main`'s checks pass), and tags it `teamup:<commit>`.
 6. Waits until nobody is in a call, checking once a minute for up to 30 minutes (`--wait`), and gives up, changing nothing, rather than cut a call short; `--during-calls` skips the wait.
    A call being recorded holds the deploy the same way until its file is saved, even when nobody is left in its room, so a deploy waits for a running recording as it waits for a call.
    On 16 November a deploy during a call made a shared screen stutter and voices break: building the image took both of the server's CPUs from the call server for four minutes, and the restart made everybody reconnect at once.

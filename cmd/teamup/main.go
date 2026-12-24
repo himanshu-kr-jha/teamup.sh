@@ -166,10 +166,11 @@ type Config struct {
 	// Redis
 	RedisURL string `env:"TEAMUP_REDIS_URL,required"`
 
-	// MinIO
+	// MinIO. Both keys empty means the machine's IAM role signs storage
+	// requests (on AWS, the EC2 instance profile), so no key lives on the server.
 	MinIOEndpoint  string `env:"TEAMUP_MINIO_ENDPOINT,required"`
-	MinIOAccessKey string `env:"TEAMUP_MINIO_ACCESS_KEY,required"`
-	MinIOSecretKey string `env:"TEAMUP_MINIO_SECRET_KEY,required"`
+	MinIOAccessKey string `env:"TEAMUP_MINIO_ACCESS_KEY"`
+	MinIOSecretKey string `env:"TEAMUP_MINIO_SECRET_KEY"`
 	MinIOBucket    string `env:"TEAMUP_MINIO_BUCKET,required"`
 	MinIOSecure    bool   `env:"TEAMUP_MINIO_SECURE" envDefault:"false"`
 

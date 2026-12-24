@@ -21,8 +21,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/rs/zerolog"
+	"github.com/teamup/teamup/internal/storagecreds"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -194,8 +194,13 @@ func NewService(cfg Config) *Service {
 }
 
 func newClient(cfg Config, endpoint string, secure bool) (*minio.Client, error) {
+	// No key configured means the machine's IAM role signs instead.
+	creds, err := storagecreds.New(cfg.AccessKey, cfg.SecretKey)
+	if err != nil {
+		return nil, err
+	}
 	c, err := minio.New(endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Creds:  creds,
 		Secure: secure,
 		Region: cfg.Region,
 		// Path-style addressing, explicitly. The browser reaches storage

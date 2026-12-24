@@ -31,7 +31,7 @@ import { GuestAccess } from './GuestAccess';
 import { HandsProvider } from './Hands';
 import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
-import { endsTheCallForYou } from './addPeople';
+import { endsTheCallForYou } from './addPeopleModel';
 import { CallLogDialog } from './CallLogDialog';
 import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
 import { copyCallLink } from './copyLink';
@@ -90,7 +90,7 @@ import { useAuthStore } from '@/shared/store/authStore';
 import { preloadNoiseCancellation, withNoiseCapture } from './noiseCancellation';
 import { NoiseCancellation } from './NoiseControls';
 import { AudioOnlyMenuItem, CompactLowConnectionMark, LowConnectionBanner, LowConnectionProvider } from './LowConnection';
-import { forgetChoices } from './lowConnection';
+import { forgetChoices } from './lowConnectionModel';
 import { BackgroundCall } from './BackgroundCall';
 import { hasNativeCall } from './nativeCall';
 
