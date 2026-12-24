@@ -278,15 +278,34 @@ func (s *Service) applyOutOfOffice(ctx context.Context, tx pgx.Tx, engine *mailh
 		return err
 	}
 	if err == nil {
-		from, _ := time.Parse(dayLayout, r.StartsOn)
-		to, _ := time.Parse(dayLayout, r.EndsOn)
-		v = mailhost.Vacation{
-			Enabled: r.Enabled, Subject: r.Subject, Text: r.Body,
-			From: from, To: to.Add(24*time.Hour - time.Second),
+		var tz *string
+		if err := tx.QueryRow(ctx, `SELECT timezone FROM users WHERE id = $1`, userID).Scan(&tz); err != nil {
+			return err
 		}
+		var loc *time.Location
+		if tz != nil && *tz != "" {
+			loc, _ = time.LoadLocation(*tz)
+		}
+		from, to := vacationWindow(r.StartsOn, r.EndsOn, loc)
+		v = mailhost.Vacation{Enabled: r.Enabled, Subject: r.Subject, Text: r.Body, From: from, To: to}
 	}
 	if err := engine.SetVacationWindow(ctx, *engineID, v); err != nil && !errors.Is(err, mailhost.ErrNotFound) {
 		return err
 	}
 	return nil
+}
+
+// vacationWindow is the automatic reply's days as instants: from midnight at
+// the start of the first day to the last second of the last, in the person's
+// time zone (UTC when they have none), so an IST company's reply starts at
+// its own midnight rather than at 05:30.
+func vacationWindow(startsOn, endsOn string, loc *time.Location) (from, to time.Time) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	first, _ := time.ParseInLocation(dayLayout, startsOn, loc)
+	last, _ := time.ParseInLocation(dayLayout, endsOn, loc)
+	// The day after's midnight, less a second: a day the clocks change on
+	// is still the whole day.
+	return first, last.AddDate(0, 0, 1).Add(-time.Second)
 }

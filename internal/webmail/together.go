@@ -99,10 +99,10 @@ func (s *Service) SetStore(st Store, q Quota) {
 
 var (
 	errPickedNotFound = apperrors.New(apperrors.CodeNotFound, SentenceAttachmentNotFound)
-	errNoTasks            = apperrors.New(apperrors.CodeUnavailable, "Tasks cannot be made from mail on this server.")
-	errNoChat             = apperrors.New(apperrors.CodeUnavailable, "Mail cannot be shared to chat on this server.")
-	errNoDrive            = apperrors.New(apperrors.CodeUnavailable, "Mail cannot be saved to Drive on this server.")
-	errNoStore            = apperrors.New(apperrors.CodeUnavailable, "File storage is not available, so attachments cannot be copied.")
+	errNoTasks        = apperrors.New(apperrors.CodeUnavailable, "Tasks cannot be made from mail on this server.")
+	errNoChat         = apperrors.New(apperrors.CodeUnavailable, "Mail cannot be shared to chat on this server.")
+	errNoDrive        = apperrors.New(apperrors.CodeUnavailable, "Mail cannot be saved to Drive on this server.")
+	errNoStore        = apperrors.New(apperrors.CodeUnavailable, "File storage is not available, so attachments cannot be copied.")
 )
 
 // source is a message read for one of these actions.
