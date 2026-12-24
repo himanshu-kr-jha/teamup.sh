@@ -115,11 +115,10 @@ fi
 `
 
 type serverRun struct {
-	feed    *fakeFeed
-	tmpd    string
-	home    string
-	state   string
-	started time.Time
+	feed  *fakeFeed
+	tmpd  string
+	home  string
+	state string
 }
 
 type serverOpts struct {
