@@ -107,6 +107,8 @@ export interface Message {
   text: string;
   /** When given, the message is multipart/alternative with this as its HTML part. */
   html?: string;
+  /** Files sent with the message; it is then multipart/mixed, the words first. */
+  attachments?: Array<{ name: string; type: string; content: Buffer }>;
 }
 
 export const OUTSIDE: Outside = { name: 'Priya Outside', address: 'priya@outside.test' };
@@ -127,7 +129,23 @@ function wire(m: Message): string {
     'X-Teamup-Test: ham',
   ];
   let body: string[];
-  if (m.html) {
+  if (m.attachments?.length) {
+    const boundary = `m-${Math.random().toString(36).slice(2, 12)}`;
+    head.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+    body = [`--${boundary}`, 'Content-Type: text/plain; charset=utf-8', '', m.text];
+    for (const a of m.attachments) {
+      const wrapped = a.content.toString('base64').replace(/(.{76})/g, '$1\r\n');
+      body.push(
+        `--${boundary}`,
+        `Content-Type: ${a.type}; name="${a.name}"`,
+        'Content-Transfer-Encoding: base64',
+        `Content-Disposition: attachment; filename="${a.name}"`,
+        '',
+        wrapped
+      );
+    }
+    body.push(`--${boundary}--`);
+  } else if (m.html) {
     const boundary = `b-${Math.random().toString(36).slice(2, 12)}`;
     head.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
     body = [
