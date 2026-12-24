@@ -67,17 +67,19 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
         tone.edge
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 break-anywhere font-medium leading-snug">
-          {view.project && <span className="font-bold">{view.project}: </span>}
-          {view.title}
-        </p>
+      {/* The badge floats, so a long title on a phone runs under it and keeps the
+          card's width, rather than being squeezed into a column beside it. */}
+      <div className="flow-root">
         <span
           data-testid="feed-card-status"
-          className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold', tone.badge)}
+          className={cn('float-right ml-2 rounded-full px-2 py-0.5 text-xs font-semibold', tone.badge)}
         >
           {view.statusLabel}
         </span>
+        <p className="break-anywhere font-medium leading-snug">
+          {view.project && <span className="font-bold">{view.project}: </span>}
+          {view.title}
+        </p>
       </div>
 
       {view.rows.length > 0 && (
