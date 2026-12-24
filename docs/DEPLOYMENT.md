@@ -647,18 +647,29 @@ Nothing secret is written to `.env`, so there is no key to leak, rotate or have 
 The app, the nightly backup and `scripts/db-backups.sh` all use the role whenever both key settings are empty.
 
 1. Create the role: in IAM, Roles, Create role, trusted entity "AWS service", use case "EC2".
-   Give it this policy and nothing else, with your bucket's name:
+   Give it this policy and nothing else, with your bucket's name.
+   It is what the app, its large uploads in parts and the nightly backups use, and no more: no bucket settings, no deleting the bucket.
 
    ```json
    {
      "Version": "2012-10-17",
-     "Statement": [{
-       "Effect": "Allow",
-       "Action": "s3:*",
-       "Resource": ["arn:aws:s3:::acme-teamup-files", "arn:aws:s3:::acme-teamup-files/*"]
-     }]
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:ListBucket", "s3:ListBucketVersions", "s3:ListBucketMultipartUploads"],
+         "Resource": "arn:aws:s3:::acme-teamup-files"
+       },
+       {
+         "Effect": "Allow",
+         "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject",
+                    "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+         "Resource": "arn:aws:s3:::acme-teamup-files/*"
+       }
+     ]
    }
    ```
+
+   `new-server.sh` sets the bucket's CORS rule itself only when it is allowed `s3:PutBucketCORS`; without it, it says what to set by hand.
 
 2. Attach it: in EC2, select the instance, then Actions, Security, Modify IAM role.
 3. Let containers reach the metadata service.
