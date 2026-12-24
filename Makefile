@@ -1,4 +1,4 @@
-.PHONY: lint-go build build-frontend test lint docker helm migrate-up migrate-down migrate-version migrate-create run dev help test-services test-services-down test-go test-web e2e check check-unlocked deploy deploy-check
+.PHONY: lint-go build build-frontend test lint docker helm migrate-up migrate-down migrate-version migrate-create run dev help test-services test-services-down test-go test-web e2e e2e-times check check-unlocked deploy deploy-check
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
@@ -230,6 +230,17 @@ test-web:
 e2e:
 	@$(TEST_ENV) $(MAKE) --no-print-directory build
 	@scripts/with-test-lock.sh web/e2e/run-meetings.sh $(ARGS)
+
+# CI splits the browser tests into eight parts of about the same time, from
+# the time each spec file took (web/e2e/shard-times.json). This rewrites it
+# from the browser-test logs of the latest green CI run on main; commit it when
+# the parts have drifted apart (node web/e2e/shards.mjs --plan 8 shows them).
+e2e-times:
+	@run=$$(gh run list --branch main --workflow CI --status success --limit 1 --json databaseId --jq '.[0].databaseId'); \
+	for job in $$(gh run view $$run --json jobs --jq '.jobs[] | select(.name | startswith("Browser tests")) | .databaseId'); do \
+	  gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/$$job/logs; \
+	done | node web/e2e/shards.mjs --update
+	@node web/e2e/shards.mjs --plan 8
 
 # The whole gate holds the test services' lock (scripts/with-test-lock.sh), so
 # another checkout's run cannot drop its test database or take its port halfway.

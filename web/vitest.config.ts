@@ -6,8 +6,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       // Playwright's specs live in e2e/ and also end in .spec.ts; Vitest must not
-      // try to run them.
-      exclude: [...configDefaults.exclude, 'e2e/**'],
+      // try to run them. Unit tests of e2e's own tools (e2e/*.test.mjs) do run.
+      exclude: [...configDefaults.exclude, 'e2e/**/*.spec.ts', 'e2e/fixtures/**', 'e2e/support/**'],
       // A due date and a calendar day are local, so their tests run in several
       // time zones, and Node only honours a change of TZ outside a worker thread.
       // Every file runs in a process of its own: picking files by glob missed

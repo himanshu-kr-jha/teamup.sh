@@ -83,7 +83,9 @@ Merging one, then another a few minutes later, cancels the first run on `main` p
 | Browser tests (1/4 to 4/4) | Every Playwright test against the real stack, as `make e2e` runs them, split by file across four machines that run at the same time |
 | Image scan (Trivy) | Known critical or high vulnerabilities with a fix available, in the image's Alpine packages and the Go modules in the binary |
 
-To run one quarter of the browser tests locally, as a CI shard does: `make e2e ARGS="--shard=2/4"`.
+The browser tests run in eight parts of about the same time, from the time each spec file took in CI (`web/e2e/shard-times.json`); `node web/e2e/shards.mjs --plan 8` shows them.
+To run one part locally, as CI does: `make e2e ARGS="$(node web/e2e/shards.mjs 2 8)"`.
+When the parts drift apart, as new specs are added, `make e2e-times` rewrites the times from the latest green run on `main`; commit the file it changes.
 
 CI does not deploy.
 A pushed `v*` tag runs `release.yml`, which builds release binaries and images; releases are no longer published publicly.
