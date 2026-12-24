@@ -33,6 +33,14 @@ export interface SaveSource {
   id: string;
 }
 
+/**
+ * A file that is not in a conversation, saved by something else: the mail
+ * server's attachments say how, given the folder.
+ */
+export interface SaveAction {
+  save: (folderId: string) => Promise<unknown>;
+}
+
 /** How long "Saved to Drive" stays. */
 const SAVED_MS = 8000;
 
@@ -166,11 +174,14 @@ export function PickerPlaces({ places, here, onChoose }: { places: Place[]; here
 export function SaveToDriveDialog({
   source,
   filename,
+  heading,
   onClose,
   onSaved,
 }: {
-  source: SaveSource;
+  source: SaveSource | SaveAction;
   filename: string;
+  /** In place of "Save <filename> to Drive": for several files at once. */
+  heading?: string;
   onClose: () => void;
   onSaved: (folder: { id: string; name: string }) => void;
 }) {
@@ -189,7 +200,7 @@ export function SaveToDriveDialog({
     setError('');
     setRefusal('');
     try {
-      await driveApi.save(source, data.folder.id);
+      await ('save' in source ? source.save(data.folder.id) : driveApi.save(source, data.folder.id));
       void refreshDrive(client);
       refreshStorage(client);
       onSaved({ id: data.folder.id, name: data.folder.name });
@@ -206,7 +217,7 @@ export function SaveToDriveDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="break-anywhere pr-6">Save {filename} to Drive</DialogTitle>
+          <DialogTitle className="break-anywhere pr-6">{heading ?? `Save ${filename} to Drive`}</DialogTitle>
           <DialogDescription>Choose a folder. The copy is yours and counts towards your storage.</DialogDescription>
         </DialogHeader>
         <PickerPlaces places={picker.places} here={picker.here} onChoose={picker.choosePlace} />
@@ -296,7 +307,7 @@ export function SavedToDriveToast({ folder, onDone }: { folder: { id: string; na
  * Save to Drive for one file: the dialog while choosing, then the toast. A
  * menu calls `start`.
  */
-export function useSaveToDrive(source: SaveSource | undefined, filename: string) {
+export function useSaveToDrive(source: SaveSource | SaveAction | undefined, filename: string, heading?: string) {
   const [choosing, setChoosing] = useState(false);
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null);
   const element = (
@@ -305,6 +316,7 @@ export function useSaveToDrive(source: SaveSource | undefined, filename: string)
         <SaveToDriveDialog
           source={source}
           filename={filename}
+          heading={heading}
           onClose={() => setChoosing(false)}
           onSaved={(folder) => {
             setChoosing(false);

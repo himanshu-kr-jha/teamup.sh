@@ -26,6 +26,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-24-mailtasks',
+    date: '2026-12-24',
+    title: 'Mail works with tasks, chat and Drive',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Make a task, share to chat, save to Drive',
+        body: 'Under More on a message in Mail: Make a task opens the task form with the subject and the sender filled in, and the task keeps a link back to the mail for people who can open it. Share to chat posts a card with the sender, subject and the start of the text into any conversation, and never links into your mailbox. Save to Drive, on an attachment or for all of them, puts a copy in a folder you can edit.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Automatic reply',
+        body: 'Under Settings, Mail, turn on Automatic reply for the days you are away. When your leave is approved, one is made for those days and says so; you can change the words or turn it off. People who write to you get one answer, and mailing lists get none.',
+        link: '/settings',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-mailshare',
     date: '2026-12-24',
     title: 'Shared inboxes, aliases and team addresses',
