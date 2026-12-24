@@ -1,18 +1,22 @@
 name: CI
 
-# Nothing here publishes. Every job is a check; pushing images, packaging the
-# chart and cutting releases live in release.yml and only run on a semver tag.
+# Every job is a check, except the server image on main: it is built at once,
+# beside the tests, and pushed by digest only, with no tag. Nothing can deploy
+# an untagged image. Once every check has passed, `publish` names it
+# ghcr.io/<repository>:sha-<commit>, the tag scripts/deploy.sh downloads, so
+# only a green main is ever deployed and the image is ready the moment the
+# tests are. Release binaries, the chart and multi-arch images live in
+# release.yml and only run on a semver tag.
 #
-# It runs on main only. The repository is private, so GitHub Actions minutes
-# are counted, and one run costs about 120 of them: four browser-test shards
-# at about 20 minutes each, plus the Go, build and scan jobs. A branch is
-# checked on the developer's machine instead: `make check` runs every one of these checks
-# against the same real services before a pull request is opened. After a
-# merge this run checks the combination that is now main, and only a green run
-# gets an image (image.yml) and a deploy. Several merges in a row cost one run:
-# a newer push to main cancels the run of the one before it.
+# It runs on every pull request to main and on every push to main. The
+# repository is public, so Actions minutes are free. A pull request's run is
+# the check it gets before review; the run on main checks the combination that
+# is now main. A newer push to the same pull request, or to main, cancels the
+# run before it, so several merges in a row cost one run on main.
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -403,10 +407,11 @@ jobs:
           retention-days: 2
 
   # ── Docker image ────────────────────────────────────────────────────────
-  # Builds both architectures to prove the Dockerfile still works. It never
-  # pushes: publishing happens on a tag, in release.yml.
+  # On a pull request: builds both architectures to prove the Dockerfile still
+  # works, and pushes nothing.
   docker:
     name: Docker image (build only)
+    if: github.event_name != 'push'
     needs: [lint, test]
     runs-on: ubuntu-latest
     steps:
@@ -425,6 +430,93 @@ jobs:
           outputs: type=cacheonly
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # ── Server image ────────────────────────────────────────────────────────
+  # On main: the image the server runs, linux/amd64, built at once beside the
+  # tests and pushed by digest with no tag, so nothing can deploy it yet.
+  # `publish` tags it once every check has passed. Building it on the server
+  # instead took both CPUs from the call server for minutes (a deploy on 16
+  # November made a live call stutter).
+  image:
+    name: Server image (untagged until checks pass)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.names.outputs.image }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same short name the deploy gives the image, so the server reports the
+      # same version whichever way it got it. Read through the environment, never
+      # spliced into the script.
+      - name: Names
+        id: names
+        env:
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "short=${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64
+          outputs: type=image,name=${{ steps.names.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            VERSION=${{ steps.names.outputs.short }}
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Every check passed: the image built beside them gets the tag the deploy
+  # downloads. A copy of the manifest, done in seconds.
+  publish:
+    name: Publish the server image
+    if: github.event_name == 'push'
+    needs: [frontend, lint, govulncheck, test, build, scan, helm, e2e, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag it sha-<commit>
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          SHA: ${{ github.sha }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:sha-$SHA" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect "$IMAGE:sha-$SHA"
 
   # ── Image scan ──────────────────────────────────────────────────────────
   # Trivy looks for known vulnerabilities in the image that ships: the Alpine

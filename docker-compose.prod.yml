@@ -255,7 +255,7 @@ services:
 
   teamup:
     # scripts/deploy.sh downloads the image GitHub built for the commit
-    # (.github/workflows/image.yml) and tags it teamup:<commit>; without one,
+    # (the image and publish jobs in .github/workflows/ci.yml) and tags it teamup:<commit>; without one,
     # `docker compose build` makes it from the checkout. Set TEAMUP_IMAGE to a
     # tag per release; keeping the previous tag is what makes rollback possible.
     image: ${TEAMUP_IMAGE:-teamup:local}
