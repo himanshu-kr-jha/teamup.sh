@@ -51,7 +51,7 @@ func (s *Service) GetMessagesForDay(ctx context.Context, channelID uuid.UUID, be
 	rows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.channel_id = $1
 		  AND m.reply_to IS NULL
 		  AND `+cursor+`
@@ -142,7 +142,7 @@ func (s *Service) GetMessagesAround(ctx context.Context, channelID, messageID uu
 	rows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.channel_id = $1 AND m.reply_to IS NULL AND m.created_at >= $2 AND m.created_at < $3
 		ORDER BY m.created_at, m.id
 		OFFSET $4 LIMIT $5
@@ -183,7 +183,7 @@ func (s *Service) GetMessagesAfter(ctx context.Context, channelID uuid.UUID, aft
 	rows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.channel_id = $1 AND m.reply_to IS NULL AND `+cursor+` AND m.created_at < $4
 		ORDER BY m.created_at, m.id
 		LIMIT $5

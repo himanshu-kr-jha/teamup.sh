@@ -141,7 +141,9 @@ func (s *Service) loadForwardable(ctx context.Context, orgID, messageID, userID 
 		}
 		return out, apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
 	}
-	if kind != "user" {
+	// A feed's message goes on as what it says, its plain summary, from the
+	// person forwarding it; the card stays with the original.
+	if kind != "user" && kind != BotKind {
 		return out, apperrors.New(apperrors.CodeBadRequest, "only messages somebody wrote can be forwarded")
 	}
 	out.files, err = s.messageFiles(ctx, messageID)
