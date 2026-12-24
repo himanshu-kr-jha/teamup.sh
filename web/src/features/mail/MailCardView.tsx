@@ -15,7 +15,12 @@ export function MailCardView({ card, compact }: { card: MailCard; compact?: bool
   return (
     <div
       data-testid="mail-card-message"
-      className="w-full min-w-0 max-w-sm rounded-xl border border-border bg-card px-3 py-2.5 text-left text-card-foreground"
+      // In a bubble the card sets the bubble's width, so it asks for a width
+      // of its own rather than shrinking to its shortest line.
+      className={cn(
+        'min-w-0 max-w-full rounded-xl border border-border bg-card px-3 py-2.5 text-left text-card-foreground',
+        compact ? 'w-full' : 'w-72 sm:w-80'
+      )}
     >
       <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
