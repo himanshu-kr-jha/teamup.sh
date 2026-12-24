@@ -1,0 +1,57 @@
+{
+  "headers": {
+    "Content-Type": "application/cloudevents+json",
+    "User-Agent": "harbor-webhook"
+  },
+  "body": {
+    "specversion": "1.0",
+    "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+    "requestid": "3f2e1d0c-b9a8-4765-8432-10fedcba9876",
+    "source": "/projects/1/webhook/policies/8",
+    "type": "harbor.scan.completed",
+    "datacontenttype": "application/json",
+    "time": "2026-12-24T09:15:47Z",
+    "data": {
+      "resources": [
+        {
+          "digest": "sha256:954b378c375d852eb3c63ab88978f640b4348b01c1b3456a024a81536dafbbf4",
+          "tag": "1.4.2",
+          "resource_url": "harbor.example.com/library/billing-api:1.4.2",
+          "scan_overview": {
+            "application/vnd.security.vulnerability.report; version=1.1": {
+              "report_id": "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+              "scan_status": "Success",
+              "severity": "High",
+              "duration": 21,
+              "summary": {
+                "total": 12,
+                "fixable": 9,
+                "summary": {
+                  "High": 2,
+                  "Medium": 6,
+                  "Low": 4
+                }
+              },
+              "start_time": "2026-12-24T09:15:26Z",
+              "end_time": "2026-12-24T09:15:47Z",
+              "scanner": {
+                "name": "Trivy",
+                "vendor": "Aqua Security",
+                "version": "v0.58.1"
+              },
+              "complete_percent": 100
+            }
+          }
+        }
+      ],
+      "repository": {
+        "date_created": 1766500000,
+        "name": "billing-api",
+        "namespace": "library",
+        "repo_full_name": "library/billing-api",
+        "repo_type": "private"
+      }
+    },
+    "operator": "auto"
+  }
+}

@@ -1,0 +1,813 @@
+// Package feeds turns events from tools (Tekton, Harbor, deploy scripts, any
+// CloudEvents or plain JSON sender) into messages in a channel, in a person's
+// own feed conversation, or in each member's of a team.
+//
+// A request to a feed's hook is read into a Card and queued in feed_events;
+// a worker posts it through internal/chat, retrying until it is posted
+// everywhere it goes.
+package feeds
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rs/zerolog"
+
+	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/chat"
+	"github.com/teamup/teamup/internal/ratelimit"
+	"github.com/teamup/teamup/internal/secretbox"
+	apperrors "github.com/teamup/teamup/pkg/errors"
+)
+
+// Config is where TeamUp is and what it seals signing keys with.
+type Config struct {
+	// BaseURL is TeamUp's public address, for the URLs shown to people.
+	BaseURL string
+	// Secret is the server's auth secret, for sealing HMAC keys (secretbox purpose "feeds").
+	Secret string
+}
+
+// Chat is what feeds needs from internal/chat; *chat.Service satisfies it.
+type Chat interface {
+	PostBotMessage(ctx context.Context, p chat.BotPost) (msg *chat.Message, created bool, err error)
+	OpenFeedInbox(ctx context.Context, orgID, feedID, userID uuid.UUID, name string) (channelID uuid.UUID, err error)
+	RenameFeedInboxes(ctx context.Context, feedID uuid.UUID, name string) error
+	ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) error
+	IsChannelAdmin(ctx context.Context, channelID, userID uuid.UUID) bool
+}
+
+// Limiter is *ratelimit.Limiter.
+type Limiter interface {
+	Allow(ctx context.Context, name, who string, limit ratelimit.Limit) (bool, time.Duration)
+}
+
+// Actor is who is asking. OrgAdmin is auth.PermChannelsAll ("Administer every channel").
+type Actor struct {
+	OrgID, UserID uuid.UUID
+	OrgAdmin      bool
+}
+
+// Service is feeds: managing them, receiving their events and delivering them.
+type Service struct {
+	db      *pgxpool.Pool
+	chat    Chat
+	cfg     Config
+	box     *secretbox.Box
+	limiter Limiter
+	logger  zerolog.Logger
+	kick    chan struct{}
+	// now is the clock the worker's retention sweep reads; tests move it.
+	now func() time.Time
+}
+
+// NewService makes the feeds service. Without a secret of secretbox's length
+// it still starts, and refuses only signed feeds, whose keys it cannot seal.
+func NewService(db *pgxpool.Pool, c Chat, cfg Config) (*Service, error) {
+	if db == nil || c == nil {
+		return nil, errors.New("feeds: a database and chat are required")
+	}
+	s := &Service{db: db, chat: c, cfg: cfg, logger: zerolog.Nop(), kick: make(chan struct{}, 1), now: time.Now}
+	if cfg.Secret != "" {
+		box, err := secretbox.New(cfg.Secret, "feeds")
+		if err != nil {
+			return nil, fmt.Errorf("feeds: %w", err)
+		}
+		s.box = box
+	}
+	return s, nil
+}
+
+// SetLogger sets where the worker and the hook log.
+func (s *Service) SetLogger(l zerolog.Logger) { s.logger = l }
+
+// SetLimiter sets the per-feed limits' counter. Without one, nothing is
+// limited per feed.
+func (s *Service) SetLimiter(l Limiter) { s.limiter = l }
+
+// Destination types.
+const (
+	DestinationChannel = "channel"
+	DestinationPerson  = "person"
+	DestinationTeam    = "team"
+)
+
+// Verification modes.
+const (
+	VerifyNone   = "none"
+	VerifyHeader = "header"
+	VerifyHMAC   = "hmac"
+)
+
+// SourceWebhook is the only source made in stage 1.
+const SourceWebhook = "webhook"
+
+// Destination is where a feed posts.
+type Destination struct {
+	Type string    `json:"type"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Verify is what a request must carry besides the token.
+type Verify struct {
+	Mode   string `json:"mode"`
+	Header string `json:"header"`
+}
+
+// Person is who made a feed.
+type Person struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Feed is one feed, as the management API shows it. It never carries a
+// token, a hash or a secret.
+type Feed struct {
+	ID          uuid.UUID   `json:"id"`
+	OrgID       uuid.UUID   `json:"-"`
+	Name        string      `json:"name"`
+	Source      string      `json:"source"`
+	Destination Destination `json:"destination"`
+	Project     string      `json:"project"`
+	Events      []string    `json:"events"`
+	Verify      Verify      `json:"verify"`
+	URLHint     string      `json:"urlHint"`
+	CreatedBy   *Person     `json:"createdBy"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
+	LastEventAt *time.Time  `json:"lastEventAt"`
+	FailedCount int         `json:"failedCount"`
+
+	headerHash []byte
+	hmacSealed []byte
+}
+
+// Secrets is what is shown once: the URL with its token, and the header's
+// value or the signing key the feed's verification needs.
+type Secrets struct {
+	Token  string
+	URL    string
+	Secret string
+}
+
+// DestinationInput is where a new feed is to post.
+type DestinationInput struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// VerifyInput is the verification asked for.
+type VerifyInput struct {
+	Mode   string  `json:"mode"`
+	Header *string `json:"header"`
+}
+
+// CreateInput is POST /api/feeds.
+type CreateInput struct {
+	Name        string           `json:"name"`
+	Destination DestinationInput `json:"destination"`
+	Project     *string          `json:"project"`
+	Events      []string         `json:"events"`
+	Verify      *VerifyInput     `json:"verify"`
+}
+
+// UpdateInput is PATCH /api/feeds/:id. A nil member is left as it is.
+type UpdateInput struct {
+	Name    *string      `json:"name"`
+	Project *string      `json:"project"`
+	Events  []string     `json:"events"`
+	Verify  *VerifyInput `json:"verify"`
+}
+
+// EventRecord is one event a feed was sent, as "Last events" shows it.
+type EventRecord struct {
+	ID          uuid.UUID  `json:"id"`
+	ReceivedAt  time.Time  `json:"receivedAt"`
+	DeliveredAt *time.Time `json:"deliveredAt"`
+	State       string     `json:"state"`
+	Attempts    int        `json:"attempts"`
+	LastError   string     `json:"lastError"`
+	Test        bool       `json:"test"`
+	Card        Card       `json:"card"`
+}
+
+// Event states.
+const (
+	StatePending   = "pending"
+	StateDelivered = "delivered"
+	StateSkipped   = "skipped"
+	StateFailed    = "failed"
+)
+
+var errFeedNotFound = apperrors.New(apperrors.CodeNotFound, "feed not found")
+
+// feedColumns reads a feed with its destination's name, its maker and how
+// many of its events gave up in the last week.
+const feedColumns = `
+	f.id, f.org_id, f.name, f.source, f.project, f.destination_type,
+	COALESCE(f.channel_id, f.user_id, f.team_id), COALESCE(c.name, du.name, t.name, ''),
+	f.events, f.token_hint, f.verify, f.verify_header, f.header_value_hash, f.hmac_secret_sealed,
+	f.created_by, cu.name, f.created_at, f.updated_at, f.last_event_at,
+	(SELECT count(*) FROM feed_events e
+	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days')`
+
+const feedFrom = `
+	FROM feeds f
+	LEFT JOIN channels c ON c.id = f.channel_id
+	LEFT JOIN users du ON du.id = f.user_id
+	LEFT JOIN teams t ON t.id = f.team_id
+	LEFT JOIN users cu ON cu.id = f.created_by`
+
+func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
+	var (
+		f         Feed
+		hint      string
+		createdBy uuid.NullUUID
+		maker     *string
+	)
+	err := row.Scan(&f.ID, &f.OrgID, &f.Name, &f.Source, &f.Project, &f.Destination.Type,
+		&f.Destination.ID, &f.Destination.Name,
+		&f.Events, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
+		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount)
+	if err != nil {
+		return nil, err
+	}
+	if f.Verify.Mode != VerifyHeader {
+		f.Verify.Header = ""
+	}
+	f.URLHint = s.hookURL(tokenPrefix + "\u2026" + hint)
+	if createdBy.Valid {
+		name := ""
+		if maker != nil {
+			name = *maker
+		}
+		f.CreatedBy = &Person{ID: createdBy.UUID, Name: name}
+	}
+	return &f, nil
+}
+
+// hookURL is the URL a tool posts to.
+func (s *Service) hookURL(token string) string {
+	return strings.TrimRight(s.cfg.BaseURL, "/") + "/api/hooks/" + token
+}
+
+// loadFeed reads a feed of the organization, whoever asks.
+func (s *Service) loadFeed(ctx context.Context, q querier, orgID, id uuid.UUID) (*Feed, error) {
+	f, err := s.scanFeed(q.QueryRow(ctx, `SELECT `+feedColumns+feedFrom+` WHERE f.id = $1 AND f.org_id = $2`, id, orgID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errFeedNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load feed: %w", err)
+	}
+	return f, nil
+}
+
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// mayManage is the permission rule: an organization admin, or the owner or
+// an admin of the channel a channel feed posts into.
+func (s *Service) mayManage(ctx context.Context, a Actor, f *Feed) bool {
+	if f.OrgID != a.OrgID {
+		return false
+	}
+	if a.OrgAdmin {
+		return true
+	}
+	return f.Destination.Type == DestinationChannel && s.chat.IsChannelAdmin(ctx, f.Destination.ID, a.UserID)
+}
+
+// managed reads a feed the actor may manage; any other is not found, so its
+// existence is not told.
+func (s *Service) managed(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error) {
+	f, err := s.loadFeed(ctx, s.db, a.OrgID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !s.mayManage(ctx, a, f) {
+		return nil, errFeedNotFound
+	}
+	return f, nil
+}
+
+// List is the feeds of a channel, for its admins and organization admins,
+// or with no channel every feed of the organization, for organization admins.
+func (s *Service) List(ctx context.Context, a Actor, channelID *uuid.UUID) ([]Feed, error) {
+	where := ` WHERE f.org_id = $1`
+	args := []any{a.OrgID}
+	if channelID != nil {
+		if !a.OrgAdmin && !s.chat.IsChannelAdmin(ctx, *channelID, a.UserID) {
+			return nil, apperrors.New(apperrors.CodeNotFound, "channel not found")
+		}
+		where += ` AND f.channel_id = $2`
+		args = append(args, *channelID)
+	} else if !a.OrgAdmin {
+		return nil, apperrors.New(apperrors.CodeForbidden, "only organization admins can see every feed")
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+feedColumns+feedFrom+where+` ORDER BY f.created_at, f.id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list feeds: %w", err)
+	}
+	defer rows.Close()
+	feeds := []Feed{}
+	for rows.Next() {
+		f, err := s.scanFeed(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan feed: %w", err)
+		}
+		feeds = append(feeds, *f)
+	}
+	return feeds, rows.Err()
+}
+
+// Get is one feed the actor may manage.
+func (s *Service) Get(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error) {
+	return s.managed(ctx, a, id)
+}
+
+// Field rules.
+const (
+	maxFeedName    = 80
+	maxProject     = 120
+	maxHeaderName  = 100
+	defaultHeader  = "Authorization"
+	maxEventsLimit = 200
+	defEventsLimit = 50
+)
+
+// feedName is a name with its spaces collapsed, or a field error.
+func feedName(s string) (string, string) {
+	name := strings.Join(strings.Fields(clean(s)), " ")
+	if name == "" || utf8.RuneCountInString(name) > maxFeedName {
+		return "", "Give the feed a name of 1 to 80 characters."
+	}
+	return name, ""
+}
+
+func feedProjectInput(s string) (string, string) {
+	p := clean(s)
+	if strings.Contains(p, "\n") {
+		return "", "The project is one line of up to 120 characters."
+	}
+	if utf8.RuneCountInString(p) > maxProject {
+		return "", "The project is one line of up to 120 characters."
+	}
+	return p, ""
+}
+
+func feedEvents(events []string) ([]string, string) {
+	const msg = `Choose "*" for every event, or events from the catalogue, each once.`
+	if len(events) == 1 && events[0] == EventAll {
+		return []string{EventAll}, ""
+	}
+	if len(events) == 0 {
+		return nil, msg
+	}
+	seen := map[string]bool{}
+	for _, e := range events {
+		if !isChoosable(e) || seen[e] {
+			return nil, msg
+		}
+		seen[e] = true
+	}
+	return append([]string(nil), events...), ""
+}
+
+// refusedHeaders are the headers a feed cannot require: the request's own,
+// and the ones that carry a signature or a CloudEvent.
+var refusedHeaders = map[string]bool{
+	"content-type": true, "content-length": true, "host": true,
+	"x-teamup-signature": true, "x-hub-signature-256": true,
+}
+
+// verifyInput is the verification asked for, made whole: the mode, and for
+// a header the header's name.
+func verifyInput(in *VerifyInput) (Verify, string) {
+	if in == nil {
+		return Verify{Mode: VerifyNone}, ""
+	}
+	v := Verify{Mode: strings.TrimSpace(in.Mode)}
+	switch v.Mode {
+	case VerifyNone, VerifyHMAC:
+		return v, ""
+	case VerifyHeader:
+	default:
+		return v, "Verification is none, header or hmac."
+	}
+	v.Header = defaultHeader
+	if in.Header != nil {
+		v.Header = strings.TrimSpace(*in.Header)
+	}
+	const msg = "The header's name is 1 to 100 letters, digits and dashes, and not one a request carries anyway."
+	if v.Header == "" || len(v.Header) > maxHeaderName {
+		return v, msg
+	}
+	for _, r := range v.Header {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+			return v, msg
+		}
+	}
+	lower := strings.ToLower(v.Header)
+	if refusedHeaders[lower] || strings.HasPrefix(lower, "ce-") {
+		return v, msg
+	}
+	return v, ""
+}
+
+// newVerifySecret makes the secret a verification needs, and what is kept
+// of it: a header value's hash, or a signing key sealed.
+func (s *Service) newVerifySecret(v Verify) (secret string, headerHash, sealed []byte, err error) {
+	switch v.Mode {
+	case VerifyHeader:
+		secret = NewHeaderValue()
+		return secret, HashToken(secret), nil, nil
+	case VerifyHMAC:
+		if s.box == nil {
+			return "", nil, nil, apperrors.Field(apperrors.CodeValidation, "verify",
+				"Signed feeds need the server's auth secret, which is not set.")
+		}
+		secret = NewSigningKey()
+		sealed, err = s.box.Seal(secret)
+		if err != nil {
+			return "", nil, nil, fmt.Errorf("seal signing key: %w", err)
+		}
+		return secret, nil, sealed, nil
+	}
+	return "", nil, nil, nil
+}
+
+// signingKey opens a signed feed's key.
+func (s *Service) signingKey(f *Feed) (string, error) {
+	if s.box == nil {
+		return "", secretbox.ErrNoSecret
+	}
+	var key string
+	err := s.box.Open(f.hmacSealed, &key)
+	return key, err
+}
+
+var errDestination = apperrors.Field(apperrors.CodeValidation, "destination",
+	"Send the feed to a channel, an active person or a team of this organization.")
+
+// checkDestination says whether a destination is one a feed may post to.
+func (s *Service) checkDestination(ctx context.Context, orgID uuid.UUID, typ string, id uuid.UUID) error {
+	var ok bool
+	var err error
+	switch typ {
+	case DestinationChannel:
+		err = s.db.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM channels
+			WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL AND NOT COALESCE(is_archived, false)
+			  AND type IN ('public', 'group', 'announcement'))`, id, orgID).Scan(&ok)
+	case DestinationPerson:
+		err = s.db.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM users u
+			WHERE u.id = $1 AND u.org_id = $2 AND u.deleted_at IS NULL AND COALESCE(u.is_active, true))`, id, orgID).Scan(&ok)
+	case DestinationTeam:
+		err = s.db.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM teams WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL)`, id, orgID).Scan(&ok)
+	}
+	if err != nil {
+		return fmt.Errorf("check destination: %w", err)
+	}
+	if !ok {
+		return errDestination
+	}
+	return nil
+}
+
+// Create makes a feed, and returns its URL with its token, shown once, and
+// the secret its verification needs.
+func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, Secrets, error) {
+	fields := map[string]string{}
+	name, msg := feedName(in.Name)
+	if msg != "" {
+		fields["name"] = msg
+	}
+	project := ""
+	if in.Project != nil {
+		if project, msg = feedProjectInput(*in.Project); msg != "" {
+			fields["project"] = msg
+		}
+	}
+	events := DefaultEvents()
+	if in.Events != nil {
+		if events, msg = feedEvents(in.Events); msg != "" {
+			fields["events"] = msg
+		}
+	}
+	verify, msg := verifyInput(in.Verify)
+	if msg != "" {
+		fields["verify"] = msg
+	}
+	typ := in.Destination.Type
+	destID, idErr := uuid.Parse(in.Destination.ID)
+	if (typ != DestinationChannel && typ != DestinationPerson && typ != DestinationTeam) || idErr != nil {
+		fields["destination"] = apperrors.GetMessage(errDestination)
+	}
+	if len(fields) > 0 {
+		return nil, Secrets{}, apperrors.Fields(apperrors.CodeValidation, fields)
+	}
+
+	switch {
+	case a.OrgAdmin:
+	case typ == DestinationChannel:
+		if !s.chat.IsChannelAdmin(ctx, destID, a.UserID) {
+			return nil, Secrets{}, apperrors.New(apperrors.CodeNotFound, "channel not found")
+		}
+	default:
+		return nil, Secrets{}, apperrors.New(apperrors.CodeForbidden,
+			"only organization admins can send a feed to a person or a team")
+	}
+	if err := s.checkDestination(ctx, a.OrgID, typ, destID); err != nil {
+		return nil, Secrets{}, err
+	}
+
+	token := NewToken()
+	secret, headerHash, sealed, err := s.newVerifySecret(verify)
+	if err != nil {
+		return nil, Secrets{}, err
+	}
+	var channelID, userID, teamID *uuid.UUID
+	switch typ {
+	case DestinationChannel:
+		channelID = &destID
+	case DestinationPerson:
+		userID = &destID
+	case DestinationTeam:
+		teamID = &destID
+	}
+
+	var f *Feed
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var id uuid.UUID
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO feeds (org_id, name, source, project, destination_type, channel_id, user_id, team_id,
+				events, token_hash, token_hint, token_set_at, verify, verify_header, header_value_hash,
+				hmac_secret_sealed, created_by)
+			VALUES ($1, $2, 'webhook', $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15)
+			RETURNING id
+		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, HashToken(token), TokenHint(token),
+			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID)).Scan(&id); err != nil {
+			return fmt.Errorf("insert feed: %w", err)
+		}
+		var err error
+		if f, err = s.loadFeed(ctx, tx, a.OrgID, id); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, a, "feed.created", f, nil, f)
+	})
+	if err != nil {
+		return nil, Secrets{}, err
+	}
+	return f, Secrets{Token: token, URL: s.hookURL(token), Secret: secret}, nil
+}
+
+// Update changes a feed's name, project, events or verification. Changing
+// the verification's mode, or its header's name, makes a new secret, which
+// is returned once.
+func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateInput) (*Feed, *Secrets, error) {
+	old, err := s.managed(ctx, a, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	fields := map[string]string{}
+	name, project, events := old.Name, old.Project, old.Events
+	var msg string
+	if in.Name != nil {
+		if name, msg = feedName(*in.Name); msg != "" {
+			fields["name"] = msg
+		}
+	}
+	if in.Project != nil {
+		if project, msg = feedProjectInput(*in.Project); msg != "" {
+			fields["project"] = msg
+		}
+	}
+	if in.Events != nil {
+		if events, msg = feedEvents(in.Events); msg != "" {
+			fields["events"] = msg
+		}
+	}
+	verify := old.Verify
+	if in.Verify != nil {
+		if verify, msg = verifyInput(in.Verify); msg != "" {
+			fields["verify"] = msg
+		}
+	}
+	if len(fields) > 0 {
+		return nil, nil, apperrors.Fields(apperrors.CodeValidation, fields)
+	}
+
+	var secrets *Secrets
+	headerHash, sealed := old.headerHash, old.hmacSealed
+	if verify != old.Verify {
+		secret, h, sl, err := s.newVerifySecret(verify)
+		if err != nil {
+			return nil, nil, err
+		}
+		headerHash, sealed = h, sl
+		if secret != "" {
+			secrets = &Secrets{Secret: secret}
+		}
+	}
+
+	var f *Feed
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE feeds SET name = $3, project = $4, events = $5, verify = $6, verify_header = $7,
+				header_value_hash = $8, hmac_secret_sealed = $9, updated_at = NOW()
+			WHERE id = $1 AND org_id = $2
+		`, id, a.OrgID, name, project, events, verify.Mode, verify.Header, headerHash, sealed)
+		if err != nil {
+			return fmt.Errorf("update feed: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return errFeedNotFound
+		}
+		if f, err = s.loadFeed(ctx, tx, a.OrgID, id); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, a, "feed.updated", f, old, f)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if name != old.Name {
+		if err := s.chat.RenameFeedInboxes(ctx, id, name); err != nil {
+			s.logger.Error().Err(err).Str("feed", id.String()).Msg("renaming feed conversations failed")
+		}
+	}
+	return f, secrets, nil
+}
+
+// Delete deletes a feed and its events, and archives every person's
+// conversation with it. What it posted stays.
+//
+// The conversations are archived first: feed_inboxes rows go with the feed,
+// so afterwards there would be nothing to find them by. Should the delete
+// then fail, the next delivery opens them again.
+func (s *Service) Delete(ctx context.Context, a Actor, id uuid.UUID) error {
+	old, err := s.managed(ctx, a, id)
+	if err != nil {
+		return err
+	}
+	if err := s.chat.ArchiveFeedInboxes(ctx, id); err != nil {
+		return fmt.Errorf("archive feed conversations: %w", err)
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM feeds WHERE id = $1 AND org_id = $2`, id, a.OrgID)
+		if err != nil {
+			return fmt.Errorf("delete feed: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return errFeedNotFound
+		}
+		return s.audit(ctx, tx, a, "feed.deleted", old, old, nil)
+	})
+}
+
+// ReplaceToken gives a feed a new token: the old URL stops working at once.
+func (s *Service) ReplaceToken(ctx context.Context, a Actor, id uuid.UUID) (*Feed, Secrets, error) {
+	old, err := s.managed(ctx, a, id)
+	if err != nil {
+		return nil, Secrets{}, err
+	}
+	token := NewToken()
+	var f *Feed
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE feeds SET token_hash = $3, token_hint = $4, token_set_at = NOW(), updated_at = NOW()
+			WHERE id = $1 AND org_id = $2
+		`, id, a.OrgID, HashToken(token), TokenHint(token)); err != nil {
+			return fmt.Errorf("replace token: %w", err)
+		}
+		var err error
+		if f, err = s.loadFeed(ctx, tx, a.OrgID, id); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, a, "feed.token_replaced", f, old, f)
+	})
+	if err != nil {
+		return nil, Secrets{}, err
+	}
+	return f, Secrets{Token: token, URL: s.hookURL(token)}, nil
+}
+
+// SendTest queues a test event, delivered like any other and always posted.
+func (s *Service) SendTest(ctx context.Context, a Actor, id uuid.UUID) (*EventRecord, error) {
+	f, err := s.managed(ctx, a, id)
+	if err != nil {
+		return nil, err
+	}
+	card := Card{
+		Kind: KindPlain, Source: "test", Event: EventTest, Status: StatusInfo, Title: "Test event",
+		Text:       "If you can read this, " + f.Name + " reaches this conversation.",
+		Project:    f.Project,
+		OccurredAt: time.Now(),
+	}
+	Normalise(&card)
+	receipt, err := s.Enqueue(ctx, f, card, "test:"+uuid.NewString(), true)
+	if err != nil {
+		return nil, err
+	}
+	return s.event(ctx, receipt.ID)
+}
+
+const eventColumns = `id, received_at, delivered_at, state, attempts, last_error, is_test, card`
+
+func scanEvent(row pgx.Row) (*EventRecord, error) {
+	var e EventRecord
+	var card []byte
+	if err := row.Scan(&e.ID, &e.ReceivedAt, &e.DeliveredAt, &e.State, &e.Attempts, &e.LastError, &e.Test, &card); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(card, &e.Card); err != nil {
+		return nil, fmt.Errorf("read card: %w", err)
+	}
+	return &e, nil
+}
+
+func (s *Service) event(ctx context.Context, id uuid.UUID) (*EventRecord, error) {
+	e, err := scanEvent(s.db.QueryRow(ctx, `SELECT `+eventColumns+` FROM feed_events WHERE id = $1`, id))
+	if err != nil {
+		return nil, fmt.Errorf("load event: %w", err)
+	}
+	return e, nil
+}
+
+// Events is a feed's last events, newest first: limit is 1 to 200, and
+// anything else is 50.
+func (s *Service) Events(ctx context.Context, a Actor, id uuid.UUID, limit int) ([]EventRecord, error) {
+	if _, err := s.managed(ctx, a, id); err != nil {
+		return nil, err
+	}
+	if limit < 1 || limit > maxEventsLimit {
+		limit = defEventsLimit
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT `+eventColumns+` FROM feed_events WHERE feed_id = $1
+		ORDER BY received_at DESC, id DESC LIMIT $2`, id, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list events: %w", err)
+	}
+	defer rows.Close()
+	events := []EventRecord{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, *e)
+	}
+	return events, rows.Err()
+}
+
+// audit records a change in the change's own transaction. Old and new are
+// the feed as the API shows it, which carries no token, hash or secret.
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, a Actor, action string, f, old, new *Feed) error {
+	e := audit.Entry{OrgID: a.OrgID, ActorID: a.UserID, Action: action, ResourceType: "feed", ResourceID: &f.ID}
+	if old != nil {
+		e.Old = old
+	}
+	if new != nil {
+		e.New = new
+	}
+	if err := audit.Write(ctx, tx, e); err != nil {
+		return fmt.Errorf("audit %s: %w", action, err)
+	}
+	return nil
+}
+
+func (s *Service) inTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+func nullable(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}

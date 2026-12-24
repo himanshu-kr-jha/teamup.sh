@@ -1,0 +1,129 @@
+{
+  "headers": {
+    "Ce-Id": "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
+    "Ce-Source": "/apis/tekton.dev/v1/namespaces/ci/taskruns/build-and-push-q9m4t-unit-tests",
+    "Ce-Specversion": "1.0",
+    "Ce-Subject": "build-and-push-q9m4t-unit-tests",
+    "Ce-Time": "2026-12-24T10:03:12.771024Z",
+    "Ce-Type": "dev.tekton.event.taskrun.failed.v1",
+    "Content-Type": "application/json",
+    "User-Agent": "Go-http-client/1.1"
+  },
+  "body": {
+    "taskRun": {
+      "kind": "TaskRun",
+      "apiVersion": "tekton.dev/v1",
+      "metadata": {
+        "name": "build-and-push-q9m4t-unit-tests",
+        "namespace": "ci",
+        "uid": "9b8a7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
+        "creationTimestamp": "2026-12-24T10:01:37Z",
+        "labels": {
+          "app.kubernetes.io/managed-by": "tekton-pipelines",
+          "app.kubernetes.io/part-of": "billing-api",
+          "tekton.dev/memberOf": "tasks",
+          "tekton.dev/pipeline": "build-and-push",
+          "tekton.dev/pipelineRun": "build-and-push-q9m4t",
+          "tekton.dev/pipelineTask": "unit-tests",
+          "tekton.dev/task": "go-test",
+          "pipelinesascode.tekton.dev/sha": "b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80"
+        },
+        "annotations": {
+          "pipelinesascode.tekton.dev/branch": "feature/invoices"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "tekton.dev/v1",
+            "kind": "PipelineRun",
+            "name": "build-and-push-q9m4t",
+            "uid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+            "controller": true,
+            "blockOwnerDeletion": true
+          }
+        ]
+      },
+      "spec": {
+        "params": [
+          {
+            "name": "packages",
+            "value": "./..."
+          }
+        ],
+        "serviceAccountName": "pipeline",
+        "taskRef": {
+          "kind": "Task",
+          "name": "go-test"
+        },
+        "timeout": "1h0m0s"
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Succeeded",
+            "status": "False",
+            "lastTransitionTime": "2026-12-24T10:03:12Z",
+            "reason": "Failed",
+            "message": "\"step-test\" exited with code 1"
+          }
+        ],
+        "podName": "build-and-push-q9m4t-unit-tests-pod",
+        "startTime": "2026-12-24T10:01:37Z",
+        "completionTime": "2026-12-24T10:03:12Z",
+        "steps": [
+          {
+            "name": "prepare",
+            "container": "step-prepare",
+            "imageID": "docker.io/library/golang@sha256:1f2e3d",
+            "terminated": {
+              "exitCode": 0,
+              "reason": "Completed",
+              "startedAt": "2026-12-24T10:01:41Z",
+              "finishedAt": "2026-12-24T10:01:44Z",
+              "containerID": "containerd://aa"
+            }
+          },
+          {
+            "name": "test",
+            "container": "step-test",
+            "imageID": "docker.io/library/golang@sha256:1f2e3d",
+            "terminated": {
+              "exitCode": 1,
+              "reason": "Error",
+              "startedAt": "2026-12-24T10:01:44Z",
+              "finishedAt": "2026-12-24T10:03:11Z",
+              "containerID": "containerd://bb"
+            }
+          },
+          {
+            "name": "report",
+            "container": "step-report",
+            "imageID": "docker.io/library/golang@sha256:1f2e3d",
+            "terminated": {
+              "exitCode": 1,
+              "reason": "Error",
+              "startedAt": "2026-12-24T10:03:11Z",
+              "finishedAt": "2026-12-24T10:03:11Z",
+              "containerID": "containerd://cc"
+            }
+          }
+        ],
+        "taskSpec": {
+          "steps": [
+            {
+              "name": "prepare",
+              "image": "golang:1.26"
+            },
+            {
+              "name": "test",
+              "image": "golang:1.26"
+            },
+            {
+              "name": "report",
+              "image": "golang:1.26"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
