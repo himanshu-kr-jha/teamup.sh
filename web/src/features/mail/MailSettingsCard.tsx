@@ -14,6 +14,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { useStorageMe } from '@/features/storage/api';
 import { MAIL_ME_KEY, mailApi, type AppPassword, type MailMeOn } from './api';
+import { OutOfOfficeSection } from './OutOfOfficeSection';
 import { MAIL_KEYS, mailReadApi } from './readApi';
 import { SIGNATURE_MAX, signatureProblem } from './settings';
 import { addressKindNote, connectionSettings, groupSecret, LABEL_MAX, labelProblem, mailUsageLine } from './settings';
@@ -136,6 +137,8 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
         </section>
 
         <SignatureSection />
+
+        <OutOfOfficeSection />
 
         <section aria-label="App passwords" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

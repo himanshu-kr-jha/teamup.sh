@@ -114,6 +114,11 @@ var memberLimits = []ratelimit.Rule{
 	// Mail attachments stream through the server to the mail engine.
 	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/uploads", Limit: per(300, hour), Who: ratelimit.ByUser},
 	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/uploads/drive", Limit: per(300, hour), Who: ratelimit.ByUser},
+	// A mail's attachments copied onto a task, into chat or into Drive pass
+	// through the server as uploads do.
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/task", Limit: per(300, hour), Who: ratelimit.ByUser},
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/share", Limit: per(300, hour), Who: ratelimit.ByUser},
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/attachments/save", Limit: per(300, hour), Who: ratelimit.ByUser},
 	// Below the organization's daily cap, a burst of sends from one person.
 	{Name: "mail-send", Method: http.MethodPost, Route: "/api/mail/boxes/:box/drafts/:id/send", Limit: per(120, hour), Who: ratelimit.ByUser},
 

@@ -85,10 +85,12 @@ type AuthStep struct {
 	CustomClientSecret string `json:"customClientSecret,omitempty"`
 }
 
+// ServicesStep's storage keys may both be empty: the machine's IAM role then
+// signs storage requests.
 type ServicesStep struct {
 	MinIOEndpoint    string `json:"minioEndpoint" binding:"required"`
-	MinIOAccessKey   string `json:"minioAccessKey" binding:"required"`
-	MinIOSecretKey   string `json:"minioSecretKey" binding:"required"`
+	MinIOAccessKey   string `json:"minioAccessKey"`
+	MinIOSecretKey   string `json:"minioSecretKey"`
 	MinIOBucket      string `json:"minioBucket" binding:"required"`
 	LiveKitURL       string `json:"livekitUrl" binding:"required,url"`
 	LiveKitAPIKey    string `json:"livekitApiKey" binding:"required"`
@@ -177,8 +179,11 @@ func (d Data) Validate() error {
 	require("adminEmail", d.AdminEmail)
 	require("adminPassword", d.AdminPassword)
 	require("minioEndpoint", d.MinIOEndpoint)
-	require("minioAccessKey", d.MinIOAccessKey)
-	require("minioSecretKey", d.MinIOSecretKey)
+	// The key is optional as a pair: neither part means the machine's IAM
+	// role, but half a key would fail at the first upload.
+	if (strings.TrimSpace(d.MinIOAccessKey) == "") != (strings.TrimSpace(d.MinIOSecretKey) == "") {
+		problems = append(problems, "minioAccessKey and minioSecretKey go together: set both, or neither to use the machine's IAM role")
+	}
 	require("minioBucket", d.MinIOBucket)
 	require("livekitUrl", d.LiveKitURL)
 	require("livekitApiKey", d.LiveKitAPIKey)

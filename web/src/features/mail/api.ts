@@ -2,6 +2,7 @@ import type { AxiosError } from 'axios';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/shared/api/client';
 import type { AddressKind, MailConnect } from './settings';
+import type { OutOfOffice } from './outOfOffice';
 
 /** GET /mail/me for somebody with a mailbox. */
 export interface MailMeOn {
@@ -21,8 +22,32 @@ export interface AppPassword {
   createdAt: string;
 }
 
+/** What a task made from a message is made of: the task form's fields and the attachments ticked. */
+export interface MailTaskBody {
+  title: string;
+  description?: string;
+  priority?: string;
+  taskType?: string;
+  assigneeId?: string;
+  projectId?: string;
+  dueDate?: string;
+  attachmentIds: string[];
+}
+
 export const mailApi = {
   me: () => api.get<MailMe>('/mail/me'),
+  outOfOffice: async (): Promise<OutOfOffice> => (await api.get<OutOfOffice>('/mail/me/out-of-office')).data,
+  setOutOfOffice: async (o: Omit<OutOfOffice, 'source'>): Promise<OutOfOffice> =>
+    (await api.put<OutOfOffice>('/mail/me/out-of-office', o)).data,
+  /** Makes a task from a message, remembering the mail; the answer is the task, as POST /tasks gives it. */
+  makeTask: async (box: string, message: string, body: MailTaskBody): Promise<{ id: string }> =>
+    (await api.post<{ id: string }>(`/mail/boxes/${box}/messages/${message}/task`, body)).data,
+  /** Posts a card for the message into each conversation, with the ticked attachments as files. */
+  share: (box: string, message: string, body: { channelIds: string[]; attachmentIds: string[] }) =>
+    api.post(`/mail/boxes/${box}/messages/${message}/share`, body),
+  /** Copies attachments into a Drive folder the person may edit. */
+  saveAttachments: (box: string, message: string, body: { attachmentIds: string[]; folderId: string }) =>
+    api.post(`/mail/boxes/${box}/messages/${message}/attachments/save`, body),
   makeAppPassword: (label: string) => api.post<AppPassword & { secret: string }>('/mail/me/app-passwords', { label }),
   revokeAppPassword: (id: string) => api.delete(`/mail/me/app-passwords/${id}`),
 };

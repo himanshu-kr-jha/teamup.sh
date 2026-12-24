@@ -33,6 +33,14 @@ export interface SaveSource {
   id: string;
 }
 
+/**
+ * A file that is not in a conversation, saved by something else: the mail
+ * server's attachments say how, given the folder.
+ */
+export interface SaveAction {
+  save: (folderId: string) => Promise<unknown>;
+}
+
 /** How long "Saved to Drive" stays. */
 const SAVED_MS = 8000;
 
@@ -166,11 +174,14 @@ export function PickerPlaces({ places, here, onChoose }: { places: Place[]; here
 export function SaveToDriveDialog({
   source,
   filename,
+  heading,
   onClose,
   onSaved,
 }: {
-  source: SaveSource;
+  source: SaveSource | SaveAction;
   filename: string;
+  /** In place of "Save <filename> to Drive": for several files at once. */
+  heading?: string;
   onClose: () => void;
   onSaved: (folder: { id: string; name: string }) => void;
 }) {
@@ -182,6 +193,16 @@ export function SaveToDriveDialog({
   const [refusal, setRefusal] = useState('');
   const folders = (picker.items ?? []).filter((i) => i.kind === 'folder' && i.role !== 'viewer');
   const canPut = !!data && data.role !== 'viewer';
+  // The dialog opens on "Save here", the thing it is for, once the folder is
+  // known; until then on the dialog itself rather than on Cancel.
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const focusedSave = useRef(false);
+  useEffect(() => {
+    if (canPut && !focusedSave.current && saveButton.current) {
+      focusedSave.current = true;
+      saveButton.current.focus();
+    }
+  }, [canPut]);
 
   const save = async () => {
     if (!data) return;
@@ -189,7 +210,7 @@ export function SaveToDriveDialog({
     setError('');
     setRefusal('');
     try {
-      await driveApi.save(source, data.folder.id);
+      await ('save' in source ? source.save(data.folder.id) : driveApi.save(source, data.folder.id));
       void refreshDrive(client);
       refreshStorage(client);
       onSaved({ id: data.folder.id, name: data.folder.name });
@@ -204,9 +225,15 @@ export function SaveToDriveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.focus();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle className="break-anywhere pr-6">Save {filename} to Drive</DialogTitle>
+          <DialogTitle className="break-anywhere pr-6">{heading ?? `Save ${filename} to Drive`}</DialogTitle>
           <DialogDescription>Choose a folder. The copy is yours and counts towards your storage.</DialogDescription>
         </DialogHeader>
         <PickerPlaces places={picker.places} here={picker.here} onChoose={picker.choosePlace} />
@@ -248,7 +275,7 @@ export function SaveToDriveDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={() => void save()} disabled={busy || !canPut}>
+          <Button ref={saveButton} onClick={() => void save()} disabled={busy || !canPut}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Save here
           </Button>
@@ -296,7 +323,7 @@ export function SavedToDriveToast({ folder, onDone }: { folder: { id: string; na
  * Save to Drive for one file: the dialog while choosing, then the toast. A
  * menu calls `start`.
  */
-export function useSaveToDrive(source: SaveSource | undefined, filename: string) {
+export function useSaveToDrive(source: SaveSource | SaveAction | undefined, filename: string, heading?: string) {
   const [choosing, setChoosing] = useState(false);
   const [saved, setSaved] = useState<{ id: string; name: string } | null>(null);
   const element = (
@@ -305,6 +332,7 @@ export function useSaveToDrive(source: SaveSource | undefined, filename: string)
         <SaveToDriveDialog
           source={source}
           filename={filename}
+          heading={heading}
           onClose={() => setChoosing(false)}
           onSaved={(folder) => {
             setChoosing(false);

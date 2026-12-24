@@ -166,10 +166,11 @@ type Config struct {
 	// Redis
 	RedisURL string `env:"TEAMUP_REDIS_URL,required"`
 
-	// MinIO
+	// MinIO. Both keys empty means the machine's IAM role signs storage
+	// requests (on AWS, the EC2 instance profile), so no key lives on the server.
 	MinIOEndpoint  string `env:"TEAMUP_MINIO_ENDPOINT,required"`
-	MinIOAccessKey string `env:"TEAMUP_MINIO_ACCESS_KEY,required"`
-	MinIOSecretKey string `env:"TEAMUP_MINIO_SECRET_KEY,required"`
+	MinIOAccessKey string `env:"TEAMUP_MINIO_ACCESS_KEY"`
+	MinIOSecretKey string `env:"TEAMUP_MINIO_SECRET_KEY"`
 	MinIOBucket    string `env:"TEAMUP_MINIO_BUCKET,required"`
 	MinIOSecure    bool   `env:"TEAMUP_MINIO_SECURE" envDefault:"false"`
 
@@ -780,6 +781,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	orgService.SetMemberMail(mailboxService)
 	// Team addresses (stage 5) follow their team's members and manager.
 	orgService.SetTeamMail(mailboxService)
+	// Approved leave turns on an automatic reply, and cancelled leave takes
+	// it off (stage 6).
+	leaveService.SetMail(mailboxService)
 	// Reading mail in TeamUp (stage 3): the mail screens' routes, and new
 	// mail's live updates and notifications.
 	webmailService := webmail.NewService(dbPool, mailboxService, mailSetup.Engine())
@@ -789,6 +793,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 	webmailService.Listen(mailSetup)
 	// Writing mail (stage 4): Drive links and Attach from Drive.
 	webmailService.SetDrive(driveService, cfg.BaseURL)
+	// Mail and the rest of TeamUp (stage 6): a task made from a message, a
+	// message shared into chat, attachments saved to Drive, and the task
+	// page's link back to the mail.
+	webmailService.SetTasks(tasksService)
+	webmailService.SetChat(chatService)
+	webmailService.SetStore(filesService, quotaService)
+	tasksService.SetMailSources(webmailService)
 	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
 		n, ok := mailSetup.Noreply(ctx, orgID)
 		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok

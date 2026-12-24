@@ -23,6 +23,10 @@
 #                           keep files in this S3 bucket (Amazon S3 or a Lightsail
 #                           bucket) instead of a MinIO container on the server; it
 #                           asks for the bucket's access key, hidden as you type
+#   --files-role            with --files-bucket on an EC2 server: sign with the IAM
+#                           role attached to the instance, so no key is asked for
+#                           or written to the server (docs/DEPLOYMENT.md, "Files in
+#                           an outside bucket")
 #
 # With a bucket, the bucket has to exist already, be private, and let the site
 # upload into it from the browser (a CORS rule). The script checks the key and
@@ -47,7 +51,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 HOST="" KEY="" DOMAIN="" EMAIL="" NAME="" IPV4=0 DIR=/opt/teamup
-FILES_BUCKET="" FILES_REGION=""
+FILES_BUCKET="" FILES_REGION="" FILES_ROLE=0
 ORG_NAME="" OWNER_NAME="" OWNER_EMAIL="" TIMEZONE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -62,6 +66,7 @@ while [ $# -gt 0 ]; do
     --owner-email) OWNER_EMAIL="$2"; shift 2 ;;
     --files-bucket) FILES_BUCKET="$2"; shift 2 ;;
     --files-region) FILES_REGION="$2"; shift 2 ;;
+    --files-role) FILES_ROLE=1; shift ;;
     --timezone) TIMEZONE="$2"; shift 2 ;;
     -h|--help) awk 'NR==1{next} /^#/{sub(/^#[[:space:]]?/,""); print; next} {exit}' "$0"; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
@@ -77,6 +82,7 @@ case "$DOMAIN" in *[!a-zA-Z0-9.-]* | .* | *. ) die "$DOMAIN is not a domain name
 if [ -n "$TIMEZONE" ] && [ ! -e "/usr/share/zoneinfo/$TIMEZONE" ]; then
   case "$TIMEZONE" in *[!A-Za-z0-9/_+-]*) die "$TIMEZONE is not a time zone, such as Asia/Kolkata" ;; esac
 fi
+[ "$FILES_ROLE" = 0 ] || [ -n "$FILES_BUCKET" ] || die "--files-role is for a files bucket: add --files-bucket and --files-region"
 if [ -n "$FILES_BUCKET$FILES_REGION" ]; then
   [ -n "$FILES_BUCKET" ] && [ -n "$FILES_REGION" ] || die "a files bucket needs both --files-bucket and --files-region"
   case "$FILES_BUCKET" in *[!a-z0-9.-]* | [!a-z0-9]* ) die "$FILES_BUCKET is not an S3 bucket name" ;; esac
@@ -109,7 +115,7 @@ while :; do
   echo "  They differ; try again."
 done
 FILES_ACCESS_KEY="" FILES_SECRET_KEY=""
-if [ -n "$FILES_BUCKET" ]; then
+if [ -n "$FILES_BUCKET" ] && [ "$FILES_ROLE" = 0 ]; then
   step "The files bucket $FILES_BUCKET ($FILES_REGION)"
   echo "  Its access key: on Amazon S3, an IAM user allowed this bucket alone, then Security credentials > Create access key;"
   echo "  on Lightsail, Storage > $FILES_BUCKET > Permissions > Create access key."
@@ -130,13 +136,22 @@ echo "  installs main as it is on GitHub: $TAG ($(git log -1 --format=%s "$COMMI
 
 if [ -n "$FILES_BUCKET" ]; then
   FILES_URL="https://s3.$FILES_REGION.amazonaws.com/$FILES_BUCKET"
+  if [ "$FILES_ROLE" = 1 ]; then
+    # The instance role's temporary credentials, asked for on the server the
+    # way its backups ask, held here in memory only for the checks below.
+    S3_CURL_CONFIG="$(remote 'sh -s' < "$(dirname "$0")/s3-curl-config.sh")" ||
+      die "$HOST has no IAM role for the bucket: attach one to the instance (docs/DEPLOYMENT.md, \"Files in an outside bucket\"), or leave out --files-role to give a key"
+    echo "  signing with the IAM role of $HOST"
+  else
+    S3_CURL_CONFIG="$(printf 'user = "%s:%s"' "$FILES_ACCESS_KEY" "$FILES_SECRET_KEY")"
+  fi
   # The key goes to curl on stdin, never on its command line, where anybody on
   # this machine could list it.
-  s3() { printf 'user = "%s:%s"\n' "$FILES_ACCESS_KEY" "$FILES_SECRET_KEY" | curl -K - -s --max-time 20 --aws-sigv4 "aws:amz:$FILES_REGION:s3" "$@"; }
+  s3() { printf '%s\n' "$S3_CURL_CONFIG" | curl -K - -s --max-time 20 --aws-sigv4 "aws:amz:$FILES_REGION:s3" "$@"; }
   code="$(s3 -o /dev/null -w '%{http_code}' -I "$FILES_URL/" || true)"
   case "$code" in
     200) echo "  the bucket answers to its key" ;;
-    403) die "the bucket refused the key ($FILES_URL): check the key, and that it belongs to this bucket" ;;
+    403) die "the bucket refused the key ($FILES_URL): check the key or the instance's role, and that it is allowed this bucket" ;;
     404 | 301) die "no bucket $FILES_BUCKET in $FILES_REGION: check the name and the region" ;;
     *) die "could not reach $FILES_URL (answered ${code:-nothing})" ;;
   esac
@@ -159,6 +174,7 @@ if [ -n "$FILES_BUCKET" ]; then
     echo "  set the bucket's CORS rule for https://$DOMAIN"
   fi
   echo "  the bucket lets https://$DOMAIN upload into it"
+  unset S3_CURL_CONFIG
 fi
 
 remote 'true' || die "cannot ssh to $HOST"

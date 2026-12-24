@@ -52,6 +52,8 @@ import { liveTaskQuery } from './liveQuery';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
+import type { TaskMailSource } from '@/features/mail/mailLinks';
+import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
 
 interface Task {
   id: string;
@@ -76,6 +78,8 @@ interface Task {
   can?: TaskAbilities;
   /** What it is blocked on, when it is blocked. */
   blockedOn?: BlockedOn;
+  /** The mail it was made from, when it was made from one. */
+  mailSource?: TaskMailSource | null;
 }
 
 const statusColors = {
@@ -424,6 +428,8 @@ function TaskDetailView() {
                     </Select>
                   </div>
                 </div>
+
+                <TaskSourceLine source={task.mailSource} />
 
                 {/* Description */}
                 <div className="space-y-2">

@@ -30,6 +30,11 @@ type fakeGoogle struct {
 	refreshOK bool
 	revoked   []string
 	writes    []string
+
+	// When set, a request for the events list says so on listing and then
+	// waits for release, outside the lock, so the test can act in between.
+	listing chan struct{}
+	release chan struct{}
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -45,6 +50,10 @@ func idToken(email string) string {
 }
 
 func (g *fakeGoogle) serve(w http.ResponseWriter, r *http.Request) {
+	if g.listing != nil && r.URL.Path == "/calendar/v3/calendars/primary/events" && r.Method == http.MethodGet {
+		g.listing <- struct{}{}
+		<-g.release
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
@@ -306,6 +315,56 @@ func TestWithoutSettingsGoogleCalendarIsSimplyUnavailable(t *testing.T) {
 		t.Error("connecting is refused with a reason")
 	}
 	s.Nudge(uuid.New()) // does nothing, and does not block
+}
+
+// Disconnecting while a sync is reading Google leaves nothing of Google behind:
+// the sync must not write her Google meetings back after Disconnect removed
+// them, or colleagues go on seeing their titles as her busy time with no link
+// left to ever clear them. Seen in the browser tests on 24 December.
+func TestDisconnectDuringASyncLeavesNoGoogleMeetings(t *testing.T) {
+	pool := testsupport.DB(t)
+	org := testsupport.SeedOrg(t, pool)
+	alice := testsupport.SeedUser(t, pool, org, "alice@example.test", "member")
+	g := newFakeGoogle(t)
+	ctx := context.Background()
+	s, err := NewService(pool, Config{ClientID: "id", ClientSecret: "secret", TokenKey: "a-token-key-long-enough", BaseURL: "https://teamup.example", Endpoint: g.server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect(t, s, org.ID, alice)
+	day := time.Now().Add(48 * time.Hour).Truncate(time.Hour)
+	g.put("client", with(timed(day, day.Add(time.Hour)), map[string]any{"summary": "Client call with ACME"}))
+
+	g.listing, g.release = make(chan struct{}), make(chan struct{})
+	synced := make(chan error, 1)
+	go func() { synced <- s.Sync(ctx, alice) }()
+	select {
+	case <-g.listing: // the sync is reading her Google Calendar
+	case <-time.After(10 * time.Second):
+		t.Fatal("the sync never asked Google for her events")
+	}
+	disconnected := make(chan error, 1)
+	go func() { disconnected <- s.Disconnect(ctx, alice) }()
+	// Disconnect either finishes now, or waits for the sync; give it the chance.
+	select {
+	case err := <-disconnected:
+		disconnected <- err
+	case <-time.After(2 * time.Second):
+	}
+	close(g.release)
+	if err := <-synced; err != nil {
+		t.Logf("the sync ended with: %v", err)
+	}
+	if err := <-disconnected; err != nil {
+		t.Fatal(err)
+	}
+
+	var events, links int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM google_calendar_events WHERE user_id = $1`, alice).Scan(&events)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM google_calendar_links WHERE user_id = $1`, alice).Scan(&links)
+	if links != 0 || events != 0 {
+		t.Errorf("after disconnecting, nothing of Google is left: %d links, %d Google meetings", links, events)
+	}
 }
 
 // A recurring meeting goes to Google Calendar as its occurrences, each an

@@ -83,6 +83,12 @@ func (c Config) Validate() error {
 	if err := checkHostPort(c.MinIOEndpoint); err != nil {
 		report("TEAMUP_MINIO_ENDPOINT %v", err)
 	}
+	// The key is optional as a pair: neither part means the machine's IAM role
+	// signs (on AWS, the EC2 instance profile). Half a key would only fail at
+	// the first upload, so it stops the boot here.
+	if (strings.TrimSpace(c.MinIOAccessKey) == "") != (strings.TrimSpace(c.MinIOSecretKey) == "") {
+		report("TEAMUP_MINIO_ACCESS_KEY and TEAMUP_MINIO_SECRET_KEY go together: set both, or neither to use the machine's IAM role")
+	}
 	// Optional: only set when object storage is reachable on a second, internal
 	// address. Empty means the server uses the same endpoint as the browser.
 	if c.MinIOInternalEndpoint != "" {

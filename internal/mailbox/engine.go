@@ -38,6 +38,7 @@ func (s *Service) applyJob(ctx context.Context, tx pgx.Tx, engine *mailhost.Clie
 	var p struct {
 		MailboxID uuid.UUID `json:"mailboxId"`
 		EngineID  string    `json:"engineId"`
+		UserID    uuid.UUID `json:"userId"`
 	}
 	if len(j.Payload) > 0 {
 		if err := json.Unmarshal(j.Payload, &p); err != nil {
@@ -45,6 +46,8 @@ func (s *Service) applyJob(ctx context.Context, tx pgx.Tx, engine *mailhost.Clie
 		}
 	}
 	switch j.Kind {
+	case jobOutOfOffice:
+		return s.applyOutOfOffice(ctx, tx, engine, p.UserID)
 	case jobSync:
 		return s.syncMailbox(ctx, tx, engine, p.MailboxID)
 	case jobRevokeAll:

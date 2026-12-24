@@ -12,7 +12,7 @@ import { DANGER_TEXT } from '../dueDate';
 import { NOTES_MAX_BYTES, notesByteLength } from './logic';
 import { EmptyState, ErrorState, LoadingState, TeamFilter, ViewFrame } from './parts';
 import { ScrumTable } from './ScrumTable';
-import { liveScrumRows, orderOf } from './scrumTable';
+import { liveScrumRows, orderOf } from './scrumTableModel';
 import { useDashboard } from './useDashboard';
 import { useScrumOrder } from './useScrumOrder';
 import { useTabParams } from './useTabParams';

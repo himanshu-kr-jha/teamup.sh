@@ -255,3 +255,23 @@ func TestValidateEndpoints(t *testing.T) {
 		}
 	}
 }
+
+// No storage key at all is the machine's IAM role; half a key is a mistake.
+func TestStorageKeyIsOptionalOnlyAsAPair(t *testing.T) {
+	d := completeData()
+	d.MinIOAccessKey, d.MinIOSecretKey = "", ""
+	if err := d.Validate(); err != nil {
+		t.Fatalf("no key should mean the instance role and validate, got: %v", err)
+	}
+	for _, half := range []func(*Data){
+		func(d *Data) { d.MinIOAccessKey = "" },
+		func(d *Data) { d.MinIOSecretKey = "" },
+	} {
+		d := completeData()
+		half(&d)
+		err := d.Validate()
+		if err == nil || !strings.Contains(err.Error(), "go together") {
+			t.Errorf("half a storage key should be refused, got: %v", err)
+		}
+	}
+}

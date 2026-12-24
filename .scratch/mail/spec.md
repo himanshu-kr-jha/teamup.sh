@@ -172,6 +172,15 @@ Found while building stage 5, against v1.3.1 (23 December 2026, tried by hand on
 - noreply@'s automatic reply is JMAP `VacationResponse/set` on its account (`urn:ietf:params:jmap:vacationresponse`), which the engine turns into its `managed` Sieve script; a sender gets one reply however many messages they send.
 - noreply@ has an account only once TeamUp's own messages are switched to it (it needs sending open), so before that mail to it is refused with `550 5.1.1 Mailbox does not exist.`.
 
+Found while building stage 6, against v1.3.1 (24 December 2026, tried by hand on test slot 6):
+
+- `VacationResponse/set` on the account's `singleton` takes `fromDate` and `toDate` as UTC date-times (`2026-12-24T00:00:00Z`); between them the engine answers each outside sender once (a second message from the same sender the same day got no reply), and none once `toDate` has passed or `isEnabled` is false.
+- The automatic reply is the engine's `managed` Sieve script, and it counts in the account's `usedDiskQuota` (about 600 bytes); turning the reply off leaves the script, inactive, still counted, so an account with no mail can store more than nothing. Turning mailboxes off therefore asks whether any account holds a message (`Email/query`), not whether it stores any bytes.
+- The automatic reply goes out from the account's main address with the subject and text as set; Mailpit shows its text part base64-encoded.
+- An attachment's bytes stream from `/jmap/download/{accountId}/{blobId}/{name}` with their decoded length as `Content-Length`, so a copy into the bucket is one `PutObject` of a known size.
+- A JMAP email id stays the same when the message moves between folders (moved to Archive by hand, the task's link then said `archive` with the same conversation), so `task_mail_sources.email_id` finds the message after a move; the Message-ID is kept beside it in case a mail app copies rather than moves.
+- `Blob/lookup` answers the part blobs of a message that is the account's, as stage 4 found for drafts, so the stage 6 routes check every ticked attachment with it.
+
 ## Overall design
 ### The pieces
 
@@ -1091,6 +1100,28 @@ CREATE TABLE mail_out_of_office (
   **Decided here (owner can change):** one automatic reply at a time per person; a leave that overlaps a manual one keeps the manual one.
 
 Routes: `POST /api/mail/boxes/:box/messages/:id/task`, `POST /api/mail/boxes/:box/messages/:id/share`, `POST /api/mail/boxes/:box/messages/:id/attachments/save` (`{attachmentIds, folderId}`), `GET/PUT /api/mail/me/out-of-office`.
+
+Settled while building (24 December 2026):
+
+- The routes and their shapes are in `internal/webmail/API-stage6.md`.
+- Make a task, Share to chat and Save to Drive open the mailbox for reading (`PurposeRead`): none of them sends, so a shared inbox's read grant is enough.
+- The task's description's first line is always the server's, "From mail: <subject>, sent by <name> <address> on <2 January 2006 at 15:04 IST>", the date when the mail arrived in the maker's time zone (`users.timezone`, which the browser keeps; UTC, so said, when they have none), with the zone's name; the form holds only the words below it (the message's text unless the maker changes it), so the line cannot be edited away before the task is made.
+- A ticked attachment goes onto the task in a comment of the maker's with no words, as Drive's "Attach to a task" does, because a task's files live on its comments.
+- The task page's line comes from `GET /api/tasks/:id`'s `mailSource`, asked of mail through `tasks.MailSources`: for somebody who may open the mailbox, its subject and where the message is now (`mailboxId`, `folder`, `threadId`, read live from the engine); for anybody else only `canOpen: false`, not even the subject.
+- The chat card is a message of kind `mail_card` whose `content` is the card's JSON, so no column is added; notifications, previews and search say "Mail: <subject>", never the JSON; search finds a card by its subject and excerpt (the JSON's keys are words of it too, which only finds a card by "subject" or "excerpt"); a card raises no mention, since its words are its sender's.
+- A card cannot be edited or forwarded (chat now refuses to edit any message that is not somebody's words, events included); deleting it works as for any message.
+- The excerpt is at most 300 characters before its "...", so at most 303; a stop or comma the cut ends on gives way to the dots.
+- A share is all or nothing before anything is posted: every conversation and the storage for every copy are checked first; each conversation's card then goes with all its files or is taken back, and a failure part way answers `sharedTo`, where it already went (a save answers `saved`), so a retry does not post twice.
+- A task from a mail is made quietly and its assignee told only once it is whole, with its source and files; its fields are checked as `POST /api/tasks` checks them, the check now in the tasks service for both.
+- A stream of unknown size goes into the bucket in 16 MiB parts: without a part size minio-go plans for the largest object and holds about 528 MiB per call.
+- "Save all" sends the attachments ten at a time, the most one call takes; Share and Make a task tick at most ten.
+- Save to Drive streams the bytes from the engine straight into the bucket (`files.PutStored`), checks a file shown in place is what its name says, and records the item as `drive.Save` does, under a free name; "Save all" checks the storage for all of them first.
+- The three routes share the `mail-upload` rate limit with mail uploads.
+- The actions act on the newest message of the conversation, from the conversation's More menu, as "Download message" already does; the messages of a conversation have no menu of their own yet.
+- One automatic reply at a time per person, and leave writes only a row it may own (coordinator's decision, 24 December 2026): a reply the person wrote, on or off, whatever its days, is never overwritten or removed by leave; the leave-made row follows the current or next approved leave (leave already over makes none, later leave does not displace it) and moves to the next when that leave is cancelled, changed or ends (the mailboxes' hourly pass); leave with no last day makes none; editing a leave-made reply's words keeps it `leave`, changing its days makes it `manual`; turning it off keeps the row and its words; somebody without a mailbox gets no row.
+- The reply's days are the person's days: `fromDate` is midnight of the first day and `toDate` the last second of the last day in `users.timezone`, which the browser keeps, UTC when they have none; leave's own days are counted the same way.
+- `GET /me/out-of-office` answers `source: null` for somebody who never had one; the message is at most 5000 characters.
+- Approved leave cannot be cancelled by its taker once it has started (leave's existing rule); whoever approved it, or an administrator, can, and that removes the reply.
 
 ### Acceptance criteria
 

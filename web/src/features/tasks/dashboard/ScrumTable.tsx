@@ -28,7 +28,7 @@ import { cn } from '@/shared/utils/cn';
 import { hiddenSides } from '@/shared/utils/hiddenSides';
 import { DANGER_TEXT, taskDateLabel } from '../dueDate';
 import { blockedOnWords } from '../BlockedOnDialog';
-import { cellStatus, moved, taskColumnCount, withHiddenKept, type ScrumCell, type ScrumTableRow } from './scrumTable';
+import { cellStatus, moved, taskColumnCount, withHiddenKept, type ScrumCell, type ScrumTableRow } from './scrumTableModel';
 
 /**
  * The scrum as a table: a row per person with their lead and their open work

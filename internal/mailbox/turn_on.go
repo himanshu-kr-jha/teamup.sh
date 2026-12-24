@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailsetup"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -382,12 +383,19 @@ func (s *Service) TurnOff(ctx context.Context, orgID, actor uuid.UUID) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	used, err := s.engine().UsedBytes(ctx, engineIDs)
-	if err != nil {
-		return apperrors.Wrap(err, apperrors.CodeUnavailable, SentenceEngineDown)
-	}
-	for _, n := range used {
-		if n > 0 {
+	// Mail is messages: what an account stores also counts its automatic
+	// reply's Sieve script (the engine's `managed`, kept, inactive, once the
+	// reply is off), which strands nobody's mail, so the messages are what
+	// is counted, not the bytes.
+	for _, id := range engineIDs {
+		held, err := s.engine().EmailIDs(ctx, id, nil, 1)
+		if err != nil {
+			if errors.Is(err, mailhost.ErrNotFound) {
+				continue
+			}
+			return apperrors.Wrap(err, apperrors.CodeUnavailable, SentenceEngineDown)
+		}
+		if len(held) > 0 {
 			return conflict(SentenceHoldMail)
 		}
 	}

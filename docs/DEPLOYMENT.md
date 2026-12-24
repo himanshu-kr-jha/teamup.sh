@@ -639,6 +639,72 @@ With no MinIO container, nginx logs that `minio` could not be resolved every few
 
 Moving a server that already has files from MinIO to a bucket means copying them across first, for example with `mc mirror` or `aws s3 sync` from a restored MinIO backup, keeping each object's key.
 
+#### No key on the server: the EC2 instance's IAM role
+
+On an EC2 server, the bucket can be reached with no key at all.
+An IAM role attached to the instance (an instance profile) gives the server temporary credentials, which AWS hands out through the instance metadata service and replaces by itself every few hours.
+Nothing secret is written to `.env`, so there is no key to leak, rotate or have deleted from under the server.
+The app, the nightly backup and `scripts/db-backups.sh` all use the role whenever both key settings are empty.
+
+1. Create the role: in IAM, Roles, Create role, trusted entity "AWS service", use case "EC2".
+   Give it this policy and nothing else, with your bucket's name.
+   It is what the app, its large uploads in parts and the nightly backups use, and no more: no bucket settings, no deleting the bucket.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": ["s3:ListBucket", "s3:ListBucketVersions", "s3:ListBucketMultipartUploads"],
+         "Resource": "arn:aws:s3:::acme-teamup-files"
+       },
+       {
+         "Effect": "Allow",
+         "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject",
+                    "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+         "Resource": "arn:aws:s3:::acme-teamup-files/*"
+       }
+     ]
+   }
+   ```
+
+   `new-server.sh` sets the bucket's CORS rule itself only when it is allowed `s3:PutBucketCORS`; without it, it says what to set by hand.
+
+2. Attach it: in EC2, select the instance, then Actions, Security, Modify IAM role.
+3. Let containers reach the metadata service.
+   The app runs in a container, one network hop further from the instance than the host, and IMDSv2 answers only as many hops as the instance allows.
+   Allow two:
+
+   ```bash
+   aws ec2 modify-instance-metadata-options --instance-id i-0123456789abcdef0 \
+     --http-tokens required --http-put-response-hop-limit 2
+   ```
+
+   In the console this is Actions, Instance settings, Modify instance metadata options, "Metadata response hop limit" 2.
+4. Empty the key in `.env`, keeping both lines:
+
+   ```bash
+   FILES_ACCESS_KEY=
+   FILES_SECRET_KEY=
+   ```
+
+   Keep the lines rather than deleting them: with no `FILES_ACCESS_KEY` line at all, `docker-compose.prod.yml` falls back to the MinIO container's key, which the bucket refuses.
+5. Restart the app with `docker compose up -d teamup`, upload a file, and check the backup with `scripts/db-backups.sh list` from your machine.
+6. Delete the old access key in IAM.
+
+A new server gets this from the start with `scripts/new-server.sh --files-bucket acme-teamup-files --files-region ap-south-1 --files-role`, once the role is attached and the hop limit is 2.
+The setup wizard takes it the same way: leave both storage keys empty.
+
+Half a key, one part set and the other empty, stops the app at start-up, and the backup says so, rather than failing at the first upload.
+
+Signed links last until the credentials they were signed with expire.
+The app takes new credentials when four fifths of the old ones' lifetime has gone, so a link signed just before has at least an hour left, which covers every link TeamUp hands out (an hour at most).
+
+Call recording with the role has not been verified.
+LiveKit Egress uploads recordings with the key the app hands it, and with an empty one it is left to find credentials of its own, which has not been tested.
+Keep a key on a server that records; recording is off unless `TEAMUP_RECORDING_ENABLED` is set.
+
 ## Security checklist
 
 Each item here is true of this code, and most were checked against the running stack.

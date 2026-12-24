@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
-import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff } from './support/mail';
+import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
 
@@ -120,7 +120,7 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     raviId = await ensureMember(RAVI);
     mia = await mailAdmin();
     await provenDomain(mia, DOMAIN);
-    await mia.post('/mail/admin/mailboxes/turn-on');
+    await turnMailboxesOn(mia);
     mailboxesOn = true;
     await mailboxesReady([ashaId, raviId]);
     ashaAddress = await mainAddress(ASHA);

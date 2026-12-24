@@ -8,7 +8,7 @@ import { formatDate, formatTime } from '@/shared/utils/cn';
 import { nextBefore, scrumLabel } from './logic';
 import { EmptyState, ErrorState, LoadingState, TeamFilter, ViewFrame } from './parts';
 import { ScrumTable } from './ScrumTable';
-import { savedScrumRows } from './scrumTable';
+import { savedScrumRows } from './scrumTableModel';
 import { useDashboard } from './useDashboard';
 import { useTabParams } from './useTabParams';
 

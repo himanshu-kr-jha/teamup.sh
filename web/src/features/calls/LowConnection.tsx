@@ -29,7 +29,7 @@ import {
   type LinkReading,
   type PauseReason,
   type Quality,
-} from './lowConnection';
+} from './lowConnectionModel';
 
 // Low-connection mode (lowConnection.ts has the rules). While this device's
 // connection is weak, or audio only is chosen, its camera is off and the others'

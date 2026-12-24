@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
-import { MAIL_HOST, ours, provenDomain } from './support/mail';
+import { MAIL_HOST, ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
 
@@ -65,7 +65,7 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
 
   test.afterAll(async () => {
     // Leave the server as other specs expect it: no mailboxes, no domain.
-    await mia.post('/mail/admin/mailboxes/turn-off').catch(() => undefined);
+    await turnMailboxesOff(mia).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
     await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);

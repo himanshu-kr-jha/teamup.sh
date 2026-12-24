@@ -39,7 +39,7 @@ import {
 import { firstNameOf } from './callTitle';
 import { deviceLabel, kindOf, personOf } from './devices';
 import { TileNote, useLowConnection, usePauseReasonOf, useReceivingPaused } from './LowConnection';
-import { notReceivingText, tileReason } from './lowConnection';
+import { notReceivingText, tileReason } from './lowConnectionModel';
 
 /** The narrowest a tile in the corner window gets before its row wraps. */
 const CORNER_TILE_MIN_WIDTH = 72;

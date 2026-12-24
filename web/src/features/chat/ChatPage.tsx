@@ -78,6 +78,8 @@ import {
   type ReactionMap,
 } from './reactions';
 import { callEventView } from './callEvent';
+import { MailCardView } from '@/features/mail/MailCardView';
+import { mailCardPreview, parseMailCard } from '@/features/mail/mailLinks';
 import { applyReadReceipt, type ReadReceipt } from './readReceipts';
 import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
@@ -113,7 +115,8 @@ interface Message {
   readCount?: number;
   /**
    * "user" for something somebody wrote, "event" for something that happened
-   * — a missed call, say. Absent on older messages, which are all "user".
+   * (a missed call, say) and "mail_card" for a mail somebody shared (its
+   * content is the card as JSON). Absent on older messages, which are all "user".
    */
   kind?: string;
   pending?: boolean;
@@ -2144,6 +2147,12 @@ function MessageBubble({
   const pills = summariseReactions(message.reactions, currentUserId);
 
   const deleted = !!message.deletedAt;
+  // A shared mail is its card; one that cannot be read as a card shows as the text it holds.
+  const isCard = message.kind === 'mail_card';
+  const mailCard = isCard ? parseMailCard(message.content) : null;
+  // A card is what the mail said: it is neither edited nor forwarded, and
+  // its words elsewhere (copy, select) are its subject, not its JSON.
+  const shownText = isCard ? mailCardPreview(message.content) : message.content;
   const time = new Date(message.createdAt).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
@@ -2189,7 +2198,7 @@ function MessageBubble({
   };
 
   // Only what can be forwarded can be picked.
-  const selectable = !!selection && !deleted && !message.pending && !editing;
+  const selectable = !!selection && !deleted && !message.pending && !editing && !isCard;
   const picking = !!selection?.active;
   // A finger held on a message starts picking, as phones do. The click that
   // ends the press must not then take the pick straight back off.
@@ -2280,7 +2289,7 @@ function MessageBubble({
                 covers the text. */}
             {isOwn && !deleted && (
               <MessageMenu
-                canEdit={withinEditWindow}
+                canEdit={withinEditWindow && !isCard}
                 canDelete={withinEditWindow}
                 onEdit={() => {
                   setDraft(message.content);
@@ -2289,10 +2298,10 @@ function MessageBubble({
                 onDelete={remove}
                 onReply={onOpenThread}
                 onShowReads={() => setShowingReads(true)}
-                content={message.content}
+                content={shownText}
                 attachments={message.attachments}
                 from={isOwn ? false : message.userName}
-                onForward={forward && !message.pending ? () => forward(message) : undefined}
+                onForward={forward && !message.pending && !isCard ? () => forward(message) : undefined}
                 onSelectMessages={selectable ? selection!.start : undefined}
               />
             )}
@@ -2358,7 +2367,11 @@ function MessageBubble({
                       Forwarded
                     </p>
                   )}
-                  {message.content && <MessageText content={message.content} isOwn={isOwn} />}
+                  {mailCard ? (
+                    <MailCardView card={mailCard} />
+                  ) : (
+                    message.content && <MessageText content={message.content} isOwn={isOwn} />
+                  )}
                   {message.attachments?.length > 0 && (
                     <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
                       {message.attachments.map((a: any) => (
@@ -2390,10 +2403,10 @@ function MessageBubble({
                 canDelete={false}
                 onReply={onOpenThread}
                 onShowReads={() => setShowingReads(true)}
-                content={message.content}
+                content={shownText}
                 attachments={message.attachments}
                 from={isOwn ? false : message.userName}
-                onForward={forward && !message.pending ? () => forward(message) : undefined}
+                onForward={forward && !message.pending && !isCard ? () => forward(message) : undefined}
                 onSelectMessages={selectable ? selection!.start : undefined}
               />
             )}
@@ -2494,7 +2507,7 @@ function MessageBubble({
           role="checkbox"
           aria-checked={!!selection?.selected}
           aria-disabled={!selectable}
-          aria-label={selectable ? `Select message${message.content ? `: ${plainText(message.content).slice(0, 60)}` : ''}` : 'Cannot be forwarded'}
+          aria-label={selectable ? `Select message${shownText ? `: ${plainText(shownText).slice(0, 60)}` : ''}` : 'Cannot be forwarded'}
           tabIndex={selectable ? 0 : -1}
           onKeyDown={(e) => {
             if (selectable && (e.key === ' ' || e.key === 'Enter')) {

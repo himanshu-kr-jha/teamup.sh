@@ -64,6 +64,10 @@ type Service struct {
 	broadcaster Broadcaster
 	notifier    Notifier
 	drive       Drive
+	tasks       Tasks
+	chat        Chat
+	store       Store
+	quota       Quota
 	baseURL     string
 	logger      zerolog.Logger
 	// Now is the clock; the notifications' 5 minutes count by it.
@@ -94,6 +98,8 @@ func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
 type Drive interface {
 	FileForMail(ctx context.Context, orgID, userID, id uuid.UUID) (*drive.MailFile, error)
 	OpenForMail(ctx context.Context, orgID, userID, id uuid.UUID) (*drive.MailFile, io.ReadCloser, error)
+	// SaveFromMail is Save to Drive for an attachment (stage 6).
+	SaveFromMail(ctx context.Context, orgID, userID, parentID uuid.UUID, filename, contentType string, size int64, body io.Reader) (*drive.Item, error)
 }
 
 // SetDrive wires Drive links and Attach from Drive; baseURL is TeamUp's own

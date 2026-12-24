@@ -1,7 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react';
-import { PERMS, can } from '@/shared/permissions';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Forward, Hash, Loader2, Megaphone, Paperclip, Search, Send, User } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Forward, Loader2, Paperclip, Send } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -11,11 +10,10 @@ import {
   DialogTitle,
 } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
 import { channelsApi, messagesApi } from '@/shared/api/client';
+import { ConversationPicker, MAX_FORWARD_TARGETS, toggleTarget } from './ConversationPicker';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
-import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
 import { plainText } from '@/shared/richText/format';
 
@@ -35,8 +33,7 @@ export function useForward() {
   return useContext(ForwardContext);
 }
 
-/** The most a single forward reaches; the server says the same. */
-export const MAX_FORWARD_TARGETS = 10;
+export { MAX_FORWARD_TARGETS };
 
 /** The most messages passed on together; the server says the same. */
 export const MAX_FORWARD_MESSAGES = 50;
@@ -67,11 +64,8 @@ export function ForwardDialog({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
-  const isAdmin = can(user, PERMS.channelsAll);
   const picked = useMemo(
     () =>
       messages
@@ -84,27 +78,12 @@ export function ForwardDialog({
   const open = picked.length > 0;
   const several = picked.length > 1;
 
-  const { data } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list(), enabled: open });
-  const term = query.trim().toLowerCase();
-  const conversations = useMemo(
-    () =>
-      ((data?.data ?? []) as Array<{ id: string; name?: string; type: string }>)
-        // Only administrators post announcements, so the others are not offered them.
-        .filter((c) => c.type !== 'announcement' || isAdmin)
-        .filter((c) => !term || (c.name ?? '').toLowerCase().includes(term)),
-    [data, term, isAdmin]
-  );
-
   const close = () => {
     setChosen([]);
-    setQuery('');
     onClose();
   };
 
-  const toggle = (id: string) =>
-    setChosen((now) =>
-      now.includes(id) ? now.filter((x) => x !== id) : now.length >= MAX_FORWARD_TARGETS ? now : [...now, id]
-    );
+  const toggle = (id: string) => setChosen((now) => toggleTarget(now, id));
 
   const send = async () => {
     if (!open || chosen.length === 0) return;
@@ -192,60 +171,7 @@ export function ForwardDialog({
           )
         )}
 
-        <div className="relative">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find a conversation"
-            className="pl-8"
-            aria-label="Find a conversation"
-          />
-        </div>
-
-        <ul className="-mx-1 max-h-72 overflow-y-auto" role="listbox" aria-multiselectable="true" aria-label="Conversations">
-          {conversations.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-muted-foreground">No conversations match.</li>
-          )}
-          {conversations.map((c) => {
-            const picked = chosen.includes(c.id);
-            const full = !picked && chosen.length >= MAX_FORWARD_TARGETS;
-            return (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={picked}
-                  disabled={full}
-                  onClick={() => toggle(c.id)}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors',
-                    picked ? 'bg-primary/10' : 'hover:bg-accent',
-                    full && 'opacity-50'
-                  )}
-                >
-                  {c.type === 'dm' ? (
-                    <User className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  ) : c.type === 'announcement' ? (
-                    <Megaphone className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  ) : (
-                    <Hash className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">{c.name || 'Unnamed'}</span>
-                  <span
-                    className={cn(
-                      'flex h-5 w-5 shrink-0 items-center justify-center rounded border',
-                      picked ? 'border-primary bg-primary text-primary-foreground' : 'border-input'
-                    )}
-                    aria-hidden="true"
-                  >
-                    {picked && <Check className="h-3.5 w-3.5" />}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <ConversationPicker chosen={chosen} onToggle={toggle} />
 
         <DialogFooter className="gap-2 sm:items-center">
           <span className="order-last mr-auto text-xs text-muted-foreground sm:order-none">
