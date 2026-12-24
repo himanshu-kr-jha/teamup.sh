@@ -61,6 +61,7 @@ type Service struct {
 	db       *pgxpool.Pool
 	chart    *tasks.Service
 	notifier Notifier
+	mail     Mail
 	logger   zerolog.Logger
 	clock    func() time.Time
 }
@@ -425,9 +426,16 @@ func (s *Service) Add(ctx context.Context, orgID uuid.UUID, a Actor, in Input) (
 	if err != nil {
 		return nil, err
 	}
+	var mailDone func(context.Context)
+	if status == StatusApproved {
+		if mailDone, err = s.mailApproved(ctx, tx, orgID, in.UserID, id, in.StartsOn, in.EndsOn); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	afterCommit(ctx, mailDone)
 	if status == StatusPending {
 		s.tellApprovers(ctx, orgID, id, "asked")
 	} else {
@@ -517,9 +525,21 @@ func (s *Service) Change(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 			return nil, err
 		}
 	}
+	var mailDone func(context.Context)
+	switch {
+	case status == StatusApproved:
+		if mailDone, err = s.mailApproved(ctx, tx, orgID, in.UserID, id, in.StartsOn, in.EndsOn); err != nil {
+			return nil, err
+		}
+	case current.Status == StatusApproved:
+		if mailDone, err = s.mailEnded(ctx, tx, orgID, id); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	afterCommit(ctx, mailDone)
 	if status == StatusPending && a.ID == current.UserID {
 		s.tellApprovers(ctx, orgID, id, "changed")
 	}
@@ -595,9 +615,14 @@ func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 	if err := remove(ctx, tx, orgID, a.ID, id, in, action); err != nil {
 		return err
 	}
+	mailDone, err := s.mailEnded(ctx, tx, orgID, id)
+	if err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	afterCommit(ctx, mailDone)
 	s.tell(ctx, orgID, a.ID, in.UserID, "removed", in)
 	return nil
 }

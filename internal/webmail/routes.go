@@ -54,6 +54,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.GET("/contacts", h.contacts)
 	g.GET("/signature", h.getSignature)
 	g.PUT("/signature", h.putSignature)
+	// Out of office (stage 6).
+	g.GET("/me/out-of-office", h.getOutOfOffice)
+	g.PUT("/me/out-of-office", h.putOutOfOffice)
 }
 
 type handler struct{ s *Service }
