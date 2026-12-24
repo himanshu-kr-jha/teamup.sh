@@ -31,6 +31,7 @@ import (
 	"github.com/teamup/teamup/internal/calls"
 	"github.com/teamup/teamup/internal/chat"
 	"github.com/teamup/teamup/internal/drive"
+	"github.com/teamup/teamup/internal/feeds"
 	"github.com/teamup/teamup/internal/fieldwork"
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/gcal"
@@ -654,6 +655,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 		BitbucketAPI:    cfg.BitbucketAPIURL,
 	}, tasksService)
 	integrationsService.SetLogger(logger)
+	// Feeds: events from Tekton, Harbor and deploy scripts, posted into chat.
+	feedsService, err := feeds.NewService(dbPool, chatService, feeds.Config{BaseURL: cfg.BaseURL, Secret: cfg.AuthSecret})
+	if err != nil {
+		return fmt.Errorf("feeds: %w", err)
+	}
+	feedsService.SetLogger(logger)
 	// A meeting scheduled, moved or cancelled in TeamUp follows into Google.
 	calendarService.OnMeetingsChanged(func(people []uuid.UUID) { gcalService.Nudge(people...) })
 
@@ -817,6 +824,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Limits per address apply to everything; limits per person once the
 	// person is known, on every signed-in route wherever it is registered.
 	limiter := ratelimit.New(redisClient, logger)
+	// A feed's own limits count its events whatever address they come from.
+	feedsService.SetLimiter(limiter)
 	router.Use(limiter.Handler(publicLimits...))
 	authService.AfterSignedIn(limiter.Handler(memberLimits...))
 
@@ -940,12 +949,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
+			feeds.RegisterRoutes(protected, feedsService)
 			notetaker.RegisterRoutes(protected, notetakerService)
 			system.RegisterRoutes(protected, systemService)
 		}
 
 		// LiveKit has no session. The signature on the request is its credential.
 		calls.RegisterWebhook(api, callsService)
+		// Nor have the tools that post to a feed: the token in the path is its secret.
+		feeds.RegisterHook(api, feedsService)
 	}
 
 	// WebSocket endpoint. Sessions are tracked so shutdown can close them; see
@@ -1132,6 +1144,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// carried on in the call, or written up if the call has ended.
 	go notetakerService.RunResume(sweepCtx, 20*time.Second)
 	go notetakerService.ListenForSwitches(sweepCtx)
+	// Feed events queued by any replica, delivered by whichever claims them.
+	go feedsService.Run(sweepCtx, 2*time.Second)
 
 	// Graceful shutdown.
 	//

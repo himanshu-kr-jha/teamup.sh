@@ -58,6 +58,8 @@ var publicLimits = []ratelimit.Rule{
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/integrations/github/hook/:hookKey", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/integrations/bitbucket/hook/:hookKey", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/livekit/webhook", Limit: per(3000, minute), Who: ratelimit.ByAddress},
+	// Tools posting to feeds. Each feed has its own limits too (internal/feeds).
+	{Name: "feed-hook", Method: http.MethodPost, Route: "/api/hooks/:token", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 
 	// The live connection: opening it, not what goes over it.
 	{Name: "ws-open", Method: http.MethodGet, Route: "/ws", Limit: per(1200, minute), Who: ratelimit.ByAddress},
@@ -101,6 +103,10 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "calendar-sync", Method: http.MethodPost, Route: "/api/calendar/google/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "access-request", Method: http.MethodPost, Route: "/api/projects/:id/access/requests", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "push-subscribe", Method: http.MethodPost, Route: "/api/notifications/subscribe", Limit: per(30, hour), Who: ratelimit.ByUser},
+	// Feeds: each new address is a secret to keep, and a test posts into a conversation.
+	{Name: "feed-change", Method: http.MethodPost, Route: "/api/feeds", Limit: per(60, hour), Who: ratelimit.ByUser},
+	{Name: "feed-token", Method: http.MethodPost, Route: "/api/feeds/:id/token", Limit: per(30, hour), Who: ratelimit.ByUser},
+	{Name: "feed-test", Method: http.MethodPost, Route: "/api/feeds/:id/test", Limit: per(60, hour), Who: ratelimit.ByUser},
 
 	// Storage.
 	{Name: "upload", Method: http.MethodPost, Route: "/api/files/upload-url", Limit: per(300, hour), Who: ratelimit.ByUser},
