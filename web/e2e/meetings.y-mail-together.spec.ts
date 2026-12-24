@@ -167,14 +167,8 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     expect((await layoutProblems(dark.page, { phone: true })).problems).toEqual([]);
     await shot(dark.page, 'phone-dark-task');
 
-    // Ravi has no access to Asha's mailbox: the page says so rather than linking in. The task is Asha's own,
-    // so Ravi is given it first, as the maker's colleague would be.
-    const asha = await apiAs(ASHA);
-    try {
-      await asha.patch(`/tasks/${taskId}`, { assigneeId: raviId });
-    } finally {
-      await asha.dispose();
-    }
+    // Ravi has no access to Asha's mailbox: the page says so rather than linking in. Every task is open to
+    // the whole organization, so he opens it as it is (a member may not assign work to a colleague).
     const ravi = await as(RAVI);
     await ravi.page.goto(`/tasks/${taskId}`);
     await expect(ravi.page.getByTestId('task-mail-source')).toContainText('From a mail you cannot open');
