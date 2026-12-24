@@ -98,9 +98,12 @@ function imageRows(card: FeedCardData): CardRow[] {
     name = shortDigest(image.digest);
   }
   const scan = card.scan;
-  const counts = scanCounts(scan?.counts);
-  const result = [scan?.severity, counts].filter(Boolean).join(': ');
-  return [...present('Image', name), ...present('Scan', result), ...present('Scanner', scan?.scanner)];
+  return [
+    ...present('Image', name),
+    ...present('Severity', scan?.severity),
+    ...present('Found', scanCounts(scan?.counts)),
+    ...present('Scanner', scan?.scanner),
+  ];
 }
 
 function deployRows(card: FeedCardData): CardRow[] {

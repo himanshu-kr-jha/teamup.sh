@@ -137,10 +137,12 @@ describe('viewOf rows', () => {
     });
   });
 
-  it('image: repository and tag, scan severity with counts, scanner', () => {
+  it('image: repository and tag, scan severity, the counts by severity, scanner', () => {
+    // Two rows, not "High: 1 Critical, 2 High...", which reads as if High were a count.
     expect(rowsOf(harborScan)).toEqual({
       Image: 'library/billing-api:1.4.2',
-      Scan: 'High: 1 Critical, 2 High, 1 Medium, 3 Low',
+      Severity: 'High',
+      Found: '1 Critical, 2 High, 1 Medium, 3 Low',
       Scanner: 'Trivy',
     });
   });

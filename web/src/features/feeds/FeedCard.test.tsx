@@ -85,10 +85,10 @@ describe('FeedCard', () => {
 
   it('says when it happened only if that is not about when it arrived', async () => {
     const near = await render(<FeedCard card={card} messageAt="2026-12-24T14:30:20Z" />);
-    expect(near.textContent).not.toContain('happened at');
+    expect(near.textContent).not.toContain('Happened at');
     cleanup();
     const far = await render(<FeedCard card={card} messageAt="2026-12-24T16:30:20Z" />);
-    expect(far.textContent).toContain('happened at');
+    expect(far.textContent).toContain('Happened at');
   });
 
   it('draws an unknown kind as a plain card', async () => {

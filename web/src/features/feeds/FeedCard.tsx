@@ -114,13 +114,14 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
 
       {(view.url || happened) && (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {happened ? <span>happened at {happened}</span> : <span />}
+          {happened ? <span>Happened at {happened}</span> : <span />}
           {view.url && (
             <a
               href={view.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              // ml-auto: it stays on the right when a phone wraps it under the time.
+              className="ml-auto inline-flex items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Open
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
