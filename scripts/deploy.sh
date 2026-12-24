@@ -35,7 +35,7 @@
 # in a call reconnect.
 #
 # The image. main's checks build it on GitHub, which publishes it as
-# ghcr.io/<repository>:sha-<commit> (.github/workflows/image.yml). The server
+# ghcr.io/<repository>:sha-<commit> (the publish job in .github/workflows/ci.yml). The server
 # downloads that instead of building, which took four minutes of both its CPUs
 # from the call server. If it is not there (the checks have not finished, or
 # the image is private), the server builds it as before.
