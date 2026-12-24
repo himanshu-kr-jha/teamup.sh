@@ -30,8 +30,6 @@ func completeServerEnv() map[string]string {
 var serviceEnvKeys = []string{
 	"TEAMUP_REDIS_URL",
 	"TEAMUP_MINIO_ENDPOINT",
-	"TEAMUP_MINIO_ACCESS_KEY",
-	"TEAMUP_MINIO_SECRET_KEY",
 	"TEAMUP_MINIO_BUCKET",
 	"TEAMUP_LIVEKIT_URL",
 	"TEAMUP_LIVEKIT_API_KEY",
@@ -198,6 +196,8 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 		{"minio endpoint carrying a scheme", func(c *Config) { c.MinIOEndpoint = "http://minio:9000" }, "TEAMUP_MINIO_ENDPOINT"},
 		{"minio endpoint with a non-numeric port", func(c *Config) { c.MinIOEndpoint = "minio:ninethousand" }, "TEAMUP_MINIO_ENDPOINT"},
 		{"minio endpoint with a port out of range", func(c *Config) { c.MinIOEndpoint = "minio:99999" }, "TEAMUP_MINIO_ENDPOINT"},
+		{"a storage access key with no secret", func(c *Config) { c.MinIOSecretKey = "" }, "TEAMUP_MINIO_SECRET_KEY"},
+		{"a storage secret with no access key", func(c *Config) { c.MinIOAccessKey = "" }, "TEAMUP_MINIO_ACCESS_KEY"},
 		{"livekit URL with no host", func(c *Config) { c.LiveKitURL = "ws://" }, "TEAMUP_LIVEKIT_URL"},
 		{"livekit URL with no scheme", func(c *Config) { c.LiveKitURL = "livekit:7880" }, "TEAMUP_LIVEKIT_URL"},
 		{"port that is not a number", func(c *Config) { c.Port = "http" }, "TEAMUP_PORT"},
@@ -299,6 +299,9 @@ func TestServerConfigAcceptsUsableValues(t *testing.T) {
 		{"no auth secret at all", func(c *Config) { c.AuthSecret = "" }},
 		{"a generated auth secret", func(c *Config) { c.AuthSecret = strings.Repeat("a1b2c3d4", 8) }},
 		{"a minio endpoint with no port", func(c *Config) { c.MinIOEndpoint = "storage.example.com" }},
+		{"no storage key, so the machine's IAM role signs", func(c *Config) {
+			c.MinIOAccessKey, c.MinIOSecretKey = "", ""
+		}},
 		{"a secure livekit URL", func(c *Config) { c.LiveKitURL = "wss://livekit.example.com" }},
 		{"a livekit URL written as http", func(c *Config) { c.LiveKitURL = "http://livekit:7880" }},
 		{"a base URL behind TLS", func(c *Config) { c.BaseURL = "https://teamup.example.com" }},

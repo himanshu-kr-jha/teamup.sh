@@ -289,8 +289,11 @@ services:
       # address for both, over TLS.
       TEAMUP_MINIO_INTERNAL_ENDPOINT: ${FILES_ENDPOINT:-minio:9000}
       TEAMUP_MINIO_INTERNAL_SECURE: ${FILES_ENDPOINT:+true}
-      TEAMUP_MINIO_ACCESS_KEY: ${FILES_ACCESS_KEY:-${MINIO_ACCESS_KEY}}
-      TEAMUP_MINIO_SECRET_KEY: ${FILES_SECRET_KEY:-${MINIO_SECRET_KEY}}
+      # "-", not ":-": a FILES_ACCESS_KEY= line left empty is the machine's
+      # IAM role (the EC2 instance profile), so it must not fall back to the
+      # MinIO container's key. Only a server with no FILES_* lines uses that.
+      TEAMUP_MINIO_ACCESS_KEY: ${FILES_ACCESS_KEY-${MINIO_ACCESS_KEY}}
+      TEAMUP_MINIO_SECRET_KEY: ${FILES_SECRET_KEY-${MINIO_SECRET_KEY}}
       TEAMUP_MINIO_BUCKET: ${FILES_BUCKET:-teamup-files}
       # Part of the signing key, so it must match the object store. MinIO's own
       # default is us-east-1; if you set MINIO_REGION on the minio service, set
