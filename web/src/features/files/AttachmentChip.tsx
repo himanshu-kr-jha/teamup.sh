@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Download, FileText, FileX, HardDrive, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
-import { useSaveToDrive, type SaveSource } from '@/features/drive/SaveToDrive';
+import { useSaveToDrive, type SaveAction, type SaveSource } from '@/features/drive/SaveToDrive';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -77,7 +77,7 @@ export function AttachmentChip({
 }: {
   attachment: Attachment;
   onRemove?: () => Promise<void>;
-  saveTo?: SaveSource;
+  saveTo?: SaveSource | SaveAction;
   from?: SentBy;
 }) {
   const inGallery = useInGallery();
@@ -162,7 +162,7 @@ function FileMenu({
 }: {
   file: StoredFile;
   onRemove?: () => Promise<void>;
-  saveTo?: SaveSource;
+  saveTo?: SaveSource | SaveAction;
   from?: string | null | false;
 }) {
   const toast = useToast();

@@ -78,6 +78,8 @@ import {
   type ReactionMap,
 } from './reactions';
 import { callEventView } from './callEvent';
+import { MailCardView } from '@/features/mail/MailCardView';
+import { parseMailCard } from '@/features/mail/mailLinks';
 import { applyReadReceipt, type ReadReceipt } from './readReceipts';
 import { restoreDraft, restoreStaged, whenVisible } from './composerDraft';
 import { focusWhenFree, typesOnOpen } from './composerFocus';
@@ -113,7 +115,8 @@ interface Message {
   readCount?: number;
   /**
    * "user" for something somebody wrote, "event" for something that happened
-   * — a missed call, say. Absent on older messages, which are all "user".
+   * — a missed call, say — and "mail_card" for a mail somebody shared (its
+   * content is the card as JSON). Absent on older messages, which are all "user".
    */
   kind?: string;
   pending?: boolean;
@@ -2144,7 +2147,9 @@ function MessageBubble({
   const pills = summariseReactions(message.reactions, currentUserId);
 
   const deleted = !!message.deletedAt;
-  const time = new Date(message.createdAt).toLocaleTimeString(undefined, {
+  // A shared mail is its card; one that cannot be read as a card shows as the text it holds.
+  const mailCard = message.kind === 'mail_card' ? parseMailCard(message.content) : null;
+  const time =new Date(message.createdAt).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -2358,7 +2363,11 @@ function MessageBubble({
                       Forwarded
                     </p>
                   )}
-                  {message.content && <MessageText content={message.content} isOwn={isOwn} />}
+                  {mailCard ? (
+                    <MailCardView card={mailCard} />
+                  ) : (
+                    message.content && <MessageText content={message.content} isOwn={isOwn} />
+                  )}
                   {message.attachments?.length > 0 && (
                     <div className={cn('flex flex-wrap gap-2', message.content && 'mt-2')}>
                       {message.attachments.map((a: any) => (

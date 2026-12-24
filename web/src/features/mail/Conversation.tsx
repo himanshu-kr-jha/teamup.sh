@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, HardDrive, ListTodo, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, Share2, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
@@ -9,6 +9,8 @@ import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useToast } from '@/shared/hooks/useToast';
 import { useOpenCompose } from './composeOpen';
+import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
+import { mailApi } from './api';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -43,6 +45,11 @@ export interface ConversationActions {
   toInbox: () => void;
   toArchive: () => void;
   download: () => void;
+  /** Make a task, Share to chat and Save attachments to Drive act on the newest message. */
+  makeTask: () => void;
+  share: () => void;
+  /** Absent when the newest message has no attachments: there is nothing to save. */
+  saveAttachments?: () => void;
 }
 
 function addressList(people: Person[] | undefined): string {
@@ -73,7 +80,15 @@ function AttachmentRow({ box, message }: { box: string; message: MailMessage }) 
           // file, so no thumbnail is tried for bytes it will only download.
           const contentType = a.inline === false ? 'application/octet-stream' : a.type;
           const file: Attachment = { id: a.id, objectKey: a.id, filename: a.name, contentType, sizeBytes: a.size };
-          return <AttachmentChip key={a.id} attachment={file} from={{ name: personLabel(sender), at: message.date }} />;
+          return (
+            <AttachmentChip
+              key={a.id}
+              attachment={file}
+              from={{ name: personLabel(sender), at: message.date }}
+              // Saved from the mail server into Drive: the mail keeps its attachment.
+              saveTo={{ save: (folderId) => mailApi.saveAttachments(box, message.id, { attachmentIds: [a.id], folderId }) }}
+            />
+          );
         })}
       </div>
     </FileLinksContext.Provider>
@@ -243,6 +258,21 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
           {folder !== 'inbox' && offersMoves(folder) && <DropdownMenuItem onSelect={actions.toInbox}>Move to Inbox</DropdownMenuItem>}
           {folder !== 'archive' && offersMoves(folder) && <DropdownMenuItem onSelect={actions.toArchive}>Move to Archive</DropdownMenuItem>}
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={actions.makeTask}>
+            <ListTodo className="mr-2 h-4 w-4" aria-hidden="true" />
+            Make a task
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={actions.share}>
+            <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />
+            Share to chat
+          </DropdownMenuItem>
+          {actions.saveAttachments && (
+            <DropdownMenuItem onSelect={actions.saveAttachments}>
+              <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
+              Save attachments to Drive
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={actions.download}>
             <Download className="mr-2 h-4 w-4" aria-hidden="true" />
             Download message
@@ -301,6 +331,7 @@ export function Conversation({
   const boxes = useMailBoxes();
   const here = boxes.data?.find((b) => b.id === box);
   const shared = isShared(here);
+  const [dialog, setDialog] = useState<'task' | 'share' | null>(null);
   const [marked, setMarked] = useState<Handled | null>(null);
   const [marking, setMarking] = useState(false);
   const { data: view, error, isLoading, refetch } = useQuery({
@@ -351,6 +382,7 @@ export function Conversation({
   }, [data, known, box, client]);
 
   const newest = data?.[data.length - 1];
+  const saving = useSaveAttachments(box, newest);
   const subject = data ? subjectLine(newest?.subject ?? data[0]?.subject) : '';
 
   const toList = useCallback(() => void navigate(mailHref(box, folder, undefined, q)), [navigate, box, folder, q]);
@@ -409,8 +441,11 @@ export function Conversation({
         a.click();
         a.remove();
       },
+      makeTask: () => setDialog('task'),
+      share: () => setDialog('share'),
+      saveAttachments: newest?.attachments?.length ? saving.start : undefined,
     }),
-    [toList, move, mark, threadId, data, box, subject]
+    [toList, move, mark, threadId, data, box, subject, newest, saving.start]
   );
 
   const showPictures = async (always?: Person) => {
@@ -513,6 +548,9 @@ export function Conversation({
         </div>
         <ActionBar folder={folder} actions={actions} />
       </div>
+      {dialog === 'task' && newest && <MakeTaskDialog box={box} message={newest} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && newest && <ShareToChatDialog box={box} message={newest} onClose={() => setDialog(null)} />}
+      {saving.element}
     </section>
   );
 }

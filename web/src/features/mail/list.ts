@@ -205,7 +205,7 @@ export function collapsedLine(m: Pick<MailMessage, 'from' | 'text' | 'html'>, ma
   return { who, said: plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain };
 }
 
-function stripTags(html: string): string {
+export function stripTags(html: string): string {
   return html
     .replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
