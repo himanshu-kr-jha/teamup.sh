@@ -15,7 +15,7 @@ import { cn } from '@/shared/utils/cn';
 import { MailCardView } from './MailCardView';
 import { mailApi } from './api';
 import { peopleOf, personLabel, type MailAttachment, type MailMessage } from './list';
-import { cardExcerpt, messageText, taskDescription, taskTitle } from './mailLinks';
+import { cardExcerpt, messageText, taskFirstLine, taskTitle } from './mailLinks';
 import { mailError } from './readApi';
 
 /** The ticks of "Attach these too": which of a message's attachments go along. */
@@ -73,19 +73,16 @@ export function MakeTaskDialog({ box, message, onClose }: { box: string; message
   const toast = useToast();
   const { ticked, toggle } = useTicks();
   const sender = peopleOf(message.from)[0];
-  const initial = useMemo(
-    () => ({
-      title: taskTitle(message.subject),
-      description: taskDescription({ subject: message.subject, from: sender, date: message.sentAt || message.date, text: messageText(message) }),
-    }),
-    [message, sender]
-  );
+  // The description's first line is the server's, the same for every task
+  // made from a mail; the form holds the words below it.
+  const firstLine = taskFirstLine({ subject: message.subject, from: sender, date: message.date });
+  const initial = useMemo(() => ({ title: taskTitle(message.subject), description: messageText(message) }), [message]);
   return (
     <CreateTaskDialog
       open
       onOpenChange={(open) => !open && onClose()}
       initial={initial}
-      heading={{ title: 'New task', description: 'Made from this mail. Change anything before you create it.' }}
+      heading={{ title: 'New task', description: `Its description starts "${firstLine}", with the words below.` }}
       create={(fields) => mailApi.makeTask(box, message.id, { ...fields, attachmentIds: ticked })}
       extra={
         <AttachmentTicks

@@ -6,7 +6,7 @@
 import { format, parseISO } from 'date-fns';
 import { mailHref, stripTags, subjectLine, type FolderRole, type MailMessage, type Person } from './list';
 
-/** The most a chat card says of the text, "..." included; the server holds the same number. */
+/** The most characters of text a chat card keeps before its "..."; the server holds the same number. */
 export const CARD_EXCERPT_MAX = 300;
 
 /** The longest a task's title may be. */
@@ -32,18 +32,20 @@ export function messageText(m: Pick<MailMessage, 'text' | 'html'>): string {
 }
 
 /**
- * The start of a message for a chat card: its lines folded into spaces, and
- * when it is longer than the card holds, cut at a word with "..." after it, so
- * the whole is never more than 300 characters.
+ * The start of a message for a chat card, as the server cuts it: its lines
+ * folded into spaces, and when it is longer than 300 characters, cut at the
+ * last word within them (or at 300 for one long word) with "..." after it.
  */
 export function cardExcerpt(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= CARD_EXCERPT_MAX) return flat;
-  const room = CARD_EXCERPT_MAX - 3;
-  const head = flat.slice(0, room + 1);
-  const space = head.lastIndexOf(' ');
-  // One long word with no space to cut at is cut where it must be.
-  const cut = space > 0 ? head.slice(0, space) : flat.slice(0, room);
+  const chars = Array.from(flat);
+  if (chars.length <= CARD_EXCERPT_MAX) return flat;
+  let cut = chars.slice(0, CARD_EXCERPT_MAX).join('');
+  if (chars[CARD_EXCERPT_MAX] !== ' ') {
+    const space = cut.lastIndexOf(' ');
+    // One long word with no space to cut at is cut where it must be.
+    if (space > 0) cut = cut.slice(0, space);
+  }
   return `${cut.trimEnd()}...`;
 }
 
@@ -54,18 +56,24 @@ export function taskTitle(subject: string | undefined): string {
 
 function dayWords(iso: string): string {
   const d = parseISO(iso);
-  return Number.isNaN(d.getTime()) ? '' : format(d, 'd MMMM yyyy');
+  return Number.isNaN(d.getTime()) ? '' : format(d, "d MMMM yyyy 'at' HH:mm");
 }
 
 /**
- * What a task made from a mail starts with: "From mail: <subject>, sent by
- * <name> (<address>) on <date>", a blank line, and the message's text.
+ * The first line of a task made from a mail, as the server writes it: "From
+ * mail: <subject>, sent by <name> <address> on <date>", the date when the
+ * mail arrived, in the reader's time.
  */
-export function taskDescription(input: { subject: string; from: Person | undefined; date: string; text: string }): string {
+export function taskFirstLine(input: { subject: string; from: Person | undefined; date: string }): string {
   const sender = input.from;
-  const who = !sender ? 'an unknown sender' : sender.name?.trim() ? `${sender.name.trim()} (${sender.address})` : sender.address;
+  const who = !sender ? 'an unknown sender' : [sender.name?.trim(), sender.address].filter(Boolean).join(' ');
   const day = dayWords(input.date);
-  const first = `From mail: ${subjectLine(input.subject)}, sent by ${who}${day ? ` on ${day}` : ''}`;
+  return `From mail: ${subjectLine(input.subject)}, sent by ${who}${day ? ` on ${day}` : ''}`;
+}
+
+/** What a task made from a mail says: its first line, a blank line, and the message's text. */
+export function taskDescription(input: { subject: string; from: Person | undefined; date: string; text: string }): string {
+  const first = taskFirstLine(input);
   const body = input.text.trim();
   if (!body) return first;
   return `${first}\n\n${body}`.slice(0, DESCRIPTION_MAX).trimEnd();
@@ -117,4 +125,10 @@ export function parseMailCard(value: unknown): MailCard | null {
     date: typeof c.date === 'string' ? c.date : '',
     excerpt: typeof c.excerpt === 'string' ? c.excerpt : '',
   };
+}
+
+/** A shared mail in the words of a preview or a notification, never its JSON. */
+export function mailCardPreview(content: unknown): string {
+  const card = parseMailCard(content);
+  return card?.subject.trim() ? `Mail: ${card.subject.trim()}` : 'Shared a mail';
 }
