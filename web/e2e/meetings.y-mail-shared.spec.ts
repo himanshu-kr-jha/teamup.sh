@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
-import { MAIL_ADMIN, clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff } from './support/mail';
+import { MAIL_ADMIN, clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
 
@@ -155,7 +155,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     teamId = team.id;
     for (const id of [ashaId, raviId]) await owner.post(`/teams/${teamId}/members`, { userId: id });
     await provenDomain(mia, DOMAIN);
-    await mia.post('/mail/admin/mailboxes/turn-on');
+    await turnMailboxesOn(mia);
     mailboxesOn = true;
     await mailboxesReady([ashaId, raviId]);
     const asha = await apiAs(ASHA);

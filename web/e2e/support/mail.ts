@@ -283,6 +283,18 @@ export async function clearMail(userIds?: string[]) {
 }
 
 /**
+ * Turns mailboxes on for the organization. Mailboxes already on (a spec before this one in the same shard could
+ * not turn them off) are fine: the people a spec needs get theirs either way, which mailboxesReady waits for.
+ */
+export async function turnMailboxesOn(admin: Api) {
+  const res = await admin.ctx.post('/api/mail/admin/mailboxes/turn-on', { data: {} });
+  if (res.ok()) return;
+  const text = await res.text();
+  if (res.status() === 409 && text.includes('already on')) return;
+  throw new Error(`POST /mail/admin/mailboxes/turn-on -> ${res.status()} ${text}`);
+}
+
+/**
  * Leaves the server as other specs expect it: no mail, no mailboxes. Turning mailboxes off is refused while any
  * mailbox holds mail, by the engine's own count and by TeamUp's last measure of it (taken after each delivery,
  * and otherwise every hour), so the mail goes first and the stale measure is reset until the engine agrees.
