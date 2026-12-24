@@ -187,8 +187,10 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     const asha = await apiAs(ASHA);
     let channelId: string;
     try {
-      const ch = await asha.post('/channels', { type: 'group', name: channelName, memberIds: [raviId] });
+      // A channel is made with its maker alone in it; Ravi is added after.
+      const ch = await asha.post('/channels', { type: 'group', name: channelName });
       channelId = ch.id;
+      await asha.post(`/channels/${channelId}/members`, { userId: raviId });
     } finally {
       await asha.dispose();
     }
