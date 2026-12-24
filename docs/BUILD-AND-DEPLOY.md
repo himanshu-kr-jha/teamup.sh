@@ -130,6 +130,8 @@ What `scripts/deploy.sh` does:
    On 16 November a deploy during a call made a shared screen stutter and voices break: building the image took both of the server's CPUs from the call server for four minutes, and the restart made everybody reconnect at once.
 7. Runs `./backup.sh` if the server has one, unless you pass `--no-backup`; builds the image on the server only if none was downloaded; starts it (migrations first, the server only if they pass); then reloads nginx, which lets open connections finish where a restart dropped them.
 8. Waits for the server to report healthy, then checks `/`, `/healthz` and `/api/status` answer over HTTPS.
+   A server that never becomes healthy ends the deploy with exit code 5 on the server and says so, where it used to count as done.
+9. Tells a feed in TeamUp how it went, when `.deploy.env` names one (see the next section).
 
 The long part runs on the server under `nohup`, so a dropped ssh connection does not stop a deploy halfway.
 Its log is `/tmp/teamup-deploy.log` on the server.
@@ -159,6 +161,96 @@ That also gets a certificate with certbot, installs it, points TeamUp and LiveKi
 With no domain of your own, `<a>-<b>-<c>-<d>.sslip.io` resolves to the IP `a.b.c.d` and can get a certificate.
 Everybody signs in again at the new address.
 A fixed address avoids all of this.
+
+## Telling TeamUp about a deploy
+
+A feed turns what a script reports into a card in a channel, a person's feed or a team's.
+`scripts/deploy.sh` reports to one, so the people who care hear about a deploy without watching a terminal.
+
+1. In TeamUp, open the channel's settings, Feeds, and create a feed.
+   Copy its URL: it holds a secret, and it is shown once.
+2. Put it in `.deploy.env`, which is never committed:
+
+   ```bash
+   TEAMUP_DEPLOY_NOTIFY_URL=https://teamup.example.com/api/hooks/<the feed's secret>
+   #TEAMUP_DEPLOY_NOTIFY_SECRET=       # only when the feed asks for a signature
+   #TEAMUP_DEPLOY_NOTIFY_PROJECT=teamup
+   #TEAMUP_DEPLOY_NOTIFY_ENVIRONMENT=production
+   ```
+
+   Unset, deploys report nothing.
+
+What is reported, and by whom:
+
+| Event | When | Sent by |
+| --- | --- | --- |
+| `deploy.booked` | a deploy asked for outside the window is booked; the text says when, and that it is a rollback when it is one | your laptop, once the booking succeeded |
+| `deploy.done` | the server side ended well, and the commit is the latest `main` | the server |
+| `rollback.done` | the same, when `--ref` deployed an earlier commit of `main` | the server |
+| `deploy.failed` | the server side ended any other way, with the reason; or the site did not answer afterwards | the server; your laptop for the site check |
+
+The reasons the server gives are: it could not tell whether anybody was in a call, people were still in calls after the wait and nothing was changed, the new version did not become healthy, or the exit code and where its log is.
+Failures and rollbacks notify the channel's members on their phones; the others only post.
+
+Nothing is posted while a deploy waits for calls to end, and nothing for `--check`.
+A report that cannot be sent never fails a deploy and never holds it up for more than a few seconds: the server's own result is the deploy's result.
+
+How it works, so you can trust it:
+
+- Your laptop copies its own `scripts/teamup-notify` to `/tmp/teamup-notify` on the server (mode 700) and writes the feed's address and key to `~/.teamup-deploy-notify.env` there (mode 600).
+  Both travel through ssh's standard input, never in a command line.
+  Your laptop's copy is used, so a rollback to a commit older than the command still reports.
+- A deploy without `TEAMUP_DEPLOY_NOTIFY_URL` removes that file, so an old address never reports a later deploy.
+- The server's script reports from its exit trap, after it has written `/tmp/teamup-deploy.done`.
+  Each report has an id made of the commit, the event and the start time, so a repeat never posts twice.
+
+### `teamup-notify` on your own servers
+
+The same command reports anything else a VM does, such as a rollback script.
+It is one POSIX `sh` file that needs only `curl`, and `openssl` when it signs.
+A TeamUp server hands it out, so a VM gets it with:
+
+```bash
+curl -fsSL https://teamup.example.com/teamup-notify -o /usr/local/bin/teamup-notify
+chmod +x /usr/local/bin/teamup-notify
+```
+
+Put the feed's settings in `/etc/teamup-notify.env` (`KEY=VALUE` lines, read and never run, so mode 600 is enough):
+
+```bash
+TEAMUP_NOTIFY_URL=https://teamup.example.com/api/hooks/<the feed's secret>
+TEAMUP_NOTIFY_PROJECT=billing-api
+TEAMUP_NOTIFY_ENVIRONMENT=production
+#TEAMUP_NOTIFY_SECRET=       # sign the body, when the feed asks for it
+#TEAMUP_NOTIFY_HEADER=X-Token: value
+```
+
+Then:
+
+```bash
+teamup-notify deploy.done --version 1.4.2 --from 1.4.1 --duration 130
+teamup-notify rollback.done --version 1.4.1 --from 1.4.2
+teamup-notify deploy.failed --text "migration 74 failed"
+```
+
+A `systemd` unit can report its own failure with `OnFailure=` pointing at a small unit whose `ExecStart` is `teamup-notify deploy.failed --text "%i failed"`.
+`teamup-notify --help` lists every option; `--dry-run` shows the JSON without sending it.
+The settings come from the flags, then the environment, then the first config file that exists of `$TEAMUP_NOTIFY_CONFIG`, `/etc/teamup-notify.env` and `~/.config/teamup-notify.env`.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | accepted, or the feed already had it |
+| 2 | usage: unknown option, no event, a bad event name, or a secret with no `openssl` to sign it |
+| 3 | not configured: no feed URL |
+| 4 | the feed refused it: 404 (the URL was replaced or deleted), 401 (signature or header), 400, 413 |
+| 5 | could not deliver: no answer, a 5xx or 429, after three attempts |
+
+It tries up to three times, waiting 2 and then 5 seconds (or the `Retry-After` the feed sends, up to 30 seconds), always with the same delivery id, so a retry never posts twice.
+
+### The feed's URL and the logs
+
+The feed's secret is the last part of its URL, so `nginx.conf` logs those requests as `/api/hooks/:token` (the `hooks` log format), and caps their body at 2 MiB.
+nginx's error log can still name the full path when an upstream fails, so treat that file as sensitive, and replace the feed's URL in its settings if it ever leaks.
 
 ## Rolling back
 

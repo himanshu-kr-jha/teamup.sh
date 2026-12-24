@@ -40,6 +40,14 @@
 # from the call server. If it is not there (the checks have not finished, or
 # the image is private), the server builds it as before.
 #
+# Reports. When TEAMUP_DEPLOY_NOTIFY_URL (a feed's URL, from channel settings,
+# Feeds) is in .deploy.env, a deploy tells that feed in TeamUp: booked, done,
+# rolled back, failed (and why, such as people staying in calls). Nothing is
+# posted while it waits for calls to end, and a report that cannot be sent never
+# fails or holds up a deploy. TEAMUP_DEPLOY_NOTIFY_SECRET signs it when the feed
+# asks for that; TEAMUP_DEPLOY_NOTIFY_PROJECT (default teamup) and
+# TEAMUP_DEPLOY_NOTIFY_ENVIRONMENT (default production) name it.
+#
 # What it does, in order: copies the committed tree of the ref (never your
 # uncommitted changes) to the server, keeps .env, certs/, backups/ and
 # backup.sh as they are, backs up, builds an image tagged with the commit,
@@ -82,6 +90,11 @@ NOW=0
 WINDOW="${TEAMUP_DEPLOY_WINDOW:-20:00-08:00}"
 WINDOW_TZ="${TEAMUP_DEPLOY_TZ:-Asia/Kolkata}"
 IMAGE_REPO="${TEAMUP_DEPLOY_IMAGE_REPO:-ghcr.io/himanshu-kr-jha/teamup.sh}"
+NOTIFY_URL="${TEAMUP_DEPLOY_NOTIFY_URL:-}"
+NOTIFY_SECRET="${TEAMUP_DEPLOY_NOTIFY_SECRET:-}"
+NOTIFY_PROJECT="${TEAMUP_DEPLOY_NOTIFY_PROJECT:-teamup}"
+NOTIFY_ENVIRONMENT="${TEAMUP_DEPLOY_NOTIFY_ENVIRONMENT:-production}"
+ROLLBACK=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -122,7 +135,26 @@ git merge-base --is-ancestor "$COMMIT" origin/main \
 step "Deploying $TAG from main ($(git log -1 --format=%s "$COMMIT"))"
 if [ "$COMMIT" != "$(git rev-parse origin/main)" ]; then
   echo "note: this is an earlier commit of main than the latest, $(git rev-parse --short origin/main): a rollback."
+  ROLLBACK=1
 fi
+SUBJECT="$(git log -1 --format=%s "$COMMIT")"
+
+# Tells the feed what happened, from this machine. Never fails or holds up a
+# deploy: the call is bounded by its timeout and ends in || true. The URL and
+# the key go through the environment, never the arguments, where ps shows them.
+notify() {
+  local event="$1"; shift
+  [ -n "$NOTIFY_URL" ] || return 0
+  TEAMUP_NOTIFY_CONFIG=/dev/null TEAMUP_NOTIFY_URL="$NOTIFY_URL" TEAMUP_NOTIFY_SECRET="$NOTIFY_SECRET" \
+    "$ROOT/scripts/teamup-notify" "$event" --project "$NOTIFY_PROJECT" --env "$NOTIFY_ENVIRONMENT" \
+      --server "${HOST#*@}" --version "$TAG" --from "$PREVIOUS" --commit "$COMMIT" \
+      --id "teamup-deploy-$TAG-$event-$STARTED" --timeout 10 --quiet "$@" \
+    || echo "note: could not tell the feed about $event" >&2
+  return 0
+}
+STARTED="$(date +%s)"
+PREVIOUS=""
+
 
 # ── the server ────────────────────────────────────────────────────────────────
 step "Checking the server"
@@ -141,8 +173,13 @@ echo "  Docker Compose $COMPOSE_VERSION"
 # The server refuses to start in production on a short or example call secret.
 "${SSH[@]}" "$HOST" "grep -E '^LIVEKIT_API_SECRET=' '$DIR/.env' | grep -qE '^LIVEKIT_API_SECRET=.{32,}$' && ! grep -qiE '^LIVEKIT_API_SECRET=.*(devsecret|changeme)' '$DIR/.env'" \
   || die "LIVEKIT_API_SECRET in $DIR/.env must be at least 32 characters and not an example (openssl rand -hex 32); the new server will not start without it"
-CURRENT="$("${SSH[@]}" "$HOST" "grep -E '^TEAMUP_(IMAGE|DOMAIN)=' '$DIR/.env'" || true)"
+CURRENT="$("${SSH[@]}" "$HOST" "grep -E '^TEAMUP_(IMAGE|DOMAIN|VERSION)=' '$DIR/.env'" || true)"
 while IFS= read -r line; do echo "  now: $line"; done <<<"$CURRENT"
+# The version running now, for the reports' "from": TEAMUP_VERSION, else the
+# image's tag. Only characters a tag has, since it goes into a command line.
+PREVIOUS="$(printf '%s\n' "$CURRENT" | sed -n 's/^TEAMUP_VERSION=//p' | head -1)"
+[ -n "$PREVIOUS" ] || PREVIOUS="$(printf '%s\n' "$CURRENT" | sed -n 's/^TEAMUP_IMAGE=.*://p' | head -1)"
+PREVIOUS="$(printf '%s' "$PREVIOUS" | tr -cd 'A-Za-z0-9._-')"
 if [ "$CHECK" = 1 ]; then
   echo "Check only: nothing changed."
   exit 0
@@ -171,13 +208,65 @@ step "Copying $TAG"
 SRC="/tmp/teamup-new-$TAG"
 git archive "$COMMIT" | "${SSH[@]}" "$HOST" "rm -rf '$SRC' && mkdir -p '$SRC' && tar -x -C '$SRC'"
 
+# ── reports from the server ───────────────────────────────────────────────────
+# The server side tells the feed how it ended, from the server, because only it
+# knows. It gets this machine's teamup-notify (not the deployed commit's, so a
+# rollback to a commit older than the command still reports) and the feed's
+# address in a file only its user can read, sent through ssh's standard input so
+# no key is in a command line. Without a feed, an address left by an earlier
+# deploy is removed, so it never reports a later one.
+NOTIFY_FILE='$HOME/.teamup-deploy-notify.env'
+if [ -n "$NOTIFY_URL" ]; then
+  case "$NOTIFY_URL$NOTIFY_SECRET$NOTIFY_PROJECT$NOTIFY_ENVIRONMENT" in
+    *[[:space:]]*) die "TEAMUP_DEPLOY_NOTIFY_* must not contain spaces or line breaks" ;;
+  esac
+  {
+    "${SSH[@]}" "$HOST" "umask 077; rm -f /tmp/teamup-notify; cat > /tmp/teamup-notify && chmod 700 /tmp/teamup-notify" \
+      < "$ROOT/scripts/teamup-notify" \
+    && {
+      printf 'TEAMUP_NOTIFY_URL=%s\n' "$NOTIFY_URL"
+      [ -z "$NOTIFY_SECRET" ] || printf 'TEAMUP_NOTIFY_SECRET=%s\n' "$NOTIFY_SECRET"
+      printf 'TEAMUP_NOTIFY_PROJECT=%s\nTEAMUP_NOTIFY_ENVIRONMENT=%s\n' "$NOTIFY_PROJECT" "$NOTIFY_ENVIRONMENT"
+    } | "${SSH[@]}" "$HOST" "umask 077; cat > $NOTIFY_FILE && chmod 600 $NOTIFY_FILE"
+  } || echo "note: could not set up the deploy report on the server; this deploy will not report its end" >&2
+else
+  "${SSH[@]}" "$HOST" "rm -f /tmp/teamup-notify $NOTIFY_FILE" || true
+fi
+
 # ── the part that runs on the server ─────────────────────────────────────────
 REMOTE=$(cat <<'REMOTE_SCRIPT'
 #!/bin/bash
 set -euo pipefail
-trap 'rc=$?; echo "== exit $rc"; echo $rc > /tmp/teamup-deploy.done' EXIT
 TAG="$1"; DIR="$2"; BACKUP="$3"; DOMAIN="$4"; EMAIL="$5"
 SRC="$6"; COMMIT="$7"; IMAGE_REPO="$8"; WAIT_MINUTES="$9"; DURING_CALLS="${10}"
+ROLLBACK="${11:-0}"; PREVIOUS="${12:-}"; SUBJECT="${13:-}"
+# Where the finished marker and the report command live; /tmp on a server.
+TMPD="${TEAMUP_DEPLOY_TMPDIR:-/tmp}"
+STARTED="$(date +%s)"
+# Why it is ending, for the report; each exit below sets it first.
+FAIL_REASON=""
+
+# Tells the feed how this ended, when the laptop set that up. Never changes the
+# deploy's exit code and never waits long: teamup-notify gives up after three
+# short attempts, and anything it does is followed by || true.
+report() {
+  local rc="$1" event text secs
+  [ -x "$TMPD/teamup-notify" ] && [ -f "$HOME/.teamup-deploy-notify.env" ] || return 0
+  secs=$(( $(date +%s) - STARTED ))
+  if [ "$rc" = 0 ]; then
+    if [ "$ROLLBACK" = 1 ]; then event=rollback.done; else event=deploy.done; fi
+    text="$SUBJECT"
+  else
+    event=deploy.failed
+    text="${FAIL_REASON:-the deploy stopped with exit code $rc; its log is /tmp/teamup-deploy.log on the server}"
+    [ "$ROLLBACK" != 1 ] || text="Rolling back to $TAG failed: $text"
+  fi
+  TEAMUP_NOTIFY_CONFIG="$HOME/.teamup-deploy-notify.env" "$TMPD/teamup-notify" "$event" \
+    --version "$TAG" --from "$PREVIOUS" --server "$(hostname)" --commit "$COMMIT" \
+    --duration "$secs" --text "$text" --id "teamup-deploy-$TAG-$event-$STARTED" --quiet || true
+}
+# The finished marker first, as ever: the laptop is polling for it.
+trap 'rc=$?; echo "== exit $rc"; echo $rc > "$TMPD/teamup-deploy.done"; report "$rc" || true' EXIT
 cd "$DIR"
 dc() { sudo docker compose "$@"; }
 echo "== deploy $TAG, $(date '+%F %H:%M %Z')"
@@ -206,11 +295,15 @@ if [ "$DURING_CALLS" = 0 ]; then
   while :; do
     n="$(in_calls || true)"
     case "$n" in
-      ''|*[!0-9]*) echo "could not tell whether anybody is in a call (is the database up?); deploy with --during-calls to go anyway"; exit 3 ;;
+      ''|*[!0-9]*)
+        echo "could not tell whether anybody is in a call (is the database up?); deploy with --during-calls to go anyway"
+        FAIL_REASON="could not tell whether anybody is in a call"
+        exit 3 ;;
     esac
     [ "$n" = 0 ] && { echo "== nobody is in a call and nothing is being recorded"; break; }
     if [ "$(date +%s)" -ge "$deadline" ]; then
       echo "$n still in calls or being recorded after $WAIT_MINUTES minutes; nothing was changed. Deploy later, or with --during-calls if it cannot wait"
+      FAIL_REASON="people were still in calls after $WAIT_MINUTES minutes; nothing was changed"
       exit 4
     fi
     echo "== $n in calls or being recorded at $(date +%H:%M); checking again in a minute"
@@ -280,11 +373,18 @@ case "$(dc ps teamup --format '{{.Status}}')" in *"(healthy)"*)
   sudo docker images "$IMAGE_REPO" --format '{{.Repository}}:{{.Tag}}' | xargs -r sudo docker rmi >/dev/null 2>&1 || true
   sudo rm -rf "$SRC"
   df -h / | awk 'NR==2 {print "disk: " $3 " used of " $2 " (" $5 ")"}'
+;; *)
+  # Started, but never became healthy: that is a failed deploy, not a done one.
+  FAIL_REASON="the new version did not become healthy"
+  echo "== $FAIL_REASON"
+  exit 5
 ;; esac
 REMOTE_SCRIPT
 )
 printf '%s\n' "$REMOTE" | "${SSH[@]}" "$HOST" 'cat > /tmp/teamup-deploy.sh && rm -f /tmp/teamup-deploy.done'
-ARGS_Q="'$TAG' '$DIR' '$BACKUP' '$DOMAIN' '$EMAIL' '$SRC' '$COMMIT' '$IMAGE_REPO' '$WAIT_MINUTES' '$DURING_CALLS'"
+# The commit's subject goes into a command line in single quotes: plain printable text only.
+SUBJECT_Q="$(printf '%s' "$SUBJECT" | LC_ALL=C tr -cd '\40-\176' | tr -d "'" | cut -c1-200)"
+ARGS_Q="'$TAG' '$DIR' '$BACKUP' '$DOMAIN' '$EMAIL' '$SRC' '$COMMIT' '$IMAGE_REPO' '$WAIT_MINUTES' '$DURING_CALLS' '$ROLLBACK' '$PREVIOUS' '$SUBJECT_Q'"
 
 if [ -n "$WHEN" ]; then
   # Booked on the server, replacing any deploy booked earlier: the newest
@@ -303,6 +403,8 @@ if [ -n "$WHEN" ]; then
          /bin/bash -c \"bash /tmp/teamup-deploy-$TAG.sh $ARGS_Q > /tmp/teamup-deploy.log 2>&1 < /dev/null\"" \
     || die "could not book the deploy on the server"
   step "Booked $TAG for $WHEN"
+  if [ "$ROLLBACK" = 1 ]; then BOOKED_TEXT="Booked for $OPENS $WINDOW_TZ: a rollback to $TAG"; else BOOKED_TEXT="Booked for $OPENS $WINDOW_TZ"; fi
+  notify deploy.booked --text "$BOOKED_TEXT"
   echo "  It waits for calls to end first. Its log will be /tmp/teamup-deploy.log on the server;"
   echo "  see what is booked with: ssh $HOST systemctl list-timers 'teamup-deploy-*'"
   exit 0
@@ -334,6 +436,9 @@ if [ -n "$SITE" ]; then
     [ "$code" = 200 ] || ok=0
   done
   curl -s --max-time 20 "https://$SITE/api/status" | grep -o '"overall":"[a-z]*"' | sed 's/^/  /' || true
-  [ "$ok" = 1 ] || die "the site is not answering as it should. See docs/BUILD-AND-DEPLOY.md, Rolling back."
+  if [ "$ok" != 1 ]; then
+    notify deploy.failed --text "the site did not answer as it should after the deploy"
+    die "the site is not answering as it should. See docs/BUILD-AND-DEPLOY.md, Rolling back."
+  fi
 fi
 step "Deployed $TAG"

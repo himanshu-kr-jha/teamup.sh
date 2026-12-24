@@ -1,0 +1,325 @@
+#!/bin/sh
+#
+# Tells a TeamUp feed that something happened: a deploy, a rollback, a build.
+# POSIX sh, and nothing but curl (and openssl, only to sign).
+#
+#   teamup-notify rollback.done --project billing-api --version 1.4.1 --from 1.4.2
+#
+# See usage below, or docs/BUILD-AND-DEPLOY.md. The feed's URL holds a secret:
+# it is read from the environment or a config file and handed to curl through
+# its standard input, so it is in no process's arguments.
+
+usage() {
+  cat <<'USAGE'
+usage: teamup-notify EVENT [options]
+
+  --project NAME        project the event is about        (TEAMUP_NOTIFY_PROJECT)
+  --status STATUS       success, failure, running, ...; default from the event
+  --version V           version deployed or built
+  --from V              the version before (sent as "previous")
+  --env NAME            environment, such as production   (TEAMUP_NOTIFY_ENVIRONMENT)
+  --server NAME         which server                      (default: hostname)
+  --title TEXT          headline; default from the event
+  --text TEXT           details, plain text
+  --link URL            a link to open (sent as "url")
+  --commit SHA          commit
+  --branch NAME         branch
+  --duration SECONDS    how long it took
+  --id ID               delivery id; default a new random one per call
+  --feed-url URL        the feed's URL                    (TEAMUP_NOTIFY_URL)
+  --secret KEY          sign the body (HMAC-SHA256)       (TEAMUP_NOTIFY_SECRET)
+  --header 'Name: v'    send a header the feed requires   (TEAMUP_NOTIFY_HEADER)
+  --timeout SECONDS     per attempt, default 10
+  --dry-run             print the JSON and send nothing
+  --quiet               print nothing on success
+  -h, --help
+
+Settings come from the flags, then the environment, then the first config file
+that exists of $TEAMUP_NOTIFY_CONFIG, /etc/teamup-notify.env and
+$HOME/.config/teamup-notify.env: KEY=VALUE lines for TEAMUP_NOTIFY_URL,
+TEAMUP_NOTIFY_SECRET, TEAMUP_NOTIFY_HEADER, TEAMUP_NOTIFY_PROJECT and
+TEAMUP_NOTIFY_ENVIRONMENT. The file is read, never run.
+
+Exit codes: 0 accepted (or already had it), 2 usage, 3 not configured,
+4 refused by the feed, 5 could not deliver.
+USAGE
+}
+
+prog=teamup-notify
+fail() { # code message...
+  code=$1
+  shift
+  printf '%s: %s\n' "$prog" "$*" >&2
+  exit "$code"
+}
+
+TAB=$(printf '\t')
+
+# json_escape TEXT: TEXT as the inside of a JSON string. Control characters
+# other than tab and newline are dropped; \ " tab and newline are escaped.
+json_escape() {
+  printf '%s' "$1" |
+    LC_ALL=C tr -d '\000-\010\013-\037\177' |
+    LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$TAB/\\\\t/g" |
+    LC_ALL=C sed -e ':a' -e '$!{N;ba' -e '}' -e 's/\n/\\n/g'
+}
+
+# curl_quote TEXT: TEXT as the inside of a quoted string in a curl config.
+curl_quote() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+# add_field NAME VALUE: appends "NAME":"VALUE" to the body, when VALUE is set.
+BODY=""
+add_field() {
+  [ -n "$2" ] || return 0
+  BODY="$BODY,\"$1\":\"$(json_escape "$2")\""
+}
+
+# ---- options ----------------------------------------------------------------
+EVENT=""
+O_PROJECT="" O_STATUS="" O_VERSION="" O_FROM="" O_ENV="" O_SERVER="" O_TITLE=""
+O_TEXT="" O_LINK="" O_COMMIT="" O_BRANCH="" O_DURATION="" O_ID="" O_URL=""
+O_SECRET="" O_HEADER="" O_TIMEOUT=10
+DRY=0 QUIET=0
+
+while [ $# -gt 0 ]; do
+  arg=$1
+  val=""
+  has_val=0
+  case "$arg" in
+    --*=*)
+      val=${arg#*=}
+      arg=${arg%%=*}
+      has_val=1
+      ;;
+  esac
+  case "$arg" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --dry-run)
+      DRY=1
+      shift
+      continue
+      ;;
+    --quiet)
+      QUIET=1
+      shift
+      continue
+      ;;
+    --project | --status | --version | --from | --env | --server | --title | --text | --link | --commit | --branch | --duration | --id | --feed-url | --secret | --header | --timeout)
+      if [ "$has_val" = 0 ]; then
+        [ $# -ge 2 ] || fail 2 "$arg needs a value (try --help)"
+        val=$2
+        shift 2
+      else
+        shift
+      fi
+      case "$arg" in
+        --project) O_PROJECT=$val ;;
+        --status) O_STATUS=$val ;;
+        --version) O_VERSION=$val ;;
+        --from) O_FROM=$val ;;
+        --env) O_ENV=$val ;;
+        --server) O_SERVER=$val ;;
+        --title) O_TITLE=$val ;;
+        --text) O_TEXT=$val ;;
+        --link) O_LINK=$val ;;
+        --commit) O_COMMIT=$val ;;
+        --branch) O_BRANCH=$val ;;
+        --duration) O_DURATION=$val ;;
+        --id) O_ID=$val ;;
+        --feed-url) O_URL=$val ;;
+        --secret) O_SECRET=$val ;;
+        --header) O_HEADER=$val ;;
+        --timeout) O_TIMEOUT=$val ;;
+      esac
+      continue
+      ;;
+    -*) fail 2 "unknown option: $arg (try --help)" ;;
+    *)
+      [ -z "$EVENT" ] || fail 2 "more than one event name: '$EVENT' and '$arg' (try --help)"
+      EVENT=$arg
+      shift
+      continue
+      ;;
+  esac
+done
+
+[ -n "$EVENT" ] || {
+  usage >&2
+  exit 2
+}
+EVENT=$(printf '%s' "$EVENT" | LC_ALL=C tr 'A-Z' 'a-z')
+case "$EVENT" in
+  *[!a-z0-9._-]*) fail 2 "bad event name '$EVENT': use 1 to 100 letters, digits, dots, dashes and underscores, such as deploy.done" ;;
+esac
+[ "${#EVENT}" -ge 1 ] && [ "${#EVENT}" -le 100 ] || fail 2 "bad event name: it must be 1 to 100 characters"
+
+case "$O_DURATION" in
+  *[!0-9]*) fail 2 "--duration is a whole number of seconds, not '$O_DURATION'" ;;
+esac
+case "$O_TIMEOUT" in
+  '' | *[!0-9]* | 0) fail 2 "--timeout is a whole number of seconds, at least 1, not '$O_TIMEOUT'" ;;
+esac
+
+# ---- settings: flags, environment, config file ------------------------------
+C_URL="" C_SECRET="" C_HEADER="" C_PROJECT="" C_ENV=""
+conf=""
+for f in "${TEAMUP_NOTIFY_CONFIG:-}" /etc/teamup-notify.env "${HOME:-}/.config/teamup-notify.env"; do
+  if [ -n "$f" ] && [ -f "$f" ] && [ -r "$f" ]; then
+    conf=$f
+    break
+  fi
+done
+if [ -n "$conf" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(printf '%s' "$line" | tr -d '\r')
+    case "$line" in
+      '' | '#'*) continue ;;
+    esac
+    # Leading blanks, then KEY=VALUE.
+    line=${line#"${line%%[![:space:]]*}"}
+    key=${line%%=*}
+    case "$line" in *=*) ;; *) continue ;; esac
+    value=${line#*=}
+    # One pair of matching quotes around the value is dropped.
+    case "$value" in
+      \"*\") value=${value#\"} value=${value%\"} ;;
+      \'*\') value=${value#\'} value=${value%\'} ;;
+    esac
+    case "$key" in
+      TEAMUP_NOTIFY_URL) C_URL=$value ;;
+      TEAMUP_NOTIFY_SECRET) C_SECRET=$value ;;
+      TEAMUP_NOTIFY_HEADER) C_HEADER=$value ;;
+      TEAMUP_NOTIFY_PROJECT) C_PROJECT=$value ;;
+      TEAMUP_NOTIFY_ENVIRONMENT) C_ENV=$value ;;
+    esac
+  done <"$conf"
+fi
+
+URL=${O_URL:-${TEAMUP_NOTIFY_URL:-$C_URL}}
+SECRET=${O_SECRET:-${TEAMUP_NOTIFY_SECRET:-$C_SECRET}}
+HEADER=${O_HEADER:-${TEAMUP_NOTIFY_HEADER:-$C_HEADER}}
+PROJECT=${O_PROJECT:-${TEAMUP_NOTIFY_PROJECT:-$C_PROJECT}}
+ENVIRONMENT=${O_ENV:-${TEAMUP_NOTIFY_ENVIRONMENT:-$C_ENV}}
+SERVER=${O_SERVER:-$(hostname 2>/dev/null || true)}
+
+case "$HEADER" in
+  *"
+"*) fail 2 "the header must be one line, such as 'X-Token: value'" ;;
+  '') ;;
+  *:*) ;;
+  *) fail 2 "the header must look like 'Name: value'" ;;
+esac
+
+ID=$O_ID
+if [ -z "$ID" ]; then
+  ID=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+  [ -n "$ID" ] || ID="$(date +%s)-$$"
+fi
+
+# ---- the body ---------------------------------------------------------------
+BODY="\"event\":\"$(json_escape "$EVENT")\""
+add_field project "$PROJECT"
+add_field status "$O_STATUS"
+add_field title "$O_TITLE"
+add_field text "$O_TEXT"
+add_field url "$O_LINK"
+add_field version "$O_VERSION"
+add_field previous "$O_FROM"
+add_field environment "$ENVIRONMENT"
+add_field server "$SERVER"
+add_field commit "$O_COMMIT"
+add_field branch "$O_BRANCH"
+[ -z "$O_DURATION" ] || BODY="$BODY,\"durationSeconds\":$((O_DURATION + 0))"
+add_field occurredAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+add_field deliveryId "$ID"
+BODY="{$BODY}"
+
+if [ "$DRY" = 1 ]; then
+  printf '%s\n' "$BODY"
+  exit 0
+fi
+
+[ -n "$URL" ] || fail 3 "no feed URL: set TEAMUP_NOTIFY_URL (or pass --feed-url, or put it in /etc/teamup-notify.env). Copy it from the feed's page in TeamUp: channel settings, Feeds."
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/teamup-notify.XXXXXX") || fail 5 "could not make a temporary folder"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+printf '%s' "$BODY" >"$work/body"
+
+SIG=""
+if [ -n "$SECRET" ]; then
+  command -v openssl >/dev/null 2>&1 || fail 2 "a secret was given to sign with, but openssl is not installed"
+  SIG=$(openssl dgst -sha256 -hmac "$SECRET" <"$work/body" 2>/dev/null | sed -e 's/^.*= *//' | tr -d ' \r\n')
+  [ -n "$SIG" ] || fail 2 "openssl could not sign the body"
+fi
+
+# The URL and headers go to curl through its standard input.
+curl_config() {
+  printf 'url = "%s"\n' "$(curl_quote "$URL")"
+  printf 'header = "Content-Type: application/json"\n'
+  [ -z "$SIG" ] || printf 'header = "X-TeamUp-Signature: sha256=%s"\n' "$SIG"
+  [ -z "$HEADER" ] || printf 'header = "%s"\n' "$(curl_quote "$HEADER")"
+}
+
+attempt=0
+max=3
+last=""
+while :; do
+  attempt=$((attempt + 1))
+  : >"$work/headers"
+  : >"$work/answer"
+  code=$(curl_config | curl -sS -K - -X POST --data-binary "@$work/body" \
+    --connect-timeout "$O_TIMEOUT" --max-time "$O_TIMEOUT" \
+    -D "$work/headers" -o "$work/answer" -w '%{http_code}' 2>"$work/curl-error") || code=000
+  case "$code" in [0-9][0-9][0-9]) ;; *) code=000 ;; esac
+
+  case "$code" in
+    2??)
+      if [ "$QUIET" = 0 ]; then
+        if [ "$code" = 200 ]; then
+          echo "$prog: $EVENT was already delivered (duplicate)"
+        else
+          echo "$prog: $EVENT sent"
+        fi
+      fi
+      exit 0
+      ;;
+    000 | 429 | 5??) ;;
+    *) break ;;
+  esac
+
+  # Retry: wait, then go again with the same delivery id.
+  if [ "$attempt" -ge "$max" ]; then
+    break
+  fi
+  if [ "$attempt" = 1 ]; then wait=2; else wait=5; fi
+  if [ "$code" = 429 ]; then
+    after=$(sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$work/headers" | head -n 1)
+    if [ -n "$after" ] && [ "$after" -le 30 ]; then wait=$after; fi
+  fi
+  sleep "$wait"
+done
+
+said=$(head -c 300 "$work/answer" 2>/dev/null | tr -d '\000-\010\013-\037\177')
+curl_said=$(head -c 300 "$work/curl-error" 2>/dev/null | tr -d '\000-\037\177')
+[ -z "$said" ] || said=" (it said: $said)"
+case "$code" in
+  404) fail 4 "the feed's URL was refused (404): it was replaced or deleted; copy it again from the Feeds tab" ;;
+  401) fail 4 "the feed refused the request (401): its secret or required header does not match; check TEAMUP_NOTIFY_SECRET and TEAMUP_NOTIFY_HEADER against the feed's settings$said" ;;
+  400) fail 4 "the feed could not read the event (400)$said" ;;
+  413) fail 4 "the event was too large for the feed (413); shorten --text$said" ;;
+  000 | 429 | 5??)
+    case "$code" in
+      000) why="no answer${curl_said:+: $curl_said}" ;;
+      *) why="the server answered $code" ;;
+    esac
+    fail 5 "could not deliver $EVENT after $max attempts: $why"
+    ;;
+  *) fail 4 "the feed refused the event ($code)$said" ;;
+esac
