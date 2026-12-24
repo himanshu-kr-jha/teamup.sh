@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recordingLength, recordingSize, stoppedText } from './recording';
+import { recordingLength, recordingSize, stoppedText } from './recordingModel';
 
 describe('what a recording says', () => {
   it('says who stopped it, or why it stopped by itself', () => {

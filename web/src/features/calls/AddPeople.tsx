@@ -10,7 +10,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
-import { outcomeMessage, withRinging, withoutRinging, type RingOutcome, type Ringing } from './addPeople';
+import { outcomeMessage, withRinging, withoutRinging, type RingOutcome, type Ringing } from './addPeopleModel';
 import { personOf } from './devices';
 
 export interface AddedRings {

@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { describe, expect, it } from 'vitest';
-import { RECORDING_TOPIC, afterStartFailed, recordingFromPacket, recordingShown } from './recording';
+import { RECORDING_TOPIC, afterStartFailed, recordingFromPacket, recordingShown } from './recordingModel';
 
 // Acceptance tests for call recording, written before the build from
 // .scratch/call-recording-live/spec.md (A7, B3, B4, E4).

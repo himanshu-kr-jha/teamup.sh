@@ -48,7 +48,7 @@ import {
   previewText,
   startsGroup,
   unreadCount,
-} from './meetingChat';
+} from './meetingChatModel';
 import { personOf } from './devices';
 
 /**

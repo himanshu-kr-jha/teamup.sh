@@ -10,7 +10,7 @@ import {
   savedScrumRows,
   taskColumnCount,
   withHiddenKept,
-} from './scrumTable';
+} from './scrumTableModel';
 
 const noCounts: TaskCounts = {
   pending: 0,
