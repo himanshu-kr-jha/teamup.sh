@@ -46,7 +46,8 @@ export function cardExcerpt(text: string): string {
     // One long word with no space to cut at is cut where it must be.
     if (space > 0) cut = cut.slice(0, space);
   }
-  return `${cut.trimEnd()}...`;
+  // "forecast...." reads as a slip: a stop or comma before the dots goes.
+  return `${cut.replace(/[\s.,;:]+$/, '')}...`;
 }
 
 /** The title of a task made from a mail: its subject. */

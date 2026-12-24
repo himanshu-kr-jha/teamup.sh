@@ -140,6 +140,10 @@ func TestShareCardIsAtMost300Characters(t *testing.T) {
 	if len(cut) < 280 {
 		t.Errorf("cut at the last boundary before 300, not much earlier: %d", len(cut))
 	}
+	// A cut that ends on a stop does not put four dots.
+	if got := excerpt(strings.Repeat("Done. ", 60)); !strings.HasSuffix(got, "Done...") || strings.HasSuffix(got, "....") {
+		t.Errorf("the stop the cut ends on gives way to the dots: %q", got[len(got)-12:])
+	}
 	// One word longer than 300 characters is cut where 300 ends.
 	long := strings.Repeat("x", 400)
 	if got := excerpt(long); got != strings.Repeat("x", 300)+"..." {
@@ -163,7 +167,7 @@ func TestShareCardIsAtMost300Characters(t *testing.T) {
 	}
 	c := cardOf(t, list[0])
 	if !strings.HasPrefix(c.Excerpt, "The quarterly figures for the northern region came in below the forecast") ||
-		!strings.HasSuffix(c.Excerpt, "...") || utf8.RuneCountInString(c.Excerpt) > 303 {
+		!strings.HasSuffix(c.Excerpt, "...") || strings.HasSuffix(c.Excerpt, "....") || utf8.RuneCountInString(c.Excerpt) > 303 {
 		t.Errorf("the card's excerpt is the start of the text, cut: %d %q", utf8.RuneCountInString(c.Excerpt), c.Excerpt)
 	}
 	if !strings.Contains(c.From, "Priya Outside") {

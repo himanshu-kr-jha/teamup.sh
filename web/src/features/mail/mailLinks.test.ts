@@ -37,6 +37,12 @@ describe('the excerpt of a shared card', () => {
     expect(out).toBe('x'.repeat(CARD_EXCERPT_MAX) + '...');
   });
 
+  it('lets a stop the cut ends on give way to the dots', () => {
+    const out = cardExcerpt('Done. '.repeat(60));
+    expect(out.endsWith('Done...')).toBe(true);
+    expect(out.endsWith('....')).toBe(false);
+  });
+
   it('never ends on the space before the dots', () => {
     const out = cardExcerpt('a '.repeat(200));
     expect(out.endsWith(' ...')).toBe(false);

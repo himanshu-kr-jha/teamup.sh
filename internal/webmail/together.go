@@ -308,7 +308,8 @@ func fromLine(p Person) string {
 
 // excerpt is the start of a text for a card: white space made single
 // spaces, and when longer than 300 characters, cut at the last word boundary
-// within them (or at 300 when one word is longer) with "..." after it.
+// within them (or at 300 when one word is longer) with "..." after it, in
+// place of any stop or comma the cut ends on.
 func excerpt(text string) string {
 	t := strings.Join(strings.Fields(text), " ")
 	if utf8.RuneCountInString(t) <= excerptChars {
@@ -324,7 +325,8 @@ func excerpt(text string) string {
 			}
 		}
 	}
-	return strings.TrimRight(string(cut), " ") + "..."
+	// "forecast...." reads as a slip: a stop or comma before the dots goes.
+	return strings.TrimRight(string(cut), " .,;:") + "..."
 }
 
 // clip is at most n characters of s.
