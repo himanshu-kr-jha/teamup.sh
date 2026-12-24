@@ -39,7 +39,8 @@ const (
 )
 
 // OutOfOffice is GET and PUT /api/mail/me/out-of-office. Dates are days
-// ("2026-12-22"), counted in UTC, and "" while the person has none.
+// ("2026-12-22") in the person's own time zone, and "" while the person has
+// none.
 type OutOfOffice struct {
 	On       bool   `json:"on"`
 	Source   string `json:"source"`
@@ -139,7 +140,7 @@ func (s *Service) SetOutOfOffice(ctx context.Context, orgID, userID uuid.UUID, i
 	in.Subject = strings.TrimSpace(in.Subject)
 	in.Body = strings.TrimSpace(in.Body)
 	if len([]rune(in.Subject)) > maxSubject {
-		return OutOfOffice{}, refuse("Keep the subject under 200 characters.")
+		return OutOfOffice{}, refuse("Keep the subject to 200 characters.")
 	}
 	if utf8.RuneCountInString(in.Body) > maxOOOWords {
 		return OutOfOffice{}, refuse("Keep the message to 5000 characters.")
@@ -219,36 +220,52 @@ func dayWords(day string) string {
 	return d.Format("Monday 2 January")
 }
 
-// LeaveApprovedTx is leave's hook: leave for the person (first and last day)
-// was approved or changed, inside the transaction that does it. It makes the
-// leave's automatic reply unless the person has a switched-on one of their
-// own whose dates overlap, which wins. Open-ended leave has no last day to
-// write, so it makes none. The engine follows through the outbox once the
-// change has committed, so an engine that is away never holds leave back.
-func (s *Service) LeaveApprovedTx(ctx context.Context, tx pgx.Tx, orgID, userID, leaveID uuid.UUID, startsOn string, endsOn *string) (func(context.Context), error) {
-	if !s.Installed() || endsOn == nil {
+// The leave-made reply (coordinator's decision, 24 December 2026, within the
+// spec's "one automatic reply at a time per person"):
+//   - leave writes only a row it may own: none, or one with source leave; a
+//     reply the person wrote, on or off, whatever its days, is never
+//     overwritten or removed by leave;
+//   - the row follows the current or the next approved leave with a last day
+//     (the earliest that has not ended, by the person's own today); leave
+//     already over makes none, and leave approved for later days does not
+//     displace it;
+//   - when that leave is cancelled, changed or ends, the row moves to the
+//     next approved leave, or goes when there is none.
+// The person may change the words of the row while it follows the same leave
+// on the same days; anything else about the leave starts its words afresh.
+
+// LeaveApprovedTx is leave's hook: leave for the person was approved, or
+// approved leave changed, inside the transaction that does it. The engine
+// follows through the outbox once the change has committed, so an engine
+// that is away never holds leave back.
+func (s *Service) LeaveApprovedTx(ctx context.Context, tx pgx.Tx, orgID, userID, _ uuid.UUID, _ string, _ *string) (func(context.Context), error) {
+	return s.followLeaveTx(ctx, tx, orgID, userID)
+}
+
+// LeaveEndedTx is leave's hook: the leave was cancelled or is no longer
+// approved. A reply that followed it moves to the person's next approved
+// leave, or goes; one the person wrote stays.
+func (s *Service) LeaveEndedTx(ctx context.Context, tx pgx.Tx, orgID, leaveID uuid.UUID) (func(context.Context), error) {
+	var userID uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT user_id FROM leave_periods WHERE id = $1 AND org_id = $2`, leaveID, orgID).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	ok, err := hasPersonalMailbox(ctx, tx, orgID, userID)
-	if err != nil || !ok {
+	if err != nil {
 		return nil, err
 	}
-	cur, err := scanOOO(tx.QueryRow(ctx, `SELECT `+oooColumns+` FROM mail_out_of_office WHERE user_id = $1 FOR UPDATE`, userID))
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-	if err == nil && cur.Source == SourceManual && cur.Enabled && cur.StartsOn <= *endsOn && cur.EndsOn >= startsOn {
+	return s.followLeaveTx(ctx, tx, orgID, userID)
+}
+
+// followLeaveTx brings the person's leave-made reply to the leave it should
+// follow now, and answers what to run once the change has committed (nil
+// when nothing changed).
+func (s *Service) followLeaveTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error) {
+	if !s.Installed() {
 		return nil, nil
 	}
-	words := dayWords(*endsOn)
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO mail_out_of_office (user_id, org_id, source, leave_id, starts_on, ends_on, subject, body, enabled, updated_at)
-		VALUES ($1, $2, 'leave', $3, $4::date, $5::date, $6, $7, TRUE, NOW())
-		ON CONFLICT (user_id) DO UPDATE SET source = 'leave', leave_id = EXCLUDED.leave_id,
-		  starts_on = EXCLUDED.starts_on, ends_on = EXCLUDED.ends_on, subject = EXCLUDED.subject,
-		  body = EXCLUDED.body, enabled = TRUE, updated_at = NOW()`,
-		userID, orgID, leaveID, startsOn, *endsOn,
-		"Away until "+words, fmt.Sprintf("I am on leave until %s. I will reply when I am back.", words)); err != nil {
+	changed, err := s.syncLeaveReplyTx(ctx, tx, orgID, userID)
+	if err != nil || !changed {
 		return nil, err
 	}
 	if err := mailsetup.Enqueue(ctx, tx, orgID, jobOutOfOffice, &userID, map[string]any{"userId": userID}); err != nil {
@@ -257,24 +274,111 @@ func (s *Service) LeaveApprovedTx(ctx context.Context, tx pgx.Tx, orgID, userID,
 	return func(ctx context.Context) { s.runSoon(ctx) }, nil
 }
 
-// LeaveEndedTx is leave's hook: the leave was cancelled or is no longer
-// approved. The reply it made goes; one the person wrote stays.
-func (s *Service) LeaveEndedTx(ctx context.Context, tx pgx.Tx, orgID, leaveID uuid.UUID) (func(context.Context), error) {
-	if !s.Installed() {
-		return nil, nil
+// syncLeaveReplyTx writes, moves or removes the person's leave-made reply
+// and says whether it changed anything.
+func (s *Service) syncLeaveReplyTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (bool, error) {
+	ok, err := hasPersonalMailbox(ctx, tx, orgID, userID)
+	if err != nil || !ok {
+		return false, err
 	}
-	var userID uuid.UUID
-	err := tx.QueryRow(ctx, `DELETE FROM mail_out_of_office WHERE leave_id = $1 AND source = 'leave' AND org_id = $2 RETURNING user_id`, leaveID, orgID).Scan(&userID)
+	cur, err := scanOOO(tx.QueryRow(ctx, `SELECT `+oooColumns+` FROM mail_out_of_office WHERE user_id = $1 FOR UPDATE`, userID))
+	have := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
+	if have && cur.Source != SourceLeave {
+		return false, nil
+	}
+	// Approved leave cannot overlap other leave of the same person, so the
+	// first by its first day is the current one, or else the next.
+	var leaveID uuid.UUID
+	var startsOn, endsOn string
+	err = tx.QueryRow(ctx, `
+		SELECT lp.id, to_char(lp.starts_on, 'YYYY-MM-DD'), to_char(lp.ends_on, 'YYYY-MM-DD')
+		FROM leave_periods lp JOIN users u ON u.id = lp.user_id
+		WHERE lp.org_id = $1 AND lp.user_id = $2 AND lp.status = 'approved' AND lp.removed_at IS NULL
+		  AND lp.ends_on IS NOT NULL
+		  AND lp.ends_on >= (NOW() AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'UTC'))::date
+		ORDER BY lp.starts_on, lp.ends_on
+		LIMIT 1`, orgID, userID).Scan(&leaveID, &startsOn, &endsOn)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		if !have {
+			return false, nil
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM mail_out_of_office WHERE user_id = $1 AND source = 'leave'`, userID); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	if err := mailsetup.Enqueue(ctx, tx, orgID, jobOutOfOffice, &userID, map[string]any{"userId": userID}); err != nil {
-		return nil, err
+	if have && cur.LeaveID != nil && *cur.LeaveID == leaveID && cur.StartsOn == startsOn && cur.EndsOn == endsOn {
+		// Still the same leave on the same days: the person's words, and
+		// whether they switched it off, stay.
+		return false, nil
 	}
-	return func(ctx context.Context) { s.runSoon(ctx) }, nil
+	words := dayWords(endsOn)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO mail_out_of_office (user_id, org_id, source, leave_id, starts_on, ends_on, subject, body, enabled, updated_at)
+		VALUES ($1, $2, 'leave', $3, $4::date, $5::date, $6, $7, TRUE, NOW())
+		ON CONFLICT (user_id) DO UPDATE SET source = 'leave', leave_id = EXCLUDED.leave_id,
+		  starts_on = EXCLUDED.starts_on, ends_on = EXCLUDED.ends_on, subject = EXCLUDED.subject,
+		  body = EXCLUDED.body, enabled = TRUE, updated_at = NOW()
+		WHERE mail_out_of_office.source = 'leave'`,
+		userID, orgID, leaveID, startsOn, endsOn,
+		"Away until "+words, fmt.Sprintf("I am on leave until %s. I will reply when I am back.", words)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// MoveOnLeaveReplies moves every leave-made reply whose leave has ended to
+// the person's next approved leave, or removes it; the mailboxes' hourly
+// work runs it.
+func (s *Service) MoveOnLeaveReplies(ctx context.Context) error {
+	if !s.Installed() {
+		return nil
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT o.org_id, o.user_id FROM mail_out_of_office o JOIN users u ON u.id = o.user_id
+		WHERE o.source = 'leave'
+		  AND o.ends_on < (NOW() AT TIME ZONE COALESCE(NULLIF(u.timezone, ''), 'UTC'))::date`)
+	if err != nil {
+		return err
+	}
+	type person struct{ org, user uuid.UUID }
+	var due []person
+	for rows.Next() {
+		var p person
+		if err := rows.Scan(&p.org, &p.user); err != nil {
+			rows.Close()
+			return err
+		}
+		due = append(due, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	moved := false
+	for _, p := range due {
+		err := s.inTx(ctx, func(tx pgx.Tx) error {
+			changed, err := s.syncLeaveReplyTx(ctx, tx, p.org, p.user)
+			if err != nil || !changed {
+				return err
+			}
+			moved = true
+			return mailsetup.Enqueue(ctx, tx, p.org, jobOutOfOffice, &p.user, map[string]any{"userId": p.user})
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if moved {
+		s.runSoon(ctx)
+	}
+	return nil
 }
 
 // applyOutOfOffice brings the person's vacation response in the engine to

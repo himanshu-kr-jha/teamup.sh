@@ -59,8 +59,16 @@ func (s *Service) SendMailCard(ctx context.Context, orgID, channelID, userID uui
 	if err := s.createMessage(ctx, msg); err != nil {
 		return nil, err
 	}
-	if err := s.bindAttachments(ctx, msg, attachmentIDs); err != nil {
-		return nil, err
+	// The card goes with every one of its files or not at all: a file that
+	// could not be claimed takes the card back before anybody is shown it,
+	// and the files are left unclaimed for whoever recorded them to drop.
+	want := len(distinct(attachmentIDs))
+	if err := s.bindAttachments(ctx, msg, attachmentIDs); err != nil || len(msg.Attachments) != want {
+		s.takeBackCard(ctx, msg.ID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apperrors.New(apperrors.CodeBadRequest, "a file of the shared mail could not go with it")
 	}
 	if msg.Attachments == nil {
 		msg.Attachments = []Attachment{}
@@ -69,11 +77,23 @@ func (s *Service) SendMailCard(ctx context.Context, orgID, channelID, userID uui
 	return msg, nil
 }
 
+// takeBackCard removes a card nobody has been shown, leaving its files
+// unclaimed rather than deleted with it.
+func (s *Service) takeBackCard(ctx context.Context, id uuid.UUID) {
+	ctx = context.WithoutCancel(ctx)
+	if _, err := s.db.Exec(ctx, `UPDATE attachments SET message_id = NULL WHERE message_id = $1`, id); err != nil {
+		s.logger.Warn().Err(err).Msg("could not let go of the files of a card that is being taken back")
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM messages WHERE id = $1`, id); err != nil {
+		s.logger.Warn().Err(err).Msg("could not take back a card whose files did not go with it")
+	}
+}
+
 // cardSummary is a mail card in the words of a notification.
 func cardSummary(content string) string {
 	var c MailCard
 	if json.Unmarshal([]byte(content), &c) != nil || strings.TrimSpace(c.Subject) == "" {
-		return "Shared a mail"
+		return "Mail"
 	}
-	return "Shared a mail: " + c.Subject
+	return "Mail: " + strings.TrimSpace(c.Subject)
 }

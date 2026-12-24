@@ -8,7 +8,8 @@ import { Switch } from '@/shared/components/ui/switch';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { useToast } from '@/shared/hooks/useToast';
 import { mailApi } from './api';
-import { OOO_BODY_MAX, OOO_SUBJECT_MAX, emptyOutOfOffice, outOfOfficeProblem, todayAsDay, type OutOfOffice } from './outOfOffice';
+import { OOO_BODY_MAX, OOO_SUBJECT_MAX, emptyOutOfOffice, outOfOfficeProblem, problemField, todayAsDay, type OutOfOffice } from './outOfOffice';
+import { cn } from '@/shared/utils/cn';
 import { mailError } from './readApi';
 
 const OOO_KEY = ['mail', 'out-of-office'] as const;
@@ -39,6 +40,9 @@ export function OutOfOfficeSection() {
     setError('');
   };
   const problem = asked ? outOfOfficeProblem(form) : '';
+  const bad = problemField(problem);
+  const marked = (field: ReturnType<typeof problemField>) =>
+    bad === field ? { 'aria-invalid': true, 'aria-describedby': `${id}-problem`, className: 'border-destructive focus-visible:ring-destructive' } : {};
 
   const save = async () => {
     setAsked(true);
@@ -67,8 +71,9 @@ export function OutOfOfficeSection() {
       </div>
       <p className="text-sm text-muted-foreground">
         While it is on, people who write to you get one answer in the days below. Mailing lists and bulk mail get none.
+        Turning it on or off, like the days and the words, takes effect when you save.
       </p>
-      {form.source === 'leave' && (
+      {form.source === 'leave' && form.on && (
         <p
           data-testid="ooo-from-leave"
           className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground"
@@ -81,11 +86,18 @@ export function OutOfOfficeSection() {
       <div className="grid max-w-xl gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-from`}>From</Label>
-          <Input id={`${id}-from`} type="date" value={form.startsOn} onChange={(e) => change({ startsOn: e.target.value })} />
+          <Input id={`${id}-from`} type="date" value={form.startsOn} onChange={(e) => change({ startsOn: e.target.value })} {...marked('from')} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${id}-until`}>Until</Label>
-          <Input id={`${id}-until`} type="date" min={form.startsOn || undefined} value={form.endsOn} onChange={(e) => change({ endsOn: e.target.value })} />
+          <Input
+            id={`${id}-until`}
+            type="date"
+            min={form.startsOn || undefined}
+            value={form.endsOn}
+            onChange={(e) => change({ endsOn: e.target.value })}
+            {...marked('until')}
+          />
         </div>
       </div>
       <div className="max-w-xl space-y-1.5">
@@ -96,6 +108,7 @@ export function OutOfOfficeSection() {
           maxLength={OOO_SUBJECT_MAX}
           placeholder="Away until Friday"
           onChange={(e) => change({ subject: e.target.value })}
+          {...marked('subject')}
         />
       </div>
       <div className="max-w-xl space-y-1.5">
@@ -107,10 +120,11 @@ export function OutOfOfficeSection() {
           maxLength={OOO_BODY_MAX}
           placeholder="I am away and will reply when I am back."
           onChange={(e) => change({ body: e.target.value })}
+          {...marked('message')}
         />
       </div>
       {(problem || error) && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" id={`${id}-problem`} className={cn('text-sm text-destructive')}>
           {problem || error}
         </p>
       )}

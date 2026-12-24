@@ -226,6 +226,9 @@ func (s *Service) OpenStored(ctx context.Context, key string) (io.ReadCloser, er
 	return obj, nil
 }
 
+// unknownSizePart is the part a stream of unknown size goes up in.
+const unknownSizePart = 16 << 20
+
 // PutStored writes body under key, for bytes that pass through this server
 // rather than going up from a browser, such as a mail's attachment saved to
 // Drive or copied onto a task. size is -1 when it is not known; at most the
@@ -245,8 +248,14 @@ func (s *Service) PutStored(ctx context.Context, key string, body io.Reader, siz
 	}
 	// One byte more than the limit is read, so a body that is too long is
 	// noticed rather than cut short.
-	info, err := s.internal.PutObject(ctx, s.bucketName, key, io.LimitReader(body, limit+1), size,
-		minio.PutObjectOptions{ContentType: contentType})
+	opts := minio.PutObjectOptions{ContentType: contentType}
+	if size < 0 {
+		// Without a size minio-go plans for the largest object S3 allows and
+		// holds a part of about 528 MiB in memory for it; parts of 16 MiB
+		// cover the largest upload this server takes in a few of them.
+		opts.PartSize = unknownSizePart
+	}
+	info, err := s.internal.PutObject(ctx, s.bucketName, key, io.LimitReader(body, limit+1), size, opts)
 	if err != nil {
 		return 0, fmt.Errorf("store %s: %w", key, err)
 	}

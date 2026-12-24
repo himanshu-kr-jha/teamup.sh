@@ -666,8 +666,24 @@ func (s *Service) attachLabels(ctx context.Context, tasks []Task) ([]Task, error
 }
 
 func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*Task, error) {
+	created, err := s.CreateTaskQuietly(ctx, orgID, reporterID, title, description, status, priority, taskType, projectID, assigneeID, dueDate, startDate, labels, isOrgAdmin)
+	if err != nil {
+		return nil, err
+	}
+	s.notifyAssignee(ctx, orgID, reporterID, created)
+	return created, nil
+}
+
+// CreateTaskQuietly is CreateTask without telling the assignee, for a task
+// that is made in more than one step (from a mail, with its files): whoever
+// makes it calls NotifyAssigned once it is whole, so nobody hears of a task
+// that is then taken back.
+func (s *Service) CreateTaskQuietly(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*Task, error) {
 	title = strings.TrimSpace(title)
 	if err := checkTitle(title); err != nil {
+		return nil, err
+	}
+	if err := checkNewTask(status, priority, taskType, dueDate, startDate); err != nil {
 		return nil, err
 	}
 	if assigneeID != nil {
@@ -745,12 +761,13 @@ func (s *Service) CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, t
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	created, err := s.GetTaskFor(ctx, orgID, id, reporterID, isOrgAdmin)
-	if err != nil {
-		return nil, err
-	}
-	s.notifyAssignee(ctx, orgID, reporterID, created)
-	return created, nil
+	return s.GetTaskFor(ctx, orgID, id, reporterID, isOrgAdmin)
+}
+
+// NotifyAssigned tells a task's assignee they picked it up, as CreateTask
+// does, for a task made with CreateTaskQuietly.
+func (s *Service) NotifyAssigned(ctx context.Context, orgID, actorID uuid.UUID, task *Task) {
+	s.notifyAssignee(ctx, orgID, actorID, task)
 }
 
 // DefaultKeyPrefix starts the key of a task in no project.
@@ -858,6 +875,29 @@ var (
 	allowedPriorities = map[string]bool{"low": true, "medium": true, "high": true, "urgent": true}
 	allowedTaskTypes  = map[string]bool{"task": true, "bug": true, "story": true, "epic": true, "subtask": true}
 )
+
+// checkNewTask checks a new task's fields as POST /api/tasks's binding does,
+// for every way a task is made (a task made from a mail included): each
+// field that is wrong is said at once, so a form can mark each.
+func checkNewTask(status, priority, taskType string, dueDate, startDate *time.Time) error {
+	bad := map[string]string{}
+	if status != "" && !allowedStatuses[status] {
+		bad["status"] = "Choose to do, in progress, in review, done or blocked."
+	}
+	if priority != "" && !allowedPriorities[priority] {
+		bad["priority"] = "Choose low, medium, high or urgent."
+	}
+	if taskType != "" && !allowedTaskTypes[taskType] {
+		bad["taskType"] = "Choose task, bug, story, epic or subtask."
+	}
+	if dueDate != nil && startDate != nil && dueDate.Before(*startDate) {
+		bad["dueDate"] = "Choose a date on or after the start date."
+	}
+	if len(bad) > 0 {
+		return apperrors.Fields(apperrors.CodeValidation, bad)
+	}
+	return nil
+}
 
 // validateUpdates checks the values, not just the field names. The whitelist
 // alone let a caller write an assignee or parent task belonging to another

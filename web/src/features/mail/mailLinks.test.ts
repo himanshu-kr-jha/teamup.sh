@@ -80,7 +80,7 @@ describe('a task made from a mail', () => {
   it('starts with who sent it and when, then the message', () => {
     const d = taskDescription(base);
     const [first, blank, ...rest] = d.split('\n');
-    expect(first).toMatch(/^From mail: Quarterly plan, sent by Asha Rao asha@example\.com on \d{1,2} December 2026 at \d{2}:\d{2}$/);
+    expect(first).toMatch(/^From mail: Quarterly plan, sent by Asha Rao asha@example\.com on \d{1,2} December 2026 at \d{2}:\d{2}( \S+)?$/);
     expect(blank).toBe('');
     expect(rest.join('\n')).toBe('Please review the plan.');
   });

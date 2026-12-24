@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { emptyOutOfOffice, outOfOfficeChanged, outOfOfficeProblem, todayAsDay } from './outOfOffice';
+import { emptyOutOfOffice, outOfOfficeChanged, outOfOfficeProblem, problemField, todayAsDay } from './outOfOffice';
+
+describe('the field a problem is about', () => {
+  it('marks the field each problem names', () => {
+    const base = { on: true, startsOn: '2026-12-22', endsOn: '2026-12-26', subject: 'Away', body: 'Back soon.' };
+    expect(problemField(outOfOfficeProblem({ ...base, startsOn: '' }))).toBe('from');
+    expect(problemField(outOfOfficeProblem({ ...base, endsOn: '' }))).toBe('until');
+    expect(problemField(outOfOfficeProblem({ ...base, endsOn: '2026-12-01' }))).toBe('until');
+    expect(problemField(outOfOfficeProblem({ ...base, subject: ' ' }))).toBe('subject');
+    expect(problemField(outOfOfficeProblem({ ...base, body: '' }))).toBe('message');
+    expect(problemField('')).toBeNull();
+  });
+});
 
 // TeamUp Mail stage 6, the automatic reply in Settings, Mail
 // (.scratch/mail/spec.md section 6; .scratch/mail/stage-6-test-contract.md).

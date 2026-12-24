@@ -57,7 +57,10 @@ export function taskTitle(subject: string | undefined): string {
 
 function dayWords(iso: string): string {
   const d = parseISO(iso);
-  return Number.isNaN(d.getTime()) ? '' : format(d, "d MMMM yyyy 'at' HH:mm");
+  if (Number.isNaN(d.getTime())) return '';
+  // With its zone, as the server writes it ("IST", or "GMT+5:30" where the browser has no short name).
+  const zone = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value;
+  return `${format(d, "d MMMM yyyy 'at' HH:mm")}${zone ? ` ${zone}` : ''}`;
 }
 
 /**
@@ -131,5 +134,5 @@ export function parseMailCard(value: unknown): MailCard | null {
 /** A shared mail in the words of a preview or a notification, never its JSON. */
 export function mailCardPreview(content: unknown): string {
   const card = parseMailCard(content);
-  return card?.subject.trim() ? `Mail: ${card.subject.trim()}` : 'Shared a mail';
+  return card?.subject.trim() ? `Mail: ${card.subject.trim()}` : 'Mail';
 }

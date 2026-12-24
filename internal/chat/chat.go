@@ -545,7 +545,11 @@ func (s *Service) createMessage(ctx context.Context, msg *Message) error {
 	// the access check resolves a chat ref through channel_members, where a
 	// message id can never match.
 
-	s.notifyMentions(ctx, msg)
+	// A shared mail's words are its sender's, not a mention by whoever
+	// shared it.
+	if msg.Kind != KindMailCard {
+		s.notifyMentions(ctx, msg)
+	}
 	// An announcement is meant to reach people who are not watching the
 	// channel, so everybody in it hears about it — not only those named.
 	// Anywhere else there is nobody extra to tell, and asking costs a query.
@@ -2538,7 +2542,10 @@ type SearchResult struct {
 	UserName    string    `json:"userName"`
 	Content     string    `json:"content"`
 	Highlight   string    `json:"highlight"`
-	CreatedAt   time.Time `json:"createdAt"`
+	// Kind is the message's kind: "user", or "mail_card" for a shared mail,
+	// whose Content is then "Mail: <subject>".
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"createdAt"`
 	// ThreadRootID is the message this one replies to; absent for a message
 	// that is not a reply.
 	ThreadRootID *uuid.UUID `json:"threadRootId,omitempty"`
@@ -2598,8 +2605,13 @@ var searchMessagesSQL = `
 		    AND (c.type = 'public'
 		         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $3))
 		)
-		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, u.name, m.content,
-		       ts_headline('english', m.content, websearch_to_tsquery('english', $2),
+		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, u.name, m.content, COALESCE(m.kind, 'user'),
+		       -- A shared mail's card is JSON: its subject and excerpt are its words.
+		       ts_headline('english',
+		                   CASE WHEN m.kind = 'mail_card'
+		                        THEN COALESCE(m.content::jsonb->>'subject', '') || ': ' || COALESCE(m.content::jsonb->>'excerpt', '')
+		                        ELSE m.content END,
+		                   websearch_to_tsquery('english', $2),
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
 		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
@@ -2683,8 +2695,15 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		var r SearchResult
 		var exact bool
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.UserID, &r.UserName,
-			&r.Content, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
+			&r.Content, &r.Kind, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
 			return nil, false, fmt.Errorf("scan search result: %w", err)
+		}
+		// A shared mail is found as the screens show it, never as its JSON.
+		if r.Kind == KindMailCard {
+			r.Content = cardSummary(r.Content)
+			if exact {
+				r.Highlight = "Mail: " + r.Highlight
+			}
 		}
 		// ts_headline only marks up what the query actually matched, so an
 		// approximate hit comes back with nothing highlighted. Show the message

@@ -14,7 +14,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { MailCardView } from './MailCardView';
 import { mailApi } from './api';
-import { peopleOf, personLabel, type MailAttachment, type MailMessage } from './list';
+import { peopleOf, type MailAttachment, type MailMessage } from './list';
 import { cardExcerpt, messageText, taskFirstLine, taskTitle } from './mailLinks';
 import { mailError } from './readApi';
 
@@ -62,9 +62,16 @@ function AttachmentTicks({
   );
 }
 
+/** The most attachments one action takes; the server holds the same number. */
+export const MAX_PICKED = 10;
+
 function useTicks() {
   const [ticked, setTicked] = useState<string[]>([]);
-  return { ticked, toggle: (id: string) => setTicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id])) };
+  return {
+    ticked,
+    toggle: (id: string) =>
+      setTicked((now) => (now.includes(id) ? now.filter((x) => x !== id) : now.length >= MAX_PICKED ? now : [...now, id])),
+  };
 }
 
 /** Make a task: the task form, filled from the message, with its attachments to tick. */
@@ -110,10 +117,11 @@ export function ShareToChatDialog({ box, message, onClose }: { box: string; mess
   const [error, setError] = useState('');
   const [refusal, setRefusal] = useState('');
   const sender = peopleOf(message.from)[0];
+  // As the server posts it: the sender as "Name <address>", and when the mail arrived.
   const card = {
-    from: personLabel(sender) || 'Unknown sender',
+    from: sender ? (sender.name?.trim() && sender.name.trim() !== sender.address ? `${sender.name.trim()} <${sender.address}>` : sender.address) : 'Unknown sender',
     subject: message.subject,
-    date: message.sentAt || message.date,
+    date: message.date,
     excerpt: cardExcerpt(messageText(message)),
   };
 
@@ -128,9 +136,19 @@ export function ShareToChatDialog({ box, message, onClose }: { box: string; mess
       toast.success(chosen.length === 1 ? 'Shared to chat.' : `Shared to ${chosen.length} conversations.`);
       onClose();
     } catch (err) {
+      // Where it already went before the failure: not picked again, so trying again does not post twice.
+      const went = ((err as { response?: { data?: { sharedTo?: string[] } } }).response?.data?.sharedTo ?? []).filter((id) =>
+        chosen.includes(id)
+      );
+      if (went.length > 0) {
+        setChosen((now) => now.filter((id) => !went.includes(id)));
+        for (const id of went) void client.invalidateQueries({ queryKey: ['messages', id] });
+      }
       const quota = quotaRefusal(err);
-      if (quota) setRefusal(quota);
-      else setError(mailError(err, 'Could not share that mail.'));
+      const said = quota || mailError(err, 'Could not share that mail.');
+      const prefix = went.length > 0 ? `Shared to ${went.length === 1 ? 'one conversation' : `${went.length} conversations`}, not the rest. ` : '';
+      if (quota) setRefusal(prefix + said);
+      else setError(prefix + said);
     } finally {
       setSending(false);
     }
@@ -176,7 +194,15 @@ export function useSaveAttachments(box: string, message: MailMessage | undefined
   const ids = (message?.attachments ?? []).map((a) => a.id);
   const heading = ids.length === 1 ? undefined : `Save ${ids.length} attachments to Drive`;
   const saving = useSaveToDrive(
-    message ? { save: (folderId: string) => mailApi.saveAttachments(box, message.id, { attachmentIds: ids, folderId }) } : undefined,
+    message
+      ? {
+          save: async (folderId: string) => {
+            for (let i = 0; i < ids.length; i += MAX_PICKED) {
+              await mailApi.saveAttachments(box, message.id, { attachmentIds: ids.slice(i, i + MAX_PICKED), folderId });
+            }
+          },
+        }
+      : undefined,
     message?.attachments?.[0]?.name ?? '',
     heading
   );

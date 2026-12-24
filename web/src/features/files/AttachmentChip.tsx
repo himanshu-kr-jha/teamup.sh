@@ -13,6 +13,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
+import { cn } from '@/shared/utils/cn';
 import { ImageGallery, useGalleryImage, useInGallery } from './ImageGallery';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
@@ -89,9 +90,14 @@ export function AttachmentChip({
     contentType: attachment.contentType ?? '',
     sizeBytes: attachment.sizeBytes ?? 0,
   };
+  // Where the menu sits: over a picture's top-right corner, as its Download
+  // does; on a phone over the end of a file's chip, so the name keeps the
+  // room; beside a voice note or a video, which have their own controls.
+  const media = file.contentType.startsWith('audio/') || file.contentType.startsWith('video/');
+  const placement: MenuPlacement = file.contentType.startsWith('image/') ? 'image' : media ? 'beside' : 'phone-inside';
   return (
-    <span className="group/chip inline-flex max-w-full items-start gap-1">
-      <span className="min-w-0 max-w-full">
+    <span className={cn('group/chip relative inline-flex max-w-full items-start', placement === 'beside' ? 'gap-1' : 'gap-1 max-sm:gap-0', placement === 'image' && 'gap-0')}>
+      <span className={cn('min-w-0 max-w-full', placement === 'phone-inside' && 'max-sm:[&>*]:pr-9')}>
         {inGallery || !file.contentType.startsWith('image/') ? (
           <StoredFileChip attachment={file} from={from} />
         ) : (
@@ -100,7 +106,7 @@ export function AttachmentChip({
           </ImageGallery>
         )}
       </span>
-      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} from={from?.mine ? false : from?.name} />
+      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} from={from?.mine ? false : from?.name} placement={placement} />
     </span>
   );
 }
@@ -154,16 +160,29 @@ interface StoredFile {
   sizeBytes: number;
 }
 
+/** Where a file's menu button sits against the file. */
+type MenuPlacement = 'beside' | 'phone-inside' | 'image';
+
+const MENU_PLACEMENT: Record<MenuPlacement, string> = {
+  beside: 'self-center',
+  // Beside the chip on a laptop; over its end on a phone, inside its border.
+  'phone-inside': 'self-center max-sm:absolute max-sm:right-1 max-sm:top-1/2 max-sm:-translate-y-1/2',
+  // Over the picture's top-right corner, where its Download also sits.
+  image: 'absolute right-1.5 top-1.5 bg-black/60 text-white hover:bg-black/75 hover:text-white',
+};
+
 function FileMenu({
   file,
   onRemove,
   saveTo,
   from,
+  placement = 'beside',
 }: {
   file: StoredFile;
   onRemove?: () => Promise<void>;
   saveTo?: SaveSource | SaveAction;
   from?: string | null | false;
+  placement?: MenuPlacement;
 }) {
   const toast = useToast();
   const links = useFileLinks();
@@ -194,7 +213,11 @@ function FileMenu({
             type="button"
             aria-label={`More actions for ${file.filename}`}
             title="More actions"
-            className="flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md bg-background/80 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+              placement === 'image' ? '' : 'bg-background/80 text-muted-foreground hover:bg-accent hover:text-foreground',
+              MENU_PLACEMENT[placement]
+            )}
           >
             <MoreVertical className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -406,7 +429,7 @@ function StoredFileBody({
           onClick={download}
           aria-label={`Download ${attachment.filename}`}
           title="Download"
-          className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/75 focus:opacity-100 group-hover/attachment:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute right-10 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/75 focus:opacity-100 group-hover/attachment:opacity-100 group-hover/chip:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -433,8 +456,8 @@ function StoredFileBody({
       ) : (
         <FileText className={isPdf ? 'h-4 w-4 shrink-0 text-red-500' : 'h-4 w-4 shrink-0 text-muted-foreground'} aria-hidden="true" />
       )}
-      <span className="max-w-40 truncate">{attachment.filename}</span>
-      <span className="shrink-0 text-xs text-muted-foreground">{humanSize(attachment.sizeBytes)}</span>
+      <span className="max-w-40 truncate max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-anywhere">{attachment.filename}</span>
+      <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden">{humanSize(attachment.sizeBytes)}</span>
       {/* A hint that a click saves it; on a phone the name needs the room more. */}
       {!isPdf && <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />}
     </button>
@@ -450,7 +473,7 @@ function StoredFileBody({
             onClick={download}
             aria-label={`Download ${attachment.filename}`}
             title="Download"
-            className="flex items-center border-l border-border px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="flex items-center border-l border-border px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

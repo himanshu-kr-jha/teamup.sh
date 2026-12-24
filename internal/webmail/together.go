@@ -14,12 +14,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	xhtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/teamup/teamup/internal/chat"
 	"github.com/teamup/teamup/internal/drive"
@@ -48,15 +51,20 @@ const maxPicked = 10
 // excerptChars is the longest a shared mail's excerpt is before "...".
 const excerptChars = 300
 
+// maxCardLine is the longest a card's sender or subject is.
+const maxCardLine = 300
+
 // maxTaskText is the most of a message's text that goes into a task's
 // description.
 const maxTaskText = 20000
 
-// Tasks is what mail needs of tasks: making one, reading it as a viewer, and
-// a comment that claims files the maker recorded on it. *tasks.Service
+// Tasks is what mail needs of tasks: making one without telling anybody yet,
+// telling its assignee once it is whole, reading it as a viewer, and a
+// comment that claims files the maker recorded on it. *tasks.Service
 // satisfies it.
 type Tasks interface {
-	CreateTask(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*tasks.Task, error)
+	CreateTaskQuietly(ctx context.Context, orgID, reporterID uuid.UUID, title, description, status, priority, taskType string, projectID, assigneeID *uuid.UUID, dueDate, startDate *time.Time, labels []string, isOrgAdmin bool) (*tasks.Task, error)
+	NotifyAssigned(ctx context.Context, orgID, actorID uuid.UUID, task *tasks.Task)
 	GetTaskFor(ctx context.Context, orgID, id, viewerID uuid.UUID, isOrgAdmin bool) (*tasks.Task, error)
 	AddComment(ctx context.Context, orgID, taskID, userID uuid.UUID, content string, attachmentIDs []uuid.UUID) (*tasks.TaskComment, error)
 }
@@ -131,7 +139,7 @@ func (s *Service) readSource(ctx context.Context, orgID, userID, boxID uuid.UUID
 	m := s.message(boxID, e, false, nil)
 	text := m.Text
 	if strings.TrimSpace(text) == "" && m.HTML != "" {
-		text = TextOf(m.HTML)
+		text = TextOf(withoutHidden(rawHTML(e)))
 	}
 	return &source{opened: o, email: e, msg: m, text: strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))}, nil
 }
@@ -361,7 +369,7 @@ func taskFirstLine(subject string, from Person, at time.Time, loc *time.Location
 	if who == "" {
 		who = "an unknown sender"
 	}
-	return fmt.Sprintf("From mail: %s, sent by %s on %s", OneLine(subject), who, at.In(loc).Format("2 January 2006 at 15:04"))
+	return fmt.Sprintf("From mail: %s, sent by %s on %s", OneLine(subject), who, at.In(loc).Format("2 January 2006 at 15:04 MST"))
 }
 
 // timeZone is a person's time zone, UTC when they have none.
@@ -420,7 +428,9 @@ func (s *Service) MakeTask(ctx context.Context, orgID, userID, boxID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	task, err := s.tasks.CreateTask(ctx, orgID, userID, title, description, body.Status, body.Priority, body.TaskType,
+	// Made quietly: its assignee hears of it only once it is whole, so a
+	// task taken back after a failure was never announced.
+	task, err := s.tasks.CreateTaskQuietly(ctx, orgID, userID, title, description, body.Status, body.Priority, body.TaskType,
 		body.ProjectID, body.AssigneeID, due, nil, nil, isOrgAdmin)
 	if err != nil {
 		return nil, err
@@ -455,7 +465,12 @@ func (s *Service) MakeTask(ctx context.Context, orgID, userID, boxID uuid.UUID, 
 			return nil, err
 		}
 	}
-	return s.tasks.GetTaskFor(ctx, orgID, task.ID, userID, isOrgAdmin)
+	made, err := s.tasks.GetTaskFor(ctx, orgID, task.ID, userID, isOrgAdmin)
+	if err != nil {
+		return nil, err
+	}
+	s.tasks.NotifyAssigned(ctx, orgID, userID, made)
+	return made, nil
 }
 
 // dueDate reads a due date as POST /api/tasks does: a time, or a calendar
@@ -568,25 +583,49 @@ func (s *Service) Share(ctx context.Context, orgID, userID, boxID uuid.UUID, mes
 		return nil, err
 	}
 	card := chat.MailCard{
-		From:    fromLine(src.msg.From),
-		Subject: OneLine(src.msg.Subject),
+		From:    clip(fromLine(src.msg.From), maxCardLine),
+		Subject: clip(OneLine(src.msg.Subject), maxCardLine),
 		Date:    src.msg.Date.UTC().Format(time.RFC3339),
 		Excerpt: excerpt(src.text),
 	}
+	// Each conversation's card goes with its files or not at all; a failure
+	// part way says where it already went, so trying again need not post
+	// twice.
 	out := &Shared{Messages: make([]*chat.Message, 0, len(channels))}
+	sharedTo := make([]uuid.UUID, 0, len(channels))
 	for _, ch := range channels {
 		ids, err := s.copyInto(ctx, src, orgID, userID, atts, "chat", ch)
 		if err != nil {
-			return out, err
+			return nil, partial(err, "Could not share the mail.", "sharedTo", sharedTo)
 		}
 		msg, err := s.chat.SendMailCard(ctx, orgID, ch, userID, card, ids, isOrgAdmin)
 		if err != nil {
 			s.dropCopies(ctx, ids)
-			return out, err
+			return nil, partial(err, "Could not share the mail.", "sharedTo", sharedTo)
 		}
 		out.Messages = append(out.Messages, msg)
+		sharedTo = append(sharedTo, ch)
 	}
 	return out, nil
+}
+
+// partial is a refusal of an action that did part of its work, as the
+// screens are told it: the words and status of what went wrong, with its
+// code and details, and what was already done under done.
+func partial(err error, fallback, key string, done any) error {
+	if apperrors.GetCode(err) == apperrors.CodeUnavailable {
+		return &Refusal{Status: 503, Message: SentenceUnreachable, Details: map[string]any{key: done}}
+	}
+	details := map[string]any{key: done}
+	var ae *apperrors.AppError
+	if errors.As(err, &ae) {
+		for k, v := range ae.Details {
+			details[k] = v
+		}
+		details["code"] = ae.Code
+	}
+	status := apperrors.HTTPStatus(err)
+	return &Refusal{Status: status, Message: apperrors.PublicMessage(err, fallback), Details: details}
 }
 
 func distinctIDs(ids []uuid.UUID) []uuid.UUID {
@@ -639,11 +678,13 @@ func (s *Service) SaveToDrive(ctx context.Context, orgID, userID, boxID uuid.UUI
 	if err := s.checkFits(ctx, orgID, userID, atts, 1, "These files"); err != nil {
 		return nil, err
 	}
+	// Each file is saved whole or not at all; a failure part way says what
+	// was already saved.
 	out := &SavedToDrive{Items: make([]*drive.Item, 0, len(atts))}
 	for _, a := range atts {
 		it, err := s.saveOne(ctx, src, orgID, userID, body.FolderID, a)
 		if err != nil {
-			return out, err
+			return nil, partial(err, "Could not save to Drive.", "saved", out.Items)
 		}
 		out.Items = append(out.Items, it)
 	}
@@ -661,4 +702,56 @@ func (s *Service) saveOne(ctx context.Context, src *source, orgID, userID, folde
 		size = -1
 	}
 	return s.drive.SaveFromMail(ctx, orgID, userID, folderID, a.Name, a.Type, size, blob.Body)
+}
+
+// rawHTML is a message's HTML parts as it arrived.
+func rawHTML(e *mailhost.Email) string {
+	var b strings.Builder
+	for _, p := range e.HTMLBody {
+		if strings.EqualFold(p.Type, "text/html") {
+			b.WriteString(e.BodyValues[p.PartID].Value)
+		}
+	}
+	return b.String()
+}
+
+// hiddenStyle is a style that hides an element: the preheader a newsletter
+// puts first for the inbox's preview line, not for the reader.
+var hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|(max-height|font-size|opacity)\s*:\s*0+(\.0+)?(px|pt|em|rem|%)?\s*(!important)?\s*(;|$))`)
+
+// withoutHidden is HTML without the elements it hides from its reader
+// (hidden, or styled out of sight), and without its styles and scripts.
+func withoutHidden(h string) string {
+	doc, err := xhtml.Parse(strings.NewReader(h))
+	if err != nil {
+		return h
+	}
+	var prune func(n *xhtml.Node)
+	prune = func(n *xhtml.Node) {
+		for c := n.FirstChild; c != nil; {
+			next := c.NextSibling
+			if c.Type == xhtml.ElementNode && (c.DataAtom == atom.Style || c.DataAtom == atom.Script || c.DataAtom == atom.Head ||
+				hasAttr(c, "hidden") || hiddenStyle.MatchString(attr(c, "style"))) {
+				n.RemoveChild(c)
+			} else {
+				prune(c)
+			}
+			c = next
+		}
+	}
+	prune(doc)
+	var b strings.Builder
+	if err := xhtml.Render(&b, doc); err != nil {
+		return h
+	}
+	return b.String()
+}
+
+func hasAttr(n *xhtml.Node, key string) bool {
+	for _, a := range n.Attr {
+		if strings.EqualFold(a.Key, key) {
+			return true
+		}
+	}
+	return false
 }

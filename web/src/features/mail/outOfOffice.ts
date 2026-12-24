@@ -49,6 +49,16 @@ export function outOfOfficeProblem(o: Pick<OutOfOffice, 'on' | 'startsOn' | 'end
   return '';
 }
 
+/** Which field a problem is about, so the form can mark it. */
+export function problemField(problem: string): 'from' | 'until' | 'subject' | 'message' | null {
+  if (!problem) return null;
+  if (problem.includes('first day')) return 'from';
+  if (problem.includes('last day')) return 'until';
+  if (problem.includes('subject')) return 'subject';
+  if (problem.includes('message')) return 'message';
+  return null;
+}
+
 /** Whether what is on the form differs from what the server holds. */
 export function outOfOfficeChanged(a: OutOfOffice, b: OutOfOffice): boolean {
   return (

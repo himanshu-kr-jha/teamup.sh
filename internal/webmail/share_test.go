@@ -266,3 +266,15 @@ func TestRefusedFileSharesNothing(t *testing.T) {
 		t.Errorf("the refusal says it went nowhere: %+v", out.SharedTo)
 	}
 }
+
+// An HTML-only mail's preheader, hidden from its reader, is not its words.
+func TestHiddenPreheaderIsNotTheExcerpt(t *testing.T) {
+	h := `<html><head><style>p{color:red}</style></head><body>` +
+		`<div style="display:none;max-height:0">Get 20% off this week only</div>` +
+		`<span hidden>tracking words</span>` +
+		`<p style="font-size:0.8em">The quarterly figures are attached.</p></body></html>`
+	got := excerpt(TextOf(withoutHidden(h)))
+	if got != "The quarterly figures are attached." {
+		t.Errorf("only what the reader sees: %q", got)
+	}
+}

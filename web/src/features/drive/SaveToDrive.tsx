@@ -193,6 +193,16 @@ export function SaveToDriveDialog({
   const [refusal, setRefusal] = useState('');
   const folders = (picker.items ?? []).filter((i) => i.kind === 'folder' && i.role !== 'viewer');
   const canPut = !!data && data.role !== 'viewer';
+  // The dialog opens on "Save here", the thing it is for, once the folder is
+  // known; until then on the dialog itself rather than on Cancel.
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const focusedSave = useRef(false);
+  useEffect(() => {
+    if (canPut && !focusedSave.current && saveButton.current) {
+      focusedSave.current = true;
+      saveButton.current.focus();
+    }
+  }, [canPut]);
 
   const save = async () => {
     if (!data) return;
@@ -215,7 +225,13 @@ export function SaveToDriveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement | null)?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="break-anywhere pr-6">{heading ?? `Save ${filename} to Drive`}</DialogTitle>
           <DialogDescription>Choose a folder. The copy is yours and counts towards your storage.</DialogDescription>
@@ -259,7 +275,7 @@ export function SaveToDriveDialog({
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={() => void save()} disabled={busy || !canPut}>
+          <Button ref={saveButton} onClick={() => void save()} disabled={busy || !canPut}>
             {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Save here
           </Button>
