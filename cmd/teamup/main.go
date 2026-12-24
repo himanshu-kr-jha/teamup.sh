@@ -52,6 +52,7 @@ import (
 	"github.com/teamup/teamup/internal/wizard"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
+	"github.com/teamup/teamup/scripts"
 )
 
 // `all:` walks the tree recursively and keeps files the default pattern skips
@@ -891,6 +892,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 	router.GET("/readyz", readyHandler)
 	router.GET("/healthz/live", observability.LiveHandler)
 	router.GET("/healthz/ready", readyHandler)
+
+	// teamup-notify, for the servers that post to a feed. They fetch it with
+	// curl and no session. Without this route the SPA fallback would answer 200
+	// with index.html, and curl -f would install a page of HTML as the command.
+	router.GET("/teamup-notify", func(c *gin.Context) {
+		c.Header("Content-Disposition", "attachment; filename=teamup-notify")
+		c.Data(http.StatusOK, "text/x-shellscript; charset=utf-8", scripts.TeamupNotify)
+	})
 
 	// Static files (embedded frontend)
 	subFS, _ := fs.Sub(webFS, "web/dist")
