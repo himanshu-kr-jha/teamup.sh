@@ -21,10 +21,10 @@ type MailSource struct {
 	Subject string `json:"subject,omitempty"`
 	From    string `json:"from,omitempty"`
 	// BoxID, Folder (a role such as "inbox") and ThreadID are where the task
-	// page's link opens the message: /mail/<box>/<folder>/<thread>. Folder and
+	// page's link opens the message: /mail/<mailboxId>/<folder>/<thread>. Folder and
 	// ThreadID are empty when the message is no longer found there, or the
 	// mail engine could not be asked; the link then opens the mailbox.
-	BoxID    *uuid.UUID `json:"boxId,omitempty"`
+	BoxID    *uuid.UUID `json:"mailboxId,omitempty"`
 	Folder   string     `json:"folder,omitempty"`
 	ThreadID string     `json:"threadId,omitempty"`
 }
