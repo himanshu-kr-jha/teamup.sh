@@ -512,18 +512,22 @@ jobs:
   # the test ports, driven by Chromium. Self-contained, so it starts at once
   # rather than after the frontend job.
   #
-  # One machine took 60 to 80 minutes, so the spec files are split across four
-  # (Playwright's --shard, by file), each with its own services and database.
+  # One machine took 60 to 80 minutes, so the spec files are split across
+  # eight, each with its own services and database. web/e2e/shards.mjs cuts the
+  # alphabetical file list, still in order, into parts of about the same time
+  # (from web/e2e/shard-times.json; refresh it with `make e2e-times`), where
+  # Playwright's --shard cut it by number of tests and one part took twice as
+  # long as another.
   # Every shard passes on its own, so no file leans on another's data. A shard
   # that fails lets the others finish, so one run shows every failure.
   e2e:
-    name: Browser tests (${{ matrix.shard }}/4)
+    name: Browser tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     concurrency:
       group: e2e-${{ github.ref }}-${{ matrix.shard }}
       cancel-in-progress: true
@@ -558,7 +562,9 @@ jobs:
         run: scripts/test-services.sh up
 
       - name: Run the browser tests
-        run: make e2e ARGS="--shard=${{ matrix.shard }}/4"
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: make e2e ARGS="$(node web/e2e/shards.mjs "$SHARD" 8)"
 
       - name: Keep the services' logs
         # A recording that fails says why only in the recorder's own log.
