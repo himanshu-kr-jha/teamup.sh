@@ -115,7 +115,7 @@ interface Message {
   readCount?: number;
   /**
    * "user" for something somebody wrote, "event" for something that happened
-   * — a missed call, say — and "mail_card" for a mail somebody shared (its
+   * (a missed call, say) and "mail_card" for a mail somebody shared (its
    * content is the card as JSON). Absent on older messages, which are all "user".
    */
   kind?: string;
