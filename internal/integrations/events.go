@@ -586,7 +586,7 @@ func (s *Service) onPush(ctx context.Context, c *connection, body []byte) error 
 		Pusher     struct {
 			Name string `json:"name"`
 		} `json:"pusher"`
-		Commits    []struct {
+		Commits []struct {
 			ID        string    `json:"id"`
 			Message   string    `json:"message"`
 			URL       string    `json:"url"`

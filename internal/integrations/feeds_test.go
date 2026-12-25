@@ -232,14 +232,14 @@ func TestBitbucketEventsReachTheFeedsOfTheirRepository(t *testing.T) {
 		}
 	}
 	repo := map[string]any{"uuid": "{r1}", "full_name": "acme/cortex", "is_private": true,
-		"links": map[string]any{"html": map[string]any{"href": "https://bitbucket.org/acme/cortex"}},
+		"links":      map[string]any{"html": map[string]any{"href": "https://bitbucket.org/acme/cortex"}},
 		"mainbranch": map[string]any{"name": "develop"}}
 	alice := map[string]any{"uuid": "{alice}", "display_name": "Alice"}
 	bob := map[string]any{"uuid": "{bob}", "display_name": "Bob"}
 	pull := func(state string, reviewers ...any) map[string]any {
 		return map[string]any{"id": 3, "title": "Better ranking", "state": state, "author": alice,
-			"source": map[string]any{"branch": map[string]any{"name": "feature/ranking"}, "commit": map[string]any{"hash": "c0ffee00"}},
-			"destination": map[string]any{"branch": map[string]any{"name": "develop"}},
+			"source":       map[string]any{"branch": map[string]any{"name": "feature/ranking"}, "commit": map[string]any{"hash": "c0ffee00"}},
+			"destination":  map[string]any{"branch": map[string]any{"name": "develop"}},
 			"merge_commit": map[string]any{"hash": "beef0000"},
 			"reviewers":    reviewers, "links": map[string]any{"html": map[string]any{"href": "https://bitbucket.org/acme/cortex/pull-requests/3"}},
 			"created_on": "2026-12-24T09:00:00Z", "updated_on": "2026-12-24T09:00:00Z"}

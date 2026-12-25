@@ -305,18 +305,18 @@ type bbBranch struct {
 }
 
 type bbPull struct {
-	ID           int         `json:"id"`
-	Title        string      `json:"title"`
-	Description  string      `json:"description"`
-	State        string      `json:"state"`
-	Draft        bool        `json:"draft"`
-	Author       bbAccount   `json:"author"`
-	Source       bbBranch    `json:"source"`
-	Destination  bbBranch    `json:"destination"`
-	Reviewers    []bbAccount `json:"reviewers"`
-	Links        bbLinks     `json:"links"`
-	CreatedOn    time.Time   `json:"created_on"`
-	UpdatedOn    time.Time   `json:"updated_on"`
+	ID          int         `json:"id"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	State       string      `json:"state"`
+	Draft       bool        `json:"draft"`
+	Author      bbAccount   `json:"author"`
+	Source      bbBranch    `json:"source"`
+	Destination bbBranch    `json:"destination"`
+	Reviewers   []bbAccount `json:"reviewers"`
+	Links       bbLinks     `json:"links"`
+	CreatedOn   time.Time   `json:"created_on"`
+	UpdatedOn   time.Time   `json:"updated_on"`
 	MergeCommit *struct {
 		Hash string `json:"hash"`
 	} `json:"merge_commit"`
