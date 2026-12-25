@@ -8,7 +8,7 @@ import { useChime } from '@/shared/hooks/useChime';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
 import { isEditFrame, watchChatChanges } from './liveChanges';
 import { channelsApi, type NotifyLevel } from '@/shared/api/client';
-import { mentionsPerson } from './mentions';
+import { interrupts } from './interrupts';
 import { touchConversation } from './conversationOrder';
 
 /**
@@ -47,6 +47,8 @@ export function ChatNotifications() {
         attachments?: unknown[];
         replyTo?: string;
         createdAt?: string;
+        kind?: string;
+        card?: { alert?: boolean } | null;
       };
       if (!incoming?.id || !incoming.channelId) return;
       // Somebody fixing a typo is not a new message: no sound, no badge.
@@ -64,12 +66,10 @@ export function ChatNotifications() {
 
       // What this person chose to hear about from this conversation (the bell in
       // its header). The unread count is kept whatever they chose.
+      // A feed's message interrupts only when it is an alert (see interrupts).
       const decide = (level: NotifyLevel | null | undefined) => {
-        const chosen: NotifyLevel = level ?? 'all';
-        const interrupt =
-          chosen === 'all' ||
-          (chosen === 'mentions' && !!user && mentionsPerson(incoming.content ?? '', { id: user.id, name: user.name ?? '', email: user.email }));
-        if (!interrupt) return;
+        const person = user ? { id: user.id, name: user.name ?? '', email: user.email } : null;
+        if (!interrupts(incoming, level, person)) return;
         ping();
         if (watchingThisConversation) return;
 
