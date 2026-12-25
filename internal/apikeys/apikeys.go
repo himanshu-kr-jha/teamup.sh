@@ -369,7 +369,7 @@ func (s *Service) AuthenticateKey(ctx context.Context, token, clientIP string) (
 	err := s.db.QueryRow(ctx, `
 		SELECT k.id, k.org_id, k.user_id, k.name, k.scope, k.token_hash, k.expires_at, k.revoked_at,
 		       k.last_used_at, COALESCE(k.last_used_ip, ''),
-		       u.email, u.org_id, COALESCE(u.is_active, true), u.deleted_at IS NOT NULL,
+		       u.email, u.name, u.org_id, COALESCE(u.is_active, true), u.deleted_at IS NOT NULL,
 		       COALESCE(u.must_change_password, false), COALESCE(st.enabled, true),
 		       ARRAY(SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id ORDER BY r.name)
 		FROM api_keys k
@@ -377,7 +377,7 @@ func (s *Service) AuthenticateKey(ctx context.Context, token, clientIP string) (
 		LEFT JOIN api_key_settings st ON st.org_id = k.org_id
 		WHERE k.token_hash = $1`, hash).Scan(
 		&who.Key.ID, &who.OrgID, &who.UserID, &who.Key.Name, &scope, &stored, &who.Key.ExpiresAt, &revoked,
-		&lastUsed, &lastIP, &who.Email, &userOrg, &active, &removed, &who.MustChangePassword, &orgEnabled, &who.Roles)
+		&lastUsed, &lastIP, &who.Email, &who.Key.OwnerName, &userOrg, &active, &removed, &who.MustChangePassword, &orgEnabled, &who.Roles)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errInvalid
 	}

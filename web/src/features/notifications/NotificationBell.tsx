@@ -106,6 +106,8 @@ export function NotificationBell() {
     else if (n.type.startsWith('access.')) navigate('/projects');
     // A manager or administrator wrote your leave.
     else if (n.type === 'leave.changed') navigate('/leave');
+    // One of your API keys expires within a week.
+    else if (n.type === 'apikey.expiring') navigate('/settings?tab=api-keys');
     // Somebody asked for leave you decide, or yours was decided.
     else if (n.type === 'leave.asked') navigate('/leave/requests');
     else if (n.type === 'leave.decided') navigate('/leave');

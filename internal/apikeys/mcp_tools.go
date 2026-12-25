@@ -28,8 +28,6 @@ var (
 	mineAs     = []any{"assigned", "created", "added", "all"}
 )
 
-const taskRefHelp = "The task's key, such as PHO-12, or its id (a UUID)."
-
 // ── inputs ────────────────────────────────────────────────────────────────
 
 type noInput struct{}
@@ -300,7 +298,7 @@ func (m *MCP) whoami(_ context.Context, req *mcp.CallToolRequest, _ noInput) (*m
 		expires = c.key.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	return textResult(map[string]any{
-		"user":         map[string]string{"id": c.userID, "email": c.email},
+		"user":         map[string]string{"id": c.userID, "name": c.key.OwnerName, "email": c.email},
 		"organization": c.orgID,
 		"key":          map[string]string{"id": c.key.ID.String(), "name": c.key.Name, "access": access, "expires": expires},
 	})

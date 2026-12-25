@@ -72,7 +72,7 @@ The key's name is copied onto activity and comments, so the history still says w
 | Owner deactivated or removed | 401 | The person this API key belongs to can no longer sign in. |
 | Organization turned keys off | 403 | API keys are turned off for this organization. |
 
-A 401 carries `WWW-Authenticate: Bearer realm="TeamUp"` and no `resource_metadata`, because TeamUp does not offer OAuth to MCP clients; `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` answer 404 JSON instead of the web app, so a client that probes them is not handed HTML.
+A 401 carries `WWW-Authenticate: Bearer realm="TeamUp"` and no `resource_metadata`, because TeamUp does not offer OAuth to MCP clients; `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server` already answer 404 JSON instead of the web app (the router's NoRoute serves the app only for paths without a dot), so a client that probes them is not handed HTML.
 
 A request with a key then carries exactly what a signed-in request carries (user, organization, roles, permissions as they are now), plus the key's id, name and scope, on the gin context and on the request's context (`auth.APIKeyFrom(ctx)`).
 Permissions are read on every request, so a role taken away applies to keys at once, as it does to sessions.
@@ -140,11 +140,11 @@ Forbidding "never" does not change keys that already never expire; they keep wor
 
 - Endpoint: `POST /api/mcp`, Streamable HTTP, built on the official Go SDK `github.com/modelcontextprotocol/go-sdk` v1.9.1.
 - Protocol versions: the SDK negotiates 2026-07-28 (the current one) and the handshake-based ones before it back to 2024-11-05, so Claude Code, Cursor and older clients all connect.
-- Stateless: no `Mcp-Session-Id`, every POST stands alone, so it works behind any number of replicas; GET and DELETE answer 405.
+- Stateless: no `Mcp-Session-Id`, every POST stands alone, so it works behind any number of replicas; GET and DELETE answer 405 (they are on the key's reach list for that reason, so a client sees 405 and not a refusal it would take for a broken key).
   JSON responses rather than SSE: no tool streams.
 - Authenticated by the key as a Bearer token through the same middleware; a session cookie alone is refused with 401.
 - Each tool makes its REST request in process, through the same router, with the caller's key, so a tool can do exactly what the same request with curl can do and nothing else, with the same validation, permissions, limits, attribution and audit.
-- A refusal or validation error from the API comes back as a tool result with `isError: true` and the API's own message, so the agent can read and correct it; a malformed call (unknown tool, arguments that break the schema) is a JSON-RPC error (-32602).
+- A refusal or validation error from the API comes back as a tool result with `isError: true` and the API's own message, so the agent can read and correct it; arguments that break the tool's schema are also an `isError` result naming the field, as the SDK reports them; only an unknown tool or method is a JSON-RPC error.
 
 ### 8.1 Tools
 
@@ -156,7 +156,7 @@ Tasks are named by id (a UUID) or by key (`PHO-12`) wherever a tool takes a task
 | `whoami` | read | none | The key's owner, organization, scope and expiry |
 | `list_projects` | read | none | Every project: id, key, name, description |
 | `list_my_tasks` | read | `as` (assigned, created, added, all), `status` | The owner's own tasks |
-| `search_tasks` | read | `query`, `status`, `projectId`, `assigneeId`, `labelId`, `limit` (1-100, 25) | Tasks matching words in their title, key or description |
+| `search_tasks` | read | `query`, `status`, `projectId`, `assigneeId`, `labelId`, `limit` (1-100, 25) | Tasks whose title contains the words (the same search as the task list) |
 | `get_task` | read | `task` | One task with its comments, recent history and linked code |
 | `list_labels` | read | none | The organization's labels |
 | `list_assignable_people` | read | none | People the owner may assign work to |
@@ -195,3 +195,6 @@ Settings marks such a key "Expires in 3 days" in amber.
 6. The MCP tool list is the same for every key; a write tool used with a read-only key answers with the API's read-only refusal.
 7. Revoked and expired keys stay listed (greyed) so their history keeps a name; there is no hard delete.
 8. A key's owner who must change their password (an admin reset it) is refused with the existing "set your own password" 403 until they do.
+9. "Linking a task to a branch or PR" is TeamUp's existing linking: a branch, PR or commit that names the task's key is linked by the GitHub or Bitbucket integration, and `link_branch_or_pr` gives the branch name to use and can start the branch where the owner has repository access.
+   There is no tool to attach an arbitrary URL to a task.
+10. The MCP endpoint takes only a key; a browser session alone is refused with 401, so a page cannot drive it with a member's cookie.

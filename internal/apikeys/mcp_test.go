@@ -153,7 +153,7 @@ func TestEveryToolWorksAsTheKeysOwner(t *testing.T) {
 	s := connect(t, w, key, "")
 
 	who, _, _ := tool(t, s, "whoami", nil)
-	if k := who["key"].(map[string]any); k["name"] != "Claude Code" || k["access"] != "read and write" || who["user"].(map[string]any)["id"] != w.bea.String() {
+	if k := who["key"].(map[string]any); k["name"] != "Claude Code" || k["access"] != "read and write" || who["user"].(map[string]any)["id"] != w.bea.String() || who["user"].(map[string]any)["name"] == "" {
 		t.Errorf("whoami: %v", who)
 	}
 	projects, text, _ := tool(t, s, "list_projects", nil)

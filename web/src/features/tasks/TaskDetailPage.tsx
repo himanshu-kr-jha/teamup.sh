@@ -940,6 +940,7 @@ function CommentList({ taskId }: { taskId: string }) {
           <div className="min-w-0 flex-1">
             <p className="text-sm">
               <span className="font-medium">{comment.userName || 'Someone'}</span>{' '}
+              {comment.viaApiKey && <ViaKey name={comment.viaApiKey} />}
               <span className="text-muted-foreground">{formatRelativeTime(comment.createdAt)}</span>
             </p>
             {comment.content && (
@@ -966,6 +967,15 @@ function CommentList({ taskId }: { taskId: string }) {
       </ul>
       </ImageGallery>
     </div>
+  );
+}
+
+/** Said after the person's name when they did it with one of their API keys, an agent or a script. */
+function ViaKey({ name }: { name: string }) {
+  return (
+    <span className="text-muted-foreground" data-testid="via-api-key">
+      via API key &lsquo;<span className="break-anywhere">{name}</span>&rsquo;{' '}
+    </span>
   );
 }
 
@@ -1001,6 +1011,7 @@ function ActivityList({ taskId }: { taskId: string }) {
               <span className="font-medium">
                 {a.source ? (a.userName ? `${a.userName}, through ${SOURCES[a.source] ?? a.source},` : SOURCES[a.source] ?? a.source) : a.userName || 'Someone'}
               </span>{' '}
+              {a.viaApiKey && <ViaKey name={a.viaApiKey} />}
               {a.source ? (
                 <>
                   moved it to <span className="text-muted-foreground">{activityLine(a, nameOf).to}</span>

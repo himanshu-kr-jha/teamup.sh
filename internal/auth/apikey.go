@@ -34,6 +34,9 @@ type APIKey struct {
 	ReadOnly bool
 	// ExpiresAt is nil for a key that never expires.
 	ExpiresAt *time.Time
+	// OwnerName is the name of the person the key belongs to, for an agent to
+	// say whom it acts as.
+	OwnerName string
 }
 
 // KeyIdentity is who a key signs in as.
