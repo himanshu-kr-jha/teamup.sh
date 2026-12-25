@@ -64,7 +64,7 @@ func (s *Service) Receive(ctx context.Context, token string, in Incoming) (Recei
 		return Receipt{}, ErrUnknownToken
 	}
 	f, err := s.scanFeed(s.db.QueryRow(ctx, `SELECT `+feedColumns+feedFrom+`
-		WHERE f.token_hash = $1 AND f.source = 'webhook'`, HashToken(token)))
+		WHERE f.token_hash = $1 AND f.source IN ('webhook', 'gitlab')`, HashToken(token)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Receipt{}, ErrUnknownToken
 	}

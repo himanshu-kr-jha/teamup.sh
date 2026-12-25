@@ -1,0 +1,71 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "GitLab/17.6.1",
+    "X-Gitlab-Event": "Merge Request Hook",
+    "X-Gitlab-Event-UUID": "3a8f1c6e-0b2d-4e7a-9c51-d2f8e6a4b710",
+    "X-Gitlab-Instance": "https://gitlab.example.com",
+    "X-Gitlab-Token": "tuh_the-secret-token-made-by-teamup",
+    "X-Gitlab-Webhook-UUID": "8b0e3f42-77a1-4c3d-9e2f-5a6b7c8d9e01"
+  },
+  "body": {
+    "object_kind": "merge_request",
+    "event_type": "merge_request",
+    "user": {
+      "id": 7,
+      "name": "Asha Rao",
+      "username": "asha",
+      "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/7/avatar.png",
+      "email": "[REDACTED]"
+    },
+    "project": {
+      "id": 42,
+      "name": "billing-api",
+      "description": "Invoices and payments",
+      "web_url": "https://gitlab.example.com/acme/billing-api",
+      "git_ssh_url": "git@gitlab.example.com:acme/billing-api.git",
+      "git_http_url": "https://gitlab.example.com/acme/billing-api.git",
+      "namespace": "acme",
+      "visibility_level": 0,
+      "path_with_namespace": "acme/billing-api",
+      "default_branch": "main"
+    },
+    "object_attributes": {
+      "id": 9182,
+      "iid": 12,
+      "title": "Send invoice reminders",
+      "description": "Closes BIL-31",
+      "state": "opened",
+      "action": "open",
+      "draft": false,
+      "work_in_progress": false,
+      "source_branch": "bil-31-invoice-reminders",
+      "target_branch": "main",
+      "author_id": 7,
+      "merge_status": "checking",
+      "detailed_merge_status": "checking",
+      "merge_commit_sha": null,
+      "url": "https://gitlab.example.com/acme/billing-api/-/merge_requests/12",
+      "created_at": "2026-12-24 10:12:03 UTC",
+      "updated_at": "2026-12-24 10:12:03 UTC",
+      "last_commit": {
+        "id": "5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392",
+        "message": "Send invoice reminders\n",
+        "title": "Send invoice reminders",
+        "timestamp": "2026-12-24T10:11:40+00:00",
+        "url": "https://gitlab.example.com/acme/billing-api/-/commit/5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392",
+        "author": {"name": "Asha Rao", "email": "asha@example.com"}
+      }
+    },
+    "labels": [],
+    "changes": {},
+    "repository": {
+      "name": "billing-api",
+      "url": "git@gitlab.example.com:acme/billing-api.git",
+      "homepage": "https://gitlab.example.com/acme/billing-api"
+    },
+    "reviewers": [
+      {"id": 9, "name": "Ravi Kumar", "username": "ravi", "avatar_url": ""}
+    ]
+  }
+}

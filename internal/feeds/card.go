@@ -1,7 +1,10 @@
 package feeds
 
 import (
+	"fmt"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -32,8 +35,13 @@ type Card struct {
 	Pipeline        *Pipeline `json:"pipeline,omitempty"`
 	Image           *Image    `json:"image,omitempty"`
 	Scan            *Scan     `json:"scan,omitempty"`
+	// Code is the pull request or push a code host's event is about (stage 2).
+	Code *Code `json:"code,omitempty"`
+	// Replication is a Harbor replication's result (stage 2).
+	Replication *Replication `json:"replication,omitempty"`
 	OccurredAt      time.Time `json:"occurredAt"`
-	// ChangeKey is "commit:<sha>" when there is a commit, else
+	// ChangeKey is "pull:<provider>/<repository>#<number>" for a pull
+	// request's events, else "commit:<sha>" when there is a commit, else
 	// "version:<project>@<version>" when both, else "". Stage 3 joins
 	// threads on it.
 	ChangeKey string `json:"changeKey"`
@@ -67,11 +75,46 @@ type Scan struct {
 	Scanner  string         `json:"scanner,omitempty"`
 }
 
+// Code is the pull request, or the push, an event from a code host is about.
+type Code struct {
+	Provider   string `json:"provider,omitempty"`   // github, bitbucket, gitlab
+	Repository string `json:"repository,omitempty"` // owner/name
+	Number     int    `json:"number,omitempty"`     // the pull request; 0 for a push
+	Author     string `json:"author,omitempty"`     // who opened it, or who pushed
+	Actor      string `json:"actor,omitempty"`      // who did this: approved, merged, was asked to review
+	Head       string `json:"head,omitempty"`       // source branch
+	Base       string `json:"base,omitempty"`       // target branch
+	State      string `json:"state,omitempty"`      // open, draft, merged, closed
+	Checks     string `json:"checks,omitempty"`     // passing, failing, pending
+	// Reviews is who was asked to review and what they said.
+	Reviews     []Review `json:"reviews,omitempty"`
+	MergeCommit string   `json:"mergeCommit,omitempty"`
+	// Commits is how many a push brought.
+	Commits *int `json:"commits,omitempty"`
+}
+
+// Review is one reviewer of a pull request.
+type Review struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // requested, approved, changes_requested, commented
+}
+
+// Replication is a registry replication's result.
+type Replication struct {
+	Trigger     string `json:"trigger,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Destination string `json:"destination,omitempty"`
+	Succeeded   *int   `json:"succeeded,omitempty"`
+	Failed      *int   `json:"failed,omitempty"`
+}
+
 // Card kinds.
 const (
 	KindBuild  = "build"
 	KindImage  = "image"
 	KindDeploy = "deploy"
+	KindPull   = "pull"
+	KindPush   = "push"
 	KindPlain  = "plain"
 )
 
@@ -107,7 +150,23 @@ type CatalogueEvent struct {
 type CatalogueGroup struct {
 	Name   string           `json:"name"`
 	Events []CatalogueEvent `json:"events"`
+	// Sources are the feeds' sources the group is offered for.
+	Sources []string `json:"sources"`
 }
+
+// Sources a feed reads.
+const (
+	SourceWebhook   = "webhook"
+	SourceGitLab    = "gitlab"
+	SourceGitHub    = "github"
+	SourceBitbucket = "bitbucket"
+)
+
+var (
+	everySource = []string{SourceWebhook, SourceGitLab, SourceGitHub, SourceBitbucket}
+	hookOnly    = []string{SourceWebhook}
+	codeSources = []string{SourceGitLab, SourceGitHub, SourceBitbucket}
+)
 
 // catalogue is every event with a meaning of its own, defined once.
 var catalogue = []CatalogueGroup{
@@ -118,7 +177,7 @@ var catalogue = []CatalogueGroup{
 		{"build.done", "Build passed", true, StatusSuccess},
 		{"build.failed", "Build failed", true, StatusFailure},
 		{"build.cancelled", "Build cancelled", true, StatusCancelled},
-	}},
+	}, Sources: everySource},
 	{Name: "Tasks", Events: []CatalogueEvent{
 		{"task.queued", "Task queued", false, StatusPending},
 		{"task.started", "Task started", false, StatusRunning},
@@ -126,7 +185,7 @@ var catalogue = []CatalogueGroup{
 		{"task.done", "Task passed", false, StatusSuccess},
 		{"task.failed", "Task failed", true, StatusFailure},
 		{"task.cancelled", "Task cancelled", false, StatusCancelled},
-	}},
+	}, Sources: hookOnly},
 	{Name: "Images", Events: []CatalogueEvent{
 		{"image.pushed", "Image pushed", true, StatusSuccess},
 		{"image.pulled", "Image pulled", false, StatusInfo},
@@ -139,7 +198,7 @@ var catalogue = []CatalogueGroup{
 		{"quota.warning", "Storage quota nearly full", true, StatusWarning},
 		{"quota.exceeded", "Storage quota full", true, StatusWarning},
 		{"retention.done", "Old tags cleaned up", false, StatusInfo},
-	}},
+	}, Sources: hookOnly},
 	{Name: "Deploys", Events: []CatalogueEvent{
 		{"deploy.booked", "Deploy booked", true, StatusPending},
 		{"deploy.started", "Deploy started", true, StatusRunning},
@@ -147,10 +206,23 @@ var catalogue = []CatalogueGroup{
 		{"deploy.failed", "Deploy failed", true, StatusFailure},
 		{"rollback.done", "Rolled back", true, StatusSuccess},
 		{"rollback.failed", "Rollback failed", true, StatusFailure},
-	}},
+	}, Sources: hookOnly},
+	{Name: "Code", Events: []CatalogueEvent{
+		{"pull.opened", "Pull request opened", true, StatusRunning},
+		{"pull.ready", "Ready for review", true, StatusRunning},
+		{"pull.reopened", "Pull request reopened", true, StatusRunning},
+		{"pull.review_requested", "Review asked for", true, StatusPending},
+		{"pull.approved", "Approved", true, StatusSuccess},
+		{"pull.changes_requested", "Changes asked for", true, StatusWarning},
+		{"pull.reviewed", "Reviewed", false, StatusInfo},
+		{"pull.updated", "New commits", false, StatusInfo},
+		{"pull.merged", "Merged", true, StatusSuccess},
+		{"pull.closed", "Closed without merging", true, StatusCancelled},
+		{"push.done", "Pushed to the default branch", true, StatusInfo},
+	}, Sources: codeSources},
 	{Name: "Other", Events: []CatalogueEvent{
 		{EventOther, "Any other event", true, ""},
-	}},
+	}, Sources: hookOnly},
 }
 
 // CatalogueGroups is the catalogue as GET /api/feed-catalogue serves it.
@@ -181,10 +253,17 @@ func isChoosable(name string) bool {
 	return ok
 }
 
-// DefaultEvents is what a new feed chooses when it is told nothing.
-func DefaultEvents() []string {
+// DefaultEvents is what a new webhook feed chooses when it is told nothing.
+func DefaultEvents() []string { return DefaultEventsFor(SourceWebhook) }
+
+// DefaultEventsFor is what a new feed of a source chooses when it is told
+// nothing: the defaults of the groups offered for that source.
+func DefaultEventsFor(source string) []string {
 	var out []string
 	for _, g := range catalogue {
+		if !slices.Contains(g.Sources, source) {
+			continue
+		}
 		for _, e := range g.Events {
 			if e.Default {
 				out = append(out, e.Name)
@@ -261,6 +340,10 @@ func kindOf(event string) string {
 		return KindImage
 	case "deploy", "rollback":
 		return KindDeploy
+	case "pull":
+		return KindPull
+	case "push":
+		return KindPush
 	}
 	return KindPlain
 }
@@ -278,6 +361,7 @@ const (
 	maxImage     = 300
 	maxContent   = 4000
 	maxScanField = 120
+	maxReviews   = 20
 )
 
 // Normalise fills a card's kind, status, alert, title and change key, cuts
@@ -327,6 +411,8 @@ func Normalise(c *Card) {
 			sc.Counts = counts
 		}
 	}
+	c.Code = normaliseCode(c.Code)
+	c.Replication = normaliseReplication(c.Replication)
 	if c.OccurredAt.IsZero() {
 		c.OccurredAt = time.Now()
 	}
@@ -343,6 +429,8 @@ func Normalise(c *Card) {
 		c.Title = cut(defaultTitle(c), maxTitle)
 	}
 	switch {
+	case c.Code != nil && c.Code.Number > 0 && c.Code.Repository != "":
+		c.ChangeKey = "pull:" + c.Code.Provider + "/" + strings.ToLower(c.Code.Repository) + "#" + strconv.Itoa(c.Code.Number)
 	case c.Commit != "":
 		c.ChangeKey = "commit:" + c.Commit
 	case c.Project != "" && c.Version != "":
@@ -390,6 +478,9 @@ func defaultTitle(c *Card) string {
 			t += " to " + c.Environment
 		}
 		return t
+	case c.Event == "push.done" && c.Branch != "" && c.Code != nil && c.Code.Commits != nil:
+		n := *c.Code.Commits
+		return fmt.Sprintf("Pushed %d %s to %s", n, map[bool]string{true: "commit", false: "commits"}[n == 1], c.Branch)
 	case strings.HasPrefix(c.Event, "image.") && c.Image != nil && c.Image.Repository != "":
 		switch {
 		case c.Image.Tag != "":
@@ -495,4 +586,57 @@ func isPort(rest string) bool {
 		n++
 	}
 	return n > 0 && (n == len(rest) || rest[n] == '/')
+}
+
+// normaliseCode cleans a code host's block, and drops it when nothing is left.
+func normaliseCode(code *Code) *Code {
+	if code == nil {
+		return nil
+	}
+	c := *code
+	c.Provider, c.Repository = cut(clean(strings.ToLower(c.Provider)), maxShort), cut(clean(c.Repository), maxImage)
+	c.Author, c.Actor = cut(clean(c.Author), maxShort), cut(clean(c.Actor), maxShort)
+	c.Head, c.Base = cut(clean(c.Head), maxBranch), cut(clean(c.Base), maxBranch)
+	c.State, c.Checks = cut(clean(c.State), maxShort), cut(clean(c.Checks), maxShort)
+	c.MergeCommit = cut(clean(c.MergeCommit), maxCommit)
+	if c.Number < 0 {
+		c.Number = 0
+	}
+	if c.Commits != nil && *c.Commits < 0 {
+		c.Commits = nil
+	}
+	var reviews []Review
+	for _, r := range c.Reviews {
+		r.Name, r.State = cut(clean(r.Name), maxShort), cut(clean(r.State), maxShort)
+		if r.Name != "" && len(reviews) < maxReviews {
+			reviews = append(reviews, r)
+		}
+	}
+	c.Reviews = reviews
+	if c.Provider == "" && c.Repository == "" && c.Number == 0 && c.Author == "" && c.Actor == "" && c.Head == "" &&
+		c.Base == "" && c.State == "" && c.Checks == "" && len(c.Reviews) == 0 && c.MergeCommit == "" && c.Commits == nil {
+		return nil
+	}
+	return &c
+}
+
+// normaliseReplication cleans a replication's block, and drops it when
+// nothing is left.
+func normaliseReplication(rep *Replication) *Replication {
+	if rep == nil {
+		return nil
+	}
+	r := *rep
+	r.Trigger = cut(clean(r.Trigger), maxShort)
+	r.Source, r.Destination = cut(clean(r.Source), maxImage), cut(clean(r.Destination), maxImage)
+	if r.Succeeded != nil && *r.Succeeded < 0 {
+		r.Succeeded = nil
+	}
+	if r.Failed != nil && *r.Failed < 0 {
+		r.Failed = nil
+	}
+	if r == (Replication{}) {
+		return nil
+	}
+	return &r
 }

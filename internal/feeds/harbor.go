@@ -2,9 +2,13 @@ package feeds
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
+	"time"
 )
 
 // Harbor's CloudEvents payload format is a structured-mode envelope, with
@@ -24,13 +28,46 @@ type harborData struct {
 		RepoFullName string `json:"repo_full_name"`
 	} `json:"repository"`
 	Replication *struct {
-		JobStatus string `json:"job_status"`
+		JobStatus   string           `json:"job_status"`
+		TriggerType string           `json:"trigger_type"`
+		Source      *harborRegistry  `json:"src_resource"`
+		Destination *harborRegistry  `json:"dest_resource"`
+		Succeeded   []harborArtifact `json:"successful_artifact"`
+		Failed      []harborArtifact `json:"failed_artifact"`
 	} `json:"replication"`
 	Retention *struct {
 		Total    *int `json:"total"`
 		Retained *int `json:"retained"`
 	} `json:"retention"`
 	CustomAttributes map[string]any `json:"custom_attributes"`
+}
+
+type harborRegistry struct {
+	RegistryName string `json:"registry_name"`
+	Endpoint     string `json:"endpoint"`
+	Namespace    string `json:"namespace"`
+}
+
+// where is a registry as people know it: its host and the namespace.
+func (r *harborRegistry) where() string {
+	if r == nil {
+		return ""
+	}
+	host := r.RegistryName
+	if u, err := url.Parse(r.Endpoint); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	if r.Namespace == "" {
+		return host
+	}
+	if host == "" {
+		return r.Namespace
+	}
+	return host + "/" + r.Namespace
+}
+
+type harborArtifact struct {
+	NameTag string `json:"name_tag"`
 }
 
 type harborReport struct {
@@ -67,11 +104,32 @@ func readHarbor(ev cloudEvent, f *Feed) (Card, bool) {
 	switch {
 	case ev.Type == "harbor.replication.status.changed":
 		card.Event = "replication.done"
-		if d.Replication != nil {
-			if strings.Contains(strings.ToLower(d.Replication.JobStatus), "fail") {
+		if rep := d.Replication; rep != nil {
+			if strings.Contains(strings.ToLower(rep.JobStatus), "fail") {
 				card.Event = "replication.failed"
 			}
-			card.Text = d.Replication.JobStatus
+			ok, failed := len(rep.Succeeded), len(rep.Failed)
+			card.Replication = &Replication{Trigger: rep.TriggerType, Source: rep.Source.where(),
+				Destination: rep.Destination.where(), Succeeded: &ok, Failed: &failed}
+			switch {
+			case ok > 0 && failed > 0:
+				card.Text = fmt.Sprintf("%d copied, %d failed", ok, failed)
+			case ok > 0:
+				card.Text = fmt.Sprintf("%d copied", ok)
+			case failed > 0:
+				card.Text = fmt.Sprintf("%d failed", failed)
+			default:
+				card.Text = rep.JobStatus
+			}
+			// The artifact, as "billing-api:1.4.2" or "billing-api [2 item(s) in total]".
+			if all := append(append([]harborArtifact(nil), rep.Succeeded...), rep.Failed...); len(all) > 0 && d.Repository == nil {
+				name, _, _ := strings.Cut(all[0].NameTag, " [")
+				repo, tag, _ := strings.Cut(name, ":")
+				if repo != "" {
+					card.Image = &Image{Repository: repo, Tag: tag}
+					card.Version = tag
+				}
+			}
 		}
 	case harborEvents[ev.Type] != "":
 		card.Event = harborEvents[ev.Type]
@@ -88,6 +146,9 @@ func readHarbor(ev cloudEvent, f *Feed) (Card, bool) {
 	}
 	if card.Project == "" && d.Repository != nil {
 		card.Project = d.Repository.Namespace
+	}
+	if card.Project == "" && card.Image != nil {
+		card.Project = card.Image.Repository[strings.LastIndex(card.Image.Repository, "/")+1:]
 	}
 
 	if len(d.Resources) > 0 || d.Repository != nil {
@@ -177,4 +238,46 @@ func firstValue(obj json.RawMessage) json.RawMessage {
 		return nil
 	}
 	return v
+}
+
+// harborDefaultTypes are Harbor's default payload format's types, as the
+// CloudEvents types they are.
+var harborDefaultTypes = map[string]string{
+	"PUSH_ARTIFACT":      "harbor.artifact.pushed",
+	"PULL_ARTIFACT":      "harbor.artifact.pulled",
+	"DELETE_ARTIFACT":    "harbor.artifact.deleted",
+	"SCANNING_COMPLETED": "harbor.scan.completed",
+	"SCANNING_FAILED":    "harbor.scan.failed",
+	"SCANNING_STOPPED":   "harbor.scan.stopped",
+	"REPLICATION":        "harbor.replication.status.changed",
+	"QUOTA_EXCEED":       "harbor.quota.exceeded",
+	"QUOTA_WARNING":      "harbor.quota.warned",
+	"TAG_RETENTION":      "harbor.tag_retention.finished",
+}
+
+// readHarborDefault reads Harbor's default payload format, {"type":
+// "PUSH_ARTIFACT", "occur_at": <unix seconds>, "operator": ..., "event_data":
+// {...}}, as the CloudEvent it would have sent. It carries no id: a retry
+// sends the same body, so the body is its delivery id.
+func readHarborDefault(probe map[string]json.RawMessage, body []byte, f *Feed) (Card, string, error) {
+	var typ, operator string
+	var occurred int64
+	_ = json.Unmarshal(probe["type"], &typ)
+	_ = json.Unmarshal(probe["operator"], &operator)
+	_ = json.Unmarshal(probe["occur_at"], &occurred)
+	ceType := harborDefaultTypes[strings.ToUpper(strings.TrimSpace(typ))]
+	if ceType == "" {
+		ceType = "harbor." + strings.ToLower(strings.TrimSpace(typ))
+	}
+	ev := cloudEvent{Type: ceType, Operator: strings.TrimSpace(operator), Data: probe["event_data"]}
+	if occurred > 0 {
+		ev.Time = time.Unix(occurred, 0).UTC().Format(time.RFC3339)
+	}
+	card, _ := readHarbor(ev, f)
+	if card.OccurredAt.IsZero() {
+		card.OccurredAt = parseTime(ev.Time)
+	}
+	Normalise(&card)
+	sum := sha256.Sum256(body)
+	return card, "harbor:sha256:" + hex.EncodeToString(sum[:]), nil
 }

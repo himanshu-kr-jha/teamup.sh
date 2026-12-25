@@ -27,6 +27,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	rg.POST("/feeds/:id/token", h.replaceToken)
 	rg.POST("/feeds/:id/test", h.test)
 	rg.GET("/feeds/:id/events", h.events)
+	rg.GET("/feed-repositories", h.repositories)
 }
 
 // RegisterHook adds the hook tools post to. It needs no session: the token
@@ -224,6 +225,29 @@ func (h *handler) events(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"events": events})
+}
+
+// repositories is GET /api/feed-repositories?source=github&channelId=<id>.
+func (h *handler) repositories(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	var channelID *uuid.UUID
+	if raw := c.Query("channelId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Error(c, apperrors.New(apperrors.CodeNotFound, "channel not found"), "")
+			return
+		}
+		channelID = &id
+	}
+	src, err := h.s.Repositories(c.Request.Context(), a, c.Query("source"), channelID)
+	if err != nil {
+		httpx.Error(c, err, "The repositories could not be loaded.")
+		return
+	}
+	c.JSON(http.StatusOK, src)
 }
 
 // hook is POST /api/hooks/:token.

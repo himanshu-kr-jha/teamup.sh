@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -107,8 +108,6 @@ const (
 	VerifyHMAC   = "hmac"
 )
 
-// SourceWebhook is the only source made in stage 1.
-const SourceWebhook = "webhook"
 
 // Destination is where a feed posts.
 type Destination struct {
@@ -146,10 +145,21 @@ type Feed struct {
 	UpdatedAt   time.Time   `json:"updatedAt"`
 	LastEventAt *time.Time  `json:"lastEventAt"`
 	FailedCount int         `json:"failedCount"`
+	// Repository is what a GitHub or Bitbucket feed reads: null for every
+	// repository of the connection, and for feeds of other sources.
+	Repository *CodeRepository `json:"repository"`
+	// DashboardURL is Tekton Dashboard's address, for links on events that
+	// carry none. '' when unset.
+	DashboardURL string `json:"dashboardUrl"`
 
-	headerHash []byte
-	hmacSealed []byte
+	connectionID *uuid.UUID
+	headerHash   []byte
+	hmacSealed   []byte
 }
+
+// hasAddress says whether a feed has a hook of its own: the universal hook
+// and GitLab do; GitHub and Bitbucket send through their connection.
+func (f *Feed) hasAddress() bool { return f.Source == SourceWebhook || f.Source == SourceGitLab }
 
 // Secrets is what is shown once: the URL with its token, and the header's
 // value or the signing key the feed's verification needs.
@@ -178,14 +188,21 @@ type CreateInput struct {
 	Project     *string          `json:"project"`
 	Events      []string         `json:"events"`
 	Verify      *VerifyInput     `json:"verify"`
+	// Source is webhook (the default), gitlab, github or bitbucket.
+	Source string `json:"source"`
+	// RepositoryID is a GitHub or Bitbucket feed's repository; '' for every one.
+	RepositoryID string `json:"repositoryId"`
+	// DashboardURL is a webhook feed's Tekton Dashboard address.
+	DashboardURL *string `json:"dashboardUrl"`
 }
 
 // UpdateInput is PATCH /api/feeds/:id. A nil member is left as it is.
 type UpdateInput struct {
-	Name    *string      `json:"name"`
-	Project *string      `json:"project"`
-	Events  []string     `json:"events"`
-	Verify  *VerifyInput `json:"verify"`
+	Name         *string      `json:"name"`
+	Project      *string      `json:"project"`
+	Events       []string     `json:"events"`
+	Verify       *VerifyInput `json:"verify"`
+	DashboardURL *string      `json:"dashboardUrl"`
 }
 
 // EventRecord is one event a feed was sent, as "Last events" shows it.
@@ -218,14 +235,16 @@ const feedColumns = `
 	f.events, f.token_hint, f.verify, f.verify_header, f.header_value_hash, f.hmac_secret_sealed,
 	f.created_by, cu.name, f.created_at, f.updated_at, f.last_event_at,
 	(SELECT count(*) FROM feed_events e
-	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days')`
+	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days'),
+	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present`
 
 const feedFrom = `
 	FROM feeds f
 	LEFT JOIN channels c ON c.id = f.channel_id
 	LEFT JOIN users du ON du.id = f.user_id
 	LEFT JOIN teams t ON t.id = f.team_id
-	LEFT JOIN users cu ON cu.id = f.created_by`
+	LEFT JOIN users cu ON cu.id = f.created_by
+	LEFT JOIN code_repositories cr ON cr.id = f.repository_id`
 
 func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
 	var (
@@ -233,18 +252,28 @@ func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
 		hint      string
 		createdBy uuid.NullUUID
 		maker     *string
+		repoID    uuid.NullUUID
+		repoName  *string
+		private   *bool
+		present   *bool
 	)
 	err := row.Scan(&f.ID, &f.OrgID, &f.Name, &f.Source, &f.Project, &f.Destination.Type,
 		&f.Destination.ID, &f.Destination.Name,
 		&f.Events, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
-		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount)
+		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount,
+		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present)
 	if err != nil {
 		return nil, err
 	}
 	if f.Verify.Mode != VerifyHeader {
 		f.Verify.Header = ""
 	}
-	f.URLHint = s.hookURL(tokenPrefix + "\u2026" + hint)
+	if f.hasAddress() {
+		f.URLHint = s.hookURL(tokenPrefix + "\u2026" + hint)
+	}
+	if repoID.Valid && repoName != nil && private != nil && present != nil {
+		f.Repository = &CodeRepository{ID: repoID.UUID, Name: *repoName, Private: *private, Present: *present}
+	}
 	if createdBy.Valid {
 		name := ""
 		if maker != nil {
@@ -506,13 +535,37 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 			fields["project"] = msg
 		}
 	}
-	events := DefaultEvents()
+	source := strings.TrimSpace(in.Source)
+	if source == "" {
+		source = SourceWebhook
+	}
+	if !slices.Contains(everySource, source) {
+		fields["source"] = "A feed receives from a webhook, GitLab, GitHub or Bitbucket."
+	}
+	dashboard := ""
+	if in.DashboardURL != nil {
+		if dashboard, msg = dashboardInput(*in.DashboardURL, source); msg != "" {
+			fields["dashboardUrl"] = msg
+		}
+	}
+	events := DefaultEventsFor(source)
 	if in.Events != nil {
 		if events, msg = feedEvents(in.Events); msg != "" {
 			fields["events"] = msg
 		}
 	}
 	verify, msg := verifyInput(in.Verify)
+	switch {
+	case source == SourceGitLab:
+		// GitLab sends the webhook's secret token in its own header.
+		if in.Verify != nil && verify != gitlabVerify {
+			msg = "A GitLab feed always checks the secret token GitLab sends."
+		}
+		verify = gitlabVerify
+	case isConnectedSource(source):
+		// Signed by the connection, which internal/integrations checks.
+		verify, msg = Verify{Mode: VerifyNone}, ""
+	}
 	if msg != "" {
 		fields["verify"] = msg
 	}
@@ -538,8 +591,20 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	if err := s.checkDestination(ctx, a.OrgID, typ, destID); err != nil {
 		return nil, Secrets{}, err
 	}
+	var connectionID, repositoryID *uuid.UUID
+	if isConnectedSource(source) {
+		var err error
+		if connectionID, repositoryID, err = s.codeSource(ctx, a.OrgID, source, in.RepositoryID); err != nil {
+			return nil, Secrets{}, err
+		}
+	}
 
-	token := NewToken()
+	var token string
+	var tokenHash []byte
+	if source == SourceWebhook || source == SourceGitLab {
+		token = NewToken()
+		tokenHash = HashToken(token)
+	}
 	secret, headerHash, sealed, err := s.newVerifySecret(verify)
 	if err != nil {
 		return nil, Secrets{}, err
@@ -560,11 +625,13 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO feeds (org_id, name, source, project, destination_type, channel_id, user_id, team_id,
 				events, token_hash, token_hint, token_set_at, verify, verify_header, header_value_hash,
-				hmac_secret_sealed, created_by)
-			VALUES ($1, $2, 'webhook', $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15)
+				hmac_secret_sealed, created_by, connection_id, repository_id, dashboard_url)
+			VALUES ($1, $2, $16, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $9::bytea IS NULL THEN NULL ELSE NOW() END,
+				$11, $12, $13, $14, $15, $17, $18, $19)
 			RETURNING id
-		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, HashToken(token), TokenHint(token),
-			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID)).Scan(&id); err != nil {
+		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, tokenHash, tokenHint(token),
+			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID), source, connectionID, repositoryID,
+			dashboard).Scan(&id); err != nil {
 			return fmt.Errorf("insert feed: %w", err)
 		}
 		var err error
@@ -576,7 +643,11 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	if err != nil {
 		return nil, Secrets{}, err
 	}
-	return f, Secrets{Token: token, URL: s.hookURL(token), Secret: secret}, nil
+	out := Secrets{Token: token, Secret: secret}
+	if token != "" {
+		out.URL = s.hookURL(token)
+	}
+	return f, out, nil
 }
 
 // Update changes a feed's name, project, events or verification. Changing
@@ -610,6 +681,18 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if verify, msg = verifyInput(in.Verify); msg != "" {
 			fields["verify"] = msg
 		}
+		switch {
+		case old.Source == SourceGitLab && verify != gitlabVerify:
+			fields["verify"] = "A GitLab feed always checks the secret token GitLab sends."
+		case old.Source != SourceWebhook && old.Source != SourceGitLab:
+			fields["verify"] = "This feed's events are signed by its connection."
+		}
+	}
+	dashboard := old.DashboardURL
+	if in.DashboardURL != nil {
+		if dashboard, msg = dashboardInput(*in.DashboardURL, old.Source); msg != "" {
+			fields["dashboardUrl"] = msg
+		}
 	}
 	if len(fields) > 0 {
 		return nil, nil, apperrors.Fields(apperrors.CodeValidation, fields)
@@ -632,9 +715,9 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE feeds SET name = $3, project = $4, events = $5, verify = $6, verify_header = $7,
-				header_value_hash = $8, hmac_secret_sealed = $9, updated_at = NOW()
+				header_value_hash = $8, hmac_secret_sealed = $9, dashboard_url = $10, updated_at = NOW()
 			WHERE id = $1 AND org_id = $2
-		`, id, a.OrgID, name, project, events, verify.Mode, verify.Header, headerHash, sealed)
+		`, id, a.OrgID, name, project, events, verify.Mode, verify.Header, headerHash, sealed, dashboard)
 		if err != nil {
 			return fmt.Errorf("update feed: %w", err)
 		}
@@ -688,6 +771,9 @@ func (s *Service) ReplaceToken(ctx context.Context, a Actor, id uuid.UUID) (*Fee
 	old, err := s.managed(ctx, a, id)
 	if err != nil {
 		return nil, Secrets{}, err
+	}
+	if !old.hasAddress() {
+		return nil, Secrets{}, apperrors.New(apperrors.CodeValidation, "this feed has no address of its own")
 	}
 	token := NewToken()
 	var f *Feed
@@ -815,4 +901,32 @@ func nullable(id uuid.UUID) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// gitlabVerify is what a GitLab feed checks: the webhook's secret token.
+var gitlabVerify = Verify{Mode: VerifyHeader, Header: "X-Gitlab-Token"}
+
+const maxDashboardURL = 500
+
+// dashboardInput is a Tekton Dashboard's address, for a webhook feed.
+func dashboardInput(s, source string) (string, string) {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
+	if s == "" {
+		return "", ""
+	}
+	if source != SourceWebhook {
+		return "", "Only a webhook feed has a Tekton Dashboard."
+	}
+	if link(s) == "" || len(s) > maxDashboardURL {
+		return "", "The dashboard's address is an http or https URL of up to 500 characters."
+	}
+	return s, ""
+}
+
+// tokenHint is a token's hint, or nothing for a feed with no token.
+func tokenHint(token string) string {
+	if token == "" {
+		return ""
+	}
+	return TokenHint(token)
 }
