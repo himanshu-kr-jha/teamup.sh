@@ -154,7 +154,7 @@ Delivery id: `gitlab:` + the first of `Idempotency-Key`, `X-Gitlab-Event-UUID`, 
 
 | `X-Gitlab-Event` | What |
 | --- | --- |
-| `Merge Request Hook` | `object_attributes.action`: `open` `pull.opened` (or `pull.ready` is never sent on open), `reopen` `pull.reopened`, `close` `pull.closed`, `merge` `pull.merged`, `approved` or `approval` `pull.approved`, `unapproved` or `unapproval` `pull.reviewed` with text "Approval withdrawn", `update`: new reviewers in `changes.reviewers` `pull.review_requested`, `changes.draft` from true to false `pull.ready`, `oldrev` present `pull.updated`, anything else `pull.updated` |
+| `Merge Request Hook` | `object_attributes.action`: `open` `pull.opened`, `reopen` `pull.reopened`, `close` `pull.closed`, `merge` `pull.merged`, `approved` or `approval` `pull.approved`, `unapproved` or `unapproval` `pull.reviewed` with text "Approval withdrawn", `update`: new reviewers in `changes.reviewers` `pull.review_requested`, `changes.draft` from true to false `pull.ready`, `oldrev` present `pull.updated`, anything else `pull.updated` |
 | `Pipeline Hook` | `object_attributes.status`: `created` `waiting_for_resource` `preparing` `pending` `scheduled` `manual` are `build.queued`, `running` `build.started`, `success` `build.done`, `failed` `build.failed`, `canceled` `skipped` `build.cancelled` |
 | `Push Hook` | `push.done` when the ref is `refs/heads/<project.default_branch>`; otherwise `gitlab.push` (an event nothing chooses by default) |
 | anything else | `gitlab.<object_kind>`, a plain card |
@@ -277,9 +277,9 @@ Limits: unchanged; `feed-change` already covers `POST /api/feeds`.
 - `api.ts`: `repositories(source, channelId?)`.
 - `eventChoice.ts`: `groupsFor(groups, source)`.
 - `cardView.ts`: pull rows (Repository, Branches `head` to `base`, Author, Reviews, Checks), push rows (Repository, Branch, Commit, Commits), build rows gain Repository and Pull request when there is a `code` block and say "Failed at" for the failing task; image rows gain Fixable and replication's From, To and Artifacts.
-  The status badge of a pull card says what happened: Open, Draft, Ready, Review asked, Approved, Changes asked, Reviewed, Updated, Merged, Closed; merged is violet-free green, closed grey.
+  The status badge of a pull card says what happened: Open, Draft, Ready, Review asked, Approved, Changes asked, Reviewed, Updated, Merged, Closed; its colour is the event's status, so merged is green and closed grey.
 - `FeedForm.tsx`: when making a feed, "Receives from": Webhook (Tekton, Harbor, scripts), GitLab, GitHub, Bitbucket.
-  GitHub and Bitbucket show a repository picker with "Every repository" first, or "Connect GitHub first in Admin, Integrations." when there is no connection; verification is hidden for them and for GitLab; the Tekton Dashboard address is a field for webhook feeds.
+  GitHub and Bitbucket show a repository picker with "Every repository" first, or "Connect GitHub first in Organization, Integrations." when there is no connection; verification is hidden for them and for GitLab; the Tekton Dashboard address is a field for webhook feeds.
   Event groups are those offered for the source.
 - `FeedManager.tsx`: a code feed's row says "GitHub, acme/billing-api" (or "every repository") instead of the address, and has no Replace URL.
 - `FeedSecretDialog.tsx` and `snippets.ts`: a GitLab feed's dialog shows the address and the secret token with GitLab's steps (Settings, Webhooks, Add new webhook, URL, Secret token, Merge request events, Pipeline events, Push events).
@@ -289,10 +289,12 @@ Limits: unchanged; `feed-change` already covers `POST /api/feeds`.
 
 - `internal/feeds/read_test.go` and `testdata/`: `gitlab-merge-request-opened.json`, `gitlab-merge-request-approved.json`, `gitlab-pipeline-failed.json`, `gitlab-push.json`, `tekton-pipelinerun-failed-taskruns.json`, `harbor-replication-detail.json`, `harbor-default-push.json`; each asserts the exact card and delivery id.
 - `card_test.go`: kinds, the new catalogue group and its sources, `DefaultEventsFor`, change keys (pull, commit, version), cleaning of `code` and `replication`.
-- `receive_test.go` (DB): a GitLab feed refuses a missing or wrong `X-Gitlab-Token` (401) and queues a merge request with the right one; a GitHub feed's token does not exist.
+- `code_test.go` (DB), with the hook: a GitLab feed refuses a missing or wrong `X-Gitlab-Token` (401) and queues a merge request with the right one; a GitHub feed's token does not exist.
 - `code_test.go` (DB): creating code feeds (no connection, a repository of another connection, every repository), `PublishCode` reaching the repository's feeds and every-repository feeds and not another repository's, project rules, a repeated delivery queued once, `ConnectionRemoved` archiving conversations, the repositories route's permission.
 - `internal/integrations/feeds_test.go` (DB, the real feeds service and chat): a GitHub pull request opened, reviewed and merged, a failed check suite and a push to the default branch each post their card in a channel feed of that repository; Bitbucket's pull request, commit status and push likewise; a push to another branch posts nothing; disconnecting removes the feeds and archives their conversations.
 - `cmd/teamup/feeds_route_test.go`: `/api/feed-repositories` needs a session.
+- Playwright, `meetings.y-feeds.spec.ts`: a GitLab feed refuses a missing or wrong token and posts merge request, pipeline and push cards; a Tekton feed's dashboard link and Harbor's replication; screenshots of the cards and the new feed form.
+- Playwright, `meetings.y-github.spec.ts`: a channel feed of one repository posts the pull request, its checks, its review, its merge and the push to main, and not a push to another branch; disconnecting removes the feed; screenshots of the cards.
 - Vitest: `cardView.test.ts` (pull, push, richer build and image rows), `eventChoice.test.ts` (`groupsFor`), `snippets.test.ts` (GitLab steps), `FeedsTab.test.tsx` (a GitHub feed's row, the source picker).
 
 ## Assumed, owner to confirm
