@@ -28,7 +28,15 @@ export interface MadeFeed {
 /** Makes a feed through the API, as whoever `api` is signed in as. */
 export function createFeed(
   api: Api,
-  body: { name: string; destination: { type: 'channel' | 'person' | 'team'; id: string }; project?: string; events?: string[] }
+  body: {
+    name: string;
+    destination: { type: 'channel' | 'person' | 'team'; id: string };
+    project?: string;
+    events?: string[];
+    source?: 'webhook' | 'gitlab' | 'github' | 'bitbucket';
+    repositoryId?: string;
+    dashboardUrl?: string;
+  }
 ): Promise<MadeFeed> {
   return api.post<MadeFeed>('/feeds', body);
 }
@@ -158,4 +166,12 @@ export async function feedAlertsAbout(api: Api, messageId: string): Promise<Noti
 export async function feedConversation(api: Api, feedName: string): Promise<{ id: string; name: string } | undefined> {
   const { channels } = await api.get<{ channels: Array<{ id: string; type: string; name: string }> }>('/channels');
   return channels.find((c) => c.type === 'feed' && c.name === feedName);
+}
+
+/** A GitLab fixture with the secret token the feed was given, or none. */
+export function withGitLabToken(f: Fixture, token: string | null): Fixture {
+  const headers = { ...f.headers };
+  if (token === null) delete headers['X-Gitlab-Token'];
+  else headers['X-Gitlab-Token'] = token;
+  return { headers, body: f.body };
 }

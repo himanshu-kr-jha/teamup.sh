@@ -12,6 +12,7 @@ import {
   teamupNotify,
   waitForDelivery,
   withCloudEventId,
+  withGitLabToken,
   type BotMessage,
 } from './support/feeds';
 import { layoutProblems } from './support/layout';
@@ -414,6 +415,118 @@ test.describe('feed cards, for review', () => {
       await page.evaluate(() => document.fonts.ready);
       expect((await layoutProblems(page, { phone: !!v.phone })).problems).toEqual([]);
       await page.screenshot({ path: `${SHOTS}/feeds-tab-${v.tag}.png` });
+    });
+  }
+});
+
+// Feeds stage 2 (.scratch/feeds/design-stage-2.md): GitLab through its own
+// hook with its secret token, Tekton's older run status with a dashboard link,
+// and Harbor's replications and its default payload format.
+test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
+  let code: string;
+
+  test.beforeAll(async () => {
+    mkdirSync(SHOTS, { recursive: true });
+    const channel = await owner.post('/channels', { type: 'public', name: `code-${suffix}` });
+    code = channel.id;
+    await owner.post(`/channels/${code}/members`, { userId: idOf('pat') });
+  });
+
+  test('9. a GitLab feed refuses a request without its secret token, and turns merge requests, pipelines and pushes into cards', async () => {
+    const gitlab = await createFeed(owner, { name: 'GitLab', source: 'gitlab', destination: { type: 'channel', id: code } });
+    expect(gitlab.secret, 'GitLab is given a secret token').toMatch(/^tuh_/);
+    const opened = fixture('gitlab-merge-request-opened');
+
+    for (const token of [null, 'tuh_wrong']) {
+      const refused = await postToHook(gitlab.url, withGitLabToken(opened, token));
+      expect(refused.status, `token ${token}`).toBe(401);
+    }
+    const sent: string[] = [];
+    for (const name of ['gitlab-merge-request-opened', 'gitlab-pipeline-failed', 'gitlab-merge-request-approved', 'gitlab-push']) {
+      const answer = await postToHook(gitlab.url, withGitLabToken(fixture(name), gitlab.secret!));
+      expect(answer.status, `${name}: ${JSON.stringify(answer.body)}`).toBe(202);
+      sent.push(answer.body.id!);
+    }
+    for (const id of sent) await waitForDelivery(owner, gitlab.feed.id, id);
+
+    const cards = (await botMessages(owner, code)).filter((m) => m.bot.feedId === gitlab.feed.id).map((m) => m.card!);
+    expect(cards.map((c) => c.event).sort()).toEqual(['build.failed', 'pull.approved', 'pull.opened', 'push.done']);
+    const pull = cards.find((c) => c.event === 'pull.opened')!;
+    expect(pull.kind).toBe('pull');
+    expect(pull.changeKey).toBe('pull:gitlab/acme/billing-api#12');
+    const ci = cards.find((c) => c.event === 'build.failed')!;
+    expect(ci.changeKey, 'the pipeline of a merge request is on its thread').toBe('pull:gitlab/acme/billing-api#12');
+    expect(ci.alert, 'a failed pipeline alerts').toBe(true);
+  });
+
+  test('10. a Tekton feed with its dashboard links an older run there, and Harbor says what it replicated', async () => {
+    const tekton = await createFeed(owner, {
+      name: 'Tekton nightly',
+      destination: { type: 'channel', id: code },
+      events: ['*'],
+      dashboardUrl: 'https://tekton.example.com',
+    });
+    const harbor = await createFeed(owner, { name: 'Harbor DR', destination: { type: 'channel', id: code }, events: ['*'] });
+    const sent: Array<[string, string]> = [];
+    for (const [feed, name] of [
+      [tekton, 'tekton-pipelinerun-failed-taskruns'],
+      [harbor, 'harbor-replication-detail'],
+      [harbor, 'harbor-default-push'],
+    ] as const) {
+      const answer = await postToHook(feed.url, fixture(name));
+      expect(answer.status, `${name}: ${JSON.stringify(answer.body)}`).toBe(202);
+      sent.push([feed.feed.id, answer.body.id!]);
+    }
+    for (const [feedId, id] of sent) await waitForDelivery(owner, feedId, id);
+    const cards = (await botMessages(owner, code)).map((m) => m.card!);
+    const nightly = cards.find((c) => c.event === 'build.failed' && c.source === 'tekton')!;
+    expect(nightly.url).toBe('https://tekton.example.com/#/namespaces/ci/pipelineruns/nightly-e2e-x4k8m');
+    expect((nightly.pipeline as { task?: string } | undefined)?.task).toBe('browser-tests');
+    const replicated = cards.find((c) => c.event === 'replication.done')!;
+    expect(replicated.text).toBe('2 copied');
+    expect(cards.some((c) => c.event === 'image.pushed' && c.source === 'harbor')).toBe(true);
+  });
+
+  for (const v of VIEWS) {
+    test(`code cards ${v.tag}`, async ({ as }) => {
+      const s = await as('pat', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+      const page = s.page;
+      await page.goto(`/chat/${code}`);
+      await expect(page.getByTestId('feed-card')).toHaveCount(7);
+      const shot = async (name: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        const report = await layoutProblems(page, { phone: !!v.phone });
+        expect(report.problems, `${name} ${v.tag}`).toEqual([]);
+        await page.screenshot({ path: `${SHOTS}/${name}-${v.tag}.png` });
+      };
+      await shot('cards-code-latest');
+      await cardFor(page, 'pull.opened').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shot('cards-code-gitlab');
+      // The older Tekton run with its dashboard link, and Harbor's replication and default-format push.
+      await cardFor(page, 'replication.done').first().evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await shot('cards-code-images');
+    });
+
+    test(`new feed form ${v.tag}`, async ({ as }) => {
+      const s = await as('owner', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+      const page = s.page;
+      await page.goto(`/chat/${code}`);
+      await page.getByRole('button', { name: 'Channel settings' }).click();
+      const settings = page.getByRole('dialog');
+      await settings.getByRole('tab', { name: 'Feeds' }).click();
+      await expect(settings.getByTestId('feed-row')).toHaveCount(3);
+      await expect(settings.getByTestId('feed-source').first()).toHaveText('GitLab');
+      await settings.getByRole('button', { name: 'New feed' }).click();
+      const form = page.getByRole('dialog', { name: 'New feed' });
+      await expect(form.getByRole('radiogroup', { name: 'Receives from' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect((await layoutProblems(page, { phone: !!v.phone })).problems).toEqual([]);
+      await page.screenshot({ path: `${SHOTS}/feed-form-webhook-${v.tag}.png` });
+      await form.getByRole('radio', { name: /^GitHub/ }).check();
+      // No GitHub is connected in this organization: the form says where to connect it.
+      await expect(form.getByText('Connect GitHub first, in Organization, Integrations.').first()).toBeVisible();
+      await expect(form.getByText('Who may send to it')).toHaveCount(0);
+      await page.screenshot({ path: `${SHOTS}/feed-form-github-${v.tag}.png` });
     });
   }
 });
