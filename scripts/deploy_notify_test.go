@@ -101,6 +101,17 @@ esac
 exit 0
 `
 
+// A fake curl for the server side's own site check: it answers with
+// FAKE_SITE_CODE (default 200) and logs the address it was asked for.
+const fakeServerCurl = `#!/bin/bash
+case " $* " in *" -K "*) exec "$REAL_CURL" "$@" ;; esac
+printf '%s\n' "$*" >> "$FAKE_STATE/curl.log"
+case " $* " in
+  *"%{http_code}"*) printf '%s' "${FAKE_SITE_CODE:-200}" ;;
+esac
+exit 0
+`
+
 // A date that moves FAKE_TICK seconds on every "date +%s", so the wait for
 // calls reaches its deadline without really waiting; everything else is real.
 const fakeDate = `#!/bin/bash
@@ -132,6 +143,11 @@ type serverOpts struct {
 	previous   string
 	missingDir bool
 	feedURL    string
+	booked     bool   // run by the server's timer: no laptop to check the site
+	siteCode   string // what the site answers to the server's own check
+	domain     string // TEAMUP_DOMAIN in the server's .env
+	symlink    bool   // the report command is a symlink to the real one
+	badDir     bool   // the report command's directory is a symlink
 }
 
 // runRemote runs the server side of a deploy and returns its exit code.
@@ -154,13 +170,49 @@ func runRemote(t *testing.T, o serverOpts) (int, serverRun) {
 	writeExec(t, filepath.Join(bin, "sudo"), fakeSudo)
 	writeExec(t, filepath.Join(bin, "sleep"), "#!/bin/sh\nexit 0\n")
 	writeExec(t, filepath.Join(bin, "date"), fakeDate)
+	writeExec(t, filepath.Join(bin, "curl"), fakeServerCurl)
+	envText := "TEAMUP_IMAGE=teamup:old\n"
+	if o.domain != "" {
+		envText += "TEAMUP_DOMAIN=" + o.domain + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(envText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notifyDir := filepath.Join(home, ".teamup-deploy-notify.d")
+	notifyBin := filepath.Join(notifyDir, "teamup-notify")
 	script := filepath.Join(work, "deploy-remote.sh")
 	if err := os.WriteFile(script, []byte(remoteScript(t)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if !o.noNotify {
 		nb, _ := os.ReadFile(filepath.Join(root, "teamup-notify"))
-		writeExec(t, filepath.Join(tmpd, "teamup-notify"), string(nb))
+		switch {
+		case o.badDir:
+			real := filepath.Join(work, "elsewhere")
+			if err := os.MkdirAll(real, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeExec(t, filepath.Join(real, "teamup-notify"), string(nb))
+			if err := os.Symlink(real, notifyDir); err != nil {
+				t.Fatal(err)
+			}
+		case o.symlink:
+			if err := os.MkdirAll(notifyDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeExec(t, filepath.Join(work, "planted"), string(nb))
+			if err := os.Symlink(filepath.Join(work, "planted"), notifyBin); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			if err := os.MkdirAll(notifyDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeExec(t, notifyBin, string(nb))
+			if err := os.Chmod(notifyBin, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
 		url := o.feedURL
 		if url == "" {
 			url = o.feed.URL + "/api/hooks/tok_deploy"
@@ -186,8 +238,12 @@ func runRemote(t *testing.T, o serverOpts) (int, serverRun) {
 	if o.missingDir {
 		deployDir = filepath.Join(work, "does-not-exist")
 	}
+	booked := "0"
+	if o.booked {
+		booked = "1"
+	}
 	args := []string{script, "abc1234", deployDir, "0", "", "", src, "0123456789abcdef0123456789abcdef01234567",
-		"ghcr.io/example/teamup", o.wait, "0", o.rollback, o.previous, "Add the thing"}
+		"ghcr.io/example/teamup", o.wait, "0", o.rollback, o.previous, "Add the thing", booked}
 	cmd := exec.Command("bash", args...)
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + os.Getenv("PATH"),
@@ -198,6 +254,9 @@ func runRemote(t *testing.T, o serverOpts) (int, serverRun) {
 		"FAKE_TICK=" + o.tick,
 		"REAL_DATE=" + realTool(t, "date"),
 		"TEAMUP_DEPLOY_TMPDIR=" + tmpd,
+		"TEAMUP_DEPLOY_NOTIFY_BIN=" + notifyBin,
+		"FAKE_SITE_CODE=" + o.siteCode,
+		"REAL_CURL=" + realTool(t, "curl"),
 		"TMPDIR=" + work,
 	}
 	cmd.Dir = work
@@ -338,7 +397,9 @@ func TestRemoteReportsNotKnowingWhetherAnybodyIsInACall(t *testing.T) {
 	}
 }
 
-func TestRemoteNotHealthyIsExit5AndReported(t *testing.T) {
+// Owner decision of 25 December 2026: a version that is not reported healthy
+// in time ends with 5, says so, and does not post deploy.failed by itself.
+func TestRemoteNotHealthyIsExit5AndPostsNothingItself(t *testing.T) {
 	t.Parallel()
 	feed := newFakeFeed(t)
 	code, r := runRemote(t, serverOpts{feed: feed, healthy: "no"})
@@ -348,13 +409,121 @@ func TestRemoteNotHealthyIsExit5AndReported(t *testing.T) {
 	if got := doneMarker(t, r); got != "5" {
 		t.Errorf("finished marker %q", got)
 	}
+	if n := len(feed.Hits()); n != 0 {
+		t.Errorf("the laptop checks the site and decides; the server posted %d reports", n)
+	}
+}
+
+func TestRemoteBookedSlowButSiteUpReportsDone(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	code, r := runRemote(t, serverOpts{feed: feed, healthy: "no", booked: true, domain: "teamup.example.test", siteCode: "200"})
+	if code != 5 {
+		t.Fatalf("exit %d, it still says 5", code)
+	}
+	if got := doneMarker(t, r); got != "5" {
+		t.Errorf("finished marker %q", got)
+	}
 	hits := feed.Hits()
 	if len(hits) != 1 {
 		t.Fatalf("reports: %d", len(hits))
 	}
 	m := hits[0].JSON(t)
-	if m["event"] != "deploy.failed" || !strings.Contains(m["text"].(string), "did not become healthy") {
+	text, _ := m["text"].(string)
+	if m["event"] != "deploy.done" || !strings.Contains(text, "slow to start") || !strings.Contains(text, "Add the thing") {
 		t.Errorf("report: %v", m)
+	}
+	log, _ := os.ReadFile(filepath.Join(r.state, "curl.log"))
+	if !strings.Contains(string(log), "teamup.example.test/healthz") {
+		t.Errorf("the server should check the site's /healthz itself:\n%s", log)
+	}
+}
+
+func TestRemoteBookedSlowRollbackSiteUpReportsRollbackDone(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	code, _ := runRemote(t, serverOpts{feed: feed, healthy: "no", booked: true, rollback: "1", domain: "teamup.example.test"})
+	if code != 5 {
+		t.Fatalf("exit %d", code)
+	}
+	m := feed.Hits()[0].JSON(t)
+	if m["event"] != "rollback.done" || !strings.Contains(m["text"].(string), "slow to start") {
+		t.Errorf("report: %v", m)
+	}
+}
+
+func TestRemoteBookedSlowAndSiteDownReportsFailed(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	code, _ := runRemote(t, serverOpts{feed: feed, healthy: "no", booked: true, domain: "teamup.example.test", siteCode: "502"})
+	if code != 5 {
+		t.Fatalf("exit %d", code)
+	}
+	hits := feed.Hits()
+	if len(hits) != 1 {
+		t.Fatalf("reports: %d", len(hits))
+	}
+	m := hits[0].JSON(t)
+	text, _ := m["text"].(string)
+	if m["event"] != "deploy.failed" || !strings.Contains(text, "did not become healthy") || !strings.Contains(text, "did not answer") {
+		t.Errorf("report: %v", m)
+	}
+}
+
+func TestRemoteBookedWithoutADomainChecksLocalhost(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	_, r := runRemote(t, serverOpts{feed: feed, healthy: "no", booked: true})
+	log, _ := os.ReadFile(filepath.Join(r.state, "curl.log"))
+	if !strings.Contains(string(log), "localhost/healthz") && !strings.Contains(string(log), "127.0.0.1/healthz") {
+		t.Errorf("no domain: the server checks itself:\n%s", log)
+	}
+	if hits := feed.Hits(); len(hits) != 1 || hits[0].JSON(t)["event"] != "deploy.done" {
+		t.Errorf("reports: %v", hits)
+	}
+}
+
+func TestRemoteHealthyDoesNotCheckTheSiteItself(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	_, r := runRemote(t, serverOpts{feed: feed, booked: true, domain: "teamup.example.test"})
+	if _, err := os.Stat(filepath.Join(r.state, "curl.log")); err == nil {
+		t.Error("a healthy deploy needs no extra site check")
+	}
+}
+
+// The report command is run as the deploy user, who has sudo: it must not be
+// something another local user can plant or swap.
+func TestRemoteRefusesAReportCommandThatIsASymlink(t *testing.T) {
+	t.Parallel()
+	for name, o := range map[string]serverOpts{
+		"command":   {symlink: true},
+		"directory": {badDir: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o.feed = newFakeFeed(t)
+			code, r := runRemote(t, o)
+			if code != 0 {
+				t.Fatalf("exit %d: the deploy itself is unaffected", code)
+			}
+			if got := doneMarker(t, r); got != "0" {
+				t.Errorf("finished marker %q", got)
+			}
+			if n := len(o.feed.Hits()); n != 0 {
+				t.Errorf("a symlinked report command must not run, but %d reports were sent", n)
+			}
+		})
+	}
+}
+
+func TestRemoteReportCommandDefaultsToTheDeployUsersHomeNotTmp(t *testing.T) {
+	t.Parallel()
+	script := remoteScript(t)
+	if strings.Contains(script, "/tmp/teamup-notify") {
+		t.Error("the report command must not live at a fixed path in /tmp")
+	}
+	if !strings.Contains(script, `NOTIFY_BIN="${TEAMUP_DEPLOY_NOTIFY_BIN:-$HOME/`) {
+		t.Error("the report command should default to a path under the deploy user's home")
 	}
 }
 
@@ -374,7 +543,7 @@ func TestRemoteAnyOtherFailureIsReported(t *testing.T) {
 func TestRemoteFailedRollbackSaysSo(t *testing.T) {
 	t.Parallel()
 	feed := newFakeFeed(t)
-	code, _ := runRemote(t, serverOpts{feed: feed, healthy: "no", rollback: "1"})
+	code, _ := runRemote(t, serverOpts{feed: feed, healthy: "no", rollback: "1", booked: true, domain: "teamup.example.test", siteCode: "502"})
 	if code != 5 {
 		t.Fatalf("exit %d", code)
 	}
@@ -392,7 +561,7 @@ func TestRemoteReportingNeverChangesTheExitCode(t *testing.T) {
 		want int
 	}{
 		"500 on success":    {serverOpts{feed: newFakeFeed(t, 500)}, 0},
-		"500 on failure":    {serverOpts{feed: newFakeFeed(t, 500), healthy: "no"}, 5},
+		"500 on failure":    {serverOpts{feed: newFakeFeed(t, 500), healthy: "no", booked: true, siteCode: "502"}, 5},
 		"404 on success":    {serverOpts{feed: newFakeFeed(t, 404)}, 0},
 		"no answer":         {serverOpts{feedURL: "http://127.0.0.1:1/api/hooks/x"}, 0},
 		"no answer failing": {serverOpts{feedURL: "http://127.0.0.1:1/api/hooks/x", calls: "x"}, 3},
@@ -433,7 +602,7 @@ case "$cmd" in
     [ -z "$FAKE_DOMAIN" ] || printf 'TEAMUP_DOMAIN=%s\n' "$FAKE_DOMAIN" ;;
   *"cat /tmp/teamup-deploy.done"*) echo "${FAKE_DONE_RC:-0}" ;;
   *"cat /tmp/teamup-deploy.log"*) echo "log line" ;;
-  *"cat > /tmp/teamup-notify"*) cat > "$FAKE_STATE/notify-copy" ;;
+  *'cat > "$d/teamup-notify"'*) cat > "$FAKE_STATE/notify-copy" ;;
   *'cat > $HOME/.teamup-deploy-notify.env'*) cat > "$FAKE_STATE/notify-env" ;;
   *) [ -t 0 ] || cat > /dev/null ;;
 esac
@@ -656,8 +825,14 @@ func TestLaptopReportsABookedDeploy(t *testing.T) {
 			t.Errorf("%q is in an ssh command line:\n%s", secret, log)
 		}
 	}
-	if !strings.Contains(log, "umask 077") || !strings.Contains(log, "chmod 600") || !strings.Contains(log, "chmod 700 /tmp/teamup-notify") {
+	if !strings.Contains(log, "umask 077") || !strings.Contains(log, "chmod 600") || !strings.Contains(log, `chmod 700 "$d/teamup-notify"`) || !strings.Contains(log, "mkdir -p -m 700") {
 		t.Errorf("the files should be private:\n%s", log)
+	}
+	if strings.Contains(log, "/tmp/teamup-notify") {
+		t.Errorf("the report command must not be at a fixed path in /tmp:\n%s", log)
+	}
+	if !strings.Contains(log, `-L "$d"`) {
+		t.Errorf("a symlinked directory must be refused:\n%s", log)
 	}
 	// The server-side script gets whether it is a rollback and what ran before.
 	if !strings.Contains(log, "'0' 'old5678' 'Second change'") {
@@ -719,7 +894,7 @@ func TestLaptopWithoutAFeedReportsNothingAndRemovesTheOldOne(t *testing.T) {
 	if _, ok := l.stateFile("notify-env"); ok {
 		t.Error("nothing is written on the server")
 	}
-	if !strings.Contains(l.sshLog(t), "rm -f /tmp/teamup-notify $HOME/.teamup-deploy-notify.env") {
+	if !strings.Contains(l.sshLog(t), "rm -rf $HOME/.teamup-deploy-notify.d $HOME/.teamup-deploy-notify.env") {
 		t.Errorf("an address left by an earlier deploy must be removed:\n%s", l.sshLog(t))
 	}
 }
@@ -765,12 +940,86 @@ func TestLaptopSaysNothingWhenTheServerSideFailed(t *testing.T) {
 	t.Parallel()
 	feed := newFakeFeed(t)
 	l := newLaptop(t, feed)
-	code, out := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "5"}, "--now")
-	if code == 0 || !strings.Contains(out, "ended with 5") {
+	code, out := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "4", domain: "teamup.example.test"}, "--now")
+	if code == 0 || !strings.Contains(out, "ended with 4") || strings.Contains(out, "Checking https") {
 		t.Errorf("exit %d: %s", code, out)
 	}
 	if n := len(feed.Hits()); n != 0 {
 		t.Errorf("the server reports its own failure; the laptop sent %d", n)
+	}
+}
+
+// Owner decision of 25 December 2026: exit 5 (not reported healthy in time)
+// does not end the laptop's run; the site check decides.
+func TestLaptopSlowButSiteUpReportsDoneAndExitsZero(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	l := newLaptop(t, feed)
+	code, out := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "5", domain: "teamup.example.test"}, "--now")
+	if code != 0 {
+		t.Fatalf("exit %d: the site answers, so the deploy is done: %s", code, out)
+	}
+	if !strings.Contains(out, "Deployed "+l.short(1)) {
+		t.Errorf("output: %s", out)
+	}
+	hits := feed.Hits()
+	if len(hits) != 1 {
+		t.Fatalf("reports: %d", len(hits))
+	}
+	m := hits[0].JSON(t)
+	text, _ := m["text"].(string)
+	if m["event"] != "deploy.done" || !strings.Contains(text, "slow to start") || !strings.Contains(text, "Second change") || m["version"] != l.short(1) {
+		t.Errorf("report: %v", m)
+	}
+}
+
+func TestLaptopSlowRollbackSiteUpReportsRollbackDone(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	l := newLaptop(t, feed)
+	code, _ := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "5", domain: "teamup.example.test"}, "--now", "--ref", l.commits[0])
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	hits := feed.Hits()
+	if len(hits) != 1 {
+		t.Fatalf("reports: %d", len(hits))
+	}
+	if m := hits[0].JSON(t); m["event"] != "rollback.done" || !strings.Contains(m["text"].(string), "slow to start") {
+		t.Errorf("report: %v", m)
+	}
+}
+
+func TestLaptopSlowAndSiteDownReportsFailed(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	l := newLaptop(t, feed)
+	code, _ := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "5", domain: "teamup.example.test", siteCode: "502"}, "--now")
+	if code == 0 {
+		t.Fatal("slow and not answering is a failed deploy")
+	}
+	hits := feed.Hits()
+	if len(hits) != 1 {
+		t.Fatalf("reports: %d", len(hits))
+	}
+	m := hits[0].JSON(t)
+	text, _ := m["text"].(string)
+	if m["event"] != "deploy.failed" || !strings.Contains(text, "did not become healthy") || !strings.Contains(text, "did not answer") {
+		t.Errorf("report: %v", m)
+	}
+}
+
+func TestLaptopSlowWithNoSiteToCheckReportsFailed(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t)
+	l := newLaptop(t, feed)
+	code, _ := l.run(t, laptopOpts{notifyURL: feed.URL + laptopFeedPath, doneRC: "5"}, "--now")
+	if code == 0 {
+		t.Fatal("nothing to check the site with: not healthy stays a failure")
+	}
+	hits := feed.Hits()
+	if len(hits) != 1 || hits[0].JSON(t)["event"] != "deploy.failed" {
+		t.Errorf("reports: %v", hits)
 	}
 }
 

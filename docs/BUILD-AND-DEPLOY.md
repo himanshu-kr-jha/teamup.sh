@@ -130,7 +130,11 @@ What `scripts/deploy.sh` does:
    On 16 November a deploy during a call made a shared screen stutter and voices break: building the image took both of the server's CPUs from the call server for four minutes, and the restart made everybody reconnect at once.
 7. Runs `./backup.sh` if the server has one, unless you pass `--no-backup`; builds the image on the server only if none was downloaded; starts it (migrations first, the server only if they pass); then reloads nginx, which lets open connections finish where a restart dropped them.
 8. Waits for the server to report healthy, then checks `/`, `/healthz` and `/api/status` answer over HTTPS.
-   A server that never becomes healthy ends the deploy with exit code 5 on the server and says so, where it used to count as done.
+   A server that is not reported healthy in time ends the server side with exit code 5 and says so, where it used to count as done.
+   Exit 5 does not decide the deploy on its own, because a slow start is often a working site: your laptop runs the same site check anyway.
+   If the site answers, the deploy counts as done (the report says it was slow to start) and the command exits 0; if not, it is failed and the command exits non-zero.
+   A deploy booked for the window has no laptop to check, so the server curls the site's `/healthz` itself (through the configured domain, or through its own address when there is none) before deciding.
+   Any other non-zero exit of the server side still stops the command at once, without the site check.
 9. Tells a feed in TeamUp how it went, when `.deploy.env` names one (see the next section).
 
 The long part runs on the server under `nohup`, so a dropped ssh connection does not stop a deploy halfway.
@@ -185,11 +189,12 @@ What is reported, and by whom:
 | Event | When | Sent by |
 | --- | --- | --- |
 | `deploy.booked` | a deploy asked for outside the window is booked; the text says when, and that it is a rollback when it is one | your laptop, once the booking succeeded |
-| `deploy.done` | the server side ended well, and the commit is the latest `main` | the server |
-| `rollback.done` | the same, when `--ref` deployed an earlier commit of `main` | the server |
-| `deploy.failed` | the server side ended any other way, with the reason; or the site did not answer afterwards | the server; your laptop for the site check |
+| `deploy.done` | the server side ended well, and the commit is the latest `main`; or it ended with 5 (slow to start) and the site answers | the server; your laptop (or, for a booked deploy, the server) after a slow start |
+| `rollback.done` | the same, when `--ref` deployed an earlier commit of `main` | the same |
+| `deploy.failed` | the server side ended any other way, with the reason; or the site did not answer afterwards, including after a slow start | the server; your laptop for the site check |
 
-The reasons the server gives are: it could not tell whether anybody was in a call, people were still in calls after the wait and nothing was changed, the new version did not become healthy, or the exit code and where its log is.
+The reasons the server gives are: it could not tell whether anybody was in a call, people were still in calls after the wait and nothing was changed, or the exit code and where its log is.
+A new version that was not reported healthy in time is failed only when the site check fails too, and the reason then says both.
 Failures and rollbacks notify the channel's members on their phones; the others only post.
 
 Nothing is posted while a deploy waits for calls to end, and nothing for `--check`.
@@ -197,9 +202,11 @@ A report that cannot be sent never fails a deploy and never holds it up for more
 
 How it works, so you can trust it:
 
-- Your laptop copies its own `scripts/teamup-notify` to `/tmp/teamup-notify` on the server (mode 700) and writes the feed's address and key to `~/.teamup-deploy-notify.env` there (mode 600).
+- Your laptop copies its own `scripts/teamup-notify` to `~/.teamup-deploy-notify.d/teamup-notify` on the server, a directory only the deploy user can write (mode 700; a symlink found there is removed, not followed), and writes the feed's address and key to `~/.teamup-deploy-notify.env` there (mode 600).
   Both travel through ssh's standard input, never in a command line.
   Your laptop's copy is used, so a rollback to a commit older than the command still reports.
+  The command is never put in `/tmp`, where another local user could plant or swap it and have it run as the deploy user, who has `sudo`.
+  The server's script runs it only when it and its directory belong to the deploy user, are not symlinks and are not writable by anybody else.
 - A deploy without `TEAMUP_DEPLOY_NOTIFY_URL` removes that file, so an old address never reports a later deploy.
 - The server's script reports from its exit trap, after it has written `/tmp/teamup-deploy.done`.
   Each report has an id made of the commit, the event and the start time, so a repeat never posts twice.
