@@ -433,6 +433,27 @@ func TestABotMessageCannotBeEditedAndChannelAdminsMayDeleteItAnyTime(t *testing.
 	}
 }
 
+// An organization admin's power over a feed's messages ends at their own
+// organization: another organization's bot message is not found, and stays.
+func TestAnOrganizationAdminCannotDeleteAnotherOrganizationsBotMessage(t *testing.T) {
+	w := newBotWorld(t)
+	ctx := context.Background()
+	msg, _ := w.post(t, BotPost{})
+	elsewhere := testsupport.SeedOrg(t, w.pool)
+
+	err := w.svc.DeleteMessageAs(ctx, msg.ID, elsewhere.OwnerID, true)
+	if !errors.Is(err, apperrors.ErrNotFound) {
+		t.Errorf("another organization's admin: want not found, got %v", err)
+	}
+	var deleted bool
+	if err := w.pool.QueryRow(ctx, `SELECT deleted_at IS NOT NULL FROM messages WHERE id = $1`, msg.ID).Scan(&deleted); err != nil {
+		t.Fatal(err)
+	}
+	if deleted {
+		t.Error("another organization's admin deleted the bot message")
+	}
+}
+
 func TestForwardingABotMessageSendsItsSummaryAsAnOrdinaryMessage(t *testing.T) {
 	w := newBotWorld(t)
 	ctx := context.Background()

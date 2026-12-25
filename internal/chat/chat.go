@@ -633,6 +633,22 @@ func (s *Service) getMessageOwner(ctx context.Context, id uuid.UUID) (owner uuid
 	return owner, createdAt, nil
 }
 
+// inMessageOrg reports whether the user belongs to the organization the
+// message was written in.
+func (s *Service) inMessageOrg(ctx context.Context, messageID, userID uuid.UUID) bool {
+	var ok bool
+	err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM messages m JOIN users u ON u.org_id = m.org_id
+			WHERE m.id = $1 AND u.id = $2)
+	`, messageID, userID).Scan(&ok)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("message organization check failed")
+		return false
+	}
+	return ok
+}
+
 // IsChannelAdmin reports whether the user owns or administers the channel.
 func (s *Service) IsChannelAdmin(ctx context.Context, channelID, userID uuid.UUID) bool {
 	var ok bool
@@ -2392,10 +2408,17 @@ func (s *Service) DeleteMessage(ctx context.Context, messageID, userID uuid.UUID
 // wrote, is deleted by the channel's admins and organization admins
 // (isOrgAdmin) at any time: the window is about taking back what people said,
 // and a busy feed's noise is not that.
+//
+// Organization admin is a power within the caller's own organization: another
+// organization's message is not found, whoever asks, so a message id seen
+// elsewhere tells nothing and can be deleted by nobody outside it.
 func (s *Service) DeleteMessageAs(ctx context.Context, messageID, userID uuid.UUID, isOrgAdmin bool) error {
 	owner, createdAt, err := s.getMessageOwner(ctx, messageID)
 	if err != nil {
 		return err
+	}
+	if !s.inMessageOrg(ctx, messageID, userID) {
+		return apperrors.ErrNotFound
 	}
 	if !owner.Valid {
 		if !isOrgAdmin && !s.isChannelAdmin(ctx, messageID, userID) {
