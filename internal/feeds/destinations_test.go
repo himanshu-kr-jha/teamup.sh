@@ -253,7 +253,6 @@ func TestWhoMayAddADestination(t *testing.T) {
 	}
 }
 
-
 func TestRemovingADestinationKeepsTheRestAndAtLeastOne(t *testing.T) {
 	w := newWorld(t)
 	other := testsupport.SeedChannel(t, w.pool, w.org, "oncall-"+uuid.NewString()[:6], w.org.OwnerID, w.member.UserID)

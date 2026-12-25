@@ -146,18 +146,18 @@ type Feed struct {
 	Destinations []FeedDestination `json:"destinations"`
 	// CanManage says whether the asker may edit the feed, test it, read its
 	// events, replace its URL, delete it and add destinations.
-	CanManage bool `json:"canManage"`
-	Project     string      `json:"project"`
-	Events      []string    `json:"events"`
-	Filters     Filters     `json:"filters"`
-	Personal    bool        `json:"personal"`
-	Verify      Verify      `json:"verify"`
-	URLHint     string      `json:"urlHint"`
-	CreatedBy   *Person     `json:"createdBy"`
-	CreatedAt   time.Time   `json:"createdAt"`
-	UpdatedAt   time.Time   `json:"updatedAt"`
-	LastEventAt *time.Time  `json:"lastEventAt"`
-	FailedCount int         `json:"failedCount"`
+	CanManage   bool       `json:"canManage"`
+	Project     string     `json:"project"`
+	Events      []string   `json:"events"`
+	Filters     Filters    `json:"filters"`
+	Personal    bool       `json:"personal"`
+	Verify      Verify     `json:"verify"`
+	URLHint     string     `json:"urlHint"`
+	CreatedBy   *Person    `json:"createdBy"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	LastEventAt *time.Time `json:"lastEventAt"`
+	FailedCount int        `json:"failedCount"`
 	// Repository is what a GitHub or Bitbucket feed reads: null for every
 	// repository of the connection, and for feeds of other sources.
 	Repository *CodeRepository `json:"repository"`
@@ -208,9 +208,9 @@ type CreateInput struct {
 	Destination  DestinationInput   `json:"destination"`
 	Destinations []DestinationInput `json:"destinations"`
 	Project      *string            `json:"project"`
-	Events      []string         `json:"events"`
-	Filters     *Filters         `json:"filters"`
-	Verify      *VerifyInput     `json:"verify"`
+	Events       []string           `json:"events"`
+	Filters      *Filters           `json:"filters"`
+	Verify       *VerifyInput       `json:"verify"`
 	// Source is webhook (the default), gitlab, github or bitbucket.
 	Source string `json:"source"`
 	// RepositoryID is a GitHub or Bitbucket feed's repository; '' for every one.
