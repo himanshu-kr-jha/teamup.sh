@@ -41,6 +41,9 @@ func TestFiltersAllow(t *testing.T) {
 	passed := Card{Event: "build.done", Status: StatusSuccess, Environment: "staging", Branch: "release/1.2", Project: "web"}
 	rollback := Card{Event: "rollback.done", Status: StatusSuccess, Alert: true}
 	bare := Card{Event: "image.pushed", Status: StatusSuccess}
+	// A pull request, and its checks, name the branch it comes from; it goes into Base.
+	intoMain := Card{Event: "pull.opened", Branch: "feature/x", Code: &Code{Number: 12, Head: "feature/x", Base: "main"}}
+	mrPipeline := Card{Event: "build.done", Branch: "refs/merge-requests/3/head", Code: &Code{Number: 3, Head: "feature/y", Base: "main"}}
 
 	for _, c := range []struct {
 		name string
@@ -60,6 +63,10 @@ func TestFiltersAllow(t *testing.T) {
 		{"branch glob", Filters{Branches: []string{"main", "release/*"}}, passed, true},
 		{"branch is case sensitive", Filters{Branches: []string{"MAIN"}}, failed, false},
 		{"no branch is out", Filters{Branches: []string{"*"}}, bare, false},
+		{"a pull request into the branch", Filters{Branches: []string{"main"}}, intoMain, true},
+		{"a pull request from the branch", Filters{Branches: []string{"feature/*"}}, intoMain, true},
+		{"a pull request between other branches is out", Filters{Branches: []string{"release/*"}}, intoMain, false},
+		{"a merge request's pipeline, by its target", Filters{Branches: []string{"main"}}, mrPipeline, true},
 		{"project ignores case", Filters{Projects: []string{"billing-api"}}, failed, true},
 		{"another project is out", Filters{Projects: []string{"billing-api"}}, passed, false},
 		{"all filters must pass", Filters{FailuresOnly: true, Environments: []string{"production"}, Branches: []string{"main"}, Projects: []string{"billing-api"}}, failed, true},

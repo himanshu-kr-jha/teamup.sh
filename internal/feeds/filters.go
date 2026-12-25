@@ -15,6 +15,8 @@ type Filters struct {
 	// Environments are equal ignoring case.
 	Environments []string `json:"environments"`
 	// Branches are globs, case-sensitive: * is any run of characters, ? one.
+	// A card passes when its branch, or its pull request's source or target
+	// branch, matches.
 	Branches []string `json:"branches"`
 	// Projects are equal ignoring case.
 	Projects []string `json:"projects"`
@@ -42,22 +44,35 @@ func (f Filters) Allows(c Card) bool {
 	if len(f.Projects) > 0 && !anyFold(f.Projects, c.Project) {
 		return false
 	}
-	if len(f.Branches) > 0 {
-		if c.Branch == "" {
-			return false
-		}
-		matched := false
-		for _, p := range f.Branches {
-			if globMatch(p, c.Branch) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
-		}
+	if len(f.Branches) > 0 && !anyGlob(f.Branches, cardBranches(c)) {
+		return false
 	}
 	return true
+}
+
+// cardBranches are the branches a card is about: its own, and for a pull
+// request (and its checks, which name the branch it comes from, or a ref of
+// the merge request's own) the branches it goes from and into.
+func cardBranches(c Card) []string {
+	out := []string{c.Branch}
+	if c.Code != nil {
+		out = append(out, c.Code.Head, c.Code.Base)
+	}
+	return out
+}
+
+func anyGlob(patterns, branches []string) bool {
+	for _, b := range branches {
+		if b == "" {
+			continue
+		}
+		for _, p := range patterns {
+			if globMatch(p, b) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func anyFold(list []string, s string) bool {
