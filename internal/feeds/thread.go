@@ -35,9 +35,10 @@ type openThread struct {
 // event of a conversation is placed at a time, across every replica, so two
 // events of one change at once never both start a thread.
 //
-// A retry after a post that went through posts nothing again: the message is
-// found by its id, and what was left undone after it (recording the thread,
-// moving the badge) is done then.
+// The message, its thread and the badge it moves are written in one
+// transaction, so a root is never there without its thread: the change's
+// next event would start another. What the conversation is shown, live, and
+// any alert, go out once it is committed.
 func (s *Service) postInThread(ctx context.Context, p chat.BotPost, card Card, test bool) error {
 	keys := ThreadKeys(card)
 	if test || len(keys) == 0 {
@@ -56,6 +57,7 @@ func (s *Service) postInThread(ctx context.Context, p chat.BotPost, card Card, t
 	}
 	now := s.now()
 
+	var announce []func()
 	root, posted, err := s.alreadyPosted(ctx, tx, p.ID)
 	if err != nil {
 		return err
@@ -70,9 +72,11 @@ func (s *Service) postInThread(ctx context.Context, p chat.BotPost, card Card, t
 			root = thread.root
 			p.ReplyTo = &root
 		}
-		if _, _, err := s.chat.PostBotMessage(ctx, p); err != nil {
+		_, _, shown, err := s.chat.PostBotMessageTx(ctx, tx, p)
+		if err != nil {
 			return err
 		}
+		announce = append(announce, shown)
 	}
 
 	var threadID uuid.UUID
@@ -85,7 +89,7 @@ func (s *Service) postInThread(ctx context.Context, p chat.BotPost, card Card, t
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The thread's first message is gone for good: there is nothing to
 		// record the event under, and it is posted.
-		return tx.Commit(ctx)
+		return commitAndAnnounce(ctx, tx, announce)
 	}
 	if err != nil {
 		return fmt.Errorf("record thread: %w", err)
@@ -99,12 +103,22 @@ func (s *Service) postInThread(ctx context.Context, p chat.BotPost, card Card, t
 		return fmt.Errorf("record thread keys: %w", err)
 	}
 	if root != p.ID {
-		if err := s.followChange(ctx, tx, root); err != nil {
+		moved, err := s.followChange(ctx, tx, root)
+		if err != nil {
 			return err
 		}
+		announce = append(announce, moved)
 	}
+	return commitAndAnnounce(ctx, tx, announce)
+}
+
+// commitAndAnnounce commits, and then shows what was written.
+func commitAndAnnounce(ctx context.Context, tx pgx.Tx, announce []func()) error {
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("place in thread: %w", err)
+	}
+	for _, a := range announce {
+		a()
 	}
 	return nil
 }
@@ -193,14 +207,15 @@ func (s *Service) findThread(ctx context.Context, tx pgx.Tx, channelID uuid.UUID
 
 // followChange works the thread's badge out again from all its events, and
 // moves the first message's badge when it changed.
-func (s *Service) followChange(ctx context.Context, tx pgx.Tx, root uuid.UUID) error {
+func (s *Service) followChange(ctx context.Context, tx pgx.Tx, root uuid.UUID) (announce func(), err error) {
+	nothing := func() {}
 	rows, err := tx.Query(ctx, `
 		SELECT id, card FROM messages
 		WHERE (id = $1 OR reply_to = $1) AND kind = 'bot' AND deleted_at IS NULL AND card IS NOT NULL
 		ORDER BY created_at, id
 	`, root)
 	if err != nil {
-		return fmt.Errorf("read thread: %w", err)
+		return nothing, fmt.Errorf("read thread: %w", err)
 	}
 	var cards []Card
 	var rootCard json.RawMessage
@@ -209,7 +224,7 @@ func (s *Service) followChange(ctx context.Context, tx pgx.Tx, root uuid.UUID) e
 		var raw json.RawMessage
 		if err := rows.Scan(&id, &raw); err != nil {
 			rows.Close()
-			return fmt.Errorf("scan thread: %w", err)
+			return nothing, fmt.Errorf("scan thread: %w", err)
 		}
 		var c Card
 		if json.Unmarshal(raw, &c) != nil {
@@ -222,33 +237,34 @@ func (s *Service) followChange(ctx context.Context, tx pgx.Tx, root uuid.UUID) e
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read thread: %w", err)
+		return nothing, fmt.Errorf("read thread: %w", err)
 	}
 	if rootCard == nil {
-		return nil // the first message is gone: nothing to show a badge on
+		return nothing, nil // the first message is gone: nothing to show a badge on
 	}
 
 	// The root's card as stored, with only its badge replaced, so a field this
 	// version does not know survives.
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(rootCard, &fields); err != nil {
-		return nil
+		return nothing, nil
 	}
 	change := ChangeOf(cards)
 	if change == nil {
-		return nil
+		return nothing, nil
 	}
 	encoded, err := json.Marshal(change)
 	if err != nil {
-		return fmt.Errorf("encode change: %w", err)
+		return nothing, fmt.Errorf("encode change: %w", err)
 	}
 	fields["change"] = encoded
 	updated, err := json.Marshal(fields)
 	if err != nil {
-		return fmt.Errorf("encode card: %w", err)
+		return nothing, fmt.Errorf("encode card: %w", err)
 	}
-	if _, err := s.chat.UpdateBotCard(ctx, root, updated); err != nil {
-		return fmt.Errorf("move the thread's badge: %w", err)
+	_, shown, err := s.chat.UpdateBotCardTx(ctx, tx, root, updated)
+	if err != nil {
+		return nothing, fmt.Errorf("move the thread's badge: %w", err)
 	}
-	return nil
+	return shown, nil
 }

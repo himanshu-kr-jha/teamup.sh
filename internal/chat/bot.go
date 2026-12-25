@@ -82,30 +82,53 @@ func botToProtocol(b *BotSender) *protocol.BotSender {
 	return out
 }
 
+// dbtx is the pool, or a transaction a caller holds.
+type dbtx interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 // PostBotMessage writes a bot message, shows it live in the conversation,
 // and, for an alert, notifies its members. created is false when a message
 // with p.ID already exists; then nothing is broadcast or notified, and the
 // message returned is the one already there.
 func (s *Service) PostBotMessage(ctx context.Context, p BotPost) (*Message, bool, error) {
+	msg, created, announce, err := s.postBot(ctx, s.db, p)
+	if err == nil {
+		announce()
+	}
+	return msg, created, err
+}
+
+// PostBotMessageTx is PostBotMessage inside the caller's transaction, so the
+// message is there exactly when what the caller records beside it is.
+// Nothing is shown or notified until the caller calls announce, which it
+// does once the transaction is committed, and not at all when it is not.
+func (s *Service) PostBotMessageTx(ctx context.Context, tx pgx.Tx, p BotPost) (msg *Message, created bool, announce func(), err error) {
+	return s.postBot(ctx, tx, p)
+}
+
+func (s *Service) postBot(ctx context.Context, q dbtx, p BotPost) (*Message, bool, func(), error) {
+	nothing := func() {}
 	if p.ID == uuid.Nil {
-		return nil, false, apperrors.New(apperrors.CodeValidation, "a bot message needs an id")
+		return nil, false, nothing, apperrors.New(apperrors.CodeValidation, "a bot message needs an id")
 	}
 	sender := strings.TrimSpace(p.SenderName)
 	if sender == "" {
-		return nil, false, apperrors.New(apperrors.CodeValidation, "a bot message needs a name to be shown from")
+		return nil, false, nothing, apperrors.New(apperrors.CodeValidation, "a bot message needs a name to be shown from")
 	}
 	if utf8.RuneCountInString(sender) > MaxSenderName {
 		sender = string([]rune(sender)[:MaxSenderName])
 	}
 	content := sentinelStripper.Replace(p.Content)
 	if err := checkLength(content); err != nil {
-		return nil, false, err
+		return nil, false, nothing, err
 	}
 	replyTo := p.ReplyTo
 	if replyTo != nil {
-		root, err := s.threadRootFor(ctx, p.ChannelID, *replyTo)
+		root, err := threadRootIn(ctx, q, p.ChannelID, *replyTo)
 		if err != nil {
-			return nil, false, err
+			return nil, false, nothing, err
 		}
 		replyTo = &root
 	}
@@ -125,7 +148,7 @@ func (s *Service) PostBotMessage(ctx context.Context, p BotPost) (*Message, bool
 	var createdAt *time.Time
 	var orgID uuid.UUID
 	var channelType, channelName string
-	err := s.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		WITH target AS (
 			SELECT c.org_id, c.type, COALESCE(c.name, '') AS name
 			FROM channels c WHERE c.id = $2 AND c.deleted_at IS NULL
@@ -142,13 +165,13 @@ func (s *Service) PostBotMessage(ctx context.Context, p BotPost) (*Message, bool
 		Scan(&createdAt, &orgID, &channelType, &channelName)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, false, apperrors.New(apperrors.CodeNotFound, "channel not found")
+			return nil, false, nothing, apperrors.New(apperrors.CodeNotFound, "channel not found")
 		}
-		return nil, false, fmt.Errorf("post bot message: %w", err)
+		return nil, false, nothing, fmt.Errorf("post bot message: %w", err)
 	}
 	if createdAt == nil {
-		existing, err := s.loadMessage(ctx, p.ID)
-		return existing, false, err
+		existing, err := loadMessageIn(ctx, q, p.ID)
+		return existing, false, nothing, err
 	}
 
 	msg := &Message{
@@ -164,20 +187,22 @@ func (s *Service) PostBotMessage(ctx context.Context, p BotPost) (*Message, bool
 		Reactions:   map[string][]string{},
 		CreatedAt:   *createdAt,
 	}
-	if s.broadcaster != nil {
-		// Nobody wrote it, so nobody is left out.
-		s.broadcaster.BroadcastToChannel(p.ChannelID.String(), protocol.NewMessage(
-			protocol.TypeChatMessage, protocol.ChatMessagePayload{Message: s.messageToData(msg)},
-		), "")
-	}
-	if p.Alert != nil {
-		title := "#" + channelName + ": " + p.Alert.Title
-		if channelType == FeedChannelType {
-			title = sender + ": " + p.Alert.Title
+	announce := func() {
+		if s.broadcaster != nil {
+			// Nobody wrote it, so nobody is left out.
+			s.broadcaster.BroadcastToChannel(p.ChannelID.String(), protocol.NewMessage(
+				protocol.TypeChatMessage, protocol.ChatMessagePayload{Message: s.messageToData(msg)},
+			), "")
 		}
-		s.notifyAlert(ctx, orgID, msg, title, p.Alert.Body)
+		if p.Alert != nil {
+			title := "#" + channelName + ": " + p.Alert.Title
+			if channelType == FeedChannelType {
+				title = sender + ": " + p.Alert.Title
+			}
+			s.notifyAlert(ctx, orgID, msg, title, p.Alert.Body)
+		}
 	}
-	return msg, true, nil
+	return msg, true, announce, nil
 }
 
 // notifyAlert tells everybody in the conversation who has not turned its
@@ -228,34 +253,50 @@ func (s *Service) notifyAlert(ctx context.Context, orgID uuid.UUID, msg *Message
 // message that is not a bot message, was deleted, or already shows this card
 // is left as it is: changed is false, and nothing is broadcast.
 func (s *Service) UpdateBotCard(ctx context.Context, messageID uuid.UUID, card json.RawMessage) (bool, error) {
+	changed, announce, err := s.updateBotCard(ctx, s.db, messageID, card)
+	if err == nil {
+		announce()
+	}
+	return changed, err
+}
+
+// UpdateBotCardTx is UpdateBotCard inside the caller's transaction; as with
+// PostBotMessageTx, the caller calls announce once it is committed.
+func (s *Service) UpdateBotCardTx(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, card json.RawMessage) (changed bool, announce func(), err error) {
+	return s.updateBotCard(ctx, tx, messageID, card)
+}
+
+func (s *Service) updateBotCard(ctx context.Context, q dbtx, messageID uuid.UUID, card json.RawMessage) (bool, func(), error) {
+	nothing := func() {}
 	if !json.Valid(card) {
-		return false, apperrors.New(apperrors.CodeValidation, "a card is JSON")
+		return false, nothing, apperrors.New(apperrors.CodeValidation, "a card is JSON")
 	}
 	var channelID uuid.UUID
-	err := s.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		UPDATE messages SET card = $2
 		WHERE id = $1 AND kind = 'bot' AND deleted_at IS NULL AND card IS DISTINCT FROM $2::jsonb
 		RETURNING channel_id
 	`, messageID, card).Scan(&channelID)
 	if err == pgx.ErrNoRows {
-		return false, nil
+		return false, nothing, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("update bot card: %w", err)
+		return false, nothing, fmt.Errorf("update bot card: %w", err)
 	}
-	if s.broadcaster != nil {
-		s.broadcaster.BroadcastToChannel(channelID.String(), protocol.NewMessage(protocol.TypeChatCard, protocol.ChatCardPayload{
-			ChannelID: channelID.String(),
-			MessageID: messageID.String(),
-			Card:      card,
-		}), "")
-	}
-	return true, nil
+	return true, func() {
+		if s.broadcaster != nil {
+			s.broadcaster.BroadcastToChannel(channelID.String(), protocol.NewMessage(protocol.TypeChatCard, protocol.ChatCardPayload{
+				ChannelID: channelID.String(),
+				MessageID: messageID.String(),
+				Card:      card,
+			}), "")
+		}
+	}, nil
 }
 
-// loadMessage reads one message as the timeline would show it.
-func (s *Service) loadMessage(ctx context.Context, id uuid.UUID) (*Message, error) {
-	rows, err := s.db.Query(ctx, `
+// loadMessageIn reads one message as the timeline would show it.
+func loadMessageIn(ctx context.Context, q dbtx, id uuid.UUID) (*Message, error) {
+	rows, err := q.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
 		LEFT JOIN users u ON u.id = m.user_id

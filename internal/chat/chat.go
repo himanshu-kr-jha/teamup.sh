@@ -458,12 +458,16 @@ var sentinelStripper = strings.NewReplacer(HighlightStart, "", HighlightEnd, "")
 // whose parent is elsewhere belongs to a conversation its own readers cannot
 // see, and it is a way to hang a message off a channel you are not in.
 func (s *Service) threadRootFor(ctx context.Context, channelID, parentID uuid.UUID) (uuid.UUID, error) {
+	return threadRootIn(ctx, s.db, channelID, parentID)
+}
+
+func threadRootIn(ctx context.Context, q dbtx, channelID, parentID uuid.UUID) (uuid.UUID, error) {
 	var root uuid.UUID
 	// Deliberately no deleted_at filter: a message is soft-deleted and keeps
 	// its place precisely so its replies still have a parent, and a thread
 	// people are in the middle of does not close because the question was
 	// withdrawn.
-	err := s.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT COALESCE(m.reply_to, m.id)
 		FROM messages m
 		WHERE m.id = $1 AND m.channel_id = $2

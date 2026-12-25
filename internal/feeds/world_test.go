@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
@@ -71,30 +72,49 @@ type flakyChat struct {
 	failCards bool
 }
 
-func (f *flakyChat) UpdateBotCard(ctx context.Context, id uuid.UUID, card json.RawMessage) (bool, error) {
+func (f *flakyChat) UpdateBotCardTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, card json.RawMessage) (bool, func(), error) {
 	f.mu.Lock()
 	fail := f.failCards
 	f.mu.Unlock()
 	if fail {
-		return false, errors.New("the database went away")
+		return false, nil, errors.New("the database went away")
 	}
-	return f.Service.UpdateBotCard(ctx, id, card)
+	return f.Service.UpdateBotCardTx(ctx, tx, id, card)
 }
 
 func (f *flakyChat) PostBotMessage(ctx context.Context, p chat.BotPost) (*chat.Message, bool, error) {
-	f.mu.Lock()
-	fail := f.failOn[p.ChannelID]
-	f.mu.Unlock()
-	if fail {
+	if f.failing(p.ChannelID) {
 		return nil, false, errors.New("the database went away")
 	}
 	m, created, err := f.Service.PostBotMessage(ctx, p)
 	if err == nil && created {
-		f.mu.Lock()
-		f.posts = append(f.posts, p)
-		f.mu.Unlock()
+		f.record(p)
 	}
 	return m, created, err
+}
+
+func (f *flakyChat) PostBotMessageTx(ctx context.Context, tx pgx.Tx, p chat.BotPost) (*chat.Message, bool, func(), error) {
+	if f.failing(p.ChannelID) {
+		return nil, false, nil, errors.New("the database went away")
+	}
+	m, created, announce, err := f.Service.PostBotMessageTx(ctx, tx, p)
+	if err != nil || !created {
+		return m, created, announce, err
+	}
+	// Posted once it is committed, which announce is called after.
+	return m, created, func() { f.record(p); announce() }, nil
+}
+
+func (f *flakyChat) failing(channel uuid.UUID) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failOn[channel]
+}
+
+func (f *flakyChat) record(p chat.BotPost) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.posts = append(f.posts, p)
 }
 
 func (f *flakyChat) failPosting(channels ...uuid.UUID) {

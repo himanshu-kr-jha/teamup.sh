@@ -334,7 +334,7 @@ func TestDeletingTheRootStartsANewThread(t *testing.T) {
 	}
 }
 
-func TestARetryAfterTheReplyWasPostedPostsNothingTwiceAndMovesTheBadge(t *testing.T) {
+func TestAReplyWhoseBadgeCouldNotMoveIsRetriedWhole(t *testing.T) {
 	w := newWorld(t)
 	f := w.webhookFeed("Tekton", w.channel)
 	w.send(f, Card{Event: "build.started", Commit: headSHA})
@@ -346,8 +346,8 @@ func TestARetryAfterTheReplyWasPostedPostsNothingTwiceAndMovesTheBadge(t *testin
 	if got := w.eventRow(id); got.state != StatePending || got.lastError == "" {
 		t.Fatalf("the event is retried: %+v", got)
 	}
-	if len(w.threadMessages(w.channel)) != 2 {
-		t.Fatal("the reply was posted before the badge failed")
+	if len(w.threadMessages(w.channel)) != 1 {
+		t.Fatal("the reply is posted with the badge it moves, or not at all")
 	}
 
 	w.chat.mu.Lock()
@@ -439,5 +439,56 @@ func TestEventsOfOneChangeDeliveredAtOnceMakeOneThread(t *testing.T) {
 	// Whatever order they were placed in, the badge is the latest event's.
 	if got := w.badge(w.channel); got != "built/success" {
 		t.Errorf("badge: %q", got)
+	}
+}
+
+// failThreadsIn makes recording a new thread of the conversation fail, as a
+// database that went away between posting the root and recording its thread
+// would; the returned func lets it work again.
+func (w *world) failThreadsIn(channel uuid.UUID) func() {
+	w.t.Helper()
+	name := "test_fail_threads_" + strings.ReplaceAll(channel.String(), "-", "")
+	if _, err := w.pool.Exec(w.ctx, `
+		CREATE FUNCTION `+name+`() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.channel_id = '`+channel.String()+`' THEN RAISE EXCEPTION 'the database went away'; END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER `+name+` BEFORE INSERT ON feed_threads FOR EACH ROW EXECUTE FUNCTION `+name+`();
+	`); err != nil {
+		w.t.Fatal(err)
+	}
+	stop := func() {
+		_, _ = w.pool.Exec(w.ctx, `DROP TRIGGER IF EXISTS `+name+` ON feed_threads; DROP FUNCTION IF EXISTS `+name+`();`)
+	}
+	w.t.Cleanup(stop)
+	return stop
+}
+
+// A root that was posted but whose thread could not be recorded would leave
+// the change's next event to start a second thread. The root is posted with
+// its thread or not at all.
+func TestARootWhoseThreadCouldNotBeRecordedIsNotPosted(t *testing.T) {
+	w := newWorld(t)
+	f := w.webhookFeed("Tekton", w.channel)
+	works := w.failThreadsIn(w.channel)
+	first := w.send(f, Card{Event: "build.started", Commit: headSHA})
+	if got := w.eventRow(first); got.state != StatePending || got.lastError == "" {
+		t.Fatalf("the event is retried: %+v", got)
+	}
+	if msgs := w.threadMessages(w.channel); len(msgs) != 0 {
+		t.Fatalf("nothing is posted without its thread: %+v", msgs)
+	}
+
+	works()
+	w.send(f, Card{Event: "build.done", Commit: headSHA, OccurredAt: time.Now().Add(time.Minute)})
+	w.makeDue()
+	w.deliver()
+	if got := w.eventRow(first); got.state != StateDelivered {
+		t.Fatalf("the first event, retried: %+v", got)
+	}
+	msgs := w.threadMessages(w.channel)
+	if rs := roots(msgs); len(msgs) != 2 || len(rs) != 1 || len(repliesTo(msgs, rs[0].id)) != 1 {
+		t.Fatalf("one change, one thread: %+v", msgs)
 	}
 }
