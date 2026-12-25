@@ -464,11 +464,12 @@ In order, `Receive` and its handler:
 1. `Content-Length` over `MaxHookBody` (2 MiB): 413 before reading.
 2. The token does not have the token's shape: 404, without asking the database.
 3. No feed with that hash, or its source is not `webhook`: 404.
-4. The feed's own limits, `Allow("feed-minute", feedID, 300 per minute)` and `Allow("feed-hour", feedID, 6000 per hour)`: 429 with `Retry-After` in seconds.
-5. Read the body through `io.LimitReader(MaxHookBody + 1)`: over the limit, 413.
-6. Verification, when the feed asks for it:
+4. Read the body through `io.LimitReader(MaxHookBody + 1)`: over the limit, 413.
+5. Verification, when the feed asks for it:
    `header`: the header named `verify_header` is present and `sha256(value)` equals `header_value_hash` (`subtle.ConstantTimeCompare`), else 401;
    `hmac`: `X-TeamUp-Signature` or `X-Hub-Signature-256` is `sha256=<hex of HMAC-SHA256(key, body)>`, compared with `hmac.Equal`, else 401.
+6. The feed's own limits, `Allow("feed-minute", feedID, 300 per minute)` and `Allow("feed-hour", feedID, 6000 per hour)`: 429 with `Retry-After` in seconds.
+   They come after verification, so a request that fails it never uses up the feed's limit, and a leaked URL cannot keep a signed sender out (review of PR 254).
 7. `Read` (section 4) makes a `Card` and a delivery id: unreadable, 400.
 8. `Enqueue`.
 

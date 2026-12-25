@@ -71,6 +71,13 @@ func (s *Service) Receive(ctx context.Context, token string, in Incoming) (Recei
 	if err != nil {
 		return Receipt{}, fmt.Errorf("find feed: %w", err)
 	}
+	// Verified first, then counted: a request that fails the feed's header or
+	// signature never uses up its limit, so somebody holding only a leaked URL
+	// cannot keep the real, signed sender out. The route's limit per address
+	// bounds what checking them costs.
+	if err := s.verify(f, in); err != nil {
+		return Receipt{}, err
+	}
 	if s.limiter != nil {
 		for _, l := range []struct {
 			name  string
@@ -80,9 +87,6 @@ func (s *Service) Receive(ctx context.Context, token string, in Incoming) (Recei
 				return Receipt{}, &TooManyError{Wait: wait}
 			}
 		}
-	}
-	if err := s.verify(f, in); err != nil {
-		return Receipt{}, err
 	}
 	card, deliveryID, err := Read(in.Header, in.Body, f)
 	if err != nil {

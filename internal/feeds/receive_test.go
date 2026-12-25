@@ -241,6 +241,33 @@ func TestTheFeedsOwnLimitIs429WithRetryAfter(t *testing.T) {
 	}
 }
 
+// A feed that asks for a signature stays safe when its URL leaks: somebody
+// with only the URL cannot use up the feed's own limit, so the real, signed
+// sender is never turned away because of them.
+func TestUnverifiedRequestsDoNotUseUpTheFeedsLimit(t *testing.T) {
+	w := newWorld(t)
+	l := &countingLimiter{counts: map[string]int{}, asked: map[string]ratelimit.Limit{}}
+	w.svc.SetLimiter(l)
+	f, ss := w.channelFeed(CreateInput{Name: "Deploys", Verify: &VerifyInput{Mode: VerifyHMAC}})
+	r := hookServer(w.svc)
+	body := []byte(`{"event":"deploy.done"}`)
+	for i := 0; i <= 300; i++ {
+		h := http.Header{"X-Teamup-Signature": {"sha256=" + strings.Repeat("ab", 32)}}
+		if a := postHook(t, r, path(ss.URL), h, body); a.status != http.StatusUnauthorized {
+			t.Fatalf("forged %d: %d %v", i, a.status, a.body)
+		}
+	}
+	if n := l.counts["feed-minute:"+f.ID.String()]; n != 0 {
+		t.Errorf("forged requests counted against the feed: %d", n)
+	}
+	mac := hmac.New(sha256.New, []byte(ss.Secret))
+	mac.Write(body)
+	h := http.Header{"X-Teamup-Signature": {"sha256=" + hex.EncodeToString(mac.Sum(nil))}}
+	if a := postHook(t, r, path(ss.URL), h, body); a.status != http.StatusAccepted {
+		t.Errorf("the signed sender after a flood of forgeries: %d %v", a.status, a.body)
+	}
+}
+
 func TestTheRealLimiterRefusesAFeedThatSendsTooMuch(t *testing.T) {
 	w := newWorld(t)
 	w.svc.SetLimiter(limiter())
