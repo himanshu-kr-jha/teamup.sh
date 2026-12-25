@@ -244,7 +244,7 @@ function EditDestination({
     <FormDialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title={adding ? `Post ${state.feed.name} somewhere else too` : `Filters for ${destinationLabel(state.destination)}`}
+      title={adding ? `Add a destination to ${state.feed.name}` : `Filters for ${destinationLabel(state.destination)}`}
       description={
         adding
           ? 'Its address stays as it is. The new place gets events from now on.'

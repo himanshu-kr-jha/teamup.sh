@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './support/fixtures';
+import { expect, settled, test } from './support/fixtures';
 import type { Api } from './support/api';
 import { botMessages, feedConversation, postToHook, waitForDelivery } from './support/feeds';
 import { layoutProblems } from './support/layout';
@@ -17,8 +17,16 @@ const FEED = `Releases ${suffix}`;
 
 let owner: Api;
 let pat: Api;
-const names = { deploys: `deploys-${suffix}`, oncall: `oncall-${suffix}`, later: `later-${suffix}`, team: `Releasers ${suffix}` };
-const ids = { deploys: '', oncall: '', later: '', team: '' };
+let alice: Api;
+const names = {
+  deploys: `deploys-${suffix}`,
+  oncall: `oncall-${suffix}`,
+  later: `later-${suffix}`,
+  team: `Releasers ${suffix}`,
+  ops: `ops-${suffix}`,
+  secret: `secret-${suffix}`,
+};
+const ids = { deploys: '', oncall: '', later: '', team: '', ops: '', secret: '' };
 let feedId = '';
 let url = '';
 
@@ -26,6 +34,7 @@ test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   owner = await apiAs('owner');
   pat = await apiAs('pat');
+  alice = await apiAs('alice');
   for (const key of ['deploys', 'oncall', 'later'] as const) {
     ids[key] = (await owner.post<{ id: string }>('/channels', { type: 'public', name: names[key] })).id;
   }
@@ -35,7 +44,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await Promise.all([owner?.dispose(), pat?.dispose()]);
+  await Promise.all([owner?.dispose(), pat?.dispose(), alice?.dispose()]);
 });
 
 const VIEWS = [
@@ -158,6 +167,36 @@ test.describe.serial('one feed, several destinations', () => {
     expect(await titles(owner, ids.later)).toEqual(['deploy.done third', 'deploy.failed fourth']);
   });
 
+  test("5. a channel's admin sees the feed in their channel, with only their own place to change", async ({ as }) => {
+    // Alice runs #ops; a private channel she is not in is one more destination.
+    ids.ops = (await alice.post<{ id: string }>('/channels', { type: 'public', name: names.ops })).id;
+    ids.secret = (await owner.post<{ id: string }>('/channels', { type: 'group', name: names.secret })).id;
+    await owner.post(`/feeds/${feedId}/destinations`, { type: 'channel', id: ids.ops });
+    await owner.post(`/feeds/${feedId}/destinations`, { type: 'channel', id: ids.secret });
+
+    const page = (await as('alice')).page;
+    await page.goto(`/chat/${ids.ops}`);
+    await page.getByRole('button', { name: 'Channel settings' }).click();
+    const settings = page.getByRole('dialog');
+    await settings.getByRole('tab', { name: 'Feeds' }).click();
+    const row = settings.getByTestId('feed-row').filter({ hasText: FEED });
+    await expect(row.getByTestId('feed-destination-name')).toHaveText([
+      `#${names.deploys}`,
+      `#${names.oncall}`,
+      `#${names.later}`,
+      `#${names.ops}`,
+      'a private channel',
+    ]);
+    await expect(row.getByTestId('feed-managed-elsewhere')).toBeVisible();
+    await expect(row.getByTestId('feed-url-hint')).toHaveCount(0);
+    for (const action of ['Edit', 'Send test', 'Last events', 'Add destination', 'Delete']) {
+      await expect(row.getByRole('button', { name: action, exact: true })).toHaveCount(0);
+    }
+    await expect(row.getByRole('button', { name: /^Remove/ })).toHaveCount(1);
+    await expect(row.getByRole('button', { name: `Remove #${names.ops}` })).toBeVisible();
+    expect(JSON.stringify(await alice.get(`/feeds/${feedId}`))).not.toContain(names.secret);
+  });
+
   for (const v of VIEWS) {
     test(`screens ${v.tag}`, async ({ as }) => {
       test.setTimeout(120_000);
@@ -165,13 +204,15 @@ test.describe.serial('one feed, several destinations', () => {
       const page = s.page;
       const shot = async (name: string) => {
         await page.evaluate(() => document.fonts.ready);
+        // A dialog or a tab fading in would be pictured half-way.
+        await settled(page);
         const report = await layoutProblems(page, { phone: !!v.phone });
         expect(report.problems, `${name} ${v.tag}`).toEqual([]);
         await page.screenshot({ path: `${SHOTS}/${name}-${v.tag}.png` });
       };
 
       const row = await feedsAdmin(page);
-      await expect(row.getByTestId('feed-destination')).toHaveCount(3);
+      await expect(row.getByTestId('feed-destination')).toHaveCount(5);
       await row.scrollIntoViewIfNeeded();
       await shot('destinations-row');
 
@@ -180,11 +221,13 @@ test.describe.serial('one feed, several destinations', () => {
       await expect(dialog.getByRole('combobox', { name: 'Also posts to' })).toBeVisible();
       await shot('destinations-add');
       await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toBeHidden();
 
       await row.getByRole('button', { name: 'Last events' }).click();
       await expect(page.getByTestId('feed-event-deliveries').first()).toBeVisible();
       await shot('destinations-events');
       await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
 
       // In #oncall's settings, the feed shows where else it posts, and #oncall is marked.
       await page.goto(`/chat/${ids.oncall}`);
@@ -194,6 +237,18 @@ test.describe.serial('one feed, several destinations', () => {
       const there = settings.getByTestId('feed-row').filter({ hasText: FEED });
       await expect(there.getByTestId('feed-destination').filter({ hasText: 'this channel' })).toHaveText(new RegExp(`#${names.oncall}`));
       await shot('destinations-channel-tab');
+
+      // Alice, in #ops: the feed with only her own place to change.
+      const a = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+      await a.page.goto(`/chat/${ids.ops}`);
+      await a.page.getByRole('button', { name: 'Channel settings' }).click();
+      const hers = a.page.getByRole('dialog');
+      await hers.getByRole('tab', { name: 'Feeds' }).click();
+      await expect(hers.getByTestId('feed-row').filter({ hasText: FEED }).getByTestId('feed-destination')).toHaveCount(5);
+      await a.page.evaluate(() => document.fonts.ready);
+      await settled(a.page);
+      expect((await layoutProblems(a.page, { phone: !!v.phone })).problems).toEqual([]);
+      await a.page.screenshot({ path: `${SHOTS}/destinations-channel-admin-${v.tag}.png` });
     });
   }
 });
