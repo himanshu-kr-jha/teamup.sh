@@ -70,6 +70,15 @@ func (h *handler) list(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if c.Query("mine") == "true" {
+		feeds, err := h.s.ListMine(c.Request.Context(), a)
+		if err != nil {
+			httpx.Error(c, err, "Your feeds could not be loaded.")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"feeds": feeds})
+		return
+	}
 	var channelID *uuid.UUID
 	if raw := c.Query("channelId"); raw != "" {
 		id, err := uuid.Parse(raw)
