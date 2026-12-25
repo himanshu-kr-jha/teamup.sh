@@ -79,13 +79,15 @@ export interface NotifyRun {
 
 /**
  * Runs scripts/teamup-notify as a deploy script on a VM would: the feed's URL in
- * the environment, and no config file of this machine's read by accident.
+ * the environment, and no config file of this machine's read by accident. The
+ * server is named like a VM's unless the test names one, so this machine's own
+ * name never shows on a card or in a screenshot.
  */
 export function teamupNotify(args: string[], env: { url: string; secret?: string }): Promise<NotifyRun> {
   return new Promise((resolve) => {
     execFile(
       TEAMUP_NOTIFY,
-      args,
+      args.includes('--server') ? args : [...args, '--server', 'app-vm-1'],
       {
         env: {
           PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -199,4 +201,31 @@ export function withGitLabToken(f: Fixture, token: string | null): Fixture {
   if (token === null) delete headers['X-Gitlab-Token'];
   else headers['X-Gitlab-Token'] = token;
   return { headers, body: f.body };
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * A fixture as if it happened just now: every timestamp in its headers and body
+ * moved by the same amount, so its latest one is the present second. A change's badge
+ * follows its events in the order they happened, so a fixture recorded on
+ * another day would otherwise come before events made during the test.
+ */
+export function happeningNow(f: Fixture): Fixture {
+  const times: number[] = [];
+  const walk = (v: unknown, fn: (s: string) => string): unknown => {
+    if (typeof v === 'string') return ISO_TIME.test(v) ? fn(v) : v;
+    if (Array.isArray(v)) return v.map((x) => walk(x, fn));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, fn)]));
+    return v;
+  };
+  walk([f.headers, f.body], (s) => {
+    times.push(Date.parse(s));
+    return s;
+  });
+  if (times.length === 0) return f;
+  // Whole seconds, as the tools write them, so an event sent in a later second sorts after it.
+  const shift = Math.floor(Date.now() / 1000) * 1000 - Math.max(...times);
+  const move = (s: string) => new Date(Date.parse(s) + shift).toISOString();
+  return { headers: walk(f.headers, move) as Record<string, string>, body: walk(f.body, move) };
 }

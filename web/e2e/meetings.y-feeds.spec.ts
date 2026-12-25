@@ -253,7 +253,7 @@ test.describe('feeds', () => {
 
     const form = page.getByRole('dialog', { name: 'New feed' });
     await form.getByLabel('Name').fill('Smoke tests');
-    await form.getByLabel('Project').fill('billing-api');
+    await form.getByLabel('Project', { exact: true }).fill('billing-api');
     await form.getByRole('button', { name: 'Create feed' }).click();
 
     const reveal = page.getByRole('dialog', { name: 'Smoke tests is ready' });
