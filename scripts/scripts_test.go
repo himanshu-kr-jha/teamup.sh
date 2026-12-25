@@ -264,3 +264,71 @@ func TestTestServicesGiveUpOnAPortThatStaysTaken(t *testing.T) {
 		t.Errorf("another failure is not tried again:\n%s", raw)
 	}
 }
+
+// fakePgDocker stands in for docker: it logs every call, says the test Postgres
+// is up, reports FAKE_FSYNC for SHOW fsync, and fails on anything about Redis,
+// which stops test-services.sh up right after the Postgres step.
+func fakePgDocker(t *testing.T) (bin, log string) {
+	t.Helper()
+	bin = t.TempDir()
+	log = filepath.Join(t.TempDir(), "docker.log")
+	script := `#!/usr/bin/env bash
+echo "$*" >> "$FAKE_DOCKER_LOG"
+case "$*" in
+  *redis*) exit 1 ;;
+  "inspect -f {{.State.Running}}"*) [ -n "$FAKE_EXISTS" ] && echo true || echo false; [ -n "$FAKE_EXISTS" ]; exit $? ;;
+  inspect*) [ -n "$FAKE_EXISTS" ]; exit $? ;;
+  *"SHOW max_connections"*) echo 400 ;;
+  *"SHOW fsync"*) echo "$FAKE_FSYNC" ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+func runTestServicesUp(t *testing.T, env ...string) string {
+	t.Helper()
+	bin, log := fakePgDocker(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "./test-services.sh", "up")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"FAKE_DOCKER_LOG="+log, "TEAMUP_TESTS_LOCK_HELD=1")
+	cmd.Env = append(cmd.Env, env...)
+	_, _ = cmd.CombinedOutput() // it stops at the Redis step on purpose
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// The test Postgres never waits for the disk: on Linux its fsync is real, and
+// every DROP DATABASE waited on a checkpoint.
+func TestANewTestPostgresStartsWithoutFsync(t *testing.T) {
+	got := runTestServicesUp(t, "FAKE_FSYNC=off")
+	for _, want := range []string{"fsync=off", "synchronous_commit=off", "full_page_writes=off"} {
+		if !strings.Contains(got, "run -d --name") || !strings.Contains(got, want) {
+			t.Errorf("docker run for the test Postgres lacks %s:\n%s", want, got)
+		}
+	}
+}
+
+func TestAnOldTestPostgresIsTurnedToNoFsyncAndRestarted(t *testing.T) {
+	got := runTestServicesUp(t, "FAKE_EXISTS=1", "FAKE_FSYNC=on")
+	for _, want := range []string{"SET fsync = off", "SET synchronous_commit = off", "SET full_page_writes = off", "restart "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("an already running test Postgres with fsync on was not fixed, missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestATestPostgresAlreadyWithoutFsyncIsLeftAlone(t *testing.T) {
+	got := runTestServicesUp(t, "FAKE_EXISTS=1", "FAKE_FSYNC=off")
+	if strings.Contains(got, "ALTER SYSTEM") || strings.Contains(got, "restart ") {
+		t.Errorf("a test Postgres with fsync already off was changed and restarted:\n%s", got)
+	}
+}

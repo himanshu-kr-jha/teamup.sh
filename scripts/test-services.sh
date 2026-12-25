@@ -170,18 +170,31 @@ wait_for_postgres() {
 # packages' pools, the servers some tests start and the migration tests' own
 # databases together went past Postgres's default of 100 connections: whichever
 # test connected last failed with "too many clients already". The test server
-# allows more. A container made before this keeps its old limit until it is
-# raised here and restarted, which up does under the test services' lock.
+# allows more.
+#
+# It also never waits for the disk. Every DROP DATABASE waits for a checkpoint,
+# and with each package cloning and dropping databases at once, on a busy
+# machine, one checkpoint spent 177 s in fsync on 4 December and three packages
+# ran out of go test's ten minutes behind it. A test database that a crash loses
+# is no loss; queries behave the same either way.
+#
+# A container made before this keeps its old settings until they are set here
+# and it is restarted, which up does under the test services' lock.
 PG_MAX_CONNECTIONS=400
-enough_connections() {
+PG_SETTINGS=(-c max_connections="$PG_MAX_CONNECTIONS" -c fsync=off -c synchronous_commit=off -c full_page_writes=off)
+pg_settings() {
   wait_for_postgres
-  local now
-  now="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW max_connections')"
-  if [ "${now:-0}" -lt "$PG_MAX_CONNECTIONS" ]; then
+  local conns fsync
+  conns="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW max_connections')"
+  fsync="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW fsync')"
+  if [ "${conns:-0}" -lt "$PG_MAX_CONNECTIONS" ] || [ "$fsync" != "off" ]; then
     docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -q \
-      -c "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS" >/dev/null
+      -c "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS" \
+      -c "ALTER SYSTEM SET fsync = off" \
+      -c "ALTER SYSTEM SET synchronous_commit = off" \
+      -c "ALTER SYSTEM SET full_page_writes = off" >/dev/null
     docker restart "$PREFIX-pg" >/dev/null
-    say "  $PREFIX-pg now allows $PG_MAX_CONNECTIONS connections (was $now)"
+    say "  $PREFIX-pg now allows $PG_MAX_CONNECTIONS connections and does not wait for the disk"
     wait_for_postgres
   fi
 }
@@ -211,8 +224,8 @@ up() {
   say "Starting the test services"
   ensure "$PREFIX-pg" -p "127.0.0.1:$E2E_PG_SERVICE_PORT:5432" \
     -e POSTGRES_USER=teamup -e POSTGRES_PASSWORD=teamup -e POSTGRES_DB=postgres "$PG_IMAGE" \
-    -c max_connections="$PG_MAX_CONNECTIONS"
-  enough_connections
+    "${PG_SETTINGS[@]}"
+  pg_settings
   ensure "$PREFIX-redis" -p "127.0.0.1:$E2E_REDIS_SERVICE_PORT:6379" "$REDIS_IMAGE"
   on_network "$PREFIX-redis"
   ensure "$PREFIX-minio" -p "127.0.0.1:$E2E_MINIO_SERVICE_PORT:9000" \
