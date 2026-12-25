@@ -197,7 +197,7 @@ func (s *Service) post(ctx context.Context, f *Feed, e claimed) error {
 		alert = &chat.BotAlert{Title: Summary(card), Body: body}
 	}
 	for _, channelID := range conversations {
-		_, _, err := s.chat.PostBotMessage(ctx, chat.BotPost{
+		err := s.postInThread(ctx, chat.BotPost{
 			ID:         MessageID(e.id, channelID),
 			ChannelID:  channelID,
 			FeedID:     f.ID,
@@ -205,7 +205,7 @@ func (s *Service) post(ctx context.Context, f *Feed, e claimed) error {
 			Content:    Content(card),
 			Card:       e.card,
 			Alert:      alert,
-		})
+		}, card, e.test)
 		if err != nil {
 			return fmt.Errorf("post to %s: %w", channelID, err)
 		}
@@ -287,6 +287,10 @@ func (s *Service) sweep(ctx context.Context) error {
 	_, err := s.db.Exec(ctx, `DELETE FROM feed_events WHERE received_at < $1`, s.now().Add(-retention))
 	if err != nil {
 		return fmt.Errorf("sweep feed events: %w", err)
+	}
+	// Threads too: long closed for joining by then.
+	if _, err := s.db.Exec(ctx, `DELETE FROM feed_threads WHERE last_event_at < $1`, s.now().Add(-retention)); err != nil {
+		return fmt.Errorf("sweep feed threads: %w", err)
 	}
 	return nil
 }

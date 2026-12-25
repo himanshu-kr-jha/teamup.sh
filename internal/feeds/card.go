@@ -45,6 +45,9 @@ type Card struct {
 	// "version:<project>@<version>" when both, else "". Stage 3 joins
 	// threads on it.
 	ChangeKey string `json:"changeKey"`
+	// Change is the badge of a thread's first message: where the change its
+	// thread follows has got to (stage 3). Only that message's card has one.
+	Change *Change `json:"change,omitempty"`
 }
 
 // Pipeline is a build's pipeline, run, failing task and step.

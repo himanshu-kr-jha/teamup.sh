@@ -40,6 +40,7 @@ type Config struct {
 // Chat is what feeds needs from internal/chat; *chat.Service satisfies it.
 type Chat interface {
 	PostBotMessage(ctx context.Context, p chat.BotPost) (msg *chat.Message, created bool, err error)
+	UpdateBotCard(ctx context.Context, messageID uuid.UUID, card json.RawMessage) (changed bool, err error)
 	OpenFeedInbox(ctx context.Context, orgID, feedID, userID uuid.UUID, name string) (channelID uuid.UUID, err error)
 	RenameFeedInboxes(ctx context.Context, feedID uuid.UUID, name string) error
 	ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) error

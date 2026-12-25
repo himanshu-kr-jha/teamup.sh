@@ -2,6 +2,7 @@ package feeds
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -30,6 +31,7 @@ type recordingNotifier struct {
 type notice struct {
 	kind, title, body string
 	to                []uuid.UUID
+	data              map[string]any
 }
 
 func (r *recordingNotifier) Notify(context.Context, uuid.UUID, uuid.UUID, string, string, string, map[string]any) error {
@@ -39,10 +41,10 @@ func (r *recordingNotifier) Notify(context.Context, uuid.UUID, uuid.UUID, string
 	return nil
 }
 
-func (r *recordingNotifier) NotifyMany(_ context.Context, _ uuid.UUID, to []uuid.UUID, kind, title, body string, _ map[string]any) error {
+func (r *recordingNotifier) NotifyMany(_ context.Context, _ uuid.UUID, to []uuid.UUID, kind, title, body string, data map[string]any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.many = append(r.many, notice{kind, title, body, append([]uuid.UUID(nil), to...)})
+	r.many = append(r.many, notice{kind, title, body, append([]uuid.UUID(nil), to...), data})
 	return nil
 }
 
@@ -65,6 +67,18 @@ type flakyChat struct {
 	mu     sync.Mutex
 	failOn map[uuid.UUID]bool
 	posts  []chat.BotPost
+	// failCards makes moving a thread's badge fail, after its reply is posted.
+	failCards bool
+}
+
+func (f *flakyChat) UpdateBotCard(ctx context.Context, id uuid.UUID, card json.RawMessage) (bool, error) {
+	f.mu.Lock()
+	fail := f.failCards
+	f.mu.Unlock()
+	if fail {
+		return false, errors.New("the database went away")
+	}
+	return f.Service.UpdateBotCard(ctx, id, card)
 }
 
 func (f *flakyChat) PostBotMessage(ctx context.Context, p chat.BotPost) (*chat.Message, bool, error) {

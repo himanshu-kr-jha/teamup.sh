@@ -60,7 +60,7 @@ type BotPost struct {
 	SenderName string          // the feed's name, at most 80 characters
 	Content    string          // plain text summary: search, push, forward, older clients
 	Card       json.RawMessage // stored as is in messages.card
-	ReplyTo    *uuid.UUID      // stage 3 (one thread per change); nil in stage 1
+	ReplyTo    *uuid.UUID      // the thread of the event's change, when it has one
 	Alert      *BotAlert       // nil: post only
 }
 
@@ -206,14 +206,51 @@ func (s *Service) notifyAlert(ctx context.Context, orgID uuid.UUID, msg *Message
 	if len(recipients) == 0 {
 		return
 	}
-	if err := s.notifier.NotifyMany(ctx, orgID, recipients, "feed.alert", title, body, map[string]any{
+	data := map[string]any{
 		"kind":      "feed.alert",
 		"channelId": msg.ChannelID.String(),
 		"messageId": msg.ID.String(),
 		"url":       "/chat/" + msg.ChannelID.String(),
-	}); err != nil {
+	}
+	// A reply is in its thread, not the conversation: the link opens it there.
+	if msg.ReplyTo != nil {
+		data["threadId"] = msg.ReplyTo.String()
+		data["url"] = "/chat/" + msg.ChannelID.String() + "?message=" + msg.ID.String()
+	}
+	if err := s.notifier.NotifyMany(ctx, orgID, recipients, "feed.alert", title, body, data); err != nil {
 		s.logger.Warn().Err(err).Msg("feed alert notification failed")
 	}
+}
+
+// UpdateBotCard replaces what a feed's message shows, and shows it live
+// wherever the message is open: a change's thread moving its first message's
+// badge on. The text stays the first event's, and it is not an edit. A
+// message that is not a bot message, was deleted, or already shows this card
+// is left as it is: changed is false, and nothing is broadcast.
+func (s *Service) UpdateBotCard(ctx context.Context, messageID uuid.UUID, card json.RawMessage) (bool, error) {
+	if !json.Valid(card) {
+		return false, apperrors.New(apperrors.CodeValidation, "a card is JSON")
+	}
+	var channelID uuid.UUID
+	err := s.db.QueryRow(ctx, `
+		UPDATE messages SET card = $2
+		WHERE id = $1 AND kind = 'bot' AND deleted_at IS NULL AND card IS DISTINCT FROM $2::jsonb
+		RETURNING channel_id
+	`, messageID, card).Scan(&channelID)
+	if err == pgx.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("update bot card: %w", err)
+	}
+	if s.broadcaster != nil {
+		s.broadcaster.BroadcastToChannel(channelID.String(), protocol.NewMessage(protocol.TypeChatCard, protocol.ChatCardPayload{
+			ChannelID: channelID.String(),
+			MessageID: messageID.String(),
+			Card:      card,
+		}), "")
+	}
+	return true, nil
 }
 
 // loadMessage reads one message as the timeline would show it.
