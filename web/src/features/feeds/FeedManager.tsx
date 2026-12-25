@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, History, Pencil, Plus, Radio, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, Filter, History, Pencil, Plus, Radio, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
-import { formatRelativeTime } from '@/shared/utils/cn';
+import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { eventCountLabel } from './eventChoice';
 import { filterSummary } from './filters';
 import { FeedEvents } from './FeedEvents';
-import { FeedForm, SOURCE_NAME, destinationLabel, isConnectedSource, type FeedFormResult } from './FeedForm';
+import { FeedForm, SOURCE_NAME, isConnectedSource, type FeedFormResult } from './FeedForm';
+import { DestinationDialog, destinationLabel, type DestinationDialogState } from './destinations';
 import { FeedSecretDialog, type Reveal } from './FeedSecretDialog';
-import type { Feed, FeedDestination } from './types';
+import type { Feed, FeedTarget } from './types';
 
 /** "GitHub · acme/billing-api · Private", "Bitbucket · every repository", or "Webhook". */
 function sourceLabel(feed: Feed): string {
@@ -20,6 +21,92 @@ function sourceLabel(feed: Feed): string {
   if (!isConnectedSource(feed.source)) return name;
   if (!feed.repository) return `${name} · every repository`;
   return [name, feed.repository.name, feed.repository.private && 'Private'].filter(Boolean).join(' · ');
+}
+
+/**
+ * Where a feed posts, one line each: what it is, its own filters, why it no
+ * longer posts if it does not, and what the asker may do to it.
+ */
+function Destinations({
+  feed,
+  channelId,
+  onDialog,
+}: {
+  feed: Feed;
+  /** The channel whose settings are open: its line is marked. */
+  channelId?: string;
+  onDialog: (d: DestinationDialogState) => void;
+}) {
+  const several = feed.destinations.length > 1;
+  return (
+    <div className="space-y-1" data-testid="feed-destinations">
+      <p className="text-xs font-medium text-muted-foreground">Posts to</p>
+      <ul className="divide-y divide-border rounded-md border border-border">
+        {feed.destinations.map((d) => {
+          const filters = filterSummary(d.filters);
+          return (
+            <li
+              key={d.id}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2.5 py-1.5"
+              data-testid="feed-destination"
+            >
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className={cn('break-anywhere', d.hidden && 'italic text-muted-foreground')} data-testid="feed-destination-name">
+                    {destinationLabel(d)}
+                  </span>
+                  {channelId && d.type === 'channel' && d.targetId === channelId && (
+                    <span className="text-xs text-muted-foreground">this channel</span>
+                  )}
+                </p>
+                {filters && (
+                  <p className="break-anywhere text-xs text-muted-foreground" data-testid="feed-destination-filters">
+                    {filters}
+                  </p>
+                )}
+                {d.gone && (
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400" data-testid="feed-destination-gone">
+                    Nothing is posted here: {d.gone}.
+                  </p>
+                )}
+                {d.noAccess && !feed.personal && (
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400" data-testid="feed-destination-no-access">
+                    No longer has access to this repository, so nothing is posted to them.
+                  </p>
+                )}
+              </div>
+              {d.canRemove && (
+                <div className="flex shrink-0 gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    aria-label={`Filters for ${destinationLabel(d)}`}
+                    onClick={() => onDialog({ kind: 'filters', feed, destination: d })}
+                  >
+                    <Filter className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    Filters
+                  </Button>
+                  {several && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs text-destructive"
+                      aria-label={`Remove ${destinationLabel(d)}`}
+                      onClick={() => onDialog({ kind: 'remove', feed, destination: d })}
+                    >
+                      <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 type Dialogs =
@@ -53,8 +140,9 @@ export function FeedManager({
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [destinationDialog, setDestinationDialog] = useState<DestinationDialogState>(null);
 
-  const fixedDestination: FeedDestination | undefined = mine
+  const fixedDestination: FeedTarget | undefined = mine
     ? { type: 'person', id: mine.id, name: mine.name }
     : channel
       ? { type: 'channel', id: channel.id, name: channel.name ?? 'this channel' }
@@ -140,9 +228,9 @@ export function FeedManager({
               <li key={feed.id} className="space-y-2 rounded-lg border border-border p-3" data-testid="feed-row">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <p className="min-w-0 break-anywhere font-medium">{feed.name}</p>
-                  {!channel && !mine && (
-                    <p className="text-xs text-muted-foreground" data-testid="feed-destination">
-                      Posts to {destinationLabel(feed.destination)}
+                  {!feed.canManage && (
+                    <p className="text-xs text-muted-foreground" data-testid="feed-managed-elsewhere">
+                      {feed.createdBy ? `Made by ${feed.createdBy.name}. ` : ''}You may change only your own places below.
                     </p>
                   )}
                 </div>
@@ -171,8 +259,11 @@ export function FeedManager({
                     {filterSummary(feed.filters)}
                   </p>
                 )}
-                {!isConnectedSource(feed.source) && (
+                {!isConnectedSource(feed.source) && feed.urlHint && (
                   <p className="break-all font-mono text-xs text-muted-foreground" data-testid="feed-url-hint">{feed.urlHint}</p>
+                )}
+                {(!mine || feed.destinations.length > 1) && (
+                  <Destinations feed={feed} channelId={channel?.id} onDialog={setDestinationDialog} />
                 )}
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                   <span>{eventCountLabel(feed.events)}</span>
@@ -183,30 +274,38 @@ export function FeedManager({
                     </span>
                   )}
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'form', feed })}>
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Edit
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={busy === feed.id} onClick={() => void sendTest(feed)}>
-                    <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Send test
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'events', feed })}>
-                    <History className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Last events
-                  </Button>
-                  {!isConnectedSource(feed.source) && (
-                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'replace', feed })}>
-                      <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                      Replace URL
+                {feed.canManage && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'form', feed })}>
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Edit
                     </Button>
-                  )}
-                  <Button size="sm" variant="outline" className="text-destructive" onClick={() => setDialog({ kind: 'delete', feed })}>
-                    <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Delete
-                  </Button>
-                </div>
+                    <Button size="sm" variant="outline" disabled={busy === feed.id} onClick={() => void sendTest(feed)}>
+                      <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Send test
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'events', feed })}>
+                      <History className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Last events
+                    </Button>
+                    {!feed.personal && (
+                      <Button size="sm" variant="outline" onClick={() => setDestinationDialog({ kind: 'add', feed })}>
+                        <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                        Add destination
+                      </Button>
+                    )}
+                    {!isConnectedSource(feed.source) && (
+                      <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'replace', feed })}>
+                        <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                        Replace URL
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="text-destructive" onClick={() => setDialog({ kind: 'delete', feed })}>
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Delete
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -257,6 +356,16 @@ export function FeedManager({
           await feedsApi.remove(dialog.feed.id);
           refresh();
           toast.success('Feed deleted.');
+        }}
+      />
+
+      <DestinationDialog
+        state={destinationDialog}
+        onClose={() => setDestinationDialog(null)}
+        onDone={(message) => {
+          setDestinationDialog(null);
+          refresh();
+          toast.success(message);
         }}
       />
 

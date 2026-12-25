@@ -19,6 +19,13 @@ export function fixture(name: string): Fixture {
   return JSON.parse(readFileSync(path.join(TESTDATA, `${name}.json`), 'utf8'));
 }
 
+export interface FeedFilters {
+  failuresOnly: boolean;
+  environments: string[];
+  branches: string[];
+  projects: string[];
+}
+
 export interface MadeFeed {
   feed: { id: string; name: string; urlHint: string; events: string[] };
   url: string;
@@ -30,7 +37,8 @@ export function createFeed(
   api: Api,
   body: {
     name: string;
-    destination: { type: 'channel' | 'person' | 'team'; id: string };
+    destination?: { type: 'channel' | 'person' | 'team'; id: string };
+    destinations?: Array<{ type: 'channel' | 'person' | 'team'; id: string; filters?: Partial<FeedFilters> }>;
     project?: string;
     events?: string[];
     source?: 'webhook' | 'gitlab' | 'github' | 'bitbucket';

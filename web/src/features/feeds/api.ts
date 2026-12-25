@@ -3,8 +3,12 @@ import type {
   CatalogueGroup,
   CodeSource,
   CreateFeedRequest,
+  DestinationChoices,
+  DestinationRequest,
   Feed,
+  FeedDestination,
   FeedEvent,
+  FeedFilters,
   FeedSource,
   UpdateFeedRequest,
 } from './types';
@@ -26,6 +30,13 @@ export const feedsApi = {
   sendTest: (id: string) => api.post<{ event: FeedEvent }>(`/feeds/${id}/test`),
   events: (id: string, limit = 50) =>
     api.get<{ events: FeedEvent[] }>(`/feeds/${id}/events`, { params: { limit } }),
+  /** Where the asker may send a feed: what the destination pickers list. */
+  destinationChoices: () => api.get<DestinationChoices>('/feed-destinations'),
+  addDestination: (id: string, body: DestinationRequest) =>
+    api.post<{ feed: Feed; destination: FeedDestination }>(`/feeds/${id}/destinations`, body),
+  updateDestination: (id: string, destinationId: string, filters: FeedFilters) =>
+    api.patch<{ feed: Feed; destination: FeedDestination }>(`/feeds/${id}/destinations/${destinationId}`, { filters }),
+  removeDestination: (id: string, destinationId: string) => api.delete(`/feeds/${id}/destinations/${destinationId}`),
   /** The repositories a GitHub or Bitbucket feed can read: every one for a channel's admins or organization admins, else those the asker's own feed may follow. */
   repositories: (source: FeedSource, channelId?: string) =>
     api.get<CodeSource>('/feed-repositories', { params: channelId ? { source, channelId } : { source } }),

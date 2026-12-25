@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FeedsTab } from './FeedsTab';
 import { MyFeeds } from './MyFeeds';
-import { byText, cleanup, click, render, settle } from './testing';
+import { byText, cleanup, click, render, settle, withDestinations } from './testing';
 import type { Feed } from './types';
 
 const feedsApi = vi.hoisted(() => ({
@@ -16,13 +16,17 @@ const feedsApi = vi.hoisted(() => ({
   sendTest: vi.fn(),
   events: vi.fn(),
   repositories: vi.fn(),
+  destinationChoices: vi.fn(),
+  addDestination: vi.fn(),
+  updateDestination: vi.fn(),
+  removeDestination: vi.fn(),
 }));
 vi.mock('./api', () => ({ feedsApi }));
 vi.mock('@/features/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'u9', name: 'Asha Rao' } }),
 }));
 
-const feed = (over: Partial<Feed> = {}): Feed => ({
+const feed = (over: Partial<Feed> = {}): Feed => withDestinations({
   id: 'f1',
   name: 'Tekton',
   source: 'webhook',
@@ -42,7 +46,7 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   dashboardUrl: '',
   noAccess: false,
   ...over,
-});
+}, over);
 
 const ok = <T,>(data: T) => Promise.resolve({ data });
 
@@ -57,6 +61,7 @@ beforeEach(() => {
   feedsApi.catalogue.mockReturnValue(
     ok({ groups: [{ name: 'Builds', events: [{ name: 'build.failed', title: 'Build failed', default: true }] }] })
   );
+  feedsApi.destinationChoices.mockReturnValue(ok({ channels: [], people: [], teams: [] }));
 });
 afterEach(cleanup);
 

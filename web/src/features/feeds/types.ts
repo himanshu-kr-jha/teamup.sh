@@ -5,10 +5,57 @@
 
 export type FeedVerifyMode = 'none' | 'header' | 'hmac';
 
-export type FeedDestination =
-  | { type: 'channel'; id: string; name: string }
-  | { type: 'person'; id: string; name: string }
-  | { type: 'team'; id: string; name: string };
+export type DestinationType = 'channel' | 'person' | 'team';
+
+/** A channel, person or team, by id and name. */
+export interface FeedTarget {
+  type: DestinationType;
+  id: string;
+  name: string;
+}
+
+/** One place a feed posts, as the asker may see it (.scratch/feeds/design-destinations.md, section 5). */
+export interface FeedDestination {
+  id: string;
+  type: DestinationType;
+  /** The channel, person or team; '' (the nil id) when hidden. */
+  targetId: string;
+  /** '' when hidden. */
+  name: string;
+  /** A private channel the asker is not in: they are told only that there is one. */
+  hidden: boolean;
+  /** Applied after the feed's own; empty adds nothing. */
+  filters: FeedFilters;
+  /** Why nothing is posted there now, as "the channel was archived"; '' while it posts. */
+  gone: string;
+  /** A person who can no longer see the code feed's repository: their events are skipped. */
+  noAccess: boolean;
+  /** Whether the asker may remove it and change its filters. */
+  canRemove: boolean;
+  createdBy: { id: string; name: string } | null;
+  createdAt: string;
+}
+
+/** One place a feed may be sent to, from GET /api/feed-destinations. */
+export interface DestinationChoice {
+  id: string;
+  name: string;
+  email?: string;
+}
+
+/** What the asker may add: every place for an organization admin, else channels they run and themselves. */
+export interface DestinationChoices {
+  channels: DestinationChoice[];
+  people: DestinationChoice[];
+  teams: DestinationChoice[];
+}
+
+/** Where a feed is to post, when it is made or one is added. */
+export interface DestinationRequest {
+  type: DestinationType;
+  id: string;
+  filters?: FeedFilters;
+}
 
 /** Where a feed's events come from: its own address, or a connected repository. */
 export type FeedSource = 'webhook' | 'gitlab' | 'github' | 'bitbucket';
@@ -45,7 +92,12 @@ export interface Feed {
   id: string;
   name: string;
   source: FeedSource;
-  destination: FeedDestination;
+  /** The first of its destinations, for readers of one. */
+  destination: FeedTarget;
+  /** Everywhere it posts, oldest first. */
+  destinations: FeedDestination[];
+  /** Whether the asker may change, test and delete it; otherwise they see only the destinations they may remove. */
+  canManage: boolean;
   /** Shown on events that name no project. '' when unset. */
   project: string;
   /** ['*'] for everything, or catalogue names and possibly 'other'. */
@@ -72,7 +124,10 @@ export interface Feed {
 
 export interface CreateFeedRequest {
   name: string; // 1 to 80 characters after trimming
-  destination: { type: 'channel' | 'person' | 'team'; id: string };
+  /** One destination; or send destinations, never both. */
+  destination?: { type: DestinationType; id: string };
+  /** Up to 20, each once, each with filters of its own if wanted. */
+  destinations?: DestinationRequest[];
   project?: string; // up to 120 characters
   events?: string[]; // default: the catalogue's defaults
   filters?: FeedFilters;
@@ -104,6 +159,18 @@ export interface FeedEvent {
   lastError: string;
   test: boolean;
   card: FeedCardData;
+  /** What became of it at each destination; the fields above sum them up. */
+  deliveries?: FeedDelivery[];
+}
+
+export interface FeedDelivery {
+  destinationId: string;
+  type: DestinationType;
+  name: string;
+  state: FeedEventState;
+  attempts: number;
+  lastError: string;
+  deliveredAt: string | null;
 }
 
 export interface CatalogueEvent {

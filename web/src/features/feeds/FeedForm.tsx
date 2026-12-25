@@ -4,28 +4,32 @@ import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
 import { Input } from '@/shared/components/ui/input';
-import { channelsApi, orgApi } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { choiceOf, defaultEvents, groupsFor, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';
-import { emptyFilters, filterSummary, isFiltered, listText, parseList, sameFilters } from './filters';
+import { emptyFilters, isFiltered, sameFilters } from './filters';
+import {
+  ChosenList,
+  DestinationChooser,
+  FilterFields,
+  destinationLabel,
+  filterText,
+  filtersOf,
+  useDestinationChoices,
+  type Chosen,
+  type FilterText,
+} from './destinations';
 import type {
   CatalogueGroup,
   CreateFeedRequest,
   Feed,
-  FeedDestination,
-  FeedFilters,
   FeedSource,
+  FeedTarget,
   FeedVerifyMode,
   UpdateFeedRequest,
 } from './types';
 
 const DEFAULT_HEADER = 'Authorization';
-
-/** Channels a feed can post into: not a direct message, not a feed conversation. */
-const POSTABLE = ['public', 'group', 'announcement'];
-
-type DestinationType = FeedDestination['type'];
 
 export interface FeedFormResult {
   feed: Feed;
@@ -35,9 +39,7 @@ export interface FeedFormResult {
   secret?: string;
 }
 
-export function destinationLabel(d: FeedDestination) {
-  return d.type === 'channel' ? `#${d.name}` : d.type === 'team' ? `Team ${d.name}` : d.name;
-}
+export { destinationLabel };
 
 export const SOURCE_NAME: Record<FeedSource, string> = {
   webhook: 'Webhook',
@@ -60,17 +62,18 @@ export const isConnectedSource = (source: FeedSource) => source === 'github' || 
 const EVERY_REPOSITORY = 'every';
 
 /**
- * Making a feed, or changing one. Where it posts is fixed by the caller (the
- * channel whose settings are open) or chosen here, and cannot be changed
- * afterwards: delete the feed and make another.
+ * Making a feed, or changing one. A new feed posts to one place or several:
+ * the channel whose settings are open and any others chosen here, or only
+ * the person's own conversation for a personal feed. Where an existing feed
+ * posts is changed on its row, not here.
  */
 export function FeedForm(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Absent when making a new one. */
   feed?: Feed;
-  /** Where a new feed posts, when the caller knows; otherwise the form asks. */
-  destination?: FeedDestination;
+  /** Where a new feed posts first, when the caller knows; others may be chosen too, unless personal. */
+  destination?: FeedTarget;
   /** A personal feed: it posts to the signed-in person's own conversation. */
   personal?: boolean;
   onDone: (result: FeedFormResult) => void;
@@ -88,7 +91,7 @@ function OpenFeedForm({
 }: {
   onOpenChange: (open: boolean) => void;
   feed?: Feed;
-  destination?: FeedDestination;
+  destination?: FeedTarget;
   personal?: boolean;
   onDone: (result: FeedFormResult) => void;
 }) {
@@ -116,19 +119,17 @@ function OpenFeedForm({
   const [verifyMode, setVerifyMode] = useState<FeedVerifyMode>(feed?.verify.mode ?? 'none');
   const [header, setHeader] = useState(feed?.verify.header || DEFAULT_HEADER);
   const startFilters = feed?.filters ?? emptyFilters;
-  const [failuresOnly, setFailuresOnly] = useState(startFilters.failuresOnly);
-  const [environments, setEnvironments] = useState(listText(startFilters.environments));
-  const [branches, setBranches] = useState(listText(startFilters.branches));
-  const [projects, setProjects] = useState(listText(startFilters.projects));
-  const [destType, setDestType] = useState<DestinationType>('channel');
-  const [destId, setDestId] = useState('');
+  const [filterValues, setFilterValues] = useState<FilterText>(filterText(startFilters));
+  const [places, setChosenPlaces] = useState<Chosen[]>(destination ? [destination] : []);
 
-  const picking = !editing && !destination;
-  const options = useDestinationOptions(destType, picking);
+  // A personal feed posts only to its maker; any other new feed may post to
+  // several places, chosen from those the asker may send a feed to.
+  const picking = !editing && !personal;
+  const { choices, failed: choicesFailed } = useDestinationChoices(picking);
   // A channel's admins see the repositories for that channel. Without one, an
   // organization admin sees every one, and anybody else those their own feed
   // may follow (codeSource.every is false then).
-  const repoChannel = destination?.type === 'channel' ? destination.id : picking && destType === 'channel' && destId ? destId : undefined;
+  const repoChannel = places.find((d) => d.type === 'channel')?.id;
   const {
     data: repoData,
     isError: reposFailed,
@@ -156,12 +157,7 @@ function OpenFeedForm({
   );
   const noRepository = !!codeSource?.connected && !mayChooseEvery && codeSource.repositories.length === 0;
 
-  const filters: FeedFilters = {
-    failuresOnly,
-    environments: parseList(environments),
-    branches: parseList(branches),
-    projects: parseList(projects),
-  };
+  const filters = filtersOf(filterValues);
   const events = toEvents(choice.mode, choice.selected, groups);
   const verifyChanged = !!feed && (verifyMode !== feed.verify.mode || (verifyMode === 'header' && header.trim() !== feed.verify.header));
 
@@ -183,8 +179,10 @@ function OpenFeedForm({
     ? 'The list of events did not load. Close this and try again.'
     : allGroups.length === 0
       ? 'Loading the events.'
-      : picking && !destId
-        ? 'Choose where this feed posts.'
+      : !editing && places.length === 0
+        ? choicesFailed
+          ? 'The places it may post to did not load. Close this and try again.'
+          : 'Choose where this feed posts.'
         : repoProblem
           ? repoProblem
           : !events
@@ -203,8 +201,10 @@ function OpenFeedForm({
       onDone({ feed: data.feed, secret: data.secret });
       return;
     }
-    const target = destination ? { type: destination.type, id: destination.id } : { type: destType, id: destId };
-    const body: CreateFeedRequest = { name: name.trim(), destination: target, events: events!, source };
+    const targets = places.map((d) => ({ type: d.type, id: d.id }));
+    const body: CreateFeedRequest = { name: name.trim(), events: events!, source };
+    if (targets.length === 1) body.destination = targets[0];
+    else body.destinations = targets;
     if (showVerify) body.verify = verify;
     if (project.trim()) body.project = project.trim();
     if (connected && repositoryId !== EVERY_REPOSITORY) body.repositoryId = repositoryId;
@@ -221,12 +221,12 @@ function OpenFeedForm({
       title={editing ? `Edit ${feed.name}` : 'New feed'}
       description={
         editing
-          ? 'Where it posts cannot change. Delete the feed and make another to move it.'
+          ? "Where it posts is changed on the feed's row: Add destination, or Remove."
           : personal
             ? 'Events it receives are posted in your own feed conversation. Only you can read it.'
             : destination
-            ? `Events it receives are posted in ${destinationLabel(destination)}.`
-            : 'Events it receives are posted where you choose.'
+              ? `Events it receives are posted in ${destinationLabel(destination)}, and anywhere else you add.`
+              : 'Events it receives are posted where you choose.'
       }
       submitLabel={editing ? 'Save feed' : 'Create feed'}
       disabledReason={problem}
@@ -306,39 +306,24 @@ function OpenFeedForm({
       )}
 
       {picking && (
-        <FormField name="destination" label="Posts to">
+        <FormField
+          name="destination"
+          label={destination ? 'Also posts to' : 'Posts to'}
+          hint={destination ? 'Optional. Each place can have filters of its own later, on the feed\u2019s row.' : 'One place or several. Each can have filters of its own later, on the feed\u2019s row.'}
+        >
           <div className="space-y-2" id="feed-destination">
-            <div className="flex gap-3 text-sm" role="radiogroup" aria-label="Kind of destination">
-              {(['channel', 'person', 'team'] as const).map((t) => (
-                <label key={t} className="flex items-center gap-1.5">
-                  <input
-                    type="radio"
-                    name="feedDestinationType"
-                    checked={destType === t}
-                    onChange={() => {
-                      setDestType(t);
-                      setDestId('');
-                    }}
-                  />
-                  {t === 'channel' ? 'A channel' : t === 'person' ? 'A person' : 'A team'}
-                </label>
-              ))}
-            </div>
-            <SearchSelect
-              value={destId}
-              onChange={setDestId}
-              options={options}
-              placeholder={destType === 'channel' ? 'Choose a channel' : destType === 'person' ? 'Choose a person' : 'Choose a team'}
-              searchPlaceholder={destType === 'channel' ? 'Search channels' : destType === 'person' ? 'Search people' : 'Search teams'}
-              aria-label="Where it posts"
-              className="w-full"
+            <ChosenList
+              chosen={places}
+              fixed={destination?.type === 'channel' ? destination.id : undefined}
+              onRemove={(d) => setChosenPlaces((all) => all.filter((x) => !(x.type === d.type && x.id === d.id)))}
             />
-            {destType !== 'channel' && (
-              <p className="text-xs text-muted-foreground">
-                {destType === 'person'
-                  ? 'They get a read-only conversation named after this feed.'
-                  : 'Every member of the team gets a read-only conversation named after this feed.'}
-              </p>
+            {places.length < 20 && (
+              <DestinationChooser
+                choices={choices}
+                taken={places}
+                onChoose={(d) => setChosenPlaces((all) => [...all, d])}
+                label={destination ? 'Also posts to' : 'Where it posts'}
+              />
             )}
           </div>
         </FormField>
@@ -433,29 +418,7 @@ function OpenFeedForm({
         label="Only some events"
         hint="Leave empty to post every event chosen above. Branches may use * and ?, as in release/*."
       >
-        <div className="space-y-2" id="feed-filters">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={failuresOnly} onChange={(e) => setFailuresOnly(e.target.checked)} />
-            Only failures
-          </label>
-          {(
-            [
-              ['Environments', 'Only these environments', environments, setEnvironments, 'production, staging'],
-              ['Projects', 'Only these projects', projects, setProjects, 'billing-api, web'],
-              ['Branches', 'Only these branches', branches, setBranches, 'main, release/*'],
-            ] as const
-          ).map(([label, aria, value, set, placeholder]) => (
-            <label key={label} className="block space-y-1 text-xs text-muted-foreground">
-              {label}
-              <Input value={value} onChange={(e) => set(e.target.value)} aria-label={aria} placeholder={placeholder} />
-            </label>
-          ))}
-          {isFiltered(filters) && (
-            <p className="text-xs text-muted-foreground" data-testid="feed-filter-summary">
-              {filterSummary(filters)}. Events without that detail are not posted.
-            </p>
-          )}
-        </div>
+        <FilterFields id="feed-filters" value={filterValues} onChange={setFilterValues} />
       </FormField>
 
       {showVerify && (
@@ -506,38 +469,4 @@ function OpenFeedForm({
       )}
     </FormDialog>
   );
-}
-
-/** What the picker lists for the kind of destination, loaded only while it is shown. */
-function useDestinationOptions(type: DestinationType, enabled: boolean): SelectOption[] {
-  const { data: channels } = useQuery({
-    queryKey: ['channels'],
-    queryFn: () => channelsApi.list(),
-    enabled: enabled && type === 'channel',
-  });
-  const { data: users } = useQuery({
-    queryKey: ['users'],
-    queryFn: () => orgApi.listUsers(),
-    enabled: enabled && type === 'person',
-  });
-  const { data: teams } = useQuery({
-    queryKey: ['teams'],
-    queryFn: () => orgApi.listTeams(),
-    enabled: enabled && type === 'team',
-  });
-  return useMemo(() => {
-    const rows: Array<{ id: string; label: string; email?: string }> =
-      type === 'channel'
-        ? (channels?.data ?? [])
-            .filter((c: any) => POSTABLE.includes(c.type) && !c.isArchived)
-            .map((c: any) => ({ id: c.id, label: `#${c.name}` }))
-        : type === 'person'
-          ? (users?.data ?? [])
-              .filter((u: any) => u.isActive !== false)
-              .map((u: any) => ({ id: u.id, label: u.name, email: u.email }))
-          : (teams?.data ?? []).map((t: any) => ({ id: t.id, label: t.name }));
-    return rows
-      .sort((a, b) => a.label.localeCompare(b.label))
-      .map((r) => ({ key: r.id, value: r.id, label: r.label, facts: { primary: [r.label], secondary: [r.email] } }));
-  }, [type, channels, users, teams]);
 }
