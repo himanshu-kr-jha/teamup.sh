@@ -156,8 +156,9 @@ type Feed struct {
 	// DashboardURL is Tekton Dashboard's address, for links on events that
 	// carry none. '' when unset.
 	DashboardURL string `json:"dashboardUrl"`
-	// NoAccess is true for a member's own GitHub or Bitbucket feed whose
-	// person can no longer see its repository: its events are skipped
+	// NoAccess is true for a GitHub or Bitbucket feed to a member (their own,
+	// or one an admin made for them) who can no longer see its repository:
+	// its events are skipped
 	// until they can again.
 	NoAccess bool `json:"noAccess"`
 
@@ -250,13 +251,14 @@ const feedColumns = `
 	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present,
 	` + noAccessColumn
 
-// noAccessColumn says whether a member's own GitHub or Bitbucket feed has
-// lost sight of its repository, as it is now: the person holds no role that
+// noAccessColumn says whether a GitHub or Bitbucket feed to a member (their
+// own, or one an admin made for them, which they manage) has lost sight of
+// its repository, as the member's access is now: they hold no role that
 // administers the organization (as Actor.OrgAdmin reads it), and the
 // repository is private without a live grant to its project, or the feed
 // reads every repository. Read with the feed, so delivery checks it at no
 // extra query.
-const noAccessColumn = `(f.personal AND f.source IN ('github', 'bitbucket')
+const noAccessColumn = `(f.destination_type = 'person' AND f.source IN ('github', 'bitbucket')
 	AND NOT EXISTS (
 		SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
 		WHERE ur.user_id = f.user_id AND (ro.permissions ? '*' OR ro.permissions ? 'channels.all'))

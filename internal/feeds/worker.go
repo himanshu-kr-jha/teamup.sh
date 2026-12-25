@@ -137,7 +137,7 @@ func (s *Service) claim(ctx context.Context) ([]claimed, error) {
 	return out, nil
 }
 
-// errNoAccess is why a member's own code feed skips an event.
+// errNoAccess is why a code feed to a member skips an event.
 const errNoAccess = "You no longer have access to this repository; nothing is posted."
 
 // permanent is a failure no retry can mend: the destination is gone.
@@ -247,8 +247,9 @@ func (s *Service) conversations(ctx context.Context, f *Feed) ([]uuid.UUID, erro
 		return []uuid.UUID{f.Destination.ID}, nil
 
 	case DestinationPerson:
-		// A member's own code feed follows a repository only while they
-		// can see it, checked as the feed was loaded for this delivery.
+		// A code feed to a member, whoever made it, follows a repository
+		// only while they can see it, checked as the feed was loaded for
+		// this delivery.
 		if f.NoAccess {
 			return nil, skip{errNoAccess}
 		}

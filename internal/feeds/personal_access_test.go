@@ -133,17 +133,50 @@ func TestAPersonalCodeFeedStopsWhenItsRepositoryBecomesPrivate(t *testing.T) {
 	}
 }
 
-func TestOnlyAMembersOwnCodeFeedIsCheckedOnDelivery(t *testing.T) {
+// A feed an admin made for a member is the member's to manage, so it is
+// checked against the member's access too.
+func TestAnAdminsCodeFeedForAMemberStopsWhenTheMemberLosesAccess(t *testing.T) {
+	w := newAccessWorld(t)
+	_, grant := w.grantProject(w.repos["acme/billing"], w.member.UserID)
+	f, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{Name: "For Asha", Source: SourceGitHub,
+		RepositoryID: w.repos["acme/billing"].String(), Events: []string{EventAll},
+		Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()}})
+	if err != nil || f.Personal {
+		t.Fatalf("an admin's feed for the member: %+v %v", f, err)
+	}
+
+	w.publish("acme/billing")
+	if _, err := w.pool.Exec(w.ctx, `UPDATE project_access_grants SET revoked_at = NOW() WHERE id = $1`, grant); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver()
+	if e := w.last(w.member, f); e.State != StateSkipped || e.LastError != errNoAccess {
+		t.Errorf("skipped on the member's access: %q %q", e.State, e.LastError)
+	}
+	if n := w.inboxMessages(f, w.member.UserID); n != 0 || len(w.notifier.notices()) != 0 {
+		t.Errorf("nothing posted, nobody alerted: %d %d", n, len(w.notifier.notices()))
+	}
+	if !w.noAccess(w.member, f) {
+		t.Error("the member's My feeds warns")
+	}
+
+	if _, err := w.pool.Exec(w.ctx, `UPDATE project_access_grants SET revoked_at = NULL WHERE id = $1`, grant); err != nil {
+		t.Fatal(err)
+	}
+	w.publish("acme/billing")
+	w.deliver()
+	if e := w.last(w.member, f); e.State != StateDelivered {
+		t.Errorf("delivered once access is back: %q %q", e.State, e.LastError)
+	}
+	if w.noAccess(w.member, f) || w.inboxMessages(f, w.member.UserID) != 1 {
+		t.Error("the feed resumes")
+	}
+}
+
+func TestAnAdminsOwnAndChannelCodeFeedsAreNotChecked(t *testing.T) {
 	w := newAccessWorld(t)
 	// An organization admin's own feed of a private repository nobody granted them.
 	mine := w.ownCodeFeed(w.admin, "acme/billing")
-	// A feed an admin made for the member, and a channel feed: the admin chose.
-	forMember, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{Name: "For Asha", Source: SourceGitHub,
-		RepositoryID: w.repos["acme/billing"].String(), Events: []string{EventAll},
-		Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	channel, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{Name: "Billing", Source: SourceGitHub,
 		RepositoryID: w.repos["acme/billing"].String(), Events: []string{EventAll},
 		Destination: DestinationInput{Type: DestinationChannel, ID: w.channel.String()}})
@@ -153,7 +186,7 @@ func TestOnlyAMembersOwnCodeFeedIsCheckedOnDelivery(t *testing.T) {
 
 	w.publish("acme/billing")
 	w.deliver()
-	for _, f := range []*Feed{mine, forMember, channel} {
+	for _, f := range []*Feed{mine, channel} {
 		if e := w.last(w.admin, f); e.State != StateDelivered {
 			t.Errorf("%s delivers: %q %q", f.Name, e.State, e.LastError)
 		}
@@ -161,7 +194,7 @@ func TestOnlyAMembersOwnCodeFeedIsCheckedOnDelivery(t *testing.T) {
 			t.Errorf("%s warns of nothing", f.Name)
 		}
 	}
-	if w.inboxMessages(mine, w.admin.UserID) != 1 || w.inboxMessages(forMember, w.member.UserID) != 1 || w.botMessages(w.channel) != 1 {
+	if w.inboxMessages(mine, w.admin.UserID) != 1 || w.botMessages(w.channel) != 1 {
 		t.Error("each posts its event")
 	}
 }

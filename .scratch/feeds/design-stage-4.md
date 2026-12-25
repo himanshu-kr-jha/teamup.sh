@@ -61,11 +61,12 @@ A feed whose destination is the person who makes it.
   With no such repository the form says so and that access is asked for in Projects.
 - That access is checked again on every delivery, not only when the feed is made (section 5, answer 8).
   The worker reads it with the feed it loads for the event, as the column `noAccess`, so it costs no extra query, and an event queued before access was taken away is caught too.
-  The check holds for a feed with `personal` whose person holds no role with `*` or `channels.all` (what `Actor.OrgAdmin` reads): its repository must be public, or private with a live grant to its project; a feed of every repository never passes it.
+  The check holds for every GitHub or Bitbucket feed whose destination is a person who holds no role with `*` or `channels.all` (what `Actor.OrgAdmin` reads): the member's own feed, and a feed an admin made for them, which they manage (section 5, answer 10).
+  It reads the destination person's access: the repository must be public, or private with a live grant to its project; a feed of every repository never passes it.
   An event that fails it is stored as `skipped` with the reason "You no longer have access to this repository; nothing is posted.", is not posted and alerts nobody.
   The feed JSON's `noAccess` is then true, and the feed's row in My feeds says the same sentence.
   When access returns the next event is delivered again; nothing is changed on the feed.
-  Organization admins' own feeds, feeds an admin made for somebody (not `personal`) and channel feeds are not checked.
+  Organization admins' own feeds (and any feed to an admin) and channel feeds are not checked.
 - The feed JSON gets `filters` and `personal`.
 - Alerts follow the same rule as ever: only `card.Alert` events notify, here the one person.
 - Deactivating the person makes deliveries fail permanently as for any person feed (stage 1).
@@ -106,3 +107,6 @@ A feed whose destination is the person who makes it.
    Organization admins' feeds and channel feeds are unaffected (section 3).
 9. A branch filter matches a pull request's source and target branches too, not only the card's own branch.
    This stands as built.
+10. CHANGED: a GitHub or Bitbucket feed an admin made for a member, which that member manages, is checked the same way on every delivery, against the member's access.
+   When the member cannot see the repository its events are skipped with the same reason and My feeds shows the same warning; it resumes when access returns.
+   Organization admins' own feeds and channel feeds stay unaffected.
