@@ -59,6 +59,14 @@ A feed whose destination is the person who makes it.
   Every repository, or a private repository they cannot reach, is refused (403).
   `GET /api/feed-repositories` without `channelId` answers anybody: an organization admin gets every repository and `every: true`; anybody else the repositories they can see and `every: false`, and the form then offers no "Every repository".
   With no such repository the form says so and that access is asked for in Projects.
+- That access is checked again on every delivery, not only when the feed is made (section 5, answer 8).
+  The worker reads it with the feed it loads for the event, as the column `noAccess`, so it costs no extra query, and an event queued before access was taken away is caught too.
+  The check holds for every GitHub or Bitbucket feed whose destination is a person who holds no role with `*` or `channels.all` (what `Actor.OrgAdmin` reads): the member's own feed, and a feed an admin made for them, which they manage (section 5, answer 10).
+  It reads the destination person's access: the repository must be public, or private with a live grant to its project; a feed of every repository never passes it.
+  An event that fails it is stored as `skipped` with the reason "You no longer have access to this repository; nothing is posted.", is not posted and alerts nobody.
+  The feed JSON's `noAccess` is then true, and the feed's row in My feeds says the same sentence.
+  When access returns the next event is delivered again; nothing is changed on the feed.
+  Organization admins' own feeds (and any feed to an admin) and channel feeds are not checked.
 - The feed JSON gets `filters` and `personal`.
 - Alerts follow the same rule as ever: only `card.Alert` events notify, here the one person.
 - Deactivating the person makes deliveries fail permanently as for any person feed (stage 1).
@@ -90,14 +98,15 @@ A feed whose destination is the person who makes it.
 6. Personal feeds are listed in Settings, Profile; there is no separate page.
    This stands as built.
 
-## Assumed, owner to confirm
-
-Taken while fixing the review of PR 255 (25 December 2026).
-
-1. A member's own GitHub or Bitbucket feed follows only a repository they can see: a public one, or one of a project they hold access to in TeamUp.
+7. A member's own GitHub or Bitbucket feed follows exactly one repository they can see: a public one, or one of a project they hold access to in TeamUp.
    Only an organization admin's own feed may read every repository, or a private repository without access.
-   The owner's rule that whoever creates a feed decides is kept for channel feeds, whose makers are admins; a personal feed is made by anybody, so without this a plain member could read every private repository.
-2. Access is checked when the feed is made.
-   A personal code feed made while the person had access keeps posting after that access is taken away, until it is deleted.
-   Stopping it then would need the check at every event, or removing such feeds when access is revoked.
-3. A branch filter matches a pull request's source and target branches too, not only the card's own branch.
+   This stands as built.
+8. CHANGED: that access is checked on every delivery, not only when the feed is made.
+   When the person can no longer see the repository (their project access was revoked, or the repository became private without access), the event is skipped with a clear reason, never posted and never alerted, and the feed shows "You no longer have access to this repository; nothing is posted." in My feeds.
+   It resumes by itself when access returns.
+   Organization admins' feeds and channel feeds are unaffected (section 3).
+9. A branch filter matches a pull request's source and target branches too, not only the card's own branch.
+   This stands as built.
+10. CHANGED: a GitHub or Bitbucket feed an admin made for a member, which that member manages, is checked the same way on every delivery, against the member's access.
+   When the member cannot see the repository its events are skipped with the same reason and My feeds shows the same warning; it resumes when access returns.
+   Organization admins' own feeds and channel feeds stay unaffected.

@@ -38,6 +38,7 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   failedCount: 0,
   repository: null,
   dashboardUrl: '',
+  noAccess: false,
   ...over,
 });
 

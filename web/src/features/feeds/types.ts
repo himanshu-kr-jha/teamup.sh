@@ -66,6 +66,8 @@ export interface Feed {
   repository: CodeRepository | null;
   /** Tekton Dashboard's address, for links on events that carry none. '' when unset. */
   dashboardUrl: string;
+  /** A member's own GitHub or Bitbucket feed whose repository they can no longer see: its events are skipped until they can again. */
+  noAccess: boolean;
 }
 
 export interface CreateFeedRequest {

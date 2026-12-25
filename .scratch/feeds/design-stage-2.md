@@ -298,9 +298,12 @@ Limits: unchanged; `feed-change` already covers `POST /api/feeds`.
 - Playwright, `meetings.y-github.spec.ts`: a channel feed of one repository posts the pull request, its checks, its review, its merge and the push to main, and not a push to another branch; disconnecting removes the feed; screenshots of the cards.
 - Vitest: `cardView.test.ts` (pull, push, richer build and image rows), `eventChoice.test.ts` (`groupsFor`), `snippets.test.ts` (GitLab steps), `FeedsTab.test.tsx` (a GitHub feed's row, the source picker).
 
-## Assumed, owner to confirm
+## Owner's answers (25 December 2026)
+
+Each of these stands as built.
 
 1. A GitHub or Bitbucket feed may read every repository of the connection, not only one; a channel's admin may choose any repository, private ones included, since whoever creates the feed decides.
+   A member's own feed is the exception: see stage 4, section 5.
 2. A failed CI result on a pull request (a GitHub check suite or a Bitbucket build status) is a failure and notifies phones, like a failed Tekton build.
 3. Disconnecting GitHub or Bitbucket deletes its feeds (their messages stay); connecting again needs new feeds.
 4. A Bitbucket push whose payload does not name the main branch counts as one to the default branch when the branch is `main` or `master`.
