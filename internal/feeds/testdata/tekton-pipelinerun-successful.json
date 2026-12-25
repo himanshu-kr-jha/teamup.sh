@@ -1,0 +1,152 @@
+{
+  "headers": {
+    "Ce-Id": "0c3f7f2e-5f0c-4a43-9f6a-1b2e2f0d9b11",
+    "Ce-Source": "/apis/tekton.dev/v1/namespaces/ci/pipelineruns/build-and-push-7xk2p",
+    "Ce-Specversion": "1.0",
+    "Ce-Subject": "build-and-push-7xk2p",
+    "Ce-Time": "2026-12-24T09:12:41.528731Z",
+    "Ce-Type": "dev.tekton.event.pipelinerun.successful.v1",
+    "Content-Type": "application/json",
+    "User-Agent": "Go-http-client/1.1"
+  },
+  "body": {
+    "pipelineRun": {
+      "kind": "PipelineRun",
+      "apiVersion": "tekton.dev/v1",
+      "metadata": {
+        "name": "build-and-push-7xk2p",
+        "generateName": "build-and-push-",
+        "namespace": "ci",
+        "uid": "4f8c2a9e-1d77-4b0a-8f32-6c5e1a2b3c4d",
+        "resourceVersion": "1829374",
+        "generation": 1,
+        "creationTimestamp": "2026-12-24T09:10:31Z",
+        "labels": {
+          "app.kubernetes.io/managed-by": "pipelinesascode.tekton.dev",
+          "app.kubernetes.io/part-of": "billing-api",
+          "pipelinesascode.tekton.dev/branch": "main",
+          "pipelinesascode.tekton.dev/event-type": "push",
+          "pipelinesascode.tekton.dev/sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+          "tekton.dev/pipeline": "build-and-push"
+        },
+        "annotations": {
+          "pipelinesascode.tekton.dev/log-url": "https://console.example.com/k8s/ns/ci/tekton.dev~v1~PipelineRun/build-and-push-7xk2p",
+          "pipelinesascode.tekton.dev/repo-url": "https://github.com/example/billing-api"
+        }
+      },
+      "spec": {
+        "pipelineRef": {
+          "name": "build-and-push"
+        },
+        "params": [
+          {
+            "name": "revision",
+            "value": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+          },
+          {
+            "name": "image-tag",
+            "value": "1.4.2"
+          },
+          {
+            "name": "context-dirs",
+            "value": [
+              "api",
+              "web"
+            ]
+          }
+        ],
+        "taskRunTemplate": {
+          "serviceAccountName": "pipeline"
+        },
+        "timeouts": {
+          "pipeline": "1h0m0s"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Succeeded",
+            "status": "True",
+            "lastTransitionTime": "2026-12-24T09:12:41Z",
+            "reason": "Succeeded",
+            "message": "Tasks Completed: 4 (Failed: 0, Cancelled 0), Skipped: 0"
+          }
+        ],
+        "startTime": "2026-12-24T09:10:31Z",
+        "completionTime": "2026-12-24T09:12:41Z",
+        "pipelineSpec": {
+          "tasks": [
+            {
+              "name": "fetch-source",
+              "taskRef": {
+                "kind": "Task",
+                "name": "git-clone"
+              }
+            },
+            {
+              "name": "unit-tests",
+              "taskRef": {
+                "kind": "Task",
+                "name": "go-test"
+              },
+              "runAfter": [
+                "fetch-source"
+              ]
+            },
+            {
+              "name": "build-image",
+              "taskRef": {
+                "kind": "Task",
+                "name": "buildah"
+              },
+              "runAfter": [
+                "unit-tests"
+              ]
+            },
+            {
+              "name": "push-image",
+              "taskRef": {
+                "kind": "Task",
+                "name": "skopeo-copy"
+              },
+              "runAfter": [
+                "build-image"
+              ]
+            }
+          ]
+        },
+        "childReferences": [
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-7xk2p-fetch-source",
+            "pipelineTaskName": "fetch-source"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-7xk2p-unit-tests",
+            "pipelineTaskName": "unit-tests"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-7xk2p-build-image",
+            "pipelineTaskName": "build-image"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-7xk2p-push-image",
+            "pipelineTaskName": "push-image"
+          }
+        ],
+        "provenance": {
+          "featureFlags": {
+            "EnableAPIFields": "beta"
+          }
+        }
+      }
+    }
+  }
+}

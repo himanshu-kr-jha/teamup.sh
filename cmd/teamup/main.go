@@ -31,6 +31,7 @@ import (
 	"github.com/teamup/teamup/internal/calls"
 	"github.com/teamup/teamup/internal/chat"
 	"github.com/teamup/teamup/internal/drive"
+	"github.com/teamup/teamup/internal/feeds"
 	"github.com/teamup/teamup/internal/fieldwork"
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/gcal"
@@ -51,6 +52,7 @@ import (
 	"github.com/teamup/teamup/internal/wizard"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
+	"github.com/teamup/teamup/scripts"
 )
 
 // `all:` walks the tree recursively and keeps files the default pattern skips
@@ -654,6 +656,12 @@ func runServer(cmd *cobra.Command, args []string) error {
 		BitbucketAPI:    cfg.BitbucketAPIURL,
 	}, tasksService)
 	integrationsService.SetLogger(logger)
+	// Feeds: events from Tekton, Harbor and deploy scripts, posted into chat.
+	feedsService, err := feeds.NewService(dbPool, chatService, feeds.Config{BaseURL: cfg.BaseURL, Secret: cfg.AuthSecret})
+	if err != nil {
+		return fmt.Errorf("feeds: %w", err)
+	}
+	feedsService.SetLogger(logger)
 	// A meeting scheduled, moved or cancelled in TeamUp follows into Google.
 	calendarService.OnMeetingsChanged(func(people []uuid.UUID) { gcalService.Nudge(people...) })
 
@@ -817,6 +825,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Limits per address apply to everything; limits per person once the
 	// person is known, on every signed-in route wherever it is registered.
 	limiter := ratelimit.New(redisClient, logger)
+	// A feed's own limits count its events whatever address they come from.
+	feedsService.SetLimiter(limiter)
 	router.Use(limiter.Handler(publicLimits...))
 	authService.AfterSignedIn(limiter.Handler(memberLimits...))
 
@@ -883,6 +893,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 	router.GET("/healthz/live", observability.LiveHandler)
 	router.GET("/healthz/ready", readyHandler)
 
+	// teamup-notify, for the servers that post to a feed. They fetch it with
+	// curl and no session. Without this route the SPA fallback would answer 200
+	// with index.html, and curl -f would install a page of HTML as the command.
+	router.GET("/teamup-notify", func(c *gin.Context) {
+		c.Header("Content-Disposition", "attachment; filename=teamup-notify")
+		c.Data(http.StatusOK, "text/x-shellscript; charset=utf-8", scripts.TeamupNotify)
+	})
+
 	// Static files (embedded frontend)
 	subFS, _ := fs.Sub(webFS, "web/dist")
 	registerStatic(router, subFS)
@@ -940,12 +958,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
+			feeds.RegisterRoutes(protected, feedsService)
 			notetaker.RegisterRoutes(protected, notetakerService)
 			system.RegisterRoutes(protected, systemService)
 		}
 
 		// LiveKit has no session. The signature on the request is its credential.
 		calls.RegisterWebhook(api, callsService)
+		// Nor have the tools that post to a feed: the token in the path is its secret.
+		feeds.RegisterHook(api, feedsService)
 	}
 
 	// WebSocket endpoint. Sessions are tracked so shutdown can close them; see
@@ -1132,6 +1153,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// carried on in the call, or written up if the call has ended.
 	go notetakerService.RunResume(sweepCtx, 20*time.Second)
 	go notetakerService.ListenForSwitches(sweepCtx)
+	// Feed events queued by any replica, delivered by whichever claims them.
+	go feedsService.Run(sweepCtx, 2*time.Second)
 
 	// Graceful shutdown.
 	//

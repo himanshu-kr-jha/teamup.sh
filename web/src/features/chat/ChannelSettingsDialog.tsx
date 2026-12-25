@@ -25,6 +25,7 @@ import { ImageGallery } from '@/features/files/ImageGallery';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
+import { FeedsTab } from '@/features/feeds/FeedsTab';
 
 /**
  * The settings button in the channel header did nothing at all, so there was no
@@ -77,6 +78,10 @@ export function ChannelSettingsDialog({
   // A file its sender removed has nothing left to show among what was shared.
   const media = (mediaData?.data ?? []).filter((a: { removed?: boolean }) => !a.removed);
   const orgUsers = usersData?.data ?? [];
+  // Feeds post events from build and deploy tools into a channel; those who
+  // manage the channel manage them. A conversation with a person, or a feed's
+  // own read-only one, takes none.
+  const managesFeeds = managesMembers && channel?.type !== 'dm' && channel?.type !== 'feed';
   // A file says only who uploaded it; the viewer names them beside the picture.
   const uploader = (id: string | undefined) =>
     members.find((m: any) => m.userId === id)?.name ?? orgUsers.find((u: any) => u.id === id)?.name;
@@ -116,6 +121,7 @@ export function ChannelSettingsDialog({
                 Members{members.length ? ` (${members.length})` : ''}
               </TabsTrigger>
               <TabsTrigger value="media" className="flex-1">Recent files</TabsTrigger>
+              {managesFeeds && <TabsTrigger value="feeds" className="flex-1">Feeds</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="members" className="space-y-3">
@@ -178,6 +184,12 @@ export function ChannelSettingsDialog({
                 </ul>
               </ImageGallery>
             </TabsContent>
+
+            {managesFeeds && channel && (
+              <TabsContent value="feeds">
+                <FeedsTab channel={{ id: channel.id, name: channel.name }} />
+              </TabsContent>
+            )}
           </Tabs>
         </DialogContent>
       </Dialog>

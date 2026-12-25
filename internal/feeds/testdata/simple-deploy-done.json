@@ -1,0 +1,22 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "teamup-notify/1"
+  },
+  "body": {
+    "event": "deploy.done",
+    "project": "billing-api",
+    "status": "success",
+    "text": "Deployed in 2m 10s",
+    "url": "https://harbor.example.com/harbor/projects/1/repositories/billing-api",
+    "version": "1.4.2",
+    "previous": "1.4.1",
+    "environment": "production",
+    "server": "vm-3.example.com",
+    "commit": "a1b2c3d",
+    "branch": "main",
+    "durationSeconds": 130,
+    "occurredAt": "2026-12-24T14:30:00Z",
+    "deliveryId": "deploy-1.4.2-done-1766567400"
+  }
+}

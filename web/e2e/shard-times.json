@@ -32,6 +32,7 @@
  "meetings.y-dropfiles.spec.ts": 12,
  "meetings.y-effects.spec.ts": 65,
  "meetings.y-features.spec.ts": 44,
+ "meetings.y-feeds.spec.ts": 60,
  "meetings.y-fixes.spec.ts": 76,
  "meetings.y-formatting.spec.ts": 7,
  "meetings.y-forms.spec.ts": 14,

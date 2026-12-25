@@ -228,8 +228,11 @@ test.describe('conversation order', () => {
 
     // Olivia writes in the other one herself: that one goes up.
     await channels.getByRole('button', { name: `second-${stamp}` }).click();
-    await olivia.page.getByPlaceholder(/^Message /).fill(`Morning ${stamp}`);
-    await olivia.page.getByPlaceholder(/^Message /).press('Enter');
+    // Its own composer, not the one of the conversation still on screen while
+    // the click is taken: typed into that, the message goes to the wrong place.
+    const composer = olivia.page.getByPlaceholder(`Message #second-${stamp}`);
+    await composer.fill(`Morning ${stamp}`);
+    await composer.press('Enter');
     await expect(olivia.page.getByText(`Morning ${stamp}`)).toBeVisible();
     await ours('second');
 

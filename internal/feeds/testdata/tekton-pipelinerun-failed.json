@@ -1,0 +1,152 @@
+{
+  "headers": {
+    "Ce-Id": "8d2b6f4a-3e91-4c5d-a7b2-9f0e1c2d3a4b",
+    "Ce-Source": "/apis/tekton.dev/v1/namespaces/ci/pipelineruns/build-and-push-q9m4t",
+    "Ce-Specversion": "1.0",
+    "Ce-Subject": "build-and-push-q9m4t",
+    "Ce-Time": "2026-12-24T10:03:18.204117Z",
+    "Ce-Type": "dev.tekton.event.pipelinerun.failed.v1",
+    "Content-Type": "application/json",
+    "User-Agent": "Go-http-client/1.1"
+  },
+  "body": {
+    "pipelineRun": {
+      "kind": "PipelineRun",
+      "apiVersion": "tekton.dev/v1",
+      "metadata": {
+        "name": "build-and-push-q9m4t",
+        "generateName": "build-and-push-",
+        "namespace": "ci",
+        "uid": "4f8c2a9e-1d77-4b0a-8f32-6c5e1a2b3c4d",
+        "resourceVersion": "1829374",
+        "generation": 1,
+        "creationTimestamp": "2026-12-24T09:10:31Z",
+        "labels": {
+          "app.kubernetes.io/managed-by": "pipelinesascode.tekton.dev",
+          "app.kubernetes.io/part-of": "billing-api",
+          "pipelinesascode.tekton.dev/branch": "feature/invoices",
+          "pipelinesascode.tekton.dev/event-type": "push",
+          "pipelinesascode.tekton.dev/sha": "b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80",
+          "tekton.dev/pipeline": "build-and-push"
+        },
+        "annotations": {
+          "pipelinesascode.tekton.dev/log-url": "https://console.example.com/k8s/ns/ci/tekton.dev~v1~PipelineRun/build-and-push-q9m4t",
+          "pipelinesascode.tekton.dev/repo-url": "https://github.com/example/billing-api"
+        }
+      },
+      "spec": {
+        "pipelineRef": {
+          "name": "build-and-push"
+        },
+        "params": [
+          {
+            "name": "revision",
+            "value": "b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80"
+          },
+          {
+            "name": "image-tag",
+            "value": "1.5.0-rc.1"
+          },
+          {
+            "name": "context-dirs",
+            "value": [
+              "api",
+              "web"
+            ]
+          }
+        ],
+        "taskRunTemplate": {
+          "serviceAccountName": "pipeline"
+        },
+        "timeouts": {
+          "pipeline": "1h0m0s"
+        }
+      },
+      "status": {
+        "conditions": [
+          {
+            "type": "Succeeded",
+            "status": "False",
+            "lastTransitionTime": "2026-12-24T10:03:18Z",
+            "reason": "Failed",
+            "message": "Tasks Completed: 2 (Failed: 1, Cancelled 0), Skipped: 2"
+          }
+        ],
+        "startTime": "2026-12-24T10:01:05Z",
+        "completionTime": "2026-12-24T10:03:18Z",
+        "pipelineSpec": {
+          "tasks": [
+            {
+              "name": "fetch-source",
+              "taskRef": {
+                "kind": "Task",
+                "name": "git-clone"
+              }
+            },
+            {
+              "name": "unit-tests",
+              "taskRef": {
+                "kind": "Task",
+                "name": "go-test"
+              },
+              "runAfter": [
+                "fetch-source"
+              ]
+            },
+            {
+              "name": "build-image",
+              "taskRef": {
+                "kind": "Task",
+                "name": "buildah"
+              },
+              "runAfter": [
+                "unit-tests"
+              ]
+            },
+            {
+              "name": "push-image",
+              "taskRef": {
+                "kind": "Task",
+                "name": "skopeo-copy"
+              },
+              "runAfter": [
+                "build-image"
+              ]
+            }
+          ]
+        },
+        "childReferences": [
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-q9m4t-fetch-source",
+            "pipelineTaskName": "fetch-source"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-q9m4t-unit-tests",
+            "pipelineTaskName": "unit-tests"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-q9m4t-build-image",
+            "pipelineTaskName": "build-image"
+          },
+          {
+            "kind": "TaskRun",
+            "apiVersion": "tekton.dev/v1",
+            "name": "build-and-push-q9m4t-push-image",
+            "pipelineTaskName": "push-image"
+          }
+        ],
+        "provenance": {
+          "featureFlags": {
+            "EnableAPIFields": "beta"
+          }
+        }
+      }
+    }
+  }
+}

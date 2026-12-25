@@ -19,7 +19,7 @@
 # while the server starts; 55470, before, sometimes could, for minutes.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 . "$ROOT/web/e2e/test-services.env"
 
@@ -53,15 +53,36 @@ running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "tr
 exists() { docker inspect "$1" >/dev/null 2>&1; }
 
 # Starts a stopped container, or creates it with the arguments given.
+#
+# A host port it publishes can be taken for a moment: on Linux, slot 0's ports
+# sit in the range outgoing connections are given, and on a CI runner one
+# passing through held 55464 just as LiveKit started ("failed to bind"), which
+# failed the whole run before a test. That is waited out, about half a minute
+# at most; the container made is started again rather than made twice. A port
+# that stays taken, or any other failure, ends the run and says why.
 ensure() {
   local name="$1"; shift
+  local attempt out
   if running "$name"; then
     say "  $name already running"
-  elif exists "$name"; then
-    docker start "$name" >/dev/null && say "  $name started"
-  else
-    docker run -d --name "$name" "$@" >/dev/null && say "  $name created"
+    return 0
   fi
+  for attempt in 1 2 3 4 5 6; do
+    if exists "$name"; then
+      out="$(docker start "$name" 2>&1 >/dev/null)" && { say "  $name started"; return 0; }
+    else
+      out="$(docker run -d --name "$name" "$@" 2>&1 >/dev/null)" && { say "  $name created"; return 0; }
+    fi
+    case "$out" in
+      *"address already in use"* | *"port is already allocated"* | *"failed to bind"*) ;;
+      *) say "$name could not start: $out" >&2; exit 1 ;;
+    esac
+    [ "$attempt" -lt 6 ] || break
+    say "  $name: a port it publishes is taken; trying again"
+    sleep $((attempt * 2))
+  done
+  say "$name could not start: a port it publishes stays taken (see who holds it with lsof -i or ss -ltnup): $out" >&2
+  exit 1
 }
 
 livekit_config() {
@@ -242,6 +263,9 @@ down() {
   done
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
 }
+
+# Sourced (by the tests), it only defines the functions above.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in
   up) up ;;

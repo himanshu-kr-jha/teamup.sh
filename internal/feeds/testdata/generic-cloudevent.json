@@ -1,0 +1,24 @@
+{
+  "headers": {
+    "Content-Type": "application/cloudevents+json",
+    "User-Agent": "harbor-webhook"
+  },
+  "body": {
+    "specversion": "1.0",
+    "id": "f6a7b8c9-d0e1-4f2a-9b3c-4d5e6f7a8b9c",
+    "source": "https://argocd.example.com/applications/billing-api",
+    "type": "io.argoproj.application.sync.succeeded",
+    "subject": "billing-api",
+    "time": "2026-12-24T14:31:05Z",
+    "datacontenttype": "application/json",
+    "data": {
+      "project": "billing-api",
+      "status": "success",
+      "text": "Synced to a1b2c3d",
+      "environment": "staging",
+      "version": "1.4.2",
+      "url": "https://argocd.example.com/applications/billing-api",
+      "event": "ignored.here"
+    }
+  }
+}
