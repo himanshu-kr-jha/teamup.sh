@@ -173,8 +173,6 @@ func TestFiltersAreChangedAndClearedOnUpdate(t *testing.T) {
 	}
 }
 
-func strp(s string) *string { return &s }
-
 func (w *world) selfFeed(a Actor, name string) (*Feed, error) {
 	f, _, err := w.svc.Create(w.ctx, a, CreateInput{Name: name, Destination: DestinationInput{Type: DestinationPerson, ID: a.UserID.String()}})
 	return f, err

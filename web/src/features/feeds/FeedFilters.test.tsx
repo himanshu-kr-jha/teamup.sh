@@ -15,6 +15,7 @@ const feedsApi = vi.hoisted(() => ({
   replaceToken: vi.fn(),
   sendTest: vi.fn(),
   events: vi.fn(),
+  repositories: vi.fn(),
 }));
 vi.mock('./api', () => ({ feedsApi }));
 vi.mock('@/features/auth/AuthProvider', () => ({
@@ -37,6 +38,8 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   updatedAt: '2026-12-20T10:00:00Z',
   lastEventAt: null,
   failedCount: 0,
+  repository: null,
+  dashboardUrl: '',
   ...over,
 });
 
