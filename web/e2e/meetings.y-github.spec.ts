@@ -2,7 +2,7 @@ import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { expect, test } from './support/fixtures';
-import { botMessages } from './support/feeds';
+import { botMessages, feedMessages } from './support/feeds';
 import { layoutProblems } from './support/layout';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE } from './support/people';
@@ -275,12 +275,16 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
         url: 'https://github.com/cognecto/photon-web/commit/1111111', author: { name: 'Alice', email: 'alice@example.com', username: 'alice-gh' } }],
     });
     await expect
-      .poll(async () => (await botMessages(owner, photon.id)).filter((m) => m.bot.feedId === feed.id).map((m) => m.card.event).sort().join(','), {
+      .poll(async () => (await feedMessages(owner, photon.id)).filter((m) => m.bot.feedId === feed.id).map((m) => m.card.event).sort().join(','), {
         message: 'the feed posted the pull request, its checks, its review, its merge and the push to main',
       })
       .toBe('build.done,pull.approved,pull.merged,pull.opened,push.done');
-    const merged = (await botMessages(owner, photon.id)).find((m) => m.card.event === 'pull.merged')!.card;
+    const merged = (await feedMessages(owner, photon.id)).find((m) => m.card.event === 'pull.merged')!.card;
     expect(merged).toMatchObject({ kind: 'pull', changeKey: 'pull:github/cognecto/photon-web#42', alert: false });
+    // The pull request, its checks, its review, its merge and the push the merge made are one thread.
+    const timeline = (await botMessages(owner, photon.id)).filter((m) => m.bot.feedId === feed.id);
+    expect(timeline.map((m) => m.card.event)).toEqual(['pull.opened']);
+    expect(timeline[0].card.change).toMatchObject({ stage: 'merged', event: 'pull.merged' });
     for (const v of [
       { tag: 'desktop-light', theme: 'light' as const, width: 1280, height: 800, phone: undefined },
       { tag: 'desktop-dark', theme: 'dark' as const, width: 1280, height: 800, phone: undefined },
@@ -289,7 +293,9 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     ]) {
       const s = await as('sam', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       await s.page.goto(`/chat/${photon.id}`);
-      await expect(s.page.getByTestId('feed-card')).toHaveCount(5);
+      await expect(s.page.getByTestId('feed-card')).toHaveCount(1);
+      await s.page.getByRole('button', { name: /^4 replies/ }).click();
+      await expect(s.page.getByTestId('feed-card')).toHaveCount(6);
       await s.page.evaluate(() => document.fonts.ready);
       expect((await layoutProblems(s.page, { phone: !!v.phone })).problems, v.tag).toEqual([]);
       mkdirSync(SHOTS, { recursive: true });

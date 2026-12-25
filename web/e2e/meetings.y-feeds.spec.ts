@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import type { Api } from './support/api';
 import {
@@ -7,6 +7,7 @@ import {
   createFeed,
   feedAlertsAbout,
   feedConversation,
+  feedMessages,
   fixture,
   postToHook,
   teamupNotify,
@@ -55,7 +56,7 @@ async function onlyMessageOf(api: Api, channelId: string, feedId: string): Promi
   let mine: BotMessage[] = [];
   await expect
     .poll(async () => {
-      mine = (await botMessages(api, channelId)).filter((m) => m.bot.feedId === feedId);
+      mine = (await feedMessages(api, channelId)).filter((m) => m.bot.feedId === feedId);
       return mine.length;
     }, { message: `a message from feed ${feedId}` })
     .toBeGreaterThan(0);
@@ -64,7 +65,19 @@ async function onlyMessageOf(api: Api, channelId: string, feedId: string): Promi
 }
 
 /** A card in the open conversation, found by its event. */
-const cardFor = (page: Page, event: string) => page.locator(`[data-testid="feed-card"][data-event="${event}"]`);
+const cardFor = (page: Page | Locator, event: string) => page.locator(`[data-testid="feed-card"][data-event="${event}"]`);
+
+/** The open thread, beside the conversation or over it on a phone. */
+const threadPanel = (page: Page) =>
+  page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Thread', exact: true }) });
+
+/** Opens the thread of the timeline message whose card is that event's, by its reply count. */
+async function openThread(page: Page, event: string) {
+  const message = page.locator('[data-message-id]').filter({ has: cardFor(page, event) }).first();
+  await message.getByRole('button', { name: /^\d+ repl(y|ies)/ }).click();
+  await expect(threadPanel(page)).toBeVisible();
+  return threadPanel(page);
+}
 
 test.describe('feeds', () => {
   test('1. a Tekton run that failed arrives as a build card and alerts the channel', async ({ as }) => {
@@ -125,9 +138,13 @@ test.describe('feeds', () => {
     expect(await feedAlertsAbout(pat, msg.id)).toHaveLength(0);
     expect(await feedAlertsAbout(sam, msg.id)).toHaveLength(0);
 
+    // The deploy of 1.4.2 is a later event of the 1.4.2 image Harbor pushed in
+    // test 2: it is in that change's thread, whose first message's badge says so.
+    expect(msg.replyTo, 'the deploy joins the image of its version').toBeTruthy();
     const p = await as('pat');
     await p.page.goto(`/chat/${devteam}`);
-    const card = cardFor(p.page, 'deploy.done');
+    await expect(cardFor(p.page, 'image.pushed').first()).toHaveAttribute('data-change', 'deployed');
+    const card = cardFor(await openThread(p.page, 'image.pushed'), 'deploy.done');
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute('data-kind', 'deploy');
     await expect(card).toContainText('1.4.1 to 1.4.2');
@@ -147,7 +164,7 @@ test.describe('feeds', () => {
     let msgs: BotMessage[] = [];
     await expect
       .poll(async () => {
-        msgs = (await botMessages(pat, devteam)).filter((m) => m.bot.feedId === feed.id);
+        msgs = (await feedMessages(pat, devteam)).filter((m) => m.bot.feedId === feed.id);
         return msgs.map((m) => m.card.event).sort();
       })
       .toEqual(['deploy.failed', 'rollback.done']);
@@ -155,6 +172,8 @@ test.describe('feeds', () => {
     const rollback = msgs.find((m) => m.card.event === 'rollback.done')!;
     expect(failure.card.alert).toBe(true);
     expect(rollback.card.alert).toBe(true);
+    // The rollback is a later event of the release that failed: a reply in its thread.
+    expect(rollback.replyTo).toBe(failure.id);
 
     await expect.poll(async () => (await feedAlertsAbout(pat, failure.id)).length).toBe(1);
     await expect.poll(async () => (await feedAlertsAbout(pat, rollback.id)).length).toBe(1);
@@ -169,8 +188,10 @@ test.describe('feeds', () => {
     await expect(p.page.getByText(rollbackTitle)).toBeVisible();
     await expect(p.page.getByText(`#${devteamName}: billing-api: Deploy failed 1.4.3`)).toBeVisible();
     await p.page.getByText(rollbackTitle).click();
-    await expect(p.page).toHaveURL(new RegExp(`/chat/${devteam}$`));
-    const card = cardFor(p.page, 'rollback.done');
+    // An alert from a thread opens it there.
+    await expect(p.page).toHaveURL(new RegExp(`/chat/${devteam}`));
+    await expect(threadPanel(p.page)).toBeVisible();
+    const card = cardFor(threadPanel(p.page), 'rollback.done');
     await expect(card).toBeVisible();
     await expect(card).toContainText('1.4.3 back to 1.4.2');
     await expect(card.getByTestId('feed-card-status')).toHaveText('Rolled back');
@@ -324,6 +345,8 @@ const VIEWS = [
 
 test.describe('feed cards, for review', () => {
   let gallery: string;
+  /** How many messages the timeline shows: the later events of a change are in its thread. */
+  let galleryRoots: number;
   let personFeedName: string;
   let personInbox: string;
 
@@ -362,6 +385,11 @@ test.describe('feed cards, for review', () => {
       },
     });
     for (const [feedId, eventId] of sent) await waitForDelivery(owner, feedId, eventId);
+    galleryRoots = (await botMessages(pat, gallery)).length;
+    // The release of 1.4.2 (its build, image, scans, deploy and rollback) is one
+    // thread, the failed 1.5.0 build and its task another.
+    expect(galleryRoots).toBe(4);
+    expect(await feedMessages(pat, gallery)).toHaveLength(sent.length);
 
     personFeedName = `Nightly ${suffix}`;
     const nightly = await createFeed(owner, { name: personFeedName, destination: { type: 'person', id: idOf('pat') } });
@@ -385,18 +413,23 @@ test.describe('feed cards, for review', () => {
 
       await page.goto(`/chat/${gallery}`);
       const cards = page.getByTestId('feed-card');
-      await expect(cards).toHaveCount(11);
+      await expect(cards).toHaveCount(galleryRoots);
       await expect(page.getByText('Show more')).toBeVisible();
       await shot('cards-latest');
 
-      // Up the timeline: the builds and images that came first.
-      for (const [event, name] of [
-        ['build.failed', 'cards-builds'],
-        ['image.pushed', 'cards-images'],
-      ] as const) {
-        await cardFor(page, event).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
-        await shot(name);
-      }
+      // The failed build's thread, with its failed task.
+      let thread = await openThread(page, 'build.failed');
+      await expect(cardFor(thread, 'task.failed')).toBeVisible();
+      await shot('cards-builds');
+      await thread.getByRole('button', { name: 'Close thread' }).click();
+
+      // The release's thread: its image and scans, then its deploy and rollback.
+      thread = await openThread(page, 'build.done');
+      await cardFor(thread, 'image.pushed').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shot('cards-images');
+      await cardFor(thread, 'rollback.done').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await shot('cards-deploys');
+      await thread.getByRole('button', { name: 'Close thread' }).click();
 
       await page.goto(`/chat/${personInbox}`);
       await expect(cardFor(page, 'build.failed')).toBeVisible();
@@ -449,7 +482,7 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
     }
     for (const id of sent) await waitForDelivery(owner, gitlab.feed.id, id);
 
-    const cards = (await botMessages(owner, code)).filter((m) => m.bot.feedId === gitlab.feed.id).map((m) => m.card!);
+    const cards = (await feedMessages(owner, code)).filter((m) => m.bot.feedId === gitlab.feed.id).map((m) => m.card!);
     expect(cards.map((c) => c.event).sort()).toEqual(['build.failed', 'pull.approved', 'pull.opened', 'push.done']);
     const pull = cards.find((c) => c.event === 'pull.opened')!;
     expect(pull.kind).toBe('pull');
@@ -478,7 +511,7 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
       sent.push([feed.feed.id, answer.body.id!]);
     }
     for (const [feedId, id] of sent) await waitForDelivery(owner, feedId, id);
-    const cards = (await botMessages(owner, code)).map((m) => m.card!);
+    const cards = (await feedMessages(owner, code)).map((m) => m.card!);
     const nightly = cards.find((c) => c.event === 'build.failed' && c.source === 'tekton')!;
     expect(nightly.url).toBe('https://tekton.example.com/#/namespaces/ci/pipelineruns/nightly-e2e-x4k8m');
     expect((nightly.pipeline as { task?: string } | undefined)?.task).toBe('browser-tests');
@@ -492,7 +525,7 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
       const s = await as('pat', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       const page = s.page;
       await page.goto(`/chat/${code}`);
-      await expect(page.getByTestId('feed-card')).toHaveCount(7);
+      await expect(page.getByTestId('feed-card')).toHaveCount((await botMessages(pat, code)).length);
       const shot = async (name: string) => {
         await page.evaluate(() => document.fonts.ready);
         const report = await layoutProblems(page, { phone: !!v.phone });
@@ -500,8 +533,11 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
         await page.screenshot({ path: `${SHOTS}/${name}-${v.tag}.png` });
       };
       await shot('cards-code-latest');
-      await cardFor(page, 'pull.opened').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      // The merge request's thread: its pipeline and its approval.
+      const thread = await openThread(page, 'pull.opened');
+      await expect(cardFor(thread, 'build.failed')).toBeVisible();
       await shot('cards-code-gitlab');
+      await thread.getByRole('button', { name: 'Close thread' }).click();
       // The older Tekton run with its dashboard link, and Harbor's replication and default-format push.
       await cardFor(page, 'replication.done').first().evaluate((el) => el.scrollIntoView({ block: 'end' }));
       await shot('cards-code-images');
@@ -527,6 +563,130 @@ test.describe('feeds from GitLab, and richer Tekton and Harbor cards', () => {
       await expect(form.getByText('Connect GitHub first, in Organization, Integrations.').first()).toBeVisible();
       await expect(form.getByText('Who may send to it')).toHaveCount(0);
       await page.screenshot({ path: `${SHOTS}/feed-form-github-${v.tag}.png` });
+    });
+  }
+});
+
+// Feeds stage 3 (.scratch/feeds/design-stage-3.md): the events of one change,
+// from several tools, are one thread in the channel, and its first message's
+// badge follows the change live, with no reload.
+test.describe('one thread per change', () => {
+  let release: string;
+  let tekton: Awaited<ReturnType<typeof createFeed>>;
+  let harbor: Awaited<ReturnType<typeof createFeed>>;
+  let deploys: Awaited<ReturnType<typeof createFeed>>;
+  let inboxName: string;
+  let inbox: string;
+
+  test.beforeAll(async () => {
+    mkdirSync(SHOTS, { recursive: true });
+    const channel = await owner.post('/channels', { type: 'public', name: `release-${suffix}` });
+    release = channel.id;
+    await owner.post(`/channels/${release}/members`, { userId: idOf('pat') });
+    tekton = await createFeed(owner, { name: 'Tekton', destination: { type: 'channel', id: release }, events: ['*'] });
+    harbor = await createFeed(owner, { name: 'Harbor', destination: { type: 'channel', id: release }, events: ['*'] });
+    deploys = await createFeed(owner, { name: 'Deploys', destination: { type: 'channel', id: release }, events: ['*'] });
+  });
+
+  const deliver = async (feed: Awaited<ReturnType<typeof createFeed>>, payload: Parameters<typeof postToHook>[1]) => {
+    const answer = await postToHook(feed.url, payload);
+    expect(answer.status, JSON.stringify(answer.body)).toBe(202);
+    await waitForDelivery(owner, feed.feed.id, answer.body.id!);
+  };
+  const notify = async (args: string[]) => {
+    const run = await teamupNotify(args, { url: deploys.url });
+    expect(run, run.stderr).toMatchObject({ code: 0 });
+  };
+
+  test('11. a build, its image, its scan and its deploy are one thread, and its badge moves as they come', async ({ as }) => {
+    await deliver(tekton, fixture('tekton-pipelinerun-successful'));
+    const p = await as('pat');
+    await p.page.goto(`/chat/${release}`);
+    // The first in the page is the timeline's; an open thread shows it again.
+    const root = cardFor(p.page, 'build.done').first();
+    const badge = root.getByTestId('feed-card-status');
+    await expect(badge).toHaveText('Succeeded');
+
+    // Each later event lands in the thread, and the root's badge follows on screen.
+    await deliver(harbor, fixture('harbor-artifact-pushed'));
+    await expect(badge).toHaveText('Built');
+    await expect(root).toHaveAttribute('data-change', 'built');
+    await deliver(harbor, fixture('harbor-scan-completed'));
+    await expect(badge).toHaveText('Scanned');
+    await expect(root.getByTestId('feed-card-latest')).toHaveText(/^Latest: /);
+    await notify(['deploy.failed', '--project', 'billing-api', '--version', '1.4.2', '--env', 'production', '--text', 'health check failed']);
+    await expect(badge).toHaveText('Failed');
+    await notify(['deploy.done', '--project', 'billing-api', '--version', '1.4.2', '--from', '1.4.1', '--env', 'production']);
+    await expect(badge).toHaveText('Deployed');
+    await expect(root).toHaveAttribute('data-change', 'deployed');
+    await expect(p.page.getByTestId('feed-card')).toHaveCount(1);
+    await expect(p.page.getByRole('button', { name: /^4 replies/ })).toBeVisible();
+
+    const timeline = await botMessages(pat, release);
+    expect(timeline).toHaveLength(1);
+    const all = await feedMessages(pat, release);
+    expect(all.map((m) => `${m.userName} ${m.card.event}`)).toEqual([
+      'Tekton build.done',
+      'Harbor image.pushed',
+      'Harbor scan.done',
+      'Deploys deploy.failed',
+      'Deploys deploy.done',
+    ]);
+    // The failed deploy alerted from inside the thread, with a link to it there.
+    const failed = all.find((m) => m.card.event === 'deploy.failed')!;
+    const alerts = await feedAlertsAbout(pat, failed.id);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].data).toMatchObject({ threadId: timeline[0].id, url: `/chat/${release}?message=${failed.id}` });
+
+    // A rollback from that release joins it too, while the thread is open beside the conversation.
+    const thread = await openThread(p.page, 'build.done');
+    await expect(thread.getByTestId('feed-card')).toHaveCount(5);
+    await notify(['rollback.done', '--project', 'billing-api', '--version', '1.4.1', '--from', '1.4.2', '--env', 'production']);
+    await expect(cardFor(thread, 'rollback.done')).toBeVisible();
+    await expect(badge).toHaveText('Rolled back');
+    await expect(cardFor(thread, 'build.done').getByTestId('feed-card-status')).toHaveText('Rolled back');
+
+    // Another release is a thread of its own.
+    await notify(['deploy.booked', '--project', 'billing-api', '--version', '1.4.3', '--env', 'production']);
+    await expect(cardFor(p.page, 'deploy.booked')).toBeVisible();
+    expect(await botMessages(pat, release)).toHaveLength(2);
+  });
+
+  test('12. in a person’s own feed conversation a change’s thread opens to read, with no reply box', async () => {
+    inboxName = `Releases ${suffix}`;
+    const mine = await createFeed(owner, { name: inboxName, destination: { type: 'person', id: idOf('pat') }, events: ['*'] });
+    await deliver(mine, fixture('tekton-pipelinerun-successful'));
+    await deliver(mine, fixture('harbor-artifact-pushed'));
+    inbox = (await feedConversation(pat, inboxName))!.id;
+    const msgs = await feedMessages(pat, inbox);
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1].replyTo).toBe(msgs[0].id);
+  });
+
+  for (const v of VIEWS) {
+    test(`threads ${v.tag}`, async ({ as }) => {
+      const s = await as('pat', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+      const page = s.page;
+      const shot = async (name: string) => {
+        await page.evaluate(() => document.fonts.ready);
+        const report = await layoutProblems(page, { phone: !!v.phone });
+        expect(report.problems, `${name} ${v.tag}`).toEqual([]);
+        await page.screenshot({ path: `${SHOTS}/${name}-${v.tag}.png` });
+      };
+      await page.goto(`/chat/${release}`);
+      await expect(cardFor(page, 'build.done').first()).toHaveAttribute('data-change', 'rolled_back');
+      await shot('thread-root');
+      const thread = await openThread(page, 'build.done');
+      await expect(thread.getByTestId('feed-card')).toHaveCount(6);
+      await shot('thread-open');
+      await cardFor(thread, 'rollback.done').evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      await shot('thread-open-end');
+
+      await page.goto(`/chat/${inbox}`);
+      const mine = await openThread(page, 'build.done');
+      await expect(mine.getByText('Later events of this change appear here.')).toBeVisible();
+      await expect(mine.getByRole('textbox', { name: 'Reply in thread' })).toHaveCount(0);
+      await shot('thread-feed-conversation');
     });
   }
 });

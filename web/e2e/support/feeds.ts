@@ -111,13 +111,38 @@ export interface BotMessage {
   userName: string;
   content: string;
   bot: { name: string; feedId: string | null };
+  /** The first message of its change's thread, on a later event of that change. */
+  replyTo?: string;
+  replyCount?: number;
   card: { kind: string; event: string; status: string; title: string; project?: string; alert: boolean; [k: string]: unknown };
 }
 
-/** The bot messages of a conversation, oldest first, as `api`'s person reads them. */
+/**
+ * The bot messages of a conversation's timeline, oldest first, as `api`'s person
+ * reads them: the first message of each change's thread, and events of no change.
+ */
 export async function botMessages(api: Api, channelId: string): Promise<BotMessage[]> {
   const page = await api.get<{ messages: BotMessage[] }>(`/channels/${channelId}/messages`);
   return (page.messages ?? []).filter((m) => m.kind === 'bot');
+}
+
+/** A thread's first message and its replies, oldest first. */
+export async function threadOf(api: Api, rootId: string): Promise<{ root: BotMessage; replies: BotMessage[] }> {
+  return api.get<{ root: BotMessage; replies: BotMessage[] }>(`/messages/${rootId}/thread`);
+}
+
+/**
+ * Every bot message of a conversation, the later events of a change in its
+ * thread included: each thread's first message, then its replies.
+ */
+export async function feedMessages(api: Api, channelId: string): Promise<BotMessage[]> {
+  const out: BotMessage[] = [];
+  for (const m of await botMessages(api, channelId)) {
+    out.push(m);
+    if (!m.replyCount) continue;
+    out.push(...(await threadOf(api, m.id)).replies.filter((r) => r.kind === 'bot'));
+  }
+  return out;
 }
 
 export interface FeedEventRecord {
