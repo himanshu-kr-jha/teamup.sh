@@ -901,7 +901,9 @@ Failures and rollbacks in it notify that person.
 - A webhook or GitLab feed of your own has its own address, exactly like a channel's.
 - A GitHub or Bitbucket feed of your own follows one repository you can see: a public one, or one of a TeamUp project you were given access to (Projects, Request access).
   Only an organization admin's own feed may follow every repository, or a private one without that access.
-  Access is checked when the feed is made.
+  Access is checked when the feed is made, and again on every event.
+  If you lose access, its events are skipped and not posted, and My feeds says "You no longer have access to this repository; nothing is posted."
+  It posts again by itself when your access returns.
 
 Example: your own feed of the nightly end-to-end runs, filtered to failures only.
 
