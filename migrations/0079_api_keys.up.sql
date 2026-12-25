@@ -22,8 +22,11 @@ CREATE TABLE IF NOT EXISTS api_keys (
     -- When the owner was told it expires within a week, so they are told once.
     expiry_warned_at TIMESTAMPTZ
 );
--- A person's live keys have names of their own, so a list of them reads clearly.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_name ON api_keys (user_id, lower(name)) WHERE revoked_at IS NULL;
+-- A person's working keys have names of their own, so a list of them reads
+-- clearly. A key that expired gives its name up as one that was revoked does,
+-- which an index cannot say (it cannot use the time), so the service checks it
+-- with the person's row locked; this only finds the names quickly.
+CREATE INDEX IF NOT EXISTS idx_api_keys_name ON api_keys (user_id, lower(name));
 CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys (org_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_api_keys_expiring ON api_keys (expires_at)
     WHERE revoked_at IS NULL AND expiry_warned_at IS NULL AND expires_at IS NOT NULL;

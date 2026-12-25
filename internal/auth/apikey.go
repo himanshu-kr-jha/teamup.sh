@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"net/http"
 	"strings"
 	"time"
@@ -107,13 +108,20 @@ func (s *Service) keyMiddleware(c *gin.Context, token string) {
 		return
 	}
 	ctx := c.Request.Context()
-	who, err := s.keys.AuthenticateKey(ctx, token, c.ClientIP())
-	if err != nil {
-		// Debug only, as an expired key is routine. The error never carries the key.
-		logger := observability.Logger(ctx)
-		logger.Debug().Err(err).Str("path", c.FullPath()).Msg("API key refused")
-		refuseKey(c, err)
-		return
+	session := signedIn(ctx, token)
+	var who *KeyIdentity
+	if session != nil {
+		who = &session.who
+	} else {
+		var err error
+		who, err = s.keys.AuthenticateKey(ctx, token, c.ClientIP())
+		if err != nil {
+			// Debug only, as an expired key is routine. The error never carries the key.
+			logger := observability.Logger(ctx)
+			logger.Debug().Err(err).Str("path", c.FullPath()).Msg("API key refused")
+			refuseKey(c, err)
+			return
+		}
 	}
 	if err := s.keys.KeyMayReach(c.Request.Method, c.FullPath(), who.Key); err != nil {
 		refuseKey(c, err)
@@ -130,12 +138,16 @@ func (s *Service) keyMiddleware(c *gin.Context, token string) {
 	ctx = observability.WithUserID(WithAPIKey(ctx, &key), who.UserID.String())
 	c.Request = c.Request.WithContext(observability.WithOrgID(ctx, who.OrgID.String()))
 
-	perms, err := s.PermissionsOf(c.Request.Context(), who.UserID)
-	if err != nil {
-		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "could not read your permissions"})
-		return
+	if session == nil {
+		perms, err := s.PermissionsOf(c.Request.Context(), who.UserID)
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "could not read your permissions"})
+			return
+		}
+		session = &KeySession{token: token, who: *who, perms: perms}
 	}
-	c.Set("user_permissions", perms)
+	c.Set("user_permissions", session.perms)
+	c.Request = c.Request.WithContext(WithKeySession(c.Request.Context(), session))
 
 	if who.MustChangePassword {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
@@ -161,4 +173,38 @@ func apiKeyFromGin(c *gin.Context) *APIKey {
 	}
 	k, _ := v.(*APIKey)
 	return k
+}
+
+// KeySession is a request already signed in with an API key: the key's token,
+// who it signs in as and what they may do. The MCP endpoint carries it on the
+// requests its tools make in process, so a tool call costs one lookup of the
+// key, not one per request it makes. Only code in this process can put it on
+// a context; nothing a client sends can.
+type KeySession struct {
+	token string
+	who   KeyIdentity
+	perms []string
+}
+
+type keySessionCtx struct{}
+
+// WithKeySession marks ctx as already signed in with s.
+func WithKeySession(ctx context.Context, s *KeySession) context.Context {
+	return context.WithValue(ctx, keySessionCtx{}, s)
+}
+
+// KeySessionFrom is the key session behind ctx, or nil.
+func KeySessionFrom(ctx context.Context) *KeySession {
+	s, _ := ctx.Value(keySessionCtx{}).(*KeySession)
+	return s
+}
+
+// signedIn is the session on ctx when it is for token, the key the request
+// names; a session for another key is never borrowed.
+func signedIn(ctx context.Context, token string) *KeySession {
+	s := KeySessionFrom(ctx)
+	if s == nil || subtle.ConstantTimeCompare([]byte(s.token), []byte(token)) != 1 {
+		return nil
+	}
+	return s
 }

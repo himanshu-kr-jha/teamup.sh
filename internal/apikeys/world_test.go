@@ -6,9 +6,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,12 @@ type world struct {
 	org  *testsupport.Org
 	far  *testsupport.Org
 	note *notes
+	// keys counts how many times a key was looked up in the database.
+	keys    *countingKeys
+	authSvc *auth.Service
+	// fault, when set, answers a request in its place: a test's way to make
+	// one of a tool's requests fail.
+	fault func(c *gin.Context) bool
 
 	owner, admin, bea, cal uuid.UUID
 	stranger               uuid.UUID
@@ -45,13 +53,29 @@ type note struct {
 type notes struct {
 	mu   sync.Mutex
 	list []note
+	// fail makes every notification fail, as when the database hiccups.
+	fail bool
 }
 
 func (n *notes) Notify(_ context.Context, orgID, userID uuid.UUID, kind, title, _ string, _ map[string]any) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.fail {
+		return errors.New("notifications are down")
+	}
 	n.list = append(n.list, note{orgID, userID, kind, title})
 	return nil
+}
+
+// countingKeys is the key service, counting the database lookups of keys.
+type countingKeys struct {
+	*Service
+	lookups atomic.Int64
+}
+
+func (k *countingKeys) AuthenticateKey(ctx context.Context, token, ip string) (*auth.KeyIdentity, error) {
+	k.lookups.Add(1)
+	return k.Service.AuthenticateKey(ctx, token, ip)
 }
 
 var (
@@ -74,7 +98,9 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, db: db, svc: NewService(db), note: &notes{}}
 	w.svc.SetNotifier(w.note)
-	authSvc.SetKeyAuthenticator(w.svc)
+	w.keys = &countingKeys{Service: w.svc}
+	w.authSvc = authSvc
+	authSvc.SetKeyAuthenticator(w.keys)
 
 	w.org = testsupport.SeedOrg(t, db)
 	w.owner = w.org.OwnerID
@@ -86,7 +112,13 @@ func newWorld(t *testing.T) *world {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(func(c *gin.Context) { c.Next() })
+	r.Use(func(c *gin.Context) {
+		if w.fault != nil && w.fault(c) {
+			c.Abort()
+			return
+		}
+		c.Next()
+	})
 	api := r.Group("/api")
 	protected := api.Group("/")
 	protected.Use(authSvc.AuthMiddleware())

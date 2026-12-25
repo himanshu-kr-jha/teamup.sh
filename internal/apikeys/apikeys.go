@@ -15,7 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
@@ -166,29 +165,74 @@ func (s *Service) SettingsOf(ctx context.Context, orgID uuid.UUID) (Settings, er
 
 // SetSettings changes the switches. Turning keys off stops every key of the
 // organization at once, without revoking any; forbidding never stops only new
-// keys that never expire.
-func (s *Service) SetSettings(ctx context.Context, orgID, actorID uuid.UUID, next Settings) (Settings, error) {
+// keys that never expire. It also answers how many keys that never expired
+// were given a date.
+func (s *Service) SetSettings(ctx context.Context, orgID, actorID uuid.UUID, next Settings) (Settings, int, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return next, err
+		return next, 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	before, err := s.SettingsOf(ctx, orgID)
 	if err != nil {
-		return next, err
+		return next, 0, err
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO api_key_settings (org_id, enabled, allow_never, updated_by, updated_at)
 		VALUES ($1, $2, $3, $4, NOW())
 		ON CONFLICT (org_id) DO UPDATE SET enabled = $2, allow_never = $3, updated_by = $4, updated_at = NOW()`,
 		orgID, next.Enabled, next.AllowNever, actorID); err != nil {
-		return next, fmt.Errorf("save API key settings: %w", err)
+		return next, 0, fmt.Errorf("save API key settings: %w", err)
+	}
+	// Keys that never expire are no longer allowed, so those already made get
+	// the same 90 days a new key would, from now (the owner's decision of 25
+	// December 2026). Allowing them again later does not take the date away.
+	type dated struct {
+		id, user uuid.UUID
+		name     string
+		expires  time.Time
+	}
+	var given []dated
+	if !next.AllowNever {
+		rows, err := tx.Query(ctx, `
+			UPDATE api_keys SET expires_at = $2
+			WHERE org_id = $1 AND expires_at IS NULL AND revoked_at IS NULL
+			RETURNING id, user_id, name, expires_at`, orgID, s.now().Add(DefaultLifetime*24*time.Hour))
+		if err != nil {
+			return next, 0, fmt.Errorf("date the keys that never expired: %w", err)
+		}
+		for rows.Next() {
+			var d dated
+			if err := rows.Scan(&d.id, &d.user, &d.name, &d.expires); err != nil {
+				rows.Close()
+				return next, 0, err
+			}
+			given = append(given, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return next, 0, err
+		}
 	}
 	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actorID, Action: "api_key.settings_changed",
-		ResourceType: "api_key_settings", Old: before, New: next}); err != nil {
-		return next, err
+		ResourceType: "api_key_settings", Old: before,
+		New: map[string]any{"enabled": next.Enabled, "allowNever": next.AllowNever, "keysGivenExpiry": len(given)}}); err != nil {
+		return next, 0, err
 	}
-	return next, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return next, 0, err
+	}
+	if s.notifier != nil {
+		for _, d := range given {
+			title := fmt.Sprintf("Your API key '%s' now expires on %s", d.name, d.expires.UTC().Format("2 January 2006"))
+			body := "Your organization no longer allows keys that never expire. Make a new key in Settings, API keys, before then."
+			if err := s.notifier.Notify(ctx, orgID, d.user, "apikey.expiring", title, body,
+				map[string]any{"keyId": d.id.String()}); err != nil {
+				s.logger.Warn().Err(err).Str("key", d.id.String()).Msg("could not tell the owner their API key now expires")
+			}
+		}
+	}
+	return next, len(given), nil
 }
 
 // NewKeyRequest is what a person asks for.
@@ -251,6 +295,17 @@ func (s *Service) Create(ctx context.Context, orgID, userID uuid.UUID, req NewKe
 		}
 		return nil, "", fmt.Errorf("count API keys: %w", err)
 	}
+	// Keys that still work have names of their own; a revoked or expired key
+	// has given its name up. Checked under the same lock.
+	var taken bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM api_keys WHERE user_id = $1 AND lower(name) = lower($2)
+		  AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()))`, userID, name).Scan(&taken); err != nil {
+		return nil, "", fmt.Errorf("check the key's name: %w", err)
+	}
+	if taken {
+		return nil, "", apperrors.Field(apperrors.CodeValidation, "name", "You already have a key with this name. Choose another.")
+	}
 	if live >= MaxPerPerson {
 		return nil, "", apperrors.New(apperrors.CodeConflict,
 			fmt.Sprintf("You have %d API keys, the most anybody may have. Revoke one you no longer use first.", MaxPerPerson))
@@ -267,10 +322,6 @@ func (s *Service) Create(ctx context.Context, orgID, userID uuid.UUID, req NewKe
 		INSERT INTO api_keys (id, org_id, user_id, name, scope, token_hash, hint, created_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		id, orgID, userID, name, req.Scope, Hash(secret), Hint(secret), s.now(), expires); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return nil, "", apperrors.Field(apperrors.CodeValidation, "name", "You already have a key with this name. Choose another.")
-		}
 		return nil, "", fmt.Errorf("create API key: %w", err)
 	}
 	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: userID, Action: "api_key.created",
@@ -474,9 +525,11 @@ func (s *Service) RunExpiryWarnings(ctx context.Context, every time.Duration) {
 }
 
 // WarnExpiring notifies the owners of live keys that expire within a week and
-// have not been warned about, and answers how many.
+// have not been warned about, and answers how many were told.
 func (s *Service) WarnExpiring(ctx context.Context) (int, error) {
-	now := s.now()
+	// To the microsecond, as Postgres keeps it, so this sweep's claim can be
+	// told apart from another's.
+	now := s.now().Truncate(time.Microsecond)
 	rows, err := s.db.Query(ctx, `
 		UPDATE api_keys k SET expiry_warned_at = $1
 		FROM users u
@@ -508,13 +561,22 @@ func (s *Service) WarnExpiring(ctx context.Context) (int, error) {
 	if s.notifier == nil {
 		return len(due), nil
 	}
+	sent := 0
 	for _, w := range due {
 		title := fmt.Sprintf("Your API key '%s' expires on %s", w.name, w.expires.UTC().Format("2 January"))
 		body := "Make a new key in Settings, API keys, and give it to whatever uses this one before it stops working."
 		if err := s.notifier.Notify(ctx, w.org, w.user, "apikey.expiring", title, body,
 			map[string]any{"keyId": w.id.String()}); err != nil {
-			s.logger.Warn().Err(err).Str("key", w.id.String()).Msg("could not warn about an API key that expires soon")
+			s.logger.Warn().Err(err).Str("key", w.id.String()).Msg("could not warn about an API key that expires soon; trying again next time")
+			// Claimed but not told: given back, so the next sweep tells them.
+			// Only this sweep's claim is undone, never a later one's.
+			if _, err := s.db.Exec(ctx, `UPDATE api_keys SET expiry_warned_at = NULL WHERE id = $1 AND expiry_warned_at = $2`,
+				w.id, now); err != nil {
+				s.logger.Error().Err(err).Str("key", w.id.String()).Msg("could not give back an expiry warning that was not sent")
+			}
+			continue
 		}
+		sent++
 	}
-	return len(due), nil
+	return sent, nil
 }

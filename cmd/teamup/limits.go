@@ -139,9 +139,11 @@ func byAPIKey(c *gin.Context) string {
 	return ""
 }
 
-// byAPIKeyWrite is byAPIKey for the requests that change something.
+// byAPIKeyWrite is byAPIKey for the requests that change something. A call
+// to the MCP endpoint is a POST whatever the tool does: it counts as a read,
+// and the requests the tool makes count as what they are.
 func byAPIKeyWrite(c *gin.Context) string {
-	if !apikeys.IsWrite(c.Request.Method) {
+	if !apikeys.IsWrite(c.Request.Method) || c.FullPath() == apikeys.MCPRoute {
 		return ""
 	}
 	return byAPIKey(c)

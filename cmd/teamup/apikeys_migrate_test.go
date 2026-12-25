@@ -47,8 +47,9 @@ func TestAPIKeysMigrationIsReversibleAndKeepsHistory(t *testing.T) {
 	if _, err := conn.Exec(ctx, insert, "Laptop", "write", hash(0)); err != nil {
 		t.Fatalf("a key: %v", err)
 	}
-	if _, err := conn.Exec(ctx, insert, "laptop", "read", hash(1)); err == nil || !strings.Contains(err.Error(), "unique") {
-		t.Errorf("a person's live keys have names of their own: %v", err)
+	// Names are kept apart by the service, which knows which keys still work.
+	if _, err := conn.Exec(ctx, insert, "laptop", "read", hash(1)); err != nil {
+		t.Errorf("the table leaves names to the service: %v", err)
 	}
 	if _, err := conn.Exec(ctx, insert, "Other", "admin", hash(2)); err == nil {
 		t.Error("a key is read or write and nothing else")

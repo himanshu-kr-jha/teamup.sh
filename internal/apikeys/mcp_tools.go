@@ -2,15 +2,16 @@ package apikeys
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/teamup/teamup/internal/integrations"
@@ -109,14 +110,14 @@ func addTools(s *mcp.Server, m *MCP) {
 		Title:       "Who am I",
 		Annotations: read,
 		Description: "Says whose API key this is: the person everything is done as, their organization, and the key's name, access (read or write) and expiry. Takes nothing.",
-	}, m.whoami)
+	}, bounded(m, m.whoami))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_projects",
 		Title:       "List projects",
 		Annotations: read,
 		Description: "Lists the organization's projects: id, key (the prefix of its tasks' keys, such as PHO), name, description, open task count and connected code repositories. Takes nothing. Use a project's id to create or search tasks in it.",
-	}, m.listProjects)
+	}, bounded(m, m.listProjects))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_my_tasks",
@@ -124,7 +125,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: read,
 		Description: "Lists the key owner's own tasks: those assigned to them by default, or those they created, were added to, or all. Optionally only one status. Answers each task's key, title, status, priority, assignee, project, due date and labels; use get_task for its description and comments. At most 100.",
 		InputSchema: schema[listMineInput](map[string][]any{"as": mineAs, "status": statuses}, limits{"limit": {1, 100}}),
-	}, m.listMine)
+	}, bounded(m, m.listMine))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search_tasks",
@@ -132,7 +133,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: read,
 		Description: "Finds tasks of the organization whose title contains the query words, optionally narrowed by status, project, assignee or label; with no query it lists by the filters alone. Every member may read every task of the organization. Answers each task's key, title, status, priority, assignee, project, due date and labels. At most 100, 25 by default; narrow the search rather than paging.",
 		InputSchema: schema[searchInput](map[string][]any{"status": statuses}, limits{"limit": {1, 100}}),
-	}, m.search)
+	}, bounded(m, m.search))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_task",
@@ -140,21 +141,21 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: read,
 		Description: "Reads one task in full: its fields, description, what it is blocked on, labels, every comment, the 20 most recent changes in its history, and the branches, pull requests and commits linked to it, with a link to open it in TeamUp. Takes the task's key (PHO-12) or id. A task of another organization reads as not found.",
 		InputSchema: schema[taskInput](nil, nil),
-	}, m.getTask)
+	}, bounded(m, m.getTask))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_labels",
 		Title:       "List labels",
 		Annotations: read,
 		Description: "Lists the organization's task labels with their ids, for create_task and update_task. Takes nothing. Labels are made in the app, not here.",
-	}, m.listLabels)
+	}, bounded(m, m.listLabels))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_assignable_people",
 		Title:       "List people I can assign",
 		Annotations: read,
 		Description: "Lists the people the key owner may assign tasks to, with their ids: themselves, and the people on teams they manage (everybody, for an administrator). Takes nothing.",
-	}, m.listPeople)
+	}, bounded(m, m.listPeople))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_task",
@@ -162,7 +163,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: write,
 		Description: "Creates a task as the key owner and answers it with its key. Needs a read-write key. Only the title is required; status starts at todo, priority at medium and type at task unless given. An assignee must be the owner or somebody on a team they manage. A blocked task may say what it is blocked on. Dates are YYYY-MM-DD. The task's history marks it as made via this API key.",
 		InputSchema: schema[createInput](map[string][]any{"status": statuses, "priority": priorities, "type": taskTypes}, nil),
-	}, m.createTask)
+	}, bounded(m, m.createTask))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_task",
@@ -170,7 +171,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: write,
 		Description: "Changes a task: only the fields given change. Title, description, status, priority, type, assignee, due and start dates, what it is blocked on, its labels, and moving it into a project. Needs a read-write key, and the same rights the owner has in the app: changing who does it follows the org chart. An empty string clears the description, assignee or a date. Answers the task as it is after the change; each change is in its history, via this API key. Tasks cannot be deleted with a key.",
 		InputSchema: schema[updateInput](map[string][]any{"status": statuses, "priority": priorities, "type": taskTypes}, nil),
-	}, m.updateTask)
+	}, bounded(m, m.updateTask))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "comment_on_task",
@@ -178,7 +179,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: write,
 		Description: "Adds a comment to a task as the key owner. Needs a read-write key. Text only, in Markdown; files cannot be attached with a key. Everybody on the task is told, and anybody @-mentioned. The comment shows it was written via this API key.",
 		InputSchema: schema[commentInput](nil, nil),
-	}, m.comment)
+	}, bounded(m, m.comment))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "link_branch_or_pr",
@@ -186,7 +187,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 		Description: "Links code to a task. TeamUp links a branch, pull request or commit to a task by itself when its name, title or message contains the task's key (such as PHO-12) and GitHub or Bitbucket reports it, so the usual way is to name your branch as this tool says and put the key in the pull request title. Without repositoryId it only reads: the branch name to use, the repositories of the task's project, and the branches, pull requests and commits already linked. With repositoryId it also creates the branch on that repository (needs a read-write key and write access to the repository through the project). An arbitrary URL cannot be linked.",
 		InputSchema: schema[linkInput](nil, nil),
-	}, m.link)
+	}, bounded(m, m.link))
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -526,27 +527,77 @@ func (m *MCP) updateTask(ctx context.Context, req *mcp.CallToolRequest, in updat
 	if nothing {
 		return nil, nil, &apiError{Status: http.StatusBadRequest, Message: "Say what to change: at least one field besides task."}
 	}
-	if len(changes) > 0 {
-		if err := m.call(ctx, c, http.MethodPatch, "/tasks/"+t.ID, nil, changes, nil); err != nil {
+	// The labels are checked before anything changes, so a label that does
+	// not exist leaves the task as it was rather than half changed.
+	labelNames := map[string]string{}
+	if len(in.AddLabels) > 0 || len(in.RemoveLabel) > 0 {
+		var known struct {
+			Labels []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"labels"`
+		}
+		if err := m.call(ctx, c, http.MethodGet, "/labels", nil, nil, &known); err != nil {
 			return nil, nil, err
 		}
+		for _, l := range known.Labels {
+			labelNames[l.ID] = l.Name
+		}
+		for _, id := range append(append([]string{}, in.AddLabels...), in.RemoveLabel...) {
+			if _, ok := labelNames[id]; !ok {
+				return nil, nil, &apiError{Status: http.StatusBadRequest,
+					Message: "There is no label " + strconv.Quote(id) + " in this organization; list_labels gives their ids. Nothing was changed."}
+			}
+		}
+	}
+
+	// The fields change in one request; moving it and its labels are one
+	// request each, in this order. Should one be refused (the rate limit, a
+	// permission), the answer says exactly which were already applied.
+	type step struct {
+		what         string
+		method, path string
+		body         any
+	}
+	var steps []step
+	if len(changes) > 0 {
+		var names []string
+		for name := range changes {
+			names = append(names, fieldName(name))
+		}
+		sort.Strings(names)
+		steps = append(steps, step{strings.Join(names, ", "), http.MethodPatch, "/tasks/" + t.ID, changes})
 	}
 	if in.ProjectID != "" {
-		if err := m.call(ctx, c, http.MethodPost, "/tasks/"+t.ID+"/project", nil, map[string]string{"projectId": in.ProjectID}, nil); err != nil {
-			return nil, nil, err
-		}
+		steps = append(steps, step{"move to project " + in.ProjectID, http.MethodPost, "/tasks/" + t.ID + "/project", map[string]string{"projectId": in.ProjectID}})
 	}
 	for _, id := range in.AddLabels {
-		if err := m.call(ctx, c, http.MethodPost, "/tasks/"+t.ID+"/labels", nil, map[string]string{"labelId": id}, nil); err != nil {
-			return nil, nil, err
-		}
+		steps = append(steps, step{"add label " + labelNames[id], http.MethodPost, "/tasks/" + t.ID + "/labels", map[string]string{"labelId": id}})
 	}
 	for _, id := range in.RemoveLabel {
-		if _, err := uuid.Parse(id); err != nil {
-			return nil, nil, &apiError{Status: http.StatusBadRequest, Message: "invalid label id " + strconv.Quote(id)}
-		}
-		if err := m.call(ctx, c, http.MethodDelete, "/tasks/"+t.ID+"/labels/"+id, nil, nil, nil); err != nil {
-			return nil, nil, err
+		steps = append(steps, step{"remove label " + labelNames[id], http.MethodDelete, "/tasks/" + t.ID + "/labels/" + id, nil})
+	}
+	for i, st := range steps {
+		if err := m.call(ctx, c, st.method, st.path, nil, st.body, nil); err != nil {
+			var api *apiError
+			if !errors.As(err, &api) {
+				api = &apiError{Status: http.StatusInternalServerError, Message: err.Error()}
+			}
+			var done, left []string
+			for _, d := range steps[:i] {
+				done = append(done, d.what)
+			}
+			for _, l := range steps[i:] {
+				left = append(left, l.what)
+			}
+			msg := api.Message
+			if len(done) == 0 {
+				msg += ". Nothing was changed."
+			} else {
+				msg += ". Already applied: " + strings.Join(done, "; ") + "."
+			}
+			msg += " Not applied: " + strings.Join(left, "; ") + "."
+			return nil, nil, &apiError{Status: api.Status, Message: msg}
 		}
 	}
 	after, err := m.task(ctx, c, t.ID)
@@ -554,6 +605,23 @@ func (m *MCP) updateTask(ctx context.Context, req *mcp.CallToolRequest, in updat
 		return nil, nil, err
 	}
 	return textResult(map[string]any{"updated": m.detail(after)})
+}
+
+// fieldName is a task field as an agent reads it in an answer.
+func fieldName(name string) string {
+	switch name {
+	case "assigneeId":
+		return "assignee"
+	case "dueDate":
+		return "due date"
+	case "startDate":
+		return "start date"
+	case "taskType":
+		return "type"
+	case "blockedOn":
+		return "blocked on"
+	}
+	return name
 }
 
 func (m *MCP) comment(ctx context.Context, req *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, any, error) {

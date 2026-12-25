@@ -33,6 +33,7 @@ type MCP struct {
 	// which is after the routes, this one among them, are registered.
 	api    atomic.Pointer[http.Handler]
 	origin string
+	slots  keySlots
 }
 
 const mcpInstructions = `TeamUp is a team workspace; these tools reach its tasks and projects, which work as an issue tracker.
@@ -55,7 +56,7 @@ func NewMCP(baseURL, version string) *MCP {
 		JSONResponse: true,
 		// The listener is behind nginx, which answers on TeamUp's own name.
 		DisableLocalhostProtection: true,
-		MaxRequestBodyBytes:        1 << 20,
+		MaxRequestBodyBytes:        maxMCPBody,
 	})
 	// The SDK hands each tool the token information found on the request, which
 	// is how a tool knows whose key it runs with. The key was checked already,
@@ -91,6 +92,9 @@ type callerCtx struct{}
 
 const callerExtra = "teamup.caller"
 
+// maxMCPBody is the most one MCP request may carry.
+const maxMCPBody = 1 << 20
+
 // caller is what a tool needs to make requests as the key's owner.
 type caller struct {
 	userID        string
@@ -98,8 +102,11 @@ type caller struct {
 	orgID         string
 	key           auth.APIKey
 	authorization string
-	remoteAddr    string
-	realIP        string
+	// session is the key's sign-in, carried on the tool's own requests so they
+	// do not look the key up again.
+	session    *auth.KeySession
+	remoteAddr string
+	realIP     string
 }
 
 func (m *MCP) serve(c *gin.Context) {
@@ -117,9 +124,32 @@ func (m *MCP) serve(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "requests from other sites are refused"})
 		return
 	}
+	// One message per request. A JSON-RPC batch, which the SDK still takes
+	// from a client that names no protocol version, would run every call in
+	// it at once off a single request: refused before anything reads it.
+	if c.Request.Method == http.MethodPost && c.Request.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxMCPBody+1))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "could not read the request"})
+			return
+		}
+		if len(raw) > maxMCPBody {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "the request is larger than 1 MiB"})
+			return
+		}
+		if trimmed := bytes.TrimLeft(raw, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+			c.JSON(http.StatusBadRequest, gin.H{"jsonrpc": "2.0", "id": nil, "error": gin.H{
+				"code":    -32600,
+				"message": "Batches are not accepted: send one message per request.",
+			}})
+			return
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	}
 	who := &caller{
 		userID: u.UserID, email: u.Email, orgID: u.OrgID, key: *u.APIKey,
 		authorization: c.GetHeader("Authorization"),
+		session:       auth.KeySessionFrom(c.Request.Context()),
 		remoteAddr:    c.Request.RemoteAddr,
 		realIP:        c.GetHeader("X-Real-IP"),
 	}
@@ -183,6 +213,9 @@ func (m *MCP) call(ctx context.Context, c *caller, method, path string, query ur
 	target := "/api" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
+	}
+	if c.session != nil {
+		ctx = auth.WithKeySession(ctx, c.session)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {

@@ -19,18 +19,32 @@ export function ApiKeysAdminTab() {
   const all = useQuery({ queryKey: ['api-keys-all'], queryFn: () => apiKeysApi.all() });
   const [saving, setSaving] = useState(false);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [forbidding, setForbidding] = useState(false);
   const current = settings.data?.data;
   const keys = all.data?.data.keys ?? [];
+
+  const neverKeys = keys.filter((k) => !k.revokedAt && !k.expiresAt).length;
 
   const save = async (next: KeySettings) => {
     setSaving(true);
     try {
-      await apiKeysApi.setSettings(next);
+      const { data: saved } = await apiKeysApi.setSettings(next);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['api-key-settings'] }),
         queryClient.invalidateQueries({ queryKey: ['api-keys'] }),
+        queryClient.invalidateQueries({ queryKey: ['api-keys-all'] }),
       ]);
-      toast.success(next.enabled === current?.enabled ? 'Saved.' : next.enabled ? 'API keys are on.' : 'API keys are off. Every key stops working until they are on again.');
+      if (next.enabled !== current?.enabled) {
+        toast.success(next.enabled ? 'API keys are on.' : 'API keys are off. Every key stops working until they are on again.');
+      } else if (saved.keysGivenExpiry > 0) {
+        toast.success(
+          saved.keysGivenExpiry === 1
+            ? 'The one key that never expired now expires in 90 days. Its owner has been told.'
+            : `${saved.keysGivenExpiry} keys that never expired now expire in 90 days. Their owners have been told.`,
+        );
+      } else {
+        toast.success('Saved.');
+      }
     } catch (err) {
       toast.error(apiErrorMessage(err, 'Could not save.'));
     } finally {
@@ -65,13 +79,17 @@ export function ApiKeysAdminTab() {
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-0.5">
                   <Label htmlFor="api-keys-never">Allow keys that never expire</Label>
-                  <p className="text-xs text-muted-foreground">Turned off, every new key expires within a year. Keys already made keep their dates.</p>
+                  <p className="text-xs text-muted-foreground">Turned off, every new key expires within a year, and keys that never expired get 90 days from now. Their owners are told.</p>
                 </div>
                 <Switch
                   id="api-keys-never"
                   checked={current.allowNever}
                   disabled={saving}
-                  onCheckedChange={(allowNever) => void save({ ...current, allowNever })}
+                  onCheckedChange={(allowNever) => {
+                    // Turning it off dates keys people rely on: asked first when there are any.
+                    if (!allowNever && neverKeys > 0) setForbidding(true);
+                    else void save({ ...current, allowNever });
+                  }}
                 />
               </div>
             </>
@@ -103,6 +121,17 @@ export function ApiKeysAdminTab() {
           )}
         </CardContent>
       </Card>
+
+      <FormDialog
+        open={forbidding}
+        onOpenChange={setForbidding}
+        title="Stop allowing keys that never expire?"
+        description={`${neverKeys === 1 ? 'One key never expires. It' : `${neverKeys} keys never expire. They`} will expire 90 days from now, and ${neverKeys === 1 ? 'its owner is' : 'their owners are'} told. Allowing them again later does not take the dates away.`}
+        submitLabel="Stop allowing them"
+        onSubmit={async () => {
+          if (current) await save({ ...current, allowNever: false });
+        }}
+      />
 
       <FormDialog
         open={!!revoking}

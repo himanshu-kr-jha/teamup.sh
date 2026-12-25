@@ -130,12 +130,12 @@ func (h *handler) setSettings(c *gin.Context) {
 	if !httpx.Bind(c, &req) {
 		return
 	}
-	st, err := h.s.SetSettings(c.Request.Context(), orgID, userID, Settings{Enabled: *req.Enabled, AllowNever: *req.AllowNever})
+	st, dated, err := h.s.SetSettings(c.Request.Context(), orgID, userID, Settings{Enabled: *req.Enabled, AllowNever: *req.AllowNever})
 	if err != nil {
 		httpx.Error(c, err, "failed to save the API key settings")
 		return
 	}
-	c.JSON(http.StatusOK, st)
+	c.JSON(http.StatusOK, gin.H{"enabled": st.Enabled, "allowNever": st.AllowNever, "keysGivenExpiry": dated})
 }
 
 func (h *handler) revoke(c *gin.Context) {

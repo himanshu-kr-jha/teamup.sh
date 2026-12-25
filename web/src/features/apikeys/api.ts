@@ -46,5 +46,6 @@ export const apiKeysApi = {
   revoke: (id: string) => api.delete(`/api-keys/${id}`),
   all: () => api.get<{ keys: ApiKey[] }>('/api-keys/all'),
   settings: () => api.get<KeySettings>('/api-keys/settings'),
-  setSettings: (body: KeySettings) => api.put<KeySettings>('/api-keys/settings', body),
+  /** Answers, too, how many keys that never expired were given 90 days. */
+  setSettings: (body: KeySettings) => api.put<KeySettings & { keysGivenExpiry: number }>('/api-keys/settings', body),
 };

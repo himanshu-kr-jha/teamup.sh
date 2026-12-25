@@ -120,4 +120,16 @@ describe('API keys in Admin', () => {
     await click(host.querySelector('#api-keys-enabled'));
     expect(apiKeysApi.setSettings).toHaveBeenCalledWith({ enabled: false, allowNever: true });
   });
+
+  it('asks before giving keys that never expire a date, and says it will', async () => {
+    apiKeysApi.settings.mockReturnValue(ok({ enabled: true, allowNever: true }));
+    apiKeysApi.all.mockReturnValue(ok({ keys: [key({ expiresAt: null, owner: { id: 'u2', name: 'Bea', email: 'bea@example.com', active: true } })] }));
+    apiKeysApi.setSettings.mockReturnValue(ok({ enabled: true, allowNever: false, keysGivenExpiry: 1 }));
+    const host = await render(<ApiKeysAdminTab />);
+    await click(host.querySelector('#api-keys-never'));
+    expect(apiKeysApi.setSettings).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('will expire 90 days from now');
+    await click(byText('[role="dialog"] button', 'Stop allowing them', document.body));
+    expect(apiKeysApi.setSettings).toHaveBeenCalledWith({ enabled: true, allowNever: false });
+  });
 });
