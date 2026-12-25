@@ -33,6 +33,9 @@ const (
 	// can change while they are looking at it.
 	TypeChatReadReceipt = "chat.read.receipt"
 	TypeChatMembership  = "chat.membership.changed"
+	// TypeChatCard is a feed's message showing a new card: the badge of a
+	// change's thread moving on. Not an edit: the text stays as it was.
+	TypeChatCard = "chat.card"
 
 	// Presence
 	TypePresenceUpdate  = "presence.update"
@@ -201,6 +204,13 @@ type ChatEditPayload struct {
 
 type ChatDeletePayload struct {
 	MessageID string `json:"messageId"`
+}
+
+// ChatCardPayload is a feed's message's new card, whole.
+type ChatCardPayload struct {
+	ChannelID string          `json:"channelId"`
+	MessageID string          `json:"messageId"`
+	Card      json.RawMessage `json:"card"`
 }
 
 type ChatReactionPayload struct {

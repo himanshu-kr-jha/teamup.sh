@@ -2,6 +2,8 @@ package feeds
 
 import (
 	"encoding/json"
+	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -14,6 +16,7 @@ import (
 type tektonRun struct {
 	Metadata struct {
 		Name        string            `json:"name"`
+		Namespace   string            `json:"namespace"`
 		Labels      map[string]string `json:"labels"`
 		Annotations map[string]string `json:"annotations"`
 	} `json:"metadata"`
@@ -35,15 +38,41 @@ type tektonRun struct {
 			Reason  string `json:"reason"`
 			Message string `json:"message"`
 		} `json:"conditions"`
-		StartTime      *time.Time `json:"startTime"`
-		CompletionTime *time.Time `json:"completionTime"`
-		Steps          []struct {
-			Name       string `json:"name"`
-			Terminated *struct {
-				ExitCode int `json:"exitCode"`
-			} `json:"terminated"`
-		} `json:"steps"`
+		StartTime      *time.Time   `json:"startTime"`
+		CompletionTime *time.Time   `json:"completionTime"`
+		Steps          []tektonStep `json:"steps"`
+		// TaskRuns is how a PipelineRun reported its tasks before Tekton
+		// moved to childReferences (the "full" embedded status).
+		TaskRuns map[string]struct {
+			PipelineTaskName string `json:"pipelineTaskName"`
+			Status           struct {
+				Conditions []tektonCondition `json:"conditions"`
+				Steps      []tektonStep      `json:"steps"`
+			} `json:"status"`
+		} `json:"taskRuns"`
 	} `json:"status"`
+}
+
+type tektonCondition struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
+}
+
+type tektonStep struct {
+	Name       string `json:"name"`
+	Terminated *struct {
+		ExitCode int `json:"exitCode"`
+	} `json:"terminated"`
+}
+
+// failedStep is the first step that ended with an error.
+func failedStep(steps []tektonStep) string {
+	for _, s := range steps {
+		if s.Terminated != nil && s.Terminated.ExitCode != 0 {
+			return s.Name
+		}
+	}
+	return ""
 }
 
 // tektonCancelled are the Succeeded condition's reasons that mean a run was
@@ -129,10 +158,21 @@ func readTekton(ev cloudEvent, f *Feed) (Card, bool) {
 			pipeline.Task = r.Spec.TaskRef.Name
 		}
 		runName = pipeline.Task
-		for _, s := range r.Status.Steps {
-			if s.Terminated != nil && s.Terminated.ExitCode != 0 {
-				pipeline.Step = s.Name
-				break
+		pipeline.Step = failedStep(r.Status.Steps)
+	} else if verb == "failed" {
+		// An older Tekton names the failing task in the run's own status, in
+		// the order its map keeps; the first that failed, by name, is shown.
+		names := make([]string, 0, len(r.Status.TaskRuns))
+		for name := range r.Status.TaskRuns {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			tr := r.Status.TaskRuns[name]
+			for _, c := range tr.Status.Conditions {
+				if c.Type == "Succeeded" && c.Status == "False" && pipeline.Task == "" {
+					pipeline.Task, pipeline.Step = tr.PipelineTaskName, failedStep(tr.Status.Steps)
+				}
 			}
 		}
 	}
@@ -149,6 +189,10 @@ func readTekton(ev cloudEvent, f *Feed) (Card, bool) {
 		Version:    param("version", "image-tag", "tag"),
 		URL:        first(A["teamup.dev/url"], A["pipelinesascode.tekton.dev/log-url"]),
 		OccurredAt: parseTime(ev.Time),
+	}
+	if card.URL == "" && f != nil && f.DashboardURL != "" && r.Metadata.Namespace != "" && r.Metadata.Name != "" {
+		card.URL = strings.TrimRight(f.DashboardURL, "/") + "/#/namespaces/" + url.PathEscape(r.Metadata.Namespace) +
+			"/" + strings.ToLower(key) + "s/" + url.PathEscape(r.Metadata.Name)
 	}
 	if s, c := r.Status.StartTime, r.Status.CompletionTime; s != nil && c != nil && !c.Before(*s) {
 		d := int(c.Sub(*s) / time.Second)

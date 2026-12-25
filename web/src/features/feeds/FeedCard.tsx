@@ -55,6 +55,9 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
   const [expanded, setExpanded] = useState(false);
   const longText = !!view.text && (view.text.split('\n').length > LONG_TEXT_LINES || view.text.length > LONG_TEXT_CHARS);
   const happened = messageAt ? happenedAt(card, messageAt) : null;
+  // When it was posted: shown here, in the card, because a card fills its row
+  // and leaves no room for a time beside it as a person's message has.
+  const posted = messageAt ? postedTime(messageAt) : null;
 
   return (
     <div
@@ -62,6 +65,7 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
       data-kind={card.kind}
       data-status={card.status}
       data-event={card.event}
+      data-change={card.change?.stage}
       className={cn(
         'w-full min-w-0 rounded-lg border border-l-4 border-border bg-card px-3 py-2.5 text-sm text-card-foreground shadow-sm',
         tone.edge
@@ -80,6 +84,11 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
           {view.project && <span className="font-bold">{view.project}: </span>}
           {view.title}
         </p>
+        {view.latest && (
+          <p data-testid="feed-card-latest" className="break-anywhere mt-0.5 text-xs text-muted-foreground">
+            Latest: {view.latest}
+          </p>
+        )}
       </div>
 
       {view.rows.length > 0 && (
@@ -114,9 +123,17 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
         </div>
       )}
 
-      {(view.url || happened) && (
+      {(view.url || happened || posted) && (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {happened ? <span>Happened at {happened}</span> : <span />}
+          <span>
+            {posted && (
+              <time data-testid="feed-card-time" dateTime={messageAt}>
+                {posted}
+              </time>
+            )}
+            {posted && happened && ' · '}
+            {happened && <>Happened at {happened}</>}
+          </span>
           {view.url && (
             <a
               href={view.url}
@@ -134,4 +151,10 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
       )}
     </div>
   );
+}
+
+/** The time of day a message was posted, as a message's own time is shown. */
+function postedTime(at: string): string | null {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }

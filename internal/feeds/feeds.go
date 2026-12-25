@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,6 +40,10 @@ type Config struct {
 // Chat is what feeds needs from internal/chat; *chat.Service satisfies it.
 type Chat interface {
 	PostBotMessage(ctx context.Context, p chat.BotPost) (msg *chat.Message, created bool, err error)
+	// The Tx forms write in the caller's transaction and show nothing until
+	// the caller calls announce, after committing.
+	PostBotMessageTx(ctx context.Context, tx pgx.Tx, p chat.BotPost) (msg *chat.Message, created bool, announce func(), err error)
+	UpdateBotCardTx(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, card json.RawMessage) (changed bool, announce func(), err error)
 	OpenFeedInbox(ctx context.Context, orgID, feedID, userID uuid.UUID, name string) (channelID uuid.UUID, err error)
 	RenameFeedInboxes(ctx context.Context, feedID uuid.UUID, name string) error
 	ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) error
@@ -107,9 +112,6 @@ const (
 	VerifyHMAC   = "hmac"
 )
 
-// SourceWebhook is the only source made in stage 1.
-const SourceWebhook = "webhook"
-
 // Destination is where a feed posts.
 type Destination struct {
 	Type string    `json:"type"`
@@ -139,6 +141,8 @@ type Feed struct {
 	Destination Destination `json:"destination"`
 	Project     string      `json:"project"`
 	Events      []string    `json:"events"`
+	Filters     Filters     `json:"filters"`
+	Personal    bool        `json:"personal"`
 	Verify      Verify      `json:"verify"`
 	URLHint     string      `json:"urlHint"`
 	CreatedBy   *Person     `json:"createdBy"`
@@ -146,10 +150,21 @@ type Feed struct {
 	UpdatedAt   time.Time   `json:"updatedAt"`
 	LastEventAt *time.Time  `json:"lastEventAt"`
 	FailedCount int         `json:"failedCount"`
+	// Repository is what a GitHub or Bitbucket feed reads: null for every
+	// repository of the connection, and for feeds of other sources.
+	Repository *CodeRepository `json:"repository"`
+	// DashboardURL is Tekton Dashboard's address, for links on events that
+	// carry none. '' when unset.
+	DashboardURL string `json:"dashboardUrl"`
 
-	headerHash []byte
-	hmacSealed []byte
+	connectionID *uuid.UUID
+	headerHash   []byte
+	hmacSealed   []byte
 }
+
+// hasAddress says whether a feed has a hook of its own: the universal hook
+// and GitLab do; GitHub and Bitbucket send through their connection.
+func (f *Feed) hasAddress() bool { return f.Source == SourceWebhook || f.Source == SourceGitLab }
 
 // Secrets is what is shown once: the URL with its token, and the header's
 // value or the signing key the feed's verification needs.
@@ -177,15 +192,24 @@ type CreateInput struct {
 	Destination DestinationInput `json:"destination"`
 	Project     *string          `json:"project"`
 	Events      []string         `json:"events"`
+	Filters     *Filters         `json:"filters"`
 	Verify      *VerifyInput     `json:"verify"`
+	// Source is webhook (the default), gitlab, github or bitbucket.
+	Source string `json:"source"`
+	// RepositoryID is a GitHub or Bitbucket feed's repository; '' for every one.
+	RepositoryID string `json:"repositoryId"`
+	// DashboardURL is a webhook feed's Tekton Dashboard address.
+	DashboardURL *string `json:"dashboardUrl"`
 }
 
 // UpdateInput is PATCH /api/feeds/:id. A nil member is left as it is.
 type UpdateInput struct {
-	Name    *string      `json:"name"`
-	Project *string      `json:"project"`
-	Events  []string     `json:"events"`
-	Verify  *VerifyInput `json:"verify"`
+	Name         *string      `json:"name"`
+	Project      *string      `json:"project"`
+	Events       []string     `json:"events"`
+	Filters      *Filters     `json:"filters"`
+	Verify       *VerifyInput `json:"verify"`
+	DashboardURL *string      `json:"dashboardUrl"`
 }
 
 // EventRecord is one event a feed was sent, as "Last events" shows it.
@@ -215,36 +239,55 @@ var errFeedNotFound = apperrors.New(apperrors.CodeNotFound, "feed not found")
 const feedColumns = `
 	f.id, f.org_id, f.name, f.source, f.project, f.destination_type,
 	COALESCE(f.channel_id, f.user_id, f.team_id), COALESCE(c.name, du.name, t.name, ''),
-	f.events, f.token_hint, f.verify, f.verify_header, f.header_value_hash, f.hmac_secret_sealed,
+	f.events, f.filters, f.personal, f.token_hint, f.verify, f.verify_header, f.header_value_hash, f.hmac_secret_sealed,
 	f.created_by, cu.name, f.created_at, f.updated_at, f.last_event_at,
 	(SELECT count(*) FROM feed_events e
-	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days')`
+	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days'),
+	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present`
 
 const feedFrom = `
 	FROM feeds f
 	LEFT JOIN channels c ON c.id = f.channel_id
 	LEFT JOIN users du ON du.id = f.user_id
 	LEFT JOIN teams t ON t.id = f.team_id
-	LEFT JOIN users cu ON cu.id = f.created_by`
+	LEFT JOIN users cu ON cu.id = f.created_by
+	LEFT JOIN code_repositories cr ON cr.id = f.repository_id`
 
 func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
 	var (
 		f         Feed
 		hint      string
+		filters   []byte
 		createdBy uuid.NullUUID
 		maker     *string
+		repoID    uuid.NullUUID
+		repoName  *string
+		private   *bool
+		present   *bool
 	)
 	err := row.Scan(&f.ID, &f.OrgID, &f.Name, &f.Source, &f.Project, &f.Destination.Type,
 		&f.Destination.ID, &f.Destination.Name,
-		&f.Events, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
-		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount)
+		&f.Events, &filters, &f.Personal, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
+		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount,
+		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present)
 	if err != nil {
 		return nil, err
 	}
 	if f.Verify.Mode != VerifyHeader {
 		f.Verify.Header = ""
 	}
-	f.URLHint = s.hookURL(tokenPrefix + "\u2026" + hint)
+	if err := json.Unmarshal(filters, &f.Filters); err != nil {
+		return nil, fmt.Errorf("read filters: %w", err)
+	}
+	if c, msg := cleanFilters(f.Filters); msg == "" {
+		f.Filters = c
+	}
+	if f.hasAddress() {
+		f.URLHint = s.hookURL(tokenPrefix + "\u2026" + hint)
+	}
+	if repoID.Valid && repoName != nil && private != nil && present != nil {
+		f.Repository = &CodeRepository{ID: repoID.UUID, Name: *repoName, Private: *private, Present: *present}
+	}
 	if createdBy.Valid {
 		name := ""
 		if maker != nil {
@@ -276,14 +319,19 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// mayManage is the permission rule: an organization admin, or the owner or
-// an admin of the channel a channel feed posts into.
+// mayManage is the permission rule: an organization admin, the person a
+// feed to a person is for (whoever made it: an admin's feed to somebody is
+// theirs to manage as if they had made it), or the owner or an admin of the
+// channel a channel feed posts into.
 func (s *Service) mayManage(ctx context.Context, a Actor, f *Feed) bool {
 	if f.OrgID != a.OrgID {
 		return false
 	}
 	if a.OrgAdmin {
 		return true
+	}
+	if f.Destination.Type == DestinationPerson {
+		return f.Destination.ID == a.UserID
 	}
 	return f.Destination.Type == DestinationChannel && s.chat.IsChannelAdmin(ctx, f.Destination.ID, a.UserID)
 }
@@ -331,6 +379,27 @@ func (s *Service) List(ctx context.Context, a Actor, channelID *uuid.UUID) ([]Fe
 	return feeds, rows.Err()
 }
 
+// ListMine is the feeds to the actor as a person: those they made for
+// themselves and those an organization admin made for them. Only the first
+// kind counts toward the cap of personal feeds.
+func (s *Service) ListMine(ctx context.Context, a Actor) ([]Feed, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+feedColumns+feedFrom+`
+		WHERE f.org_id = $1 AND f.destination_type = 'person' AND f.user_id = $2 ORDER BY f.created_at, f.id`, a.OrgID, a.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("list personal feeds: %w", err)
+	}
+	defer rows.Close()
+	feeds := []Feed{}
+	for rows.Next() {
+		f, err := s.scanFeed(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan feed: %w", err)
+		}
+		feeds = append(feeds, *f)
+	}
+	return feeds, rows.Err()
+}
+
 // Get is one feed the actor may manage.
 func (s *Service) Get(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error) {
 	return s.managed(ctx, a, id)
@@ -338,12 +407,13 @@ func (s *Service) Get(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error)
 
 // Field rules.
 const (
-	maxFeedName    = 80
-	maxProject     = 120
-	maxHeaderName  = 100
-	defaultHeader  = "Authorization"
-	maxEventsLimit = 200
-	defEventsLimit = 50
+	maxFeedName      = 80
+	maxProject       = 120
+	maxHeaderName    = 100
+	defaultHeader    = "Authorization"
+	maxPersonalFeeds = 10
+	maxEventsLimit   = 200
+	defEventsLimit   = 50
 )
 
 // feedName is a name with its spaces collapsed, or a field error.
@@ -506,15 +576,47 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 			fields["project"] = msg
 		}
 	}
-	events := DefaultEvents()
+	source := strings.TrimSpace(in.Source)
+	if source == "" {
+		source = SourceWebhook
+	}
+	if !slices.Contains(everySource, source) {
+		fields["source"] = "A feed receives from a webhook, GitLab, GitHub or Bitbucket."
+	}
+	dashboard := ""
+	if in.DashboardURL != nil {
+		if dashboard, msg = dashboardInput(*in.DashboardURL, source); msg != "" {
+			fields["dashboardUrl"] = msg
+		}
+	}
+	events := DefaultEventsFor(source)
 	if in.Events != nil {
 		if events, msg = feedEvents(in.Events); msg != "" {
 			fields["events"] = msg
 		}
 	}
 	verify, msg := verifyInput(in.Verify)
+	switch {
+	case source == SourceGitLab:
+		// GitLab sends the webhook's secret token in its own header.
+		if in.Verify != nil && verify != gitlabVerify {
+			msg = "A GitLab feed always checks the secret token GitLab sends."
+		}
+		verify = gitlabVerify
+	case isConnectedSource(source):
+		// Signed by the connection, which internal/integrations checks.
+		verify, msg = Verify{Mode: VerifyNone}, ""
+	}
 	if msg != "" {
 		fields["verify"] = msg
+	}
+	var filters Filters
+	if in.Filters != nil {
+		if filters, msg = cleanFilters(*in.Filters); msg != "" {
+			fields["filters"] = msg
+		}
+	} else {
+		filters, _ = cleanFilters(Filters{})
 	}
 	typ := in.Destination.Type
 	destID, idErr := uuid.Parse(in.Destination.ID)
@@ -525,8 +627,10 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		return nil, Secrets{}, apperrors.Fields(apperrors.CodeValidation, fields)
 	}
 
+	// A feed to yourself is your own: anyone makes one, and manages it.
+	personal := typ == DestinationPerson && destID == a.UserID
 	switch {
-	case a.OrgAdmin:
+	case a.OrgAdmin || personal:
 	case typ == DestinationChannel:
 		if !s.chat.IsChannelAdmin(ctx, destID, a.UserID) {
 			return nil, Secrets{}, apperrors.New(apperrors.CodeNotFound, "channel not found")
@@ -538,11 +642,32 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	if err := s.checkDestination(ctx, a.OrgID, typ, destID); err != nil {
 		return nil, Secrets{}, err
 	}
-
-	token := NewToken()
+	var connectionID, repositoryID *uuid.UUID
+	if isConnectedSource(source) {
+		var err error
+		// A member's own feed reads one repository they can see; any other
+		// feed's maker is an admin already, who may choose any or every one.
+		var seenBy *uuid.UUID
+		if personal && !a.OrgAdmin {
+			seenBy = &a.UserID
+		}
+		if connectionID, repositoryID, err = s.codeSource(ctx, a.OrgID, source, in.RepositoryID, seenBy); err != nil {
+			return nil, Secrets{}, err
+		}
+	}
+	var token string
+	var tokenHash []byte
+	if source == SourceWebhook || source == SourceGitLab {
+		token = NewToken()
+		tokenHash = HashToken(token)
+	}
 	secret, headerHash, sealed, err := s.newVerifySecret(verify)
 	if err != nil {
 		return nil, Secrets{}, err
+	}
+	filtersJSON, err := json.Marshal(filters)
+	if err != nil {
+		return nil, Secrets{}, fmt.Errorf("encode filters: %w", err)
 	}
 	var channelID, userID, teamID *uuid.UUID
 	switch typ {
@@ -556,15 +681,22 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 
 	var f *Feed
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		if personal {
+			if err := s.checkPersonalCap(ctx, tx, a); err != nil {
+				return err
+			}
+		}
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO feeds (org_id, name, source, project, destination_type, channel_id, user_id, team_id,
 				events, token_hash, token_hint, token_set_at, verify, verify_header, header_value_hash,
-				hmac_secret_sealed, created_by)
-			VALUES ($1, $2, 'webhook', $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15)
+				hmac_secret_sealed, created_by, connection_id, repository_id, dashboard_url, filters, personal)
+			VALUES ($1, $2, $16, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $9::bytea IS NULL THEN NULL ELSE NOW() END,
+				$11, $12, $13, $14, $15, $17, $18, $19, $20, $21)
 			RETURNING id
-		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, HashToken(token), TokenHint(token),
-			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID)).Scan(&id); err != nil {
+		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, tokenHash, tokenHint(token),
+			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID), source, connectionID, repositoryID,
+			dashboard, filtersJSON, personal).Scan(&id); err != nil {
 			return fmt.Errorf("insert feed: %w", err)
 		}
 		var err error
@@ -576,7 +708,31 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	if err != nil {
 		return nil, Secrets{}, err
 	}
-	return f, Secrets{Token: token, URL: s.hookURL(token), Secret: secret}, nil
+	out := Secrets{Token: token, Secret: secret}
+	if token != "" {
+		out.URL = s.hookURL(token)
+	}
+	return f, out, nil
+}
+
+// checkPersonalCap refuses a personal feed past the cap. It holds a lock on
+// the person's personal feeds until the transaction ends, so creates at once
+// are counted one after another.
+func (s *Service) checkPersonalCap(ctx context.Context, tx pgx.Tx, a Actor) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"feeds-personal:"+a.UserID.String()); err != nil {
+		return fmt.Errorf("lock personal feeds: %w", err)
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM feeds WHERE org_id = $1 AND personal AND user_id = $2`,
+		a.OrgID, a.UserID).Scan(&n); err != nil {
+		return fmt.Errorf("count personal feeds: %w", err)
+	}
+	if n >= maxPersonalFeeds {
+		return apperrors.Field(apperrors.CodeValidation, "destination",
+			fmt.Sprintf("You can have up to %d personal feeds. Delete one to make another.", maxPersonalFeeds))
+	}
+	return nil
 }
 
 // Update changes a feed's name, project, events or verification. Changing
@@ -588,8 +744,13 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		return nil, nil, err
 	}
 	fields := map[string]string{}
-	name, project, events := old.Name, old.Project, old.Events
+	name, project, events, filters := old.Name, old.Project, old.Events, old.Filters
 	var msg string
+	if in.Filters != nil {
+		if filters, msg = cleanFilters(*in.Filters); msg != "" {
+			fields["filters"] = msg
+		}
+	}
 	if in.Name != nil {
 		if name, msg = feedName(*in.Name); msg != "" {
 			fields["name"] = msg
@@ -610,6 +771,18 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		if verify, msg = verifyInput(in.Verify); msg != "" {
 			fields["verify"] = msg
 		}
+		switch {
+		case old.Source == SourceGitLab && verify != gitlabVerify:
+			fields["verify"] = "A GitLab feed always checks the secret token GitLab sends."
+		case old.Source != SourceWebhook && old.Source != SourceGitLab:
+			fields["verify"] = "This feed's events are signed by its connection."
+		}
+	}
+	dashboard := old.DashboardURL
+	if in.DashboardURL != nil {
+		if dashboard, msg = dashboardInput(*in.DashboardURL, old.Source); msg != "" {
+			fields["dashboardUrl"] = msg
+		}
 	}
 	if len(fields) > 0 {
 		return nil, nil, apperrors.Fields(apperrors.CodeValidation, fields)
@@ -628,13 +801,17 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 		}
 	}
 
+	filtersJSON, err := json.Marshal(filters)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode filters: %w", err)
+	}
 	var f *Feed
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE feeds SET name = $3, project = $4, events = $5, verify = $6, verify_header = $7,
-				header_value_hash = $8, hmac_secret_sealed = $9, updated_at = NOW()
+				header_value_hash = $8, hmac_secret_sealed = $9, dashboard_url = $10, filters = $11, updated_at = NOW()
 			WHERE id = $1 AND org_id = $2
-		`, id, a.OrgID, name, project, events, verify.Mode, verify.Header, headerHash, sealed)
+		`, id, a.OrgID, name, project, events, verify.Mode, verify.Header, headerHash, sealed, dashboard, filtersJSON)
 		if err != nil {
 			return fmt.Errorf("update feed: %w", err)
 		}
@@ -688,6 +865,9 @@ func (s *Service) ReplaceToken(ctx context.Context, a Actor, id uuid.UUID) (*Fee
 	old, err := s.managed(ctx, a, id)
 	if err != nil {
 		return nil, Secrets{}, err
+	}
+	if !old.hasAddress() {
+		return nil, Secrets{}, apperrors.New(apperrors.CodeValidation, "this feed has no address of its own")
 	}
 	token := NewToken()
 	var f *Feed
@@ -815,4 +995,32 @@ func nullable(id uuid.UUID) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// gitlabVerify is what a GitLab feed checks: the webhook's secret token.
+var gitlabVerify = Verify{Mode: VerifyHeader, Header: "X-Gitlab-Token"}
+
+const maxDashboardURL = 500
+
+// dashboardInput is a Tekton Dashboard's address, for a webhook feed.
+func dashboardInput(s, source string) (string, string) {
+	s = strings.TrimRight(strings.TrimSpace(s), "/")
+	if s == "" {
+		return "", ""
+	}
+	if source != SourceWebhook {
+		return "", "Only a webhook feed has a Tekton Dashboard."
+	}
+	if link(s) == "" || len(s) > maxDashboardURL {
+		return "", "The dashboard's address is an http or https URL of up to 500 characters."
+	}
+	return s, ""
+}
+
+// tokenHint is a token's hint, or nothing for a feed with no token.
+func tokenHint(token string) string {
+	if token == "" {
+		return ""
+	}
+	return TokenHint(token)
 }

@@ -1,0 +1,55 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "GitLab/17.6.1",
+    "X-Gitlab-Event": "Merge Request Hook",
+    "Idempotency-Key": "6f2c9a1e-4b8d-4f3a-a7c2-1e9d8b7a6c54",
+    "X-Gitlab-Event-UUID": "c7d2e9f1-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+    "X-Gitlab-Token": "tuh_the-secret-token-made-by-teamup"
+  },
+  "body": {
+    "object_kind": "merge_request",
+    "event_type": "merge_request",
+    "user": {
+      "id": 9,
+      "name": "Ravi Kumar",
+      "username": "ravi"
+    },
+    "project": {
+      "id": 42,
+      "name": "billing-api",
+      "web_url": "https://gitlab.example.com/acme/billing-api",
+      "path_with_namespace": "acme/billing-api",
+      "default_branch": "main"
+    },
+    "object_attributes": {
+      "id": 9182,
+      "iid": 12,
+      "title": "Send invoice reminders",
+      "state": "opened",
+      "action": "approved",
+      "draft": false,
+      "source_branch": "bil-31-invoice-reminders",
+      "target_branch": "main",
+      "merge_commit_sha": null,
+      "url": "https://gitlab.example.com/acme/billing-api/-/merge_requests/12",
+      "last_commit": {
+        "id": "5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392"
+      },
+      "updated_at": "2026-12-24 10:40:00 UTC"
+    },
+    "changes": {},
+    "reviewers": [
+      {
+        "id": 9,
+        "name": "Ravi Kumar",
+        "username": "ravi"
+      },
+      {
+        "id": 11,
+        "name": "Meera Iyer",
+        "username": "meera"
+      }
+    ]
+  }
+}

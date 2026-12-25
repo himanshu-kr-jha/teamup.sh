@@ -36,6 +36,9 @@ func Read(header http.Header, body []byte, f *Feed) (Card, string, error) {
 	if header == nil {
 		header = http.Header{}
 	}
+	if header.Get("X-Gitlab-Event") != "" {
+		return readGitLab(header, body, f)
+	}
 	if header.Get("Ce-Specversion") != "" {
 		ev := cloudEvent{
 			ID:      header.Get("Ce-Id"),
@@ -75,6 +78,9 @@ func Read(header http.Header, body []byte, f *Feed) (Card, string, error) {
 	}
 	if _, ok := probe["event"]; ok {
 		return readSimple(header, trimmed, f)
+	}
+	if _, ok := probe["event_data"]; ok && probe["type"] != nil {
+		return readHarborDefault(probe, trimmed, f)
 	}
 	return Card{}, "", errNoEvent
 }

@@ -68,7 +68,7 @@ func checkFeed(t *testing.T, v any) map[string]any {
 	if !ok {
 		t.Fatalf("feed: %v", v)
 	}
-	if got := keys(f); got != "createdAt,createdBy,destination,events,failedCount,id,lastEventAt,name,project,source,updatedAt,urlHint,verify" {
+	if got := keys(f); got != "createdAt,createdBy,dashboardUrl,destination,events,failedCount,filters,id,lastEventAt,name,personal,project,repository,source,updatedAt,urlHint,verify" {
 		t.Errorf("feed fields: %s", got)
 	}
 	if keys(f["destination"].(map[string]any)) != "id,name,type" {
@@ -121,7 +121,7 @@ func TestTheManagementAPIsShapes(t *testing.T) {
 	groups := body["groups"].([]any)
 	g := groups[0].(map[string]any)
 	ev := g["events"].([]any)[0].(map[string]any)
-	if len(groups) != 5 || g["name"] != "Builds" || keys(ev) != "default,name,title" {
+	if len(groups) != 6 || g["name"] != "Builds" || keys(g) != "events,name,sources" || keys(ev) != "default,name,title" {
 		t.Errorf("catalogue: %v", groups)
 	}
 

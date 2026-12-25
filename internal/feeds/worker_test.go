@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/chat"
 	"github.com/teamup/teamup/internal/testsupport"
@@ -314,6 +315,19 @@ func (c *countingChat) PostBotMessage(ctx context.Context, p chat.BotPost) (*cha
 		c.mu.Unlock()
 	}
 	return m, created, err
+}
+
+func (c *countingChat) PostBotMessageTx(ctx context.Context, tx pgx.Tx, p chat.BotPost) (*chat.Message, bool, func(), error) {
+	m, created, announce, err := c.Service.PostBotMessageTx(ctx, tx, p)
+	if err != nil || !created {
+		return m, created, announce, err
+	}
+	return m, created, func() {
+		c.mu.Lock()
+		c.created[p.ID]++
+		c.mu.Unlock()
+		announce()
+	}, nil
 }
 
 func TestTwoWorkersAtOnceNeverDeliverAnEventTwice(t *testing.T) {

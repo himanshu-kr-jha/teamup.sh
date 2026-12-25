@@ -183,10 +183,11 @@ type ghUser struct {
 }
 
 type ghRepo struct {
-	ID       int64  `json:"id"`
-	FullName string `json:"full_name"`
-	HTMLURL  string `json:"html_url"`
-	Private  bool   `json:"private"`
+	ID            int64  `json:"id"`
+	FullName      string `json:"full_name"`
+	HTMLURL       string `json:"html_url"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
 }
 
 type ghPull struct {
@@ -209,6 +210,7 @@ type ghPull struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
 	RequestedReviewers []ghUser `json:"requested_reviewers"`
+	MergeCommitSHA     string   `json:"merge_commit_sha"`
 }
 
 // state is the one word TeamUp keeps: open, draft, merged or closed.

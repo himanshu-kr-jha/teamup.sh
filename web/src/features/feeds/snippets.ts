@@ -31,6 +31,16 @@ export function harborSteps({ url, verify, secret }: SnippetInput): string[] {
   return steps;
 }
 
+export function gitlabSteps({ url, secret }: SnippetInput): string[] {
+  return [
+    'In GitLab, open the project or group, then Settings, then Webhooks, then Add new webhook.',
+    `URL: ${url}`,
+    `Secret token: ${secret ?? '(the secret shown when the feed was made)'}`,
+    'Trigger: Push events (on the default branch), Merge request events and Pipeline events.',
+    'Add webhook, then Test, Merge request events, to see it arrive.',
+  ];
+}
+
 export function notifySnippet({ url, verify, secret }: SnippetInput): string {
   const env = [`TEAMUP_NOTIFY_URL=${sh(url)}`];
   if (verify.mode === 'header') env.push(`TEAMUP_NOTIFY_HEADER=${sh(`${verify.header}: ${secret ?? '<secret>'}`)}`);

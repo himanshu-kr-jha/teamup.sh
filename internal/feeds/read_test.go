@@ -136,7 +136,10 @@ func TestReadingRealPayloads(t *testing.T) {
 			project:  "registry",
 			delivery: "ce:/projects/1/webhook/policies/8#e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b",
 			want: Card{V: 1, Kind: "image", Source: "harbor", Event: "replication.failed", Status: "failure", Alert: true,
-				Title: "Replication failed", Text: "Failed", Project: "registry",
+				Title: "Replication failed", Text: "1 failed", Project: "registry",
+				Image: &Image{Repository: "billing-api"},
+				Replication: &Replication{Trigger: "EVENT_BASED", Source: "harbor.example.com/library",
+					Destination: "harbor-dr.example.com/library", Succeeded: intp(0), Failed: intp(1)},
 				OccurredAt: at("2026-12-24T09:30:55Z")},
 		},
 		{

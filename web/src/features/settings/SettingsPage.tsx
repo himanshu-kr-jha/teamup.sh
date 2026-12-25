@@ -24,6 +24,7 @@ import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
+import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { StorageCard } from '@/features/storage/StorageCard';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
@@ -153,6 +154,7 @@ export function SettingsPage() {
           </Card>
 
           <ConnectedAccounts />
+          <MyFeeds />
           <InstallCard />
           <TourAgain />
         </TabsContent>

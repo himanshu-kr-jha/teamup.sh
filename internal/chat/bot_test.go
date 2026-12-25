@@ -591,3 +591,108 @@ func TestABotMessageIntoAChannelThatIsGoneIsNotFound(t *testing.T) {
 		t.Errorf("want not found, got %v", err)
 	}
 }
+
+func TestUpdateBotCardChangesTheCardAndShowsItLive(t *testing.T) {
+	w := newBotWorld(t)
+	ctx := context.Background()
+	root, _ := w.post(t, BotPost{})
+	before := len(w.frames.frames())
+
+	moved := json.RawMessage(`{"v":1,"kind":"build","event":"build.failed","status":"failure","title":"build-and-push failed","change":{"stage":"deployed","status":"success"}}`)
+	changed, err := w.svc.UpdateBotCard(ctx, root.ID, moved)
+	if err != nil || !changed {
+		t.Fatalf("update: %v %v", changed, err)
+	}
+	var stored []byte
+	var content string
+	var edited *time.Time
+	if err := w.pool.QueryRow(ctx, `SELECT card, content, edited_at FROM messages WHERE id = $1`, root.ID).
+		Scan(&stored, &content, &edited); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(stored, &got); err != nil || got["change"] == nil {
+		t.Fatalf("stored card: %s %v", stored, err)
+	}
+	if content != "billing-api: build-and-push failed" || edited != nil {
+		t.Errorf("the text stays, and a badge moving is not an edit: %q %v", content, edited)
+	}
+
+	frames := w.frames.frames()[before:]
+	if len(frames) != 1 || frames[0].msg.Type != protocol.TypeChatCard || frames[0].channel != w.channel.String() ||
+		frames[0].exclude != "" {
+		t.Fatalf("broadcast: %+v", frames)
+	}
+	var payload protocol.ChatCardPayload
+	if err := json.Unmarshal(frames[0].msg.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.MessageID != root.ID.String() || payload.ChannelID != w.channel.String() {
+		t.Errorf("payload: %+v", payload)
+	}
+	var live map[string]any
+	if err := json.Unmarshal(payload.Card, &live); err != nil || live["change"] == nil {
+		t.Errorf("the frame carries the new card: %s %v", payload.Card, err)
+	}
+
+	// Reading it back gives the new card.
+	msgs, err := w.svc.GetMessages(ctx, w.channel, 10, nil, nil)
+	if err != nil || len(msgs) != 1 || !jsonHas(msgs[0].Card, "change") {
+		t.Errorf("read back: %v %+v", err, msgs)
+	}
+
+	// The same card again changes nothing and tells nobody.
+	if changed, err := w.svc.UpdateBotCard(ctx, root.ID, moved); err != nil || changed {
+		t.Errorf("the same card again: %v %v", changed, err)
+	}
+	if len(w.frames.frames()) != before+1 {
+		t.Error("an update that changes nothing is not broadcast")
+	}
+}
+
+func jsonHas(raw json.RawMessage, key string) bool {
+	var m map[string]any
+	return json.Unmarshal(raw, &m) == nil && m[key] != nil
+}
+
+func TestUpdateBotCardLeavesPeoplesAndDeletedMessagesAlone(t *testing.T) {
+	w := newBotWorld(t)
+	ctx := context.Background()
+	said, err := w.svc.SendMessage(ctx, w.org.ID, w.channel, w.member, "hello", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := json.RawMessage(`{"v":1}`)
+	if changed, err := w.svc.UpdateBotCard(ctx, said.ID, card); err != nil || changed {
+		t.Errorf("a person's message: %v %v", changed, err)
+	}
+	gone, _ := w.post(t, BotPost{})
+	if err := w.svc.DeleteMessageAs(ctx, gone.ID, w.org.OwnerID, true); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.frames.frames())
+	if changed, err := w.svc.UpdateBotCard(ctx, gone.ID, card); err != nil || changed {
+		t.Errorf("a deleted message: %v %v", changed, err)
+	}
+	if changed, err := w.svc.UpdateBotCard(ctx, uuid.New(), card); err != nil || changed {
+		t.Errorf("no message: %v %v", changed, err)
+	}
+	if len(w.frames.frames()) != before {
+		t.Error("nothing is broadcast")
+	}
+}
+
+func TestAnAlertInAThreadLinksToItsReply(t *testing.T) {
+	w := newBotWorld(t)
+	root, _ := w.post(t, BotPost{Card: json.RawMessage(`{"v":1}`)})
+	reply, _ := w.post(t, BotPost{ReplyTo: &root.ID, Alert: &BotAlert{Title: "Deploy failed", Body: "health check"}})
+	_, many, _ := w.notifier.snapshot()
+	if len(many) != 1 {
+		t.Fatalf("a reply that is an alert notifies: %d", len(many))
+	}
+	data := many[0].data
+	if data["threadId"] != root.ID.String() || data["messageId"] != reply.ID.String() ||
+		data["url"] != "/chat/"+w.channel.String()+"?message="+reply.ID.String() {
+		t.Errorf("data: %v", data)
+	}
+}

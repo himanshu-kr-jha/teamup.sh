@@ -64,7 +64,7 @@ func (s *Service) Receive(ctx context.Context, token string, in Incoming) (Recei
 		return Receipt{}, ErrUnknownToken
 	}
 	f, err := s.scanFeed(s.db.QueryRow(ctx, `SELECT `+feedColumns+feedFrom+`
-		WHERE f.token_hash = $1 AND f.source = 'webhook'`, HashToken(token)))
+		WHERE f.token_hash = $1 AND f.source IN ('webhook', 'gitlab')`, HashToken(token)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Receipt{}, ErrUnknownToken
 	}
@@ -119,7 +119,7 @@ func (s *Service) verify(f *Feed, in Incoming) error {
 // will stage 2's GitHub and Bitbucket events.
 func (s *Service) Enqueue(ctx context.Context, f *Feed, card Card, deliveryID string, test bool) (Receipt, error) {
 	state := StatePending
-	if !test && !Chooses(f.Events, card.Event) {
+	if !test && (!Chooses(f.Events, card.Event) || !f.Filters.Allows(card)) {
 		state = StateSkipped
 	}
 	raw, err := json.Marshal(card)

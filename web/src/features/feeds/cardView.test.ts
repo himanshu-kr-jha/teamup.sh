@@ -130,7 +130,7 @@ describe('viewOf rows', () => {
     expect(view.title).toBe('build-and-push failed');
     expect(rowsOf(tektonFailed)).toEqual({
       Pipeline: 'build-and-push · build-and-push-run-x7k2',
-      Task: 'unit-tests · go-test',
+      'Failed at': 'unit-tests · go-test',
       Duration: '2m 10s',
       Branch: 'main',
       Commit: 'a1b2c3d',
@@ -143,6 +143,7 @@ describe('viewOf rows', () => {
       Image: 'library/billing-api:1.4.2',
       Severity: 'High',
       Found: '1 Critical, 2 High, 1 Medium, 3 Low',
+      Fixable: '3 of 7',
       Scanner: 'Trivy',
     });
   });
@@ -179,8 +180,8 @@ describe('viewOf rows', () => {
   });
 
   it('an unknown kind, and an unknown version, render as plain', () => {
-    expect(viewOf({ ...tektonFailed, kind: 'pull' as never }).kind).toBe('plain');
-    expect(viewOf({ ...tektonFailed, kind: 'pull' as never }).rows).toEqual([]);
+    expect(viewOf({ ...tektonFailed, kind: 'graph' as never }).kind).toBe('plain');
+    expect(viewOf({ ...tektonFailed, kind: 'graph' as never }).rows).toEqual([]);
     expect(viewOf({ ...deployDone, v: 2 as never }).kind).toBe('plain');
   });
 
@@ -214,5 +215,203 @@ describe('happenedAt', () => {
   });
   it('says nothing for a time it cannot read', () => {
     expect(happenedAt({ ...base, occurredAt: 'nonsense' }, at)).toBeNull();
+  });
+});
+
+// Stage 2: shaped like internal/integrations' and the GitLab reader's cards.
+const pullOpened: FeedCardData = {
+  ...base,
+  kind: 'pull',
+  source: 'github',
+  event: 'pull.opened',
+  status: 'running',
+  title: '#12 Send invoice reminders',
+  url: 'https://github.com/acme/billing-api/pull/12',
+  project: 'billing-api',
+  branch: 'bil-31-reminders',
+  commit: '5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392',
+  code: {
+    provider: 'github',
+    repository: 'acme/billing-api',
+    number: 12,
+    author: 'asha',
+    head: 'bil-31-reminders',
+    base: 'main',
+    state: 'open',
+    checks: 'pending',
+    reviews: [
+      { name: 'ravi', state: 'approved' },
+      { name: 'meera', state: 'requested' },
+      { name: 'arun', state: 'changes_requested' },
+    ],
+  },
+  changeKey: 'pull:github/acme/billing-api#12',
+};
+
+describe('a pull request card', () => {
+  it('has its repository, branches, author, reviews and checks', () => {
+    expect(viewOf(pullOpened).rows).toEqual([
+      { label: 'Repository', value: 'acme/billing-api' },
+      { label: 'Branches', value: 'bil-31-reminders → main' },
+      { label: 'Author', value: 'asha' },
+      { label: 'Reviews', value: 'ravi approved, arun asked for changes, meera to review' },
+      { label: 'Checks', value: 'Running' },
+    ]);
+    expect(viewOf(pullOpened).kind).toBe('pull');
+  });
+
+  it('says on its badge what happened', () => {
+    const label = (event: string, state = 'open') =>
+      viewOf({ ...pullOpened, event, code: { ...pullOpened.code, state } }).statusLabel;
+    expect(label('pull.opened')).toBe('Open');
+    expect(label('pull.opened', 'draft')).toBe('Draft');
+    expect(label('pull.ready')).toBe('Ready');
+    expect(label('pull.reopened')).toBe('Open');
+    expect(label('pull.review_requested')).toBe('Review asked');
+    expect(label('pull.approved')).toBe('Approved');
+    expect(label('pull.changes_requested')).toBe('Changes asked');
+    expect(label('pull.reviewed')).toBe('Reviewed');
+    expect(label('pull.updated')).toBe('Updated');
+    expect(label('pull.merged', 'merged')).toBe('Merged');
+    expect(label('pull.closed', 'closed')).toBe('Closed');
+  });
+
+  it('names who did it, and the merge commit once merged', () => {
+    const merged = viewOf({
+      ...pullOpened,
+      event: 'pull.merged',
+      status: 'success',
+      code: { ...pullOpened.code, state: 'merged', actor: 'ravi', checks: 'passing', mergeCommit: 'a9b8c7d6e5f4a3b2' },
+    });
+    expect(merged.rows).toContainEqual({ label: 'Merged by', value: 'ravi' });
+    expect(merged.rows).toContainEqual({ label: 'Commit', value: 'a9b8c7d' });
+    expect(merged.rows).toContainEqual({ label: 'Checks', value: 'Passed' });
+    const asked = viewOf({ ...pullOpened, event: 'pull.review_requested', code: { ...pullOpened.code, actor: 'meera' } });
+    expect(asked.rows).toContainEqual({ label: 'Reviewer', value: 'meera' });
+  });
+});
+
+describe('a push card', () => {
+  it('has the repository, branch, commit and how many commits', () => {
+    const push = viewOf({
+      ...base,
+      kind: 'push',
+      source: 'gitlab',
+      event: 'push.done',
+      title: 'Pushed 2 commits to main',
+      branch: 'main',
+      commit: 'a9b8c7d6e5f4a3b2c1d0',
+      code: { provider: 'gitlab', repository: 'acme/billing-api', author: 'Ravi Kumar', commits: 2 },
+    });
+    expect(push.kind).toBe('push');
+    expect(push.statusLabel).toBe('Pushed');
+    expect(push.rows).toEqual([
+      { label: 'Repository', value: 'acme/billing-api' },
+      { label: 'Branch', value: 'main' },
+      { label: 'Commit', value: 'a9b8c7d' },
+      { label: 'Pushed by', value: 'Ravi Kumar' },
+    ]);
+  });
+});
+
+describe('richer build and image cards', () => {
+  it('a build for a pull request names it, and where it failed', () => {
+    const ci = viewOf({
+      ...tektonFailed,
+      source: 'gitlab',
+      code: { provider: 'gitlab', repository: 'acme/billing-api', number: 12, checks: 'failing' },
+    });
+    expect(ci.rows).toContainEqual({ label: 'Pull request', value: 'acme/billing-api #12' });
+    expect(ci.rows).toContainEqual({ label: 'Failed at', value: 'unit-tests · go-test' });
+    expect(viewOf(tektonFailed).rows).toContainEqual({ label: 'Failed at', value: 'unit-tests · go-test' });
+    expect(viewOf({ ...tektonFailed, status: 'success' }).rows).toContainEqual({ label: 'Task', value: 'unit-tests · go-test' });
+  });
+
+  it('a build of a commit names its repository', () => {
+    const ci = viewOf({ ...tektonFailed, source: 'github', code: { provider: 'github', repository: 'acme/web' } });
+    expect(ci.rows).toContainEqual({ label: 'Repository', value: 'acme/web' });
+  });
+
+  it('a scan says how many can be fixed, and a replication where it copied from and to', () => {
+    const scan = viewOf({
+      ...base,
+      kind: 'image',
+      image: { repository: 'library/billing-api', tag: '1.4.2' },
+      scan: { severity: 'High', total: 9, fixable: 4, counts: { High: 2, Low: 7 } },
+    });
+    expect(scan.rows).toContainEqual({ label: 'Fixable', value: '4 of 9' });
+    const replicated = viewOf({
+      ...base,
+      kind: 'image',
+      event: 'replication.done',
+      image: { repository: 'billing-api', tag: '1.4.2' },
+      replication: {
+        trigger: 'EVENT_BASED',
+        source: 'harbor.example.com/library',
+        destination: 'harbor-dr.example.com/mirror',
+        succeeded: 2,
+        failed: 1,
+      },
+    });
+    expect(replicated.rows).toEqual([
+      { label: 'Image', value: 'billing-api:1.4.2' },
+      { label: 'From', value: 'harbor.example.com/library' },
+      { label: 'To', value: 'harbor-dr.example.com/mirror' },
+      { label: 'Artifacts', value: '2 copied, 1 failed' },
+    ]);
+    expect(viewOf({ ...base, kind: 'image', text: '2 copied', replication: { succeeded: 2 } }).text).toBeUndefined();
+    expect(viewOf({ ...base, kind: 'image', text: 'Copied by hand', replication: { succeeded: 2 } }).text).toBe('Copied by hand');
+  });
+});
+
+describe('a change thread’s first message', () => {
+  const pull: FeedCardData = {
+    ...base,
+    kind: 'pull',
+    source: 'github',
+    event: 'pull.opened',
+    status: 'running',
+    title: '#12 Faster invoices',
+    code: { provider: 'github', repository: 'acme/billing-api', number: 12 },
+  };
+  const at = '2026-12-25T10:05:00Z';
+  const changed = (stage: string, status: FeedStatus, title = 'x', event = 'build.done'): FeedCardData => ({
+    ...pull,
+    change: { stage, status, event, title, at },
+  });
+
+  it('keeps its own badge until the change moves', () => {
+    const view = viewOf(pull);
+    expect(view.statusLabel).toBe('Open');
+    expect(view.latest).toBeUndefined();
+  });
+
+  it.each([
+    ['pending', 'pending', 'Pending', 'pending'],
+    ['built', 'success', 'Built', 'success'],
+    ['scanned', 'success', 'Scanned', 'success'],
+    ['scanned', 'warning', 'Scanned', 'warning'],
+    ['deployed', 'success', 'Deployed', 'success'],
+    ['rolled_back', 'success', 'Rolled back', 'rollback'],
+    ['failed', 'failure', 'Failed', 'failure'],
+    ['merged', 'success', 'Merged', 'success'],
+    ['closed', 'cancelled', 'Closed', 'cancelled'],
+  ] as const)('shows the change at %s (%s) as %s', (stage, status, label, tone) => {
+    const view = viewOf(changed(stage, status));
+    expect(view.statusLabel).toBe(label);
+    expect(view.tone).toBe(tone);
+  });
+
+  it('says which event decided it, unless that is itself', () => {
+    expect(viewOf(changed('failed', 'failure', 'build-and-push failed', 'build.failed')).latest).toBe(
+      'build-and-push failed'
+    );
+    expect(viewOf(changed('merged', 'success', '#12 Faster invoices', 'pull.opened')).latest).toBeUndefined();
+  });
+
+  it('reads a stage a later version adds by its colour', () => {
+    const view = viewOf(changed('verified', 'success'));
+    expect(view.statusLabel).toBe('Succeeded');
+    expect(view.tone).toBe('success');
   });
 });

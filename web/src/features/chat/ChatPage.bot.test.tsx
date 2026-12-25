@@ -50,10 +50,11 @@ const botMessage = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function bubble(message: ReturnType<typeof botMessage>, canDeleteBot = false) {
+async function bubble(message: ReturnType<typeof botMessage>, canDeleteBot = false, readOnlyThread = false) {
   return render(
     <MessageBubble
       message={message}
+      readOnlyThread={readOnlyThread}
       isOwn={false}
       status="offline"
       grouped={false}
@@ -117,5 +118,13 @@ describe('a bot message', () => {
   it('a feed whose name is gone still shows its name', async () => {
     const host = await bubble(botMessage({ bot: { name: 'Deploys', feedId: null } }));
     expect(host.textContent).toContain('Deploys');
+  });
+
+  it('in a feed’s own conversation opens its change’s thread to read, and offers no reply', async () => {
+    const host = await bubble(botMessage({ replyCount: 3 }), false, true);
+    const link = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('3 replies'));
+    expect(link).toBeTruthy();
+    const items = await openMenu(host);
+    expect(items.some((t) => t?.includes('Reply in thread'))).toBe(false);
   });
 });

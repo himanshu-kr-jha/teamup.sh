@@ -237,7 +237,7 @@ func TestTheCatalogue(t *testing.T) {
 	for _, g := range groups {
 		names = append(names, g.Name)
 	}
-	if strings.Join(names, ",") != "Builds,Tasks,Images,Deploys,Other" {
+	if strings.Join(names, ",") != "Builds,Tasks,Images,Deploys,Code,Other" {
 		t.Errorf("groups: %v", names)
 	}
 	defaults := DefaultEvents()

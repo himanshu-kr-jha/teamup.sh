@@ -53,13 +53,18 @@ func TestAFeedsHookNeedsNoSessionAndPostsIntoItsChannel(t *testing.T) {
 	if status, _ := do(http.MethodPost, "/api/hooks/nonsense", "", `{}`, nil); status != http.StatusNotFound {
 		t.Errorf("a malformed token: want 404, got %d", status)
 	}
-	for _, path := range []string{"/api/feeds", "/api/feed-catalogue"} {
+	for _, path := range []string{"/api/feeds", "/api/feed-catalogue", "/api/feed-repositories?source=github"} {
 		if status, _ := srv.get(path); status != http.StatusUnauthorized {
 			t.Errorf("%s without a session: want 401, got %d", path, status)
 		}
 	}
 
 	token := srv.login()
+	// With one, the form asks which repositories a GitHub feed can read.
+	if status, body := do(http.MethodGet, "/api/feed-repositories?source=github", token, "", nil); status != http.StatusOK ||
+		body["connected"] != false {
+		t.Errorf("repositories with no GitHub connected: want 200 and not connected, got %d %v", status, body)
+	}
 	status, ch := do(http.MethodPost, "/api/channels", token,
 		`{"name":"deploys-`+uuid.NewString()[:8]+`","type":"group"}`, nil)
 	if status != http.StatusCreated && status != http.StatusOK {

@@ -367,3 +367,80 @@ func TestEventsAreNewestFirstAndCountedWhenTheyFail(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A feed an organization admin makes to another person is that person's to
+// manage, exactly as if they had made it for themselves.
+func TestAFeedAnAdminMakesToAPersonIsTheirsToManage(t *testing.T) {
+	w := newWorld(t)
+	f, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{
+		Name: "For Asha", Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The person sees it in their own list and reads it.
+	mine, err := w.svc.ListMine(w.ctx, w.member)
+	if err != nil || len(mine) != 1 || mine[0].ID != f.ID {
+		t.Fatalf("my feeds: %v %v", mine, err)
+	}
+	if _, err := w.svc.Get(w.ctx, w.member, f.ID); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	// They edit it, change its filters, replace its token.
+	updated, _, err := w.svc.Update(w.ctx, w.member, f.ID, UpdateInput{
+		Name:    ptr("Mine now"),
+		Events:  []string{"build.failed"},
+		Filters: &Filters{FailuresOnly: true, Environments: []string{"production"}},
+	})
+	if err != nil || updated.Name != "Mine now" || !updated.Filters.FailuresOnly {
+		t.Fatalf("update: %+v %v", updated, err)
+	}
+	if _, secrets, err := w.svc.ReplaceToken(w.ctx, w.member, f.ID); err != nil || secrets.Token == "" {
+		t.Fatalf("replace token: %v", err)
+	}
+	// The admin who made it keeps their rights.
+	if _, err := w.svc.Get(w.ctx, w.admin, f.ID); err != nil {
+		t.Errorf("the admin lost it: %v", err)
+	}
+
+	// A third person sees nothing of it and can change nothing.
+	third := Actor{OrgID: w.org.ID, UserID: w.chanAdmin.UserID}
+	if got, err := w.svc.ListMine(w.ctx, third); err != nil || len(got) != 0 {
+		t.Errorf("a third person lists: %v %v", got, err)
+	}
+	if _, err := w.svc.Get(w.ctx, third, f.ID); apperrors.HTTPStatus(err) != http.StatusNotFound {
+		t.Errorf("a third person reads: %v", err)
+	}
+	if _, _, err := w.svc.Update(w.ctx, third, f.ID, UpdateInput{Name: ptr("x")}); apperrors.HTTPStatus(err) != http.StatusNotFound {
+		t.Errorf("a third person edits: %v", err)
+	}
+	if _, _, err := w.svc.ReplaceToken(w.ctx, third, f.ID); apperrors.HTTPStatus(err) != http.StatusNotFound {
+		t.Errorf("a third person replaces the token: %v", err)
+	}
+	if err := w.svc.Delete(w.ctx, third, f.ID); apperrors.HTTPStatus(err) != http.StatusNotFound {
+		t.Errorf("a third person deletes: %v", err)
+	}
+
+	if err := w.svc.Delete(w.ctx, w.member, f.ID); err != nil {
+		t.Fatalf("the person deletes it: %v", err)
+	}
+}
+
+// A feed made for you by an admin does not count toward your ten: you did not
+// make it.
+func TestAFeedMadeForYouDoesNotCountTowardYourTen(t *testing.T) {
+	w := newWorld(t)
+	for i := 0; i < maxPersonalFeeds+2; i++ {
+		if _, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{
+			Name: "For Asha", Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := w.svc.Create(w.ctx, w.member, CreateInput{
+		Name: "Own", Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()},
+	}); err != nil {
+		t.Errorf("their own feed was refused: %v", err)
+	}
+}

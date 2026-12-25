@@ -16,6 +16,7 @@ const feedsApi = vi.hoisted(() => ({
   replaceToken: vi.fn(),
   sendTest: vi.fn(),
   events: vi.fn(),
+  repositories: vi.fn(),
 }));
 vi.mock('./api', () => ({ feedsApi }));
 
@@ -26,6 +27,8 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   destination: { type: 'channel', id: 'c1', name: 'devteam' },
   project: 'billing-api',
   events: ['*'],
+  filters: { failuresOnly: false, environments: [], branches: [], projects: [] },
+  personal: false,
   verify: { mode: 'none', header: '' },
   urlHint: 'https://teamup.example.com/api/hooks/tuf_…Qx7a',
   createdBy: { id: 'u1', name: 'Asha' },
@@ -33,6 +36,8 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   updatedAt: '2026-12-20T10:00:00Z',
   lastEventAt: null,
   failedCount: 0,
+  repository: null,
+  dashboardUrl: '',
   ...over,
 });
 
@@ -213,5 +218,137 @@ describe('FeedSecretDialog', () => {
   it('shows nothing while there is nothing to reveal', async () => {
     await render(<FeedSecretDialog reveal={null} onClose={() => undefined} />);
     expect(document.querySelector('[data-testid="feed-secret-value"]')).toBeNull();
+  });
+});
+
+describe('feeds from GitLab, GitHub and Bitbucket', () => {
+  const catalogue = {
+    groups: [
+      {
+        name: 'Builds',
+        sources: ['webhook', 'gitlab', 'github', 'bitbucket'],
+        events: [{ name: 'build.failed', title: 'Build failed', default: true }],
+      },
+      { name: 'Deploys', sources: ['webhook'], events: [{ name: 'deploy.done', title: 'Deployed', default: true }] },
+      {
+        name: 'Code',
+        sources: ['gitlab', 'github', 'bitbucket'],
+        events: [{ name: 'pull.opened', title: 'Pull request opened', default: true }],
+      },
+    ],
+  };
+  const setValue = async (input: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+  };
+  const openForm = async () => {
+    feedsApi.list.mockReturnValue(ok({ feeds: [] }));
+    const host = await render(<FeedsTab channel={channel} />);
+    await click(byText('button', 'New feed', host));
+    await setValue(document.querySelector<HTMLInputElement>('input[placeholder="Tekton"]')!, 'Code');
+  };
+  const pickSource = async (label: string) => {
+    const radio = Array.from(document.querySelectorAll<HTMLLabelElement>('[aria-label="Receives from"] label')).find((l) =>
+      l.textContent?.startsWith(label)
+    );
+    await click(radio?.querySelector('input') ?? null);
+  };
+
+  beforeEach(() => {
+    feedsApi.catalogue.mockReturnValue(ok(catalogue));
+  });
+
+  it('a GitHub feed row names its repository instead of an address, and has no Replace URL', async () => {
+    feedsApi.list.mockReturnValue(
+      ok({
+        feeds: [
+          feed({
+            source: 'github',
+            urlHint: '',
+            repository: { id: 'r1', name: 'acme/billing-api', private: true, present: true },
+          }),
+          feed({ id: 'f2', source: 'bitbucket', urlHint: '' }),
+          feed({ id: 'f3', source: 'github', urlHint: '', repository: { id: 'r2', name: 'acme/old', private: false, present: false } }),
+        ],
+      })
+    );
+    const host = await render(<FeedsTab channel={channel} />);
+    const rows = host.querySelectorAll('[data-testid="feed-row"]');
+    expect(rows[0].querySelector('[data-testid="feed-source"]')?.textContent).toBe('GitHub · acme/billing-api · Private');
+    expect(rows[0].querySelector('[data-testid="feed-url-hint"]')).toBeNull();
+    expect(byText('button', 'Replace URL', rows[0])).toBeNull();
+    expect(byText('button', 'Edit', rows[0])).not.toBeNull();
+    expect(rows[1].querySelector('[data-testid="feed-source"]')?.textContent).toBe('Bitbucket · every repository');
+    expect(rows[2].textContent).toContain('no longer connected');
+  });
+
+  it('a GitLab feed row keeps its address and Replace URL', async () => {
+    feedsApi.list.mockReturnValue(ok({ feeds: [feed({ source: 'gitlab', verify: { mode: 'header', header: 'X-Gitlab-Token' } })] }));
+    const host = await render(<FeedsTab channel={channel} />);
+    const row = host.querySelector('[data-testid="feed-row"]')!;
+    expect(row.querySelector('[data-testid="feed-source"]')?.textContent).toBe('GitLab');
+    expect(row.querySelector('[data-testid="feed-url-hint"]')).not.toBeNull();
+    expect(byText('button', 'Replace URL', row)).not.toBeNull();
+  });
+
+  it('GitHub asks for a repository of the connection, offers only its events, and sends no verification', async () => {
+    feedsApi.repositories.mockReturnValue(
+      ok({ connected: true, account: 'acme', every: true, repositories: [{ id: 'r1', name: 'acme/billing-api', private: true, present: true }] })
+    );
+    feedsApi.create.mockReturnValue(ok({ feed: feed({ source: 'github', urlHint: '' }), url: '' }));
+    await openForm();
+    expect(document.body.textContent).toContain('Who may send to it');
+    expect(document.body.textContent).toContain('Deployed');
+    await pickSource('GitHub');
+    expect(feedsApi.repositories).toHaveBeenCalledWith('github', 'c1');
+    expect(document.body.textContent).not.toContain('Who may send to it');
+    expect(document.body.textContent).not.toContain('Tekton Dashboard');
+    expect(document.body.textContent).not.toContain('Deployed');
+    expect(document.body.textContent).toContain('Pull request opened');
+    expect(document.body.textContent).toContain('Every repository');
+    await click(byText('button', 'Create feed', document.body));
+    const body = feedsApi.create.mock.calls[0][0];
+    expect(body).toMatchObject({ name: 'Code', source: 'github', events: ['build.failed', 'pull.opened'] });
+    expect(body.verify).toBeUndefined();
+    expect(body.repositoryId).toBeUndefined();
+  });
+
+  it('GitHub not connected: says where to connect it and does not create', async () => {
+    feedsApi.repositories.mockReturnValue(ok({ connected: false, account: '', every: true, repositories: [] }));
+    await openForm();
+    await pickSource('GitHub');
+    expect(document.body.textContent).toContain('Connect GitHub first, in Organization, Integrations.');
+    await click(byText('button', 'Create feed', document.body));
+    expect(feedsApi.create).not.toHaveBeenCalled();
+  });
+
+  it('a webhook feed may name its Tekton Dashboard', async () => {
+    feedsApi.create.mockReturnValue(ok({ feed: feed(), url: 'https://teamup.example.com/api/hooks/tuf_X' }));
+    await openForm();
+    await setValue(document.querySelector<HTMLInputElement>('input[placeholder="https://tekton.example.com"]')!, 'https://tekton.example.com');
+    await click(byText('button', 'Create feed', document.body));
+    expect(feedsApi.create.mock.calls[0][0]).toMatchObject({ source: 'webhook', dashboardUrl: 'https://tekton.example.com' });
+  });
+
+  it("GitLab hides verification, and the dialog gives GitLab's steps with the secret token", async () => {
+    feedsApi.create.mockReturnValue(
+      ok({
+        feed: feed({ source: 'gitlab', verify: { mode: 'header', header: 'X-Gitlab-Token' } }),
+        url: 'https://teamup.example.com/api/hooks/tuf_G',
+        secret: 'tuh_gitlab',
+      })
+    );
+    await openForm();
+    await pickSource('GitLab');
+    expect(document.body.textContent).not.toContain('Who may send to it');
+    await click(byText('button', 'Create feed', document.body));
+    const body = feedsApi.create.mock.calls[0][0];
+    expect(body.source).toBe('gitlab');
+    expect(body.verify).toBeUndefined();
+    expect(document.body.textContent).toContain('Secret token: tuh_gitlab');
+    expect(document.body.textContent).toContain('Merge request events');
+    expect(document.body.textContent).not.toContain('kubectl');
   });
 });

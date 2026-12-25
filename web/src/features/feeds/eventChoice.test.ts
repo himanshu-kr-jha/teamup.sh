@@ -3,6 +3,7 @@ import {
   choiceOf,
   defaultEvents,
   eventCountLabel,
+  groupsFor,
   selectGroup,
   toEvents,
   toggleEvent,
@@ -93,5 +94,21 @@ describe('eventCountLabel', () => {
     expect(eventCountLabel(['*'])).toBe('Everything');
     expect(eventCountLabel(['a'])).toBe('1 event');
     expect(eventCountLabel(['a', 'b', 'c'])).toBe('3 events');
+  });
+});
+
+describe('groupsFor', () => {
+  const sourced: CatalogueGroup[] = [
+    { ...groups[0], sources: ['webhook', 'gitlab', 'github', 'bitbucket'] },
+    { ...groups[1], sources: ['webhook'] },
+    { name: 'Code', sources: ['gitlab', 'github', 'bitbucket'], events: [{ name: 'pull.opened', title: 'Pull request opened', default: true }] },
+    { ...groups[2], sources: ['webhook'] },
+  ];
+  it('offers the groups the source sends', () => {
+    expect(groupsFor(sourced, 'webhook').map((g) => g.name)).toEqual(['Builds', 'Deploys', 'Other']);
+    expect(groupsFor(sourced, 'github').map((g) => g.name)).toEqual(['Builds', 'Code']);
+  });
+  it('offers a group that does not say for every source', () => {
+    expect(groupsFor(groups, 'gitlab')).toEqual(groups);
   });
 });

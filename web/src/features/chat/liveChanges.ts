@@ -51,6 +51,8 @@ export function watchChatChanges(on: Subscribe, client: QueryClient): () => void
       client.invalidateQueries({ queryKey: ['channels'] });
     }),
     on('chat.delete', threadsChanged),
+    // A change's thread moved its first message's badge on.
+    on('chat.card', threadsChanged),
     on('chat.message', (msg) => {
       const payload = msg.payload as { message?: { userId?: string } };
       if (payload?.message && isEditFrame(payload.message)) threadsChanged();

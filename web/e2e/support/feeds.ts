@@ -28,7 +28,15 @@ export interface MadeFeed {
 /** Makes a feed through the API, as whoever `api` is signed in as. */
 export function createFeed(
   api: Api,
-  body: { name: string; destination: { type: 'channel' | 'person' | 'team'; id: string }; project?: string; events?: string[] }
+  body: {
+    name: string;
+    destination: { type: 'channel' | 'person' | 'team'; id: string };
+    project?: string;
+    events?: string[];
+    source?: 'webhook' | 'gitlab' | 'github' | 'bitbucket';
+    repositoryId?: string;
+    dashboardUrl?: string;
+  }
 ): Promise<MadeFeed> {
   return api.post<MadeFeed>('/feeds', body);
 }
@@ -71,13 +79,15 @@ export interface NotifyRun {
 
 /**
  * Runs scripts/teamup-notify as a deploy script on a VM would: the feed's URL in
- * the environment, and no config file of this machine's read by accident.
+ * the environment, and no config file of this machine's read by accident. The
+ * server is named like a VM's unless the test names one, so this machine's own
+ * name never shows on a card or in a screenshot.
  */
 export function teamupNotify(args: string[], env: { url: string; secret?: string }): Promise<NotifyRun> {
   return new Promise((resolve) => {
     execFile(
       TEAMUP_NOTIFY,
-      args,
+      args.includes('--server') ? args : [...args, '--server', 'app-vm-1'],
       {
         env: {
           PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -103,13 +113,38 @@ export interface BotMessage {
   userName: string;
   content: string;
   bot: { name: string; feedId: string | null };
+  /** The first message of its change's thread, on a later event of that change. */
+  replyTo?: string;
+  replyCount?: number;
   card: { kind: string; event: string; status: string; title: string; project?: string; alert: boolean; [k: string]: unknown };
 }
 
-/** The bot messages of a conversation, oldest first, as `api`'s person reads them. */
+/**
+ * The bot messages of a conversation's timeline, oldest first, as `api`'s person
+ * reads them: the first message of each change's thread, and events of no change.
+ */
 export async function botMessages(api: Api, channelId: string): Promise<BotMessage[]> {
   const page = await api.get<{ messages: BotMessage[] }>(`/channels/${channelId}/messages`);
   return (page.messages ?? []).filter((m) => m.kind === 'bot');
+}
+
+/** A thread's first message and its replies, oldest first. */
+export async function threadOf(api: Api, rootId: string): Promise<{ root: BotMessage; replies: BotMessage[] }> {
+  return api.get<{ root: BotMessage; replies: BotMessage[] }>(`/messages/${rootId}/thread`);
+}
+
+/**
+ * Every bot message of a conversation, the later events of a change in its
+ * thread included: each thread's first message, then its replies.
+ */
+export async function feedMessages(api: Api, channelId: string): Promise<BotMessage[]> {
+  const out: BotMessage[] = [];
+  for (const m of await botMessages(api, channelId)) {
+    out.push(m);
+    if (!m.replyCount) continue;
+    out.push(...(await threadOf(api, m.id)).replies.filter((r) => r.kind === 'bot'));
+  }
+  return out;
 }
 
 export interface FeedEventRecord {
@@ -158,4 +193,39 @@ export async function feedAlertsAbout(api: Api, messageId: string): Promise<Noti
 export async function feedConversation(api: Api, feedName: string): Promise<{ id: string; name: string } | undefined> {
   const { channels } = await api.get<{ channels: Array<{ id: string; type: string; name: string }> }>('/channels');
   return channels.find((c) => c.type === 'feed' && c.name === feedName);
+}
+
+/** A GitLab fixture with the secret token the feed was given, or none. */
+export function withGitLabToken(f: Fixture, token: string | null): Fixture {
+  const headers = { ...f.headers };
+  if (token === null) delete headers['X-Gitlab-Token'];
+  else headers['X-Gitlab-Token'] = token;
+  return { headers, body: f.body };
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * A fixture as if it happened just now: every timestamp in its headers and body
+ * moved by the same amount, so its latest one is the present second. A change's badge
+ * follows its events in the order they happened, so a fixture recorded on
+ * another day would otherwise come before events made during the test.
+ */
+export function happeningNow(f: Fixture): Fixture {
+  const times: number[] = [];
+  const walk = (v: unknown, fn: (s: string) => string): unknown => {
+    if (typeof v === 'string') return ISO_TIME.test(v) ? fn(v) : v;
+    if (Array.isArray(v)) return v.map((x) => walk(x, fn));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, fn)]));
+    return v;
+  };
+  walk([f.headers, f.body], (s) => {
+    times.push(Date.parse(s));
+    return s;
+  });
+  if (times.length === 0) return f;
+  // Whole seconds, as the tools write them, so an event sent in a later second sorts after it.
+  const shift = Math.floor(Date.now() / 1000) * 1000 - Math.max(...times);
+  const move = (s: string) => new Date(Date.parse(s) + shift).toISOString();
+  return { headers: walk(f.headers, move) as Record<string, string>, body: walk(f.body, move) };
 }
