@@ -120,14 +120,16 @@ In one transaction:
 1. `pg_advisory_xact_lock(hashtextextended('feed-thread:' || <conversation>, 0))`: one event of a conversation is placed at a time, across every replica, so two events of one change at once cannot both become roots.
 2. If this event's message (`MessageID(event, conversation)`) already exists, a retry after a partial delivery: nothing is posted; its thread is the message's own (`reply_to`, or the message itself), and steps 5 and 6 are done again.
 3. Otherwise: forget the keys of this conversation's ended or expired threads, find an open thread by the event's keys (section 1), and check its root message is there and not deleted; a missing or deleted root ends the thread (`ended_at`).
-4. Post with `PostBotMessage`, as a reply to the root, or as a new root (`ReplyTo` nil), while the lock is held.
+4. Post with `PostBotMessageTx`, in the same transaction, as a reply to the root, or as a new root (`ReplyTo` nil), while the lock is held.
 5. Record: insert or touch the thread (`feed_threads`, unique on its root message), set `last_event_at`, add the event's keys (`ON CONFLICT DO NOTHING`).
-6. A reply: read the thread's cards, work out the badge (section 3) and `UpdateBotCard` the root when it changed.
-7. Commit.
+6. A reply: read the thread's cards, work out the badge (section 3) and `UpdateBotCardTx` the root when it changed.
+7. Commit, and only then show the message and the moved badge live and send any alert (the `announce` functions the two calls return).
 
-A failure anywhere rolls the transaction back and the event is retried as before.
-A post that went through before the failure is found by step 2 on the retry, so nothing is posted twice and the thread is recorded then.
-`UpdateBotCard` writes only when the card differs, so doing it again is harmless.
+The message, its thread and the badge are written together or not at all.
+Posting on its own connection before recording the thread left a window where a root was there without its thread: had recording failed, the change's next event would have found no thread and started a second one (review of PR 255).
+A failure anywhere rolls the transaction back, the message included, and the event is retried as before.
+Step 2 still finds a message posted by an earlier attempt, for a post made outside a thread (a test event, or a card with no keys).
+`UpdateBotCardTx` writes only when the card differs, so doing it again is harmless.
 
 Alerts are unchanged: a reply that is a failure or a rollback notifies the conversation's members, bell and phones, like a root.
 Its notification's link opens the reply's thread: `url` is `/chat/<channel>?message=<message>`, and `data.threadId` is the root.
@@ -188,7 +190,8 @@ type ChatCardPayload struct {
 A new frame, not a partial `chat.message`: clients read a partial `chat.message` as an edit of the text, and a badge moving is neither an edit nor new text.
 The message's `content`, its plain summary, stays the first event's.
 
-`feeds.Chat` gains `UpdateBotCard`.
+`feeds.Chat` gains `PostBotMessageTx` and `UpdateBotCardTx`: the same writes inside the caller's transaction, which return an `announce` function the caller calls after committing, so nothing is broadcast or notified for a transaction that is rolled back.
+`PostBotMessage` and `UpdateBotCard` are those with the pool, announcing at once.
 `PostBotMessage` adds `threadId` and the `?message=` link to an alert's data when it is a reply.
 
 ## 7. Web

@@ -30,6 +30,8 @@ Rules, applied in `Enqueue` right after `Chooses` (a test event bypasses both):
 - `failuresOnly`: the card's status is `failure`, or it is an alert (`card.Alert`, which covers rollbacks).
 - `environments`, `projects`: equal ignoring case.
 - `branches`: glob, case-sensitive; `*` matches any run of characters including `/`, `?` one character.
+  A card passes when its own branch, or its pull request's source (`code.head`) or target (`code.base`) branch, matches.
+  So a feed filtered to `main` keeps the pull requests going into `main`, their reviews and their checks, whose card's own branch is the source branch (or, for a GitLab merge request pipeline, a ref such as `refs/merge-requests/3/head`).
 - A card with no value for a filtered field (no branch, no environment, no project) does not pass that filter.
 - A card that does not pass is stored as `skipped`, like an event the feed does not choose.
 - `project` is read from the card, which already takes the feed's own project when the payload names none.
@@ -52,6 +54,11 @@ A feed whose destination is the person who makes it.
   Without `mine` and without `channelId` the list stays org admins only.
 - At most 10 personal feeds per person.
   Only feeds the person made for themselves count; a feed an admin made for them does not, since they did not create it.
+  The count is taken in the insert's transaction under `pg_advisory_xact_lock('feeds-personal:' || <person>)`, so creates at once cannot pass it together.
+- A personal GitHub or Bitbucket feed of a person who is not an organization admin reads one repository, and one they can see: a public repository, or one of a TeamUp project they hold live access to (`project_access_grants`, not revoked).
+  Every repository, or a private repository they cannot reach, is refused (403).
+  `GET /api/feed-repositories` without `channelId` answers anybody: an organization admin gets every repository and `every: true`; anybody else the repositories they can see and `every: false`, and the form then offers no "Every repository".
+  With no such repository the form says so and that access is asked for in Projects.
 - The feed JSON gets `filters` and `personal`.
 - Alerts follow the same rule as ever: only `card.Alert` events notify, here the one person.
 - Deactivating the person makes deliveries fail permanently as for any person feed (stage 1).
@@ -82,3 +89,15 @@ A feed whose destination is the person who makes it.
    This stands as built.
 6. Personal feeds are listed in Settings, Profile; there is no separate page.
    This stands as built.
+
+## Assumed, owner to confirm
+
+Taken while fixing the review of PR 255 (25 December 2026).
+
+1. A member's own GitHub or Bitbucket feed follows only a repository they can see: a public one, or one of a project they hold access to in TeamUp.
+   Only an organization admin's own feed may read every repository, or a private repository without access.
+   The owner's rule that whoever creates a feed decides is kept for channel feeds, whose makers are admins; a personal feed is made by anybody, so without this a plain member could read every private repository.
+2. Access is checked when the feed is made.
+   A personal code feed made while the person had access keeps posting after that access is taken away, until it is deleted.
+   Stopping it then would need the check at every event, or removing such feeds when access is revoked.
+3. A branch filter matches a pull request's source and target branches too, not only the card's own branch.

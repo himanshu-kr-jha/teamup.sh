@@ -207,6 +207,7 @@ type CodeSource struct {
     Connected    bool             `json:"connected"`    // an active connection exists
     Account      string           `json:"account"`      // its GitHub organization or Bitbucket workspace
     Repositories []CodeRepository `json:"repositories"` // present ones, by name
+    Every        bool             `json:"every"`        // a feed of every repository may be made (stage 4)
 }
 type CodeRepository struct {
     ID      uuid.UUID `json:"id"`
@@ -267,7 +268,7 @@ Every pull card's `code` has the reviews and checks TeamUp has stored for that p
 
 | Method and path | Who | Response |
 | --- | --- | --- |
-| `GET /api/feed-repositories?source=github&channelId=<id>` | that channel's admins and organization admins; without `channelId`, organization admins | 200 `CodeSource` |
+| `GET /api/feed-repositories?source=github&channelId=<id>` | that channel's admins and organization admins, every repository; without `channelId`, organization admins every repository, anybody else those their own feed may follow (stage 4) | 200 `CodeSource` with `every` |
 
 Limits: unchanged; `feed-change` already covers `POST /api/feeds`.
 
