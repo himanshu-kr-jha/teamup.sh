@@ -221,29 +221,29 @@ func TestAnyoneMakesAndManagesTheirOwnPersonalFeed(t *testing.T) {
 	}
 }
 
-func TestOnlyYourOwnFeedsAreListedAsMine(t *testing.T) {
+func TestMyFeedsAreThoseToMeAndNoChannelOrOtherPersonFeed(t *testing.T) {
 	w := newWorld(t)
 	mine, _ := w.selfFeed(w.member, "Mine")
 	if _, err := w.selfFeed(w.chanAdmin, "Theirs"); err != nil {
 		t.Fatal(err)
 	}
-	// A channel feed and a person feed an admin made for the member are not "mine".
+	// A channel feed is not "mine"; a person feed an admin made for the member is.
 	w.channelFeed(CreateInput{})
-	if _, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{
+	made, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{
 		Name: "From the admin", Destination: DestinationInput{Type: DestinationPerson, ID: w.member.UserID.String()},
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := w.svc.ListMine(w.ctx, w.member)
-	if err != nil || len(got) != 1 || got[0].ID != mine.ID {
+	if err != nil || len(got) != 2 || got[0].ID != mine.ID || got[1].ID != made.ID {
 		t.Fatalf("mine: %+v %v", got, err)
 	}
-	// What an admin made for a person is theirs to manage, not the person's.
-	var theirs uuid.UUID
-	if err := w.pool.QueryRow(w.ctx, `SELECT id FROM feeds WHERE name = 'From the admin'`).Scan(&theirs); err != nil {
-		t.Fatal(err)
+	if got, err := w.svc.ListMine(w.ctx, w.chanAdmin); err != nil || len(got) != 1 || got[0].Name != "Theirs" {
+		t.Errorf("another person's list: %+v %v", got, err)
 	}
-	if _, err := w.svc.Get(w.ctx, w.member, theirs); apperrors.HTTPStatus(err) != http.StatusNotFound {
+	// What an admin made for a person is theirs to manage (see feeds_test.go).
+	if _, err := w.svc.Get(w.ctx, w.member, made.ID); err != nil {
 		t.Errorf("a person manages the feed an admin made for them: %v", err)
 	}
 }

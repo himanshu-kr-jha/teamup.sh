@@ -46,11 +46,12 @@ A feed whose destination is the person who makes it.
 
 - `POST /api/feeds` with destination `{type: "person", id: <own id>}` from anyone signed in makes a personal feed (`personal = true`).
   Nobody else may send to a person unless an organization admin.
-  A feed an org admin makes for somebody else is not personal.
-- A personal feed's owner may see, edit, test, replace the URL of and delete it (`mayManage`); an org admin still sees and manages every feed.
-- `GET /api/feeds?mine=true` lists the actor's personal feeds (any signed-in person).
+  A feed an org admin makes for somebody else is not personal (`personal = false`), but it is still theirs to manage.
+- The person a feed to a person is for may see, edit (name, events, filters), test, replace the URL of and delete it (`mayManage`), whoever made it; the admin who made it and other org admins keep their rights.
+- `GET /api/feeds?mine=true` lists every feed whose destination is the actor as a person (any signed-in person): the ones they made for themselves and the ones an admin made for them.
   Without `mine` and without `channelId` the list stays org admins only.
 - At most 10 personal feeds per person.
+  Only feeds the person made for themselves count; a feed an admin made for them does not, since they did not create it.
 - The feed JSON gets `filters` and `personal`.
 - Alerts follow the same rule as ever: only `card.Alert` events notify, here the one person.
 - Deactivating the person makes deliveries fail permanently as for any person feed (stage 1).
@@ -65,11 +66,19 @@ A feed whose destination is the person who makes it.
 - `FeedManager`: shows the summary under the event count; `personal` prop lists `mine` and makes personal feeds.
 - `MyFeeds.tsx`: a card in Settings, Profile tab ("My feeds").
 
-## 5. Assumed, owner to confirm
+## 5. Owner's answers (25 December 2026)
 
-1. An event with no branch, environment or project does not pass a filter on it ("production only" drops an event that names no environment).
+1. A branch, environment or project filter drops an event that does not name that field ("production only" drops an event that names no environment).
+   This is as built.
 2. "Failures only" lets alerts through too, so a rollback passes.
+   This stands as built.
 3. Branch globs: `*` crosses `/`, so `release/*` matches `release/1.2/hotfix`.
-4. A feed to yourself is personal, including for an org admin; a person feed an admin makes for somebody else is not manageable by that somebody.
+   This stands as built.
+4. CHANGED: when an org admin makes a feed whose destination is another person, that person may manage it (edit, change filters and events, replace its token, delete), exactly as if it were their own personal feed.
+   The admin who made it and other org admins keep their rights too.
+   It appears in that person's "My feeds" and in `GET /api/feeds?mine=true`.
+   It does not count toward their cap of ten personal feeds, because they did not create it.
 5. Ten personal feeds per person.
+   This stands as built.
 6. Personal feeds are listed in Settings, Profile; there is no separate page.
+   This stands as built.

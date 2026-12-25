@@ -128,6 +128,24 @@ describe('My feeds', () => {
     expect(host.querySelector('[data-testid="feed-destination"]')).toBeNull();
   });
 
+  it('lists a feed an admin made for the person and lets them manage it', async () => {
+    feedsApi.mine.mockReturnValue(
+      ok({
+        feeds: [feed({ name: 'From the admin', personal: false, destination: { type: 'person', id: 'u9', name: 'Asha Rao' } })],
+      })
+    );
+    feedsApi.replaceToken.mockReturnValue(ok({ feed: feed(), url: 'https://x/api/hooks/tuf_N' }));
+    feedsApi.remove.mockReturnValue(ok({}));
+    const host = await render(<MyFeeds />);
+    expect(host.textContent).toContain('From the admin');
+    for (const label of ['Edit', 'Send test', 'Last events', 'Replace URL', 'Delete']) {
+      expect(byText('button', label, host)).toBeTruthy();
+    }
+    await click(byText('button', 'Delete', host));
+    await click(byText('button', 'Delete feed', document.body));
+    expect(feedsApi.remove).toHaveBeenCalledWith('f1');
+  });
+
   it('makes a feed to the person themselves, with no destination to choose', async () => {
     feedsApi.mine.mockReturnValue(ok({ feeds: [] }));
     feedsApi.create.mockReturnValue(ok({ feed: feed({ personal: true }), url: 'https://x/api/hooks/tuf_T' }));

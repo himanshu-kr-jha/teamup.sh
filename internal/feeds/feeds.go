@@ -288,8 +288,9 @@ type querier interface {
 }
 
 // mayManage is the permission rule: an organization admin, the person a
-// personal feed is for, or the owner or an admin of the channel a channel
-// feed posts into.
+// feed to a person is for (whoever made it: an admin's feed to somebody is
+// theirs to manage as if they had made it), or the owner or an admin of the
+// channel a channel feed posts into.
 func (s *Service) mayManage(ctx context.Context, a Actor, f *Feed) bool {
 	if f.OrgID != a.OrgID {
 		return false
@@ -297,7 +298,7 @@ func (s *Service) mayManage(ctx context.Context, a Actor, f *Feed) bool {
 	if a.OrgAdmin {
 		return true
 	}
-	if f.Personal {
+	if f.Destination.Type == DestinationPerson {
 		return f.Destination.ID == a.UserID
 	}
 	return f.Destination.Type == DestinationChannel && s.chat.IsChannelAdmin(ctx, f.Destination.ID, a.UserID)
@@ -346,10 +347,12 @@ func (s *Service) List(ctx context.Context, a Actor, channelID *uuid.UUID) ([]Fe
 	return feeds, rows.Err()
 }
 
-// ListMine is the personal feeds of the actor: those they made for themselves.
+// ListMine is the feeds to the actor as a person: those they made for
+// themselves and those an organization admin made for them. Only the first
+// kind counts toward the cap of personal feeds.
 func (s *Service) ListMine(ctx context.Context, a Actor) ([]Feed, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+feedColumns+feedFrom+`
-		WHERE f.org_id = $1 AND f.personal AND f.user_id = $2 ORDER BY f.created_at, f.id`, a.OrgID, a.UserID)
+		WHERE f.org_id = $1 AND f.destination_type = 'person' AND f.user_id = $2 ORDER BY f.created_at, f.id`, a.OrgID, a.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("list personal feeds: %w", err)
 	}
