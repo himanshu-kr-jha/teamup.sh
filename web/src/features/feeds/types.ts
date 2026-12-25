@@ -29,6 +29,16 @@ export interface CodeSource {
   repositories: CodeRepository[];
 }
 
+/** What a feed passes beyond its events. Every filter set must pass; inside a list any entry may match. */
+export interface FeedFilters {
+  /** Failures and alerts (rollbacks) only. */
+  failuresOnly: boolean;
+  environments: string[];
+  /** Globs: * is any run of characters, ? one character. */
+  branches: string[];
+  projects: string[];
+}
+
 export interface Feed {
   id: string;
   name: string;
@@ -38,6 +48,9 @@ export interface Feed {
   project: string;
   /** ['*'] for everything, or catalogue names and possibly 'other'. */
   events: string[];
+  filters: FeedFilters;
+  /** Made by a person for themselves: only they (and organization admins) see it. */
+  personal: boolean;
   verify: { mode: FeedVerifyMode; header: string }; // header is '' unless mode is 'header'
   /** The URL with the token hidden: "https://teamup.example.com/api/hooks/tuf_…Qx7a". */
   urlHint: string;
@@ -58,6 +71,7 @@ export interface CreateFeedRequest {
   destination: { type: 'channel' | 'person' | 'team'; id: string };
   project?: string; // up to 120 characters
   events?: string[]; // default: the catalogue's defaults
+  filters?: FeedFilters;
   verify?: { mode: FeedVerifyMode; header?: string }; // header defaults to "Authorization"
   source?: FeedSource; // default webhook
   repositoryId?: string; // a GitHub or Bitbucket feed's repository; absent for every one
@@ -68,6 +82,8 @@ export interface UpdateFeedRequest {
   name?: string;
   project?: string;
   events?: string[];
+  /** Sent whole; all lists empty and false clears them. */
+  filters?: FeedFilters;
   /** Changing the mode, or the header's name, makes a new secret, returned once. */
   verify?: { mode: FeedVerifyMode; header?: string };
   dashboardUrl?: string;

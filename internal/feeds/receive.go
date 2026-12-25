@@ -119,7 +119,7 @@ func (s *Service) verify(f *Feed, in Incoming) error {
 // will stage 2's GitHub and Bitbucket events.
 func (s *Service) Enqueue(ctx context.Context, f *Feed, card Card, deliveryID string, test bool) (Receipt, error) {
 	state := StatePending
-	if !test && !Chooses(f.Events, card.Event) {
+	if !test && (!Chooses(f.Events, card.Event) || !f.Filters.Allows(card)) {
 		state = StateSkipped
 	}
 	raw, err := json.Marshal(card)

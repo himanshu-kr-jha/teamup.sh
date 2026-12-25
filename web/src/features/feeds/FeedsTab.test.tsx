@@ -27,6 +27,8 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   destination: { type: 'channel', id: 'c1', name: 'devteam' },
   project: 'billing-api',
   events: ['*'],
+  filters: { failuresOnly: false, environments: [], branches: [], projects: [] },
+  personal: false,
   verify: { mode: 'none', header: '' },
   urlHint: 'https://teamup.example.com/api/hooks/tuf_…Qx7a',
   createdBy: { id: 'u1', name: 'Asha' },

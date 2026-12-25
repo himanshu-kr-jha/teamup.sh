@@ -14,6 +14,8 @@ export const feedsApi = {
   catalogue: () => api.get<{ groups: CatalogueGroup[] }>('/feed-catalogue'),
   list: (channelId?: string) =>
     api.get<{ feeds: Feed[] }>('/feeds', { params: channelId ? { channelId } : {} }),
+  /** The signed-in person's own personal feeds. */
+  mine: () => api.get<{ feeds: Feed[] }>('/feeds', { params: { mine: true } }),
   get: (id: string) => api.get<{ feed: Feed }>(`/feeds/${id}`),
   create: (body: CreateFeedRequest) =>
     api.post<{ feed: Feed; url: string; secret?: string }>('/feeds', body),

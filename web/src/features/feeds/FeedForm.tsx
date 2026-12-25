@@ -8,11 +8,13 @@ import { channelsApi, orgApi } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { choiceOf, defaultEvents, groupsFor, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';
+import { emptyFilters, filterSummary, isFiltered, listText, parseList, sameFilters } from './filters';
 import type {
   CatalogueGroup,
   CreateFeedRequest,
   Feed,
   FeedDestination,
+  FeedFilters,
   FeedSource,
   FeedVerifyMode,
   UpdateFeedRequest,
@@ -69,6 +71,8 @@ export function FeedForm(props: {
   feed?: Feed;
   /** Where a new feed posts, when the caller knows; otherwise the form asks. */
   destination?: FeedDestination;
+  /** A personal feed: it posts to the signed-in person's own conversation. */
+  personal?: boolean;
   onDone: (result: FeedFormResult) => void;
 }) {
   // Mounted per opening, so a cancelled form does not keep what was typed.
@@ -79,11 +83,13 @@ function OpenFeedForm({
   onOpenChange,
   feed,
   destination,
+  personal,
   onDone,
 }: {
   onOpenChange: (open: boolean) => void;
   feed?: Feed;
   destination?: FeedDestination;
+  personal?: boolean;
   onDone: (result: FeedFormResult) => void;
 }) {
   const editing = !!feed;
@@ -109,6 +115,11 @@ function OpenFeedForm({
   const choice = chosen ?? initialChoice;
   const [verifyMode, setVerifyMode] = useState<FeedVerifyMode>(feed?.verify.mode ?? 'none');
   const [header, setHeader] = useState(feed?.verify.header || DEFAULT_HEADER);
+  const startFilters = feed?.filters ?? emptyFilters;
+  const [failuresOnly, setFailuresOnly] = useState(startFilters.failuresOnly);
+  const [environments, setEnvironments] = useState(listText(startFilters.environments));
+  const [branches, setBranches] = useState(listText(startFilters.branches));
+  const [projects, setProjects] = useState(listText(startFilters.projects));
   const [destType, setDestType] = useState<DestinationType>('channel');
   const [destId, setDestId] = useState('');
 
@@ -139,6 +150,12 @@ function OpenFeedForm({
     [codeSource]
   );
 
+  const filters: FeedFilters = {
+    failuresOnly,
+    environments: parseList(environments),
+    branches: parseList(branches),
+    projects: parseList(projects),
+  };
   const events = toEvents(choice.mode, choice.selected, groups);
   const verifyChanged = !!feed && (verifyMode !== feed.verify.mode || (verifyMode === 'header' && header.trim() !== feed.verify.header));
 
@@ -169,6 +186,7 @@ function OpenFeedForm({
     const verify = { mode: verifyMode, header: verifyMode === 'header' ? header.trim() || DEFAULT_HEADER : undefined };
     if (feed) {
       const body: UpdateFeedRequest = { name: name.trim(), project: project.trim(), events: events! };
+      if (!sameFilters(filters, startFilters)) body.filters = filters;
       if (verifyChanged && showVerify) body.verify = verify;
       if (source === 'webhook' && dashboardUrl.trim() !== feed.dashboardUrl) body.dashboardUrl = dashboardUrl.trim();
       const { data } = await feedsApi.update(feed.id, body);
@@ -181,6 +199,7 @@ function OpenFeedForm({
     if (project.trim()) body.project = project.trim();
     if (connected && repositoryId !== EVERY_REPOSITORY) body.repositoryId = repositoryId;
     if (source === 'webhook' && dashboardUrl.trim()) body.dashboardUrl = dashboardUrl.trim();
+    if (isFiltered(filters)) body.filters = filters;
     const { data } = await feedsApi.create(body);
     onDone({ feed: data.feed, url: data.url, secret: data.secret });
   };
@@ -193,7 +212,9 @@ function OpenFeedForm({
       description={
         editing
           ? 'Where it posts cannot change. Delete the feed and make another to move it.'
-          : destination
+          : personal
+            ? 'Events it receives are posted in your own feed conversation. Only you can read it.'
+            : destination
             ? `Events it receives are posted in ${destinationLabel(destination)}.`
             : 'Events it receives are posted where you choose.'
       }
@@ -387,6 +408,36 @@ function OpenFeedForm({
                 </fieldset>
               ))}
             </div>
+          )}
+        </div>
+      </FormField>
+
+      <FormField
+        name="filters"
+        label="Only some events"
+        hint="Leave empty to post every event chosen above. Branches may use * and ?, as in release/*."
+      >
+        <div className="space-y-2" id="feed-filters">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={failuresOnly} onChange={(e) => setFailuresOnly(e.target.checked)} />
+            Only failures
+          </label>
+          {(
+            [
+              ['Environments', 'Only these environments', environments, setEnvironments, 'production, staging'],
+              ['Projects', 'Only these projects', projects, setProjects, 'billing-api, web'],
+              ['Branches', 'Only these branches', branches, setBranches, 'main, release/*'],
+            ] as const
+          ).map(([label, aria, value, set, placeholder]) => (
+            <label key={label} className="block space-y-1 text-xs text-muted-foreground">
+              {label}
+              <Input value={value} onChange={(e) => set(e.target.value)} aria-label={aria} placeholder={placeholder} />
+            </label>
+          ))}
+          {isFiltered(filters) && (
+            <p className="text-xs text-muted-foreground" data-testid="feed-filter-summary">
+              {filterSummary(filters)}. Events without that detail are not posted.
+            </p>
           )}
         </div>
       </FormField>

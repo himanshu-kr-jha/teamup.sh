@@ -8,6 +8,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { eventCountLabel } from './eventChoice';
+import { filterSummary } from './filters';
 import { FeedEvents } from './FeedEvents';
 import { FeedForm, SOURCE_NAME, destinationLabel, isConnectedSource, type FeedFormResult } from './FeedForm';
 import { FeedSecretDialog, type Reveal } from './FeedSecretDialog';
@@ -33,22 +34,31 @@ type Dialogs =
  * that channel's feeds and new ones post there; in Admin it is every feed of
  * the organization and a new one asks where it posts.
  */
-export function FeedManager({ channel }: { channel?: { id: string; name?: string } }) {
+export function FeedManager({
+  channel,
+  mine,
+}: {
+  channel?: { id: string; name?: string };
+  /** The signed-in person: their personal feeds, posting to their own conversation. */
+  mine?: { id: string; name: string };
+}) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const scope = channel?.id ?? 'all';
+  const scope = mine ? 'mine' : (channel?.id ?? 'all');
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['feeds', scope],
-    queryFn: () => feedsApi.list(channel?.id),
+    queryFn: () => (mine ? feedsApi.mine() : feedsApi.list(channel?.id)),
   });
   const feeds = data?.data.feeds ?? [];
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const fixedDestination: FeedDestination | undefined = channel
-    ? { type: 'channel', id: channel.id, name: channel.name ?? 'this channel' }
-    : undefined;
+  const fixedDestination: FeedDestination | undefined = mine
+    ? { type: 'person', id: mine.id, name: mine.name }
+    : channel
+      ? { type: 'channel', id: channel.id, name: channel.name ?? 'this channel' }
+      : undefined;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['feeds'] });
@@ -108,7 +118,9 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border p-6 text-center" data-testid="feeds-empty">
           <Radio className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
           <p className="max-w-sm text-sm text-muted-foreground">
-            Post events from Tekton, Harbor, your servers&apos; deploy scripts, or anything that can send a web request.
+            {mine
+              ? 'Get events from Tekton, Harbor, your own scripts, or anything that can send a web request in a private conversation only you can read.'
+              : 'Post events from Tekton, Harbor, your servers\u2019 deploy scripts, or anything that can send a web request.'}
           </p>
           <Button onClick={() => setDialog({ kind: 'form' })}>
             <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -128,7 +140,7 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
               <li key={feed.id} className="space-y-2 rounded-lg border border-border p-3" data-testid="feed-row">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <p className="min-w-0 break-anywhere font-medium">{feed.name}</p>
-                  {!channel && (
+                  {!channel && !mine && (
                     <p className="text-xs text-muted-foreground" data-testid="feed-destination">
                       Posts to {destinationLabel(feed.destination)}
                     </p>
@@ -145,6 +157,11 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
                   )}
                 </p>
                 {feed.project && <p className="break-anywhere text-xs text-muted-foreground">Project {feed.project}</p>}
+                {filterSummary(feed.filters) && (
+                  <p className="break-anywhere text-xs text-muted-foreground" data-testid="feed-filters">
+                    {filterSummary(feed.filters)}
+                  </p>
+                )}
                 {!isConnectedSource(feed.source) && (
                   <p className="break-all font-mono text-xs text-muted-foreground" data-testid="feed-url-hint">{feed.urlHint}</p>
                 )}
@@ -192,6 +209,7 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
         onOpenChange={(open) => !open && setDialog(null)}
         feed={dialog?.kind === 'form' ? dialog.feed : undefined}
         destination={fixedDestination}
+        personal={!!mine}
         onDone={done}
       />
 
