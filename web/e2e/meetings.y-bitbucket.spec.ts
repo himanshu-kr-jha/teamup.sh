@@ -19,7 +19,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     await expect(page.getByRole('button', { name: 'Copy callback URL' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Add consumer/ })).toHaveAttribute('href', /bitbucket\.org\/cognecto\/workspace\/settings\/oauth-consumers\/new/);
     await page.screenshot({ path: 'test-results/bitbucket-setup.png', fullPage: true });
-    await page.getByLabel('Key').fill('e2e-key');
+    await page.getByLabel('Key', { exact: true }).fill('e2e-key');
     await page.getByLabel('Secret').fill('e2e-secret');
     bitbucket.signInAs('owner-code');
     await page.getByRole('button', { name: 'Connect Bitbucket' }).click();
