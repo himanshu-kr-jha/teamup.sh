@@ -616,6 +616,11 @@ jobs:
     name: Browser tests (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # Slot 1's ports (21061-21081, web/e2e/test-services.env) sit below
+      # Linux's range for outgoing connections (32768-60999); slot 0's do not,
+      # and a connection passing through once held 55464 as LiveKit started.
+      TEAMUP_TEST_SLOT: 1
     strategy:
       fail-fast: false
       matrix:
@@ -664,8 +669,9 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p web/test-results/services
+          . web/e2e/test-services.env
           for s in egress livekit; do
-            docker logs teamup-cal-test-$s > web/test-results/services/$s.log 2>&1 || true
+            docker logs "$E2E_SERVICES_PREFIX-$s" > web/test-results/services/$s.log 2>&1 || true
           done
 
       - name: Keep what a failure left behind

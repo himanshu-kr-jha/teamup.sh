@@ -171,3 +171,96 @@ func TestWithoutFlockAnInnerAskGoesStraightOn(t *testing.T) {
 		t.Fatalf("the note came %d times, want once: the inner ask should go straight on", n)
 	}
 }
+
+// fakeDocker is a docker that fails to start a container while a host port it
+// publishes is taken, for the first `taken` tries, as Docker does on a runner
+// where a passing connection holds that port for a moment. Its log is every
+// command it was given.
+func fakeDocker(t *testing.T, taken int, why string) (bin, log string) {
+	t.Helper()
+	bin, state := t.TempDir(), t.TempDir()
+	log = filepath.Join(state, "log")
+	script := `#!/usr/bin/env bash
+echo "$*" >> '` + log + `'
+state='` + state + `'
+fails() {
+  n=$(cat "$state/tries" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$state/tries"
+  if [ "$n" -le ` + fmt.Sprint(taken) + ` ]; then
+    echo "Error response from daemon: ` + why + `" >&2
+    return 0
+  fi
+  return 1
+}
+case "$1" in
+  inspect)
+    if [ "$2" = -f ]; then [ -f "$state/running" ] && echo true || echo false; exit 0; fi
+    [ -f "$state/exists" ] ;;
+  run)
+    touch "$state/exists"
+    if fails; then exit 125; fi
+    touch "$state/running"; echo id ;;
+  start)
+    if fails; then exit 1; fi
+    touch "$state/running"; echo "$2" ;;
+  *) exit 0 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Waiting between tries is not what is tested.
+	if err := os.WriteFile(filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin, log
+}
+
+// ensureLivekit runs test-services.sh's ensure for one container, with the
+// fake docker first on PATH.
+func ensureLivekit(t *testing.T, bin string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `. ./test-services.sh && ensure teamup-cal-test-livekit -p 127.0.0.1:55464:7880 livekit`)
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// On a CI runner a container failed to start because a host port it publishes
+// was held for a moment ("failed to bind 127.0.0.1:55464"), and the whole run
+// failed before a test. A port taken for a moment is waited out.
+func TestTestServicesWaitOutAPortTakenForAMoment(t *testing.T) {
+	bin, log := fakeDocker(t, 2, "driver failed programming external connectivity on endpoint teamup-cal-test-livekit: failed to bind host port for 127.0.0.1:55464:172.18.0.3:7880/tcp: address already in use")
+	out, err := ensureLivekit(t, bin)
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	if !strings.Contains(out, "teamup-cal-test-livekit started") {
+		t.Errorf("output:\n%s", out)
+	}
+	raw, _ := os.ReadFile(log)
+	if n := strings.Count(string(raw), "start teamup-cal-test-livekit"); n != 2 {
+		t.Errorf("the container it made is started again, not made twice: %d starts in\n%s", n, raw)
+	}
+}
+
+// A port that stays taken, or any other failure, ends the run and says why.
+func TestTestServicesGiveUpOnAPortThatStaysTaken(t *testing.T) {
+	bin, _ := fakeDocker(t, 100, "Bind for 127.0.0.1:55464 failed: port is already allocated")
+	out, err := ensureLivekit(t, bin)
+	if err == nil {
+		t.Fatalf("went on with a container that never started:\n%s", out)
+	}
+	if !strings.Contains(out, "port is already allocated") || !strings.Contains(out, "teamup-cal-test-livekit") {
+		t.Errorf("does not say why:\n%s", out)
+	}
+
+	bin, log := fakeDocker(t, 1, "no such image: livekit")
+	out, err = ensureLivekit(t, bin)
+	if err == nil || !strings.Contains(out, "no such image") {
+		t.Errorf("another failure: %v\n%s", err, out)
+	}
+	raw, _ := os.ReadFile(log)
+	if strings.Contains(string(raw), "start") {
+		t.Errorf("another failure is not tried again:\n%s", raw)
+	}
+}
