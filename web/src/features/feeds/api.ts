@@ -1,9 +1,11 @@
 import { api } from '@/shared/api/client';
 import type {
   CatalogueGroup,
+  CodeSource,
   CreateFeedRequest,
   Feed,
   FeedEvent,
+  FeedSource,
   UpdateFeedRequest,
 } from './types';
 
@@ -22,4 +24,7 @@ export const feedsApi = {
   sendTest: (id: string) => api.post<{ event: FeedEvent }>(`/feeds/${id}/test`),
   events: (id: string, limit = 50) =>
     api.get<{ events: FeedEvent[] }>(`/feeds/${id}/events`, { params: { limit } }),
+  /** The repositories a GitHub or Bitbucket feed can read, for a channel's admins or organization admins. */
+  repositories: (source: FeedSource, channelId?: string) =>
+    api.get<CodeSource>('/feed-repositories', { params: channelId ? { source, channelId } : { source } }),
 };

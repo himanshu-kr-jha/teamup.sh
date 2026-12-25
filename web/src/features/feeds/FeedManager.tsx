@@ -9,9 +9,17 @@ import { formatRelativeTime } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { eventCountLabel } from './eventChoice';
 import { FeedEvents } from './FeedEvents';
-import { FeedForm, destinationLabel, type FeedFormResult } from './FeedForm';
+import { FeedForm, SOURCE_NAME, destinationLabel, isConnectedSource, type FeedFormResult } from './FeedForm';
 import { FeedSecretDialog, type Reveal } from './FeedSecretDialog';
 import type { Feed, FeedDestination } from './types';
+
+/** "GitHub · acme/billing-api · Private", "Bitbucket · every repository", or "Webhook". */
+function sourceLabel(feed: Feed): string {
+  const name = SOURCE_NAME[feed.source] ?? feed.source;
+  if (!isConnectedSource(feed.source)) return name;
+  if (!feed.repository) return `${name} · every repository`;
+  return [name, feed.repository.name, feed.repository.private && 'Private'].filter(Boolean).join(' · ');
+}
 
 type Dialogs =
   | { kind: 'form'; feed?: Feed }
@@ -51,7 +59,13 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
   const done = (result: FeedFormResult) => {
     refresh();
     if (result.url || result.secret) {
-      setReveal({ feedName: result.feed.name, url: result.url, secret: result.secret, verify: result.feed.verify });
+      setReveal({
+        feedName: result.feed.name,
+        url: result.url,
+        secret: result.secret,
+        verify: result.feed.verify,
+        source: result.feed.source,
+      });
     } else {
       toast.success('Feed saved.');
     }
@@ -120,8 +134,20 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
                     </p>
                   )}
                 </div>
+                <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                  <span className="break-anywhere" data-testid="feed-source">
+                    {sourceLabel(feed)}
+                  </span>
+                  {feed.repository && !feed.repository.present && (
+                    <span className="font-semibold text-amber-700 dark:text-amber-400">
+                      no longer connected, so nothing arrives
+                    </span>
+                  )}
+                </p>
                 {feed.project && <p className="break-anywhere text-xs text-muted-foreground">Project {feed.project}</p>}
-                <p className="break-all font-mono text-xs text-muted-foreground" data-testid="feed-url-hint">{feed.urlHint}</p>
+                {!isConnectedSource(feed.source) && (
+                  <p className="break-all font-mono text-xs text-muted-foreground" data-testid="feed-url-hint">{feed.urlHint}</p>
+                )}
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                   <span>{eventCountLabel(feed.events)}</span>
                   <span>{feed.lastEventAt ? `Last event ${formatRelativeTime(feed.lastEventAt)}` : 'No events yet'}</span>
@@ -144,10 +170,12 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
                     <History className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Last events
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'replace', feed })}>
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Replace URL
-                  </Button>
+                  {!isConnectedSource(feed.source) && (
+                    <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'replace', feed })}>
+                      <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Replace URL
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" className="text-destructive" onClick={() => setDialog({ kind: 'delete', feed })}>
                     <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Delete
@@ -186,7 +214,7 @@ export function FeedManager({ channel }: { channel?: { id: string; name?: string
           if (dialog?.kind !== 'replace') return;
           const { data: replaced } = await feedsApi.replaceToken(dialog.feed.id);
           refresh();
-          setReveal({ feedName: replaced.feed.name, url: replaced.url, verify: replaced.feed.verify });
+          setReveal({ feedName: replaced.feed.name, url: replaced.url, verify: replaced.feed.verify, source: replaced.feed.source });
         }}
       />
 

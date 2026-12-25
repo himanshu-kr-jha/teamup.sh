@@ -227,7 +227,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
             )}
             {confirming ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-auto">Disconnect GitHub? Links on tasks and linked accounts are removed.</span>
+                <span className="mr-auto">Disconnect GitHub? Links on tasks, linked accounts and feeds from GitHub are removed.</span>
                 <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirming(false)}>
                   Keep it
                 </Button>
@@ -430,7 +430,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
             )}
             {confirming ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="mr-auto">Disconnect Bitbucket? Links on tasks and linked accounts are removed.</span>
+                <span className="mr-auto">Disconnect Bitbucket? Links on tasks, linked accounts and feeds from Bitbucket are removed.</span>
                 <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirming(false)}>
                   Keep it
                 </Button>

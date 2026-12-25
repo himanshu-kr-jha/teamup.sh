@@ -5,13 +5,15 @@ import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
 import { Input } from '@/shared/components/ui/input';
 import { channelsApi, orgApi } from '@/shared/api/client';
+import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
-import { choiceOf, defaultEvents, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';
+import { choiceOf, defaultEvents, groupsFor, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';
 import type {
   CatalogueGroup,
   CreateFeedRequest,
   Feed,
   FeedDestination,
+  FeedSource,
   FeedVerifyMode,
   UpdateFeedRequest,
 } from './types';
@@ -34,6 +36,26 @@ export interface FeedFormResult {
 export function destinationLabel(d: FeedDestination) {
   return d.type === 'channel' ? `#${d.name}` : d.type === 'team' ? `Team ${d.name}` : d.name;
 }
+
+export const SOURCE_NAME: Record<FeedSource, string> = {
+  webhook: 'Webhook',
+  gitlab: 'GitLab',
+  github: 'GitHub',
+  bitbucket: 'Bitbucket',
+};
+
+const SOURCE_HINT: Record<FeedSource, string> = {
+  webhook: 'Tekton, Harbor, deploy scripts, or anything that can send a web request.',
+  gitlab: 'Merge requests, pipelines and pushes, from a webhook with a secret token.',
+  github: 'Pull requests, checks and pushes to the default branch, from the GitHub connection.',
+  bitbucket: 'Pull requests, builds and pushes to the main branch, from the Bitbucket connection.',
+};
+
+/** GitHub and Bitbucket feeds read the organization's connection and have no address of their own. */
+export const isConnectedSource = (source: FeedSource) => source === 'github' || source === 'bitbucket';
+
+/** Every repository of the connection, in the repository picker. */
+const EVERY_REPOSITORY = 'every';
 
 /**
  * Making a feed, or changing one. Where it posts is fixed by the caller (the
@@ -70,7 +92,12 @@ function OpenFeedForm({
     queryFn: () => feedsApi.catalogue(),
     staleTime: Infinity,
   });
-  const groups = useMemo<CatalogueGroup[]>(() => catalogueData?.data.groups ?? [], [catalogueData]);
+  const allGroups = useMemo<CatalogueGroup[]>(() => catalogueData?.data.groups ?? [], [catalogueData]);
+  const [source, setSource] = useState<FeedSource>(feed?.source ?? 'webhook');
+  const groups = useMemo(() => groupsFor(allGroups, source), [allGroups, source]);
+  const connected = isConnectedSource(source);
+  const [repositoryId, setRepositoryId] = useState(EVERY_REPOSITORY);
+  const [dashboardUrl, setDashboardUrl] = useState(feed?.dashboardUrl ?? '');
 
   const [name, setName] = useState(feed?.name ?? '');
   const [project, setProject] = useState(feed?.project ?? '');
@@ -87,32 +114,73 @@ function OpenFeedForm({
 
   const picking = !editing && !destination;
   const options = useDestinationOptions(destType, picking);
+  // A channel's admins see the repositories for that channel; without one, an organization admin.
+  const repoChannel = destination?.type === 'channel' ? destination.id : picking && destType === 'channel' && destId ? destId : undefined;
+  const {
+    data: repoData,
+    isError: reposFailed,
+    isLoading: reposLoading,
+  } = useQuery({
+    queryKey: ['feed-repositories', source, repoChannel ?? ''],
+    queryFn: () => feedsApi.repositories(source, repoChannel),
+    enabled: connected && !editing,
+  });
+  const codeSource = repoData?.data;
+  const repoOptions = useMemo<SelectOption[]>(
+    () => [
+      { key: EVERY_REPOSITORY, value: EVERY_REPOSITORY, label: 'Every repository', facts: { primary: ['Every repository'] } },
+      ...(codeSource?.repositories ?? []).map((r) => ({
+        key: r.id,
+        value: r.id,
+        label: r.private ? `${r.name} (private)` : r.name,
+        facts: { primary: [r.name] },
+      })),
+    ],
+    [codeSource]
+  );
 
   const events = toEvents(choice.mode, choice.selected, groups);
   const verifyChanged = !!feed && (verifyMode !== feed.verify.mode || (verifyMode === 'header' && header.trim() !== feed.verify.header));
 
+  const repoProblem =
+    !connected || editing
+      ? undefined
+      : reposFailed
+        ? 'The repositories did not load. Close this and try again.'
+        : reposLoading || !codeSource
+          ? 'Loading the repositories.'
+          : !codeSource.connected
+            ? `Connect ${SOURCE_NAME[source]} first, in Organization, Integrations.`
+            : undefined;
   const problem = catalogueFailed
     ? 'The list of events did not load. Close this and try again.'
-    : groups.length === 0
+    : allGroups.length === 0
       ? 'Loading the events.'
       : picking && !destId
         ? 'Choose where this feed posts.'
-        : !events
-          ? 'Choose at least one event, or Everything.'
-          : undefined;
+        : repoProblem
+          ? repoProblem
+          : !events
+            ? 'Choose at least one event, or Everything.'
+            : undefined;
+  const showVerify = source === 'webhook';
 
   const submit = async () => {
     const verify = { mode: verifyMode, header: verifyMode === 'header' ? header.trim() || DEFAULT_HEADER : undefined };
     if (feed) {
       const body: UpdateFeedRequest = { name: name.trim(), project: project.trim(), events: events! };
-      if (verifyChanged) body.verify = verify;
+      if (verifyChanged && showVerify) body.verify = verify;
+      if (source === 'webhook' && dashboardUrl.trim() !== feed.dashboardUrl) body.dashboardUrl = dashboardUrl.trim();
       const { data } = await feedsApi.update(feed.id, body);
       onDone({ feed: data.feed, secret: data.secret });
       return;
     }
     const target = destination ? { type: destination.type, id: destination.id } : { type: destType, id: destId };
-    const body: CreateFeedRequest = { name: name.trim(), destination: target, events: events!, verify };
+    const body: CreateFeedRequest = { name: name.trim(), destination: target, events: events!, source };
+    if (showVerify) body.verify = verify;
     if (project.trim()) body.project = project.trim();
+    if (connected && repositoryId !== EVERY_REPOSITORY) body.repositoryId = repositoryId;
+    if (source === 'webhook' && dashboardUrl.trim()) body.dashboardUrl = dashboardUrl.trim();
     const { data } = await feedsApi.create(body);
     onDone({ feed: data.feed, url: data.url, secret: data.secret });
   };
@@ -136,6 +204,69 @@ function OpenFeedForm({
       <FormField name="name" label="Name" hint="Shown as the sender of its messages, for example Tekton or Production deploys.">
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus placeholder="Tekton" />
       </FormField>
+
+      {!editing && (
+        <FormField name="source" label="Receives from">
+          <div className="grid gap-1.5 text-sm sm:grid-cols-2" role="radiogroup" aria-label="Receives from" id="feed-source">
+            {(['webhook', 'gitlab', 'github', 'bitbucket'] as const).map((s) => (
+              <label
+                key={s}
+                className={cn(
+                  'flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2',
+                  source === s ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
+                )}
+              >
+                <input
+                  className="mt-1"
+                  type="radio"
+                  name="feedSource"
+                  checked={source === s}
+                  onChange={() => {
+                    setSource(s);
+                    // The events offered change with the source: start from its defaults.
+                    setChosen(null);
+                    setRepositoryId(EVERY_REPOSITORY);
+                  }}
+                />
+                <span className="min-w-0">
+                  {SOURCE_NAME[s]}
+                  <span className="block text-xs text-muted-foreground">{SOURCE_HINT[s]}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </FormField>
+      )}
+
+      {connected && !editing && (
+        <FormField
+          name="repositoryId"
+          label="Repository"
+          hint={
+            codeSource?.connected
+              ? `From the ${SOURCE_NAME[source]} connection${codeSource.account ? ` to ${codeSource.account}` : ''}. Private repositories show their details too.`
+              : undefined
+          }
+        >
+          {codeSource && !codeSource.connected ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground" id="feed-repository">
+              Connect {SOURCE_NAME[source]} first, in Organization, Integrations.
+            </p>
+          ) : (
+            <SearchSelect
+              id="feed-repository"
+              value={repositoryId}
+              onChange={setRepositoryId}
+              options={repoOptions}
+              placeholder="Every repository"
+              searchPlaceholder="Search repositories"
+              aria-label="Repository"
+              className="w-full"
+              disabled={!codeSource}
+            />
+          )}
+        </FormField>
+      )}
 
       {picking && (
         <FormField name="destination" label="Posts to">
@@ -176,9 +307,33 @@ function OpenFeedForm({
         </FormField>
       )}
 
-      <FormField name="project" label="Project" hint="Shown on events that do not name one. Optional.">
+      <FormField
+        name="project"
+        label="Project"
+        hint={
+          connected
+            ? "Shown when the repository is in no TeamUp project; otherwise the repository's name is. Optional."
+            : 'Shown on events that do not name one. Optional.'
+        }
+      >
         <Input value={project} onChange={(e) => setProject(e.target.value)} maxLength={120} placeholder="billing-api" />
       </FormField>
+
+      {source === 'webhook' && (
+        <FormField
+          name="dashboardUrl"
+          label="Tekton Dashboard"
+          hint="For a link to the run on events that carry none. Optional."
+        >
+          <Input
+            type="url"
+            value={dashboardUrl}
+            onChange={(e) => setDashboardUrl(e.target.value)}
+            maxLength={500}
+            placeholder="https://tekton.example.com"
+          />
+        </FormField>
+      )}
 
       <FormField name="events" label="Events">
         <div className="space-y-2" id="feed-events">
@@ -236,6 +391,7 @@ function OpenFeedForm({
         </div>
       </FormField>
 
+      {showVerify && (
       <FormField name="verify" label="Who may send to it">
         <div className="space-y-2" id="feed-verify">
           <div className="flex flex-col gap-1.5 text-sm" role="radiogroup" aria-label="Verification">
@@ -280,6 +436,7 @@ function OpenFeedForm({
           )}
         </div>
       </FormField>
+      )}
     </FormDialog>
   );
 }

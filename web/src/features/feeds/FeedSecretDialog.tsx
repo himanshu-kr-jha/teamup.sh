@@ -13,13 +13,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui
 import { useToast } from '@/shared/hooks/useToast';
 import {
   curlSnippet,
+  gitlabSteps,
   harborSteps,
   notifyDownload,
   notifySnippet,
   tektonSnippet,
   type SnippetInput,
 } from './snippets';
-import type { FeedVerifyMode } from './types';
+import type { FeedSource, FeedVerifyMode } from './types';
 
 /** What to show once: the address and, when verification asks for one, the secret. */
 export interface Reveal {
@@ -27,6 +28,8 @@ export interface Reveal {
   url?: string;
   secret?: string;
   verify: { mode: FeedVerifyMode; header: string };
+  /** A GitLab feed's dialog gives GitLab's steps; anything else, the webhook's. */
+  source?: FeedSource;
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
@@ -89,7 +92,12 @@ export function FeedSecretDialog({ reveal, onClose }: { reveal: Reveal | null; o
   const baseUrl = typeof window === 'undefined' ? '' : window.location.origin;
   const input: SnippetInput | null =
     reveal?.url ? { url: reveal.url, verify: reveal.verify, secret: reveal.secret, baseUrl } : null;
-  const secretLabel = reveal?.verify.mode === 'hmac' ? 'Signing key' : `Value for the ${reveal?.verify.header || 'Authorization'} header`;
+  const gitlab = reveal?.source === 'gitlab';
+  const secretLabel = gitlab
+    ? 'Secret token'
+    : reveal?.verify.mode === 'hmac'
+      ? 'Signing key'
+      : `Value for the ${reveal?.verify.header || 'Authorization'} header`;
 
   return (
     <Dialog open={!!reveal} onOpenChange={(open) => !open && onClose()}>
@@ -107,7 +115,18 @@ export function FeedSecretDialog({ reveal, onClose }: { reveal: Reveal | null; o
           {reveal?.secret && <Value label={secretLabel} value={reveal.secret} />}
         </div>
 
-        {input && (
+        {input && gitlab && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">In GitLab</p>
+            <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground" data-testid="feed-gitlab-steps">
+              {gitlabSteps(input).map((step) => (
+                <li key={step} className="break-all">{step}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {input && !gitlab && (
           <Tabs defaultValue="notify">
             <TabsList className="w-full">
               <TabsTrigger value="notify" className="flex-1">teamup-notify</TabsTrigger>

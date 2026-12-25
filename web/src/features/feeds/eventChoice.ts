@@ -1,6 +1,11 @@
-import type { CatalogueGroup } from './types';
+import type { CatalogueGroup, FeedSource } from './types';
 
 export type EventMode = 'all' | 'choose';
+
+/** The groups a source sends: a GitHub feed has no deploys to choose. */
+export function groupsFor(groups: CatalogueGroup[], source: FeedSource): CatalogueGroup[] {
+  return groups.filter((g) => !g.sources || g.sources.includes(source));
+}
 
 const allNames = (groups: CatalogueGroup[]) => groups.flatMap((g) => g.events.map((e) => e.name));
 

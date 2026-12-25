@@ -10,10 +10,29 @@ export type FeedDestination =
   | { type: 'person'; id: string; name: string }
   | { type: 'team'; id: string; name: string };
 
+/** Where a feed's events come from: its own address, or a connected repository. */
+export type FeedSource = 'webhook' | 'gitlab' | 'github' | 'bitbucket';
+
+/** A repository a GitHub or Bitbucket feed reads. */
+export interface CodeRepository {
+  id: string;
+  name: string; // owner/name
+  private: boolean;
+  /** False once the repository left the connection: the feed then receives nothing. */
+  present: boolean;
+}
+
+/** What the form offers for a GitHub or Bitbucket feed. */
+export interface CodeSource {
+  connected: boolean;
+  account: string;
+  repositories: CodeRepository[];
+}
+
 export interface Feed {
   id: string;
   name: string;
-  source: 'webhook';
+  source: FeedSource;
   destination: FeedDestination;
   /** Shown on events that name no project. '' when unset. */
   project: string;
@@ -28,6 +47,10 @@ export interface Feed {
   lastEventAt: string | null;
   /** Events that gave up in the last 7 days. */
   failedCount: number;
+  /** A GitHub or Bitbucket feed's repository; null for every repository, and for other sources. */
+  repository: CodeRepository | null;
+  /** Tekton Dashboard's address, for links on events that carry none. '' when unset. */
+  dashboardUrl: string;
 }
 
 export interface CreateFeedRequest {
@@ -36,6 +59,9 @@ export interface CreateFeedRequest {
   project?: string; // up to 120 characters
   events?: string[]; // default: the catalogue's defaults
   verify?: { mode: FeedVerifyMode; header?: string }; // header defaults to "Authorization"
+  source?: FeedSource; // default webhook
+  repositoryId?: string; // a GitHub or Bitbucket feed's repository; absent for every one
+  dashboardUrl?: string; // a webhook feed's Tekton Dashboard
 }
 
 export interface UpdateFeedRequest {
@@ -44,6 +70,7 @@ export interface UpdateFeedRequest {
   events?: string[];
   /** Changing the mode, or the header's name, makes a new secret, returned once. */
   verify?: { mode: FeedVerifyMode; header?: string };
+  dashboardUrl?: string;
 }
 
 export type FeedEventState = 'pending' | 'delivered' | 'skipped' | 'failed';
@@ -66,11 +93,40 @@ export interface CatalogueEvent {
 }
 
 export interface CatalogueGroup {
-  name: string; // "Builds", "Tasks", "Images", "Deploys", "Other"
+  name: string; // "Builds", "Tasks", "Images", "Deploys", "Code", "Other"
   events: CatalogueEvent[];
+  /** The sources the group is offered for; absent means every one. */
+  sources?: FeedSource[];
 }
 
-export type FeedCardKind = 'build' | 'image' | 'deploy' | 'plain';
+export type FeedCardKind = 'build' | 'image' | 'deploy' | 'pull' | 'push' | 'plain';
+
+export type ReviewState = 'requested' | 'approved' | 'changes_requested' | 'commented' | string;
+
+/** The pull request, or the push, an event is about. */
+export interface CodeBlock {
+  provider?: string; // github, bitbucket, gitlab
+  repository?: string; // owner/name
+  number?: number; // the pull request; absent for a push
+  author?: string; // who opened it, or who pushed
+  actor?: string; // who did this: approved, merged, was asked to review
+  head?: string;
+  base?: string;
+  state?: 'open' | 'draft' | 'merged' | 'closed' | string;
+  checks?: 'passing' | 'failing' | 'pending' | string;
+  reviews?: Array<{ name: string; state: ReviewState }>;
+  mergeCommit?: string;
+  commits?: number; // how many a push brought
+}
+
+/** A Harbor replication's result. */
+export interface ReplicationBlock {
+  trigger?: string;
+  source?: string;
+  destination?: string;
+  succeeded?: number;
+  failed?: number;
+}
 export type FeedStatus = 'pending' | 'running' | 'success' | 'failure' | 'cancelled' | 'warning' | 'info';
 
 export interface FeedCardData {
@@ -101,8 +157,13 @@ export interface FeedCardData {
     counts?: Record<string, number>; // severity -> count
     scanner?: string;
   };
+  code?: CodeBlock;
+  replication?: ReplicationBlock;
   occurredAt: string; // RFC 3339
-  /** "commit:<sha>" when there is a commit, else "version:<project>@<version>" when both, else "". */
+  /**
+   * "pull:<provider>/<repository>#<number>" for a pull request, else "commit:<sha>" when there is a
+   * commit, else "version:<project>@<version>" when both, else "".
+   */
   changeKey: string;
 }
 

@@ -85,7 +85,7 @@ func (s *Service) codeSource(ctx context.Context, orgID uuid.UUID, source, repos
 	}
 	if conn == uuid.Nil {
 		return nil, nil, apperrors.Field(apperrors.CodeValidation, "source",
-			"Connect "+providerName(source)+" first, in Admin, Integrations.")
+			"Connect "+providerName(source)+" first, in Organization, Integrations.")
 	}
 	repository = strings.TrimSpace(repository)
 	if repository == "" {
