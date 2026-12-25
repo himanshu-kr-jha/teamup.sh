@@ -91,6 +91,17 @@ describe('FeedCard', () => {
     expect(far.textContent).toContain('Happened at');
   });
 
+  it('shows when it was posted in its own footer, since a card has no room for a time beside it', async () => {
+    const at = '2026-12-24T14:30:20Z';
+    const host = await render(<FeedCard card={{ ...card, url: undefined }} messageAt={at} />);
+    const time = host.querySelector('[data-testid="feed-card-time"]');
+    expect(time?.textContent).toBe(new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }));
+    expect(time?.getAttribute('datetime')).toBe(at);
+    cleanup();
+    const bare = await render(<FeedCard card={card} />);
+    expect(bare.querySelector('[data-testid="feed-card-time"]')).toBeNull();
+  });
+
   it('draws an unknown kind as a plain card', async () => {
     const host = await render(<FeedCard card={{ ...card, kind: 'pull' as never }} />);
     expect(host.textContent).not.toContain('Pipeline');

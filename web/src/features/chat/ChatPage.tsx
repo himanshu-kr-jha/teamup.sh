@@ -394,7 +394,7 @@ export function ChatPage() {
 
   // Leaving reading, however it ends, puts the newest message in view.
   const wasReading = useRef(false);
-  /** Until when a picture finishing loading keeps the newest message in view, after leaving reading. */
+  /** Until when a picture finishing loading keeps the newest message in view, after going to it. */
   const pinToEndUntilRef = useRef(0);
   useEffect(() => {
     if (wasReading.current && !reading) {
@@ -1048,6 +1048,9 @@ export function ChatPage() {
     const opening = positionedChannelRef.current !== channelId;
     positionedChannelRef.current = channelId ?? null;
     messagesEndRef.current?.scrollIntoView({ behavior: opening ? 'auto' : 'smooth' });
+    // Pictures above that finish loading afterwards grow the list, and would
+    // push the newest message back off the bottom: it is kept in view.
+    pinToEndUntilRef.current = performance.now() + 3000;
   }, [newestMessageId, channelId, reading, targetPending]);
 
   // Reading a conversation marks it read. Nothing used to call this, so
@@ -1557,7 +1560,7 @@ export function ChatPage() {
               userMovedRef.current = true;
               pinToEndUntilRef.current = 0;
             }}
-            // A picture that finishes loading below grows the list after the jump to the newest
+            // A picture that finishes loading grows the list after the jump to the newest
             // has been made, which would leave the newest message off the bottom of the screen.
             onLoadCapture={() => {
               if (performance.now() < pinToEndUntilRef.current) {
@@ -2338,13 +2341,15 @@ export function MessageBubble({
             goes to it instead: your own leaves on its left just the room its time
             takes ("07:23 PM ✓", 66px, and the gap), and somebody else's takes the
             whole row beside the avatar, since its time shows only on hover, which a
-            phone does not have, and would otherwise be drawn past the screen's edge. */}
+            phone does not have, and would otherwise be drawn past the screen's edge.
+            A feed's card takes the whole row beside the avatar everywhere, so it is
+            not squeezed in a thread beside the conversation: it shows its time in
+            its own footer, and has none beside it. */}
         <div
           className={cn(
-            'flex min-w-0 flex-col sm:max-w-[75%]',
-            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start',
-            // A card has a width of its own to fill, not the width of its words.
-            cardShown && 'w-full'
+            'flex min-w-0 flex-col',
+            !cardShown && 'sm:max-w-[75%]',
+            isOwn ? 'max-w-[calc(100%-4.75rem)] items-end' : 'max-w-[calc(100%-2.5rem)] items-start'
           )}
         >
           {!isOwn && !grouped && (
@@ -2361,7 +2366,7 @@ export function MessageBubble({
           {/* The positioning context for the timestamp below, so it stays
               level with the bubble rather than being pushed down the side of
               whatever reactions are underneath it. */}
-          <div className={cn('relative flex min-w-0 max-w-full items-end gap-1', cardShown && 'w-full')}>
+          <div className="relative flex min-w-0 max-w-full items-end gap-1">
             {/* The menu sits on the side the message came from, so it never
                 covers the text. */}
             {isOwn && !deleted && (
@@ -2391,8 +2396,9 @@ export function MessageBubble({
                 deleted
                   ? 'border border-dashed border-border bg-transparent italic text-muted-foreground'
                   : cardShown
-                    ? // The card is its own bubble, with its coloured edge.
-                      'w-full max-w-md bg-transparent p-0 shadow-none'
+                    ? // The card is its own bubble, with its coloured edge, and a width of
+                      // its own to fill, not the width of its words: 28rem where there is room.
+                      'w-[28rem] bg-transparent p-0 shadow-none'
                   : isOwn
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-foreground',
@@ -2472,57 +2478,59 @@ export function MessageBubble({
               )}
             </div>
 
+            {/* Beside a card the two tools stand one above the other, leaving the card the width. */}
             {!deleted && (
-              <ReactionPicker
-                onPick={(emoji) => onToggleReaction(message.id, emoji, message.reactions)}
-              />
+              <div className={cn('flex shrink-0 items-end gap-1', cardShown && 'flex-col-reverse')}>
+                <ReactionPicker onPick={(emoji) => onToggleReaction(message.id, emoji, message.reactions)} />
+                {!isOwn && (
+                  <MessageMenu
+                    canEdit={false}
+                    // A feed's message is deleted at any time by those who administer the
+                    // conversation, with none of the three-minute window of a person's own.
+                    canDelete={bot ? botActions(canDeleteBot).canDelete : false}
+                    onDelete={bot && canDeleteBot ? remove : undefined}
+                    onReply={readOnlyThread ? undefined : onOpenThread}
+                    onShowReads={() => setShowingReads(true)}
+                    content={message.content}
+                    attachments={message.attachments}
+                    from={bot ? bot.name : message.userName}
+                    onForward={forward && !message.pending ? () => forward(message) : undefined}
+                    onSelectMessages={selectable ? selection!.start : undefined}
+                  />
+                )}
+              </div>
             )}
 
-            {!isOwn && !deleted && (
-              <MessageMenu
-                canEdit={false}
-                // A feed's message is deleted at any time by those who administer the
-                // conversation, with none of the three-minute window of a person's own.
-                canDelete={bot ? botActions(canDeleteBot).canDelete : false}
-                onDelete={bot && canDeleteBot ? remove : undefined}
-                onReply={readOnlyThread ? undefined : onOpenThread}
-                onShowReads={() => setShowingReads(true)}
-                content={message.content}
-                attachments={message.attachments}
-                from={isOwn ? false : bot ? bot.name : message.userName}
-                onForward={forward && !message.pending ? () => forward(message) : undefined}
-                onSelectMessages={selectable ? selection!.start : undefined}
-              />
+            {/* Out of the flow: shown on hover without moving anything. A card shows its own. */}
+            {!cardShown && (
+              <span
+                className={cn(
+                  'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-[0.7rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
+                  isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
+                  (message.pending || (isOwn && !deleted)) && 'opacity-100'
+                )}
+              >
+                {message.pending ? (
+                  'Sending…'
+                ) : (
+                  <>
+                    {time}
+                    {message.editedAt && !deleted && <span>· edited</span>}
+                    {/* Only the sender is told whether it landed; showing it to
+                        everybody would just be noise. */}
+                    {isOwn && !deleted && (
+                      <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'}>
+                        {message.readCount ? (
+                          <CheckCheck className="h-3.5 w-3.5 text-primary" aria-label="Read" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" aria-label="Sent" />
+                        )}
+                      </span>
+                    )}
+                  </>
+                )}
+              </span>
             )}
-
-            {/* Out of the flow: shown on hover without moving anything. */}
-            <span
-              className={cn(
-                'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-[0.7rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
-                isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
-                (message.pending || (isOwn && !deleted)) && 'opacity-100'
-              )}
-            >
-              {message.pending ? (
-                'Sending…'
-              ) : (
-                <>
-                  {time}
-                  {message.editedAt && !deleted && <span>· edited</span>}
-                  {/* Only the sender is told whether it landed; showing it to
-                      everybody would just be noise. */}
-                  {isOwn && !deleted && (
-                    <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'}>
-                      {message.readCount ? (
-                        <CheckCheck className="h-3.5 w-3.5 text-primary" aria-label="Read" />
-                      ) : (
-                        <Check className="h-3.5 w-3.5" aria-label="Sent" />
-                      )}
-                    </span>
-                  )}
-                </>
-              )}
-            </span>
           </div>
 
           {/* The way into the thread. Under the message and always visible,
