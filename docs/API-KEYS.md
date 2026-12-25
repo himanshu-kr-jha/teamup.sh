@@ -77,6 +77,8 @@ Cursor reads MCP servers from `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a p
 Any other MCP client that speaks the Streamable HTTP transport works the same way.
 The server's address is your TeamUp address followed by `/api/mcp`, and the key goes in the `Authorization` header as `Bearer tuk_...`.
 The server is stateless: every request stands alone, there is no session to keep, and it supports the MCP protocol versions from 2024-11-05 to 2026-07-28.
+It takes one JSON-RPC message per request; a batch is refused.
+One key may have 4 tool calls running at once; one more is answered with an error saying so.
 TeamUp does not offer OAuth sign-in to MCP clients; a client that asks for it should be given the key as a header instead.
 
 ## 4. What an agent can do: the tools
@@ -97,6 +99,7 @@ TeamUp does not offer OAuth sign-in to MCP clients; a client that asks for it sh
 
 A task is named by its key, such as `PHO-12`, or by its id.
 When TeamUp refuses something, the tool answers with TeamUp's own message, so the agent can read it and correct itself.
+If `update_task` is refused partway, for example by the rate limit, its answer says exactly which changes were already applied and which were not.
 
 Linking code works as it does in the app: a branch, pull request or commit whose name, title or message contains the task's key is linked to the task by the GitHub or Bitbucket integration.
 There is no way to attach any other address to a task.
@@ -149,6 +152,7 @@ Anything else, such as chat, calls, files, administration, sign-in or the keys t
 Errors are JSON with an `error` message, and a `fields` object when a field was wrong.
 A key that does not work answers 401: not valid, revoked, expired, or its owner can no longer sign in.
 Keys are limited to 300 requests a minute each, and 60 changes a minute; past that the answer is 429 with `Retry-After`.
+Over MCP, each call counts as a request, and the requests a tool makes count as the reads or changes they are.
 
 ## 6. Read-only and read-write keys
 
@@ -167,6 +171,9 @@ A task of another organization reads as not found, exactly as a task that does n
 A key stops working when it expires.
 A week before, TeamUp tells you in the notification bell, and the key shows "Expires in N days" in amber in Settings.
 Make a new key, switch your agent to it, and revoke the old one.
+An expired key gives up its name, so the new key can have the same one.
+
+If your organization stops allowing keys that never expire, a key of yours that never expired gets 90 days from then, and the bell tells you the date.
 
 ## 8. Revoking a key
 
@@ -182,8 +189,9 @@ An administrator, or anybody whose role has **Manage API keys**, has an **API ke
 
 - **Allow API keys**: turned off, no key works and nobody can make one.
   The keys come back as they were when it is turned on again.
-- **Allow keys that never expire**: turned off, every new key expires within a year.
-  Keys already made keep their dates; revoke them if they should go.
+- **Allow keys that never expire**: turned off, every new key expires within a year, and every key that never expired is given 90 days from that moment.
+  Their owners are told in the bell, and warned again a week before.
+  Turning it back on does not take those dates away.
 - **Everybody's keys**: every member's keys with their owner, access, expiry and last use, and **Revoke**.
 
 Every key made, revoked or used to change something, and every change to these switches, is in the audit log with the key's id and name, never the key itself.

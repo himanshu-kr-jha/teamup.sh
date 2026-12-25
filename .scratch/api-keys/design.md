@@ -26,7 +26,7 @@ A key acts as its owner and never more: every request it makes goes through the 
   SHA-256 rather than bcrypt for the same reason as refresh tokens: 256 bits of CSPRNG output cannot be guessed, and an unsalted hash can be looked up by index.
   After the lookup the hashes are compared again with `subtle.ConstantTimeCompare`.
 - Shown once, in the dialog that creates it, with a copy button and the setup snippets.
-- Each key has a name (1 to 60 characters, unique among the owner's live keys), a scope (`read` or `write`), created, expires (or never), last used (time and client address), and revoked (time and by whom).
+- Each key has a name (1 to 60 characters, unique among the owner's keys that still work; a revoked or expired key gives its name up, checked by the service with the person's row locked, since an index cannot use the time), a scope (`read` or `write`), created, expires (or never), last used (time and client address), and revoked (time and by whom).
 - At most 20 live (not revoked, not expired) keys per person.
 
 ## 3. Tables (migration 0079)
@@ -77,6 +77,10 @@ A 401 carries `WWW-Authenticate: Bearer realm="TeamUp"` and no `resource_metadat
 A request with a key then carries exactly what a signed-in request carries (user, organization, roles, permissions as they are now), plus the key's id, name and scope, on the gin context and on the request's context (`auth.APIKeyFrom(ctx)`).
 Permissions are read on every request, so a role taken away applies to keys at once, as it does to sessions.
 
+The middleware leaves the sign-in (`auth.KeySession`: the token, who it is, their permissions) on the request's context.
+The MCP endpoint carries it on the requests its tools make in process, and the middleware uses it instead of looking the key up again when, and only when, the request names the same token.
+So a tool call costs one key lookup however many requests the tool makes, and a client cannot forge it, as nothing it sends can put a value on a context.
+
 ### 4.1 What a key may reach
 
 A fixed list of routes, by method and route as registered (`internal/apikeys/policy.go`); anything else answers 403 "API keys cannot be used for this. They reach tasks and projects only."
@@ -121,7 +125,7 @@ On top of the per-person and per-address limits every request already meets:
 | `api-key-write` | 60 a minute | key, requests that are not reads |
 | `api-key-create` | 30 an hour | person, `POST /api/api-keys` |
 
-An MCP tool call is one `POST /api/mcp` plus the REST requests the tool makes, each counted.
+An MCP tool call is one `POST /api/mcp`, counted as a read whatever the tool does, plus the REST requests the tool makes, each counted as the read or write it is.
 
 ## 7. Routes for keys (sessions only)
 
@@ -134,7 +138,7 @@ An MCP tool call is one `POST /api/mcp` plus the REST requests the tool makes, e
 | `GET /api/api-keys/settings` | anybody | `{enabled, allowNever}` |
 | `PUT /api/api-keys/settings` | `api_keys.manage` | `{enabled, allowNever}` |
 
-Forbidding "never" does not change keys that already never expire; they keep working until revoked (assumed, see 11).
+Forbidding "never" gives every working key of the organization that never expires an expiry 90 days from that moment, and tells each owner (kind `apikey.expiring`, "Your API key 'x' now expires on 25 March 2027"); the usual warning follows a week before. Allowing "never" again does not take the dates away. The audit entry says how many keys were given a date.
 
 ## 8. The MCP server
 
@@ -143,6 +147,10 @@ Forbidding "never" does not change keys that already never expire; they keep wor
 - Stateless: no `Mcp-Session-Id`, every POST stands alone, so it works behind any number of replicas; GET and DELETE answer 405 (they are on the key's reach list for that reason, so a client sees 405 and not a refusal it would take for a broken key).
   JSON responses rather than SSE: no tool streams.
 - Authenticated by the key as a Bearer token through the same middleware; a session cookie alone is refused with 401.
+- One message per request: a JSON-RPC batch (a body whose first character is `[`) is refused with 400 and JSON-RPC error -32600 before the SDK reads it.
+  The SDK still takes batches from a client that names no protocol version, and would run every call in one at once off a single request.
+- At most 4 tool calls run at once per key (`MaxToolCallsPerKey`); one more answers an `isError` result saying so, rather than queueing work nobody may be waiting for.
+- `update_task` checks its labels exist before changing anything; it then sends the fields in one request and the project move and each label in their own, and if one is refused (the rate limit, a permission) its answer lists exactly what was already applied and what was not.
 - Each tool makes its REST request in process, through the same router, with the caller's key, so a tool can do exactly what the same request with curl can do and nothing else, with the same validation, permissions, limits, attribution and audit.
 - A refusal or validation error from the API comes back as a tool result with `isError: true` and the API's own message, so the agent can read and correct it; arguments that break the tool's schema are also an `isError` result naming the field, as the SDK reports them; only an unknown tool or method is a JSON-RPC error.
 
@@ -171,7 +179,7 @@ JSON schemas are generated from the Go input types in `internal/apikeys/mcp_tool
 
 ## 9. Expiry warning
 
-A sweep every hour, on every replica, claims keys that expire within 7 days and have not been warned (`UPDATE … SET expiry_warned_at = NOW() … RETURNING`, so one replica wins each), and notifies the owner: kind `apikey.expiring`, "Your API key 'x' expires on 2 January", opening Settings, API keys.
+A sweep every hour, on every replica, claims keys that expire within 7 days and have not been warned (`UPDATE … SET expiry_warned_at = NOW() … RETURNING`, so one replica wins each), and notifies the owner; a warning that could not be sent is given back, so the next sweep sends it: kind `apikey.expiring`, "Your API key 'x' expires on 2 January", opening Settings, API keys.
 Settings marks such a key "Expires in 3 days" in amber.
 
 ## 10. UI
@@ -184,14 +192,13 @@ Settings marks such a key "Expires in 3 days" in amber.
 - Organization, a new "API keys" tab for `api_keys.manage`: the switch "Allow API keys", the switch "Allow keys that never expire", and everybody's keys with their owner and Revoke.
 - A task's history and comments show "via API key 'name'".
 
-## 11. Assumed, owner to confirm
+## 11. Owner's answers (25 December 2026)
 
 1. Admin power is a new permission, `api_keys.manage` ("Manage API keys"), given to the built-in admin role and therefore to the owner; a custom role can be given it on the Roles screen.
-2. A key cannot delete a task, create a project or create a label: none is in the decided reach, and deleting is the one change an agent could do real harm with.
+2. A key cannot delete a task, create a project or create a label.
 3. Comments made with a key are text only; attaching files needs the files API, which keys do not reach.
-4. Forbidding "never" keeps existing never-expiring keys working; it only stops new ones.
-   The admin can revoke them from the Organization tab.
-5. Reads with a key are not written to the audit log, only writes and key changes; last used covers reads.
+4. When an admin turns off keys that never expire, every working key of the organization that never expires gets an expiry 90 days from that moment, and its owner is told; the usual 7-day warning follows. Turning it back on does not undo that.
+5. Only changes are written to the audit log (and key changes), not reads; last used covers reads.
 6. The MCP tool list is the same for every key; a write tool used with a read-only key answers with the API's read-only refusal.
 7. Revoked and expired keys stay listed (greyed) so their history keeps a name; there is no hard delete.
 8. A key's owner who must change their password (an admin reset it) is refused with the existing "set your own password" 403 until they do.
