@@ -44,7 +44,8 @@
 # Feeds) is in .deploy.env, a deploy tells that feed in TeamUp: booked, done,
 # rolled back, failed (and why, such as people staying in calls). Nothing is
 # posted while it waits for calls to end, and a report that cannot be sent never
-# fails or holds up a deploy. TEAMUP_DEPLOY_NOTIFY_SECRET signs it when the feed
+# fails or holds up a deploy. A new version not reported healthy in time (server
+# side exit 5) is judged by the site check, not by that alone. TEAMUP_DEPLOY_NOTIFY_SECRET signs it when the feed
 # asks for that; TEAMUP_DEPLOY_NOTIFY_PROJECT (default teamup) and
 # TEAMUP_DEPLOY_NOTIFY_ENVIRONMENT (default production) name it.
 #
@@ -95,6 +96,7 @@ NOTIFY_SECRET="${TEAMUP_DEPLOY_NOTIFY_SECRET:-}"
 NOTIFY_PROJECT="${TEAMUP_DEPLOY_NOTIFY_PROJECT:-teamup}"
 NOTIFY_ENVIRONMENT="${TEAMUP_DEPLOY_NOTIFY_ENVIRONMENT:-production}"
 ROLLBACK=0
+BOOKED=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -216,12 +218,18 @@ git archive "$COMMIT" | "${SSH[@]}" "$HOST" "rm -rf '$SRC' && mkdir -p '$SRC' &&
 # no key is in a command line. Without a feed, an address left by an earlier
 # deploy is removed, so it never reports a later one.
 NOTIFY_FILE='$HOME/.teamup-deploy-notify.env'
+# The command goes into a directory only the deploy user can write, never into
+# the world-writable /tmp where another local user could plant or swap it: the
+# server side runs it as that user, who has sudo. A symlink left at the
+# directory is removed, not followed. Single-quoted: the server expands it.
+NOTIFY_DIR='$HOME/.teamup-deploy-notify.d'
+NOTIFY_INSTALL='d="'$NOTIFY_DIR'"; umask 077; if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then rm -rf "$d"; fi; mkdir -p -m 700 "$d" && [ ! -L "$d" ] && [ -O "$d" ] && chmod 700 "$d" && rm -f "$d/teamup-notify" && cat > "$d/teamup-notify" && chmod 700 "$d/teamup-notify"'
 if [ -n "$NOTIFY_URL" ]; then
   case "$NOTIFY_URL$NOTIFY_SECRET$NOTIFY_PROJECT$NOTIFY_ENVIRONMENT" in
     *[[:space:]]*) die "TEAMUP_DEPLOY_NOTIFY_* must not contain spaces or line breaks" ;;
   esac
   {
-    "${SSH[@]}" "$HOST" "umask 077; rm -f /tmp/teamup-notify; cat > /tmp/teamup-notify && chmod 700 /tmp/teamup-notify" \
+    "${SSH[@]}" "$HOST" "$NOTIFY_INSTALL" \
       < "$ROOT/scripts/teamup-notify" \
     && {
       printf 'TEAMUP_NOTIFY_URL=%s\n' "$NOTIFY_URL"
@@ -230,7 +238,7 @@ if [ -n "$NOTIFY_URL" ]; then
     } | "${SSH[@]}" "$HOST" "umask 077; cat > $NOTIFY_FILE && chmod 600 $NOTIFY_FILE"
   } || echo "note: could not set up the deploy report on the server; this deploy will not report its end" >&2
 else
-  "${SSH[@]}" "$HOST" "rm -f /tmp/teamup-notify $NOTIFY_FILE" || true
+  "${SSH[@]}" "$HOST" "rm -rf $NOTIFY_DIR $NOTIFY_FILE" || true
 fi
 
 # ── the part that runs on the server ─────────────────────────────────────────
@@ -239,21 +247,57 @@ REMOTE=$(cat <<'REMOTE_SCRIPT'
 set -euo pipefail
 TAG="$1"; DIR="$2"; BACKUP="$3"; DOMAIN="$4"; EMAIL="$5"
 SRC="$6"; COMMIT="$7"; IMAGE_REPO="$8"; WAIT_MINUTES="$9"; DURING_CALLS="${10}"
-ROLLBACK="${11:-0}"; PREVIOUS="${12:-}"; SUBJECT="${13:-}"
-# Where the finished marker and the report command live; /tmp on a server.
+ROLLBACK="${11:-0}"; PREVIOUS="${12:-}"; SUBJECT="${13:-}"; BOOKED="${14:-0}"
+# Where the finished marker lives; /tmp on a server.
 TMPD="${TEAMUP_DEPLOY_TMPDIR:-/tmp}"
+# The report command, in a directory only this user can write (the laptop made
+# it), never in /tmp: it runs as this user, who has sudo.
+NOTIFY_BIN="${TEAMUP_DEPLOY_NOTIFY_BIN:-$HOME/.teamup-deploy-notify.d/teamup-notify}"
 STARTED="$(date +%s)"
 # Why it is ending, for the report; each exit below sets it first.
 FAIL_REASON=""
 
+# Whether the site answers, asked from here: through the configured domain, or
+# through this machine when there is none. Used only when the new version was
+# slow to report healthy and nobody is at a laptop to check (a booked deploy).
+site_answers() {
+  local site code
+  site="$DOMAIN"
+  [ -n "$site" ] || site="$(sed -n 's/^TEAMUP_DOMAIN=//p' "$DIR/.env" 2>/dev/null | head -1 | tr -cd 'A-Za-z0-9._-')"
+  if [ -n "$site" ]; then
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$site/healthz" || true)"
+  else
+    code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 20 "https://localhost/healthz" || true)"
+  fi
+  [ "$code" = 200 ]
+}
+
 # Tells the feed how this ended, when the laptop set that up. Never changes the
 # deploy's exit code and never waits long: teamup-notify gives up after three
-# short attempts, and anything it does is followed by || true.
+# short attempts, and anything it does is followed by || true. The command is
+# run only if it and its directory are this user's own and not symlinks, and
+# nobody else can write them.
 report() {
-  local rc="$1" event text secs
-  [ -x "$TMPD/teamup-notify" ] && [ -f "$HOME/.teamup-deploy-notify.env" ] || return 0
+  local rc="$1" event text secs d
+  d="$(dirname "$NOTIFY_BIN")"
+  [ -f "$HOME/.teamup-deploy-notify.env" ] || return 0
+  [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && [ -z "$(find "$d" -maxdepth 0 -perm -022 2>/dev/null)" ] || return 0
+  [ -f "$NOTIFY_BIN" ] && [ ! -L "$NOTIFY_BIN" ] && [ -O "$NOTIFY_BIN" ] && [ -x "$NOTIFY_BIN" ] \
+    && [ -z "$(find "$NOTIFY_BIN" -maxdepth 0 -perm -022 2>/dev/null)" ] || return 0
   secs=$(( $(date +%s) - STARTED ))
-  if [ "$rc" = 0 ]; then
+  if [ "$rc" = 5 ]; then
+    # Not reported healthy in time. A deploy run from a laptop leaves the
+    # verdict to its site check; a booked one has none, so check here.
+    [ "$BOOKED" = 1 ] || return 0
+    if site_answers; then
+      if [ "$ROLLBACK" = 1 ]; then event=rollback.done; else event=deploy.done; fi
+      text="$SUBJECT (slow to start: the new version was not reported healthy in time, but the site answers)"
+    else
+      event=deploy.failed
+      text="${FAIL_REASON:-the new version did not become healthy} and the site did not answer"
+      [ "$ROLLBACK" != 1 ] || text="Rolling back to $TAG failed: $text"
+    fi
+  elif [ "$rc" = 0 ]; then
     if [ "$ROLLBACK" = 1 ]; then event=rollback.done; else event=deploy.done; fi
     text="$SUBJECT"
   else
@@ -261,7 +305,7 @@ report() {
     text="${FAIL_REASON:-the deploy stopped with exit code $rc; its log is /tmp/teamup-deploy.log on the server}"
     [ "$ROLLBACK" != 1 ] || text="Rolling back to $TAG failed: $text"
   fi
-  TEAMUP_NOTIFY_CONFIG="$HOME/.teamup-deploy-notify.env" "$TMPD/teamup-notify" "$event" \
+  TEAMUP_NOTIFY_CONFIG="$HOME/.teamup-deploy-notify.env" "$NOTIFY_BIN" "$event" \
     --version "$TAG" --from "$PREVIOUS" --server "$(hostname)" --commit "$COMMIT" \
     --duration "$secs" --text "$text" --id "teamup-deploy-$TAG-$event-$STARTED" --quiet || true
 }
@@ -374,7 +418,9 @@ case "$(dc ps teamup --format '{{.Status}}')" in *"(healthy)"*)
   sudo rm -rf "$SRC"
   df -h / | awk 'NR==2 {print "disk: " $3 " used of " $2 " (" $5 ")"}'
 ;; *)
-  # Started, but never became healthy: that is a failed deploy, not a done one.
+  # Started, but not reported healthy in time. Still exit 5 and say so, but it
+  # is not called failed here: the site check (the laptop's, or report()'s for a
+  # booked deploy) decides, since a slow start is often a working site.
   FAIL_REASON="the new version did not become healthy"
   echo "== $FAIL_REASON"
   exit 5
@@ -384,7 +430,9 @@ REMOTE_SCRIPT
 printf '%s\n' "$REMOTE" | "${SSH[@]}" "$HOST" 'cat > /tmp/teamup-deploy.sh && rm -f /tmp/teamup-deploy.done'
 # The commit's subject goes into a command line in single quotes: plain printable text only.
 SUBJECT_Q="$(printf '%s' "$SUBJECT" | LC_ALL=C tr -cd '\40-\176' | tr -d "'" | cut -c1-200)"
-ARGS_Q="'$TAG' '$DIR' '$BACKUP' '$DOMAIN' '$EMAIL' '$SRC' '$COMMIT' '$IMAGE_REPO' '$WAIT_MINUTES' '$DURING_CALLS' '$ROLLBACK' '$PREVIOUS' '$SUBJECT_Q'"
+# A booked deploy has no laptop to check the site afterwards, so it is told.
+[ -z "$WHEN" ] || BOOKED=1
+ARGS_Q="'$TAG' '$DIR' '$BACKUP' '$DOMAIN' '$EMAIL' '$SRC' '$COMMIT' '$IMAGE_REPO' '$WAIT_MINUTES' '$DURING_CALLS' '$ROLLBACK' '$PREVIOUS' '$SUBJECT_Q' '$BOOKED'"
 
 if [ -n "$WHEN" ]; then
   # Booked on the server, replacing any deploy booked earlier: the newest
@@ -423,22 +471,47 @@ for _ in $(seq 1 $(( (WAIT_MINUTES + 20) * 6 ))); do
   if "${SSH[@]}" "$HOST" "test -f /tmp/teamup-deploy.done" 2>/dev/null; then break; fi
 done
 rc="$("${SSH[@]}" "$HOST" "cat /tmp/teamup-deploy.done 2>/dev/null" || echo unknown)"
-[ "$rc" = 0 ] || die "the server side ended with $rc; read /tmp/teamup-deploy.log there. The old image is still there to roll back to (docs/BUILD-AND-DEPLOY.md)."
+# Exit 5 is "the new version was not reported healthy in time": often just a
+# slow start, so the site check below decides (and reports) instead of dying
+# here. Any other failure ends it now, as the server side already reported it.
+SLOW=0
+if [ "$rc" = 5 ]; then
+  SLOW=1
+  echo "note: the server side ended with 5: the new version was not reported healthy in time. Checking the site anyway."
+elif [ "$rc" != 0 ]; then
+  die "the server side ended with $rc; read /tmp/teamup-deploy.log there. The old image is still there to roll back to (docs/BUILD-AND-DEPLOY.md)."
+fi
 
 # ── is it answering? ──────────────────────────────────────────────────────────
 SITE="${DOMAIN:-$(printf '%s\n' "$CURRENT" | sed -n 's/^TEAMUP_DOMAIN=//p')}"
+ok=1
 if [ -n "$SITE" ]; then
   step "Checking https://$SITE"
-  ok=1
   for path in / /healthz /api/status; do
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://$SITE$path" || echo 000)"
     printf '  %-12s %s\n' "$path" "$code"
     [ "$code" = 200 ] || ok=0
   done
   curl -s --max-time 20 "https://$SITE/api/status" | grep -o '"overall":"[a-z]*"' | sed 's/^/  /' || true
-  if [ "$ok" != 1 ]; then
+elif [ "$SLOW" = 1 ]; then
+  ok=0
+  echo "  no site address to check"
+fi
+SECS=$(( $(date +%s) - STARTED ))
+if [ "$ok" != 1 ]; then
+  if [ "$SLOW" = 1 ]; then
+    FAILED_TEXT="the new version did not become healthy and the site did not answer as it should after the deploy"
+    [ "$ROLLBACK" != 1 ] || FAILED_TEXT="Rolling back to $TAG failed: $FAILED_TEXT"
+    notify deploy.failed --duration "$SECS" --text "$FAILED_TEXT"
+  else
     notify deploy.failed --text "the site did not answer as it should after the deploy"
-    die "the site is not answering as it should. See docs/BUILD-AND-DEPLOY.md, Rolling back."
   fi
+  die "the site is not answering as it should. See docs/BUILD-AND-DEPLOY.md, Rolling back."
+fi
+if [ "$SLOW" = 1 ]; then
+  # The server side said nothing for this exit; the site answers, so it is done.
+  if [ "$ROLLBACK" = 1 ]; then SLOW_EVENT=rollback.done; else SLOW_EVENT=deploy.done; fi
+  notify "$SLOW_EVENT" --duration "$SECS" \
+    --text "$SUBJECT (slow to start: the new version was not reported healthy in time, but the site answers)"
 fi
 step "Deployed $TAG"

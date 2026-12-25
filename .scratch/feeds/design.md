@@ -1051,9 +1051,9 @@ What it reports, and from where:
 | Event | When | Sent by |
 | --- | --- | --- |
 | `deploy.booked` | a deploy asked for outside the window is booked; text "Booked for 20:00 Asia/Kolkata", and "a rollback to <tag>" when it is one | the laptop, after the booking succeeded |
-| `deploy.done` | the server side ended with 0 and the commit is the latest `main` | the server side |
+| `deploy.done` | the server side ended with 0 and the commit is the latest `main`; or it ended with 5 and the site answers (the text says it was slow to start) | the server side; after a slow start the laptop, or the server side itself for a booked deploy |
 | `rollback.done` | the same, when `--ref` deployed an earlier commit of `main` than the latest | the server side |
-| `deploy.failed` | the server side ended with anything but 0; or the laptop's site check failed after it | the server side; the laptop for the site check |
+| `deploy.failed` | the server side ended with anything but 0 and 5; or the site check failed after a 5 or after a 0 | the server side; the laptop for the site check (the server side for a booked deploy's) |
 
 Nothing is posted while it waits for calls to end, and nothing for `--check`.
 
@@ -1061,13 +1061,17 @@ How:
 
 - The laptop reads the server's current `TEAMUP_VERSION` with the `TEAMUP_IMAGE` and `TEAMUP_DOMAIN` it already reads; that is `--from`.
   `ROLLBACK=1` when the commit is not `origin/main`'s tip, which it already detects.
-- When `TEAMUP_DEPLOY_NOTIFY_URL` is set, the laptop copies its own `scripts/teamup-notify` to `/tmp/teamup-notify` on the server (mode 700) and writes `$HOME/.teamup-deploy-notify.env` there (mode 600, through ssh's standard input, never in a command line) with `TEAMUP_NOTIFY_URL`, `TEAMUP_NOTIFY_SECRET`, `TEAMUP_NOTIFY_PROJECT`, `TEAMUP_NOTIFY_ENVIRONMENT`.
+- When `TEAMUP_DEPLOY_NOTIFY_URL` is set, the laptop copies its own `scripts/teamup-notify` to `$HOME/.teamup-deploy-notify.d/teamup-notify` on the server (the directory mode 700 and owned by the deploy user, a symlink there removed, never followed; never `/tmp`, see the owner's security finding of 25 December 2026) and writes `$HOME/.teamup-deploy-notify.env` there (mode 600, through ssh's standard input, never in a command line) with `TEAMUP_NOTIFY_URL`, `TEAMUP_NOTIFY_SECRET`, `TEAMUP_NOTIFY_PROJECT`, `TEAMUP_NOTIFY_ENVIRONMENT`.
   When it is not set, it removes that file, so an old URL never reports a later deploy.
   The laptop's copy is used, not the deployed commit's, so a rollback to a commit older than `teamup-notify` still reports.
 - The server-side script takes two more arguments, `ROLLBACK` (11) and `PREVIOUS` (12), and keeps a `FAIL_REASON` that each `exit` sets first: 3 "could not tell whether anybody is in a call", 4 "people were still in calls after <n> minutes; nothing was changed", 5 "the new version did not become healthy".
-- A new exit 5: after the healthy wait, a server that is not healthy now ends with 5 instead of 0.
-- Its `EXIT` trap writes `/tmp/teamup-deploy.done` first, as now, and then, when `/tmp/teamup-notify` and `$HOME/.teamup-deploy-notify.env` exist, runs
-  `TEAMUP_NOTIFY_CONFIG="$HOME/.teamup-deploy-notify.env" /tmp/teamup-notify <event> --version "$TAG" --from "$PREVIOUS" --server "$(hostname)" --commit "$COMMIT" --duration <seconds since the script started> --text "<FAIL_REASON or the subject line>" --id "teamup-deploy-$TAG-<event>-<start epoch>" --quiet || true`.
+- A new exit 5: after the healthy wait, a server that is not healthy now ends with 5 instead of 0, and says so.
+  It does not post `deploy.failed` by itself for it (owner's decision of 25 December 2026, section 11 point 6): the site check decides.
+  The laptop no longer dies on a server exit of 5: it runs its site check anyway, and when the site answers it reports `deploy.done` (`rollback.done` for a rollback) with the note that it was slow to start and exits 0; when the check fails it reports `deploy.failed` with the reason (the version did not become healthy and the site did not answer) and exits non-zero.
+  Any other non-zero server exit still ends the laptop's run at once, as before.
+  A booked deploy (the server's timer, no laptop) is told so by a fourteenth argument `BOOKED` (1) and does the equivalent check itself in its trap: it curls `/healthz` through the configured domain (`TEAMUP_DOMAIN` in `.env`), or `https://localhost` when there is none, and reports done or failed from that; its exit code stays 5.
+- Its `EXIT` trap writes `/tmp/teamup-deploy.done` first, as now, and then, when `$HOME/.teamup-deploy-notify.d/teamup-notify` (overridable for tests with `TEAMUP_DEPLOY_NOTIFY_BIN`) and `$HOME/.teamup-deploy-notify.env` exist, and the command and its directory are owned by the deploy user, are not symlinks and are not group- or world-writable, runs
+  `TEAMUP_NOTIFY_CONFIG="$HOME/.teamup-deploy-notify.env" "$HOME/.teamup-deploy-notify.d/teamup-notify" <event> --version "$TAG" --from "$PREVIOUS" --server "$(hostname)" --commit "$COMMIT" --duration <seconds since the script started> --text "<FAIL_REASON or the subject line>" --id "teamup-deploy-$TAG-<event>-<start epoch>" --quiet || true`.
   The trap's exit code stays the deploy's.
 - The laptop's `deploy.booked` and site-check `deploy.failed` use the same command with `--feed-url` and `--secret` from `.deploy.env`, each followed by `|| true`, with a `--timeout 10`.
 - Notifying never fails or slows a deploy by more than the timeouts: every call ends in `|| true`.
@@ -1153,7 +1157,7 @@ A builder's change passes `make check` (or its part of it) before it is handed b
   the JSON for each flag; escaping of quotes, backslashes, tabs and newlines; the delivery id is the same on every retry; retries on 503 and 429 then exit 5; 404 exit 4; no URL exit 3; bad option exit 2; `--dry-run` sends nothing; the config file is parsed, and a line such as `$(touch /tmp/x)` is not run; the signature matches `HMAC-SHA256`; the URL and header value never appear in the arguments of the `curl` process (a fake `curl` first on `PATH` that records its arguments and then runs the real one); it runs under `dash` when `dash` is installed.
 - `scripts/deploy_notify_test.go`:
   the server-side part, cut from `deploy.sh` between `<<'REMOTE_SCRIPT'` and `REMOTE_SCRIPT`, run with a fake `sudo` first on `PATH` that answers its `docker` commands, against an `httptest` server:
-  success reports `deploy.done`, a rollback reports `rollback.done` with `--from`, people still in calls reports `deploy.failed` with that reason and posts nothing while waiting, not healthy reports `deploy.failed` and exits 5, and a feed that answers 500 or does not answer leaves the deploy's exit code as it was;
+  success reports `deploy.done`, a rollback reports `rollback.done` with `--from`, people still in calls reports `deploy.failed` with that reason and posts nothing while waiting, not healthy exits 5 and posts nothing by itself, a booked deploy that is not healthy checks the site itself and reports `deploy.done` or `deploy.failed`, a report command that is a symlink (or in a symlinked directory) is not run, and a feed that answers 500 or does not answer leaves the deploy's exit code as it was;
   the laptop part with a fake `ssh` and `scp` first on `PATH` and a temporary git repository as `origin`: outside the window it reports `deploy.booked` once; `--check` reports nothing; without `TEAMUP_DEPLOY_NOTIFY_URL` it reports nothing and removes the server's notify file.
 - `nginx -t` on the changed `nginx.conf` where nginx is installed (the existing compose test, if it already validates nginx, covers this).
 
@@ -1221,3 +1225,7 @@ The owner confirmed every assumption this design makes:
 3. The same rule everywhere: only failures and rollbacks notify phones, to people and teams as to channels; other events raise the unread badge only.
 4. A deploy that gives up because people stayed in calls posts `deploy.failed` with that reason, and notifies.
 5. Channel admins and organization admins may delete a bot message at any time; people's own messages keep the three-minute window.
+6. A new version that is not reported healthy within the server side's wait (a 5, "slow to start") is not called failed by the server side.
+   The laptop runs its normal site check anyway: if the site answers, `deploy.done` (or `rollback.done`) with a note that it was slow to start, exit 0; if not, `deploy.failed` with the reason, exit non-zero.
+   A booked deploy, which has no laptop, makes the same check from the server before deciding.
+   (Owner, 25 December 2026.)
