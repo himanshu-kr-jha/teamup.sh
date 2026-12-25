@@ -208,7 +208,7 @@ func (s *Service) insertDestination(ctx context.Context, tx pgx.Tx, a Actor, fee
 // repository is private without a live grant to its project, or the feed
 // reads every repository. Read with the feed, so delivery checks it at no
 // extra query.
-const destinationColumns = `
+var destinationColumns = `
 	d.id, d.feed_id, d.type, COALESCE(d.channel_id, d.user_id, d.team_id), COALESCE(c.name, u.name, t.name, ''),
 	COALESCE(c.type, ''), d.filters, d.created_by, cu.name, d.created_at,
 	CASE d.type
@@ -221,13 +221,58 @@ const destinationColumns = `
 			ELSE '' END
 		ELSE CASE WHEN t.id IS NULL OR t.deleted_at IS NOT NULL THEN 'the team was deleted' ELSE '' END
 	END,
-	(d.type = 'person' AND f.source IN ('github', 'bitbucket')
+	(d.type = 'person' AND ` + lostSight("d.user_id") + `)`
+
+// lostSight is whether the person in column who of a GitHub or Bitbucket
+// feed f (with its repository cr) can no longer see what it reads: they hold
+// no role that administers the organization (as Actor.OrgAdmin reads it),
+// and the repository is private without a live grant to its project, or the
+// feed reads every repository. A person destination and each member of a
+// team destination are checked alike.
+func lostSight(who string) string {
+	return `(f.source IN ('github', 'bitbucket')
 		AND NOT EXISTS (
 			SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
-			WHERE ur.user_id = d.user_id AND (ro.permissions ? '*' OR ro.permissions ? 'channels.all'))
+			WHERE ur.user_id = ` + who + ` AND (ro.permissions ? '*' OR ro.permissions ? 'channels.all'))
 		AND NOT COALESCE(NOT cr.private OR EXISTS (
 			SELECT 1 FROM project_access_grants g
-			WHERE g.project_id = cr.project_id AND g.user_id = d.user_id AND g.revoked_at IS NULL), false))`
+			WHERE g.project_id = cr.project_id AND g.user_id = ` + who + ` AND g.revoked_at IS NULL), false))`
+}
+
+// legacy is a destination as the feed's own columns hold it.
+type legacy struct {
+	typ                 string
+	channel, user, team *uuid.UUID
+}
+
+func legacyColumns(d destInput) legacy {
+	out := legacy{typ: d.typ}
+	t := d.target
+	switch d.typ {
+	case DestinationChannel:
+		out.channel = &t
+	case DestinationPerson:
+		out.user = &t
+	case DestinationTeam:
+		out.team = &t
+	}
+	return out
+}
+
+// syncFirst copies a feed's first destination into its own destination
+// columns, which a server still running the code before 0078 reads. They
+// go in a later release, once no such server can be running.
+func syncFirst(ctx context.Context, tx pgx.Tx, feedID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE feeds f SET destination_type = d.type, channel_id = d.channel_id, user_id = d.user_id, team_id = d.team_id
+		FROM (SELECT type, channel_id, user_id, team_id FROM feed_destinations
+		      WHERE feed_id = $1 ORDER BY created_at, id LIMIT 1) d
+		WHERE f.id = $1`, feedID)
+	if err != nil {
+		return fmt.Errorf("record the first destination: %w", err)
+	}
+	return nil
+}
 
 const destinationFrom = `
 	FROM feed_destinations d
@@ -664,6 +709,12 @@ func (s *Service) RemoveDestination(ctx context.Context, a Actor, feedID, destID
 		if _, err := tx.Exec(ctx, `UPDATE feeds SET updated_at = NOW() WHERE id = $1`, feedID); err != nil {
 			return fmt.Errorf("update feed: %w", err)
 		}
+		if err := syncFirst(ctx, tx, feedID); err != nil {
+			return err
+		}
+		if err := s.becomePersonal(ctx, tx, feedID); err != nil {
+			return err
+		}
 		return s.auditDestination(ctx, tx, a, "feed.destination_removed", feedID, old, nil)
 	})
 	if err != nil {
@@ -673,6 +724,34 @@ func (s *Service) RemoveDestination(ctx context.Context, a Actor, feedID, destID
 		if err := s.archiveUnreached(ctx, feedID); err != nil {
 			s.logger.Error().Err(err).Str("feed", feedID.String()).Msg("archiving feed conversations failed")
 		}
+	}
+	return nil
+}
+
+// becomePersonal makes a feed left posting only to its maker a personal
+// feed, as one made that way is, so it counts towards their cap; past the
+// cap the removal is refused.
+func (s *Service) becomePersonal(ctx context.Context, tx pgx.Tx, feedID uuid.UUID) error {
+	var orgID, maker uuid.UUID
+	err := tx.QueryRow(ctx, `
+		SELECT f.org_id, f.created_by FROM feeds f
+		WHERE f.id = $1 AND NOT f.personal AND f.created_by IS NOT NULL
+		  AND (SELECT count(*) FROM feed_destinations d WHERE d.feed_id = f.id) = 1
+		  AND EXISTS (SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.user_id = f.created_by)`,
+		feedID).Scan(&orgID, &maker)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check for a personal feed: %w", err)
+	}
+	if err := s.checkPersonalCap(ctx, tx, orgID, maker); err != nil {
+		return apperrors.Field(apperrors.CodeValidation, "destination", fmt.Sprintf(
+			"That would leave a feed only to its maker, a personal feed, and they have %d already. "+
+				"Delete one of those first, or delete this feed.", maxPersonalFeeds))
+	}
+	if _, err := tx.Exec(ctx, `UPDATE feeds SET personal = TRUE WHERE id = $1`, feedID); err != nil {
+		return fmt.Errorf("make the feed personal: %w", err)
 	}
 	return nil
 }

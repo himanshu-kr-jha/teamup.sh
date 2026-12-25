@@ -81,6 +81,9 @@ type claimed struct {
 
 // deliverDue claims due deliveries, a round at a time, and delivers them.
 func (s *Service) deliverDue(ctx context.Context) error {
+	if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
+		s.logger.Error().Err(err).Msg("mending feeds and events of the previous version failed")
+	}
 	for ctx.Err() == nil {
 		batch, err := s.claim(ctx)
 		if err != nil {
@@ -268,10 +271,15 @@ func (s *Service) conversations(ctx context.Context, f *Feed, d *FeedDestination
 		return []uuid.UUID{inbox}, nil
 
 	case DestinationTeam:
+		// Of a GitHub or Bitbucket feed, only the members who can see its
+		// repository, as a person destination is checked.
 		rows, err := s.db.Query(ctx, `
 			SELECT u.id FROM team_members tm JOIN users u ON u.id = tm.user_id
+			JOIN feeds f ON f.id = $3
+			LEFT JOIN code_repositories cr ON cr.id = f.repository_id
 			WHERE tm.team_id = $1 AND u.org_id = $2 AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)
-			ORDER BY tm.joined_at, u.id`, d.TargetID, f.OrgID)
+			  AND NOT `+lostSight("u.id")+`
+			ORDER BY tm.joined_at, u.id`, d.TargetID, f.OrgID, f.ID)
 		if err != nil {
 			return nil, fmt.Errorf("team members: %w", err)
 		}

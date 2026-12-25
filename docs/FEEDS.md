@@ -187,8 +187,11 @@ Under Posts to, each feed lists its destinations, one line each, with that desti
   The new place gets events from then on; earlier events are not posted there.
 - Filters: change the filters of that destination only.
 - Remove: stop posting there.
-  Messages already posted stay; a removed person's or team's conversation with the feed is archived, and comes back if they are added again.
+  Messages already posted stay.
+  Removing a person or a team archives the conversation with the feed of each person it no longer reaches; anyone the feed still reaches another way, as a person or through another of its teams, keeps theirs.
+  An archived conversation opens again the next time the feed posts to that person.
   There is no Remove on a feed's only destination.
+  A feed left posting only to the person who made it becomes their personal feed and counts towards their 10; when they have 10 already, the removal is refused.
 
 A destination that is gone (its channel was archived or deleted, its person left, its team was deleted) stays on the list in amber with the reason, and nothing is posted there.
 Every other destination carries on.

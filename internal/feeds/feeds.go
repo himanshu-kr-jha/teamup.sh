@@ -668,10 +668,14 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		return nil, Secrets{}, fmt.Errorf("encode filters: %w", err)
 	}
 
+	// The feed's own destination columns hold its first destination, so a
+	// server still running the code before 0078 keeps working while the
+	// next one starts (design-destinations.md, section 2.3).
+	first := legacyColumns(dests[0])
 	var f *Feed
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if personal {
-			if err := s.checkPersonalCap(ctx, tx, a); err != nil {
+			if err := s.checkPersonalCap(ctx, tx, a.OrgID, a.UserID); err != nil {
 				return err
 			}
 		}
@@ -679,13 +683,14 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO feeds (org_id, name, source, project,
 				events, token_hash, token_hint, token_set_at, verify, verify_header, header_value_hash,
-				hmac_secret_sealed, created_by, connection_id, repository_id, dashboard_url, filters, personal)
+				hmac_secret_sealed, created_by, connection_id, repository_id, dashboard_url, filters, personal,
+				destination_type, channel_id, user_id, team_id)
 			VALUES ($1, $2, $12, $3, $4, $5, $6, CASE WHEN $5::bytea IS NULL THEN NULL ELSE NOW() END,
-				$7, $8, $9, $10, $11, $13, $14, $15, $16, $17)
+				$7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 			RETURNING id
 		`, a.OrgID, name, project, events, tokenHash, tokenHint(token),
 			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID), source, connectionID, repositoryID,
-			dashboard, filtersJSON, personal).Scan(&id); err != nil {
+			dashboard, filtersJSON, personal, first.typ, first.channel, first.user, first.team).Scan(&id); err != nil {
 			return fmt.Errorf("insert feed: %w", err)
 		}
 		for _, d := range dests {
@@ -715,16 +720,16 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 // checkPersonalCap refuses a personal feed past the cap. It holds a lock on
 // the person's personal feeds until the transaction ends, so creates at once
 // are counted one after another.
-func (s *Service) checkPersonalCap(ctx context.Context, tx pgx.Tx, a Actor) error {
+func (s *Service) checkPersonalCap(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		"feeds-personal:"+a.UserID.String()); err != nil {
+		"feeds-personal:"+userID.String()); err != nil {
 		return fmt.Errorf("lock personal feeds: %w", err)
 	}
 	var n int
 	if err := tx.QueryRow(ctx, `
 		SELECT count(*) FROM feeds f WHERE f.org_id = $1 AND f.personal
 		  AND EXISTS (SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.user_id = $2)`,
-		a.OrgID, a.UserID).Scan(&n); err != nil {
+		orgID, userID).Scan(&n); err != nil {
 		return fmt.Errorf("count personal feeds: %w", err)
 	}
 	if n >= maxPersonalFeeds {

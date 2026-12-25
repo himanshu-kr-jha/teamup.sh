@@ -212,6 +212,15 @@ describe("a feed's destinations on its row", () => {
     expect(feedsApi.removeDestination).toHaveBeenCalledWith('f1', 'd-c2');
   });
 
+  it('removing a team says its members keep the conversation only if the feed reaches them another way', async () => {
+    feedsApi.list.mockReturnValue(ok({ feeds: [three()] }));
+    const host = await render(<FeedsAdminTab />);
+    await click(host.querySelector('[aria-label="Remove Team Platform"]'));
+    const text = document.querySelector('[role="dialog"]')!.textContent!;
+    expect(text).toContain('unless the feed still reaches them another way');
+    expect(text).toContain('opens again the next time the feed posts to them');
+  });
+
   it('for a channel admin who does not manage the feed: only their own place, and nothing hidden is named', async () => {
     feedsApi.list.mockReturnValue(
       ok({

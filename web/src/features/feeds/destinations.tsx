@@ -311,7 +311,9 @@ function RemoveDestination({
       description={
         state.destination.type === 'channel'
           ? 'Messages it already posted there stay. The feed keeps its address and its other destinations.'
-          : 'Their conversation with the feed is archived. The feed keeps its address and its other destinations.'
+          : state.destination.type === 'team'
+            ? 'Its members\u2019 conversations with the feed are archived, unless the feed still reaches them another way; one opens again the next time the feed posts to them. The feed keeps its address and its other destinations.'
+            : 'Their conversation with the feed is archived, unless the feed still reaches them another way; it opens again the next time the feed posts to them. The feed keeps its address and its other destinations.'
       }
       submitLabel="Remove destination"
       destructive

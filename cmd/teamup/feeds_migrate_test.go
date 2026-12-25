@@ -215,8 +215,24 @@ func TestFeedDestinationsMigrationMovesEachFeedsDestinationAndGoesBack(t *testin
 	`).Scan(&dests, &deliveries, &pendingAttempts, &pendingError, &columns); err != nil {
 		t.Fatal(err)
 	}
-	if dests != 2 || deliveries != 2 || pendingAttempts != 3 || pendingError != "the database went away" || columns != 0 {
+	if dests != 2 || deliveries != 2 || pendingAttempts != 3 || pendingError != "the database went away" || columns != 4 {
 		t.Fatalf("up: %d destinations, %d deliveries, %d %q, %d old columns", dests, deliveries, pendingAttempts, pendingError, columns)
+	}
+	// The server before 0078 still runs while the next one starts: what it
+	// reads and writes still works.
+	var oldName string
+	if err := conn.QueryRow(ctx, `
+		SELECT c.name FROM feeds f LEFT JOIN channels c ON c.id = f.channel_id
+		WHERE f.id = '00000000-0000-0000-0000-0000000000f1' AND f.destination_type = 'channel'
+	`).Scan(&oldName); err != nil || oldName != "devteam" {
+		t.Errorf("the old server reads a feed's destination: %q %v", oldName, err)
+	}
+	if _, err := conn.Exec(ctx, `
+		INSERT INTO feeds (id, org_id, name, destination_type, channel_id, token_hash)
+		VALUES ('00000000-0000-0000-0000-0000000000f3', '00000000-0000-0000-0000-0000000000a1', 'Old', 'channel',
+		        '00000000-0000-0000-0000-0000000000c2', '\x03')
+	`); err != nil {
+		t.Errorf("the old server makes a feed: %v", err)
 	}
 	var destFilters string
 	if err := conn.QueryRow(ctx, `

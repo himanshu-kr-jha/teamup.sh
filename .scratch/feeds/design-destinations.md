@@ -78,21 +78,29 @@ The primary key is the idempotency: an event is delivered to a destination once.
 3. Every event that was `pending`, `delivered` or `failed` gets its delivery to that destination, with the event's state, attempts, next attempt, last error, received and delivered times.
    So an event waiting for a retry at migration time is retried on the same schedule, and Last events shows each old event's destination.
    A `skipped` event was never to be delivered and gets none.
-4. Drop `feeds_personal_check`, `idx_feeds_personal`, `idx_feeds_channel`, `idx_feeds_user`, `idx_feeds_team`, then the columns `destination_type`, `channel_id`, `user_id` and `team_id`; their checks go with them.
-
-Dropping is safe: TeamUp runs on one server and migrates on start, so no older copy of the code reads the columns afterwards, and nothing outside `internal/feeds` read them.
-Keeping them in sync would leave two places saying where a feed posts, and a check (`num_nonnulls = 1`) that cannot describe several.
+4. The feed's own columns `destination_type`, `channel_id`, `user_id` and `team_id` stay, with their checks, holding its first destination (section 2.3).
 
 Behaviour is identical for every existing feed: one destination, the same messages (message ids are still made from the event and the conversation), the same retries, the same states.
 
 ### 2.2 Down
 
-1. Add the four columns back, nullable.
-2. Each feed takes its first destination (oldest, then lowest id); a feed with none is deleted.
+1. Each feed's own columns are set from its first destination (oldest, then lowest id) once more.
    Any other destinations are lost: the old schema cannot hold them.
-3. A pending event keeps waiting: its `next_attempt_at` becomes its earliest pending delivery's.
-4. Set `destination_type NOT NULL`, put back the checks (named this time), `feeds_personal_check` and the indexes.
-5. Drop `feed_deliveries` and `feed_destinations`.
+2. A pending event keeps waiting: its `next_attempt_at` becomes its earliest pending delivery's.
+3. Drop `feed_deliveries` and `feed_destinations`.
+
+### 2.3 Expand now, contract later
+
+The migration runs while the server before it still serves: with docker compose, `migrate` is its own service that finishes before the new `teamup` container replaces the old one, and Helm runs a pre-upgrade Job and then a rolling update of two replicas.
+That old server reads and writes a feed's destination in the feed's own columns, so 0078 keeps them, and the new code keeps them holding the feed's first destination: Create writes them, and removing a destination moves them to the next (`syncFirst`).
+What the old server does in that window, the new one mends before each round of delivery (`reconcile`, done again it does nothing):
+
+- A feed it made has its destination only in its own columns: it gets its row in `feed_destinations`.
+- An event it took (or committed after 0078 copied the deliveries) has no delivery: it gets one to each destination, its destination filters applied, under a lock on the event so two servers do it once.
+
+An event the old worker posts and the new one then delivers too is posted once, as message ids come from the event and the conversation.
+
+The next step, in a later release once no server before 0078 can be running: a migration that drops `feeds_personal_check`, `idx_feeds_personal`, `idx_feeds_channel`, `idx_feeds_user`, `idx_feeds_team` and the four columns, with `syncFirst` and the feed-columns half of `reconcile` removed in the same change.
 
 `cmd/teamup/feeds_migrate_test.go` takes a feed with an event delivered and one pending through up, checks the rows, adds a second destination, goes down, and checks the first destination and the pending event are back.
 
@@ -122,6 +130,7 @@ At most 20 destinations per feed.
 Anybody who may manage the feed; the owner or an admin of that destination's channel, for their own channel; and the person of a person destination, for themselves.
 A feed keeps at least one destination: removing the last is refused with "A feed posts somewhere: add another destination first, or delete the feed."
 Changing a destination's own filters follows the same rule as removing it.
+A feed left posting only to its maker becomes a personal feed, as one made that way is, and counts towards their 10; when they have 10 already, the removal is refused, so the cap cannot be gone round.
 
 ### 3.4 Seeing a feed
 
@@ -135,6 +144,7 @@ A viewer who may not manage the feed sees no address, events, secrets or test bu
 `noAccessColumn` moves to the destination: for each person destination of a GitHub or Bitbucket feed, whose person holds no role with `*` or `channels.all`, the repository must be public, or private with a live grant to its project; a feed of every repository never passes.
 An event to such a destination is `skipped` there with "You no longer have access to this repository; nothing is posted.", and is still delivered to the feed's other destinations.
 The feed JSON's `noAccess` is true when any of its person destinations has lost access, and each destination carries its own `noAccess`.
+A team destination of such a feed is checked the same way for each member: a member who has lost access gets nothing through the team either.
 
 ### 3.6 Audit
 
@@ -279,12 +289,14 @@ deliveries: Array<{
 - Playwright `meetings.y-feeddestinations.spec.ts`: one feed into two channels and a team, a filter on one destination, a destination added later with the URL unchanged, one removed; screenshots light and dark at 1280 and 390.
 - `docs/FEEDS.md`: a verified example of one feed into two channels, one with a filter of its own.
 
-## 8. Assumed, owner to confirm
+## 8. Owner's answers (25 December 2026)
+
+The owner kept every choice as built:
 
 1. A feed is managed in full only by somebody who could have made all of its destinations; adding a team to a channel admin's feed makes it an organization admin's to manage, and the channel admin keeps their own channel's filters and remove button.
 2. A personal feed stays single: nobody adds destinations to it, organization admins included; they make an organization feed instead.
 3. The person of a person destination may remove themselves from a feed they do not manage, unless they are its last destination.
-4. A destination that is gone (channel archived or deleted, person deactivated, team deleted) is kept and disabled rather than removed: its events fail there at once as before, it is shown in amber with a remove button, and it posts again if its target comes back.
+4. A destination that is gone (channel archived or deleted, person deactivated, team deleted) is kept and paused rather than removed: its events fail there at once as before, it is shown in amber with a remove button, and it posts again if its target comes back.
 5. A destination added later receives only events that arrive after it; nothing already received is posted to it.
 6. People and team names are shown to any channel admin looking at a feed in their channel; private channels are named only to their members.
 7. At most 20 destinations per feed.

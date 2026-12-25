@@ -99,7 +99,8 @@ func seedFeed(t *testing.T, pool *pgxpool.Pool, org *testsupport.Org, channelID 
 	t.Helper()
 	var id uuid.UUID
 	if err := pool.QueryRow(context.Background(), `
-		WITH f AS (INSERT INTO feeds (org_id, name, token_hash) VALUES ($1, $2, $4) RETURNING id, org_id)
+		WITH f AS (INSERT INTO feeds (org_id, name, destination_type, channel_id, token_hash)
+		           VALUES ($1, $2, 'channel', $3, $4) RETURNING id, org_id)
 		INSERT INTO feed_destinations (org_id, feed_id, type, channel_id) SELECT org_id, id, 'channel', $3 FROM f
 		RETURNING feed_id
 	`, org.ID, name, channelID, []byte(uuid.NewString())).Scan(&id); err != nil {

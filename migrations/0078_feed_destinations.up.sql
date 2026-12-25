@@ -1,7 +1,7 @@
 -- One feed, several destinations, editable later. See
 -- .scratch/feeds/design-destinations.md.
 --
--- Where a feed posts moves out of the feed into feed_destinations, one row
+-- Where a feed posts moves into feed_destinations, one row
 -- per channel, person or team, each with optional filters of its own on top
 -- of the feed's. One event is delivered to each destination on its own:
 -- feed_deliveries is what the worker claims, retries and gives up, and the
@@ -68,13 +68,7 @@ SELECT e.id, d.id, e.feed_id, e.state, e.attempts, e.next_attempt_at, e.last_err
 FROM feed_events e JOIN feed_destinations d ON d.feed_id = e.feed_id
 WHERE e.state IN ('pending', 'delivered', 'failed');
 
--- The feed no longer says where it posts. Its checks on these columns go with them.
-DROP INDEX IF EXISTS idx_feeds_personal;
-ALTER TABLE feeds DROP CONSTRAINT IF EXISTS feeds_personal_check;
-DROP INDEX IF EXISTS idx_feeds_channel;
-DROP INDEX IF EXISTS idx_feeds_user;
-DROP INDEX IF EXISTS idx_feeds_team;
-ALTER TABLE feeds DROP COLUMN IF EXISTS destination_type;
-ALTER TABLE feeds DROP COLUMN IF EXISTS channel_id;
-ALTER TABLE feeds DROP COLUMN IF EXISTS user_id;
-ALTER TABLE feeds DROP COLUMN IF EXISTS team_id;
+-- The feed's own destination columns stay, holding its first destination,
+-- for the server still running the code before this while the next one
+-- starts: the migration runs before the old server is replaced. They are
+-- dropped in a later release (design-destinations.md, section 2.3).
