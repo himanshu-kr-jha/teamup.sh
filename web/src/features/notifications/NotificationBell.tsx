@@ -17,6 +17,7 @@ import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { refreshTasksFor } from '@/features/tasks/liveQuery';
 import { dayLabelKey } from '@/features/calendar/layout';
 import { sharedNotificationPath } from '@/features/drive/sharing';
+import { feedAlertPath } from '@/features/feeds/alertLink';
 
 interface NotificationItem {
   id: string;
@@ -91,7 +92,10 @@ export function NotificationBell() {
     const channelId = n.data?.channelId;
     // Something shared, or a folder handed over, opens in Drive.
     const drivePath = n.type === 'drive.shared' || n.type === 'drive.handover' ? sharedNotificationPath(n.data) : null;
+    // A feed's alert from a change's thread opens there.
+    const feedPath = feedAlertPath(n);
     if (taskId) navigate(`/tasks/${taskId}`);
+    else if (feedPath) navigate(feedPath);
     else if (channelId) navigate(`/chat/${channelId}`);
     else if (n.type.startsWith('meeting.')) navigate(calendarLink(n.data?.startsAt));
     else if (n.type === 'call.knock' && n.data?.callId) navigate(`/calls/${n.data.callId}`);

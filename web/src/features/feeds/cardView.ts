@@ -18,6 +18,8 @@ export interface CardView {
   rows: CardRow[];
   text?: string;
   url?: string;
+  /** On a change thread's first message: the title of the event that decided its badge, when not its own. */
+  latest?: string;
 }
 
 const KINDS: FeedCardKind[] = ['build', 'image', 'deploy', 'pull', 'push', 'plain'];
@@ -36,6 +38,27 @@ const STATUS_LABEL: Record<FeedStatus, string> = {
 const SEVERITY_ORDER = ['Critical', 'High', 'Medium', 'Low', 'None', 'Unknown'];
 
 const isRollback = (card: FeedCardData) => card.event.startsWith('rollback.');
+
+/** A change thread's badge, by its stage. */
+const STAGE_LABEL: Record<string, string> = {
+  pending: 'Pending',
+  built: 'Built',
+  scanned: 'Scanned',
+  deployed: 'Deployed',
+  rolled_back: 'Rolled back',
+  failed: 'Failed',
+  merged: 'Merged',
+  closed: 'Closed',
+};
+
+/** The badge a change's thread has got to, or null for a card that is not a thread's first message. */
+function changeBadge(card: FeedCardData): { tone: CardTone; label: string } | null {
+  const change = card.change;
+  if (!change) return null;
+  const tone: CardTone = change.stage === 'rolled_back' ? 'rollback' : STATUS_LABEL[change.status] ? change.status : 'info';
+  const label = STAGE_LABEL[change.stage] ?? STATUS_LABEL[change.status] ?? 'Info';
+  return { tone, label };
+}
 
 export function cardTone(card: FeedCardData): CardTone {
   if (isRollback(card) && card.status !== 'failure') return 'rollback';
@@ -224,7 +247,8 @@ function safeUrl(url: string | undefined): string | undefined {
 export function viewOf(card: FeedCardData): CardView {
   // A later stage's kind, or version, falls back to the plain card.
   const kind: FeedCardKind = card.v === 1 && KINDS.includes(card.kind) ? card.kind : 'plain';
-  const tone = cardTone(card);
+  const change = changeBadge(card);
+  const tone = change?.tone ?? cardTone(card);
   const rows =
     kind === 'build'
       ? buildRows(card)
@@ -240,8 +264,9 @@ export function viewOf(card: FeedCardData): CardView {
   return {
     kind,
     tone,
-    statusLabel:
-      tone === 'rollback'
+    statusLabel: change
+      ? change.label
+      : tone === 'rollback'
         ? 'Rolled back'
         : (kind === 'pull' && pullLabel(card)) ||
           (kind === 'push' && card.status === 'info' && 'Pushed') ||
@@ -253,6 +278,10 @@ export function viewOf(card: FeedCardData): CardView {
     // A replication's text is its counts, which the Artifacts row already says.
     text: card.text && !rows.some((r) => r.label === 'Artifacts' && r.value === card.text) ? card.text : undefined,
     url: safeUrl(card.url),
+    latest:
+      card.change && !(card.change.event === card.event && card.change.title === card.title)
+        ? card.change.title || undefined
+        : undefined,
   };
 }
 

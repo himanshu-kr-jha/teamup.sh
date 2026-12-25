@@ -165,6 +165,28 @@ export interface FeedCardData {
    * commit, else "version:<project>@<version>" when both, else "".
    */
   changeKey: string;
+  /** On a change thread's first message, once a second event joined: where the change has got to. */
+  change?: FeedChange;
+}
+
+/** A change's stages; a later version may add more, drawn by their status. */
+export type FeedChangeStage =
+  | 'pending'
+  | 'built'
+  | 'scanned'
+  | 'deployed'
+  | 'rolled_back'
+  | 'failed'
+  | 'merged'
+  | 'closed';
+
+/** The badge of a change's thread (.scratch/feeds/design-stage-3.md, section 3). */
+export interface FeedChange {
+  stage: FeedChangeStage | string;
+  status: FeedStatus; // the badge's colour
+  event: string; // the event that decided it
+  title: string; // that event's title
+  at: string; // when it happened, RFC 3339
 }
 
 /** What a bot message carries beside an ordinary message's fields (section 5.4). */

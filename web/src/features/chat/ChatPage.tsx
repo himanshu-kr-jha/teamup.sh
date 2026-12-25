@@ -90,6 +90,7 @@ import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
 import { FeedCard } from '@/features/feeds/FeedCard';
 import { authorKey, botActions, isBotMessage } from '@/features/feeds/botMessage';
+import { watchCardUpdates } from '@/features/feeds/liveCard';
 import type { BotAuthor, FeedCardData } from '@/features/feeds/types';
 import { PERMS, can } from '@/shared/permissions';
 
@@ -974,9 +975,12 @@ export function ChatPage() {
       if (!messageId) return;
       patchMessage(messageId, (m) => applyDelete(m, new Date().toISOString()));
     });
+    // A change's thread moving its first message's badge on.
+    const stopCards = watchCardUpdates<Message>(on, patchMessage);
     return () => {
       stopEdits();
       stopDeletes();
+      stopCards();
     };
   }, [on, patchMessage]);
 
@@ -1657,8 +1661,10 @@ export function ChatPage() {
                           start: () => startSelecting(msg),
                           toggle: () => toggleSelected(msg),
                         }}
-                        // A feed's conversation is read-only, so there is nothing to reply to.
-                        onOpenThread={isFeedConversation ? undefined : () => setOpenThreadId(threadIdOf(msg))}
+                        // A feed's conversation is read-only: its threads, a change's later
+                        // events, open to be read, and nothing is replied in them.
+                        onOpenThread={() => setOpenThreadId(threadIdOf(msg))}
+                        readOnlyThread={isFeedConversation}
                         onToggleReaction={toggleReaction}
                         onPatch={patchMessage}
                         found={foundIds.includes(msg.id)}
@@ -2037,7 +2043,7 @@ export function ChatPage() {
             onToggleReaction={toggleReaction}
             onPatch={patchMessage}
             canDeleteBot={canDeleteBot}
-            onSend={(content) => sendReply(openThreadId, content)}
+            onSend={isFeedConversation ? undefined : (content) => sendReply(openThreadId, content)}
             onClose={() => {
               setOpenThreadId(null);
               setFoundReplyId(null);
@@ -2157,12 +2163,15 @@ export function MessageBubble({
   currentUserId,
   nameOf,
   onOpenThread,
+  readOnlyThread = false,
   onToggleReaction,
   onPatch,
   selection,
   found = false,
   canDeleteBot = false,
 }: {
+  /** In a read-only conversation its thread opens to be read, and is not offered to reply in. */
+  readOnlyThread?: boolean;
   /** Whether the viewer administers this conversation, and so may delete what a feed posted. */
   canDeleteBot?: boolean;
   /** Found by search or linked to: lit for a few seconds, and focusable so it is announced. */
@@ -2361,7 +2370,7 @@ export function MessageBubble({
                   setEditing(true);
                 }}
                 onDelete={remove}
-                onReply={onOpenThread}
+                onReply={readOnlyThread ? undefined : onOpenThread}
                 onShowReads={() => setShowingReads(true)}
                 content={message.content}
                 attachments={message.attachments}
@@ -2473,7 +2482,7 @@ export function MessageBubble({
                 // conversation, with none of the three-minute window of a person's own.
                 canDelete={bot ? botActions(canDeleteBot).canDelete : false}
                 onDelete={bot && canDeleteBot ? remove : undefined}
-                onReply={onOpenThread}
+                onReply={readOnlyThread ? undefined : onOpenThread}
                 onShowReads={() => setShowingReads(true)}
                 content={message.content}
                 attachments={message.attachments}
@@ -2868,7 +2877,8 @@ function ThreadPanel({
   nameOf: (userId: string) => string | undefined;
   onToggleReaction: (messageId: string, emoji: string, current: ReactionMap | undefined) => void;
   onPatch: (messageId: string, update: (message: Message) => Message) => void;
-  onSend: (content: string) => void;
+  /** Absent in a feed's own conversation: its threads are a change's later events, and only read. */
+  onSend?: (content: string) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState('');
@@ -2878,7 +2888,7 @@ function ThreadPanel({
   const suggestions = useWordSuggestions(replyRef, draft, setDraft);
   useEffect(() => {
     // A thread opened at a found reply leaves the focus on that reply.
-    if (!typesOnOpen() || foundId) return;
+    if (!typesOnOpen() || foundId || !onSend) return;
     return focusWhenFree(() => replyRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootId]);
@@ -2939,7 +2949,7 @@ function ThreadPanel({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
+    if (!draft.trim() || !onSend) return;
     onSend(draft.trimEnd());
     setDraft('');
   };
@@ -3020,32 +3030,38 @@ function ThreadPanel({
         )}
       </div>
 
-      <form onSubmit={submit} className="relative shrink-0 border-t border-border p-4">
-        <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-4 right-4" />
-        <div className="flex items-end gap-2">
-          <FormattedTextarea
-            value={draft}
-            onValueChange={setDraft}
-            placeholder="Reply…"
-            aria-label="Reply in thread"
-            ref={replyRef}
-            className="min-h-10 py-2"
-            onTyped={suggestions.onType}
-            onSelect={(e) => suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
-            onBlur={suggestions.close}
-            onKeyDown={(e) => {
-              if (suggestions.onKey(e)) return;
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit(e);
-              }
-            }}
-          />
-          <Button type="submit" size="icon" disabled={!draft.trim()} className="shrink-0" aria-label="Send reply">
-            <Send className="h-5 w-5" />
-          </Button>
-        </div>
-      </form>
+      {onSend ? (
+        <form onSubmit={submit} className="relative shrink-0 border-t border-border p-4">
+          <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-4 right-4" />
+          <div className="flex items-end gap-2">
+            <FormattedTextarea
+              value={draft}
+              onValueChange={setDraft}
+              placeholder="Reply…"
+              aria-label="Reply in thread"
+              ref={replyRef}
+              className="min-h-10 py-2"
+              onTyped={suggestions.onType}
+              onSelect={(e) => suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
+              onBlur={suggestions.close}
+              onKeyDown={(e) => {
+                if (suggestions.onKey(e)) return;
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit(e);
+                }
+              }}
+            />
+            <Button type="submit" size="icon" disabled={!draft.trim()} className="shrink-0" aria-label="Send reply">
+              <Send className="h-5 w-5" />
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="shrink-0 border-t border-border p-4 text-sm text-muted-foreground">
+          Later events of this change appear here.
+        </p>
+      )}
     </aside>
   );
 }

@@ -363,3 +363,55 @@ describe('richer build and image cards', () => {
     expect(viewOf({ ...base, kind: 'image', text: 'Copied by hand', replication: { succeeded: 2 } }).text).toBe('Copied by hand');
   });
 });
+
+describe('a change thread’s first message', () => {
+  const pull: FeedCardData = {
+    ...base,
+    kind: 'pull',
+    source: 'github',
+    event: 'pull.opened',
+    status: 'running',
+    title: '#12 Faster invoices',
+    code: { provider: 'github', repository: 'acme/billing-api', number: 12 },
+  };
+  const at = '2026-12-25T10:05:00Z';
+  const changed = (stage: string, status: FeedStatus, title = 'x', event = 'build.done'): FeedCardData => ({
+    ...pull,
+    change: { stage, status, event, title, at },
+  });
+
+  it('keeps its own badge until the change moves', () => {
+    const view = viewOf(pull);
+    expect(view.statusLabel).toBe('Open');
+    expect(view.latest).toBeUndefined();
+  });
+
+  it.each([
+    ['pending', 'pending', 'Pending', 'pending'],
+    ['built', 'success', 'Built', 'success'],
+    ['scanned', 'success', 'Scanned', 'success'],
+    ['scanned', 'warning', 'Scanned', 'warning'],
+    ['deployed', 'success', 'Deployed', 'success'],
+    ['rolled_back', 'success', 'Rolled back', 'rollback'],
+    ['failed', 'failure', 'Failed', 'failure'],
+    ['merged', 'success', 'Merged', 'success'],
+    ['closed', 'cancelled', 'Closed', 'cancelled'],
+  ] as const)('shows the change at %s (%s) as %s', (stage, status, label, tone) => {
+    const view = viewOf(changed(stage, status));
+    expect(view.statusLabel).toBe(label);
+    expect(view.tone).toBe(tone);
+  });
+
+  it('says which event decided it, unless that is itself', () => {
+    expect(viewOf(changed('failed', 'failure', 'build-and-push failed', 'build.failed')).latest).toBe(
+      'build-and-push failed'
+    );
+    expect(viewOf(changed('merged', 'success', '#12 Faster invoices', 'pull.opened')).latest).toBeUndefined();
+  });
+
+  it('reads a stage a later version adds by its colour', () => {
+    const view = viewOf(changed('verified', 'success'));
+    expect(view.statusLabel).toBe('Succeeded');
+    expect(view.tone).toBe('success');
+  });
+});

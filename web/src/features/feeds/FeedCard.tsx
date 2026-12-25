@@ -62,6 +62,7 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
       data-kind={card.kind}
       data-status={card.status}
       data-event={card.event}
+      data-change={card.change?.stage}
       className={cn(
         'w-full min-w-0 rounded-lg border border-l-4 border-border bg-card px-3 py-2.5 text-sm text-card-foreground shadow-sm',
         tone.edge
@@ -80,6 +81,11 @@ export function FeedCard({ card, messageAt }: { card: FeedCardData; messageAt?: 
           {view.project && <span className="font-bold">{view.project}: </span>}
           {view.title}
         </p>
+        {view.latest && (
+          <p data-testid="feed-card-latest" className="break-anywhere mt-0.5 text-xs text-muted-foreground">
+            Latest: {view.latest}
+          </p>
+        )}
       </div>
 
       {view.rows.length > 0 && (
