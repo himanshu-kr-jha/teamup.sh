@@ -214,7 +214,9 @@ The message's `content`, its plain summary, stays the first event's.
 - Playwright `meetings.y-feeds.spec.ts`: a change's events into a channel make one thread whose root's badge moves live, without a reload, to Failed and then Deployed; screenshots in light and dark at 1280 and 390.
   The screenshots are `screens/thread-root-*`, `thread-open-*`, `thread-open-end-*` and `thread-feed-conversation-*`, and the stage 1 and 2 card screenshots now show their changes as threads.
 
-## Assumed, owner to confirm
+## Owner's answers (25 December 2026)
+
+All eight stand as built.
 
 1. A change stays open for joining for 14 days after its last event.
 2. When steps disagree the badge shows a failure or a rollback until that step moves again or a later stage of the change succeeds; otherwise the latest step (section 3).
@@ -224,3 +226,5 @@ The message's `content`, its plain summary, stays the first event's.
 6. Threads are per conversation and across feeds: every feed posting into one channel shares its threads there.
 7. A root alone keeps its own badge; the change badge appears when the second event joins.
 8. In a person's own feed conversation threads can be opened and read, and still not replied to.
+
+Feed cards show their time in their own footer, also as built.
