@@ -156,6 +156,15 @@ export function FeedManager({
                     </span>
                   )}
                 </p>
+                {feed.noAccess && (
+                  <p
+                    role="status"
+                    className="text-xs font-semibold text-amber-700 dark:text-amber-400"
+                    data-testid="feed-no-access"
+                  >
+                    You no longer have access to this repository; nothing is posted.
+                  </p>
+                )}
                 {feed.project && <p className="break-anywhere text-xs text-muted-foreground">Project {feed.project}</p>}
                 {filterSummary(feed.filters) && (
                   <p className="break-anywhere text-xs text-muted-foreground" data-testid="feed-filters">

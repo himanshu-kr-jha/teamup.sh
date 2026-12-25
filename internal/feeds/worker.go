@@ -137,10 +137,19 @@ func (s *Service) claim(ctx context.Context) ([]claimed, error) {
 	return out, nil
 }
 
+// errNoAccess is why a member's own code feed skips an event.
+const errNoAccess = "You no longer have access to this repository; nothing is posted."
+
 // permanent is a failure no retry can mend: the destination is gone.
 type permanent struct{ reason string }
 
 func (p permanent) Error() string { return p.reason }
+
+// skip is an event that is not to be posted, and is no failure: it is
+// stored as skipped, with why.
+type skip struct{ reason string }
+
+func (s skip) Error() string { return s.reason }
 
 // deliver posts one event everywhere it goes, and records how that went.
 func (s *Service) deliver(ctx context.Context, e claimed) {
@@ -153,7 +162,12 @@ func (s *Service) deliver(ctx context.Context, e claimed) {
 	}
 	log := s.logger.With().Str("feed", e.feedID.String()).Str("event", e.id.String()).Logger()
 	var p permanent
+	var sk skip
 	switch {
+	case errors.As(err, &sk):
+		log.Info().Str("reason", sk.reason).Msg("feed event skipped")
+		_, err = s.db.Exec(ctx, `UPDATE feed_events SET state = 'skipped', last_error = $2 WHERE id = $1`,
+			e.id, cut(sk.reason, maxError))
 	case err == nil:
 		_, err = s.db.Exec(ctx, `
 			UPDATE feed_events SET state = 'delivered', delivered_at = NOW(), last_error = ''
@@ -233,6 +247,11 @@ func (s *Service) conversations(ctx context.Context, f *Feed) ([]uuid.UUID, erro
 		return []uuid.UUID{f.Destination.ID}, nil
 
 	case DestinationPerson:
+		// A member's own code feed follows a repository only while they
+		// can see it, checked as the feed was loaded for this delivery.
+		if f.NoAccess {
+			return nil, skip{errNoAccess}
+		}
 		var active bool
 		err := s.db.QueryRow(ctx, `
 			SELECT u.deleted_at IS NULL AND COALESCE(u.is_active, true) FROM users u WHERE u.id = $1

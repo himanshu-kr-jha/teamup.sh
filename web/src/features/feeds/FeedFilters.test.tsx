@@ -40,6 +40,7 @@ const feed = (over: Partial<Feed> = {}): Feed => ({
   failedCount: 0,
   repository: null,
   dashboardUrl: '',
+  noAccess: false,
   ...over,
 });
 
@@ -147,6 +148,24 @@ describe('My feeds', () => {
     await click(byText('button', 'Delete', host));
     await click(byText('button', 'Delete feed', document.body));
     expect(feedsApi.remove).toHaveBeenCalledWith('f1');
+  });
+
+  it('warns plainly on a feed of a repository the person can no longer see', async () => {
+    const repository = { id: 'r1', name: 'acme/billing', private: true, present: true };
+    feedsApi.mine.mockReturnValue(
+      ok({
+        feeds: [
+          feed({ id: 'f1', name: 'Lost', source: 'github', personal: true, urlHint: '', repository, noAccess: true }),
+          feed({ id: 'f2', name: 'Fine', source: 'github', personal: true, urlHint: '', repository }),
+        ],
+      })
+    );
+    const host = await render(<MyFeeds />);
+    const rows = host.querySelectorAll('[data-testid="feed-row"]');
+    expect(rows[0].querySelector('[data-testid="feed-no-access"]')?.textContent).toBe(
+      'You no longer have access to this repository; nothing is posted.'
+    );
+    expect(rows[1].querySelector('[data-testid="feed-no-access"]')).toBeNull();
   });
 
   const pickSource = async (label: string) => {

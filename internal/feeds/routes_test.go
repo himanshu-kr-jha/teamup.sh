@@ -68,7 +68,7 @@ func checkFeed(t *testing.T, v any) map[string]any {
 	if !ok {
 		t.Fatalf("feed: %v", v)
 	}
-	if got := keys(f); got != "createdAt,createdBy,dashboardUrl,destination,events,failedCount,filters,id,lastEventAt,name,personal,project,repository,source,updatedAt,urlHint,verify" {
+	if got := keys(f); got != "createdAt,createdBy,dashboardUrl,destination,events,failedCount,filters,id,lastEventAt,name,noAccess,personal,project,repository,source,updatedAt,urlHint,verify" {
 		t.Errorf("feed fields: %s", got)
 	}
 	if keys(f["destination"].(map[string]any)) != "id,name,type" {

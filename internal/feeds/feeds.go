@@ -156,6 +156,10 @@ type Feed struct {
 	// DashboardURL is Tekton Dashboard's address, for links on events that
 	// carry none. '' when unset.
 	DashboardURL string `json:"dashboardUrl"`
+	// NoAccess is true for a member's own GitHub or Bitbucket feed whose
+	// person can no longer see its repository: its events are skipped
+	// until they can again.
+	NoAccess bool `json:"noAccess"`
 
 	connectionID *uuid.UUID
 	headerHash   []byte
@@ -243,7 +247,22 @@ const feedColumns = `
 	f.created_by, cu.name, f.created_at, f.updated_at, f.last_event_at,
 	(SELECT count(*) FROM feed_events e
 	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days'),
-	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present`
+	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present,
+	` + noAccessColumn
+
+// noAccessColumn says whether a member's own GitHub or Bitbucket feed has
+// lost sight of its repository, as it is now: the person holds no role that
+// administers the organization (as Actor.OrgAdmin reads it), and the
+// repository is private without a live grant to its project, or the feed
+// reads every repository. Read with the feed, so delivery checks it at no
+// extra query.
+const noAccessColumn = `(f.personal AND f.source IN ('github', 'bitbucket')
+	AND NOT EXISTS (
+		SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+		WHERE ur.user_id = f.user_id AND (ro.permissions ? '*' OR ro.permissions ? 'channels.all'))
+	AND NOT COALESCE(NOT cr.private OR EXISTS (
+		SELECT 1 FROM project_access_grants g
+		WHERE g.project_id = cr.project_id AND g.user_id = f.user_id AND g.revoked_at IS NULL), false))`
 
 const feedFrom = `
 	FROM feeds f
@@ -269,7 +288,7 @@ func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
 		&f.Destination.ID, &f.Destination.Name,
 		&f.Events, &filters, &f.Personal, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
 		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount,
-		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present)
+		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present, &f.NoAccess)
 	if err != nil {
 		return nil, err
 	}
