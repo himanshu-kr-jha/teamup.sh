@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { LeaveBalances } from '@/features/leave/LeavePage';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Bell, Shield, Palette, Loader2, Save, Monitor, HardDrive } from 'lucide-react';
+import { User, Bell, Shield, Palette, Loader2, Save, Monitor, HardDrive, KeyRound } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -25,6 +25,7 @@ import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
 import { MyFeeds } from '@/features/feeds/MyFeeds';
+import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
@@ -40,9 +41,10 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   // The cheat sheet links straight to Appearance, where the shortcuts switch is.
   // The storage banner and an upload refused for space link straight to Storage.
+  // A key's expiry warning links straight to API keys.
   const [params] = useSearchParams();
   const askedFor = params.get('tab');
-  const asked = askedFor === 'appearance' || askedFor === 'storage' ? askedFor : null;
+  const asked = askedFor === 'appearance' || askedFor === 'storage' || askedFor === 'api-keys' ? askedFor : null;
   const [activeTab, setActiveTab] = useState(() => asked ?? 'profile');
   // Followed from the cheat sheet or a banner while already here, too.
   useEffect(() => {
@@ -105,6 +107,7 @@ export function SettingsPage() {
           <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
           <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>
           <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>
+          <TabsTrigger value="api-keys"><KeyRound className="mr-2 h-4 w-4" />API keys</TabsTrigger>
         </ScrollTabsList>
         </div>
 
@@ -182,6 +185,10 @@ export function SettingsPage() {
 
         <TabsContent value="storage" className="p-4 md:p-6 space-y-6 max-w-2xl">
           <StorageCard />
+        </TabsContent>
+
+        <TabsContent value="api-keys" className="p-4 md:p-6 space-y-6 max-w-2xl">
+          <ApiKeysSettings />
         </TabsContent>
 
         <TabsContent value="appearance" className="p-4 md:p-6 space-y-6 max-w-2xl">

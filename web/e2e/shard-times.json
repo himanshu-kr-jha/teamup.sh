@@ -5,6 +5,7 @@
  "dashboard.y-scrumorder.spec.ts": 10,
  "meetings.spec.ts": 281,
  "meetings.y-addpeople.spec.ts": 14,
+ "meetings.y-apikeys.spec.ts": 25,
  "meetings.y-attendancerules.spec.ts": 15,
  "meetings.y-avatars.spec.ts": 4,
  "meetings.y-bgfreeze.spec.ts": 101,

@@ -74,10 +74,11 @@ func (s *Service) moveByCode(ctx context.Context, orgID, taskID uuid.UUID, to, s
 	`, taskID, to); err != nil {
 		return false, fmt.Errorf("move task: %w", err)
 	}
+	keyID, keyName := viaKey(ctx)
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, source, created_at)
-		VALUES (gen_random_uuid(), $1, $2, 'status', $3, $4, $5, NOW())
-	`, taskID, actor, from, to, source); err != nil {
+		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, source, api_key_id, api_key_name, created_at)
+		VALUES (gen_random_uuid(), $1, $2, 'status', $3, $4, $5, $6, $7, NOW())
+	`, taskID, actor, from, to, source, keyID, keyName); err != nil {
 		return false, fmt.Errorf("record move: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -147,10 +148,11 @@ func (s *Service) MoveToProject(ctx context.Context, orgID, taskID, actorID, pro
 		return nil, fmt.Errorf("move task: %w", err)
 	}
 	// Read as "moved it to Photon as PHO-31, was TASK-7".
+	keyID, keyName := viaKey(ctx)
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, created_at)
-		VALUES (gen_random_uuid(), $1, $2, 'project', $3, $4, NOW())
-	`, taskID, actorID, oldKey, projectName+" as "+newKey); err != nil {
+		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, api_key_id, api_key_name, created_at)
+		VALUES (gen_random_uuid(), $1, $2, 'project', $3, $4, $5, $6, NOW())
+	`, taskID, actorID, oldKey, projectName+" as "+newKey, keyID, keyName); err != nil {
 		return nil, fmt.Errorf("record move: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
