@@ -38,8 +38,8 @@ type tektonRun struct {
 			Reason  string `json:"reason"`
 			Message string `json:"message"`
 		} `json:"conditions"`
-		StartTime      *time.Time `json:"startTime"`
-		CompletionTime *time.Time `json:"completionTime"`
+		StartTime      *time.Time   `json:"startTime"`
+		CompletionTime *time.Time   `json:"completionTime"`
 		Steps          []tektonStep `json:"steps"`
 		// TaskRuns is how a PipelineRun reported its tasks before Tekton
 		// moved to childReferences (the "full" embedded status).

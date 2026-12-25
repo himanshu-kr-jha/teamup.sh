@@ -108,7 +108,6 @@ const (
 	VerifyHMAC   = "hmac"
 )
 
-
 // Destination is where a feed posts.
 type Destination struct {
 	Type string    `json:"type"`

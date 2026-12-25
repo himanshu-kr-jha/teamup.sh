@@ -39,7 +39,7 @@ type Card struct {
 	Code *Code `json:"code,omitempty"`
 	// Replication is a Harbor replication's result (stage 2).
 	Replication *Replication `json:"replication,omitempty"`
-	OccurredAt      time.Time `json:"occurredAt"`
+	OccurredAt  time.Time    `json:"occurredAt"`
 	// ChangeKey is "pull:<provider>/<repository>#<number>" for a pull
 	// request's events, else "commit:<sha>" when there is a commit, else
 	// "version:<project>@<version>" when both, else "". Stage 3 joins
