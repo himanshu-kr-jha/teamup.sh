@@ -1332,7 +1332,10 @@ export function ChatPage() {
           // shown at a time. With a thread open beside the conversation, a laptop
           // has no room for all three: the conversation was squeezed to a third
           // of the window. The list steps aside until the thread is closed.
-          showSidebar ? 'block' : openThreadId ? 'hidden 2xl:block' : 'hidden lg:block'
+          // showSidebar is the phone's choice; a laptop always starts with it
+          // true, so the thread decides there.
+          showSidebar ? 'block' : 'hidden',
+          openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
         )}>
           <div className="flex h-full flex-col">
             {/* Header */}
