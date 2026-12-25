@@ -26,6 +26,7 @@ import (
 	"github.com/spf13/cobra"
 	nhws "nhooyr.io/websocket"
 
+	"github.com/teamup/teamup/internal/apikeys"
 	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/calendar"
 	"github.com/teamup/teamup/internal/calls"
@@ -757,6 +758,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Notes on or off in one call, and paused and resumed during it.
 	callsService.SetNotesHooks(notetakerService.Available, notetakerService.NotesChanged)
 	tasksService.SetNotifier(notificationsService)
+	// Personal API keys sign requests in as their owners, and are warned about
+	// before they expire.
+	apiKeysService := apikeys.NewService(dbPool)
+	apiKeysService.SetNotifier(notificationsService)
+	apiKeysService.SetLogger(logger)
+	authService.SetKeyAuthenticator(apiKeysService)
+	mcpEndpoint := apikeys.NewMCP(cfg.BaseURL, version)
 	integrationsService.SetNotifier(notificationsService)
 	calendarService.SetNotifier(notificationsService)
 	leaveService.SetNotifier(notificationsService)
@@ -815,6 +823,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 	router.RemoteIPHeaders = []string{"X-Real-IP"}
 	router.Use(gin.Recovery())
+	// Before anything can log or act on it.
+	router.Use(refuseKeysInURLs())
 	router.Use(limitBodies())
 	// The policy is worked out once, from the page it protects; a missing page
 	// is reported below, where the frontend is read for serving.
@@ -963,6 +973,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 			feeds.RegisterRoutes(protected, feedsService)
 			notetaker.RegisterRoutes(protected, notetakerService)
 			system.RegisterRoutes(protected, systemService)
+			apikeys.RegisterRoutes(protected, apiKeysService)
+			mcpEndpoint.Register(protected)
 		}
 
 		// LiveKit has no session. The signature on the request is its credential.
@@ -1013,6 +1025,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err := checkLimitRoutes(router, publicLimits, memberLimits); err != nil {
 		return err
 	}
+	if err := apikeys.CheckRoutes(router); err != nil {
+		return err
+	}
+	// The MCP tools make their requests through the router they are on.
+	mcpEndpoint.SetAPI(router)
 
 	router.NoRoute(func(c *gin.Context) {
 		path := c.Request.URL.Path
@@ -1157,6 +1174,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go notetakerService.ListenForSwitches(sweepCtx)
 	// Feed events queued by any replica, delivered by whichever claims them.
 	go feedsService.Run(sweepCtx, 2*time.Second)
+	// Owners of API keys that expire within a week are told, once.
+	go apiKeysService.RunExpiryWarnings(sweepCtx, time.Hour)
 
 	// Graceful shutdown.
 	//

@@ -8,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/teamup/teamup/internal/apikeys"
+	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/ratelimit"
 )
 
@@ -118,9 +120,31 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "call-background", Method: http.MethodPut, Route: "/api/org/call-backgrounds/:theme", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "call-picture", Method: http.MethodPost, Route: "/api/org/call-pictures", Limit: per(120, hour), Who: ratelimit.ByUser},
 
+	// API keys: an agent is a script, so it gets less than a person, and its
+	// changes less again. Making keys is rare, and each one is a secret to keep.
+	{Name: "api-key", Limit: per(300, minute), Who: byAPIKey},
+	{Name: "api-key-write", Limit: per(60, minute), Who: byAPIKeyWrite},
+	{Name: "api-key-create", Method: http.MethodPost, Route: "/api/api-keys", Limit: per(30, hour), Who: ratelimit.ByUser},
+
 	// Reads that make the database work.
 	{Name: "search", Method: http.MethodGet, Route: "/api/search/messages", Limit: per(120, minute), Who: ratelimit.ByUser},
 	{Name: "search", Method: http.MethodGet, Route: "/api/search/files", Limit: per(120, minute), Who: ratelimit.ByUser},
+}
+
+// byAPIKey counts per API key, and leaves alone a request made without one.
+func byAPIKey(c *gin.Context) string {
+	if k := auth.GetUserFromContext(c).APIKey; k != nil {
+		return "k:" + k.ID.String()
+	}
+	return ""
+}
+
+// byAPIKeyWrite is byAPIKey for the requests that change something.
+func byAPIKeyWrite(c *gin.Context) string {
+	if !apikeys.IsWrite(c.Request.Method) {
+		return ""
+	}
+	return byAPIKey(c)
 }
 
 // checkLimitRoutes fails start-up when a rule names a route that does not
