@@ -662,6 +662,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("feeds: %w", err)
 	}
 	feedsService.SetLogger(logger)
+	// Events from connected GitHub and Bitbucket repositories reach their feeds too.
+	integrationsService.SetFeeds(feedsService)
 	// A meeting scheduled, moved or cancelled in TeamUp follows into Google.
 	calendarService.OnMeetingsChanged(func(people []uuid.UUID) { gcalService.Nudge(people...) })
 

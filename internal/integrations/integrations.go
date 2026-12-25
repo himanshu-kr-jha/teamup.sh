@@ -53,6 +53,7 @@ type Service struct {
 	gh       *github
 	tasks    *tasks.Service
 	notifier Notifier
+	feeds    FeedSink
 	logger   zerolog.Logger
 }
 
@@ -452,6 +453,13 @@ func (s *Service) Disconnect(ctx context.Context, orgID uuid.UUID, provider stri
 	c, err := s.loadConnection(ctx, `org_id = $1 AND provider = $2`, orgID, provider)
 	if err != nil {
 		return err
+	}
+	// Its feeds go with it; their people's conversations are archived first,
+	// while they can still be found.
+	if s.feeds != nil {
+		if err := s.feeds.ConnectionRemoved(ctx, c.ID); err != nil {
+			return err
+		}
 	}
 	s.gh.forget(c.Installation)
 	if provider == "bitbucket" {
