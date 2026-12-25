@@ -902,6 +902,7 @@ Failures and rollbacks in it notify that person.
 - A GitHub or Bitbucket feed of your own follows one repository you can see: a public one, or one of a TeamUp project you were given access to (Projects, Request access).
   Only an organization admin's own feed may follow every repository, or a private one without that access.
   Access is checked when the feed is made, and again on every event.
+  The same goes for a GitHub or Bitbucket feed an organization admin made for you: it follows your access, not the admin's.
   If you lose access, its events are skipped and not posted, and My feeds says "You no longer have access to this repository; nothing is posted."
   It posts again by itself when your access returns.
 
