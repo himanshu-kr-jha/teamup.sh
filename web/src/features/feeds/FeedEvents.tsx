@@ -11,6 +11,7 @@ import { Button } from '@/shared/components/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
+import { destinationLabel } from './destinations';
 import type { Feed, FeedEvent, FeedEventState } from './types';
 
 const STATE: Record<FeedEventState, { label: string; className: string }> = {
@@ -26,8 +27,32 @@ const REFRESH_MS = 5000;
 const timeOf = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+/** What became of an event at each of several destinations. */
+function Deliveries({ event }: { event: FeedEvent }) {
+  return (
+    <ul className="mt-1 space-y-1 border-l-2 border-border pl-2.5" aria-label="At each destination" data-testid="feed-event-deliveries">
+      {event.deliveries!.map((d) => {
+        const state = STATE[d.state] ?? STATE.pending;
+        return (
+          <li key={d.destinationId} className="text-xs" data-testid="feed-event-delivery" data-state={d.state}>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="break-anywhere font-medium">{destinationLabel(d)}</span>
+              <span className={cn('rounded-full px-1.5 py-px font-semibold', state.className)}>{state.label}</span>
+              {d.state === 'pending' && d.attempts > 0 && (
+                <span className="text-muted-foreground">tried {d.attempts} times</span>
+              )}
+            </span>
+            {d.lastError && <span className="block break-anywhere text-muted-foreground">{d.lastError}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function EventRow({ event }: { event: FeedEvent }) {
   const state = STATE[event.state] ?? STATE.pending;
+  const several = (event.deliveries?.length ?? 0) > 1;
   return (
     <li className="space-y-0.5 py-2" data-testid="feed-event" data-state={event.state}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -40,7 +65,8 @@ function EventRow({ event }: { event: FeedEvent }) {
         {event.card.project && <span className="font-semibold">{event.card.project}: </span>}
         {event.card.title}
       </p>
-      {event.lastError && (
+      {several && <Deliveries event={event} />}
+      {event.lastError && !several && (
         <p className="break-anywhere text-xs text-destructive" data-testid="feed-event-error">
           {event.lastError}
         </p>

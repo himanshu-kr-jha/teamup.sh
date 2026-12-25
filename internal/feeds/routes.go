@@ -27,6 +27,11 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	rg.POST("/feeds/:id/token", h.replaceToken)
 	rg.POST("/feeds/:id/test", h.test)
 	rg.GET("/feeds/:id/events", h.events)
+	rg.GET("/feeds/:id/destinations", h.destinations)
+	rg.POST("/feeds/:id/destinations", h.addDestination)
+	rg.PATCH("/feeds/:id/destinations/:destinationId", h.updateDestination)
+	rg.DELETE("/feeds/:id/destinations/:destinationId", h.removeDestination)
+	rg.GET("/feed-destinations", h.destinationChoices)
 	rg.GET("/feed-repositories", h.repositories)
 }
 
@@ -234,6 +239,114 @@ func (h *handler) events(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"events": events})
+}
+
+// destinationID is the path's destination of the feed. One that is not an id
+// is not found.
+func destinationID(c *gin.Context) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param("destinationId"))
+	if err != nil {
+		httpx.Error(c, errDestinationNotFound, "")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *handler) destinations(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	id, ok := feedID(c)
+	if !ok {
+		return
+	}
+	ds, err := h.s.Destinations(c.Request.Context(), a, id)
+	if err != nil {
+		httpx.Error(c, err, "The feed's destinations could not be loaded.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"destinations": ds})
+}
+
+func (h *handler) addDestination(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	id, ok := feedID(c)
+	if !ok {
+		return
+	}
+	var in DestinationInput
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	f, d, err := h.s.AddDestination(c.Request.Context(), a, id, in)
+	if err != nil {
+		httpx.Error(c, err, "The destination could not be added.")
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"feed": f, "destination": d})
+}
+
+func (h *handler) updateDestination(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	id, ok := feedID(c)
+	if !ok {
+		return
+	}
+	dest, ok := destinationID(c)
+	if !ok {
+		return
+	}
+	var in DestinationUpdate
+	if !httpx.Bind(c, &in) {
+		return
+	}
+	f, d, err := h.s.UpdateDestination(c.Request.Context(), a, id, dest, in)
+	if err != nil {
+		httpx.Error(c, err, "The destination could not be changed.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"feed": f, "destination": d})
+}
+
+func (h *handler) removeDestination(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	id, ok := feedID(c)
+	if !ok {
+		return
+	}
+	dest, ok := destinationID(c)
+	if !ok {
+		return
+	}
+	if err := h.s.RemoveDestination(c.Request.Context(), a, id, dest); err != nil {
+		httpx.Error(c, err, "The destination could not be removed.")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// destinationChoices is GET /api/feed-destinations: what the asker may send a feed to.
+func (h *handler) destinationChoices(c *gin.Context) {
+	a, ok := actor(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.DestinationChoices(c.Request.Context(), a)
+	if err != nil {
+		httpx.Error(c, err, "The destinations could not be loaded.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // repositories is GET /api/feed-repositories?source=github&channelId=<id>.

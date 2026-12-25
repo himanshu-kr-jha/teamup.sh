@@ -222,6 +222,9 @@ func (w *world) makeDue() {
 	if _, err := w.pool.Exec(w.ctx, `UPDATE feed_events SET next_attempt_at = NOW() - interval '1 second' WHERE state = 'pending'`); err != nil {
 		w.t.Fatal(err)
 	}
+	if _, err := w.pool.Exec(w.ctx, `UPDATE feed_deliveries SET next_attempt_at = NOW() - interval '1 second' WHERE state = 'pending'`); err != nil {
+		w.t.Fatal(err)
+	}
 }
 
 // botMessages are the bot messages in a channel.

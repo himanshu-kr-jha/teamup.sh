@@ -70,17 +70,20 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 	}
 }
 
-// claimed is one event this worker has taken to deliver.
+// claimed is one event to one destination, which this worker has taken to deliver.
 type claimed struct {
-	id, feedID, orgID uuid.UUID
-	card              json.RawMessage
-	attempts          int
-	test              bool
-	receivedAt        time.Time
+	id, destinationID, feedID, orgID uuid.UUID
+	card                             json.RawMessage
+	attempts                         int
+	test                             bool
+	receivedAt                       time.Time
 }
 
-// deliverDue claims due events, a round at a time, and delivers them.
+// deliverDue claims due deliveries, a round at a time, and delivers them.
 func (s *Service) deliverDue(ctx context.Context) error {
+	if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
+		s.logger.Error().Err(err).Msg("mending feeds and events of the previous version failed")
+	}
 	for ctx.Err() == nil {
 		batch, err := s.claim(ctx)
 		if err != nil {
@@ -99,40 +102,46 @@ func (s *Service) deliverDue(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// claim takes up to 20 due events. Claiming moves next_attempt_at on by the
-// two-minute lease, so a server that dies mid-delivery leaves them due again.
+// claim takes up to 20 due deliveries. Claiming moves next_attempt_at on by
+// the two-minute lease, so a server that dies mid-delivery leaves them due
+// again. Each destination of an event is claimed, retried and given up on
+// its own, so one that keeps failing holds back no other.
 func (s *Service) claim(ctx context.Context) ([]claimed, error) {
 	rows, err := s.db.Query(ctx, `
-		UPDATE feed_events e
-		SET attempts = e.attempts + 1, next_attempt_at = NOW() + interval '2 minutes'
-		WHERE e.id IN (
-			SELECT id FROM feed_events
+		UPDATE feed_deliveries d
+		SET attempts = d.attempts + 1, next_attempt_at = NOW() + interval '2 minutes'
+		FROM feed_events e
+		WHERE e.id = d.event_id AND (d.event_id, d.destination_id) IN (
+			SELECT event_id, destination_id FROM feed_deliveries
 			WHERE state = 'pending' AND next_attempt_at <= NOW()
-			ORDER BY received_at, id
+			ORDER BY received_at, event_id, destination_id
 			LIMIT 20
 			FOR UPDATE SKIP LOCKED)
-		RETURNING e.id, e.feed_id, e.org_id, e.card, e.attempts, e.is_test, e.received_at`)
+		RETURNING d.event_id, d.destination_id, e.feed_id, e.org_id, e.card, d.attempts, e.is_test, e.received_at`)
 	if err != nil {
-		return nil, fmt.Errorf("claim events: %w", err)
+		return nil, fmt.Errorf("claim deliveries: %w", err)
 	}
 	defer rows.Close()
 	var out []claimed
 	for rows.Next() {
 		var c claimed
-		if err := rows.Scan(&c.id, &c.feedID, &c.orgID, &c.card, &c.attempts, &c.test, &c.receivedAt); err != nil {
-			return nil, fmt.Errorf("scan claimed event: %w", err)
+		if err := rows.Scan(&c.id, &c.destinationID, &c.feedID, &c.orgID, &c.card, &c.attempts, &c.test, &c.receivedAt); err != nil {
+			return nil, fmt.Errorf("scan claimed delivery: %w", err)
 		}
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("claim events: %w", err)
+		return nil, fmt.Errorf("claim deliveries: %w", err)
 	}
 	// RETURNING keeps no order: deliver them as they came.
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].receivedAt.Equal(out[j].receivedAt) {
 			return out[i].receivedAt.Before(out[j].receivedAt)
 		}
-		return out[i].id.String() < out[j].id.String()
+		if out[i].id != out[j].id {
+			return out[i].id.String() < out[j].id.String()
+		}
+		return out[i].destinationID.String() < out[j].destinationID.String()
 	})
 	return out, nil
 }
@@ -151,54 +160,64 @@ type skip struct{ reason string }
 
 func (s skip) Error() string { return s.reason }
 
-// deliver posts one event everywhere it goes, and records how that went.
+// deliver posts one event to one destination, records how that went, and
+// sums the event's deliveries up on the event.
 func (s *Service) deliver(ctx context.Context, e claimed) {
 	f, err := s.loadFeed(ctx, s.db, e.orgID, e.feedID)
 	if errors.Is(err, errFeedNotFound) {
 		return // the event went with its feed
 	}
+	var d *FeedDestination
 	if err == nil {
-		err = s.post(ctx, f, e)
+		if d = f.destination(e.destinationID); d == nil {
+			return // the delivery went with its destination
+		}
+		err = s.post(ctx, f, d, e)
 	}
-	log := s.logger.With().Str("feed", e.feedID.String()).Str("event", e.id.String()).Logger()
+	log := s.logger.With().Str("feed", e.feedID.String()).Str("event", e.id.String()).
+		Str("destination", e.destinationID.String()).Logger()
 	var p permanent
 	var sk skip
+	var sql string
+	var args []any
 	switch {
 	case errors.As(err, &sk):
 		log.Info().Str("reason", sk.reason).Msg("feed event skipped")
-		_, err = s.db.Exec(ctx, `UPDATE feed_events SET state = 'skipped', last_error = $2 WHERE id = $1`,
-			e.id, cut(sk.reason, maxError))
+		sql, args = `UPDATE feed_deliveries SET state = 'skipped', last_error = $3`, []any{cut(sk.reason, maxError)}
 	case err == nil:
-		_, err = s.db.Exec(ctx, `
-			UPDATE feed_events SET state = 'delivered', delivered_at = NOW(), last_error = ''
-			WHERE id = $1`, e.id)
+		sql = `UPDATE feed_deliveries SET state = 'delivered', delivered_at = NOW(), last_error = ''`
 	case errors.As(err, &p):
 		log.Warn().Str("reason", p.reason).Msg("feed event cannot be delivered")
-		_, err = s.db.Exec(ctx, `UPDATE feed_events SET state = 'failed', last_error = $2 WHERE id = $1`,
-			e.id, cut(p.reason, maxError))
+		sql, args = `UPDATE feed_deliveries SET state = 'failed', last_error = $3`, []any{cut(p.reason, maxError)}
 	case e.attempts >= maxAttempts:
 		log.Warn().Err(err).Int("attempts", e.attempts).Msg("feed event given up")
-		_, err = s.db.Exec(ctx, `UPDATE feed_events SET state = 'failed', last_error = $2 WHERE id = $1`,
-			e.id, cut(err.Error(), maxError))
+		sql, args = `UPDATE feed_deliveries SET state = 'failed', last_error = $3`, []any{cut(err.Error(), maxError)}
 	default:
 		log.Info().Err(err).Int("attempts", e.attempts).Msg("feed event to be retried")
 		wait := backoff[min(e.attempts, len(backoff))-1]
-		_, err = s.db.Exec(ctx, `
-			UPDATE feed_events SET last_error = $2, next_attempt_at = NOW() + make_interval(secs => $3)
-			WHERE id = $1`, e.id, cut(err.Error(), maxError), wait.Seconds())
+		sql = `UPDATE feed_deliveries SET last_error = $3, next_attempt_at = NOW() + make_interval(secs => $4)`
+		args = []any{cut(err.Error(), maxError), wait.Seconds()}
 	}
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, sql+` WHERE event_id = $1 AND destination_id = $2`,
+			append([]any{e.id, e.destinationID}, args...)...); err != nil {
+			return err
+		}
+		_, err := settle(ctx, tx, e.id)
+		return err
+	})
 	if err != nil && ctx.Err() == nil {
 		log.Error().Err(err).Msg("recording a feed event's delivery failed")
 	}
 }
 
-// post posts an event into each conversation its feed reaches.
-func (s *Service) post(ctx context.Context, f *Feed, e claimed) error {
+// post posts an event into each conversation one destination of its feed reaches.
+func (s *Service) post(ctx context.Context, f *Feed, d *FeedDestination, e claimed) error {
 	var card Card
 	if err := json.Unmarshal(e.card, &card); err != nil {
 		return permanent{"the event's card cannot be read"}
 	}
-	conversations, err := s.conversations(ctx, f)
+	conversations, err := s.conversations(ctx, f, d)
 	if err != nil {
 		return err
 	}
@@ -227,61 +246,40 @@ func (s *Service) post(ctx context.Context, f *Feed, e claimed) error {
 	return nil
 }
 
-// conversations is where a feed posts now: its channel, the person's own
-// conversation with it, or each active team member's.
-func (s *Service) conversations(ctx context.Context, f *Feed) ([]uuid.UUID, error) {
-	switch f.Destination.Type {
+// conversations is where a destination is now: its channel, the person's
+// own conversation with the feed, or each active team member's. One that is
+// gone (as the feed was read for this delivery) fails at once with why.
+func (s *Service) conversations(ctx context.Context, f *Feed, d *FeedDestination) ([]uuid.UUID, error) {
+	if d.Gone != "" {
+		return nil, permanent{d.Gone}
+	}
+	switch d.Type {
 	case DestinationChannel:
-		var deleted, archived bool
-		err := s.db.QueryRow(ctx, `
-			SELECT deleted_at IS NOT NULL, COALESCE(is_archived, false) FROM channels WHERE id = $1
-		`, f.Destination.ID).Scan(&deleted, &archived)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows) || deleted && !archived:
-			return nil, permanent{"the channel was deleted"}
-		case err != nil:
-			return nil, fmt.Errorf("check channel: %w", err)
-		case archived:
-			return nil, permanent{"the channel was archived"}
-		}
-		return []uuid.UUID{f.Destination.ID}, nil
+		return []uuid.UUID{d.TargetID}, nil
 
 	case DestinationPerson:
 		// A code feed to a member, whoever made it, follows a repository
 		// only while they can see it, checked as the feed was loaded for
 		// this delivery.
-		if f.NoAccess {
+		if d.NoAccess {
 			return nil, skip{errNoAccess}
 		}
-		var active bool
-		err := s.db.QueryRow(ctx, `
-			SELECT u.deleted_at IS NULL AND COALESCE(u.is_active, true) FROM users u WHERE u.id = $1
-		`, f.Destination.ID).Scan(&active)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !active {
-			return nil, permanent{"the person is no longer active"}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("check person: %w", err)
-		}
-		inbox, err := s.chat.OpenFeedInbox(ctx, f.OrgID, f.ID, f.Destination.ID, f.Name)
+		inbox, err := s.chat.OpenFeedInbox(ctx, f.OrgID, f.ID, d.TargetID, f.Name)
 		if err != nil {
 			return nil, fmt.Errorf("open feed conversation: %w", err)
 		}
 		return []uuid.UUID{inbox}, nil
 
 	case DestinationTeam:
-		var live bool
-		err := s.db.QueryRow(ctx, `SELECT deleted_at IS NULL FROM teams WHERE id = $1`, f.Destination.ID).Scan(&live)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && !live {
-			return nil, permanent{"the team was deleted"}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("check team: %w", err)
-		}
+		// Of a GitHub or Bitbucket feed, only the members who can see its
+		// repository, as a person destination is checked.
 		rows, err := s.db.Query(ctx, `
 			SELECT u.id FROM team_members tm JOIN users u ON u.id = tm.user_id
+			JOIN feeds f ON f.id = $3
+			LEFT JOIN code_repositories cr ON cr.id = f.repository_id
 			WHERE tm.team_id = $1 AND u.org_id = $2 AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)
-			ORDER BY tm.joined_at, u.id`, f.Destination.ID, f.OrgID)
+			  AND NOT `+lostSight("u.id")+`
+			ORDER BY tm.joined_at, u.id`, d.TargetID, f.OrgID, f.ID)
 		if err != nil {
 			return nil, fmt.Errorf("team members: %w", err)
 		}

@@ -99,8 +99,10 @@ func seedFeed(t *testing.T, pool *pgxpool.Pool, org *testsupport.Org, channelID 
 	t.Helper()
 	var id uuid.UUID
 	if err := pool.QueryRow(context.Background(), `
-		INSERT INTO feeds (org_id, name, destination_type, channel_id, token_hash)
-		VALUES ($1, $2, 'channel', $3, $4) RETURNING id
+		WITH f AS (INSERT INTO feeds (org_id, name, destination_type, channel_id, token_hash)
+		           VALUES ($1, $2, 'channel', $3, $4) RETURNING id, org_id)
+		INSERT INTO feed_destinations (org_id, feed_id, type, channel_id) SELECT org_id, id, 'channel', $3 FROM f
+		RETURNING feed_id
 	`, org.ID, name, channelID, []byte(uuid.NewString())).Scan(&id); err != nil {
 		t.Fatalf("seed feed: %v", err)
 	}
@@ -562,6 +564,43 @@ func TestAFeedConversationIsOnePersonsAndOnlyShowsTheFeed(t *testing.T) {
 	}
 	if !found {
 		t.Error("an archived feed conversation stays readable in search")
+	}
+}
+
+// Removing a person or a team from a feed archives the conversations of the
+// people it no longer reaches, and only theirs.
+func TestArchivingSomeOfAFeedsConversations(t *testing.T) {
+	w := newBotWorld(t)
+	ctx := context.Background()
+	asha, err := w.svc.OpenFeedInbox(ctx, w.org.ID, w.feed, w.member, "Deploys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := w.svc.OpenFeedInbox(ctx, w.org.ID, w.feed, w.quiet, "Deploys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.ArchiveFeedInboxesOf(ctx, w.feed, []uuid.UUID{w.quiet}); err != nil {
+		t.Fatal(err)
+	}
+	var ashaArchived, quietArchived bool
+	if err := w.pool.QueryRow(ctx, `SELECT (SELECT is_archived FROM channels WHERE id = $1), (SELECT is_archived FROM channels WHERE id = $2)`,
+		asha, quiet).Scan(&ashaArchived, &quietArchived); err != nil {
+		t.Fatal(err)
+	}
+	if ashaArchived || !quietArchived {
+		t.Errorf("archived: asha %v, quiet %v", ashaArchived, quietArchived)
+	}
+	if err := w.svc.ArchiveFeedInboxesOf(ctx, w.feed, nil); err != nil {
+		t.Errorf("nobody: %v", err)
+	}
+	// Reached again, it opens again.
+	again, err := w.svc.OpenFeedInbox(ctx, w.org.ID, w.feed, w.quiet, "Deploys")
+	if err != nil || again != quiet {
+		t.Fatalf("reopened: %s %v", again, err)
+	}
+	if err := w.pool.QueryRow(ctx, `SELECT is_archived FROM channels WHERE id = $1`, quiet).Scan(&quietArchived); err != nil || quietArchived {
+		t.Errorf("open again: %v %v", quietArchived, err)
 	}
 }
 

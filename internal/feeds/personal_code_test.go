@@ -113,7 +113,8 @@ func TestThePersonalFeedCapHoldsUnderConcurrentCreates(t *testing.T) {
 	}
 	wg.Wait()
 	var n int
-	if err := w.pool.QueryRow(w.ctx, `SELECT count(*) FROM feeds WHERE personal AND user_id = $1`, w.member.UserID).Scan(&n); err != nil {
+	if err := w.pool.QueryRow(w.ctx, `SELECT count(*) FROM feeds f WHERE f.personal
+		AND EXISTS (SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.user_id = $1)`, w.member.UserID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != maxPersonalFeeds {

@@ -47,6 +47,10 @@ A webhook feed understands three kinds of body:
 - A person: they get a read-only conversation named after the feed.
 - A team: every member of the team gets their own read-only conversation named after the feed.
 
+One feed can post to several of these at once, up to 20: say a deploy feed into `#deploys`, into `#oncall` for failures only, and to the Platform team.
+Each destination can have filters of its own on top of the feed's, and destinations can be added and removed later while the feed keeps its address.
+See [Managing where a feed posts](#managing-where-a-feed-posts).
+
 ### Who can create which feed
 
 | Who | What they can make | Where |
@@ -55,10 +59,22 @@ A webhook feed understands three kinds of body:
 | Channel admin (the channel's owner or one of its admins) | A feed to that channel, from any source, any repository of the connected account | The channel's Settings, Feeds |
 | Any member | A feed to themselves, at most 10 | Settings, Profile, My feeds |
 
-Whoever may manage a feed may edit it, send a test, read its last events, replace its URL and delete it.
-A feed an organization admin made for another person is that person's to manage too.
+Whoever may manage a feed may edit it, send a test, read its last events, add a destination, replace its URL and delete it.
+An organization admin manages every feed.
+Anybody else manages a feed when they could have made every one of its destinations: each is themselves, or a channel they own or administer.
+So a feed an organization admin made for another person is that person's to manage too, and a channel's admins manage a feed that posts only to their channels.
+
+Adding a destination follows the table above: a channel admin may add their own channels and themselves, and only an organization admin may add another person or a team.
+A destination may be removed, and its filters changed, by whoever manages the feed, by the admins of a destination channel for their own channel, and by a person for themselves.
+A feed always keeps at least one destination: to stop it altogether, delete it.
+A personal feed posts only to its maker and takes no other destination.
+
+A channel's Feeds tab lists every feed that posts there, those that also post elsewhere included.
+For a feed they do not manage, a channel admin sees where else it posts, but not its address, and may only remove their own channel or change its filters.
+A private channel is named only to its members and to organization admins; anybody else sees "a private channel".
+
 Anybody else is told the feed does not exist.
-Every create, change, URL replacement and delete is written to the audit log.
+Every create, change, URL replacement, delete, and every destination added, changed or removed is written to the audit log.
 
 ### What reaches phones
 
@@ -116,7 +132,9 @@ See [section 4](#4-filters-and-personal-feeds).
 2. Name: shown as the sender of its messages, such as `Tekton` or `Production deploys`.
 3. Receives from: Webhook, GitLab, GitHub or Bitbucket.
    For GitHub and Bitbucket, also choose the repository, or every repository.
-4. Posts to: fixed when you start from a channel or from My feeds; otherwise a channel, a person or a team.
+4. Posts to: one place or several.
+   From a channel's settings the channel is already chosen, and you can add others under Also posts to; from My feeds it posts to you only.
+   Pick the kind (a channel, a person or a team), then which one, as many times as you need; click the cross on a chosen place to drop it.
 5. Project: optional.
    It is shown on events that name no project of their own.
 6. Tekton Dashboard: optional, webhook feeds only.
@@ -148,8 +166,8 @@ Each feed in the list shows its source, project, filters, the last four characte
 Its buttons:
 
 - Edit: change the name, project, events, filters and how it is verified.
-  Where it posts cannot change; delete it and make another to move it.
   Changing the verification makes a new secret, shown once.
+- Add destination: post somewhere else too; see below.
 - Send test: posts a test card, "Test event", whatever the feed's events and filters are.
   It notifies nobody.
 - Last events: the newest 50 events, with their state, refreshed every few seconds while open.
@@ -159,6 +177,25 @@ Its buttons:
   GitHub and Bitbucket feeds have no address, so they have no such button.
 - Delete: the feed stops receiving and its address stops working.
   Messages it already posted stay where they are.
+
+### Managing where a feed posts
+
+Under Posts to, each feed lists its destinations, one line each, with that destination's own filters.
+
+- Add destination: choose a channel, a person or a team, and optionally filters for it alone.
+  The feed's address and secret stay as they are, so nothing that sends to it changes.
+  The new place gets events from then on; earlier events are not posted there.
+- Filters: change the filters of that destination only.
+- Remove: stop posting there.
+  Messages already posted stay.
+  Removing a person or a team archives the conversation with the feed of each person it no longer reaches; anyone the feed still reaches another way, as a person or through another of its teams, keeps theirs.
+  An archived conversation opens again the next time the feed posts to that person.
+  There is no Remove on a feed's only destination.
+  A feed left posting only to the person who made it becomes their personal feed and counts towards their 10; when they have 10 already, the removal is refused.
+
+A destination that is gone (its channel was archived or deleted, its person left, its team was deleted) stays on the list in amber with the reason, and nothing is posted there.
+Every other destination carries on.
+If the channel is unarchived, or the person comes back, it posts again from the next event.
 
 ## 3. Recipes
 
@@ -876,6 +913,11 @@ Each filter takes up to 20 entries of up to 120 characters.
 An event a filter drops is kept as skipped in Last events and posts nothing.
 The test button's event is never filtered.
 
+Each destination can have filters of its own, set with its Filters button under Posts to.
+They apply after the feed's events and filters: an event reaches a destination only when it passes both.
+So one feed can post everything to `#deploys` and only failures to `#oncall`.
+An event that every destination leaves out is skipped; one that some leave out is posted to the rest.
+
 Example: a feed with Only failures ticked and Environments set to `production` posts the first of these and skips the other two.
 
 <!-- verify {"feed": "prodfailures", "expect": [["deploy.failed", "Deploy failed 1.4.3 to production"], ["deploy.failed", "Deploy failed 1.4.3 to staging", "skipped"], ["deploy.done", "Deployed 1.4.3 to production", "skipped"]]} -->
@@ -1017,7 +1059,13 @@ A sender that hits these limits in normal work is sending events nobody reads: s
 | `skipped` | Not posted (skipped) | The feed does not choose this event, or a filter dropped it |
 | `failed` | Failed | Given up, with the reason |
 
-Reasons an event fails at once, without retrying:
+A feed with several destinations delivers each event to each of them on its own, with its own attempts and its own errors.
+Last events then lists, under each event, every destination with its state.
+The event's own state sums them up: Waiting while any destination is, otherwise Failed if any failed, otherwise Delivered if any was posted, otherwise skipped.
+Its error names the destination it came from, such as `#oncall: the channel was archived`.
+A destination that keeps failing never holds the others back.
+
+Reasons an event fails at once at a destination, without retrying:
 
 - the channel was deleted
 - the channel was archived
@@ -1025,7 +1073,7 @@ Reasons an event fails at once, without retrying:
 - the team was deleted
 
 Any other problem is retried, 10 seconds, 1 minute, 5 minutes, 15 minutes, 1 hour, 3 hours and 6 hours after each failed attempt.
-After the eighth attempt it is failed, with the last error as its reason.
+After the eighth attempt at a destination it is failed there, with the last error as its reason.
 A retry never posts a second copy where it already posted.
 The feed's row says how many events failed in the last 7 days.
 Events, and the delivery ids that keep out duplicates, are kept for 30 days.
