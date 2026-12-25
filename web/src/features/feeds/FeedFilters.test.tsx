@@ -149,6 +149,40 @@ describe('My feeds', () => {
     expect(feedsApi.remove).toHaveBeenCalledWith('f1');
   });
 
+  const pickSource = async (label: string) => {
+    const radio = Array.from(document.querySelectorAll<HTMLLabelElement>('[aria-label="Receives from"] label')).find((l) =>
+      l.textContent?.startsWith(label)
+    );
+    await click(radio?.querySelector('input') ?? null);
+  };
+
+  it('a GitHub feed of their own follows one repository they can see, never every one', async () => {
+    feedsApi.mine.mockReturnValue(ok({ feeds: [] }));
+    feedsApi.repositories.mockReturnValue(
+      ok({ connected: true, account: 'acme', every: false, repositories: [{ id: 'r1', name: 'acme/site', private: false, present: true }] })
+    );
+    const host = await render(<MyFeeds />);
+    await click(byText('button', 'New feed', host));
+    type(document.querySelector<HTMLInputElement>('input[placeholder="Tekton"]')!, 'My code');
+    await pickSource('GitHub');
+    expect(feedsApi.repositories).toHaveBeenCalledWith('github', undefined);
+    expect(document.body.textContent).not.toContain('Every repository');
+    expect(byText('button', 'Create feed', document.body)?.getAttribute('title')).toBe('Choose the repository to follow.');
+    await click(byText('button', 'Create feed', document.body));
+    expect(feedsApi.create).not.toHaveBeenCalled();
+  });
+
+  it('says why when no repository they can see is connected', async () => {
+    feedsApi.mine.mockReturnValue(ok({ feeds: [] }));
+    feedsApi.repositories.mockReturnValue(ok({ connected: true, account: 'acme', every: false, repositories: [] }));
+    const host = await render(<MyFeeds />);
+    await click(byText('button', 'New feed', host));
+    await pickSource('Bitbucket');
+    expect(document.body.textContent).toContain('No Bitbucket repository you have access to is connected');
+    await click(byText('button', 'Create feed', document.body));
+    expect(feedsApi.create).not.toHaveBeenCalled();
+  });
+
   it('makes a feed to the person themselves, with no destination to choose', async () => {
     feedsApi.mine.mockReturnValue(ok({ feeds: [] }));
     feedsApi.create.mockReturnValue(ok({ feed: feed({ personal: true }), url: 'https://x/api/hooks/tuf_T' }));

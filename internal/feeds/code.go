@@ -44,6 +44,10 @@ type CodeSource struct {
 	Connected    bool             `json:"connected"`
 	Account      string           `json:"account"`
 	Repositories []CodeRepository `json:"repositories"`
+	// Every says whether the asker may make a feed of every repository: an
+	// organization admin, or a channel's admin for that channel. A member's
+	// own feed reads one repository they can see.
+	Every bool `json:"every"`
 }
 
 // isConnectedSource says whether a source sends through a connection rather
@@ -75,10 +79,24 @@ func providerName(source string) string {
 	return "GitHub"
 }
 
+// seenByCondition is the SQL condition for a repository r the person $N may
+// follow in their own feed: a public one, or one of a project they hold
+// access to (internal/integrations records it, approved or found there).
+func seenByCondition(n int) string {
+	return fmt.Sprintf(`(NOT r.private OR EXISTS (
+		SELECT 1 FROM project_access_grants g
+		WHERE g.project_id = r.project_id AND g.user_id = $%d AND g.revoked_at IS NULL))`, n)
+}
+
+// errNotYourRepository refuses a member's own feed of a repository they cannot see.
+var errNotYourRepository = apperrors.New(apperrors.CodeForbidden,
+	"Your own feed can follow one repository you have access to: a public one, or one of a project you were given access to.")
+
 // codeSource checks what a new GitHub or Bitbucket feed is to read: the
 // organization's active connection and, unless it reads every repository,
-// one of that connection's present repositories.
-func (s *Service) codeSource(ctx context.Context, orgID uuid.UUID, source, repository string) (*uuid.UUID, *uuid.UUID, error) {
+// one of that connection's present repositories. With seenBy, the feed is a
+// member's own: it reads one repository, and one that person can see.
+func (s *Service) codeSource(ctx context.Context, orgID uuid.UUID, source, repository string, seenBy *uuid.UUID) (*uuid.UUID, *uuid.UUID, error) {
 	conn, _, err := s.activeConnection(ctx, orgID, source)
 	if err != nil {
 		return nil, nil, err
@@ -89,6 +107,9 @@ func (s *Service) codeSource(ctx context.Context, orgID uuid.UUID, source, repos
 	}
 	repository = strings.TrimSpace(repository)
 	if repository == "" {
+		if seenBy != nil {
+			return nil, nil, errNotYourRepository
+		}
 		return &conn, nil, nil
 	}
 	refused := apperrors.Field(apperrors.CodeValidation, "repositoryId",
@@ -97,42 +118,51 @@ func (s *Service) codeSource(ctx context.Context, orgID uuid.UUID, source, repos
 	if err != nil {
 		return nil, nil, refused
 	}
-	var ok bool
+	var present, seen bool
+	who := uuid.Nil
+	if seenBy != nil {
+		who = *seenBy
+	}
 	if err := s.db.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM code_repositories WHERE id = $1 AND connection_id = $2 AND present)
-	`, id, conn).Scan(&ok); err != nil {
+		SELECT TRUE, `+seenByCondition(3)+` FROM code_repositories r WHERE r.id = $1 AND r.connection_id = $2 AND r.present
+	`, id, conn, who).Scan(&present, &seen); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, fmt.Errorf("check repository: %w", err)
 	}
-	if !ok {
+	switch {
+	case !present:
 		return nil, nil, refused
+	case seenBy != nil && !seen:
+		return nil, nil, errNotYourRepository
 	}
 	return &conn, &id, nil
 }
 
 // Repositories is what a GitHub or Bitbucket feed can read, for the form:
-// for a channel's admins and organization admins, or without a channel for
-// organization admins, as List is.
+// every repository for a channel's admins (with that channel) and for
+// organization admins; for anybody else, without a channel, the ones their
+// own feed may follow.
 func (s *Service) Repositories(ctx context.Context, a Actor, source string, channelID *uuid.UUID) (CodeSource, error) {
 	if !isConnectedSource(source) {
 		return CodeSource{}, apperrors.Field(apperrors.CodeValidation, "source", "Only GitHub and Bitbucket have repositories here.")
 	}
-	switch {
-	case channelID != nil:
+	every := true
+	if channelID != nil {
 		if !a.OrgAdmin && !s.chat.IsChannelAdmin(ctx, *channelID, a.UserID) {
 			return CodeSource{}, apperrors.New(apperrors.CodeNotFound, "channel not found")
 		}
-	case !a.OrgAdmin:
-		return CodeSource{}, apperrors.New(apperrors.CodeForbidden, "only organization admins can see every repository")
+	} else if !a.OrgAdmin {
+		every = false
 	}
-	out := CodeSource{Repositories: []CodeRepository{}}
+	out := CodeSource{Repositories: []CodeRepository{}, Every: every}
 	conn, account, err := s.activeConnection(ctx, a.OrgID, source)
 	if err != nil || conn == uuid.Nil {
 		return out, err
 	}
 	out.Connected, out.Account = true, account
 	rows, err := s.db.Query(ctx, `
-		SELECT id, full_name, private, present FROM code_repositories
-		WHERE connection_id = $1 AND present ORDER BY LOWER(full_name), id`, conn)
+		SELECT r.id, r.full_name, r.private, r.present FROM code_repositories r
+		WHERE r.connection_id = $1 AND r.present AND ($2 OR `+seenByCondition(3)+`)
+		ORDER BY LOWER(r.full_name), r.id`, conn, every, a.UserID)
 	if err != nil {
 		return out, fmt.Errorf("list repositories: %w", err)
 	}

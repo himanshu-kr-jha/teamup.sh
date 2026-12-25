@@ -353,6 +353,27 @@ test.describe.serial('feeds from code to deploy', () => {
     await expect(cardFor(thread, 'pull.opened').getByTestId('feed-card-status')).toHaveText('Deployed');
   });
 
+  test('5b. a member’s own GitHub feed follows only a repository she can see, never every one', async ({ as }) => {
+    const s = await as('alice');
+    const page = s.page;
+    await page.goto('/settings');
+    await page.getByTestId('my-feeds').getByRole('button', { name: 'New feed' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill(`Alice code ${suffix}`);
+    await dialog.getByRole('radiogroup', { name: 'Receives from' }).locator('label').filter({ hasText: /^GitHub/ }).locator('input').check();
+    // Both repositories are private, and she has access to neither project.
+    await expect(dialog.getByText('No GitHub repository you have access to is connected.', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('Every repository')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Create feed' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    const offered = await alice.get<{ every: boolean; repositories: unknown[] }>('/feed-repositories?source=github');
+    expect(offered).toMatchObject({ every: false, repositories: [] });
+    await expect(
+      alice.post('/feeds', { name: 'Everything', source: 'github', destination: { type: 'person', id: idOf('alice') } })
+    ).rejects.toThrow(/403/);
+  });
+
   for (const v of VIEWS) {
     test(`6. new cards and the change's thread ${v.tag}`, async ({ as }) => {
       test.setTimeout(90_000);

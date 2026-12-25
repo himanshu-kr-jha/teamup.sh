@@ -27,6 +27,8 @@ export interface CodeSource {
   connected: boolean;
   account: string;
   repositories: CodeRepository[];
+  /** Whether a feed of every repository may be made: false for a member's own feed, which follows one they can see. */
+  every: boolean;
 }
 
 /** What a feed passes beyond its events. Every filter set must pass; inside a list any entry may match. */

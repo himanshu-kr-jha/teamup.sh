@@ -220,8 +220,8 @@ func TestTheRepositoriesAFeedCanRead(t *testing.T) {
 	if _, err := w.svc.Repositories(w.ctx, w.member, SourceGitHub, &w.channel); apperrors.HTTPStatus(err) != http.StatusNotFound {
 		t.Errorf("a plain member does not: %v", err)
 	}
-	if _, err := w.svc.Repositories(w.ctx, w.chanAdmin, SourceGitHub, nil); apperrors.HTTPStatus(err) != http.StatusForbidden {
-		t.Errorf("without a channel, organization admins only: %v", err)
+	if src, err := w.svc.Repositories(w.ctx, w.chanAdmin, SourceGitHub, nil); err != nil || src.Every || len(src.Repositories) != 1 {
+		t.Errorf("without a channel, every repository is for organization admins; others see the public ones: %+v %v", src, err)
 	}
 	if _, err := w.svc.Repositories(w.ctx, w.admin, SourceWebhook, nil); apperrors.HTTPStatus(err) != http.StatusBadRequest {
 		t.Errorf("only code hosts have repositories: %v", err)
@@ -234,7 +234,7 @@ func TestTheRepositoriesAFeedCanRead(t *testing.T) {
 	}
 
 	status, body := call(t, w.api(w.admin), http.MethodGet, "/api/feed-repositories?source=github", nil)
-	if status != http.StatusOK || keys(body) != "account,connected,repositories" {
+	if status != http.StatusOK || keys(body) != "account,connected,every,repositories" {
 		t.Errorf("the route: %d %v", status, body)
 	}
 }

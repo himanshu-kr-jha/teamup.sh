@@ -40,7 +40,10 @@ type Config struct {
 // Chat is what feeds needs from internal/chat; *chat.Service satisfies it.
 type Chat interface {
 	PostBotMessage(ctx context.Context, p chat.BotPost) (msg *chat.Message, created bool, err error)
-	UpdateBotCard(ctx context.Context, messageID uuid.UUID, card json.RawMessage) (changed bool, err error)
+	// The Tx forms write in the caller's transaction and show nothing until
+	// the caller calls announce, after committing.
+	PostBotMessageTx(ctx context.Context, tx pgx.Tx, p chat.BotPost) (msg *chat.Message, created bool, announce func(), err error)
+	UpdateBotCardTx(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, card json.RawMessage) (changed bool, announce func(), err error)
 	OpenFeedInbox(ctx context.Context, orgID, feedID, userID uuid.UUID, name string) (channelID uuid.UUID, err error)
 	RenameFeedInboxes(ctx context.Context, feedID uuid.UUID, name string) error
 	ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) error
@@ -642,22 +645,16 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	var connectionID, repositoryID *uuid.UUID
 	if isConnectedSource(source) {
 		var err error
-		if connectionID, repositoryID, err = s.codeSource(ctx, a.OrgID, source, in.RepositoryID); err != nil {
+		// A member's own feed reads one repository they can see; any other
+		// feed's maker is an admin already, who may choose any or every one.
+		var seenBy *uuid.UUID
+		if personal && !a.OrgAdmin {
+			seenBy = &a.UserID
+		}
+		if connectionID, repositoryID, err = s.codeSource(ctx, a.OrgID, source, in.RepositoryID, seenBy); err != nil {
 			return nil, Secrets{}, err
 		}
 	}
-	if personal {
-		var n int
-		if err := s.db.QueryRow(ctx, `SELECT count(*) FROM feeds WHERE org_id = $1 AND personal AND user_id = $2`,
-			a.OrgID, a.UserID).Scan(&n); err != nil {
-			return nil, Secrets{}, fmt.Errorf("count personal feeds: %w", err)
-		}
-		if n >= maxPersonalFeeds {
-			return nil, Secrets{}, apperrors.Field(apperrors.CodeValidation, "destination",
-				fmt.Sprintf("You can have up to %d personal feeds. Delete one to make another.", maxPersonalFeeds))
-		}
-	}
-
 	var token string
 	var tokenHash []byte
 	if source == SourceWebhook || source == SourceGitLab {
@@ -684,6 +681,11 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 
 	var f *Feed
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		if personal {
+			if err := s.checkPersonalCap(ctx, tx, a); err != nil {
+				return err
+			}
+		}
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO feeds (org_id, name, source, project, destination_type, channel_id, user_id, team_id,
@@ -711,6 +713,26 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		out.URL = s.hookURL(token)
 	}
 	return f, out, nil
+}
+
+// checkPersonalCap refuses a personal feed past the cap. It holds a lock on
+// the person's personal feeds until the transaction ends, so creates at once
+// are counted one after another.
+func (s *Service) checkPersonalCap(ctx context.Context, tx pgx.Tx, a Actor) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"feeds-personal:"+a.UserID.String()); err != nil {
+		return fmt.Errorf("lock personal feeds: %w", err)
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM feeds WHERE org_id = $1 AND personal AND user_id = $2`,
+		a.OrgID, a.UserID).Scan(&n); err != nil {
+		return fmt.Errorf("count personal feeds: %w", err)
+	}
+	if n >= maxPersonalFeeds {
+		return apperrors.Field(apperrors.CodeValidation, "destination",
+			fmt.Sprintf("You can have up to %d personal feeds. Delete one to make another.", maxPersonalFeeds))
+	}
+	return nil
 }
 
 // Update changes a feed's name, project, events or verification. Changing

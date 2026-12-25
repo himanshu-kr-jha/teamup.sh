@@ -125,7 +125,9 @@ function OpenFeedForm({
 
   const picking = !editing && !destination;
   const options = useDestinationOptions(destType, picking);
-  // A channel's admins see the repositories for that channel; without one, an organization admin.
+  // A channel's admins see the repositories for that channel. Without one, an
+  // organization admin sees every one, and anybody else those their own feed
+  // may follow (codeSource.every is false then).
   const repoChannel = destination?.type === 'channel' ? destination.id : picking && destType === 'channel' && destId ? destId : undefined;
   const {
     data: repoData,
@@ -137,9 +139,12 @@ function OpenFeedForm({
     enabled: connected && !editing,
   });
   const codeSource = repoData?.data;
+  const mayChooseEvery = codeSource?.every ?? true;
   const repoOptions = useMemo<SelectOption[]>(
     () => [
-      { key: EVERY_REPOSITORY, value: EVERY_REPOSITORY, label: 'Every repository', facts: { primary: ['Every repository'] } },
+      ...(mayChooseEvery
+        ? [{ key: EVERY_REPOSITORY, value: EVERY_REPOSITORY, label: 'Every repository', facts: { primary: ['Every repository'] } }]
+        : []),
       ...(codeSource?.repositories ?? []).map((r) => ({
         key: r.id,
         value: r.id,
@@ -147,8 +152,9 @@ function OpenFeedForm({
         facts: { primary: [r.name] },
       })),
     ],
-    [codeSource]
+    [codeSource, mayChooseEvery]
   );
+  const noRepository = !!codeSource?.connected && !mayChooseEvery && codeSource.repositories.length === 0;
 
   const filters: FeedFilters = {
     failuresOnly,
@@ -168,7 +174,11 @@ function OpenFeedForm({
           ? 'Loading the repositories.'
           : !codeSource.connected
             ? `Connect ${SOURCE_NAME[source]} first, in Organization, Integrations.`
-            : undefined;
+            : noRepository
+              ? `No ${SOURCE_NAME[source]} repository you have access to is connected.`
+              : !mayChooseEvery && repositoryId === EVERY_REPOSITORY
+                ? 'Choose the repository to follow.'
+                : undefined;
   const problem = catalogueFailed
     ? 'The list of events did not load. Close this and try again.'
     : allGroups.length === 0
@@ -264,14 +274,20 @@ function OpenFeedForm({
           name="repositoryId"
           label="Repository"
           hint={
-            codeSource?.connected
-              ? `From the ${SOURCE_NAME[source]} connection${codeSource.account ? ` to ${codeSource.account}` : ''}. Private repositories show their details too.`
-              : undefined
+            !codeSource?.connected || noRepository
+              ? undefined
+              : mayChooseEvery
+                ? `From the ${SOURCE_NAME[source]} connection${codeSource.account ? ` to ${codeSource.account}` : ''}. Private repositories show their details too.`
+                : 'Public repositories, and those of projects you were given access to.'
           }
         >
           {codeSource && !codeSource.connected ? (
             <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground" id="feed-repository">
               Connect {SOURCE_NAME[source]} first, in Organization, Integrations.
+            </p>
+          ) : noRepository ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground" id="feed-repository">
+              No {SOURCE_NAME[source]} repository you have access to is connected. Ask for access to a project's code in Projects.
             </p>
           ) : (
             <SearchSelect
@@ -279,7 +295,7 @@ function OpenFeedForm({
               value={repositoryId}
               onChange={setRepositoryId}
               options={repoOptions}
-              placeholder="Every repository"
+              placeholder={mayChooseEvery ? 'Every repository' : 'Choose a repository'}
               searchPlaceholder="Search repositories"
               aria-label="Repository"
               className="w-full"

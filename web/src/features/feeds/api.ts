@@ -26,7 +26,7 @@ export const feedsApi = {
   sendTest: (id: string) => api.post<{ event: FeedEvent }>(`/feeds/${id}/test`),
   events: (id: string, limit = 50) =>
     api.get<{ events: FeedEvent[] }>(`/feeds/${id}/events`, { params: { limit } }),
-  /** The repositories a GitHub or Bitbucket feed can read, for a channel's admins or organization admins. */
+  /** The repositories a GitHub or Bitbucket feed can read: every one for a channel's admins or organization admins, else those the asker's own feed may follow. */
   repositories: (source: FeedSource, channelId?: string) =>
     api.get<CodeSource>('/feed-repositories', { params: channelId ? { source, channelId } : { source } }),
 };

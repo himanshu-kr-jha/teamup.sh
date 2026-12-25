@@ -295,7 +295,7 @@ describe('feeds from GitLab, GitHub and Bitbucket', () => {
 
   it('GitHub asks for a repository of the connection, offers only its events, and sends no verification', async () => {
     feedsApi.repositories.mockReturnValue(
-      ok({ connected: true, account: 'acme', repositories: [{ id: 'r1', name: 'acme/billing-api', private: true, present: true }] })
+      ok({ connected: true, account: 'acme', every: true, repositories: [{ id: 'r1', name: 'acme/billing-api', private: true, present: true }] })
     );
     feedsApi.create.mockReturnValue(ok({ feed: feed({ source: 'github', urlHint: '' }), url: '' }));
     await openForm();
@@ -316,7 +316,7 @@ describe('feeds from GitLab, GitHub and Bitbucket', () => {
   });
 
   it('GitHub not connected: says where to connect it and does not create', async () => {
-    feedsApi.repositories.mockReturnValue(ok({ connected: false, account: '', repositories: [] }));
+    feedsApi.repositories.mockReturnValue(ok({ connected: false, account: '', every: true, repositories: [] }));
     await openForm();
     await pickSource('GitHub');
     expect(document.body.textContent).toContain('Connect GitHub first, in Organization, Integrations.');
