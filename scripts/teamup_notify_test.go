@@ -563,6 +563,63 @@ func TestNotifyKeepsURLAndHeaderOutOfArguments(t *testing.T) {
 	}
 }
 
+// The signing key is as secret as the URL: it may not be in the arguments of
+// openssl, or of any process, where `ps` shows it to everybody on the machine.
+// The signature is still right for any key: one longer than a SHA-256 block,
+// one whose bytes become zero when padded, and one that is not ASCII.
+func TestNotifyKeepsTheSigningKeyOutOfArguments(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl is not installed")
+	}
+	shells := []string{"sh"}
+	if dash, err := exec.LookPath("dash"); err == nil {
+		shells = append(shells, dash)
+	}
+	keys := []string{
+		"sig_key_789",
+		"6666\\\\" + `\` + "%s%d sig_key_789",
+		strings.Repeat("sig_key_789-", 9), // 108 bytes: hashed first
+		"sig_key_789 ключ",
+	}
+	for _, shell := range shells {
+		for _, key := range keys {
+			feed := newFakeFeed(t)
+			bin := toolBin(t, append(append([]string{}, notifyTools...), "openssl")...)
+			argsLog := filepath.Join(t.TempDir(), "args")
+			for _, tool := range []string{"openssl", "curl"} {
+				real, _ := exec.LookPath(tool)
+				_ = os.Remove(filepath.Join(bin, tool))
+				fake := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '" + argsLog + "'\nexec '" + real + "' \"$@\"\n"
+				if err := os.WriteFile(filepath.Join(bin, tool), []byte(fake), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := runNotify(t, shell, []string{
+				"PATH=" + bin,
+				"TEAMUP_NOTIFY_URL=" + feed.URL + "/api/hooks/tok_secret123",
+				"TEAMUP_NOTIFY_SECRET=" + key,
+			}, "deploy.done", "--text", "sign me")
+			if r.Code != 0 {
+				t.Fatalf("%s, key %q: exit %d: %s", shell, key, r.Code, r.Stderr)
+			}
+			args, _ := os.ReadFile(argsLog)
+			if !strings.Contains(string(args), "dgst") {
+				t.Fatalf("%s: the fake openssl was not used:\n%s", shell, args)
+			}
+			if strings.Contains(string(args), "sig_key_789") {
+				t.Errorf("%s: the signing key is in a process's arguments:\n%s", shell, args)
+			}
+			h := feed.Hits()[0]
+			mac := hmac.New(sha256.New, []byte(key))
+			mac.Write(h.Body)
+			if got, want := h.Header.Get("X-TeamUp-Signature"), "sha256="+hex.EncodeToString(mac.Sum(nil)); got != want {
+				t.Errorf("%s, key %q: signature %q, want %q", shell, key, got, want)
+			}
+		}
+	}
+}
+
 func TestNotifyRunsUnderDash(t *testing.T) {
 	t.Parallel()
 	dash, err := exec.LookPath("dash")

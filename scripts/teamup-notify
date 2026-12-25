@@ -252,10 +252,54 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 printf '%s' "$BODY" >"$work/body"
 
+# hex_of: standard input as lower-case hex, one string.
+hex_of() { od -An -v -tx1 | tr -d ' \n'; }
+
+# sha256_of: the SHA-256 of standard input, in hex.
+sha256_of() { openssl dgst -sha256 2>/dev/null | sed -e 's/^.*= *//' | tr -d ' \r\n'; }
+
+# pad_file HEXKEY BYTE FILE: the 64-byte HMAC block of the key, each byte
+# XORed with BYTE, written to FILE. Only builtins see the key.
+pad_file() {
+  rest=$1 fmt="" n=0
+  while [ "$n" -lt 64 ]; do
+    if [ -n "$rest" ]; then
+      b=$((0x${rest%"${rest#??}"}))
+      rest=${rest#??}
+    else
+      b=0
+    fi
+    fmt="$fmt\\$(printf '%03o' $((b ^ $2)))"
+    n=$((n + 1))
+  done
+  # shellcheck disable=SC2059 # the format is octal escapes made just above
+  printf "$fmt" >"$3"
+}
+
+# hmac_sha256 FILE: HMAC-SHA256 (RFC 2104) of FILE with $SECRET, in hex.
+# openssl's own -hmac takes the key as an argument, where ps shows it to every
+# user of the machine, so the HMAC is built here around plain SHA-256, and the
+# key reaches no process but through a pipe.
+hmac_sha256() {
+  key=$(printf '%s' "$SECRET" | hex_of)
+  if [ "${#key}" -gt 128 ]; then
+    key=$(printf '%s' "$SECRET" | openssl dgst -sha256 -binary 2>/dev/null | hex_of)
+  fi
+  pad_file "$key" 54 "$work/ipad" # 0x36
+  pad_file "$key" 92 "$work/opad" # 0x5c
+  cat "$work/ipad" "$1" | openssl dgst -sha256 -binary >"$work/inner" 2>/dev/null || return 1
+  cat "$work/opad" "$work/inner" | sha256_of
+  rm -f "$work/ipad" "$work/opad" "$work/inner"
+}
+
 SIG=""
 if [ -n "$SECRET" ]; then
   command -v openssl >/dev/null 2>&1 || fail 2 "a secret was given to sign with, but openssl is not installed"
-  SIG=$(openssl dgst -sha256 -hmac "$SECRET" <"$work/body" 2>/dev/null | sed -e 's/^.*= *//' | tr -d ' \r\n')
+  SIG=$(hmac_sha256 "$work/body")
+  case "$SIG" in
+    [0-9a-f]*) [ "${#SIG}" = 64 ] || SIG="" ;;
+    *) SIG="" ;;
+  esac
   [ -n "$SIG" ] || fail 2 "openssl could not sign the body"
 fi
 
