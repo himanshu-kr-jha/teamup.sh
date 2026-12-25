@@ -105,14 +105,14 @@ func TestDestinationsThatAreNotOne(t *testing.T) {
 	}
 
 	for name, d := range map[string]DestinationInput{
-		"another organization's channel": {DestinationChannel, elsewhere.String()},
-		"an archived channel":            {DestinationChannel, archived.String()},
-		"a direct message":               {DestinationChannel, dm.String()},
-		"a feed conversation":            {DestinationChannel, inbox.String()},
-		"an inactive person":             {DestinationPerson, inactive.String()},
-		"a deleted team":                 {DestinationTeam, team.String()},
-		"not an id":                      {DestinationTeam, "nope"},
-		"no such type":                   {"room", w.channel.String()},
+		"another organization's channel": {Type: DestinationChannel, ID: elsewhere.String()},
+		"an archived channel":            {Type: DestinationChannel, ID: archived.String()},
+		"a direct message":               {Type: DestinationChannel, ID: dm.String()},
+		"a feed conversation":            {Type: DestinationChannel, ID: inbox.String()},
+		"an inactive person":             {Type: DestinationPerson, ID: inactive.String()},
+		"a deleted team":                 {Type: DestinationTeam, ID: team.String()},
+		"not an id":                      {Type: DestinationTeam, ID: "nope"},
+		"no such type":                   {Type: "room", ID: w.channel.String()},
 	} {
 		_, _, err := w.svc.Create(w.ctx, w.admin, CreateInput{Name: "X", Destination: d})
 		if apperrors.HTTPStatus(err) != http.StatusBadRequest || apperrors.GetFields(err)["destination"] == "" {

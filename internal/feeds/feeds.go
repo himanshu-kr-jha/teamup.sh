@@ -47,6 +47,7 @@ type Chat interface {
 	OpenFeedInbox(ctx context.Context, orgID, feedID, userID uuid.UUID, name string) (channelID uuid.UUID, err error)
 	RenameFeedInboxes(ctx context.Context, feedID uuid.UUID, name string) error
 	ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) error
+	ArchiveFeedInboxesOf(ctx context.Context, feedID uuid.UUID, userIDs []uuid.UUID) error
 	IsChannelAdmin(ctx context.Context, channelID, userID uuid.UUID) bool
 }
 
@@ -112,7 +113,8 @@ const (
 	VerifyHMAC   = "hmac"
 )
 
-// Destination is where a feed posts.
+// Destination is a feed's first destination, as the API has always shown
+// it. Destinations lists them all.
 type Destination struct {
 	Type string    `json:"type"`
 	ID   uuid.UUID `json:"id"`
@@ -134,11 +136,17 @@ type Person struct {
 // Feed is one feed, as the management API shows it. It never carries a
 // token, a hash or a secret.
 type Feed struct {
-	ID          uuid.UUID   `json:"id"`
-	OrgID       uuid.UUID   `json:"-"`
-	Name        string      `json:"name"`
-	Source      string      `json:"source"`
+	ID     uuid.UUID `json:"id"`
+	OrgID  uuid.UUID `json:"-"`
+	Name   string    `json:"name"`
+	Source string    `json:"source"`
+	// Destination is the first of Destinations, for callers that know one.
 	Destination Destination `json:"destination"`
+	// Destinations is everywhere the feed posts, oldest first.
+	Destinations []FeedDestination `json:"destinations"`
+	// CanManage says whether the asker may edit the feed, test it, read its
+	// events, replace its URL, delete it and add destinations.
+	CanManage bool `json:"canManage"`
 	Project     string      `json:"project"`
 	Events      []string    `json:"events"`
 	Filters     Filters     `json:"filters"`
@@ -158,8 +166,8 @@ type Feed struct {
 	DashboardURL string `json:"dashboardUrl"`
 	// NoAccess is true for a GitHub or Bitbucket feed to a member (their own,
 	// or one an admin made for them) who can no longer see its repository:
-	// its events are skipped
-	// until they can again.
+	// its events are skipped there until they can again. Each destination
+	// says the same of its own person.
 	NoAccess bool `json:"noAccess"`
 
 	connectionID *uuid.UUID
@@ -179,10 +187,12 @@ type Secrets struct {
 	Secret string
 }
 
-// DestinationInput is where a new feed is to post.
+// DestinationInput is a place a feed is to post, with filters of its own on
+// top of the feed's.
 type DestinationInput struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
+	Type    string   `json:"type"`
+	ID      string   `json:"id"`
+	Filters *Filters `json:"filters"`
 }
 
 // VerifyInput is the verification asked for.
@@ -193,9 +203,11 @@ type VerifyInput struct {
 
 // CreateInput is POST /api/feeds.
 type CreateInput struct {
-	Name        string           `json:"name"`
-	Destination DestinationInput `json:"destination"`
-	Project     *string          `json:"project"`
+	Name string `json:"name"`
+	// Destination is one place to post; Destinations several. Send one of them.
+	Destination  DestinationInput   `json:"destination"`
+	Destinations []DestinationInput `json:"destinations"`
+	Project      *string            `json:"project"`
 	Events      []string         `json:"events"`
 	Filters     *Filters         `json:"filters"`
 	Verify      *VerifyInput     `json:"verify"`
@@ -227,6 +239,8 @@ type EventRecord struct {
 	LastError   string     `json:"lastError"`
 	Test        bool       `json:"test"`
 	Card        Card       `json:"card"`
+	// Deliveries are what became of it at each destination.
+	Deliveries []DeliveryRecord `json:"deliveries"`
 }
 
 // Event states.
@@ -239,38 +253,18 @@ const (
 
 var errFeedNotFound = apperrors.New(apperrors.CodeNotFound, "feed not found")
 
-// feedColumns reads a feed with its destination's name, its maker and how
-// many of its events gave up in the last week.
+// feedColumns reads a feed with its maker and how many of its events gave up
+// in the last week. Its destinations are read beside it (withDestinations).
 const feedColumns = `
-	f.id, f.org_id, f.name, f.source, f.project, f.destination_type,
-	COALESCE(f.channel_id, f.user_id, f.team_id), COALESCE(c.name, du.name, t.name, ''),
+	f.id, f.org_id, f.name, f.source, f.project,
 	f.events, f.filters, f.personal, f.token_hint, f.verify, f.verify_header, f.header_value_hash, f.hmac_secret_sealed,
 	f.created_by, cu.name, f.created_at, f.updated_at, f.last_event_at,
 	(SELECT count(*) FROM feed_events e
 	 WHERE e.feed_id = f.id AND e.state = 'failed' AND e.received_at > NOW() - interval '7 days'),
-	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present,
-	` + noAccessColumn
-
-// noAccessColumn says whether a GitHub or Bitbucket feed to a member (their
-// own, or one an admin made for them, which they manage) has lost sight of
-// its repository, as the member's access is now: they hold no role that
-// administers the organization (as Actor.OrgAdmin reads it), and the
-// repository is private without a live grant to its project, or the feed
-// reads every repository. Read with the feed, so delivery checks it at no
-// extra query.
-const noAccessColumn = `(f.destination_type = 'person' AND f.source IN ('github', 'bitbucket')
-	AND NOT EXISTS (
-		SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
-		WHERE ur.user_id = f.user_id AND (ro.permissions ? '*' OR ro.permissions ? 'channels.all'))
-	AND NOT COALESCE(NOT cr.private OR EXISTS (
-		SELECT 1 FROM project_access_grants g
-		WHERE g.project_id = cr.project_id AND g.user_id = f.user_id AND g.revoked_at IS NULL), false))`
+	f.connection_id, f.dashboard_url, cr.id, cr.full_name, cr.private, cr.present`
 
 const feedFrom = `
 	FROM feeds f
-	LEFT JOIN channels c ON c.id = f.channel_id
-	LEFT JOIN users du ON du.id = f.user_id
-	LEFT JOIN teams t ON t.id = f.team_id
 	LEFT JOIN users cu ON cu.id = f.created_by
 	LEFT JOIN code_repositories cr ON cr.id = f.repository_id`
 
@@ -286,11 +280,10 @@ func (s *Service) scanFeed(row pgx.Row) (*Feed, error) {
 		private   *bool
 		present   *bool
 	)
-	err := row.Scan(&f.ID, &f.OrgID, &f.Name, &f.Source, &f.Project, &f.Destination.Type,
-		&f.Destination.ID, &f.Destination.Name,
+	err := row.Scan(&f.ID, &f.OrgID, &f.Name, &f.Source, &f.Project,
 		&f.Events, &filters, &f.Personal, &hint, &f.Verify.Mode, &f.Verify.Header, &f.headerHash, &f.hmacSealed,
 		&createdBy, &maker, &f.CreatedAt, &f.UpdatedAt, &f.LastEventAt, &f.FailedCount,
-		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present, &f.NoAccess)
+		&f.connectionID, &f.DashboardURL, &repoID, &repoName, &private, &present)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +317,7 @@ func (s *Service) hookURL(token string) string {
 	return strings.TrimRight(s.cfg.BaseURL, "/") + "/api/hooks/" + token
 }
 
-// loadFeed reads a feed of the organization, whoever asks.
+// loadFeed reads a feed of the organization and its destinations, whoever asks.
 func (s *Service) loadFeed(ctx context.Context, q querier, orgID, id uuid.UUID) (*Feed, error) {
 	f, err := s.scanFeed(q.QueryRow(ctx, `SELECT `+feedColumns+feedFrom+` WHERE f.id = $1 AND f.org_id = $2`, id, orgID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -333,97 +326,85 @@ func (s *Service) loadFeed(ctx context.Context, q querier, orgID, id uuid.UUID) 
 	if err != nil {
 		return nil, fmt.Errorf("load feed: %w", err)
 	}
+	if err := s.withDestinations(ctx, q, []*Feed{f}); err != nil {
+		return nil, err
+	}
 	return f, nil
 }
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// mayManage is the permission rule: an organization admin, the person a
-// feed to a person is for (whoever made it: an admin's feed to somebody is
-// theirs to manage as if they had made it), or the owner or an admin of the
-// channel a channel feed posts into.
-func (s *Service) mayManage(ctx context.Context, a Actor, f *Feed) bool {
-	if f.OrgID != a.OrgID {
-		return false
-	}
-	if a.OrgAdmin {
-		return true
-	}
-	if f.Destination.Type == DestinationPerson {
-		return f.Destination.ID == a.UserID
-	}
-	return f.Destination.Type == DestinationChannel && s.chat.IsChannelAdmin(ctx, f.Destination.ID, a.UserID)
-}
-
-// managed reads a feed the actor may manage; any other is not found, so its
-// existence is not told.
-func (s *Service) managed(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error) {
-	f, err := s.loadFeed(ctx, s.db, a.OrgID, id)
-	if err != nil {
-		return nil, err
-	}
-	if !s.mayManage(ctx, a, f) {
-		return nil, errFeedNotFound
-	}
-	return f, nil
-}
-
-// List is the feeds of a channel, for its admins and organization admins,
-// or with no channel every feed of the organization, for organization admins.
-func (s *Service) List(ctx context.Context, a Actor, channelID *uuid.UUID) ([]Feed, error) {
-	where := ` WHERE f.org_id = $1`
-	args := []any{a.OrgID}
-	if channelID != nil {
-		if !a.OrgAdmin && !s.chat.IsChannelAdmin(ctx, *channelID, a.UserID) {
-			return nil, apperrors.New(apperrors.CodeNotFound, "channel not found")
-		}
-		where += ` AND f.channel_id = $2`
-		args = append(args, *channelID)
-	} else if !a.OrgAdmin {
-		return nil, apperrors.New(apperrors.CodeForbidden, "only organization admins can see every feed")
-	}
+// listFeeds reads the feeds a query finds, with their destinations, as the
+// asker is to see them.
+func (s *Service) listFeeds(ctx context.Context, a Actor, where string, args ...any) ([]Feed, error) {
 	rows, err := s.db.Query(ctx, `SELECT `+feedColumns+feedFrom+where+` ORDER BY f.created_at, f.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list feeds: %w", err)
 	}
-	defer rows.Close()
-	feeds := []Feed{}
+	var feeds []*Feed
 	for rows.Next() {
 		f, err := s.scanFeed(rows)
 		if err != nil {
+			rows.Close()
 			return nil, fmt.Errorf("scan feed: %w", err)
 		}
-		feeds = append(feeds, *f)
+		feeds = append(feeds, f)
 	}
-	return feeds, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list feeds: %w", err)
+	}
+	if err := s.withDestinations(ctx, s.db, feeds); err != nil {
+		return nil, err
+	}
+	out := make([]Feed, 0, len(feeds))
+	p := s.presenter(a)
+	for _, f := range feeds {
+		if err := p.present(ctx, f); err != nil {
+			return nil, err
+		}
+		out = append(out, *f)
+	}
+	return out, nil
 }
 
-// ListMine is the feeds to the actor as a person: those they made for
-// themselves and those an organization admin made for them. Only the first
-// kind counts toward the cap of personal feeds.
+// List is the feeds posting into a channel, for its admins and organization
+// admins, those that also post elsewhere included; or with no channel every
+// feed of the organization, for organization admins.
+func (s *Service) List(ctx context.Context, a Actor, channelID *uuid.UUID) ([]Feed, error) {
+	if channelID != nil {
+		if !a.OrgAdmin && !s.chat.IsChannelAdmin(ctx, *channelID, a.UserID) {
+			return nil, apperrors.New(apperrors.CodeNotFound, "channel not found")
+		}
+		return s.listFeeds(ctx, a, ` WHERE f.org_id = $1 AND EXISTS (
+			SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.channel_id = $2)`, a.OrgID, *channelID)
+	}
+	if !a.OrgAdmin {
+		return nil, apperrors.New(apperrors.CodeForbidden, "only organization admins can see every feed")
+	}
+	return s.listFeeds(ctx, a, ` WHERE f.org_id = $1`, a.OrgID)
+}
+
+// ListMine is the feeds that reach the actor as a person: those they made
+// for themselves, those an organization admin made for them, and those that
+// post to them among other places. Only the first kind counts toward the cap
+// of personal feeds.
 func (s *Service) ListMine(ctx context.Context, a Actor) ([]Feed, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+feedColumns+feedFrom+`
-		WHERE f.org_id = $1 AND f.destination_type = 'person' AND f.user_id = $2 ORDER BY f.created_at, f.id`, a.OrgID, a.UserID)
-	if err != nil {
-		return nil, fmt.Errorf("list personal feeds: %w", err)
-	}
-	defer rows.Close()
-	feeds := []Feed{}
-	for rows.Next() {
-		f, err := s.scanFeed(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan feed: %w", err)
-		}
-		feeds = append(feeds, *f)
-	}
-	return feeds, rows.Err()
+	return s.listFeeds(ctx, a, ` WHERE f.org_id = $1 AND EXISTS (
+		SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.user_id = $2)`, a.OrgID, a.UserID)
 }
 
-// Get is one feed the actor may manage.
+// Get is one feed the actor may manage, or one with a destination they may
+// remove (their channel, or themselves), as they are to see it.
 func (s *Service) Get(ctx context.Context, a Actor, id uuid.UUID) (*Feed, error) {
-	return s.managed(ctx, a, id)
+	f, err := s.seen(ctx, a, id)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // Field rules.
@@ -639,30 +620,26 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	} else {
 		filters, _ = cleanFilters(Filters{})
 	}
-	typ := in.Destination.Type
-	destID, idErr := uuid.Parse(in.Destination.ID)
-	if (typ != DestinationChannel && typ != DestinationPerson && typ != DestinationTeam) || idErr != nil {
-		fields["destination"] = apperrors.GetMessage(errDestination)
+	dests, msg := destinationsInput(in)
+	if msg != "" {
+		fields["destination"] = msg
 	}
 	if len(fields) > 0 {
 		return nil, Secrets{}, apperrors.Fields(apperrors.CodeValidation, fields)
 	}
 
-	// A feed to yourself is your own: anyone makes one, and manages it.
-	personal := typ == DestinationPerson && destID == a.UserID
-	switch {
-	case a.OrgAdmin || personal:
-	case typ == DestinationChannel:
-		if !s.chat.IsChannelAdmin(ctx, destID, a.UserID) {
-			return nil, Secrets{}, apperrors.New(apperrors.CodeNotFound, "channel not found")
+	for _, d := range dests {
+		if err := s.mayChoose(ctx, a, d.typ, d.target); err != nil {
+			return nil, Secrets{}, err
 		}
-	default:
-		return nil, Secrets{}, apperrors.New(apperrors.CodeForbidden,
-			"only organization admins can send a feed to a person or a team")
 	}
-	if err := s.checkDestination(ctx, a.OrgID, typ, destID); err != nil {
-		return nil, Secrets{}, err
+	for _, d := range dests {
+		if err := s.checkDestination(ctx, a.OrgID, d.typ, d.target); err != nil {
+			return nil, Secrets{}, err
+		}
 	}
+	// A feed to yourself alone is your own: anyone makes one, and manages it.
+	personal := len(dests) == 1 && dests[0].typ == DestinationPerson && dests[0].target == a.UserID
 	var connectionID, repositoryID *uuid.UUID
 	if isConnectedSource(source) {
 		var err error
@@ -690,15 +667,6 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 	if err != nil {
 		return nil, Secrets{}, fmt.Errorf("encode filters: %w", err)
 	}
-	var channelID, userID, teamID *uuid.UUID
-	switch typ {
-	case DestinationChannel:
-		channelID = &destID
-	case DestinationPerson:
-		userID = &destID
-	case DestinationTeam:
-		teamID = &destID
-	}
 
 	var f *Feed
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
@@ -709,16 +677,21 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		}
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO feeds (org_id, name, source, project, destination_type, channel_id, user_id, team_id,
+			INSERT INTO feeds (org_id, name, source, project,
 				events, token_hash, token_hint, token_set_at, verify, verify_header, header_value_hash,
 				hmac_secret_sealed, created_by, connection_id, repository_id, dashboard_url, filters, personal)
-			VALUES ($1, $2, $16, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $9::bytea IS NULL THEN NULL ELSE NOW() END,
-				$11, $12, $13, $14, $15, $17, $18, $19, $20, $21)
+			VALUES ($1, $2, $12, $3, $4, $5, $6, CASE WHEN $5::bytea IS NULL THEN NULL ELSE NOW() END,
+				$7, $8, $9, $10, $11, $13, $14, $15, $16, $17)
 			RETURNING id
-		`, a.OrgID, name, project, typ, channelID, userID, teamID, events, tokenHash, tokenHint(token),
+		`, a.OrgID, name, project, events, tokenHash, tokenHint(token),
 			verify.Mode, verify.Header, headerHash, sealed, nullable(a.UserID), source, connectionID, repositoryID,
 			dashboard, filtersJSON, personal).Scan(&id); err != nil {
 			return fmt.Errorf("insert feed: %w", err)
+		}
+		for _, d := range dests {
+			if _, err := s.insertDestination(ctx, tx, a, id, d); err != nil {
+				return err
+			}
 		}
 		var err error
 		if f, err = s.loadFeed(ctx, tx, a.OrgID, id); err != nil {
@@ -727,6 +700,9 @@ func (s *Service) Create(ctx context.Context, a Actor, in CreateInput) (*Feed, S
 		return s.audit(ctx, tx, a, "feed.created", f, nil, f)
 	})
 	if err != nil {
+		return nil, Secrets{}, err
+	}
+	if err := s.presenter(a).present(ctx, f); err != nil {
 		return nil, Secrets{}, err
 	}
 	out := Secrets{Token: token, Secret: secret}
@@ -745,7 +721,9 @@ func (s *Service) checkPersonalCap(ctx context.Context, tx pgx.Tx, a Actor) erro
 		return fmt.Errorf("lock personal feeds: %w", err)
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM feeds WHERE org_id = $1 AND personal AND user_id = $2`,
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM feeds f WHERE f.org_id = $1 AND f.personal
+		  AND EXISTS (SELECT 1 FROM feed_destinations d WHERE d.feed_id = f.id AND d.user_id = $2)`,
 		a.OrgID, a.UserID).Scan(&n); err != nil {
 		return fmt.Errorf("count personal feeds: %w", err)
 	}
@@ -852,6 +830,9 @@ func (s *Service) Update(ctx context.Context, a Actor, id uuid.UUID, in UpdateIn
 			s.logger.Error().Err(err).Str("feed", id.String()).Msg("renaming feed conversations failed")
 		}
 	}
+	if err := s.presenter(a).present(ctx, f); err != nil {
+		return nil, nil, err
+	}
 	return f, secrets, nil
 }
 
@@ -908,6 +889,9 @@ func (s *Service) ReplaceToken(ctx context.Context, a Actor, id uuid.UUID) (*Fee
 	if err != nil {
 		return nil, Secrets{}, err
 	}
+	if err := s.presenter(a).present(ctx, f); err != nil {
+		return nil, Secrets{}, err
+	}
 	return f, Secrets{Token: token, URL: s.hookURL(token)}, nil
 }
 
@@ -950,7 +934,11 @@ func (s *Service) event(ctx context.Context, id uuid.UUID) (*EventRecord, error)
 	if err != nil {
 		return nil, fmt.Errorf("load event: %w", err)
 	}
-	return e, nil
+	events := []EventRecord{*e}
+	if err := s.withDeliveries(ctx, events); err != nil {
+		return nil, err
+	}
+	return &events[0], nil
 }
 
 // Events is a feed's last events, newest first: limit is 1 to 200, and
@@ -973,11 +961,19 @@ func (s *Service) Events(ctx context.Context, a Actor, id uuid.UUID, limit int) 
 	for rows.Next() {
 		e, err := scanEvent(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		events = append(events, *e)
 	}
-	return events, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list events: %w", err)
+	}
+	if err := s.withDeliveries(ctx, events); err != nil {
+		return nil, err
+	}
+	return events, nil
 }
 
 // audit records a change in the change's own transaction. Old and new are

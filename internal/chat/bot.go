@@ -412,3 +412,20 @@ func (s *Service) ArchiveFeedInboxes(ctx context.Context, feedID uuid.UUID) erro
 	}
 	return nil
 }
+
+// ArchiveFeedInboxesOf archives the conversations these people have with a
+// feed, when it no longer reaches them: a person or a team was removed from
+// its destinations. The feed's other conversations are left as they are, and
+// one archived here opens again if the feed reaches that person later.
+func (s *Service) ArchiveFeedInboxesOf(ctx context.Context, feedID uuid.UUID, userIDs []uuid.UUID) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	if _, err := s.db.Exec(ctx, `
+		UPDATE channels SET is_archived = TRUE, updated_at = NOW()
+		WHERE id IN (SELECT channel_id FROM feed_inboxes WHERE feed_id = $1 AND user_id = ANY($2))
+	`, feedID, userIDs); err != nil {
+		return fmt.Errorf("archive feed conversations: %w", err)
+	}
+	return nil
+}

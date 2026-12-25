@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/testsupport"
 )
 
 // api is the management API as a signed-in actor reaches it.
@@ -68,11 +69,18 @@ func checkFeed(t *testing.T, v any) map[string]any {
 	if !ok {
 		t.Fatalf("feed: %v", v)
 	}
-	if got := keys(f); got != "createdAt,createdBy,dashboardUrl,destination,events,failedCount,filters,id,lastEventAt,name,noAccess,personal,project,repository,source,updatedAt,urlHint,verify" {
+	if got := keys(f); got != "canManage,createdAt,createdBy,dashboardUrl,destination,destinations,events,failedCount,filters,id,lastEventAt,name,noAccess,personal,project,repository,source,updatedAt,urlHint,verify" {
 		t.Errorf("feed fields: %s", got)
 	}
 	if keys(f["destination"].(map[string]any)) != "id,name,type" {
 		t.Errorf("destination: %v", f["destination"])
+	}
+	ds, ok := f["destinations"].([]any)
+	if !ok || len(ds) == 0 {
+		t.Fatalf("destinations: %v", f["destinations"])
+	}
+	for _, d := range ds {
+		checkDestination(t, d)
 	}
 	if keys(f["verify"].(map[string]any)) != "header,mode" {
 		t.Errorf("verify: %v", f["verify"])
@@ -92,14 +100,34 @@ func checkFeed(t *testing.T, v any) map[string]any {
 	return f
 }
 
+func checkDestination(t *testing.T, v any) map[string]any {
+	t.Helper()
+	d, ok := v.(map[string]any)
+	if !ok {
+		t.Fatalf("destination: %v", v)
+	}
+	if got := keys(d); got != "canRemove,createdAt,createdBy,filters,gone,hidden,id,name,noAccess,targetId,type" {
+		t.Errorf("destination fields: %s", got)
+	}
+	if keys(d["filters"].(map[string]any)) != "branches,environments,failuresOnly,projects" {
+		t.Errorf("destination filters: %v", d["filters"])
+	}
+	return d
+}
+
 func checkEvent(t *testing.T, v any) map[string]any {
 	t.Helper()
 	e, ok := v.(map[string]any)
 	if !ok {
 		t.Fatalf("event: %v", v)
 	}
-	if got := keys(e); got != "attempts,card,deliveredAt,id,lastError,receivedAt,state,test" {
+	if got := keys(e); got != "attempts,card,deliveredAt,deliveries,id,lastError,receivedAt,state,test" {
 		t.Errorf("event fields: %s", got)
+	}
+	for _, d := range e["deliveries"].([]any) {
+		if got := keys(d.(map[string]any)); got != "attempts,deliveredAt,destinationId,lastError,name,state,type" {
+			t.Errorf("delivery fields: %s", got)
+		}
 	}
 	card := e["card"].(map[string]any)
 	for _, k := range []string{"v", "kind", "source", "event", "status", "alert", "title", "occurredAt", "changeKey"} {
@@ -247,5 +275,79 @@ func TestTheAPIsRefusals(t *testing.T) {
 	fields, _ := body["fields"].(map[string]any)
 	if status != http.StatusBadRequest || fields["name"] == nil || fields["events"] == nil {
 		t.Errorf("validation: %d %v", status, body)
+	}
+}
+
+func TestTheDestinationsAPI(t *testing.T) {
+	w := newWorld(t)
+	other := testsupport.SeedChannel(t, w.pool, w.org, "oncall-"+uuid.NewString()[:6], w.org.OwnerID)
+	admin := w.api(w.admin)
+	status, body := call(t, admin, http.MethodPost, "/api/feeds", map[string]any{
+		"name": "Deploys", "destinations": []map[string]any{
+			{"type": "channel", "id": w.channel.String()},
+			{"type": "channel", "id": other.String(), "filters": map[string]any{"failuresOnly": true}},
+		},
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("create with a list: %d %v", status, body)
+	}
+	f := checkFeed(t, body["feed"])
+	id := f["id"].(string)
+	ds := f["destinations"].([]any)
+	if len(ds) != 2 || f["canManage"] != true {
+		t.Fatalf("two destinations: %v", ds)
+	}
+	second := ds[1].(map[string]any)
+	if second["filters"].(map[string]any)["failuresOnly"] != true || second["targetId"] != other.String() {
+		t.Errorf("the second with its filters: %v", second)
+	}
+
+	status, body = call(t, admin, http.MethodGet, "/api/feeds/"+id+"/destinations", nil)
+	if status != http.StatusOK || keys(body) != "destinations" || len(body["destinations"].([]any)) != 2 {
+		t.Fatalf("list: %d %v", status, body)
+	}
+
+	status, body = call(t, admin, http.MethodPost, "/api/feeds/"+id+"/destinations",
+		map[string]any{"type": "person", "id": w.member.UserID.String()})
+	if status != http.StatusCreated || keys(body) != "destination,feed" {
+		t.Fatalf("add: %d %v", status, body)
+	}
+	added := checkDestination(t, body["destination"])
+	if len(checkFeed(t, body["feed"])["destinations"].([]any)) != 3 {
+		t.Errorf("three now: %v", body["feed"])
+	}
+
+	status, body = call(t, admin, http.MethodPatch, "/api/feeds/"+id+"/destinations/"+added["id"].(string),
+		map[string]any{"filters": map[string]any{"environments": []string{"production"}}})
+	if status != http.StatusOK || keys(body) != "destination,feed" {
+		t.Fatalf("filters: %d %v", status, body)
+	}
+	if envs := checkDestination(t, body["destination"])["filters"].(map[string]any)["environments"].([]any); len(envs) != 1 {
+		t.Errorf("environments: %v", envs)
+	}
+
+	if status, body = call(t, admin, http.MethodDelete, "/api/feeds/"+id+"/destinations/"+added["id"].(string), nil); status != http.StatusNoContent {
+		t.Errorf("remove: %d %v", status, body)
+	}
+	if status, _ = call(t, admin, http.MethodDelete, "/api/feeds/"+id+"/destinations/not-an-id", nil); status != http.StatusNotFound {
+		t.Errorf("not an id: %d", status)
+	}
+
+	status, body = call(t, admin, http.MethodGet, "/api/feed-destinations", nil)
+	if status != http.StatusOK || keys(body) != "channels,people,teams" {
+		t.Errorf("choices: %d %v", status, body)
+	}
+
+	// A member who manages nothing of it is told nothing.
+	member := w.api(w.member)
+	for _, c := range []struct{ method, url string }{
+		{http.MethodGet, "/api/feeds/" + id + "/destinations"},
+		{http.MethodPost, "/api/feeds/" + id + "/destinations"},
+		{http.MethodPatch, "/api/feeds/" + id + "/destinations/" + uuid.NewString()},
+		{http.MethodDelete, "/api/feeds/" + id + "/destinations/" + uuid.NewString()},
+	} {
+		if status, body := call(t, member, c.method, c.url, map[string]any{"type": "person", "id": w.member.UserID.String()}); status != http.StatusNotFound {
+			t.Errorf("%s %s: %d %v", c.method, c.url, status, body)
+		}
 	}
 }

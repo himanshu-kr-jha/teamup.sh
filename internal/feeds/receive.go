@@ -115,8 +115,10 @@ func (s *Service) verify(f *Feed, in Incoming) error {
 	return nil
 }
 
-// Enqueue stores one normalised event for a feed. Receive ends here, and so
-// will stage 2's GitHub and Bitbucket events.
+// Enqueue stores one normalised event for a feed, and its delivery to each
+// of the feed's destinations. Receive ends here, and so do GitHub's and
+// Bitbucket's events. The feed's events and filters choose it for every
+// destination; a destination's own filters may then leave it out there.
 func (s *Service) Enqueue(ctx context.Context, f *Feed, card Card, deliveryID string, test bool) (Receipt, error) {
 	state := StatePending
 	if !test && (!Chooses(f.Events, card.Event) || !f.Filters.Allows(card)) {
@@ -127,25 +129,79 @@ func (s *Service) Enqueue(ctx context.Context, f *Feed, card Card, deliveryID st
 		return Receipt{}, fmt.Errorf("encode card: %w", err)
 	}
 	r := Receipt{State: state}
-	err = s.db.QueryRow(ctx, `
-		INSERT INTO feed_events (org_id, feed_id, delivery_id, event_name, card, state, is_test)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (feed_id, delivery_id) DO NOTHING
-		RETURNING id
-	`, f.OrgID, f.ID, deliveryID, card.Event, raw, state, test).Scan(&r.ID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		r.Duplicate = true
-		if err := s.db.QueryRow(ctx, `
-			SELECT id, state FROM feed_events WHERE feed_id = $1 AND delivery_id = $2
-		`, f.ID, deliveryID).Scan(&r.ID, &r.State); err != nil {
-			return Receipt{}, fmt.Errorf("find the first delivery: %w", err)
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			INSERT INTO feed_events (org_id, feed_id, delivery_id, event_name, card, state, is_test)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (feed_id, delivery_id) DO NOTHING
+			RETURNING id
+		`, f.OrgID, f.ID, deliveryID, card.Event, raw, state, test).Scan(&r.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			r.Duplicate = true
+			if err := tx.QueryRow(ctx, `
+				SELECT id, state FROM feed_events WHERE feed_id = $1 AND delivery_id = $2
+			`, f.ID, deliveryID).Scan(&r.ID, &r.State); err != nil {
+				return fmt.Errorf("find the first delivery: %w", err)
+			}
+			return nil
 		}
-		return r, nil
-	}
+		if err != nil {
+			return fmt.Errorf("queue event: %w", err)
+		}
+		if state != StatePending {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `SELECT id, filters FROM feed_destinations WHERE feed_id = $1 ORDER BY created_at, id`, f.ID)
+		if err != nil {
+			return fmt.Errorf("read destinations: %w", err)
+		}
+		type dest struct {
+			id      uuid.UUID
+			filters Filters
+		}
+		var dests []dest
+		for rows.Next() {
+			var d dest
+			var filters []byte
+			if err := rows.Scan(&d.id, &filters); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan destination: %w", err)
+			}
+			if err := json.Unmarshal(filters, &d.filters); err != nil {
+				rows.Close()
+				return fmt.Errorf("read destination filters: %w", err)
+			}
+			dests = append(dests, d)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read destinations: %w", err)
+		}
+		if len(dests) == 0 {
+			r.State = StateFailed
+			_, err := tx.Exec(ctx, `UPDATE feed_events SET state = 'failed', last_error = $2 WHERE id = $1`,
+				r.ID, "the feed has no destination")
+			return err
+		}
+		for _, d := range dests {
+			st, reason := StatePending, ""
+			if !test && !d.filters.Allows(card) {
+				st, reason = StateSkipped, errLeftOut
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO feed_deliveries (event_id, destination_id, feed_id, state, last_error, received_at)
+				SELECT $1, $2, $3, $4, $5, received_at FROM feed_events WHERE id = $1
+			`, r.ID, d.id, f.ID, st, reason); err != nil {
+				return fmt.Errorf("queue delivery: %w", err)
+			}
+		}
+		r.State, err = settle(ctx, tx, r.ID)
+		return err
+	})
 	if err != nil {
-		return Receipt{}, fmt.Errorf("queue event: %w", err)
+		return Receipt{}, err
 	}
-	if state == StatePending {
+	if !r.Duplicate && r.State == StatePending {
 		if _, err := s.db.Exec(ctx, `UPDATE feeds SET last_event_at = NOW() WHERE id = $1`, f.ID); err != nil {
 			s.logger.Warn().Err(err).Str("feed", f.ID.String()).Msg("recording a feed's last event failed")
 		}
