@@ -94,6 +94,16 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     mia = await apiAs(MIA);
   });
 
+  // MD-22 points the mail host somewhere wrong; whatever happens in it, the host is put back as the specs after it
+  // expect, the right address alone.
+  let hostChanged = false;
+  test.afterEach(async () => {
+    if (!hostChanged) return;
+    hostChanged = false;
+    await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
+    await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
+  });
+
   test.afterAll(async () => {
     // Leave the server as other specs expect it: no relay, no noreply@, no domain.
     await mia.put('/mail/admin/noreply', { on: false }).catch(() => undefined);
@@ -179,6 +189,7 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     // still be there beside the wrong one, and the host check would stay green: the host's records go first.
     const forget = await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
     if (!forget.ok) throw new Error(`fakedns: ${forget.status} ${await forget.text()}`);
+    hostChanged = true;
     await dns({ type: 'A', name: MAIL_HOST, values: ['198.51.100.7'] });
     const { page } = await as(MIA, { phone: 'android', width: 375, height: 812 });
     await openMail(page);
@@ -202,9 +213,6 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     expect(sideways, 'the page never scrolls sideways at 375 pixels').toBe(false);
     await shot(page, 'phone-red-check');
-    // The host as the specs after this one expect it.
-    await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
-    await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
   });
 
   test('MD-23: the MX row is grey with its "Not yet" sentence', async ({ as }) => {

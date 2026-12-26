@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -32,17 +33,23 @@ import (
 type accessWorld struct {
 	*sharedWorld
 	lena uuid.UUID
+	// held replaces what the session middleware leaves for a person, as a
+	// role taken away or given takes effect on their next request.
+	held map[uuid.UUID][]string
 }
 
 func newAccessWorld(t *testing.T) *accessWorld {
 	t.Helper()
-	w := &accessWorld{sharedWorld: newSharedWorld(t)}
+	w := &accessWorld{sharedWorld: newSharedWorld(t), held: map[uuid.UUID][]string{}}
 	w.lena = w.person("Lena Legal", "member")
 	return w
 }
 
 // perms is what the session middleware leaves for each person.
 func (w *accessWorld) perms(user uuid.UUID) []string {
+	if p, ok := w.held[user]; ok {
+		return p
+	}
 	switch user {
 	case w.lena:
 		return []string{"mail.access"}
@@ -60,13 +67,21 @@ func (w *accessWorld) accessRouter(user uuid.UUID) *gin.Engine {
 	api.Use(func(c *gin.Context) {
 		c.Set("org_id", w.org.ID.String())
 		c.Set("user_id", user.String())
-		c.Set("user_roles", []string{"member"})
+		c.Set("user_roles", w.roles(user))
 		c.Set("user_permissions", w.perms(user))
 		c.Next()
 	})
 	mailbox.RegisterRoutes(api, w.boxes)
 	webmail.RegisterRoutes(api, w.mail)
 	return r
+}
+
+// role is what the owner's role is called in the session.
+func (w *accessWorld) roles(user uuid.UUID) []string {
+	if user == w.org.OwnerID {
+		return []string{"owner"}
+	}
+	return []string{"member"}
 }
 
 func (w *accessWorld) call(user uuid.UUID, method, path string, body any) (int, []byte) {
@@ -403,11 +418,18 @@ func TestReadingIsAudited(t *testing.T) {
 	if r.New["mailboxId"] != asha.String() || r.New["threadId"] != e.ThreadID || r.New["subject"] != subj {
 		t.Errorf("with the mailbox, the conversation and its subject: %+v", r.New)
 	}
-	// Listing the folder is not a read; opening it again is.
+	// Listing the folder is not a read. Opening it again within 10 minutes
+	// adds nothing; after them it is a second read.
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil, nil)
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads/"+e.ThreadID+"?peek=1", nil, nil)
+	if got := w.audited("mail_access.read"); len(got) != 1 {
+		t.Errorf("a conversation read again within 10 minutes is one row: %d", len(got))
+	}
+	later := time.Now().Add(11 * time.Minute)
+	w.boxes.Now = func() time.Time { return later }
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads/"+e.ThreadID, nil, nil)
 	if got := w.audited("mail_access.read"); len(got) != 2 {
-		t.Errorf("each opening of a conversation is recorded: %d", len(got))
+		t.Errorf("read again after 10 minutes is a second row: %d", len(got))
 	}
 
 	var log struct {
@@ -638,5 +660,228 @@ func TestAccessEnds(t *testing.T) {
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/access", nil, &log)
 	if len(log.Sessions) != 1 || log.Sessions[0].ID != s.ID || log.Sessions[0].Active {
 		t.Errorf("the ended session stays in the log, not active: %+v", log.Sessions)
+	}
+}
+
+// Fix 1: every page of a search during a session is recorded, whatever
+// cursor the client sends, with the query, the folder and the cursor.
+func TestSearchEveryPageIsAudited(t *testing.T) {
+	w := newAccessWorld(t)
+	asha := w.personalBox(w.asha)
+	subj := sharedSubject("Invoice")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: w.mainAddress(w.asha), Subject: subj, Verdict: mailtest.Ham})
+	w.threadOf(asha, subj)
+	w.mustOpen(w.asha, 1)
+	box := "/api/mail/boxes/" + asha.String() + "/threads?q=Invoice"
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box, nil, nil)
+	cursor := "t:" + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + "~"
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box+"&folder=inbox&before="+cursor, nil, nil)
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box+"&before=a:nothing", nil, nil)
+	rows := w.audited("mail_access.searched")
+	if len(rows) < 2 {
+		t.Fatalf("every page of a search is recorded: %+v", rows)
+	}
+	if rows[0].New["query"] != "Invoice" || rows[1].New["cursor"] != cursor || rows[1].New["folder"] != "inbox" {
+		t.Errorf("with the query, the folder and the cursor: %+v", rows)
+	}
+}
+
+// Fix 2: every page of a folder listed during a session is recorded as
+// mail_access.listed, with the conversations and their subjects.
+func TestListingIsAudited(t *testing.T) {
+	w := newAccessWorld(t)
+	asha := w.personalBox(w.asha)
+	subj := sharedSubject("Payroll")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: w.mainAddress(w.asha), Subject: subj, Verdict: mailtest.Ham})
+	e := w.threadOf(asha, subj)
+	w.mustOpen(w.asha, 1)
+	var page webmail.ThreadPage
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil, &page)
+	cursor := "t:" + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + "~"
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads?folder=archive&before="+cursor, nil, nil)
+	rows := w.audited("mail_access.listed")
+	if len(rows) != 2 {
+		t.Fatalf("one row per page listed: %+v", rows)
+	}
+	r := rows[0]
+	if r.Actor == nil || *r.Actor != w.lena || r.Type != "mail_access" || r.New["mailboxId"] != asha.String() || r.New["folder"] != "inbox" {
+		t.Errorf("Lena's, of type mail_access, with the mailbox and the folder: %+v", r)
+	}
+	ids, _ := r.New["threadIds"].([]any)
+	subjects, _ := r.New["subjects"].([]any)
+	if len(ids) == 0 || ids[0] != e.ThreadID || len(subjects) == 0 || subjects[0] != subj {
+		t.Errorf("with each conversation listed and its subject: %+v", r.New)
+	}
+	if rows[1].New["folder"] != "archive" || rows[1].New["cursor"] != cursor {
+		t.Errorf("the second page with its folder and cursor: %+v", rows[1].New)
+	}
+}
+
+// Fix 3: mail.access is read again on every request; once it is taken away
+// the session ends at once and is recorded as ended.
+func TestAccessEndsWhenPermissionRemoved(t *testing.T) {
+	w := newAccessWorld(t)
+	asha := w.personalBox(w.asha)
+	s := w.mustOpen(w.asha, 24)
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil, nil)
+	w.held[w.lena] = []string{}
+	if code, _ := w.call(w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil); code != http.StatusNotFound {
+		t.Errorf("without mail.access the mailbox answers 404, not %d", code)
+	}
+	for _, b := range w.boxesOf(w.lena) {
+		if b.ID == asha {
+			t.Errorf("nor is it listed: %+v", b)
+		}
+	}
+	var ended bool
+	if err := w.pool.QueryRow(w.ctx(), `SELECT ends_at <= NOW() + INTERVAL '1 second' FROM mail_access_sessions WHERE id = $1`, s.ID).Scan(&ended); err != nil || !ended {
+		t.Errorf("the session is ended: %v %v", ended, err)
+	}
+	rows := w.audited("mail_access.ended")
+	if len(rows) != 1 || rows[0].New["reason"] != "permission removed" {
+		t.Errorf("recorded as ended because the permission was removed: %+v", rows)
+	}
+	// Given back, the session stays ended.
+	delete(w.held, w.lena)
+	if code, _ := w.call(w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil); code != http.StatusNotFound {
+		t.Errorf("an ended session stays ended: %d", code)
+	}
+}
+
+// Fix 3: the owner and any holder of mail.access can end anybody's
+// session; who ended it is recorded.
+func TestAnyHolderCanEndASession(t *testing.T) {
+	w := newAccessWorld(t)
+	asha := w.personalBox(w.asha)
+	s := w.mustOpen(w.asha, 24)
+	if code, _ := w.call(w.mia, http.MethodPost, "/api/mail/access/"+s.ID.String()+"/end", nil); code != http.StatusForbidden {
+		t.Errorf("Mia, without mail.access, cannot end it: %d", code)
+	}
+	w.mustCall(http.StatusOK, w.org.OwnerID, http.MethodPost, "/api/mail/access/"+s.ID.String()+"/end", nil, nil)
+	if code, _ := w.call(w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil); code != http.StatusNotFound {
+		t.Errorf("the session ended by the owner is over for Lena: %d", code)
+	}
+	rows := w.audited("mail_access.ended")
+	if len(rows) != 1 || rows[0].Actor == nil || *rows[0].Actor != w.org.OwnerID || rows[0].New["sessionActorId"] != w.lena.String() {
+		t.Errorf("recorded as ended by the owner, of Lena's session: %+v", rows)
+	}
+	// Another holder ends another session.
+	ravi := w.person("Ravi Second", "member")
+	w.held[ravi] = []string{"mail.access"}
+	s2 := w.mustOpen(w.asha, 1)
+	w.mustCall(http.StatusOK, ravi, http.MethodPost, "/api/mail/access/"+s2.ID.String()+"/end", nil, nil)
+	if code, _ := w.call(ravi, http.MethodPost, "/api/mail/access/"+s2.ID.String()+"/end", nil); code != http.StatusNotFound {
+		t.Errorf("an ended session cannot be ended again: %d", code)
+	}
+}
+
+// Fix 12 (owner's decision, 26 December 2026): the owner's mailbox is never
+// opened through audited access, and is not offered.
+func TestOwnerMailboxCannotBeOpened(t *testing.T) {
+	w := newAccessWorld(t)
+	code, raw := w.open(w.lena, w.org.OwnerID, accessReason, 1)
+	if code != http.StatusForbidden || !strings.Contains(string(raw), "owner") {
+		t.Errorf("opening the owner's mailbox answers 403 with a sentence: %d %s", code, raw)
+	}
+	if n := w.sessions(); n != 0 {
+		t.Errorf("no session: %d", n)
+	}
+	var people struct {
+		People []mailbox.AccessPerson `json:"people"`
+	}
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/access/people", nil, &people)
+	for _, p := range people.People {
+		if p.UserID == w.org.OwnerID {
+			t.Errorf("the owner is not offered: %+v", p)
+		}
+	}
+	if len(people.People) == 0 {
+		t.Errorf("everybody else with a mailbox is")
+	}
+}
+
+// Fix 9: pictures from outside never load during a session, even when
+// asked for, as they would tell the sender the mail was opened; pictures
+// the message carries (cid:) show and are recorded with the read, not as
+// downloads.
+func TestAccessShowsNoOutsidePictures(t *testing.T) {
+	w := newAccessWorld(t)
+	asha := w.personalBox(w.asha)
+	subj := sharedSubject("Offer")
+	mailtest.DeliverEML(t, "../webmail/testdata/html-dangerous.eml", mailtest.EML{
+		To: w.mainAddress(w.asha), Subject: subj, Verdict: mailtest.Ham, MessageID: "<" + uuid.NewString() + "@outside.test>",
+	})
+	e := w.threadOf(asha, subj)
+	w.mustOpen(w.asha, 1)
+	var c webmail.Conversation
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads/"+e.ThreadID+"?pictures=1", nil, &c)
+	if len(c.Messages) != 1 {
+		t.Fatalf("one message: %+v", c)
+	}
+	if strings.Contains(c.Messages[0].HTML, "images.example.com") {
+		t.Errorf("the outside picture is not loaded: %s", c.Messages[0].HTML)
+	}
+	// The message's own picture, by its route, is not a download.
+	m := regexp.MustCompile(`/api/mail/boxes/[^"']+/attachments/[^"']+`).FindString(c.Messages[0].HTML)
+	if m == "" {
+		t.Fatalf("the message's own picture is shown by its route: %s", c.Messages[0].HTML)
+	}
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, m, nil, nil)
+	if got := w.audited("mail_access.downloaded"); len(got) != 0 {
+		t.Errorf("a picture shown in the message is not recorded as a download: %+v", got)
+	}
+}
+
+// Fix 11: a session cannot be rewritten after it is made, except to end it
+// sooner; the log reads what was opened, why and until when from the audit
+// rows, which cannot be changed.
+func TestAccessSessionsCannotBeRewritten(t *testing.T) {
+	w := newAccessWorld(t)
+	s := w.mustOpen(w.asha, 24)
+	for _, stmt := range []string{
+		`UPDATE mail_access_sessions SET reason = 'Nothing to see here' WHERE id = $1`,
+		`UPDATE mail_access_sessions SET ends_at = ends_at + INTERVAL '1 day' WHERE id = $1`,
+		`UPDATE mail_access_sessions SET mailbox_id = mailbox_id, actor_id = (SELECT id FROM users WHERE id <> actor_id LIMIT 1) WHERE id = $1`,
+		`UPDATE mail_access_sessions SET started_at = started_at - INTERVAL '1 day' WHERE id = $1`,
+	} {
+		if _, err := w.pool.Exec(w.ctx(), stmt, s.ID); err == nil {
+			t.Errorf("refused: %s", stmt)
+		}
+	}
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_access_sessions SET ends_at = ends_at - INTERVAL '1 hour' WHERE id = $1`, s.ID); err != nil {
+		t.Errorf("ending sooner is allowed: %v", err)
+	}
+	// Even with the session row gone, the log shows the opening from the
+	// audit rows.
+	if _, err := w.pool.Exec(w.ctx(), `DELETE FROM mail_access_sessions WHERE id = $1`, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	var log struct {
+		Entries []struct {
+			ID          uuid.UUID `json:"id"`
+			Reason      string    `json:"reason"`
+			MailboxName string    `json:"mailboxName"`
+		} `json:"entries"`
+	}
+	w.mustCall(http.StatusOK, w.org.OwnerID, http.MethodGet, "/api/mail/access/log", nil, &log)
+	if len(log.Entries) != 1 || log.Entries[0].ID != s.ID || log.Entries[0].Reason != accessReason || log.Entries[0].MailboxName != "Asha Patel" {
+		t.Errorf("the log keeps the opening: %+v", log.Entries)
+	}
+}
+
+// Fix 11: a mailbox opened for audited access, or left to the caller, is
+// not their own: with none of their own they still have no contacts and no
+// mail settings.
+func TestBorrowedMailboxIsNotOwn(t *testing.T) {
+	w := newAccessWorld(t)
+	nora := w.person("Nora Newcomer", "member") // joined after mailboxes were turned on: no mailbox
+	w.held[nora] = []string{"mail.access"}
+	if code, raw := w.open(nora, w.asha, accessReason, 1); code != http.StatusCreated {
+		t.Fatalf("Nora opens Asha's mailbox: %d %s", code, raw)
+	}
+	for _, path := range []string{"/api/mail/contacts?q=a", "/api/mail/prefs"} {
+		if code, raw := w.call(nora, http.MethodGet, path, nil); code != http.StatusNotFound {
+			t.Errorf("GET %s answers 404 for somebody with no mailbox of their own, not %d: %s", path, code, raw)
+		}
 	}
 }

@@ -410,6 +410,11 @@ func TestLeaverDefaultForwardsAndReplies(t *testing.T) {
 	if !strings.Contains(strings.ToLower(string(raw)), strings.ToLower(w.address(w.asha))) {
 		t.Errorf("the reply comes from Asha's address")
 	}
+	// A later message from somebody else is answered, so the engine has
+	// handled the second message from the first sender by then.
+	control := "frank-" + uuid.NewString()[:8] + "@outside.test"
+	mailtest.DeliverMsg(t, mailtest.Msg{From: control, To: w.address(w.asha), Subject: leaverSubject("Control"), Verdict: mailtest.Ham})
+	pit.RawTo(control, "")
 	time.Sleep(3 * time.Second)
 	if n := pit.Count(sender, ""); n != 1 {
 		t.Errorf("one reply per sender, not %d", n)
@@ -419,6 +424,15 @@ func TestLeaverDefaultForwardsAndReplies(t *testing.T) {
 	junk := leaverSubject("Cheap watches")
 	mailtest.DeliverMsg(t, mailtest.Msg{From: spammer, To: w.address(w.asha), Subject: junk, Verdict: mailtest.Spam})
 	w.arrivedIn(ashaEngine, junk)
+	// A message after the spam is forwarded and answered, so the spam has
+	// been handled by then.
+	after := "grace-" + uuid.NewString()[:8] + "@outside.test"
+	afterSubject := leaverSubject("After the spam")
+	mailtest.DeliverMsg(t, mailtest.Msg{From: after, To: w.address(w.asha), Subject: afterSubject, Verdict: mailtest.Ham})
+	pit.RawTo(after, "")
+	mailtest.Eventually(t, 30*time.Second, "the message after the spam is forwarded", func() bool {
+		return contains(w.subjectsIn(w.ravi, raviBox), afterSubject)
+	})
 	time.Sleep(3 * time.Second)
 	if contains(w.subjectsIn(w.ravi, raviBox), junk) || pit.Count(spammer, "") != 0 {
 		t.Errorf("spam is not forwarded nor answered")
@@ -452,7 +466,7 @@ func TestLeaverForwardStopsAfter30Days(t *testing.T) {
 	}
 
 	// The sweep before the 30 days are over changes nothing.
-	if err := w.boxes.SweepLeavers(w.ctx()); err != nil {
+	if err := w.boxes.SweepLeaversIn(w.ctx(), &w.org.ID); err != nil {
 		t.Fatal(err)
 	}
 	if mode, _, _ := w.leaverRow(w.asha); mode != "forward" {
@@ -461,7 +475,7 @@ func TestLeaverForwardStopsAfter30Days(t *testing.T) {
 
 	later := time.Now().Add(31 * 24 * time.Hour)
 	w.boxes.Now = func() time.Time { return later }
-	if err := w.boxes.SweepLeavers(w.ctx()); err != nil {
+	if err := w.boxes.SweepLeaversIn(w.ctx(), &w.org.ID); err != nil {
 		t.Fatal(err)
 	}
 	w.jobs()
@@ -481,6 +495,12 @@ func TestLeaverForwardStopsAfter30Days(t *testing.T) {
 	subj := leaverSubject("After a month")
 	mailtest.DeliverMsg(t, mailtest.Msg{From: sender, To: w.address(w.asha), Subject: subj, Verdict: mailtest.Ham})
 	w.arrivedIn(ashaEngine, subj)
+	// A message to Ravi sent after it arrives, so a forward would have too.
+	direct := leaverSubject("Straight to Ravi")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: w.address(w.ravi), Subject: direct, Verdict: mailtest.Ham})
+	mailtest.Eventually(t, 30*time.Second, "the message to Ravi arrives", func() bool {
+		return contains(w.subjectsIn(w.ravi, raviBox), direct)
+	})
 	time.Sleep(5 * time.Second)
 	if contains(w.subjectsIn(w.ravi, raviBox), subj) {
 		t.Errorf("nothing is forwarded after 30 days")
@@ -612,4 +632,186 @@ func TestReceiverReadsLeaverMailbox(t *testing.T) {
 	later := leaverSubject("Still arriving")
 	mailtest.DeliverMsg(t, mailtest.Msg{To: w.address(w.asha), Subject: later, Verdict: mailtest.Ham})
 	w.arrivedIn(ashaEngine, later)
+}
+
+// auditRows is the org's audit rows of an action.
+func (w *leaverMailWorld) auditRows(action string) []struct {
+	actor *uuid.UUID
+	kind  string
+	id    *uuid.UUID
+	value map[string]any
+} {
+	w.t.Helper()
+	rows, err := w.pool.Query(w.ctx(), `
+		SELECT user_id, COALESCE(resource_type, ''), resource_id, COALESCE(new_value, '{}'::jsonb)
+		FROM audit_logs WHERE org_id = $1 AND action = $2 ORDER BY created_at`, w.org.ID, action)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []struct {
+		actor *uuid.UUID
+		kind  string
+		id    *uuid.UUID
+		value map[string]any
+	}
+	for rows.Next() {
+		var r struct {
+			actor *uuid.UUID
+			kind  string
+			id    *uuid.UUID
+			value map[string]any
+		}
+		var raw []byte
+		if err := rows.Scan(&r.actor, &r.kind, &r.id, &raw); err != nil {
+			w.t.Fatal(err)
+		}
+		_ = json.Unmarshal(raw, &r.value)
+		out = append(out, r)
+	}
+	return out
+}
+
+// Fixes 6 and 21 (owner's decision, 26 December 2026): what a receiver reads,
+// lists, searches, downloads and changes in a leaver's mailbox goes into the
+// same permanent trail as audited access, marked as a leaver's mailbox, with
+// no red band; the rows cannot be deleted, and the log shows them.
+func TestReceiverReadsAreRecorded(t *testing.T) {
+	w := newLeaverMailWorld(t)
+	ashaBox, ashaEngine := w.mailboxOf(w.asha)
+	subj := leaverSubject("Customer complaint")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: w.address(w.asha), Subject: subj, Verdict: mailtest.Ham})
+	w.arrivedIn(ashaEngine, subj)
+	w.leave(w.asha, "mail=keep&mailTo="+w.sam.String())
+
+	var page webmail.ThreadPage
+	w.must(http.StatusOK, w.sam, http.MethodGet, "/api/mail/boxes/"+ashaBox.String()+"/threads", nil, &page)
+	if len(page.Threads) == 0 {
+		t.Fatalf("Sam lists Asha's mailbox: %+v", page)
+	}
+	thread := page.Threads[0]
+	w.must(http.StatusOK, w.sam, http.MethodGet, "/api/mail/boxes/"+ashaBox.String()+"/threads?q=complaint", nil, nil)
+	w.must(http.StatusOK, w.sam, http.MethodGet, "/api/mail/boxes/"+ashaBox.String()+"/threads/"+thread.ID, nil, nil)
+	w.must(http.StatusOK, w.sam, http.MethodGet, "/api/mail/boxes/"+ashaBox.String()+"/messages/"+thread.MessageIDs[0]+"/raw", nil, nil)
+	w.must(http.StatusOK, w.sam, http.MethodPost, "/api/mail/boxes/"+ashaBox.String()+"/messages/move",
+		map[string]any{"ids": thread.MessageIDs, "to": "archive"}, nil)
+
+	for _, action := range []string{"mail_access.listed", "mail_access.searched", "mail_access.read", "mail_access.downloaded", "mail_access.changed"} {
+		rows := w.auditRows(action)
+		if len(rows) == 0 {
+			t.Errorf("%s is recorded for the receiver", action)
+			continue
+		}
+		r := rows[len(rows)-1]
+		if r.actor == nil || *r.actor != w.sam || r.kind != "mail_access" || r.value["left"] != true || r.value["mailboxId"] != ashaBox.String() {
+			t.Errorf("%s as Sam's, of type mail_access, marked left, with the mailbox: %+v", action, r)
+		}
+	}
+	changed := w.auditRows("mail_access.changed")
+	if len(changed) != 1 || changed[0].value["change"] != "move:archive" {
+		t.Errorf("what was changed: %+v", changed)
+	}
+	// The rows cannot be deleted.
+	if _, err := w.pool.Exec(w.ctx(), `DELETE FROM audit_logs WHERE action = 'mail_access.read' AND org_id = $1`, w.org.ID); err == nil ||
+		!strings.Contains(err.Error(), "cannot be changed or deleted") {
+		t.Errorf("the receiver's rows cannot be deleted: %v", err)
+	}
+	// The log shows them, as the receiver reading the leaver's mail.
+	var log struct {
+		Entries []struct {
+			Kind        string `json:"kind"`
+			ActorName   string `json:"actorName"`
+			MailboxName string `json:"mailboxName"`
+			Actions     []struct {
+				Kind string `json:"kind"`
+				What string `json:"what"`
+			} `json:"actions"`
+		} `json:"entries"`
+	}
+	w.must(http.StatusOK, w.org.OwnerID, http.MethodGet, "/api/mail/access/log", nil, &log)
+	found := false
+	for _, e := range log.Entries {
+		if e.Kind == "left" && e.ActorName == "Sam Staff" && e.MailboxName == "Asha Patel" {
+			found = true
+			read := false
+			for _, a := range e.Actions {
+				if a.Kind == "read" && a.What == subj {
+					read = true
+				}
+			}
+			if !read {
+				t.Errorf("the entry shows the conversation read: %+v", e.Actions)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("the log shows Sam reading Asha's mail (left): %+v", log.Entries)
+	}
+}
+
+// Fix 5: when the receiver of a leaver's mail leaves too, the mailbox goes on
+// to whoever receives theirs: forwarding keeps its days left, and the new
+// receiver gets the copies and reads it.
+func TestReceiverWhoLeavesPassesTheMailOn(t *testing.T) {
+	w := newLeaverMailWorld(t)
+	mona := w.person("Mona Manager")
+	testsupport.SeedTeam(t, w.pool, w.org, "Leads", &mona, nil, w.ravi)
+	tx, err := w.pool.Begin(w.ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.boxes.ProvisionTx(w.ctx(), tx, w.org.ID, mona); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(w.ctx()); err != nil {
+		t.Fatal(err)
+	}
+	w.jobs()
+	ashaBox, ashaEngine := w.mailboxOf(w.asha)
+	monaBox, _ := w.mailboxOf(mona)
+	w.leave(w.asha, "")
+	_, _, until := w.leaverRow(w.asha)
+	w.leave(w.ravi, "")
+	mode, receiver, until2 := w.leaverRow(w.asha)
+	if mode != "forward" || receiver == nil || *receiver != mona {
+		t.Fatalf("Asha's mail now goes to Mona: %q %v", mode, receiver)
+	}
+	if until == nil || until2 == nil || !until.Equal(*until2) {
+		t.Errorf("with the days it had left: %v %v", until, until2)
+	}
+	moved := w.modeAudits()
+	if len(moved) != 3 {
+		t.Errorf("the move is recorded as mail.leaver_mode: %+v", moved)
+	}
+	subj := leaverSubject("For whoever has it now")
+	mailtest.DeliverMsg(t, mailtest.Msg{To: w.address(w.asha), Subject: subj, Verdict: mailtest.Ham})
+	w.arrivedIn(ashaEngine, subj)
+	mailtest.Eventually(t, 30*time.Second, "the copy reaches Mona", func() bool {
+		return contains(w.subjectsIn(mona, monaBox), subj)
+	})
+	found := false
+	for _, b := range w.listed(mona) {
+		if b.ID == ashaBox && b.Kind == "left" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Mona reads Asha's mailbox")
+	}
+}
+
+// Fix 5: when the receiver leaves with their mail stopped, the mailboxes left
+// to them are kept, read by nobody, and nothing is forwarded to them.
+func TestReceiverWhoStopsLeavesTheMailKept(t *testing.T) {
+	w := newLeaverMailWorld(t)
+	_, ashaEngine := w.mailboxOf(w.asha)
+	w.leave(w.asha, "")
+	w.leave(w.ravi, "mail=close")
+	mode, receiver, until := w.leaverRow(w.asha)
+	if mode != "keep" || receiver != nil || until != nil {
+		t.Errorf("kept, read by nobody: %q %v %v", mode, receiver, until)
+	}
+	if active, err := w.engine.LeaverForwardActive(w.ctx(), ashaEngine); err != nil || active {
+		t.Errorf("no longer forwarded to Ravi: %v %v", active, err)
+	}
 }

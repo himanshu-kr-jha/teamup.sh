@@ -24,8 +24,12 @@ func TestMailManageIsOnTheRolesScreen(t *testing.T) {
 		t.Fatalf("a custom role can be given mail.manage on the Roles screen")
 	}
 	p := Catalog[i]
-	if p.Area != "Organization" || p.Label != "Manage mail" {
-		t.Errorf("in the Organization area, labelled Manage mail: %+v", p)
+	// In the Mail area, beside Read somebody else's mail (stage 8's review).
+	if p.Area != "Mail" || p.Label != "Manage mail" {
+		t.Errorf("in the Mail area, labelled Manage mail: %+v", p)
+	}
+	if j := slices.IndexFunc(Catalog, func(p Permission) bool { return p.Key == PermMailAccess }); j != i+1 {
+		t.Errorf("Read somebody else's mail comes right after Manage mail: %d %d", i, j)
 	}
 	want := "Mail domains and their DNS, the relay, turning TeamUp Mail on, addresses, shared inboxes and the mail limits. Does not let anybody read somebody else's mail."
 	if p.Description != want {
