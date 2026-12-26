@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarDays, CheckSquare, GitPullRequest, HardDrive, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarDays, SquareCheckBig, GitPullRequest, HardDrive, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -14,7 +14,7 @@ import { LATEST, RELEASES, unseen, type Area, type Change, type Release } from '
 const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
   meetings: { Icon: Video, label: 'Meetings', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
   chat: { Icon: MessageSquare, label: 'Chat', tone: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
-  tasks: { Icon: CheckSquare, label: 'Tasks', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  tasks: { Icon: SquareCheckBig, label: 'Tasks', tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
   calendar: { Icon: CalendarDays, label: 'Calendar', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   code: { Icon: GitPullRequest, label: 'Code', tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
   drive: { Icon: HardDrive, label: 'Drive', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Link2, Loader2, UsersRound, X } from 'lucide-react';
+import { Check, LinkHorizontal, LoaderCircle, UsersRound, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Switch } from '@/shared/components/ui/switch';
@@ -203,7 +203,7 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
             </div>
           ) : !data || !rows ? (
             <div className="flex justify-center py-10">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+              <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
             </div>
           ) : (
             <>
@@ -321,7 +321,7 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
 
               <section className="space-y-3 rounded-lg border border-border p-4">
                 <div className="flex items-start gap-3">
-                  <Link2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <LinkHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0 flex-1 space-y-1">
                     <label htmlFor={`${listId}-link`} className="block cursor-pointer text-sm font-medium leading-snug">
                       {linkSwitchLabel(org)}
@@ -341,7 +341,7 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 pl-7">
                   <Button variant="outline" size="sm" className="h-9" onClick={() => void copy()}>
-                    <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <LinkHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />
                     Copy link
                   </Button>
                   <span role="status" className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -369,7 +369,7 @@ export function ShareDialog({ item, onClose }: { item: DriveItem; onClose: () =>
               Cancel
             </Button>
             <Button className="max-sm:flex-1" onClick={() => void save()} disabled={saving || !rows}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Save
             </Button>
           </DialogFooter>

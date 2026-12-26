@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, Folder, Loader2 } from 'lucide-react';
+import { ChevronRight, Folder, LoaderCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { Button } from '@/shared/components/ui/button';
@@ -128,7 +128,7 @@ export function ConfirmDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={() => void confirm()} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             {confirmLabel}
           </Button>
         </DialogFooter>
@@ -215,7 +215,7 @@ export function MoveDialog({
           <ul className="max-h-64 min-h-[6rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
             {isLoading && (
               <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading…
               </li>
             )}
@@ -245,7 +245,7 @@ export function MoveDialog({
             Cancel
           </Button>
           <Button onClick={() => void move()} disabled={busy || !canPut}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Move here
           </Button>
         </DialogFooter>

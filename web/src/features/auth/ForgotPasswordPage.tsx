@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import type { AxiosError } from 'axios';
 import { Link, useLocation } from 'react-router-dom';
-import { AlertCircle, Loader2, MailCheck } from 'lucide-react';
+import { CircleExclamationPoint, LoaderCircle, MailCheck } from 'lucide-react';
 import { BrandMark } from '@/features/branding/BrandMark';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -95,12 +95,12 @@ export function ForgotPasswordPage() {
               </div>
               {error && (
                 <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <CircleExclamationPoint className="h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
               <Button type="submit" className="w-full" disabled={sending}>
-                {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {sending ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Send reset link
               </Button>
             </form>

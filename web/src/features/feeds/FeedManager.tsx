@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Filter, History, Pencil, Plus, Radio, RefreshCw, Send, Trash2, X } from 'lucide-react';
+import { TriangleExclamationPoint, Funnel, RotateCcwClock, Pencil, Plus, Radio, RefreshCw, Send, Trash, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -84,7 +84,7 @@ function Destinations({
                     aria-label={`Filters for ${destinationLabel(d)}`}
                     onClick={() => onDialog({ kind: 'filters', feed, destination: d })}
                   >
-                    <Filter className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    <Funnel className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                     Filters
                   </Button>
                   {several && (
@@ -195,7 +195,7 @@ export function FeedManager({
       ) : error ? (
         <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
           <p className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {apiErrorMessage(error, 'Could not load the feeds.')}
           </p>
           <Button size="sm" variant="outline" onClick={() => void refetch()}>
@@ -285,7 +285,7 @@ export function FeedManager({
                       Send test
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => setDialog({ kind: 'events', feed })}>
-                      <History className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      <RotateCcwClock className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Last events
                     </Button>
                     {!feed.personal && (
@@ -301,7 +301,7 @@ export function FeedManager({
                       </Button>
                     )}
                     <Button size="sm" variant="outline" className="text-destructive" onClick={() => setDialog({ kind: 'delete', feed })}>
-                      <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      <Trash className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                       Delete
                     </Button>
                   </div>

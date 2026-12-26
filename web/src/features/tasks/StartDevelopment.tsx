@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, ExternalLink, GitBranch, KeyRound, Loader2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, GitBranch, KeyRound, LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { accessApi, integrationsApi, type ProjectAccess, type ProjectRepo, type TaskBranch } from '@/shared/api/client';
@@ -202,7 +202,7 @@ export function StartDevelopment({
 
       {standing === 'ok' ? (
         <Button size="sm" onClick={start} disabled={busy} className="w-full sm:w-auto">
-          {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <GitBranch className="mr-2 h-4 w-4" aria-hidden="true" />}
+          {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <GitBranch className="mr-2 h-4 w-4" aria-hidden="true" />}
           Create branch {branch}
         </Button>
       ) : (

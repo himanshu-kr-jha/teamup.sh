@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, NotebookPen } from 'lucide-react';
+import { CircleCheck, LoaderCircle, NotebookPen } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -101,7 +101,7 @@ export function NotetakerTab() {
     }
   };
 
-  if (isPending) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+  if (isPending) return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   if (error) return <p className="text-sm text-destructive">{apiErrorMessage(error, 'Could not load the note-taker settings.')}</p>;
 
   const own = form.llmProvider === 'openai-compatible';
@@ -135,7 +135,7 @@ export function NotetakerTab() {
               <p className="mt-1 text-sm text-muted-foreground" data-testid="notetaker-state">
                 {saved?.ready ? (
                   <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <CircleCheck className="h-4 w-4" aria-hidden="true" />
                     On, and ready.
                   </span>
                 ) : (
@@ -272,7 +272,7 @@ export function NotetakerTab() {
             </p>
           )}
           <Button type="submit" disabled={saving}>
-            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
             Save
           </Button>
           <p className="text-xs text-muted-foreground">

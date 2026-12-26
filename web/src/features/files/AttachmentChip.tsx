@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Download, FileText, FileX, HardDrive, ImageIcon, Loader2, MoreVertical, Trash2 } from 'lucide-react';
+import { Download, FileText, FileX, HardDrive, ImageIcon, LoaderCircle, EllipsisVertical, Trash } from 'lucide-react';
 import { useSaveToDrive, type SaveSource } from '@/features/drive/SaveToDrive';
 import { Button } from '@/shared/components/ui/button';
 import {
@@ -137,7 +137,7 @@ export function RemoveFileDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={onConfirm} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Remove
           </Button>
         </DialogFooter>
@@ -196,7 +196,7 @@ function FileMenu({
             title="More actions"
             className="flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md bg-background/80 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           >
-            <MoreVertical className="h-4 w-4" aria-hidden="true" />
+            <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -223,7 +223,7 @@ function FileMenu({
           )}
           {onRemove && (
             <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setAsking(true)}>
-              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
               Remove file
             </DropdownMenuItem>
           )}
@@ -427,7 +427,7 @@ function StoredFileBody({
       aria-label={isPdf ? `Open ${attachment.filename}` : undefined}
     >
       {busy ? (
-        <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
       ) : isImage ? (
         <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       ) : (

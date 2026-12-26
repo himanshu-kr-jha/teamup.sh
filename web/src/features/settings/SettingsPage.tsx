@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { LeaveBalances } from '@/features/leave/LeavePage';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Bell, Shield, Palette, Loader2, Save, Monitor, HardDrive, KeyRound } from 'lucide-react';
+import { User, Bell, Shield, Palette, LoaderCircle, Save, Monitor, HardDrive, KeyRound } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -93,7 +93,7 @@ export function SettingsPage() {
       <div className="flex h-16 items-center justify-between px-4 md:px-6 border-b border-border">
         <h1 className="text-2xl font-bold">Settings</h1>
         <Button onClick={handleSave} disabled={saving || !name.trim() || !!nameTooLong} title={nameTooLong || undefined}>
-          {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+          {saving ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
           Save Changes
         </Button>
       </div>

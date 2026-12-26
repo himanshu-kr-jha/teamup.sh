@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArchiveRestore, Download, Pencil, Plus } from 'lucide-react';
+import { Archive, ArchiveArrowUp, Download, Pencil, Plus } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -98,7 +98,7 @@ export function LeaveTypes() {
                   }
                 }}
               >
-                {t.archived ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                {t.archived ? <ArchiveArrowUp className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
               </Button>
             </li>
           ))}

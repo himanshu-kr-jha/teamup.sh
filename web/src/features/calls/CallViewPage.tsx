@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarClock, CalendarX, CircleOff, Loader2 } from 'lucide-react';
+import { TriangleExclamationPoint, CalendarClock, CalendarX, CircleOff, LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { formatDate, formatTime } from '@/shared/utils/cn';
@@ -183,7 +183,7 @@ function CallRoute({ callId }: { callId: string }) {
           {over ? (
             <CircleOff className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
           ) : (
-            <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-destructive" aria-hidden="true" />
+            <TriangleExclamationPoint className="mx-auto mb-3 h-8 w-8 text-destructive" aria-hidden="true" />
           )}
           <p className="font-medium" role="alert">
             {over
@@ -207,7 +207,7 @@ function CallRoute({ callId }: { callId: string }) {
   if (reconnecting && !failure) {
     return (
       <div role="status" className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
         Reconnecting to the call{'\u2026'}
       </div>
     );
@@ -216,7 +216,7 @@ function CallRoute({ callId }: { callId: string }) {
   if (phase !== 'join' || joining || !inCall) {
     return (
       <div role="status" aria-label="Joining the call" className="flex h-full items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
       </div>
     );
   }

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, Loader2 } from 'lucide-react';
+import { ChevronLeft, LoaderCircle } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { scrumsApi } from '@/shared/api/client';
@@ -81,7 +81,7 @@ function ScrumList() {
                 </p>
               )}
               <Button variant="outline" size="sm" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
-                {isFetchingNextPage && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+                {isFetchingNextPage && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
                 Load more
               </Button>
             </div>

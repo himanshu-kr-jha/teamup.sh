@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import { PERMS, can } from '@/shared/permissions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Forward, Hash, Loader2, Megaphone, Paperclip, Search, Send, User } from 'lucide-react';
+import { Check, Forward, Hash, LoaderCircle, Megaphone, Paperclip, Search, Send, User } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -260,7 +260,7 @@ export function ForwardDialog({
           </Button>
           <Button onClick={send} disabled={chosen.length === 0 || sending}>
             {sending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
             ) : asNew ? (
               <Send className="mr-2 h-4 w-4" />
             ) : (

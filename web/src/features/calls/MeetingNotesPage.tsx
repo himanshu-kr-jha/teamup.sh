@@ -4,7 +4,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
-import { AlertTriangle, ListChecks, Loader2, NotebookPen, Search, Users } from 'lucide-react';
+import { TriangleExclamationPoint, ListChecks, LoaderCircle, NotebookPen, Search, Users } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Badge } from '@/shared/components/ui/badge';
@@ -126,7 +126,7 @@ function MeetingNotesPageReadable() {
           </div>
 
           {isPending ? (
-            <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           ) : error ? (
             <div className="rounded-lg border border-border p-6 text-center">
               <p className="text-sm text-muted-foreground">{apiErrorMessage(error, 'Could not load the meeting notes.')}</p>
@@ -165,7 +165,7 @@ function MeetingNotesPageReadable() {
               {hasNextPage && (
                 <div className="text-center">
                   <Button variant="outline" size="sm" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
-                    {isFetchingNextPage && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {isFetchingNextPage && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
                     Older meetings
                   </Button>
                 </div>
@@ -201,7 +201,7 @@ function NoteRow({ item }: { item: MeetingNotesItem }) {
             <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{item.summary}</p>
           ) : item.status === 'failed' ? (
             <p className="mt-1 flex items-start gap-1 text-sm text-muted-foreground">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+              <TriangleExclamationPoint className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
               The transcript is kept; open it to write the minutes again.
             </p>
           ) : null}

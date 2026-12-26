@@ -1,5 +1,5 @@
 import { useState, FormEvent } from 'react';
-import { AlertCircle, KeyRound, Loader2 } from 'lucide-react';
+import { CircleExclamationPoint, KeyRound, LoaderCircle } from 'lucide-react';
 import { authApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { signOutLocally } from './session';
@@ -102,12 +102,12 @@ export function ChangePasswordPage() {
             </div>
             {error && (
               <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                <AlertCircle className="h-4 w-4" />
+                <CircleExclamationPoint className="h-4 w-4" />
                 <span>{error}</span>
               </div>
             )}
             <Button type="submit" className="w-full" disabled={saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {saving ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
               Set password and sign in again
             </Button>
           </form>

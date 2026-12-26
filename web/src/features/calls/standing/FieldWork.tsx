@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Loader2, MapPin, RotateCcw, SwitchCamera, Trash2 } from 'lucide-react';
+import { Camera, LoaderCircle, MapPin, RotateCcw, SwitchCamera, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Label } from '@/shared/components/ui/label';
@@ -157,7 +157,7 @@ export function FieldWorkBar() {
             onClick={() => remove.mutate(latest.id)}
             aria-label="Take back today's field work check-in"
           >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            <Trash className="h-4 w-4" aria-hidden="true" />
           </Button>
         )}
         <Button size="sm" variant={latest ? 'outline' : 'default'} onClick={() => setOpen(true)}>
@@ -391,7 +391,7 @@ function CheckInDialog({ onClose }: { onClose: () => void }) {
                 </span>
               ) : (
                 <span className="flex items-center gap-1.5 text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   Finding where you are
                 </span>
               )}
@@ -421,7 +421,7 @@ function CheckInDialog({ onClose }: { onClose: () => void }) {
               Cancel
             </Button>
             <Button className="max-sm:flex-1" disabled={!stamped || !place || send.isPending} onClick={() => send.mutate()}>
-              {send.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              {send.isPending ? <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : null}
               Send check-in
             </Button>
           </div>

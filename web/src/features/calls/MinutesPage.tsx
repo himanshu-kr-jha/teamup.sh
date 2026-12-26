@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { AlertTriangle, ChevronLeft, Copy, Loader2, NotebookPen, RefreshCw, Send, Share2 } from 'lucide-react';
+import { TriangleExclamationPoint, ChevronLeft, Copy, LoaderCircle, NotebookPen, RefreshCw, Send, Share2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { notetakerApi, type MeetingMinutes } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -121,16 +121,16 @@ function MinutesPageReadable() {
         </Button>
 
         {isPending ? (
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : error ? (
           <p className="text-sm text-muted-foreground">{apiErrorMessage(error, 'There are no minutes for this call.')}</p>
         ) : !m ? (
           <div className="space-y-4">
             <div className="rounded-lg border border-border p-6 text-center" data-testid="minutes-state">
               {data.status === 'failed' ? (
-                <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-destructive" aria-hidden="true" />
+                <TriangleExclamationPoint className="mx-auto mb-3 h-8 w-8 text-destructive" aria-hidden="true" />
               ) : data.status === 'writing' ? (
-                <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
+                <LoaderCircle className="mx-auto mb-3 h-8 w-8 animate-spin text-muted-foreground" aria-hidden="true" />
               ) : (
                 <NotebookPen className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
               )}
@@ -149,7 +149,7 @@ function MinutesPageReadable() {
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   {data.status === 'failed' && data.transcript.length > 0 && (
                     <Button size="sm" onClick={retry} disabled={retrying}>
-                      {retrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                      {retrying ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                       Write the minutes again
                     </Button>
                   )}

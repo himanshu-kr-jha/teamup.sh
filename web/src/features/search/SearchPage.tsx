@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2, MessageSquare, Search, SlidersHorizontal } from 'lucide-react';
+import { TriangleExclamationPoint, LoaderCircle, MessageSquare, Search, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -203,7 +203,7 @@ export function SearchPage() {
           <p className="py-12 text-center text-sm text-muted-foreground">Type at least two letters to search every message you can read.</p>
         ) : rangeProblem ? null : results.isError ? (
           <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center text-sm">
-            <AlertTriangle className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <TriangleExclamationPoint className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
             <p>Search is not working right now.</p>
             <Button variant="outline" size="sm" onClick={() => void results.refetch()}>
               Try again
@@ -211,7 +211,7 @@ export function SearchPage() {
           </div>
         ) : results.isPending ? (
           <div role="status" aria-label="Searching" className="flex justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-6 w-6 animate-spin" aria-hidden="true" />
           </div>
         ) : hits.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-12 text-center text-muted-foreground">
@@ -245,7 +245,7 @@ export function SearchPage() {
             <div className="mt-4 flex justify-center">
               {results.hasNextPage ? (
                 <Button variant="outline" disabled={results.isFetchingNextPage} onClick={() => void results.fetchNextPage()}>
-                  {results.isFetchingNextPage && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {results.isFetchingNextPage && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                   Show more results
                 </Button>
               ) : capped ? (

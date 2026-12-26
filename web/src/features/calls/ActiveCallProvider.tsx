@@ -39,12 +39,12 @@ import { classifyJoinError, type JoinFailure } from './knock';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
 import {
   Globe,
-  History,
-  Link2,
-  Loader2,
+  RotateCcwClock,
+  LinkHorizontal,
+  LoaderCircle,
   Maximize2,
   Minimize2,
-  MoreVertical,
+  EllipsisVertical,
   MoveDiagonal2,
   Pencil,
   PhoneOff,
@@ -1049,12 +1049,12 @@ function CallFrame({
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More call options" title="More">
-                      <MoreVertical className="h-4 w-4" />
+                      <EllipsisVertical className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem className="sm:hidden" onSelect={() => void copyLink()}>
-                      <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                      <LinkHorizontal className="mr-2 h-4 w-4" aria-hidden="true" />
                       Copy the link to this call
                     </DropdownMenuItem>
                     <DropdownMenuItem className="sm:hidden" onSelect={() => setShowingGuests(true)}>
@@ -1079,7 +1079,7 @@ function CallFrame({
                   title="Copy link"
                   onClick={() => void copyLink()}
                 >
-                  <Link2 className="h-4 w-4" />
+                  <LinkHorizontal className="h-4 w-4" />
                 </Button>
                 {/* On a phone the controls under the call have no room for it. */}
                 <NotesButton callId={callId} compact />
@@ -1103,7 +1103,7 @@ function CallFrame({
                       title="Call log"
                       onClick={() => setShowingLog(true)}
                     >
-                      <History className="h-4 w-4" />
+                      <RotateCcwClock className="h-4 w-4" />
                     </Button>
                   )}
                 </>
@@ -1276,7 +1276,7 @@ function ReconnectingNote() {
       // Where CallFrame puts the window: above the bottom navigation on a phone.
       className="fixed bottom-[72px] right-2 z-50 flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground shadow-2xl lg:bottom-6"
     >
-      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
+      <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
       {'Reconnecting to the call\u2026'}
     </div>
   );

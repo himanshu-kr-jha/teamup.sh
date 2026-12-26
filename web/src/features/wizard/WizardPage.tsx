@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Loader2, CheckCircle, AlertTriangle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LoaderCircle, CircleCheckBig, TriangleExclamationPoint } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -281,7 +281,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
         return (
           <div className="text-center space-y-8">
             <div className="mx-auto h-20 w-20 rounded-full bg-primary/10 flex items-center justify-center">
-              <CheckCircle className="h-12 w-12 text-primary" />
+              <CircleCheckBig className="h-12 w-12 text-primary" />
             </div>
             <div>
               <h2 className="text-3xl font-bold">Welcome to TeamUp</h2>
@@ -411,7 +411,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                   On a server with an IAM role, such as an AWS EC2 instance profile, leave both keys empty and the role is used.
                 </p>
                 <Button type="button" variant="outline" onClick={() => testService('minio')} disabled={loading}>
-                  {testResults.minio?.status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Test MinIO Connection'}
+                  {testResults.minio?.status === 'testing' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : 'Test MinIO Connection'}
                 </Button>
                 {testResults.minio && (
                   <div className={cn('text-sm', testResults.minio.status === 'success' ? 'text-green-600' : 'text-red-600')}>
@@ -432,7 +432,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                   <Field id="livekitApiSecret" label="API Secret" type="password" value={formData.livekitApiSecret} onChange={e => setFormData({...formData, livekitApiSecret: e.target.value})} />
                 </div>
                 <Button type="button" variant="outline" onClick={() => testService('livekit')} disabled={loading}>
-                  {testResults.livekit?.status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Test LiveKit Connection'}
+                  {testResults.livekit?.status === 'testing' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : 'Test LiveKit Connection'}
                 </Button>
                 {testResults.livekit && (
                   <div className={cn('text-sm', testResults.livekit.status === 'success' ? 'text-green-600' : 'text-red-600')}>
@@ -455,7 +455,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                 </div>
                 <Field id="smtpFrom" label="From Email" value={formData.smtpFrom} onChange={e => setFormData({...formData, smtpFrom: e.target.value})} />
                 <Button type="button" variant="outline" onClick={() => testService('smtp')} disabled={loading}>
-                  {testResults.smtp?.status === 'testing' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : 'Test SMTP Connection'}
+                  {testResults.smtp?.status === 'testing' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : 'Test SMTP Connection'}
                 </Button>
                 {testResults.smtp && (
                   <div className={cn('text-sm', testResults.smtp.status === 'success' ? 'text-green-600' : 'text-red-600')}>
@@ -471,7 +471,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
           <div className="space-y-8">
             <div className="text-center space-y-2">
               <div className="mx-auto h-20 w-20 rounded-full bg-primary/10 flex items-center justify-center">
-                <CheckCircle className="h-12 w-12 text-primary" />
+                <CircleCheckBig className="h-12 w-12 text-primary" />
               </div>
               <h2 className="text-3xl font-bold">Review &amp; Finish</h2>
               <p className="text-muted-foreground">
@@ -522,7 +522,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
                   i < currentStep - 1 ? 'text-primary' : i === currentStep - 1 ? 'text-primary' : 'text-muted-foreground'
                 )}>
                   {i < currentStep - 1 ? (
-                    <CheckCircle className="h-6 w-6" />
+                    <CircleCheckBig className="h-6 w-6" />
                   ) : (
                     <span className="h-6 w-6 rounded-full border-2 border-current flex items-center justify-center text-sm font-medium">
                       {i + 1}
@@ -559,7 +559,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
           <CardContent className="p-6 md:p-8">
             {error && (
               <div className="mb-6 flex items-center gap-3 p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive">
-                <AlertTriangle className="h-5 w-5 flex-shrink-0" />
+                <TriangleExclamationPoint className="h-5 w-5 flex-shrink-0" />
                 <span className="text-sm">{error}</span>
               </div>
             )}
@@ -576,7 +576,7 @@ export function WizardPage({ initialStep }: { initialStep?: number }) {
           <Button onClick={currentStep === TOTAL_STEPS ? handleComplete : handleSubmit} disabled={loading}>
             {currentStep === TOTAL_STEPS ? 'Create Organization' : 'Next'}
             {currentStep !== TOTAL_STEPS && <ChevronRight className="ml-2 h-4 w-4" />}
-            {loading && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
+            {loading && <LoaderCircle className="ml-2 h-4 w-4 animate-spin" />}
           </Button>
         </div>
       </div>

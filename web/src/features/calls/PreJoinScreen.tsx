@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createLocalVideoTrack, type LocalVideoTrack } from 'livekit-client';
-import { AlertTriangle, CalendarClock, Loader2, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
+import { TriangleExclamationPoint, CalendarClock, LoaderCircle, Mic, MicOff, Video, VideoOff, Volume2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
@@ -206,7 +206,7 @@ export function PreJoinScreen({
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-slate-200">
                 {choice.camera && !elsewhere ? (
                   <>
-                    <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="h-7 w-7 animate-spin" aria-hidden="true" />
                     <p className="text-sm">{effects ? 'Starting your background…' : 'Starting your camera…'}</p>
                   </>
                 ) : (
@@ -303,7 +303,7 @@ export function PreJoinScreen({
           <div className="mt-6 flex flex-wrap gap-2">
             <Button size="lg" className="min-w-32 flex-1 px-6 sm:flex-none" onClick={join} disabled={releasing}>
               {releasing ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <Video className="mr-2 h-4 w-4" aria-hidden="true" />
               )}
@@ -358,7 +358,7 @@ export function PreJoinScreen({
 export function Problem({ text }: { text: string }) {
   return (
     <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground">
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+      <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
       <span>{text}</span>
     </p>
   );

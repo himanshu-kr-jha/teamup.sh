@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Search, Loader2, Paperclip, X } from 'lucide-react';
+import { TriangleExclamationPoint, Search, LoaderCircle, Paperclip, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { messagesApi, type SearchHit } from '@/shared/api/client';
@@ -136,7 +136,7 @@ export function SearchBox() {
         {...shortcutHint('search', 'Search messages and files')}
         className="pl-10"
       />
-      {searching && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+      {searching && <LoaderCircle className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
       </div>
       {expanded && (
         <Button variant="ghost" size="icon" className="shrink-0 md:hidden" aria-label="Close search" onClick={finish}>
@@ -148,7 +148,7 @@ export function SearchBox() {
         <div className="absolute left-0 right-0 top-full z-50 mx-2 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover shadow-lg md:mx-0 md:max-h-96">
           {isError && !searching && (
             <div role="alert" className="flex flex-col items-center gap-2 p-4 text-center text-sm">
-              <AlertTriangle className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+              <TriangleExclamationPoint className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
               <p>Search is not working right now.</p>
               <Button variant="outline" size="sm" onClick={() => void refetch()}>
                 Try again

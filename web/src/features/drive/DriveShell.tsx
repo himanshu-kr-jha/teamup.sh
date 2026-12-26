@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, HardDrive, MessagesSquare, Search, Trash2, Users, UsersRound, X } from 'lucide-react';
+import { BuildingComplex, HardDrive, MessagesSquare, Search, Trash, Users, UsersRound, X } from 'lucide-react';
 import { create } from 'zustand';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -63,7 +63,7 @@ function UndoToast() {
       role="status"
       className="absolute bottom-20 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
     >
-      <Trash2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <Trash className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>Moved to trash.</span>
       <Button variant="ghost" size="sm" className="h-8" onClick={() => void undo()}>
         Undo
@@ -188,7 +188,7 @@ const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDriv
   { key: 'mine', to: '/drive', label: 'My files', icon: HardDrive },
   { key: 'shared', to: '/drive/shared', label: 'Shared with me', icon: Users },
   { key: 'conversations', to: '/drive/conversations', label: 'Shared in conversations', icon: MessagesSquare },
-  { key: 'trash', to: '/drive/trash', label: 'Trash', icon: Trash2 },
+  { key: 'trash', to: '/drive/trash', label: 'Trash', icon: Trash },
 ];
 
 /**
@@ -275,7 +275,7 @@ export function DriveShell() {
                       to={`/drive/folder/${spaces.data.organization}`}
                       label="Organization"
                       current={here === spaces.data.organization}
-                      icon={Building2}
+                      icon={BuildingComplex}
                     />
                   </div>
                 )}

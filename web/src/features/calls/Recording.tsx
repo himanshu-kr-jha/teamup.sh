@@ -8,7 +8,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useId, use
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
-import { Download, Loader2, Play, Trash2, Video } from 'lucide-react';
+import { Download, LoaderCircle, Play, Trash, Video } from 'lucide-react';
 import { callsApi, type CallRecording, type CallRecordingNow, type RecordingSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { Button } from '@/shared/components/ui/button';
@@ -433,7 +433,7 @@ export function RecordButton({ callId }: { callId: string }) {
     >
       <span className="relative inline-flex">
         {busy ? (
-          <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
         ) : (
           <Video className="h-5 w-5" aria-hidden="true" />
         )}
@@ -597,7 +597,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
           {r.status === 'ready' && <p className="text-xs text-muted-foreground">{keptText(r)}</p>}
           {(r.status === 'finalising' || r.status === 'starting' || r.status === 'recording') && (
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
               {r.status === 'finalising' ? 'Saving...' : 'Recording now'}
             </p>
           )}
@@ -609,7 +609,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
           {r.status === 'ready' && (
             <>
               <Button size="sm" variant="outline" onClick={() => void play()} disabled={opening} aria-label="Play">
-                {opening ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="mr-1 h-4 w-4" aria-hidden="true" />}
+                {opening ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="mr-1 h-4 w-4" aria-hidden="true" />}
                 Play
               </Button>
               <Button size="sm" variant="outline" onClick={() => void download()} aria-label="Download">
@@ -620,7 +620,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
           )}
           {r.mayDelete && r.status !== 'recording' && r.status !== 'starting' && (
             <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setAsking(true)} aria-label="Delete">
-              <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
+              <Trash className="mr-1 h-4 w-4" aria-hidden="true" />
               Delete
             </Button>
           )}
@@ -640,7 +640,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
               Cancel
             </Button>
             <Button variant="destructive" onClick={() => void remove()} disabled={deleting}>
-              {deleting && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {deleting && <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
               Delete
             </Button>
           </DialogFooter>

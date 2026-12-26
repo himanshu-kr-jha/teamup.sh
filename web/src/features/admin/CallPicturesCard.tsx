@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImagePlus, LoaderCircle, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -108,7 +108,7 @@ export function CallPicturesCard() {
       <CardContent className="space-y-4">
         {!backgrounds ? (
           <div className="flex h-32 items-center justify-center rounded-lg border border-border bg-muted/40">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : pictures.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
@@ -149,7 +149,7 @@ export function CallPicturesCard() {
             aria-label="Background picture files"
           />
           <Button type="button" variant="outline" size="sm" disabled={!backgrounds || !!adding || full} onClick={() => fileInput.current?.click()}>
-            {adding ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
+            {adding ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
             {adding ? `Adding ${Math.min(adding.done + 1, adding.of)} of ${adding.of}…` : 'Add pictures'}
           </Button>
           <span className="text-xs text-muted-foreground">
@@ -209,7 +209,7 @@ function PictureItem({
         <img src={picture.thumbUrl} alt={picture.name} className="h-full w-full object-cover" draggable={false} />
         {busy && (
           <span className="absolute inset-0 flex items-center justify-center bg-background/60">
-            <Loader2 className="h-5 w-5 animate-spin" aria-label="Saving" />
+            <LoaderCircle className="h-5 w-5 animate-spin" aria-label="Saving" />
           </span>
         )}
       </div>
@@ -237,7 +237,7 @@ function PictureItem({
           <ArrowRight className="h-4 w-4" />
         </Button>
         <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={busy} onClick={onRemove} aria-label={`Remove ${picture.name}`} title="Remove">
-          <Trash2 className="h-4 w-4" />
+          <Trash className="h-4 w-4" />
         </Button>
       </div>
     </li>

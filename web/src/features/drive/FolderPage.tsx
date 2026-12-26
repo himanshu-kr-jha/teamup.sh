@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, History, Loader2, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, RotateCcwClock, LoaderCircle, RotateCcw, Trash, Upload, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
@@ -144,7 +144,7 @@ function TrashedNotice({ item, onClose }: { item: DriveItem; onClose: () => void
             Not now
           </Button>
           <Button onClick={() => void restore()} disabled={busy}>
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />}
+            {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />}
             Restore
           </Button>
         </DialogFooter>
@@ -540,7 +540,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
         </div>
         {origin && (
           <p data-testid="drive-origin" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <RotateCcwClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="break-anywhere">{origin}</span>
           </p>
         )}
@@ -570,7 +570,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                 className="px-2.5 text-destructive hover:text-destructive sm:px-3"
                 onClick={() => void trash(chosen)}
               >
-                <Trash2 className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                <Trash className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
                 <span className="sr-only sm:not-sr-only">Move to trash</span>
               </Button>
             </>
@@ -600,7 +600,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           </div>
         ) : loading ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : (
           <div
