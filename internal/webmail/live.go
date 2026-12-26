@@ -64,11 +64,23 @@ func (s *Service) HandleEvents(_ context.Context, events []mailhost.Event) {
 		defer s.pending.Done()
 		// Each message has its own time, so a burst is never cut short.
 		for _, a := range arrivals {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			s.arrived(ctx, a)
-			cancel()
+			s.arriveSafely(a)
 		}
 	}()
+}
+
+// arriveSafely handles one arrival with its own deadline; a panic in it
+// (a message nobody foresaw) is logged and the rest go on, rather than
+// taking the server down.
+func (s *Service) arriveSafely(a arrival) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error().Interface("panic", r).Str("message_id", a.messageID).Msg("mail: handling new mail panicked")
+		}
+	}()
+	s.arrived(ctx, a)
 }
 
 // settle waits for the event batches being handled; for tests.

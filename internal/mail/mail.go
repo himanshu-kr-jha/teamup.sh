@@ -115,6 +115,11 @@ func NewService(config ConfigReader, baseURL string, logger zerolog.Logger) *Ser
 // normal state rather than a failure. Callers report it rather than retry.
 var ErrNotConfigured = fmt.Errorf("no mail server is configured")
 
+// ErrNotSent is wrapped by an error that says a message definitely did not
+// go, so it may be sent another way without reaching anybody twice. An
+// error without it leaves open whether it went.
+var ErrNotSent = errors.New("the message was not sent")
+
 // The kinds of failure an administrator is told about. Send's errors carry the
 // mail server's own words for the log; Problem turns them into one of these for
 // the browser, because the host and port are typed by the administrator and a

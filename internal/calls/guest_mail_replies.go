@@ -59,15 +59,16 @@ func (s *Service) canEmailGuests(ctx context.Context, orgID, organizer uuid.UUID
 
 // sendGuestEmail sends one guest's email: from the organizer's own address
 // when they have one, as the organizer writes it (their name, no "via");
-// otherwise, or when the engine did not take it (the engine away, the
-// organizer's daily cap reached), as before.
+// otherwise, or when the engine definitely did not take it (the organizer's
+// daily cap reached, a refusal), as before. When it is not known whether the
+// engine sent it (no answer), it is not sent again, so nobody gets it twice.
 func (s *Service) sendGuestEmail(ctx context.Context, orgID, organizer uuid.UUID, own string, wizard bool, msg mail.Message) error {
 	if own != "" {
 		mine := msg
 		mine.FromName = strings.TrimSpace(strings.SplitN(msg.FromName, " via ", 2)[0])
 		mine.ReplyTo = ""
 		err := s.organizerMail.SendAs(ctx, orgID, organizer, mine)
-		if err == nil || !wizard {
+		if err == nil || !wizard || !errors.Is(err, mail.ErrNotSent) {
 			return err
 		}
 		s.logger.Warn().Err(err).Msg("an invitation could not go from the organizer's own address; sending it as before")

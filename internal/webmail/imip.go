@@ -10,11 +10,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	netmail "net/mail"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
+
+	"github.com/teamup/teamup/internal/icalrule"
 )
 
 // iTIP methods TeamUp acts on.
@@ -63,6 +67,13 @@ type Invitation struct {
 	ExDates []time.Time
 	// Stamp is the event's DTSTAMP.
 	Stamp time.Time
+	// RepeatsUnsupported says the event has an RRULE TeamUp does not repeat
+	// (a part it does not read, or a start before 1900), so it is kept as
+	// one occurrence.
+	RepeatsUnsupported bool
+	// RepeatEnd is the last start the rule can give (UNTIL, or the COUNT-th
+	// start), zero when it never ends or does not repeat.
+	RepeatEnd time.Time
 	// RecurrenceID names the one occurrence of a repeating event this is
 	// about, when the calendar carries no master: one occurrence moved or
 	// cancelled.
@@ -71,6 +82,13 @@ type Invitation struct {
 
 // errNoEvent is a calendar with no event TeamUp can read.
 var errNoEvent = errors.New("webmail: the calendar has no event")
+
+// errNoMethod is a calendar with no METHOD: a file of events to save, not
+// an invitation (iTIP, RFC 5546, needs one).
+var errNoMethod = errors.New("webmail: the calendar has no METHOD, so it is no invitation")
+
+// maxExDates is the most EXDATEs kept of one event.
+const maxExDates = 500
 
 // ReadInvitation reads an iCalendar object: its METHOD and its one event,
 // the master when a repeating event comes with moved occurrences. Times in
@@ -83,6 +101,9 @@ func ReadInvitation(raw []byte) (*Invitation, error) {
 		return nil, fmt.Errorf("webmail: read the calendar: %w", err)
 	}
 	inv := &Invitation{Method: strings.ToUpper(strings.TrimSpace(propText(cal.Props, ical.PropMethod)))}
+	if inv.Method == "" {
+		return nil, errNoMethod
+	}
 	zones := map[string]*ical.Component{}
 	var event *ical.Component
 	for _, c := range cal.Children {
@@ -119,6 +140,14 @@ func ReadInvitation(raw []byte) (*Invitation, error) {
 	inv.Description = strings.TrimSpace(propText(p, ical.PropDescription))
 	if o := p.Get(ical.PropOrganizer); o != nil {
 		inv.Organizer = party(o)
+		// Exactly one address: the REPLY goes to it, and nothing in an
+		// invitation may make TeamUp write to several.
+		if inv.Organizer.Address != "" {
+			a, err := netmail.ParseAddress(inv.Organizer.Address)
+			if err != nil || a.Name != "" || !strings.EqualFold(a.Address, inv.Organizer.Address) {
+				return nil, errors.New("webmail: the event's ORGANIZER is not one address")
+			}
+		}
 	}
 	attendees := p.Values(ical.PropAttendee)
 	for i := range attendees {
@@ -136,8 +165,13 @@ func ReadInvitation(raw []byte) (*Invitation, error) {
 		}
 		return nil, errors.New("webmail: the event has no start")
 	}
-	inv.Zone = zoneOf(start, zones)
 	inv.AllDay = start.ValueType() == ical.ValueDate || len(strings.TrimSpace(start.Value)) == len("20060102")
+	inv.Zone = zoneOf(start, zones)
+	if inv.AllDay {
+		// A day is a date, not an instant: kept at midnight UTC, and placed
+		// on each reader's own clock when read.
+		inv.Zone = time.UTC
+	}
 	if inv.Start, err = when(start, inv.Zone); err != nil {
 		return nil, err
 	}
@@ -161,14 +195,27 @@ func ReadInvitation(raw []byte) (*Invitation, error) {
 		inv.End = inv.Start
 	}
 	if r := p.Get(ical.PropRecurrenceRule); r != nil {
-		inv.RRule = strings.TrimSpace(r.Value)
+		rule, err := icalrule.Parse(r.Value, inv.Zone)
+		if err != nil || !icalrule.Repeatable(inv.Start) {
+			inv.RepeatsUnsupported = true
+		} else {
+			inv.RRule = strings.TrimSpace(r.Value)
+			inv.RepeatEnd = rule.End(inv.Start, inv.Zone)
+		}
 	}
 	for _, ex := range p.Values(ical.PropExceptionDates) {
 		loc := zoneOf(&ex, zones)
 		for _, v := range strings.Split(ex.Value, ",") {
 			one := ex
 			one.Value = strings.TrimSpace(v)
-			if t, err := when(&one, loc); err == nil {
+			t, err := when(&one, loc)
+			if err != nil {
+				continue
+			}
+			if inv.AllDay {
+				t = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+			}
+			if len(inv.ExDates) < maxExDates {
 				inv.ExDates = append(inv.ExDates, t)
 			}
 		}
@@ -179,17 +226,35 @@ func ReadInvitation(raw []byte) (*Invitation, error) {
 	return inv, nil
 }
 
-// propText is a property's text, unescaped, or "".
+// propText is a property's whole text value, unescaped, or "". It is
+// lenient as calendars are: a comma that should have been escaped is kept
+// as part of the text rather than cutting it there.
 func propText(p ical.Props, name string) string {
 	prop := p.Get(name)
 	if prop == nil {
 		return ""
 	}
-	t, err := prop.Text()
-	if err != nil {
-		return prop.Value
+	return unescapeText(prop.Value)
+}
+
+// unescapeText undoes iCalendar's TEXT escapes (RFC 5545, 3.3.11).
+func unescapeText(v string) string {
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c != '\\' || i == len(v)-1 {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		switch v[i] {
+		case 'n', 'N':
+			b.WriteByte('\n')
+		default:
+			b.WriteByte(v[i])
+		}
 	}
-	return t
+	return b.String()
 }
 
 // party reads an ORGANIZER or ATTENDEE: its address from the mailto: value,
@@ -211,33 +276,18 @@ func party(p *ical.Prop) Party {
 	}
 }
 
-// windowsZones are the Windows zone names Outlook and Exchange write as a
-// TZID, for the zones TeamUp's people are most often in.
-var windowsZones = map[string]string{
-	"India Standard Time":          "Asia/Kolkata",
-	"UTC":                          "UTC",
-	"Coordinated Universal Time":   "UTC",
-	"GMT Standard Time":            "Europe/London",
-	"W. Europe Standard Time":      "Europe/Berlin",
-	"Romance Standard Time":        "Europe/Paris",
-	"Central Europe Standard Time": "Europe/Budapest",
-	"Eastern Standard Time":        "America/New_York",
-	"Central Standard Time":        "America/Chicago",
-	"Mountain Standard Time":       "America/Denver",
-	"Pacific Standard Time":        "America/Los_Angeles",
-	"Singapore Standard Time":      "Asia/Singapore",
-	"China Standard Time":          "Asia/Shanghai",
-	"Tokyo Standard Time":          "Asia/Tokyo",
-	"AUS Eastern Standard Time":    "Australia/Sydney",
-	"Arabian Standard Time":        "Asia/Dubai",
-	"Nepal Standard Time":          "Asia/Kathmandu",
-	"Bangladesh Standard Time":     "Asia/Dhaka",
-	"Sri Lanka Standard Time":      "Asia/Colombo",
+// legacyZones are old IANA names CLDR still gives, and the names the
+// zone database now uses for them.
+var legacyZones = map[string]string{
+	"Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu", "Asia/Rangoon": "Asia/Yangon",
+	"Asia/Saigon": "Asia/Ho_Chi_Minh", "Etc/UTC": "UTC",
 }
 
 // zoneOf is where a time property's value is local: its TZID by IANA name,
-// by Windows name, or failing both as the fixed offset its VTIMEZONE gives
-// (the STANDARD part's TZOFFSETTO); UTC when it names no zone.
+// by Windows name (the CLDR table), or failing both the IANA zone whose
+// standard and daylight offsets are the ones the object's own VTIMEZONE
+// gives, so a repeating event still follows its daylight saving; a fixed
+// offset only when no zone matches; UTC when it names no zone.
 func zoneOf(p *ical.Prop, zones map[string]*ical.Component) *time.Location {
 	tzid := strings.Trim(strings.TrimSpace(p.Params.Get(ical.ParamTimezoneID)), `"`)
 	if tzid == "" {
@@ -247,21 +297,67 @@ func zoneOf(p *ical.Prop, zones map[string]*ical.Component) *time.Location {
 		return loc
 	}
 	if name, ok := windowsZones[tzid]; ok {
+		if alias, ok := legacyZones[name]; ok {
+			name = alias
+		}
 		if loc, err := time.LoadLocation(name); err == nil {
 			return loc
 		}
 	}
-	if vt, ok := zones[tzid]; ok {
-		for _, part := range vt.Children {
-			if part.Name != ical.CompTimezoneStandard {
-				continue
-			}
-			if off, ok := parseOffset(propText(part.Props, ical.PropTimezoneOffsetTo)); ok {
-				return time.FixedZone(tzid, off)
-			}
+	vt, ok := zones[tzid]
+	if !ok {
+		return time.UTC
+	}
+	std, dst, hasStd, hasDst := 0, 0, false, false
+	for _, part := range vt.Children {
+		off, ok := parseOffset(propText(part.Props, ical.PropTimezoneOffsetTo))
+		if !ok {
+			continue
+		}
+		switch part.Name {
+		case ical.CompTimezoneStandard:
+			std, hasStd = off, true
+		case ical.CompTimezoneDaylight:
+			dst, hasDst = off, true
 		}
 	}
-	return time.UTC
+	if !hasStd {
+		return time.UTC
+	}
+	if !hasDst {
+		dst = std
+	}
+	if loc := zoneWithOffsets(std, dst); loc != nil {
+		return loc
+	}
+	return time.FixedZone(tzid, std)
+}
+
+// zoneWithOffsets is a zone of the CLDR table whose offsets in January and
+// July are a VTIMEZONE's standard and daylight ones, or nil. A northern
+// zone has daylight saving in July, a southern one in January.
+func zoneWithOffsets(std, dst int) *time.Location {
+	names := make([]string, 0, len(windowsZones))
+	for _, n := range windowsZones {
+		if alias, ok := legacyZones[n]; ok {
+			n = alias
+		}
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	year := time.Now().Year()
+	for _, n := range names {
+		loc, err := time.LoadLocation(n)
+		if err != nil {
+			continue
+		}
+		_, jan := time.Date(year, 1, 15, 12, 0, 0, 0, loc).Zone()
+		_, jul := time.Date(year, 7, 15, 12, 0, 0, 0, loc).Zone()
+		if (jan == std && jul == dst) || (std != dst && jan == dst && jul == std) {
+			return loc
+		}
+	}
+	return nil
 }
 
 // parseOffset reads a UTC offset as iCalendar writes it: "+0530", "-0800".
@@ -294,7 +390,8 @@ func when(p *ical.Prop, loc *time.Location) (time.Time, error) {
 	var err error
 	switch {
 	case len(v) == len("20060102"):
-		t, err = time.ParseInLocation("20060102", v, loc)
+		// A date names a day wherever it is read.
+		t, err = time.ParseInLocation("20060102", v, time.UTC)
 	case strings.HasSuffix(v, "Z"):
 		t, err = time.ParseInLocation("20060102T150405Z", v, time.UTC)
 	default:
@@ -390,14 +487,14 @@ func WriteReply(inv *Invitation, attendee Party, partstat string, stamp time.Tim
 	org := ical.NewProp(ical.PropOrganizer)
 	org.Value = "mailto:" + inv.Organizer.Address
 	if inv.Organizer.Name != "" {
-		org.Params.Set(ical.ParamCommonName, OneLine(inv.Organizer.Name))
+		org.Params.Set(ical.ParamCommonName, paramText(inv.Organizer.Name))
 	}
 	ev.Props.Set(org)
 	att := ical.NewProp(ical.PropAttendee)
 	att.Value = "mailto:" + attendee.Address
 	att.Params.Set(ical.ParamParticipationStatus, partstat)
 	if attendee.Name != "" {
-		att.Params.Set(ical.ParamCommonName, OneLine(attendee.Name))
+		att.Params.Set(ical.ParamCommonName, paramText(attendee.Name))
 	}
 	ev.Props.Set(att)
 	cal.Children = append(cal.Children, ev.Component)
@@ -407,4 +504,10 @@ func WriteReply(inv *Invitation, attendee Party, partstat string, stamp time.Tim
 		return "", fmt.Errorf("webmail: write the reply: %w", err)
 	}
 	return b.String(), nil
+}
+
+// paramText is a name as a parameter value can carry it: one line, and no
+// double quote, which iCalendar has no way to escape in a parameter.
+func paramText(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(OneLine(s), `"`, "'"))
 }
