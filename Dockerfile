@@ -6,7 +6,7 @@
 #
 # Node runs on the build machine's architecture: the output is the same files
 # whichever image they end up in.
-FROM --platform=$BUILDPLATFORM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
 
 # The exact version web/package.json names in packageManager, so the image
 # resolves the lockfile the same way CI and every developer do.

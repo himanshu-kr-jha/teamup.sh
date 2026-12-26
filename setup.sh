@@ -79,14 +79,14 @@ fi
 
 if command -v node >/dev/null 2>&1; then
   NODE_VER="$(node --version | sed 's/^v//')"
-  if version_at_least "$NODE_VER" "20.0.0"; then
+  if version_at_least "$NODE_VER" "22.12.0"; then
     ok "Node.js $NODE_VER"
   else
-    fail "Node.js $NODE_VER is too old — 20 or newer is required"
+    fail "Node.js $NODE_VER is too old: 22.12 or newer is required (24 recommended)"
     info "https://nodejs.org/"
   fi
 else
-  fail "Node.js is not installed (need 20+)"
+  fail "Node.js is not installed (need 22.12+, 24 recommended)"
   info "https://nodejs.org/"
 fi
 

@@ -34,7 +34,7 @@ flowchart LR
 | Git | any recent | `git --version` | |
 | Docker | with Compose v2 | `docker compose version` | Postgres, Redis, MinIO, LiveKit and Mailpit run as containers |
 | Go | 1.26.8 or newer (CI and the image build with 1.27.5) | `go version` | The server |
-| Node.js | 20 or newer | `node --version` | The web app |
+| Node.js | 24, the LTS CI and the image build with (22.12 or newer works) | `node --version` | The web app |
 | pnpm | 9 | `pnpm --version` | Owns `web/pnpm-lock.yaml`; `npm install -g pnpm@9` |
 
 You need nothing else on the machine: no local Postgres, no local Redis.

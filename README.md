@@ -42,7 +42,7 @@ There are no default credentials.
 <summary><b>What <code>setup.sh</code> actually does</b></summary>
 
 ```
-▸ Checking prerequisites          Go 1.26+, Node 20+, Docker with Compose v2
+▸ Checking prerequisites          Go 1.26+, Node 22.12+, Docker with Compose v2
 ▸ Checking ports                  8080, 5432, 6379, 9000, 9001, 7880
                                   — moves any that are taken, and rewrites
                                     the connection strings to match
