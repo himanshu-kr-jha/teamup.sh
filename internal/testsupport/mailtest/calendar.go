@@ -64,7 +64,7 @@ func InviteMessage(in Invite) []byte {
 	b.WriteString("To: " + in.To + "\r\n")
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", in.Subject) + "\r\n")
 	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
-	b.WriteString(fmt.Sprintf("Message-ID: <%08x%08x@%s>\r\n", rand.Uint32(), rand.Uint32(), domain))
+	fmt.Fprintf(&b, "Message-ID: <%08x%08x@%s>\r\n", rand.Uint32(), rand.Uint32(), domain)
 	b.WriteString("X-Teamup-Test: " + in.Verdict + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString(`Content-Type: multipart/mixed; boundary="` + b1 + `"` + "\r\n\r\n")
@@ -139,7 +139,7 @@ func findCalendar(contentType, encoding string, body io.Reader) (string, string,
 	if typ != "text/calendar" {
 		return "", "", false
 	}
-	var r io.Reader = body
+	r := body
 	switch strings.ToLower(strings.TrimSpace(encoding)) {
 	case "base64":
 		r = base64.NewDecoder(base64.StdEncoding, body) // it skips line breaks itself
