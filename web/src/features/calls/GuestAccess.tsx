@@ -7,6 +7,8 @@ import { Label } from '@/shared/components/ui/label';
 import { callsApi, type GuestLink } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
+import { cn } from '@/shared/utils/cn';
+import { guestResponseWord } from '@/features/mail/invites';
 import { copyText } from './copyLink';
 
 /** Six digits: easy to read out on the phone, and the server limits guessing. */
@@ -138,10 +140,26 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
   const invited = link.invites.length > 0 && (
     <ul className="space-y-1" aria-label="Invited by email">
       {link.invites.map((i) => (
-        <li key={i.email} className="flex min-w-0 items-center gap-2">
+        <li key={i.email} className="flex min-w-0 items-center gap-2" data-testid="guest-invite">
           <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">{i.email}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">{i.emailedAt ? 'emailed' : 'not emailed'}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block break-all">{i.email}</span>
+            <span className="block text-xs text-muted-foreground">{i.emailedAt ? 'emailed' : 'not emailed'}</span>
+          </span>
+          <span
+            data-testid="guest-response"
+            data-response={i.response ?? 'none'}
+            className={cn(
+              'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
+              i.response === 'accepted' && 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100',
+              i.response === 'declined' && 'bg-rose-100 text-rose-900 dark:bg-rose-900/40 dark:text-rose-100',
+              i.response === 'tentative' && 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100',
+              !i.response && 'bg-muted text-muted-foreground'
+            )}
+            title={i.respondedAt ? `Answered ${new Date(i.respondedAt).toLocaleString()}` : undefined}
+          >
+            {guestResponseWord(i.response)}
+          </span>
           {link.canManage && (
             <button
               type="button"

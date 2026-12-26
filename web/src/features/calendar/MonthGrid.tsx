@@ -1,6 +1,7 @@
 import { format, isSameDay, isSameMonth } from 'date-fns';
 
 import { cn, formatTime } from '@/shared/utils/cn';
+import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
 import { itemKey, itemLabel, itemsOnDay, type CalendarItem } from './layout';
 import type { DueTask } from '@/shared/api/client';
 import { DueChip, tasksDueOn } from './DueTasks';
@@ -16,6 +17,12 @@ const KIND_DOT: Record<CalendarItem['kind'], string> = {
   open: 'bg-emerald-500',
   entry: 'bg-violet-500',
 };
+
+/** A hollow dot for an invitation by mail that does not yet take the time. */
+function dotClass(item: CalendarItem): string {
+  if (item.source === 'mail' && !countsAsBusy(normalizeInviteState(item.inviteState))) return 'border border-primary bg-transparent';
+  return KIND_DOT[item.kind];
+}
 
 /**
  * A month at a glance: each day lists what is on it, and opens in the day view
@@ -117,7 +124,7 @@ export function MonthGrid({
                     <span key={task.id} className="h-1.5 w-1.5 rounded-[1px] bg-foreground/60" />
                   ))}
                   {onDay.slice(0, Math.max(0, 4 - away.length - due.length)).map((item, i) => (
-                    <span key={itemKey(item, i)} className={cn('h-1.5 w-1.5 rounded-full', KIND_DOT[item.kind])} />
+                    <span key={itemKey(item, i)} className={cn('h-1.5 w-1.5 rounded-full', dotClass(item))} />
                   ))}
                 </span>
               )}
@@ -144,7 +151,7 @@ export function MonthGrid({
                       className="pointer-events-auto flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-xs hover:bg-accent"
                       data-testid="month-item"
                     >
-                      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', KIND_DOT[item.kind])} aria-hidden="true" />
+                      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass(item))} aria-hidden="true" />
                       {isSameDay(new Date(item.startsAt), day) && (
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           {formatTime(new Date(item.startsAt))}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useMailMe } from './api';
+import { normalizeInviteState, type InviteAnswer, type InviteState } from './invites';
 import { ownUnread, type GrantRole, type Handled } from './shared';
 import {
   FOLDER_ROLES,
@@ -116,6 +117,11 @@ export const mailReadApi = {
     const { data } = await api.get<MailMessage[] | { messages: MailMessage[]; handled?: Handled | null }>(`/mail/boxes/${box}/threads/${id}`, { params });
     if (Array.isArray(data)) return { messages: data, handled: null };
     return { messages: data?.messages ?? [], handled: data?.handled ?? null };
+  },
+  /** Answers an invitation that came by mail: the server sends the reply from the person's address and records it. */
+  answerInvite: async (id: string, response: InviteAnswer): Promise<InviteState | undefined> => {
+    const { data } = await api.post<{ state?: string; response?: string } | undefined>(`/mail/invites/${id}/answer`, { response });
+    return normalizeInviteState(data?.state ?? data?.response);
   },
   /** Marks a conversation of a shared inbox handled by the person; the answer is who and when. */
   markHandled: async (box: string, id: string): Promise<Handled | null> => {

@@ -11,6 +11,8 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { formatDate, formatTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { AnswerButtons } from '@/features/mail/AnswerButtons';
+import { inviteStateWord, normalizeInviteState, type InviteState } from '@/features/mail/invites';
 import { CallLogDialog } from '@/features/calls/CallLogDialog';
 import { useJoinStanding } from '@/features/calls/standing/StandingMeetings';
 import { JOIN_EARLY_MINUTES, extendedText, itemLabel, joinTarget, kindLabel, meetingMissed, meetingStillOn, type CalendarItem } from './layout';
@@ -29,6 +31,7 @@ const SOURCE_LABEL: Record<string, string> = {
   call: 'Call',
   standing: 'Standing meeting',
   google: 'From Google Calendar',
+  mail: 'Invitation by mail',
 };
 
 /** One thing on a calendar, and whatever may be done with it. */
@@ -57,6 +60,9 @@ export function EventDialog({
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [showingLog, setShowingLog] = useState(false);
+  // An event made from an invitation by mail: where it stands, and the answer that can change it.
+  const [answered, setAnswered] = useState<InviteState | undefined>(undefined);
+  const inviteState = item.source === 'mail' ? (answered ?? normalizeInviteState(item.inviteState) ?? 'invited') : undefined;
 
   // The organizer is named on their own line.
   const invited = (item.inviteeIds ?? []).filter((id) => id !== item.organizerId);
@@ -137,6 +143,26 @@ export function EventDialog({
                 <span className="min-w-0 break-anywhere">{item.repeats}</span>
               </p>
             )}
+            {inviteState && (
+              <p className="flex items-center gap-2 text-foreground">
+                <span className="text-muted-foreground">Your answer: </span>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium" data-testid="invite-state" data-state={inviteState}>
+                  {inviteStateWord(inviteState)}
+                </span>
+              </p>
+            )}
+            {item.location && item.source === 'mail' && (
+              <p className="break-anywhere">
+                <span className="text-muted-foreground">Where: </span>
+                {item.location}
+              </p>
+            )}
+            {item.source === 'mail' && item.organizer && (
+              <p className="break-anywhere">
+                <span className="text-muted-foreground">Organizer: </span>
+                {item.organizer}
+              </p>
+            )}
             {item.details && (
               <p className="whitespace-pre-wrap break-anywhere rounded-md bg-muted/50 p-2 text-foreground">{item.details}</p>
             )}
@@ -169,8 +195,11 @@ export function EventDialog({
                 className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
               >
                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                Open in Google Calendar
+                {item.source === 'mail' ? 'Open the link' : 'Open in Google Calendar'}
               </a>
+            )}
+            {inviteState && own && item.inviteId && inviteState !== 'cancelled' && (
+              <AnswerButtons inviteId={item.inviteId} state={inviteState} onState={setAnswered} />
             )}
             {missed && (
               <p className="text-muted-foreground">

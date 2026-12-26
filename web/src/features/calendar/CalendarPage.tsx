@@ -441,6 +441,10 @@ function Legend() {
         Google
       </span>
       <span className="flex items-center gap-1">
+        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-primary" aria-hidden="true" />
+        Invited
+      </span>
+      <span className="flex items-center gap-1">
         <CheckSquare className="h-3 w-3" aria-hidden="true" />
         Task due
       </span>
