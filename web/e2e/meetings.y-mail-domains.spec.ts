@@ -179,9 +179,20 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     const { page } = await as(MIA, { phone: 'android', width: 375, height: 812 });
     await openMail(page);
     await page.waitForTimeout(10_500); // Check again waits 10 seconds after the last check
-    await domainCard(page).getByRole('button', { name: 'Check again' }).click();
     const host = check(page, 'host');
-    await expect(host).toHaveAttribute('data-state', 'wrong');
+    // A check of the domain since the page opened (the server's own recheck, or the one MD-21 ended with on a slow
+    // runner) moves those 10 seconds on, and then the click is refused and the card keeps the green it had: press
+    // again until a check has run with the new record.
+    await expect
+      .poll(
+        async () => {
+          await domainCard(page).getByRole('button', { name: 'Check again' }).click();
+          await page.waitForTimeout(1_500);
+          return host.getAttribute('data-state');
+        },
+        { message: 'a check runs with the wrong A record', timeout: 45_000, intervals: [10_500] }
+      )
+      .toBe('wrong');
     await expect(host).toContainText(`Expected A record ${MAIL_HOST}`);
     await expect(host).toContainText('Found');
     await expect(host).toContainText('198.51.100.7');
