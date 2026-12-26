@@ -567,9 +567,9 @@ function MembersTab({
             <legend className="mb-1 text-sm font-medium" id="leaver-mail-legend">
               Their mail
             </legend>
-            <div role="radiogroup" aria-labelledby="leaver-mail-legend" className="space-y-2">
+            <div role="radiogroup" aria-labelledby="leaver-mail-legend">
               {leaverChoices(mailReceiverName).map((c) => (
-                <label key={c.mode} className="flex min-h-10 cursor-pointer items-start gap-2.5 text-sm leading-snug">
+                <label key={c.mode} className="flex cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5">
                   <input
                     type="radio"
                     name="leaver-mail"
