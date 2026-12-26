@@ -278,7 +278,8 @@ async function jmap(accountId: string, calls: Array<[string, Record<string, unkn
     method: 'POST',
     headers: { Authorization: `Basic ${Buffer.from(`teamup-engine:${secret}`).toString('base64')}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
+      // Submission too, for Identity and EmailSubmission (submitAs).
+      using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission'],
       methodCalls: calls.map(([name, args, id]) => [name, { accountId, ...args }, id]),
     }),
   });
