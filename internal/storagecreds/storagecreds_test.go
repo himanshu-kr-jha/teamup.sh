@@ -14,7 +14,7 @@ func TestStaticKeyWhenBothPartsAreSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.Get()
+	v, err := c.GetWithContext(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestNoKeyMeansTheInstanceRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.Get()
+	v, err := c.GetWithContext(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

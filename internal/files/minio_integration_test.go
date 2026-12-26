@@ -26,7 +26,7 @@ import (
 //
 //	docker run -d --name minio -p 9401:9000 \
 //	  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin123 \
-//	  cgr.dev/chainguard/minio@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b server /data
+//	  cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a server /data
 //	TEAMUP_TEST_MINIO_ENDPOINT=localhost:9401 \
 //	TEAMUP_TEST_MINIO_ACCESS_KEY=minioadmin \
 //	TEAMUP_TEST_MINIO_SECRET_KEY=minioadmin123 go test ./internal/files/...
