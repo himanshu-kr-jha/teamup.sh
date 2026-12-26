@@ -32,18 +32,32 @@ export const isUpdateReady = () => updateReady;
 
 /** Moves this tab to the new version. Other tabs stay as they are until they reload for themselves. */
 export function applyUpdate() {
-  const waiting = registration?.waiting;
-  if (!waiting) {
-    // Another tab has already let it take over, so all this one needs is to reload.
-    window.location.reload();
-    return;
-  }
-  // Not controllerchange: a page opened before the first worker installed has no
-  // controller, and never hears it.
-  waiting.addEventListener('statechange', () => {
-    if (waiting.state === 'activated') window.location.reload();
-  });
-  waiting.postMessage({ type: 'SKIP_WAITING' });
+  // The message to the waiting worker is sent again each second for a while, to
+  // whichever worker is waiting then. The generated worker adds its message
+  // listener inside its module loader's callback, not on the script's first
+  // run, so a waiting worker the browser stopped while idle (a tab sat in a
+  // call) is started again by the first message and misses it: CI saw one stay
+  // installed and never take over (26 December 2026). The next message finds it
+  // awake. A worker can also be replaced by a newer one between offer and press.
+  let tries = 0;
+  const ask = async () => {
+    const current = (await navigator.serviceWorker.getRegistration().catch(() => undefined)) ?? registration;
+    const waiting = current?.waiting;
+    if (!waiting) {
+      // Another tab, or the last ask, has already let it take over: all this one needs is to reload.
+      window.location.reload();
+      return;
+    }
+    // Not controllerchange: a page opened before the first worker installed has no
+    // controller, and never hears it.
+    waiting.addEventListener('statechange', () => {
+      if (waiting.state === 'activated') window.location.reload();
+    });
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+    tries += 1;
+    if (tries < 10) window.setTimeout(() => void ask(), 1000);
+  };
+  void ask();
 }
 
 async function register() {
