@@ -12,7 +12,7 @@ import {
 } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import type { TrackReferenceOrPlaceholder } from '@livekit/components-react';
-import { ChevronLeft, ChevronRight, Loader2, MicOff, MonitorUp, NotebookPen, Pin, PinOff, UserX } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LoaderCircle, MicOff, MonitorUp, NotebookPen, Pin, PinOff, UserX } from 'lucide-react';
 import { useStartingBackground } from './background';
 import { isNotetaker, useNotesPaused } from './notetaker';
 import { HandBadge, HandsStrip } from './Hands';
@@ -489,7 +489,7 @@ function ParticipantPanel({
             )}
             {startingBackground && (
               <p role="status" data-testid="starting-background" className="mt-2 flex items-center gap-1.5 px-2 text-center text-xs text-white/85">
-                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
                 <span className={cn(compact && 'sr-only')}>Starting your background…</span>
               </p>
             )}

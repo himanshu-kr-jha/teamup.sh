@@ -59,6 +59,9 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	// Out of office (stage 6).
 	g.GET("/me/out-of-office", h.getOutOfOffice)
 	g.PUT("/me/out-of-office", h.putOutOfOffice)
+	// Calendar invitations by mail (stage 7).
+	g.GET("/invites/:id", h.getInvite)
+	g.POST("/invites/:id/answer", h.answerInvite)
 }
 
 type handler struct{ s *Service }

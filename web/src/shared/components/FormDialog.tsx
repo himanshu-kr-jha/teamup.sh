@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -112,7 +112,7 @@ export function FormDialog({
                 role="alert"
                 className="flex items-start gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive"
               >
-                <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
             )}
@@ -139,7 +139,7 @@ export function FormDialog({
                 disabled={submitting || !!disabledReason}
                 title={disabledReason}
               >
-                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {submitting && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
                 {submitLabel}
               </Button>
             </DialogFooter>

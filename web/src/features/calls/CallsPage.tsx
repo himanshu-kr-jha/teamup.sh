@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Video, Phone, Users, Search, Loader2, Clock, CheckCircle, XCircle, History, Link2, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot } from 'lucide-react';
+import { TriangleExclamationPoint, Video, Phone, Users, Search, LoaderCircle, Clock, CircleCheckBig, CircleX, RotateCcwClock, LinkHorizontal, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
 import { Button } from '@/shared/components/ui/button';
@@ -54,8 +54,8 @@ interface Call {
 const statusConfig = {
   scheduled: { color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200', icon: Clock },
   active: { color: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200', icon: Video },
-  ended: { color: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200', icon: CheckCircle },
-  cancelled: { color: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200', icon: XCircle },
+  ended: { color: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200', icon: CircleCheckBig },
+  cancelled: { color: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200', icon: CircleX },
 };
 
 const NEUTRAL = 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200';
@@ -230,10 +230,10 @@ export function CallsPage() {
       <div className="flex-1 space-y-6 overflow-auto p-4 md:p-6">
         <StandingMeetings />
         {isLoading ? (
-          <div role="status" aria-label="Loading calls" className="flex h-48 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" /></div>
+          <div role="status" aria-label="Loading calls" className="flex h-48 items-center justify-center"><LoaderCircle className="h-8 w-8 animate-spin" aria-hidden="true" /></div>
         ) : error ? (
           <div role="alert" className="flex h-48 flex-col items-center justify-center gap-3 text-center text-sm">
-            <AlertTriangle className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            <TriangleExclamationPoint className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
             <p>{apiErrorMessage(error, 'Could not load your calls.')}</p>
             <Button variant="outline" size="sm" onClick={() => refetch()}>Try again</Button>
           </div>
@@ -406,7 +406,7 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
                 else toast.error('Could not copy. Your browser did not allow it.');
               }}
             >
-              <Link2 className="h-4 w-4" />
+              <LinkHorizontal className="h-4 w-4" />
             </Button>
             {call.canReadLog !== false && (
               <Button
@@ -417,7 +417,7 @@ function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }
                 title="Call log"
                 onClick={() => setShowingLog(true)}
               >
-                <History className="h-4 w-4" />
+                <RotateCcwClock className="h-4 w-4" />
               </Button>
             )}
             {joinable(call, now) ? (

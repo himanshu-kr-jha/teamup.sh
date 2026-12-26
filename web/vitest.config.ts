@@ -14,6 +14,11 @@ export default mergeConfig(
       // them in a checkout under a dot folder (such as a git worktree in
       // .claude/), where `**` does not reach, and they then ran in one zone only.
       pool: 'forks',
+      // Node 25 and later have a localStorage of their own, which is empty
+      // without --localstorage-file and hides happy-dom's, so a test's page has
+      // no storage. Tests run with the browser's, as on older Node. Vitest 5
+      // handles this itself (vitest-dev/vitest#10293).
+      execArgv: Number(process.versions.node.split('.')[0]) >= 25 ? ['--no-webstorage'] : [],
     },
   })
 );

@@ -26,6 +26,81 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-26-invites',
+    date: '2026-12-26',
+    title: 'Invitations by mail',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Answer an invitation in your mail',
+        body: "A message that carries a calendar invitation now shows it in place: the title, the time in your own time zone (and the organizer's when it differs), the place or link, and who sent it. Accept, Maybe or Decline sends your answer from your own address, and the event goes on your calendar. A moved invitation updates it and a cancelled one takes it off.",
+        link: '/mail',
+      },
+      {
+        area: 'calendar',
+        title: 'Invited events wait for your answer',
+        body: 'An event that came by mail shows as Invited, Accepted, Maybe or Declined, with the same three buttons. Until you accept it, it is drawn outlined and does not count as busy time.',
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'See who answered your guests',
+        body: "When your organization has mailboxes, guests from outside are invited from your own address, and their Accept or Decline shows in the meeting's guest list as Accepted, Declined, Maybe or No answer yet.",
+      },
+    ],
+  },
+  {
+    id: '2026-12-26-apikeys',
+    date: '2026-12-26',
+    title: 'API keys and AI agents on your tasks',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Your own API keys',
+        body: 'Settings, API keys makes a key for a script or an AI agent to work with TeamUp tasks and projects as you. Name it, choose read-only or read-write, and when it expires: in 30, 90 or 365 days, or never. The key is shown once, with a Copy button and setup ready to paste for Claude Code, Cursor, other AI tools and curl. You are warned a week before a key expires, and you can revoke one at any time; it stops working at once.',
+        link: '/settings?tab=api-keys',
+      },
+      {
+        area: 'tasks',
+        title: 'Let an AI agent use TeamUp tasks',
+        body: 'AI agents such as Claude Code and Cursor connect to TeamUp with your key and can then list your tasks, search them, read a task with its comments and linked code, make tasks, change their status, assignee, priority, dates and labels, comment, and start a branch for a task. Ask in plain words, such as "What TeamUp tasks are assigned to me?" or "Create a task in PHO: Login fails on Safari, assign it to me".',
+      },
+      {
+        area: 'tasks',
+        title: 'Never more than you can do',
+        body: 'A key can do only what its owner can, only on tasks and projects, and never delete a task. Everything changed with a key shows "via API key" and its name on the task, and is in the audit log. Administrators see and revoke everybody\'s keys in Organization, API keys, and can turn keys off for everybody or stop keys that never expire.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-25-feeds',
+    date: '2026-12-25',
+    title: 'Feeds: builds, deploys and pull requests in TeamUp',
+    changes: [
+      {
+        area: 'code',
+        title: 'Events from your tools, as cards',
+        body: 'Builds, images, deploys, rollbacks, pull requests and pushes from Tekton, Harbor, GitLab, GitHub, Bitbucket, servers and any script now post into TeamUp as cards, to a channel, a person or a whole team. A feed gives you one web address to paste into the tool. Each change gets one thread, whose card shows its latest status, so a channel does not fill up with updates.',
+      },
+      {
+        area: 'code',
+        title: 'Only what matters rings',
+        body: 'Failures and rollbacks notify phones; everything else just posts its card. A Harbor scan that finds serious problems shows as an amber warning. Each feed can be limited to the projects, branches and kinds of event you care about, or to failures only.',
+      },
+      {
+        area: 'chat',
+        title: 'Where to make one',
+        body: 'Channel administrators make feeds for their channel in the channel\'s settings, under Feeds. Administrators make them for any channel, person or team in Organization, Feeds. Anybody can have up to ten feeds of their own in Settings, Profile, My feeds, such as a GitHub feed of the repositories they work on. A feed can post to several places, each with its own filters, and you can add or remove places later.',
+        link: '/settings',
+      },
+      {
+        area: 'app',
+        title: 'Smaller fixes',
+        body: 'Opening a conversation no longer takes the cursor back into the message box after you have started typing or clicked elsewhere. Disconnecting Google Calendar while it was syncing no longer leaves your Google meetings showing to others as busy time. Calls stay working in upcoming versions of Chrome.',
+      },
+    ],
+  },
+  {
     id: '2026-12-24-mailtasks',
     date: '2026-12-24',
     title: 'Mail works with tasks, chat and Drive',

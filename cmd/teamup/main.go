@@ -847,6 +847,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// meeting moves or is cancelled.
 	callsService.SetGuestMailer(mailService, cfg.BaseURL)
 	calendarService.SetGuestNotifier(callsService)
+	// Calendar invitations by mail (stage 7): with mailboxes on, guests'
+	// invitations go from the organizer's own address, and their answers,
+	// arriving in the organizer's mailbox, are recorded on the meeting.
+	callsService.SetOrganizerMail(webmailService)
+	webmailService.SetGuestReplies(callsService)
 	// A comment should appear for everybody following the task, not on their
 	// next reload.
 	tasksService.SetBroadcaster(wsHub)

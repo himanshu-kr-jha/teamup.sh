@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { Bold, Italic, Link2, List, ListOrdered, Quote } from 'lucide-react';
+import { LetterB, Italic, LinkHorizontal, List, ListOrdered, Quote } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { escapeHtml, linkTarget, sanitizeHtml } from './sanitize';
@@ -158,7 +158,7 @@ function Tool({ label, onClick, children }: { label: string; onClick: () => void
   );
 }
 
-/** Bold, italic, the two lists, a link and a quote, for the editor above or below it. */
+/** LetterB, italic, the two lists, a link and a quote, for the editor above or below it. */
 export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorHandle>; className?: string }) {
   const [linking, setLinking] = useState(false);
   const [url, setUrl] = useState('');
@@ -212,8 +212,8 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
   }
   return (
     <div role="toolbar" aria-label="Formatting" className={cn('flex items-center gap-0.5', className)}>
-      <Tool label="Bold" onClick={() => editor.current?.command('bold')}>
-        <Bold className="h-4 w-4" aria-hidden="true" />
+      <Tool label="LetterB" onClick={() => editor.current?.command('bold')}>
+        <LetterB className="h-4 w-4" aria-hidden="true" />
       </Tool>
       <Tool label="Italic" onClick={() => editor.current?.command('italic')}>
         <Italic className="h-4 w-4" aria-hidden="true" />
@@ -225,7 +225,7 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
         <ListOrdered className="h-4 w-4" aria-hidden="true" />
       </Tool>
       <Tool label="Add a link" onClick={openLink}>
-        <Link2 className="h-4 w-4" aria-hidden="true" />
+        <LinkHorizontal className="h-4 w-4" aria-hidden="true" />
       </Tool>
       <Tool label="Quote" onClick={() => editor.current?.command('quote')}>
         <Quote className="h-4 w-4" aria-hidden="true" />

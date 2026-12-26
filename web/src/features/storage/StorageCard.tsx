@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { HardDrive, Loader2 } from 'lucide-react';
+import { HardDrive, LoaderCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { cn } from '@/shared/utils/cn';
 import { useMailMe } from '@/features/mail/api';
@@ -45,7 +45,7 @@ export function StorageCard() {
       <CardContent className="space-y-4">
         {isLoading && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
             Loading…
           </p>
         )}

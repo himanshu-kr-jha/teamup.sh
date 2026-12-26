@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, UsersRound } from 'lucide-react';
+import { LoaderCircle, UsersRound } from 'lucide-react';
 import { PeoplePicker, TeamPicker } from '@/shared/components/PeoplePicker';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { Input } from '@/shared/components/ui/input';
@@ -217,7 +217,7 @@ export function StandingMeetingDialog({
         </legend>
         {loadingOptions ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
             Loading teams and people
           </p>
         ) : (

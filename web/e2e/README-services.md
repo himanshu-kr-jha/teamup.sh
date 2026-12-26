@@ -51,7 +51,7 @@ webhook:
   api_key: "devkey"
   urls:
     - http://host.docker.internal:18470/api/livekit/webhook
-' livekit/livekit-server:latest
+' livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
 ```
 
 Mailpit stands in for a mail server for `meetings.y-mail.spec.ts`: SMTP on 55480, its API on 55481.

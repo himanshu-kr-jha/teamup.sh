@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, PenLine, Search, Trash2, X } from 'lucide-react';
+import { LoaderCircle, PenLine, Search, Trash, X } from 'lucide-react';
 import { Switch } from '@/shared/components/ui/switch';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -157,7 +157,7 @@ function EmptyTrash({ box }: { box: string }) {
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1">Mail in the trash is deleted after 30 days.</span>
         <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setAsking(true)}>
-          <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          <Trash className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           Empty trash
         </Button>
       </div>
@@ -172,7 +172,7 @@ function EmptyTrash({ box }: { box: string }) {
               Cancel
             </Button>
             <Button variant="destructive" onClick={() => void run()} disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Empty trash
             </Button>
           </DialogFooter>
@@ -200,7 +200,7 @@ export function MailPage() {
   if (boxes.isLoading) {
     return (
       <div className="flex h-full items-center justify-center text-muted-foreground" role="status">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
         Loading
       </div>
     );

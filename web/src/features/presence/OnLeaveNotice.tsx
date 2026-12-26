@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Palmtree } from 'lucide-react';
+import { TreePalm } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import type { Person } from './usePresence';
@@ -16,7 +16,7 @@ export function OnLeaveBanner({ person }: { person: Person }) {
       className="mb-2 flex items-start gap-2 rounded-md border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-700 dark:border-slate-600 dark:bg-slate-800/60 dark:text-slate-200"
       data-testid="on-leave-banner"
     >
-      <Palmtree className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <TreePalm className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
         {leaveSentence(person)} Your message will wait for them; please do not chase them while they are away.
       </span>
@@ -63,7 +63,7 @@ export function OnLeaveCallDialog({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Palmtree className="h-5 w-5 text-slate-500" aria-hidden="true" />
+            <TreePalm className="h-5 w-5 text-slate-500" aria-hidden="true" />
             {first} is on leave
           </DialogTitle>
           <DialogDescription>

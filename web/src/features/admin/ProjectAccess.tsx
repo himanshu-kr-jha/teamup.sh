@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Check, Clock, KeyRound, Loader2, RefreshCw, ShieldCheck, UserMinus, X } from 'lucide-react';
+import { Check, Clock, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserMinus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -261,7 +261,7 @@ export function ProjectAccessDialog({ project, onClose }: { project: Project | n
                     }, 'Access on GitHub and Bitbucket checked.')
                   }
                 >
-                  {busy === 'check' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />}
+                  {busy === 'check' ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />}
                   Check now
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => setGiving((g) => !g)}>
@@ -301,7 +301,7 @@ export function ProjectAccessDialog({ project, onClose }: { project: Project | n
                       })
                     }
                   >
-                    {busy === 'give' && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+                    {busy === 'give' && <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
                     Give
                   </Button>
                 </div>
@@ -347,7 +347,7 @@ function RequestRow({ request, busy, onApprove, onDecline }: { request: AccessRe
         Decline
       </Button>
       <Button size="sm" disabled={busy} onClick={onApprove} aria-label={`Approve ${request.userName}`}>
-        {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="mr-1 h-4 w-4" aria-hidden="true" />}
+        {busy ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="mr-1 h-4 w-4" aria-hidden="true" />}
         Approve
       </Button>
     </li>
@@ -375,7 +375,7 @@ function GrantRow({ grant, busy, onRevoke }: { grant: AccessGrant; busy: boolean
               Keep
             </Button>
             <Button size="sm" variant="destructive" disabled={busy} onClick={onRevoke}>
-              {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
               Remove access
             </Button>
           </>

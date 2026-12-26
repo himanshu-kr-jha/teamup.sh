@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
-import { CheckCircle2, Download, Loader2, Share, PlusSquare, X } from 'lucide-react';
+import { CircleCheck, Download, LoaderCircle, Share, SquarePlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -22,7 +22,7 @@ function IOSSteps() {
       <li className="flex items-start gap-3">
         <Step n={2} />
         <span className="pt-0.5">
-          Scroll down and tap <PlusSquare className="mx-0.5 inline h-4 w-4 -translate-y-px" aria-hidden="true" /> <strong>Add to Home Screen</strong>, then <strong>Add</strong>.
+          Scroll down and tap <SquarePlus className="mx-0.5 inline h-4 w-4 -translate-y-px" aria-hidden="true" /> <strong>Add to Home Screen</strong>, then <strong>Add</strong>.
         </span>
       </li>
       <li className="flex items-start gap-3">
@@ -83,7 +83,7 @@ export function InstallCard() {
       <CardContent className="space-y-4">
         {way === 'installed' ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CheckCircle2 className="h-4 w-4 text-green-600 dark:text-green-500" aria-hidden="true" />
+            <CircleCheck className="h-4 w-4 text-green-600 dark:text-green-500" aria-hidden="true" />
             TeamUp is installed on this device.
           </p>
         ) : way === 'prompt' ? (
@@ -92,7 +92,7 @@ export function InstallCard() {
               Install TeamUp on this device: it opens in a window of its own, from your home screen or app list, like any other app.
             </p>
             <Button onClick={() => void run()} disabled={busy} className="shrink-0">
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="mr-2 h-4 w-4" aria-hidden="true" />}
+              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="mr-2 h-4 w-4" aria-hidden="true" />}
               Install TeamUp
             </Button>
           </div>
@@ -155,7 +155,7 @@ export function InstallBanner() {
               <p className="truncate text-xs text-muted-foreground">On your home screen</p>
             </div>
             <Button size="sm" onClick={() => (way === 'ios' ? setSteps(true) : void run())} disabled={busy}>
-              {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               Install
             </Button>
             <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Not now" onClick={putAway}>

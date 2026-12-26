@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, CheckCircle2, ChevronRight, Folder, HardDrive, Loader2, Users, UsersRound, X } from 'lucide-react';
+import { BuildingComplex, CircleCheck, ChevronRight, Folder, HardDrive, LoaderCircle, Users, UsersRound, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -106,7 +106,7 @@ export function useDrivePicker({ organization }: { organization: 'viewer' | 'edi
     ? [
         { id: spaces.myFiles, label: 'My files', icon: HardDrive },
         ...spaces.teams.map((t) => ({ id: t.rootId, label: t.name, icon: UsersRound })),
-        ...(showOrganization ? [{ id: spaces.organization, label: 'Organization', icon: Building2 }] : []),
+        ...(showOrganization ? [{ id: spaces.organization, label: 'Organization', icon: BuildingComplex }] : []),
         { id: SHARED, label: 'Shared with me', icon: Users },
       ]
     : [];
@@ -243,7 +243,7 @@ export function SaveToDriveDialog({
           <ul className="max-h-64 min-h-[6rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
             {isLoading && !isError && (
               <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading…
               </li>
             )}
@@ -276,7 +276,7 @@ export function SaveToDriveDialog({
             Cancel
           </Button>
           <Button ref={saveButton} onClick={() => void save()} disabled={busy || !canPut}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Save here
           </Button>
         </DialogFooter>
@@ -299,7 +299,7 @@ export function SavedToDriveToast({ folder, onDone }: { folder: { id: string; na
       data-testid="saved-to-drive"
       className="fixed bottom-[calc(var(--toast-bottom,0px)_+_1rem)] left-1/2 z-[110] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm text-card-foreground shadow-lg"
     >
-      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+      <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       <span className="min-w-0 break-anywhere">Saved to Drive, in {folder.name}.</span>
       <Button variant="ghost" size="sm" className="h-8 shrink-0" asChild>
         <Link to={`/drive/folder/${folder.id}`} onClick={onDone}>

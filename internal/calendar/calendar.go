@@ -150,6 +150,19 @@ type Item struct {
 	Repeats  string     `json:"repeats,omitempty"`
 	Repeat   *Repeat    `json:"repeat,omitempty"`
 	TimeZone string     `json:"timeZone,omitempty"`
+	// An invitation that arrived by mail (source "mail") carries its id, its
+	// state in words (Invited, Accepted, Maybe, Declined), where it is, who
+	// sent it and whether it lasts whole days.
+	InviteID      *uuid.UUID `json:"inviteId,omitempty"`
+	InviteState   string     `json:"inviteState,omitempty"`
+	Location      string     `json:"location,omitempty"`
+	OrganizerName string     `json:"organizerName,omitempty"`
+	Organizer     string     `json:"organizer,omitempty"` // the organizer's address
+	AllDay        bool       `json:"allDay,omitempty"`
+	// notBusy is an item on the person's own calendar that does not take
+	// their time: an invitation by mail not accepted. Availability and
+	// conflicts leave it out.
+	notBusy bool
 	// present is who has a row on the call. It decides the log's rule for a
 	// standing meeting, and it is not for the wire: that list is attendance.
 	present []uuid.UUID
@@ -384,6 +397,9 @@ func (s *Service) Availability(ctx context.Context, orgID uuid.UUID, userIDs []u
 	for _, id := range inOrg {
 		items := make([]Item, 0, len(byPerson[id]))
 		for _, item := range byPerson[id] {
+			if item.notBusy {
+				continue
+			}
 			items = append(items, item.shape())
 		}
 		people = append(people, PersonAvailability{UserID: id, Items: items})
@@ -437,6 +453,9 @@ func (s *Service) loadItems(ctx context.Context, orgID uuid.UUID, people []uuid.
 		return nil, err
 	}
 	if err := s.loadStanding(ctx, orgID, people, from, to, attended, out); err != nil {
+		return nil, err
+	}
+	if err := s.loadMailInvites(ctx, orgID, people, from, to, out); err != nil {
 		return nil, err
 	}
 	for id := range out {
@@ -1076,7 +1095,7 @@ func (s *Service) conflicts(ctx context.Context, orgID uuid.UUID, people []uuid.
 	for _, person := range people {
 		seen := map[string]bool{}
 		for _, item := range byPerson[person] {
-			if item.CallID != nil && *item.CallID == except {
+			if (item.CallID != nil && *item.CallID == except) || item.notBusy {
 				continue
 			}
 			kind := ""
@@ -1084,7 +1103,7 @@ func (s *Service) conflicts(ctx context.Context, orgID uuid.UUID, people []uuid.
 			case item.Kind == "focus":
 				kind = "focus"
 			// An entry is usually a meeting held somewhere else.
-			case item.Source == "meeting" || item.Source == "standing" || item.Source == "google" || item.Kind == "entry":
+			case item.Source == "meeting" || item.Source == "standing" || item.Source == "google" || item.Source == "mail" || item.Kind == "entry":
 				kind = "meeting"
 			}
 			if kind != "" && !seen[kind] {

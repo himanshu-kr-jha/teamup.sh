@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Forward, Loader2, Paperclip, Send } from 'lucide-react';
+import { Forward, LoaderCircle, Paperclip, Send } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -186,7 +186,7 @@ export function ForwardDialog({
           </Button>
           <Button onClick={send} disabled={chosen.length === 0 || sending}>
             {sending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
             ) : asNew ? (
               <Send className="mr-2 h-4 w-4" />
             ) : (

@@ -20,7 +20,7 @@ import {
 import { forgetGuestCall, recallGuestCall, type GuestCallMemory } from "./callMemory";
 import { RememberGuestCall, isLeavingPage, stayInCall, useBackAsksToLeave } from "./CallContinuity";
 import { callTitlePacket } from "./callTitle";
-import { CalendarX2, Clock3, Link2Off, Loader2, LogOut, MoreVertical } from "lucide-react";
+import { CalendarX2, Clock3, LinkHorizontalOff, LoaderCircle, LogOut, EllipsisVertical } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
 import { useBranding } from "@/features/branding/useBranding";
@@ -181,20 +181,20 @@ export function GuestJoinPage() {
   } else if (reconnecting) {
     body = (
       <div role="status" className="flex flex-col items-center gap-3 text-center" data-testid="guest-reconnecting">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+        <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         <p className="text-sm text-muted-foreground">{"Reconnecting to the meeting…"}</p>
       </div>
     );
   } else if (isPending) {
     body = (
-      <Loader2
+      <LoaderCircle
         className="mx-auto h-6 w-6 animate-spin text-muted-foreground"
         aria-label="Loading"
       />
     );
   } else if (error || !meeting) {
     body = (
-      <Notice title="This link does not work" icon={Link2Off}>
+      <Notice title="This link does not work" icon={LinkHorizontalOff}>
         {apiErrorMessage(
           error,
           "The meeting may be over, or the organizer has turned its guest link off.",
@@ -425,7 +425,7 @@ function GuestRoom({
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="More call options" title="More">
-                  <MoreVertical className="h-4 w-4" />
+                  <EllipsisVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -538,7 +538,7 @@ function GuestReconnecting() {
       className="flex items-center justify-center gap-2 border-b border-border bg-muted/40 p-2 text-sm text-muted-foreground"
       data-testid="guest-reconnecting"
     >
-      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
       {"Reconnecting to the meeting…"}
     </p>
   );

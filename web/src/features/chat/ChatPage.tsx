@@ -2,8 +2,8 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } fr
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import {
-  Hash, Send, Paperclip, Smile, Settings, ChevronLeft, MessageSquare, User,
-  Megaphone, MoreVertical, Pencil, Trash2, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
+  Hash, Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessageSquare, User,
+  Megaphone, EllipsisVertical, Pencil, Trash, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
   MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
   HardDrive, Upload, Bot,
 } from 'lucide-react';
@@ -1971,7 +1971,7 @@ export function ChatPage() {
                         disabled={!channelId}
                         className="h-8 w-8"
                       >
-                        <Smile className="h-4 w-4" />
+                        <FaceSlightlySmiling className="h-4 w-4" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="flex min-w-0 gap-0.5 p-1">
@@ -2677,7 +2677,7 @@ function ReactionPicker({ onPick }: { onPick: (emoji: string) => void }) {
           aria-label="Add a reaction"
           className={MESSAGE_TOOL}
         >
-          <Smile className="h-4 w-4" />
+          <FaceSlightlySmiling className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="flex min-w-0 gap-0.5 p-1">
@@ -2761,7 +2761,7 @@ function MessageMenu({
             aria-label="Message actions"
             className={MESSAGE_TOOL}
           >
-            <MoreVertical className="h-4 w-4" />
+            <EllipsisVertical className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -2843,7 +2843,7 @@ function MessageMenu({
                 onSelect={onDelete}
                 disabled={!canDelete}
               >
-                <Trash2 className="mr-2 h-4 w-4" />
+                <Trash className="mr-2 h-4 w-4" />
                 Delete for everyone
               </DropdownMenuItem>
               {/* Saying why they are unavailable is more use than items that

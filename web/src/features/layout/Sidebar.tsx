@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, Mail, MessageSquare, Video, CheckSquare, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
+import { CalendarDays, Mail, MessageSquare, Video, SquareCheckBig, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
 import { useUIStore } from '@/shared/store';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
@@ -46,7 +46,7 @@ export function Sidebar() {
     { path: '/calls', label: 'Calls', icon: Video },
     ...(readsNotes(user) ? [{ path: '/meeting-notes', label: 'Meeting notes', icon: NotebookPen }] : []),
     { path: '/calendar', label: 'Calendar', icon: CalendarDays },
-    { path: '/tasks', label: 'Tasks', icon: CheckSquare },
+    { path: '/tasks', label: 'Tasks', icon: SquareCheckBig },
     { path: '/drive', label: 'Drive', icon: HardDrive },
     { path: '/projects', label: 'Projects', icon: FolderGit2 },
     ...(mayAdminister ? [{ path: '/organization', label: 'Organization', icon: Users }] : []),

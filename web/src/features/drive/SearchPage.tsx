@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Search } from 'lucide-react';
+import { LoaderCircle, Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -56,7 +56,7 @@ export function SearchPage() {
       <header className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Search results</h1>
-          {isFetching && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-label="Searching" />}
+          {isFetching && <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-label="Searching" />}
         </div>
         {words && (
           <p className="mt-1 truncate text-xs text-muted-foreground" title={words}>
@@ -79,7 +79,7 @@ export function SearchPage() {
           </div>
         ) : !data ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : items.length === 0 ? (
           <div data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">

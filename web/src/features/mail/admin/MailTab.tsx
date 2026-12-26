@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ChangeEvent, type InputHTMLAttributes } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { AlertTriangle, CheckCircle2, CircleDashed, Copy, Globe, Loader2, Plus, Send, SlidersHorizontal, Trash2, XCircle } from 'lucide-react';
+import { TriangleExclamationPoint, CircleCheck, CircleDashed, Copy, Globe, LoaderCircle, Plus, Send, SlidersHorizontal, Trash, CircleX } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -57,7 +57,7 @@ export function MailTab() {
   });
 
   if (settings.isPending) {
-    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+    return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   }
   if (settings.isError) {
     if (notInstalled(settings.error)) {
@@ -88,7 +88,7 @@ export function MailTab() {
     <div className="mx-auto w-full max-w-3xl space-y-6">
       {s.engine.state === 'down' && (
         <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <span>
             The mail server is not answering.{' '}
             {s.engine.pendingChanges === 1
@@ -142,7 +142,7 @@ function DomainsCard() {
         </p>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
-        {domains.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {domains.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {domains.isError && <p className="text-sm text-destructive">{apiErrorMessage(domains.error, 'Could not load the mail domains.')}</p>}
         {domains.data?.length === 0 && <p className="text-sm text-muted-foreground">No domains yet.</p>}
         {domains.data?.map((d) => <DomainCard key={d.id} domain={d} />)}
@@ -197,7 +197,7 @@ function AddDomainDialog({ onClose }: { onClose: () => void }) {
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !name.trim()}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Add
             </Button>
           </DialogFooter>
@@ -259,7 +259,7 @@ function DomainCard({ domain }: { domain: MailDomain }) {
       </div>
       {domain.verified && !domain.inEngine && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
           Waiting for the mail server
         </p>
       )}
@@ -271,11 +271,11 @@ function DomainCard({ domain }: { domain: MailDomain }) {
           {ownership && ownership.found && <FoundLine check={ownership} />}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={busy !== null} onClick={() => void act('verify')}>
-              {busy === 'verify' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy === 'verify' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Check now
             </Button>
             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void act('remove')}>
-              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
               Remove
             </Button>
           </div>
@@ -287,12 +287,12 @@ function DomainCard({ domain }: { domain: MailDomain }) {
           ))}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act('check')}>
-              {busy === 'check' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy === 'check' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Check again
             </Button>
             {!domain.primary && (
               <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void act('remove')}>
-                <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
                 Remove
               </Button>
             )}
@@ -308,10 +308,10 @@ function DomainCard({ domain }: { domain: MailDomain }) {
   );
 }
 
-const TONE_ICON: Record<Tone, typeof CheckCircle2> = {
-  green: CheckCircle2,
-  red: XCircle,
-  amber: AlertTriangle,
+const TONE_ICON: Record<Tone, typeof CircleCheck> = {
+  green: CircleCheck,
+  red: CircleX,
+  amber: TriangleExclamationPoint,
   grey: CircleDashed,
 };
 
@@ -548,7 +548,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="flex-1 font-medium">Sending directly</h4>
             <Button size="sm" variant="outline" disabled={testing} onClick={() => void testPort25()}>
-              {testing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {testing && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Test sending
             </Button>
           </div>
@@ -636,12 +636,12 @@ function SendingCard({ settings }: { settings: MailSettings }) {
           )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Save relay
             </Button>
             {savedRelay && (
               <Button type="button" size="sm" variant="outline" disabled={sendingTest} onClick={() => void sendTest()}>
-                {sendingTest && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {sendingTest && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                 Send a test message
               </Button>
             )}
@@ -774,7 +774,7 @@ function LimitsCard({ settings }: { settings: MailSettings }) {
             </p>
           )}
           <Button type="submit" size="sm" disabled={saving}>
-            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Save limits
           </Button>
         </form>

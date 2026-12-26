@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, HardDrive, Link2, Loader2, Maximize2, Minimize2, Minus, Paperclip, Send, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, HardDrive, LinkHorizontal, LoaderCircle, Maximize2, Minimize2, Minus, Paperclip, Send, Trash, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -290,7 +290,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
             <FileChip
               key={a.key}
               testid="attachment"
-              icon={a.uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />}
+              icon={a.uploading ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />}
               name={a.name}
               size={a.size}
               progress={a.uploading ? a.progress : undefined}
@@ -298,7 +298,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
             />
           ))}
           {w.links.map((l) => (
-            <FileChip key={l.id} testid="drive-link" icon={<Link2 className="h-3.5 w-3.5" aria-hidden="true" />} name={l.name} onRemove={() => actions.removeLink(l.id)} />
+            <FileChip key={l.id} testid="drive-link" icon={<LinkHorizontal className="h-3.5 w-3.5" aria-hidden="true" />} name={l.name} onRemove={() => actions.removeLink(l.id)} />
           ))}
         </ul>
       )}
@@ -318,7 +318,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
           <p className="break-words">{tooBigSentence(t.name, w.limit)}</p>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" disabled={w.linking !== null} onClick={() => void actions.asLink(t)}>
-              {w.linking?.id === t.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {w.linking?.id === t.id && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Send as a Drive link
             </Button>
             <Button
@@ -465,7 +465,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           </span>
         ) : (
           <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
             Loading
           </>
         )}
@@ -592,7 +592,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
             Cancel
           </Button>
           <Button variant="destructive" onClick={() => void discard()} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Discard
           </Button>
         </DialogFooter>
@@ -627,12 +627,12 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
   );
   const discardButton = (
     <FooterButton label="Discard" disabled={sending} onClick={() => setAsking(true)}>
-      <Trash2 className="h-4 w-4" aria-hidden="true" />
+      <Trash className="h-4 w-4" aria-hidden="true" />
     </FooterButton>
   );
   const sendButton = (
     <Button type="button" size="sm" className="h-9 shrink-0 gap-2 px-4 lg:h-8 lg:px-3" disabled={w.sending || w.attachments.some((a) => a.uploading)} onClick={send}>
-      {w.sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+      {w.sending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
       Send
     </Button>
   );

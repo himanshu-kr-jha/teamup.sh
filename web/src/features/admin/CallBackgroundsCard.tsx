@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
+import { ImagePlus, LoaderCircle, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { orgApi } from '@/shared/api/client';
@@ -136,12 +136,12 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
           <Preview theme={theme} url={url} />
         ) : (
           <span className="flex h-full w-full items-center justify-center text-sm text-muted-foreground">
-            {loading ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Loading" /> : `No ${label.toLowerCase()} background`}
+            {loading ? <LoaderCircle className="h-5 w-5 animate-spin" aria-label="Loading" /> : `No ${label.toLowerCase()} background`}
           </span>
         )}
         {busy && (
           <span className="absolute inset-0 flex items-center justify-center bg-background/60">
-            <Loader2 className="h-6 w-6 animate-spin" aria-label="Saving" />
+            <LoaderCircle className="h-6 w-6 animate-spin" aria-label="Saving" />
           </span>
         )}
       </div>
@@ -160,7 +160,7 @@ function Template({ theme, label, url, loading }: { theme: CompanyTheme; label: 
         </Button>
         {url && (
           <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={remove}>
-            <Trash2 className="mr-2 h-4 w-4" />
+            <Trash className="mr-2 h-4 w-4" />
             Remove
           </Button>
         )}

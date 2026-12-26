@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsDark } from '@/shared/theme';
 
 /**
  * What every message sits in: a light page with the app's font, a body that
@@ -17,6 +18,17 @@ const BASE_STYLE = `
 `;
 
 /**
+ * A plain-text message has no design of its own, so in the dark theme it reads
+ * as the rest of the app does: the card's colours instead of white paper.
+ */
+const PLAIN_DARK_STYLE = `
+  html { background: hsl(222.2 84% 4.9%); color-scheme: dark; }
+  body { color: hsl(210 40% 98%); }
+  a { color: #93c5fd; }
+  blockquote { border-left-color: hsl(217.2 32.6% 17.5%); color: hsl(215 20.2% 65.1%); }
+`;
+
+/**
  * No script can run in the frame and nothing but pictures may be fetched, even
  * if the server's cleaning had missed something: a second wall, not the first.
  */
@@ -31,9 +43,10 @@ export function textAsHtml(text: string): string {
   return `<div style="white-space: pre-wrap">${escaped}</div>`;
 }
 
-/** The page the frame shows: the cleaned HTML in the wall above. */
-export function frameDocument(html: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${BASE_STYLE}</style></head><body>${html}</body></html>`;
+/** The page the frame shows: the cleaned HTML in the wall above; plainDark for a plain-text message in the dark theme. */
+export function frameDocument(html: string, plainDark = false): string {
+  const style = plainDark ? BASE_STYLE + PLAIN_DARK_STYLE : BASE_STYLE;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${style}</style></head><body>${html}</body></html>`;
 }
 
 /**
@@ -43,10 +56,12 @@ export function frameDocument(html: string): string {
  * frame no powers beyond showing the page. Same-origin is allowed so this page
  * can read the height, which is safe because no script can run there.
  */
-export function MessageFrame({ html, title }: { html: string; title: string }) {
+export function MessageFrame({ html, title, plain = false }: { html: string; title: string; plain?: boolean }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(80);
-  const srcDoc = useMemo(() => frameDocument(html), [html]);
+  const dark = useIsDark();
+  const plainDark = plain && dark;
+  const srcDoc = useMemo(() => frameDocument(html, plainDark), [html, plainDark]);
 
   const fit = useCallback(() => {
     const doc = ref.current?.contentDocument;
@@ -88,7 +103,7 @@ export function MessageFrame({ html, title }: { html: string; title: string }) {
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
-      className="block w-full rounded-md border border-border bg-white"
+      className={plainDark ? 'block w-full rounded-md border border-border bg-card' : 'block w-full rounded-md border border-border bg-white'}
       style={{ height }}
     />
   );

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -94,7 +94,7 @@ export function FeedEvents({ feed, onClose }: { feed: Feed | null; onClose: () =
         </DialogHeader>
         {isLoading ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
             Loading events
           </p>
         ) : error && events.length === 0 ? (

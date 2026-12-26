@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { CalendarDays, MessageSquare, Video, CheckSquare, HardDrive, Mail, Settings } from 'lucide-react';
+import { CalendarDays, MessageSquare, Video, SquareCheckBig, HardDrive, Mail, Settings } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
 import { useUnreadTasks } from '@/features/notifications/unreadTasks';
@@ -28,7 +28,7 @@ const tabs = [
   { path: '/chat', label: 'Chat', icon: MessageSquare },
   { path: '/calls', label: 'Calls', icon: Video },
   { path: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { path: '/tasks', label: 'Tasks', icon: CheckSquare },
+  { path: '/tasks', label: 'Tasks', icon: SquareCheckBig },
   { path: '/drive', label: 'Drive', icon: HardDrive },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];

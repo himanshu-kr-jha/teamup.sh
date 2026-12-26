@@ -762,7 +762,10 @@ func TestBrokenSharedInboxLeavesTheRest(t *testing.T) {
 	for _, s := range []mailbox.SharedInbox{orders, help} {
 		w.grant(s.ID, []map[string]any{{"userId": w.asha, "role": "read"}})
 	}
-	if _, err := w.pool.Exec(w.ctx(), `UPDATE mailboxes SET engine_id = $2 WHERE id = $1`, orders.ID, "gone"+uuid.NewString()[:8]); err != nil {
+	// The engine's account ids are numbers in base 32: a made-up id of
+	// letters and digits can be a number it answers for, so a hyphen, which
+	// none has, makes one that is never an account.
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mailboxes SET engine_id = $2 WHERE id = $1`, orders.ID, "gone-"+uuid.NewString()[:8]); err != nil {
 		t.Fatal(err)
 	}
 	listed := boxIDs(w.listed(w.asha))

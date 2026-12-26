@@ -271,3 +271,42 @@ func (c *Client) RecentAddresses(ctx context.Context, accountID string, limit in
 	}
 	return out, nil
 }
+
+// ImportEmail makes a message of the account from a whole RFC 5322 message
+// already uploaded as blobID (JMAP Email/import), into the folders named,
+// with the keywords given. It is how TeamUp writes a message whose MIME it
+// shapes itself, such as an invitation's text/calendar part with its
+// method, which Email/set has no way to say.
+func (c *Client) ImportEmail(ctx context.Context, accountID, blobID string, mailboxIDs []string, keywords []string) (*Created, error) {
+	boxes := map[string]bool{}
+	for _, id := range mailboxIDs {
+		boxes[id] = true
+	}
+	kw := map[string]bool{}
+	for _, k := range keywords {
+		kw[k] = true
+	}
+	replies, err := c.do(ctx, call{"Email/import", map[string]any{
+		"accountId": accountID,
+		"emails":    map[string]any{"i": map[string]any{"blobId": blobID, "mailboxIds": boxes, "keywords": kw}},
+	}, "0"})
+	if err != nil {
+		return nil, err
+	}
+	var res setResult
+	if err := json.Unmarshal(replies[0].Args, &res); err != nil {
+		return nil, fmt.Errorf("mailhost: reading Email/import: %w", err)
+	}
+	for _, e := range res.NotCreated {
+		return nil, e.err("Email/import")
+	}
+	raw, ok := res.Created["i"]
+	if !ok {
+		return nil, fmt.Errorf("mailhost: Email/import made nothing")
+	}
+	var out Created
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

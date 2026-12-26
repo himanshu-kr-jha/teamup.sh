@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { CircleExclamationPoint, CircleCheck, LoaderCircle } from 'lucide-react';
 import { BrandMark } from '@/features/branding/BrandMark';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -85,18 +85,18 @@ export function LoginPage() {
             </div>
             {arrived?.notice && !error && (
               <div className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400" role="status">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <CircleCheck className="h-4 w-4 shrink-0" />
                 <span>{arrived.notice}</span>
               </div>
             )}
             {error && (
               <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                <AlertCircle className="h-4 w-4" />
+                <CircleExclamationPoint className="h-4 w-4" />
                 <span>{error}</span>
               </div>
             )}
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {loading ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
               Sign in
             </Button>
           </form>

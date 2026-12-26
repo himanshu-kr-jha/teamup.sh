@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
-import { AlertTriangle, CheckCircle2, Cpu, Database, HardDrive, Loader2, MemoryStick, PhoneCall, Users, Activity, XCircle } from 'lucide-react';
+import { TriangleExclamationPoint, CircleCheck, Cpu, Database, HardDrive, LoaderCircle, MemoryStick, PhoneCall, Users, Activity, CircleX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { systemApi, type SystemPoint, type SystemReport } from '@/shared/api/client';
@@ -156,7 +156,7 @@ function Warnings({ report }: { report: SystemReport }) {
   if (report.warnings.length === 0) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm" role="status" data-testid="system-all-clear">
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
         Nothing is near a limit.
       </div>
     );
@@ -172,9 +172,9 @@ function Warnings({ report }: { report: SystemReport }) {
           )}
         >
           {w.level === 'alarm' ? (
-            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+            <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
           ) : (
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           )}
           {w.text}
         </li>
@@ -213,7 +213,7 @@ export function SystemTab() {
   if (isPending) {
     return (
       <div className="flex justify-center py-16">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+        <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
       </div>
     );
   }

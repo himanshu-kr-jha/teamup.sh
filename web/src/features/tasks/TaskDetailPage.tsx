@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { LinkedText } from '@/shared/components/LinkedText';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Calendar, MessageSquare, MoreVertical, UserPlus, History, Paperclip, Plus, HardDrive, Upload } from 'lucide-react';
+import { ChevronLeft, Calendar, MessageSquare, EllipsisVertical, UserPlus, RotateCcwClock, Paperclip, Plus, HardDrive, Upload } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi, type DriveItem } from '@/features/drive/api';
 import { Button } from '@/shared/components/ui/button';
@@ -327,7 +327,7 @@ function TaskDetailView() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" aria-label="Task actions">
-              <MoreVertical className="h-5 w-5" />
+              <EllipsisVertical className="h-5 w-5" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -1011,7 +1011,7 @@ function ActivityList({ taskId }: { taskId: string }) {
       <ul className="space-y-3">
       {more.visible.map((a: any) => (
         <li key={a.id} className="flex items-start gap-3 text-sm">
-          <History className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <RotateCcwClock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <p className="break-anywhere">
               <span className="font-medium">

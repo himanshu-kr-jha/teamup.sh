@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   CalendarDays,
-  CheckSquare,
+  SquareCheckBig,
   FolderGit2,
   HardDrive,
   Hash,
@@ -104,7 +104,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       { key: 'p-calls', group: 'Pages', label: 'Calls', icon: icon(Video), run: go('/calls') },
       ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meeting-notes') }] : []),
       { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/calendar') },
-      { key: 'p-tasks', group: 'Pages', label: 'Tasks', icon: icon(CheckSquare), run: go('/tasks') },
+      { key: 'p-tasks', group: 'Pages', label: 'Tasks', icon: icon(SquareCheckBig), run: go('/tasks') },
       { key: 'p-drive', group: 'Pages', label: 'Drive', icon: icon(HardDrive), run: go('/drive') },
       { key: 'p-projects', group: 'Pages', label: 'Projects', icon: icon(FolderGit2), run: go('/projects') },
       ...(places.organization ? [{ key: 'p-org', group: 'Pages' as const, label: 'Organization', icon: icon(Users), run: go('/organization') }] : []),
@@ -179,7 +179,7 @@ function Palette({ onDone }: { onDone: () => void }) {
           group: 'Tasks',
           label: t.title,
           detail: t.key || undefined,
-          icon: icon(CheckSquare),
+          icon: icon(SquareCheckBig),
           run: go(`/tasks/${t.id}`),
         })),
     ];

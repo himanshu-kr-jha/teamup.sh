@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Check, DoorOpen, Loader2, X } from 'lucide-react';
+import { Check, DoorOpen, LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -181,11 +181,11 @@ function PromptCard({ prompt, onDone }: { prompt: KnockPrompt; onDone: () => voi
           aria-label={`Deny ${prompt.userName}`}
           onClick={() => answer('deny')}
         >
-          {answering === 'deny' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <X className="mr-1 h-4 w-4" aria-hidden="true" />}
+          {answering === 'deny' ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" /> : <X className="mr-1 h-4 w-4" aria-hidden="true" />}
           Deny
         </Button>
         <Button size="sm" disabled={!!answering} aria-label={`Admit ${prompt.userName}`} onClick={() => answer('admit')}>
-          {answering === 'admit' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" aria-hidden="true" />}
+          {answering === 'admit' ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" aria-hidden="true" />}
           Admit
         </Button>
       </div>

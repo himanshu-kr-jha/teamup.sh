@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { AxiosError } from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, KeyRound, Link2Off, Loader2 } from 'lucide-react';
+import { CircleExclamationPoint, KeyRound, LinkHorizontalOff, LoaderCircle } from 'lucide-react';
 import { BrandMark } from '@/features/branding/BrandMark';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -114,7 +114,7 @@ export function ResetPasswordPage() {
           {link.kind === 'invalid' ? (
             <>
               <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-destructive/10">
-                <Link2Off className="h-5 w-5 text-destructive" aria-hidden="true" />
+                <LinkHorizontalOff className="h-5 w-5 text-destructive" aria-hidden="true" />
               </div>
               <CardTitle>This link does not work</CardTitle>
               <CardDescription>{link.message}</CardDescription>
@@ -145,7 +145,7 @@ export function ResetPasswordPage() {
             </Button>
           ) : link.kind === 'checking' ? (
             <div className="flex justify-center py-4" role="status" aria-label="Checking your link">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -182,12 +182,12 @@ export function ResetPasswordPage() {
               </div>
               {error && (
                 <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <CircleExclamationPoint className="h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
               <Button type="submit" className="w-full" disabled={saving}>
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {saving ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Change password
               </Button>
             </form>

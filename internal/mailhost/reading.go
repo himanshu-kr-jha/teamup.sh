@@ -92,21 +92,24 @@ type BodyPart struct {
 // Email is a message as the screens read it. The body fields are filled
 // only by EmailBodies.
 type Email struct {
-	ID            string          `json:"id"`
-	ThreadID      string          `json:"threadId"`
-	BlobID        string          `json:"blobId"`
-	MailboxIDs    map[string]bool `json:"mailboxIds"`
-	Keywords      map[string]bool `json:"keywords"`
-	Size          int64           `json:"size"`
-	ReceivedAt    time.Time       `json:"receivedAt"`
-	SentAt        *time.Time      `json:"sentAt"`
-	MessageID     []string        `json:"messageId"`
-	From          []MailAddress   `json:"from"`
-	To            []MailAddress   `json:"to"`
-	Cc            []MailAddress   `json:"cc"`
-	Subject       string          `json:"subject"`
-	Preview       string          `json:"preview"`
-	HasAttachment bool            `json:"hasAttachment"`
+	ID         string          `json:"id"`
+	ThreadID   string          `json:"threadId"`
+	BlobID     string          `json:"blobId"`
+	MailboxIDs map[string]bool `json:"mailboxIds"`
+	Keywords   map[string]bool `json:"keywords"`
+	Size       int64           `json:"size"`
+	ReceivedAt time.Time       `json:"receivedAt"`
+	SentAt     *time.Time      `json:"sentAt"`
+	MessageID  []string        `json:"messageId"`
+	From       []MailAddress   `json:"from"`
+	To         []MailAddress   `json:"to"`
+	Cc         []MailAddress   `json:"cc"`
+	// Sender is who sent it for From, when that is somebody else (a
+	// delegate).
+	Sender        []MailAddress `json:"sender"`
+	Subject       string        `json:"subject"`
+	Preview       string        `json:"preview"`
+	HasAttachment bool          `json:"hasAttachment"`
 	// AuthResults and Received are the Authentication-Results and Received
 	// headers, top first, read only by EmailHeadsAuth and EmailBodies.
 	AuthResults []string `json:"header:Authentication-Results:asText:all"`
@@ -126,7 +129,7 @@ func (e *Email) Seen() bool { return e.Keywords["$seen"] }
 
 var headProperties = []string{
 	"id", "threadId", "blobId", "mailboxIds", "keywords", "size", "receivedAt", "sentAt",
-	"messageId", "from", "to", "cc", "subject", "preview", "hasAttachment",
+	"messageId", "from", "sender", "to", "cc", "subject", "preview", "hasAttachment",
 }
 
 // authProperties are the headers that say how a message reached the engine.

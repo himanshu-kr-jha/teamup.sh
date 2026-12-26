@@ -1,5 +1,5 @@
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Search, Filter, MoreVertical, Calendar, Lock, UserRound, Eye } from 'lucide-react';
+import { Search, Funnel, EllipsisVertical, Calendar, Lock, UserRound, Eye } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/shared/components/ui/dropdown-menu';
@@ -404,7 +404,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">
-                <Filter className="mr-2 h-4 w-4" />
+                <Funnel className="mr-2 h-4 w-4" />
                 {columns.find((c) => c.id === statusFilter)?.title ?? 'All Status'}
               </Button>
             </DropdownMenuTrigger>
@@ -745,7 +745,7 @@ function TaskCard({
               onPointerDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
             >
-              <MoreVertical className="h-4 w-4" />
+              <EllipsisVertical className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">

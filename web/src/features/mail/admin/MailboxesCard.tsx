@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { Inbox, Loader2, Pencil, Search } from 'lucide-react';
+import { Inbox, LoaderCircle, Pencil, Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -175,7 +175,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
       )}
       {!preview ? (
         <Button size="sm" disabled={busy !== null} onClick={() => void load()}>
-          {busy === 'preview' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+          {busy === 'preview' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
           Turn on mailboxes
         </Button>
       ) : (
@@ -221,7 +221,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
               disabled={busy !== null || preview.needs.length > 0 || preview.people.length === 0}
               onClick={() => void turnOn()}
             >
-              {busy === 'turn-on' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy === 'turn-on' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {turnOnLabel(preview.people.length)}
             </Button>
             <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setPreview(null)}>
@@ -286,7 +286,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
           autoComplete="off"
         />
       </div>
-      {list.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+      {list.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
       {list.isError && <p className="text-sm text-destructive">{apiErrorMessage(list.error, 'Could not load the mailboxes.')}</p>}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">{q ? `Nobody matches "${q}".` : 'No mailboxes yet.'}</p>
@@ -318,7 +318,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
                 </p>
                 {!m.inEngine && (
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                     Waiting for the mail server
                   </p>
                 )}
@@ -466,7 +466,7 @@ function EditAddressDialog({ row, onClose }: { row: MailboxRow; onClose: () => v
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !changed || !localPart.trim() || !chosen || (reserved && !release)}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Save
             </Button>
           </DialogFooter>

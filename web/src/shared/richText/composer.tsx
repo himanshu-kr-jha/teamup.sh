@@ -9,7 +9,7 @@ import {
   type RefObject,
   type TextareaHTMLAttributes,
 } from 'react';
-import { Bold, Code, Italic, List, ListOrdered, Quote, Strikethrough } from 'lucide-react';
+import { LetterB, Code, Italic, List, ListOrdered, Quote, Strikethrough } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { htmlToChatText, toggleLinePrefix, toggleMark, type Edit } from './format';
 
@@ -113,8 +113,8 @@ export function useFormatting(
   return { apply, onPaste, onFormatKey };
 }
 
-const BUTTONS: Array<{ kind: FormatKind; label: string; keys?: string; Icon: typeof Bold }> = [
-  { kind: 'bold', label: 'Bold', keys: 'Ctrl+B', Icon: Bold },
+const BUTTONS: Array<{ kind: FormatKind; label: string; keys?: string; Icon: typeof LetterB }> = [
+  { kind: 'bold', label: 'Bold', keys: 'Ctrl+B', Icon: LetterB },
   { kind: 'italic', label: 'Italic', keys: 'Ctrl+I', Icon: Italic },
   { kind: 'strike', label: 'Strikethrough', keys: 'Ctrl+Shift+X', Icon: Strikethrough },
   { kind: 'code', label: 'Code', keys: 'Ctrl+E', Icon: Code },

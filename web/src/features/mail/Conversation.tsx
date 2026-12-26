@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, HardDrive, ListTodo, Loader2, MailX, MoreHorizontal, Paperclip, Reply, ReplyAll, Share2, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, HardDrive, ListTodo, LoaderCircle, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
@@ -11,6 +11,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { useOpenCompose } from './composeOpen';
 import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
 import { mailApi } from './api';
+import { InviteCard } from './InviteCard';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -100,7 +101,7 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
   const [busy, setBusy] = useState(false);
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm">
-      <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ShieldExclamationPoint className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 basis-40 text-muted-foreground">Pictures in this message are not shown.</span>
       <div className="flex min-w-0 max-w-full flex-wrap gap-2">
         <Button size="sm" variant="outline" className="h-8" onClick={onShow}>
@@ -118,7 +119,7 @@ function PicturesBar({ onShow, onAlways, sender }: { onShow: () => void; onAlway
               void onAlways().finally(() => setBusy(false));
             }}
           >
-            {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+            {busy ? <LoaderCircle className="mr-2 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ShieldCheck className="mr-2 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
             Always show pictures from this sender
           </Button>
         )}
@@ -200,7 +201,12 @@ function MessageView({
             }
           />
         )}
-        <MessageFrame html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')} title={frameTitle(sender)} />
+        <MessageFrame
+          html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')}
+          plain={!message.html?.trim()}
+          title={frameTitle(sender)}
+        />
+        {message.invite && <InviteCard invite={message.invite} />}
         <AttachmentRow box={box} message={message} />
       </div>
     </article>
@@ -228,7 +234,7 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
       )}
       {folder !== 'trash' && offersMoves(folder) && (
         <button type="button" className={btn} title="Move to trash" onClick={actions.trash}>
-          <Trash2 className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
+          <Trash className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
           <span className={label}>Move to trash</span>
         </button>
       )}
@@ -249,7 +255,7 @@ export function ActionBar({ folder, actions }: { folder: FolderRole; actions: Co
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" className={btn} aria-label="More" title="More">
-            <MoreHorizontal className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
+            <Ellipsis className="h-5 w-5 lg:h-4 lg:w-4" aria-hidden="true" />
             <span className={label}>More</span>
           </button>
         </DropdownMenuTrigger>
@@ -481,7 +487,7 @@ export function Conversation({
           <div className="mx-auto w-full max-w-4xl space-y-2 px-3 py-3 lg:px-6 lg:py-4">
             {isLoading && !data && (
               <div className="flex items-center justify-center py-12 text-muted-foreground" role="status">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading
               </div>
             )}
@@ -504,7 +510,7 @@ export function Conversation({
                 )}
                 {handled?.state !== 'handled' && (
                   <Button type="button" size="sm" variant="outline" className="h-9 shrink-0 gap-2" disabled={marking} onClick={() => void markHandled()}>
-                    {marking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCheck className="h-4 w-4" aria-hidden="true" />}
+                    {marking ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCheck className="h-4 w-4" aria-hidden="true" />}
                     Mark handled
                   </Button>
                 )}

@@ -533,6 +533,8 @@ type Message struct {
 	// only senders whose pictures can always show.
 	SenderVerified bool   `json:"senderVerified"`
 	Folder         string `json:"folder"`
+	// Invite is the calendar invitation the message carries (stage 7).
+	Invite *InviteCard `json:"invite,omitempty"`
 }
 
 // Conversation is a thread's messages, oldest first.
@@ -614,6 +616,17 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		}
 		if err := s.judgeAttachments(ctx, opened.EngineID, m.Attachments); err != nil {
 			return nil, engineErr(err, errThreadNotFound)
+		}
+		if m.Invite = s.inviteCard(ctx, opened, userID, e, byRole); m.Invite != nil {
+			// The invitation shows as its card; its calendar part without a
+			// name of its own is not listed again as a file.
+			kept := m.Attachments[:0]
+			for _, a := range m.Attachments {
+				if !strings.EqualFold(a.Type, "text/calendar") || a.Name != "attachment" {
+					kept = append(kept, a)
+				}
+			}
+			m.Attachments = kept
 		}
 		out.Messages = append(out.Messages, m)
 	}

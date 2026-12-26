@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Download, Loader2, Pause, Play } from 'lucide-react';
+import { Download, LoaderCircle, Pause, Play } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { BARS, clock, madeUpPeaks, nextSpeed, peaksOf, whenDurationKnown } from './media';
 
@@ -139,7 +139,7 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-95"
       >
         {waiting ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
         ) : playing ? (
           <Pause className="h-4 w-4 fill-current" aria-hidden="true" />
         ) : (

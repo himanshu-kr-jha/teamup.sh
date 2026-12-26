@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Unplug } from 'lucide-react';
+import { TriangleExclamationPoint, CircleCheck, LoaderCircle, RefreshCw, Unplug } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { calendarApi, type GoogleCalendarStatus } from '@/shared/api/client';
@@ -100,7 +100,7 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
   if (!data.connected) {
     return (
       <Button variant="outline" size="sm" className="h-9" onClick={connect} disabled={busy !== null}>
-        {busy === 'connect' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
+        {busy === 'connect' ? <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
         Connect Google Calendar
       </Button>
     );
@@ -112,9 +112,9 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
         <GoogleMark />
         Google Calendar
         {data.needsReconnect || data.lastError ? (
-          <AlertTriangle className="ml-1.5 h-4 w-4 text-amber-500" aria-label="Needs attention" />
+          <TriangleExclamationPoint className="ml-1.5 h-4 w-4 text-amber-500" aria-label="Needs attention" />
         ) : (
-          <CheckCircle2 className="ml-1.5 h-4 w-4 text-emerald-600" aria-label="Connected" />
+          <CircleCheck className="ml-1.5 h-4 w-4 text-emerald-600" aria-label="Connected" />
         )}
       </Button>
 
@@ -140,12 +140,12 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
             </ul>
             {data.needsReconnect ? (
               <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 Google no longer lets TeamUp in. Connect again to carry on.
               </p>
             ) : data.lastError ? (
               <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {data.lastError}
               </p>
             ) : (
@@ -162,7 +162,7 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
                 Keep it
               </Button>
               <Button variant="destructive" disabled={busy !== null} onClick={disconnect}>
-                {busy === 'disconnect' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {busy === 'disconnect' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                 Disconnect
               </Button>
             </DialogFooter>
@@ -174,13 +174,13 @@ export function GoogleCalendarButton({ outcome, onOutcomeSeen }: { outcome: stri
               </Button>
               {data.needsReconnect ? (
                 <Button disabled={busy !== null} onClick={connect}>
-                  {busy === 'connect' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
+                  {busy === 'connect' ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" /> : <GoogleMark />}
                   Connect again
                 </Button>
               ) : (
                 <Button disabled={busy !== null} onClick={sync}>
                   {busy === 'sync' ? (
-                    <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
                     <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
                   )}

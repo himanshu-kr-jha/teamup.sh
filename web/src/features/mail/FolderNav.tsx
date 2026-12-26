@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Archive, ChevronDown, FileText, Inbox, MailX, PenLine, Send, Trash2, UsersRound, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, FileText, Inbox, MailX, PenLine, Send, Trash, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
@@ -15,7 +15,7 @@ const ICONS: Record<FolderRole, LucideIcon> = {
   drafts: FileText,
   archive: Archive,
   junk: MailX,
-  trash: Trash2,
+  trash: Trash,
 };
 
 /** What a screen reader hears for a folder: nested under a shared inbox, it says whose. */

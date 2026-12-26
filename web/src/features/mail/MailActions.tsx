@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Paperclip, Share2 } from 'lucide-react';
+import { LoaderCircle, Paperclip, Share2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { ConversationPicker, MAX_FORWARD_TARGETS, toggleTarget } from '@/features/chat/ConversationPicker';
@@ -180,7 +180,7 @@ export function ShareToChatDialog({ box, message, onClose }: { box: string; mess
             Cancel
           </Button>
           <Button onClick={() => void send()} disabled={chosen.length === 0 || sending}>
-            {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />}
+            {sending ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />}
             Share
           </Button>
         </DialogFooter>

@@ -5,6 +5,7 @@
  * be tested on its own.
  */
 import { format, isThisYear, parseISO } from 'date-fns';
+import type { MailInvite } from './invites';
 
 /** Somebody on a message: a name when the mail had one, and always an address. */
 export interface Person {
@@ -81,6 +82,8 @@ export interface MailMessage {
   senderVerified?: boolean;
   /** The date the sender's mail put on it; `date` is when it arrived. */
   sentAt?: string | null;
+  /** The calendar invitation this message carries, when it carries one. */
+  invite?: MailInvite | null;
 }
 
 /** Whoever the server names, as a list: it may send one person or several. */
