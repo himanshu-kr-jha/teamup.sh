@@ -1,0 +1,13 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "teamup-notify/1"
+  },
+  "body": {
+    "event": "db.migrated",
+    "project": "billing-api",
+    "text": "Applied 3 migrations",
+    "occurredAt": "2026-12-24T14:29:30Z",
+    "deliveryId": "db-migrated-0074"
+  }
+}

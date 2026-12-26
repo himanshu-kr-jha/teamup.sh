@@ -1,108 +1,13 @@
-import { createHmac, generateKeyPairSync } from 'node:crypto';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { expect, test } from './support/fixtures';
+import { botMessages, feedMessages } from './support/feeds';
+import { WEBHOOK_SECRET, fakeGitHub } from './support/github';
+import { layoutProblems } from './support/layout';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE } from './support/people';
 
-const PORT = Number(process.env.E2E_GITHUB_PORT ?? 18092);
-const BASE = `http://127.0.0.1:${PORT}`;
-const WEBHOOK_SECRET = 'e2e-webhook-secret';
-
-/** Who signs in on GitHub's page, by the code it hands back. */
-const ACCOUNTS: Record<string, { id: number; login: string; emails: string[] }> = {
-  'alice-code': { id: 501, login: 'alice-gh', emails: ['alice.personal@example.com'] },
-  'sam-code': { id: 502, login: 'sam-gh', emails: [] },
-};
-
-/**
- * GitHub, as far as TeamUp and a browser can tell: the page where an admin
- * confirms making the app, installing it, the sign-in that links an account,
- * and the API calls TeamUp makes. The server under test is pointed here by
- * TEAMUP_GITHUB_WEB_URL and TEAMUP_GITHUB_API_URL (run.sh).
- */
-async function fakeGitHub() {
-  const { privateKey } = generateKeyPairSync('rsa', {
-    modulusLength: 2048,
-    privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
-    publicKeyEncoding: { type: 'spki', format: 'pem' },
-  });
-  const app: { manifest?: any } = {};
-  const collaborators: string[] = [];
-  // What people may do with every repository already, by GitHub login.
-  const holds: Record<string, string> = {};
-  let nextUser = 'alice-code';
-  let personalCode = 'made';
-  const read = (req: IncomingMessage) =>
-    new Promise<string>((done) => {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => done(body));
-    });
-
-  const server: Server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', BASE);
-    const body = await read(req);
-    const json = (value: unknown) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
-    const go = (to: string) => res.writeHead(302, { Location: to }).end();
-
-    // What somebody may do with a repository already.
-    const permission = url.pathname.match(/^\/repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/);
-    if (permission) return json({ permission: holds[permission[1]] ?? 'none' });
-    // Giving and taking away a repository: somebody outside the organization is invited.
-    const collab = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/collaborators\/([^/]+)$/);
-    if (collab) {
-      collaborators.push(`${req.method} ${collab[1]}/${collab[2]} ${collab[3]}${body ? ' ' + JSON.parse(body).permission : ''}`);
-      if (req.method === 'PUT') return res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 7 }));
-      return res.writeHead(204).end();
-    }
-    // Whose name it is: an organization, or somebody's own account.
-    if (url.pathname === '/users/cognecto') return json({ id: 1, login: 'cognecto', type: 'Organization' });
-    if (url.pathname === '/users/solo-dev') return json({ id: 2, login: 'solo-dev', type: 'User' });
-    // The admin presses Create on GitHub's page. A personal account's page
-    // has been seen to come back without the state.
-    if (/^\/organizations\/[^/]+\/settings\/apps\/new$/.test(url.pathname) && req.method === 'POST') {
-      app.manifest = JSON.parse(new URLSearchParams(body).get('manifest') ?? '{}');
-      return go(`${app.manifest.redirect_url}?code=made&state=${encodeURIComponent(url.searchParams.get('state') ?? '')}`);
-    }
-    if (url.pathname === '/settings/apps/new' && req.method === 'POST') {
-      app.manifest = JSON.parse(new URLSearchParams(body).get('manifest') ?? '{}');
-      return go(`${app.manifest.redirect_url}?code=${personalCode}`);
-    }
-    if (url.pathname === '/app-manifests/made/conversions') {
-      return json({ id: 9001, slug: 'teamup-e2e', client_id: 'Iv1.e2e', client_secret: 'e2e-client-secret', webhook_secret: WEBHOOK_SECRET, pem: privateKey, owner: { login: 'cognecto' } });
-    }
-    // ...and Install, choosing its repositories.
-    if (url.pathname === '/apps/teamup-e2e/installations/new') return go(`${app.manifest.setup_url}?installation_id=77&setup_action=install`);
-    if (url.pathname === '/app/installations/77') return json({ id: 77, app_id: 9001, account: { login: 'cognecto' } });
-    if (url.pathname === '/app/installations/77/access_tokens') return json({ token: 'installation-token', expires_at: '2099-01-01T00:00:00Z' });
-    if (url.pathname === '/installation/repositories') {
-      return json({
-        repositories: [
-          { id: 11, full_name: 'cognecto/photon-web', html_url: 'https://github.com/cognecto/photon-web', private: true },
-          { id: 12, full_name: 'cognecto/photon-api', html_url: 'https://github.com/cognecto/photon-api', private: true },
-        ],
-      });
-    }
-    // Somebody signs in to link their account.
-    if (url.pathname === '/login/oauth/authorize') {
-      return go(`${url.searchParams.get('redirect_uri')}?code=${nextUser}&state=${encodeURIComponent(url.searchParams.get('state') ?? '')}`);
-    }
-    if (url.pathname === '/login/oauth/access_token') return json({ access_token: `user-${new URLSearchParams(body).get('code')}` });
-    const who = ACCOUNTS[(req.headers.authorization ?? '').replace('token user-', '')];
-    if (url.pathname === '/user' && who) return json({ id: who.id, login: who.login });
-    if (url.pathname === '/user/emails' && who) return json(who.emails.map((email) => ({ email, verified: true })));
-    res.writeHead(404).end();
-  });
-  await new Promise<void>((done) => server.listen(PORT, '127.0.0.1', done));
-  return {
-    signInAs: (code: string) => (nextUser = code),
-    personalCodeIs: (code: string) => (personalCode = code),
-    collaborators,
-    holds,
-    hookUrl: () => app.manifest?.hook_attributes?.url as string,
-    close: () => new Promise((done) => server.close(done)),
-  };
-}
+const SHOTS = process.env.E2E_FEED_SHOTS_DIR ?? 'test-results/feed-shots';
 
 // Reported: connecting a personal GitHub account made the app on GitHub, came
 // back to TeamUp with an error, and the next try said the name was taken.
@@ -138,6 +43,7 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
   // Keys are never reused, so each run makes its own project.
   const key = `P${Date.now().toString(36).slice(-5).toUpperCase().replace(/^[0-9]/, 'Q')}`;
   let taskId: string | undefined;
+  let channelId: string | undefined;
   try {
     // The admin connects the organization's GitHub.
     const olivia = await as('owner');
@@ -183,6 +89,18 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     taskId = task.id;
     expect(task.key).toBe(`${key}-1`);
 
+    // A feed of photon-web in a channel: what happens to its pull requests is posted there as well.
+    const photon = await owner.post('/channels', { type: 'public', name: `photon-${key.toLowerCase()}` });
+    channelId = photon.id;
+    await owner.post(`/channels/${photon.id}/members`, { userId: idOf('sam') });
+    const offered = await owner.get(`/feed-repositories?source=github&channelId=${photon.id}`);
+    expect(offered).toMatchObject({ connected: true, account: 'cognecto' });
+    const photonWeb = (offered.repositories as Array<{ id: string; name: string }>).find((r) => r.name === 'cognecto/photon-web')!;
+    const feed = (await owner.post('/feeds', {
+      name: 'GitHub', source: 'github', repositoryId: photonWeb.id, destination: { type: 'channel', id: photon.id },
+    })).feed as { id: string; repository: { name: string; private: boolean } };
+    expect(feed.repository).toMatchObject({ name: 'cognecto/photon-web', private: true });
+
     // GitHub tells TeamUp a pull request was opened on the task's branch, with Sam to review.
     const send = async (event: string, delivery: string, payload: unknown) => {
       const raw = JSON.stringify(payload);
@@ -193,10 +111,11 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
       });
       expect(res.status(), `${event} accepted`).toBe(204);
     };
-    const repo = { id: 11, full_name: 'cognecto/photon-web', html_url: 'https://github.com/cognecto/photon-web', private: true };
+    const repo = { id: 11, full_name: 'cognecto/photon-web', html_url: 'https://github.com/cognecto/photon-web', private: true, default_branch: 'main' };
     const pull = (extra: Record<string, unknown> = {}) => ({
       number: 42, title: 'Safari sign-in', body: '', state: 'open', merged: false, html_url: 'https://github.com/cognecto/photon-web/pull/42',
-      user: { login: 'alice-gh' }, head: { ref: `${key.toLowerCase()}-1-fix-sign-in` }, base: { ref: 'main' },
+      user: { login: 'alice-gh' }, head: { ref: `${key.toLowerCase()}-1-fix-sign-in`, sha: '5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392' }, base: { ref: 'main' },
+      merge_commit_sha: 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0',
       requested_reviewers: [{ login: 'sam-gh' }], created_at: new Date().toISOString(), ...extra,
     });
     const stamp = Date.now();
@@ -232,11 +151,58 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     await expect(page.getByRole('combobox').filter({ hasText: /in review/i }).first()).toBeVisible();
     await page.screenshot({ path: 'test-results/github-task.png', fullPage: true });
 
+    // The checks pass on the pull request.
+    await send('check_suite', `checks-${stamp}`, {
+      action: 'completed', repository: repo,
+      check_suite: { conclusion: 'success', head_sha: '5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392', head_branch: `${key.toLowerCase()}-1-fix-sign-in`,
+        app: { name: 'GitHub Actions' }, pull_requests: [{ number: 42 }] },
+    });
+
     // Sam approves, the pull request is merged: the task is done, and its history says GitHub did it.
     await send('pull_request_review', `review-${stamp}`, { action: 'submitted', review: { state: 'approved', user: { login: 'sam-gh' } }, pull_request: pull(), repository: repo });
     await send('pull_request', `merge-${stamp}`, {
       action: 'closed', pull_request: pull({ state: 'closed', merged: true, merged_at: new Date().toISOString() }), repository: repo, sender: { login: 'sam-gh' },
     });
+    // The merge lands on main; a push to the task's branch is work in progress and is not posted.
+    await send('push', `push-${stamp}`, {
+      ref: 'refs/heads/main', after: 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0', repository: repo, pusher: { name: 'sam-gh' },
+      compare: 'https://github.com/cognecto/photon-web/compare/5f1d0e8c9b7a...a9b8c7d6e5f4',
+      commits: [{ id: 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0', message: 'Merge pull request #42\n\nSafari sign-in', timestamp: new Date().toISOString(),
+        url: 'https://github.com/cognecto/photon-web/commit/a9b8c7d', author: { name: 'Sam', email: 'sam@example.com', username: 'sam-gh' } }],
+    });
+    await send('push', `push-branch-${stamp}`, {
+      ref: `refs/heads/${key.toLowerCase()}-1-fix-sign-in`, after: '1111111111111111111111111111111111111111', repository: repo, pusher: { name: 'alice-gh' },
+      commits: [{ id: '1111111111111111111111111111111111111111', message: 'Work in progress', timestamp: new Date().toISOString(),
+        url: 'https://github.com/cognecto/photon-web/commit/1111111', author: { name: 'Alice', email: 'alice@example.com', username: 'alice-gh' } }],
+    });
+    await expect
+      .poll(async () => (await feedMessages(owner, photon.id)).filter((m) => m.bot.feedId === feed.id).map((m) => m.card.event).sort().join(','), {
+        message: 'the feed posted the pull request, its checks, its review, its merge and the push to main',
+      })
+      .toBe('build.done,pull.approved,pull.merged,pull.opened,push.done');
+    const merged = (await feedMessages(owner, photon.id)).find((m) => m.card.event === 'pull.merged')!.card;
+    expect(merged).toMatchObject({ kind: 'pull', changeKey: 'pull:github/cognecto/photon-web#42', alert: false });
+    // The pull request, its checks, its review, its merge and the push the merge made are one thread.
+    const timeline = (await botMessages(owner, photon.id)).filter((m) => m.bot.feedId === feed.id);
+    expect(timeline.map((m) => m.card.event)).toEqual(['pull.opened']);
+    expect(timeline[0].card.change).toMatchObject({ stage: 'merged', event: 'pull.merged' });
+    for (const v of [
+      { tag: 'desktop-light', theme: 'light' as const, width: 1280, height: 800, phone: undefined },
+      { tag: 'desktop-dark', theme: 'dark' as const, width: 1280, height: 800, phone: undefined },
+      { tag: 'phone-light', theme: 'light' as const, width: 390, height: 844, phone: 'android' as const },
+      { tag: 'phone-dark', theme: 'dark' as const, width: 390, height: 844, phone: 'android' as const },
+    ]) {
+      const s = await as('sam', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+      await s.page.goto(`/chat/${photon.id}`);
+      await expect(s.page.getByTestId('feed-card')).toHaveCount(1);
+      await s.page.getByRole('button', { name: /^4 replies/ }).click();
+      await expect(s.page.getByTestId('feed-card')).toHaveCount(6);
+      await s.page.evaluate(() => document.fonts.ready);
+      expect((await layoutProblems(s.page, { phone: !!v.phone })).problems, v.tag).toEqual([]);
+      mkdirSync(SHOTS, { recursive: true });
+      await s.page.screenshot({ path: `${SHOTS}/cards-github-${v.tag}.png` });
+    }
+
     await page.reload();
     await expect(page.getByRole('combobox').filter({ hasText: /^done$/i }).first()).toBeVisible();
     await expect(prs.getByText('Merged')).toBeVisible();
@@ -322,6 +288,11 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
   } finally {
     if (taskId) await owner.del(`/tasks/${taskId}`).catch(() => {});
     await owner.del('/integrations/github').catch(() => {});
+    // Disconnecting took the feed with it; its messages stay in the channel.
+    if (channelId) {
+      const left = (await owner.get(`/feeds?channelId=${channelId}`).catch(() => ({ feeds: [] }))).feeds as unknown[];
+      expect(left, 'no feed outlives its connection').toEqual([]);
+    }
     const projects = ((await owner.get('/projects').catch(() => ({ projects: [] }))).projects ?? []) as Array<{ id: string; key: string }>;
     for (const p of projects.filter((p) => p.key === key)) await owner.del(`/projects/${p.id}`).catch(() => {});
     await owner.dispose();

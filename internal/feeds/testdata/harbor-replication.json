@@ -1,0 +1,45 @@
+{
+  "headers": {
+    "Content-Type": "application/cloudevents+json",
+    "User-Agent": "harbor-webhook"
+  },
+  "body": {
+    "specversion": "1.0",
+    "id": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b",
+    "requestid": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+    "source": "/projects/1/webhook/policies/8",
+    "type": "harbor.replication.status.changed",
+    "datacontenttype": "application/json",
+    "time": "2026-12-24T09:30:55Z",
+    "data": {
+      "replication": {
+        "harbor_hostname": "harbor.example.com",
+        "job_status": "Failed",
+        "artifact_type": "image",
+        "authentication_type": "basic",
+        "override_mode": true,
+        "trigger_type": "EVENT_BASED",
+        "policy_creator": "admin",
+        "execution_timestamp": 1766568655,
+        "src_resource": {
+          "registry_name": "Local",
+          "endpoint": "https://harbor.example.com",
+          "namespace": "library"
+        },
+        "dest_resource": {
+          "registry_name": "dr-site",
+          "endpoint": "https://harbor-dr.example.com",
+          "namespace": "library"
+        },
+        "failed_artifact": [
+          {
+            "type": "image",
+            "status": "Failed",
+            "name_tag": "billing-api [1 item(s) in total]"
+          }
+        ]
+      }
+    },
+    "operator": "auto"
+  }
+}

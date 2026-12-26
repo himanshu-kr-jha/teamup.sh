@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/tasks"
 	"github.com/teamup/teamup/internal/testsupport"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
@@ -139,6 +140,32 @@ func TestTaskSourceOpensForMakerOnly(t *testing.T) {
 	}
 	if got, _ := tg.tasks.GetTaskFor(w.ctx(), w.org.ID, plain.ID, w.asha, false); got == nil || got.MailSource != nil {
 		t.Errorf("a task made by hand says nothing of mail: %+v", got)
+	}
+}
+
+// An API key reaches tasks and projects only, so a task read with one (its
+// owner's own key, through the API or the MCP server) says nothing of the
+// mail it came from, even to the person who may open that mailbox.
+func TestTaskSourceNotToAPIKey(t *testing.T) {
+	w := newWorld(t)
+	tg := w.withTogether()
+	e := w.deliver(w.asha, "with-attachment.eml", mailtest.EML{})
+	task := w.makeTask(w.asha, e.ID, TaskBody{})
+
+	withKey := auth.WithAPIKey(w.ctx(), &auth.APIKey{ID: uuid.New(), Name: "Laptop", ReadOnly: true})
+	got, err := tg.tasks.GetTaskFor(withKey, w.org.ID, task.ID, w.asha, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MailSource != nil {
+		t.Errorf("a key is told nothing of mail: %+v", got.MailSource)
+	}
+	mine, err := tg.tasks.GetTaskFor(w.ctx(), w.org.ID, task.ID, w.asha, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.MailSource == nil || !mine.MailSource.CanOpen {
+		t.Errorf("signed in, the maker still sees where it came from: %+v", mine.MailSource)
 	}
 }
 

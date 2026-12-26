@@ -118,6 +118,9 @@ func key(name, who string, start time.Time) string {
 }
 
 // Who a limit counts against.
+//
+// An empty answer means the rule does not apply to this request, as a rule
+// counted per API key does not to a request made without one.
 type Who func(c *gin.Context) string
 
 // ByUser counts per signed-in person, or per address for anybody else.
@@ -168,7 +171,11 @@ func (l *Limiter) Handler(rules ...Rule) gin.HandlerFunc {
 				if r.Prefix != "" && !strings.HasPrefix(c.Request.URL.Path, r.Prefix) {
 					continue
 				}
-				ok, wait := l.Allow(c.Request.Context(), r.Name, r.Who(c), r.Limit)
+				who := r.Who(c)
+				if who == "" {
+					continue
+				}
+				ok, wait := l.Allow(c.Request.Context(), r.Name, who, r.Limit)
 				if ok {
 					continue
 				}
@@ -176,7 +183,7 @@ func (l *Limiter) Handler(rules ...Rule) gin.HandlerFunc {
 				if secs < 1 {
 					secs = 1
 				}
-				l.logger.Warn().Str("limit", r.Name).Str("route", c.FullPath()).Str("who", r.Who(c)).Msg("rate limited")
+				l.logger.Warn().Str("limit", r.Name).Str("route", c.FullPath()).Str("who", who).Msg("rate limited")
 				c.Header("Retry-After", strconv.Itoa(secs))
 				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 					"error": fmt.Sprintf("that is too many at once; try again in %s", humanWait(secs)),

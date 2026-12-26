@@ -144,10 +144,15 @@ type Message struct {
 	Forwarded   bool                `json:"forwarded"`
 	Attachments []Attachment        `json:"attachments"`
 	Reactions   map[string][]string `json:"reactions"`
-	// Kind separates what somebody wrote from what happened: "user" or
-	// "event". An event is shown as a note in the conversation rather than as
-	// a message from a person.
+	// Kind separates what somebody wrote from what happened: "user",
+	// "event" or "bot". An event is shown as a note in the conversation rather
+	// than as a message from a person; a bot message is a feed's event, shown
+	// as a card from the feed, and has no author (UserID is uuid.Nil).
 	Kind string `json:"kind"`
+	// Bot is set on kind "bot": who it is shown from.
+	Bot *BotSender `json:"bot,omitempty"`
+	// Card is set on kind "bot": what the web renders (internal/feeds Card).
+	Card json.RawMessage `json:"card,omitempty"`
 	// ReadCount is how many other people in the channel have read this, so a
 	// sender can tell whether their message landed.
 	ReadCount int `json:"readCount"`
@@ -453,12 +458,16 @@ var sentinelStripper = strings.NewReplacer(HighlightStart, "", HighlightEnd, "")
 // whose parent is elsewhere belongs to a conversation its own readers cannot
 // see, and it is a way to hang a message off a channel you are not in.
 func (s *Service) threadRootFor(ctx context.Context, channelID, parentID uuid.UUID) (uuid.UUID, error) {
+	return threadRootIn(ctx, s.db, channelID, parentID)
+}
+
+func threadRootIn(ctx context.Context, q dbtx, channelID, parentID uuid.UUID) (uuid.UUID, error) {
 	var root uuid.UUID
 	// Deliberately no deleted_at filter: a message is soft-deleted and keeps
 	// its place precisely so its replies still have a parent, and a thread
 	// people are in the middle of does not close because the question was
 	// withdrawn.
-	err := s.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT COALESCE(m.reply_to, m.id)
 		FROM messages m
 		WHERE m.id = $1 AND m.channel_id = $2
@@ -618,17 +627,34 @@ func (s *Service) messageChannel(ctx context.Context, id uuid.UUID) (uuid.UUID, 
 	return channelID, nil
 }
 
-func (s *Service) getMessageOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	var owner uuid.UUID
-	err := s.db.QueryRow(ctx,
-		`SELECT user_id FROM messages WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&owner)
+// getMessageOwner says who wrote a message that is not deleted, and when. A
+// bot message has no author: owner comes back not Valid.
+func (s *Service) getMessageOwner(ctx context.Context, id uuid.UUID) (owner uuid.NullUUID, createdAt time.Time, err error) {
+	err = s.db.QueryRow(ctx,
+		`SELECT user_id, created_at FROM messages WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&owner, &createdAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return uuid.Nil, apperrors.ErrNotFound
+			return owner, createdAt, apperrors.ErrNotFound
 		}
-		return uuid.Nil, fmt.Errorf("get message owner: %w", err)
+		return owner, createdAt, fmt.Errorf("get message owner: %w", err)
 	}
-	return owner, nil
+	return owner, createdAt, nil
+}
+
+// inMessageOrg reports whether the user belongs to the organization the
+// message was written in.
+func (s *Service) inMessageOrg(ctx context.Context, messageID, userID uuid.UUID) bool {
+	var ok bool
+	err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM messages m JOIN users u ON u.org_id = m.org_id
+			WHERE m.id = $1 AND u.id = $2)
+	`, messageID, userID).Scan(&ok)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("message organization check failed")
+		return false
+	}
+	return ok
 }
 
 // IsChannelAdmin reports whether the user owns or administers the channel.
@@ -774,6 +800,8 @@ func (s *Service) messageToData(msg *Message) protocol.MessageData {
 		Attachments: s.attachmentsToProtocol(msg.Attachments),
 		Reactions:   msg.Reactions,
 		Kind:        defaultKind(msg.Kind),
+		Bot:         botToProtocol(msg.Bot),
+		Card:        msg.Card,
 		ReplyTo:     replyToString(msg.ReplyTo),
 		Forwarded:   msg.Forwarded,
 		CreatedAt:   msg.CreatedAt,
@@ -832,7 +860,8 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		       (SELECT COUNT(*) FROM messages msg
 		          WHERE msg.channel_id = c.id AND msg.deleted_at IS NULL
 		            AND msg.reply_to IS NULL
-		            AND msg.user_id <> $2
+		            -- A bot message has no author, and is unread like anybody's.
+		            AND msg.user_id IS DISTINCT FROM $2
 		            AND msg.created_at > COALESCE(cm.last_read_at, 'epoch'::timestamptz)),
 		       -- A direct message has no name of its own; each side sees the
 		       -- other person, and needs their id to show their availability.
@@ -1075,7 +1104,9 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 	if err := tx.QueryRow(ctx, `
 		SELECT EXISTS (
 			SELECT 1 FROM channels
-			WHERE org_id = $1 AND deleted_at IS NULL AND type <> 'dm'
+			-- A person's own conversation with a feed is named after the
+			-- feed, and never keeps a channel from having that name.
+			WHERE org_id = $1 AND deleted_at IS NULL AND type NOT IN ('dm', 'feed')
 			  AND id <> $2 AND lower(name) = lower($3))
 	`, orgID, exceptID, tidy).Scan(&taken); err != nil {
 		return "", fmt.Errorf("check channel name: %w", err)
@@ -1286,6 +1317,9 @@ func (s *Service) AuthorizePost(ctx context.Context, orgID, channelID, userID uu
 		}
 		return fmt.Errorf("load channel: %w", err)
 	}
+	if channelType == FeedChannelType {
+		return ErrFeedConversation
+	}
 
 	if isOpenToOrg(channelType) {
 		if _, err := s.EnsureMember(ctx, orgID, channelID, userID); err != nil {
@@ -1327,6 +1361,10 @@ func (s *Service) AddMember(ctx context.Context, orgID, channelID, userID uuid.U
 	if channelType == "dm" {
 		return apperrors.New(apperrors.CodeBadRequest,
 			"a direct message is between two people; start a group channel to include somebody else")
+	}
+	if channelType == FeedChannelType {
+		return apperrors.New(apperrors.CodeBadRequest,
+			"this conversation is one person's view of a feed; send the feed to a channel to share it")
 	}
 	tag, err := s.db.Exec(ctx, `
 		INSERT INTO channel_members (channel_id, user_id, role, joined_at)
@@ -1487,6 +1525,16 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, channelID, userID uui
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	// A person's feed conversation is theirs alone and follows the feed:
+	// leaving it would only make the next event open it again.
+	var channelType string
+	if err := tx.QueryRow(ctx, `SELECT type FROM channels WHERE id = $1 AND org_id = $2`, channelID, orgID).
+		Scan(&channelType); err != nil && err != pgx.ErrNoRows {
+		return fmt.Errorf("load channel: %w", err)
+	}
+	if channelType == FeedChannelType {
+		return apperrors.New(apperrors.CodeBadRequest, "this conversation follows its feed; mute it instead")
+	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM channel_members cm USING channels c
 		WHERE cm.channel_id = c.id AND cm.channel_id = $1 AND cm.user_id = $2 AND c.org_id = $3
@@ -1579,7 +1627,7 @@ func (s *Service) GetMessages(ctx context.Context, channelID uuid.UUID, limit in
 	rows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.channel_id = $1
 		  AND m.reply_to IS NULL
 		  AND ($2::timestamptz IS NULL
@@ -1602,9 +1650,13 @@ func (s *Service) GetMessages(ctx context.Context, channelID uuid.UUID, limit in
 
 // messageColumns is the shape every message read shares, so the timeline and
 // the thread view cannot drift into returning different things.
+//
+// The author is LEFT JOINed because a bot message has none; its name is the
+// feed's, kept on the message so it survives the feed.
 const messageColumns = `m.id, m.channel_id, m.user_id, m.content, m.reply_to,
 	       m.created_at, m.edited_at, m.deleted_at,
-	       u.name, COALESCE(u.avatar_url, ''), COALESCE(m.kind, 'user'), m.forwarded`
+	       COALESCE(m.sender_name, u.name, ''), COALESCE(u.avatar_url, ''), COALESCE(m.kind, 'user'), m.forwarded,
+	       m.feed_id, m.sender_name, m.card`
 
 func scanMessages(rows pgx.Rows) ([]Message, error) {
 	defer rows.Close()
@@ -1612,9 +1664,24 @@ func scanMessages(rows pgx.Rows) ([]Message, error) {
 	messages := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.ChannelID, &m.UserID, &m.Content, &m.ReplyTo,
-			&m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.UserName, &m.UserAvatar, &m.Kind, &m.Forwarded); err != nil {
+		var author uuid.NullUUID
+		var feedID *uuid.UUID
+		var senderName *string
+		var card []byte
+		if err := rows.Scan(&m.ID, &m.ChannelID, &author, &m.Content, &m.ReplyTo,
+			&m.CreatedAt, &m.EditedAt, &m.DeletedAt, &m.UserName, &m.UserAvatar, &m.Kind, &m.Forwarded,
+			&feedID, &senderName, &card); err != nil {
 			return nil, fmt.Errorf("scan message: %w", err)
+		}
+		m.UserID = author.UUID // uuid.Nil for a bot message
+		if m.Kind == BotKind {
+			m.Bot = &BotSender{FeedID: feedID}
+			if senderName != nil {
+				m.Bot.Name = *senderName
+			}
+			if len(card) > 0 {
+				m.Card = json.RawMessage(card)
+			}
 		}
 		m.Reactions = map[string][]string{}
 		// A deleted message keeps its place in the conversation but not its
@@ -1623,6 +1690,7 @@ func scanMessages(rows pgx.Rows) ([]Message, error) {
 		if m.DeletedAt != nil {
 			m.Content = ""
 			m.Attachments = nil
+			m.Card = nil
 		}
 		messages = append(messages, m)
 	}
@@ -1741,7 +1809,7 @@ func (s *Service) GetThread(ctx context.Context, orgID, messageID uuid.UUID) (*T
 	rootRows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.id = $1
 	`, rootID)
 	if err != nil {
@@ -1758,7 +1826,7 @@ func (s *Service) GetThread(ctx context.Context, orgID, messageID uuid.UUID) (*T
 	replyRows, err := s.db.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM messages m
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.reply_to = $1
 		ORDER BY m.created_at DESC, m.id DESC
 		LIMIT $2
@@ -1861,7 +1929,8 @@ func (s *Service) ReadBy(ctx context.Context, orgID, messageID uuid.UUID) ([]Rea
 		  ON m.reply_to IS NOT NULL AND tr.root_id = m.reply_to AND tr.user_id = cm.user_id
 		WHERE m.id = $1
 		  AND c.org_id = $2
-		  AND cm.user_id <> m.user_id
+		  -- A bot message has no author: everybody who read it counts.
+		  AND cm.user_id IS DISTINCT FROM m.user_id
 		  AND `+readMarker+` >= m.created_at
 		ORDER BY read_at
 	`, messageID, orgID)
@@ -1968,7 +2037,7 @@ func (s *Service) replyReadCounts(ctx context.Context, channelID uuid.UUID, ids 
 		FROM messages m
 		JOIN channel_members cm
 		  ON cm.channel_id = m.channel_id
-		 AND cm.user_id <> m.user_id
+		 AND cm.user_id IS DISTINCT FROM m.user_id
 		LEFT JOIN thread_reads tr
 		  ON m.reply_to IS NOT NULL AND tr.root_id = m.reply_to AND tr.user_id = cm.user_id
 		WHERE m.channel_id = $1 AND m.id = ANY($2)
@@ -2292,7 +2361,8 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	if err := checkLength(content); err != nil {
 		return err
 	}
-	var owner, channelID uuid.UUID
+	var owner uuid.NullUUID
+	var channelID uuid.UUID
 	var createdAt time.Time
 	var deletedAt *time.Time
 	var kind string
@@ -2305,7 +2375,11 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 		}
 		return fmt.Errorf("load message: %w", err)
 	}
-	if owner != userID {
+	// What a tool reported is not anybody's to reword.
+	if !owner.Valid {
+		return ErrBotMessageEdit
+	}
+	if owner.UUID != userID {
 		return apperrors.New(apperrors.CodeForbidden, "you can only edit your own messages")
 	}
 	if deletedAt != nil {
@@ -2340,20 +2414,40 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	return nil
 }
 
+// DeleteMessage deletes a message as somebody who is not an organization
+// admin; see DeleteMessageAs.
 func (s *Service) DeleteMessage(ctx context.Context, messageID, userID uuid.UUID) error {
-	owner, err := s.getMessageOwner(ctx, messageID)
+	return s.DeleteMessageAs(ctx, messageID, userID, false)
+}
+
+// DeleteMessageAs deletes a message. A person's message is deleted by its
+// author or a channel admin within ChangeWindow. A bot message, which nobody
+// wrote, is deleted by the channel's admins and organization admins
+// (isOrgAdmin) at any time: the window is about taking back what people said,
+// and a busy feed's noise is not that.
+//
+// Organization admin is a power within the caller's own organization: another
+// organization's message is not found, whoever asks, so a message id seen
+// elsewhere tells nothing and can be deleted by nobody outside it.
+func (s *Service) DeleteMessageAs(ctx context.Context, messageID, userID uuid.UUID, isOrgAdmin bool) error {
+	owner, createdAt, err := s.getMessageOwner(ctx, messageID)
 	if err != nil {
 		return err
 	}
-	if owner != userID && !s.isChannelAdmin(ctx, messageID, userID) {
-		return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
+	if !s.inMessageOrg(ctx, messageID, userID) {
+		return apperrors.ErrNotFound
 	}
-	var createdAt time.Time
-	if err := s.db.QueryRow(ctx, `SELECT created_at FROM messages WHERE id = $1`, messageID).Scan(&createdAt); err != nil {
-		return fmt.Errorf("load message: %w", err)
-	}
-	if time.Since(createdAt) > ChangeWindow {
-		return ErrPastDeleteWindow
+	if !owner.Valid {
+		if !isOrgAdmin && !s.isChannelAdmin(ctx, messageID, userID) {
+			return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
+		}
+	} else {
+		if owner.UUID != userID && !s.isChannelAdmin(ctx, messageID, userID) {
+			return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
+		}
+		if time.Since(createdAt) > ChangeWindow {
+			return ErrPastDeleteWindow
+		}
 	}
 	now := time.Now()
 	if err := s.deleteMessage(ctx, messageID, &now); err != nil {
@@ -2605,7 +2699,7 @@ var searchMessagesSQL = `
 		    AND (c.type = 'public'
 		         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $3))
 		)
-		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, u.name, m.content, COALESCE(m.kind, 'user'),
+		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, COALESCE(m.sender_name, u.name, ''), m.content, COALESCE(m.kind, 'user'),
 		       -- A shared mail's card is JSON: its subject and excerpt are its words.
 		       ts_headline('english',
 		                   CASE WHEN m.kind = 'mail_card'
@@ -2617,7 +2711,7 @@ var searchMessagesSQL = `
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
 		FROM visible c
 		JOIN messages m ON m.channel_id = c.id
-		JOIN users u ON u.id = m.user_id
+		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.org_id = $1
 		  AND m.deleted_at IS NULL
 		  AND (
@@ -2694,10 +2788,12 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 	for rows.Next() {
 		var r SearchResult
 		var exact bool
-		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.UserID, &r.UserName,
+		var author uuid.NullUUID
+		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &author, &r.UserName,
 			&r.Content, &r.Kind, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
 			return nil, false, fmt.Errorf("scan search result: %w", err)
 		}
+		r.UserID = author.UUID // uuid.Nil for a bot message
 		// A shared mail is found as the screens show it, never as its JSON.
 		if r.Kind == KindMailCard {
 			r.Content = cardSummary(r.Content)

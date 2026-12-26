@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/teamup/teamup/internal/auth"
 )
 
 // inlineScript is a <script> with a body and no src: the one in index.html
@@ -151,4 +153,23 @@ var webhookRoutes = []string{
 	"/api/integrations/bitbucket/hook/:hookKey",
 	"/api/livekit/webhook",
 	"/api/mail/boxes/:box/uploads",
+}
+
+// keyInURL is an API key's shape, so a search for the letters "tuk_" is not taken for one.
+var keyInURL = regexp.MustCompile(regexp.QuoteMeta(auth.APIKeyPrefix) + `[A-Za-z0-9_-]{43}`)
+
+// refuseKeysInURLs answers any request with an API key in its query string
+// before it is routed, logged or proxied: an address ends up in browser
+// history, proxy logs and Referer headers, so a key there is a key leaked. It
+// is never accepted from there anyway; this makes sure it is never used.
+func refuseKeysInURLs() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if keyInURL.MatchString(c.Request.URL.RawQuery) {
+			c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{
+				"error": "API keys are never accepted in a URL. Send it in the Authorization header, as Bearer tuk_..., and make a new key: this one may have been logged on the way.",
+			})
+			return
+		}
+		c.Next()
+	}
 }

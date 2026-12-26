@@ -8,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/teamup/teamup/internal/apikeys"
+	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/ratelimit"
 )
 
@@ -58,6 +60,8 @@ var publicLimits = []ratelimit.Rule{
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/integrations/github/hook/:hookKey", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/integrations/bitbucket/hook/:hookKey", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 	{Name: "webhook", Method: http.MethodPost, Route: "/api/livekit/webhook", Limit: per(3000, minute), Who: ratelimit.ByAddress},
+	// Tools posting to feeds. Each feed has its own limits too (internal/feeds).
+	{Name: "feed-hook", Method: http.MethodPost, Route: "/api/hooks/:token", Limit: per(1200, minute), Who: ratelimit.ByAddress},
 
 	// The live connection: opening it, not what goes over it.
 	{Name: "ws-open", Method: http.MethodGet, Route: "/ws", Limit: per(1200, minute), Who: ratelimit.ByAddress},
@@ -101,6 +105,10 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "calendar-sync", Method: http.MethodPost, Route: "/api/calendar/google/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "access-request", Method: http.MethodPost, Route: "/api/projects/:id/access/requests", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "push-subscribe", Method: http.MethodPost, Route: "/api/notifications/subscribe", Limit: per(30, hour), Who: ratelimit.ByUser},
+	// Feeds: each new address is a secret to keep, and a test posts into a conversation.
+	{Name: "feed-change", Method: http.MethodPost, Route: "/api/feeds", Limit: per(60, hour), Who: ratelimit.ByUser},
+	{Name: "feed-token", Method: http.MethodPost, Route: "/api/feeds/:id/token", Limit: per(30, hour), Who: ratelimit.ByUser},
+	{Name: "feed-test", Method: http.MethodPost, Route: "/api/feeds/:id/test", Limit: per(60, hour), Who: ratelimit.ByUser},
 
 	// Storage.
 	{Name: "upload", Method: http.MethodPost, Route: "/api/files/upload-url", Limit: per(300, hour), Who: ratelimit.ByUser},
@@ -122,9 +130,33 @@ var memberLimits = []ratelimit.Rule{
 	// Below the organization's daily cap, a burst of sends from one person.
 	{Name: "mail-send", Method: http.MethodPost, Route: "/api/mail/boxes/:box/drafts/:id/send", Limit: per(120, hour), Who: ratelimit.ByUser},
 
+	// API keys: an agent is a script, so it gets less than a person, and its
+	// changes less again. Making keys is rare, and each one is a secret to keep.
+	{Name: "api-key", Limit: per(300, minute), Who: byAPIKey},
+	{Name: "api-key-write", Limit: per(60, minute), Who: byAPIKeyWrite},
+	{Name: "api-key-create", Method: http.MethodPost, Route: "/api/api-keys", Limit: per(30, hour), Who: ratelimit.ByUser},
+
 	// Reads that make the database work.
 	{Name: "search", Method: http.MethodGet, Route: "/api/search/messages", Limit: per(120, minute), Who: ratelimit.ByUser},
 	{Name: "search", Method: http.MethodGet, Route: "/api/search/files", Limit: per(120, minute), Who: ratelimit.ByUser},
+}
+
+// byAPIKey counts per API key, and leaves alone a request made without one.
+func byAPIKey(c *gin.Context) string {
+	if k := auth.GetUserFromContext(c).APIKey; k != nil {
+		return "k:" + k.ID.String()
+	}
+	return ""
+}
+
+// byAPIKeyWrite is byAPIKey for the requests that change something. A call
+// to the MCP endpoint is a POST whatever the tool does: it counts as a read,
+// and the requests the tool makes count as what they are.
+func byAPIKeyWrite(c *gin.Context) string {
+	if !apikeys.IsWrite(c.Request.Method) || c.FullPath() == apikeys.MCPRoute {
+		return ""
+	}
+	return byAPIKey(c)
 }
 
 // checkLimitRoutes fails start-up when a rule names a route that does not
