@@ -12,6 +12,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/mail"
 	"strconv"
@@ -187,7 +189,20 @@ func (w *mailWorld) reply(t *testing.T, organizer uuid.UUID, from, uid, partstat
 		t.Fatal(err)
 	}
 	subject := "Declined: meeting " + mailtest.Name()
-	id := mailtest.DeliverInvite(t, mailtest.Invite{From: "Pat Partner <" + from + ">", To: to, Subject: subject, Method: "REPLY", ICS: ics})
+	var id string
+	if guest := w.mailboxOf(t, from); guest != "" {
+		// A guest whose address is a mailbox of this server: the engine
+		// vouches for it, as it would for a guest whose domain passes DMARC.
+		raw := mailtest.InviteMessage(mailtest.Invite{From: "Pat Partner <" + from + ">", To: to, Subject: subject, Method: "REPLY", ICS: ics})
+		msg, err := mail.ReadMessage(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = msg.Header.Get("Message-ID")
+		mailtest.SubmitAs(t, w.engine, guest, from, raw)
+	} else {
+		id = mailtest.DeliverInvite(t, mailtest.Invite{From: "Pat Partner <" + from + ">", To: to, Subject: subject, Method: "REPLY", ICS: ics})
+	}
 	var acc string
 	if err := w.pool.QueryRow(context.Background(), `SELECT engine_id FROM mailboxes WHERE user_id = $1 AND kind = 'personal'`, organizer).Scan(&acc); err != nil {
 		t.Fatal(err)
@@ -200,6 +215,20 @@ func (w *mailWorld) reply(t *testing.T, organizer uuid.UUID, from, uid, partstat
 	data, _ := json.Marshal(map[string]any{"accountId": 1, "to": []string{to}, "messageId": strings.Trim(id, "<>")})
 	w.web.HandleEvents(ctx, []mailhost.Event{{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Type: "message-ingest.ham", Data: data}})
 	w.web.Settle()
+}
+
+// mailboxOf is the engine account of the mailbox an address delivers to,
+// "" when it is not one of this server's.
+func (w *mailWorld) mailboxOf(t *testing.T, address string) string {
+	t.Helper()
+	var acc string
+	err := w.pool.QueryRow(context.Background(), `
+		SELECT mb.engine_id FROM mailboxes mb JOIN mail_addresses a ON a.mailbox_id = mb.id
+		WHERE lower(a.address) = lower($1) AND a.released_at IS NULL AND mb.engine_id IS NOT NULL`, address).Scan(&acc)
+	if err != nil {
+		return ""
+	}
+	return acc
 }
 
 // guestResponse is what the meeting's guest list says of a guest.
@@ -269,10 +298,10 @@ func TestGuestInviteFromOrganizerAddress(t *testing.T) {
 // organizer's mailbox, marks the guest declined on the meeting, and the
 // reply stays in the organizer's mailbox.
 func TestGuestDeclineRecorded(t *testing.T) {
-	w, people := newMailWorld(t, []string{"Olga Organizer"}, true)
+	w, people := newMailWorld(t, []string{"Olga Organizer", "Gita Guest"}, true)
 	olga := people[0]
 	call := w.meeting(t, olga, "Pitch")
-	guest := guestAddress()
+	guest := w.address(t, people[1])
 	if _, err := w.svc.InviteGuests(context.Background(), w.org.ID, call.ID, olga, false, []string{guest}, "UTC"); err != nil {
 		t.Fatal(err)
 	}
@@ -289,20 +318,86 @@ func TestGuestDeclineRecorded(t *testing.T) {
 // MC-4: a REPLY naming a UID TeamUp never sent, or answering for somebody
 // who was not invited, changes nothing.
 func TestReplyWithUnknownUIDIgnored(t *testing.T) {
-	w, people := newMailWorld(t, []string{"Olga Organizer", "Otto Other"}, true)
+	w, people := newMailWorld(t, []string{"Olga Organizer", "Otto Other", "Gita Guest", "Hari Other"}, true)
 	olga, otto := people[0], people[1]
 	call := w.meeting(t, olga, "Pitch")
-	guest := guestAddress()
+	guest := w.address(t, people[2])
 	if _, err := w.svc.InviteGuests(context.Background(), w.org.ID, call.ID, olga, false, []string{guest}, "UTC"); err != nil {
 		t.Fatal(err)
 	}
 	w.reply(t, olga, guest, uuid.NewString()+"@teamup.example", "DECLINED", 0)
 	w.reply(t, olga, guest, "not-a-meeting@teamup.example", "DECLINED", 0)
-	w.reply(t, olga, guestAddress(), call.ID.String()+"@teamup.example", "DECLINED", 0)
+	// Somebody of this server who was not invited.
+	w.reply(t, olga, w.address(t, people[3]), call.ID.String()+"@teamup.example", "DECLINED", 0)
 	// Sent to somebody who is not the meeting's organizer.
 	w.reply(t, otto, guest, call.ID.String()+"@teamup.example", "DECLINED", 0)
 	if g := w.guestResponse(t, olga, call, guest); g.Response != "" || g.RespondedAt != nil {
 		t.Errorf("nothing changed: %+v", g)
+	}
+}
+
+// A guest's answer the engine cannot vouch for (from outside, the guest's
+// domain without DMARC) changes nothing, even with the right UID: anybody
+// can write a From header.
+func TestForgedGuestReplyIgnored(t *testing.T) {
+	w, people := newMailWorld(t, []string{"Olga Organizer"}, true)
+	olga := people[0]
+	call := w.meeting(t, olga, "Pitch")
+	guest := guestAddress()
+	if _, err := w.svc.InviteGuests(context.Background(), w.org.ID, call.ID, olga, false, []string{guest}, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	w.reply(t, olga, guest, call.ID.String()+"@teamup.example", "DECLINED", 0)
+	if g := w.guestResponse(t, olga, call, guest); g.Response != "" {
+		t.Errorf("an answer nobody vouched for: %+v", g)
+	}
+}
+
+// stubOrganizerMail answers every send with err.
+type stubOrganizerMail struct {
+	err   error
+	sends int
+}
+
+func (s *stubOrganizerMail) MailAddress(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "olga@acme.test", nil
+}
+
+func (s *stubOrganizerMail) SendAs(context.Context, uuid.UUID, uuid.UUID, tumail.Message) error {
+	s.sends++
+	return s.err
+}
+
+// An invitation goes the old way only when the organizer's address
+// definitely did not send it; when the engine's answer was lost, it is not
+// sent again, so the guest never gets it twice.
+func TestGuestInvitationFallsBackOnlyWhenDefinitelyNotSent(t *testing.T) {
+	e := newLK(t)
+	olga := e.person(t, "Olga Organizer", "member")
+	for _, c := range []struct {
+		err      error
+		fallback bool
+	}{
+		{fmt.Errorf("the cap: %w", tumail.ErrNotSent), true},
+		{errors.New("the engine did not answer"), false},
+		{nil, false},
+	} {
+		wizard := &sentMail{configured: true}
+		stub := &stubOrganizerMail{err: c.err}
+		e.svc.SetGuestMailer(wizard, "https://teamup.example")
+		e.svc.SetOrganizerMail(stub)
+		call := e.call(t, olga)
+		start := time.Now().UTC().Add(48 * time.Hour)
+		if _, err := e.pool.Exec(context.Background(), `UPDATE calls SET title = 'Pitch', status = 'scheduled', scheduled_start = $2, scheduled_end = $3 WHERE id = $1`,
+			call.ID, start, start.Add(30*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.InviteGuests(context.Background(), e.org.ID, call.ID, olga, false, []string{"pat@client.test"}, "UTC"); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(wizard.to("pat@client.test")); (got == 1) != c.fallback || stub.sends != 1 {
+			t.Errorf("%v: the wizard sent %d, the organizer's address tried %d", c.err, got, stub.sends)
+		}
 	}
 }
 

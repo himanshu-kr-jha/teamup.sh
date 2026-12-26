@@ -1,16 +1,26 @@
 package webmail
 
-// MC-1 and MC-2: invitations from outside, delivered over SMTP to a TeamUp
-// mailbox, put on the recipient's calendar (the real calendar service), and
-// answered from their own address (.scratch/mail/stage-7-test-contract.md).
+// MC-1 and MC-2: invitations put on the recipient's calendar (the real
+// calendar service) and answered from their own address
+// (.scratch/mail/stage-7-test-contract.md), and the owner's rules on whom
+// an invitation is trusted from (26 December 2026).
+//
+// An invitation counts only when the engine vouches for its sender, and the
+// test engine can vouch only for its own accounts (it scores mail from
+// outside by real DNS, which a test domain has none of), so the organizer
+// here is Ravi, a person of the same server, whose calendar sends the
+// invitation through the engine as his account (mailtest.SubmitAs); what an
+// outside sender may not do is delivered over SMTP from outside.
 
 import (
-	"bytes"
+	"context"
+	"io"
 	"net/http"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +28,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/calendar"
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
 )
@@ -29,7 +40,7 @@ type sent struct {
 	start     string // DTSTART's local value, "" to keep the sample's
 	end       string
 	uid       string
-	organizer string // the organizer's address, which also sends it
+	organizer string // the organizer's address, as the .ics names it
 }
 
 var (
@@ -54,40 +65,55 @@ func (w *world) invitation(user uuid.UUID, sample string, s sent) string {
 	for _, old := range []string{"Asha@TeamUp.test", "asha@teamup.test"} {
 		ics = strings.ReplaceAll(ics, old, addr)
 	}
+	ics = strings.ReplaceAll(ics, "lee.chen@icloud\r\n .com", "lee.chen@icloud.com")
 	for _, old := range []string{"Ravi.Kumar@Contoso.com", "priya.sharma@gmail.com", "lee.chen@icloud.com"} {
 		ics = strings.ReplaceAll(ics, old, s.organizer)
 	}
-	ics = strings.ReplaceAll(ics, "lee.chen@icloud\r\n .com", s.organizer)
 	ics = uidLine.ReplaceAllString(ics, "UID:"+s.uid+"\r\n")
 	ics = sequenceLine.ReplaceAllString(ics, "SEQUENCE:"+strconv.Itoa(s.sequence)+"\r\n")
-	method := s.method
-	if method == "" {
-		method = MethodRequest
-	}
-	ics = methodLine.ReplaceAllString(ics, "METHOD:"+method+"\r\n")
+	ics = methodLine.ReplaceAllString(ics, "METHOD:"+s.methodOr()+"\r\n")
 	if s.start != "" {
 		ics = startValue.ReplaceAllString(ics, "${1}:"+s.start+"\r\n")
 		ics = endValue.ReplaceAllString(ics, "${1}:"+s.end+"\r\n")
 	}
-	if method == MethodCancel {
+	if s.method == MethodCancel {
 		ics = strings.Replace(ics, "STATUS:CONFIRMED", "STATUS:CANCELLED", 1)
 	}
 	return ics
 }
 
-// sendInvitation delivers the invitation to user from its organizer, posts
-// the engine's event for it, and answers the message as it arrived.
-func (w *world) sendInvitation(user uuid.UUID, sample string, s sent) mailhost.Email {
-	w.t.Helper()
-	method := s.method
-	if method == "" {
-		method = MethodRequest
+func (s sent) methodOr() string {
+	if s.method == "" {
+		return MethodRequest
 	}
-	subj := subject("Invitation " + method)
-	mailtest.DeliverInvite(w.t, mailtest.Invite{
-		From: s.organizer, To: w.address(user), Subject: subj, Method: method,
-		ICS: w.invitation(user, sample, s),
-	})
+	return s.method
+}
+
+// fromRavi sends the invitation to user from Ravi's own mailbox, as his
+// calendar would, posts the engine's event for it, and answers the message
+// as it arrived. The organizer is Ravi unless s says otherwise.
+func (w *world) fromRavi(user uuid.UUID, sample string, s sent) mailhost.Email {
+	w.t.Helper()
+	ravi := w.address(w.ravi)
+	if s.organizer == "" {
+		s.organizer = ravi
+	}
+	subj := subject("Invitation " + s.methodOr())
+	raw := mailtest.InviteMessage(mailtest.Invite{From: "Ravi Kumar <" + ravi + ">", To: w.address(user), Subject: subj,
+		Method: s.methodOr(), ICS: w.invitation(user, sample, s)})
+	mailtest.SubmitAs(w.t, w.engine, w.accountID(w.ravi), ravi, raw)
+	e := w.arrived(user, subj)
+	w.event(e, w.address(user), false)
+	return e
+}
+
+// fromOutside delivers the invitation to user over SMTP from outside, from
+// the address given (which may claim to be anybody), and posts its event.
+func (w *world) fromOutside(user uuid.UUID, from, sample string, s sent) mailhost.Email {
+	w.t.Helper()
+	subj := subject("Outside " + s.methodOr())
+	mailtest.DeliverInvite(w.t, mailtest.Invite{From: from, Envelope: "bounces@outside.test", To: w.address(user), Subject: subj, Method: s.methodOr(),
+		ICS: w.invitation(user, sample, s)})
 	e := w.arrived(user, subj)
 	w.event(e, w.address(user), false)
 	return e
@@ -127,16 +153,45 @@ func (w *world) busyAt(cal *calendar.Service, user uuid.UUID, t time.Time) bool 
 	return false
 }
 
-// MC-1: a REQUEST from outside is an "Invited" event on the recipient's
-// calendar, with its organizer and place, that does not take their time
-// yet; the message shows it as an invitation card; the invitation's UID,
-// SEQUENCE and organizer are kept.
+// card is the invitation card of a message, as the conversation shows it.
+func (w *world) card(user uuid.UUID, e mailhost.Email) *InviteCard {
+	w.t.Helper()
+	var conv Conversation
+	w.must(http.StatusOK, user, http.MethodGet, w.boxPath(user)+"/threads/"+e.ThreadID+"?peek=1", nil, &conv)
+	for _, m := range conv.Messages {
+		if m.ID == e.ID {
+			return m.Invite
+		}
+	}
+	w.t.Fatalf("message %s is not in its conversation", e.ID)
+	return nil
+}
+
+// rawOf is a message's whole text as the engine keeps it.
+func (w *world) rawOf(user uuid.UUID, e mailhost.Email) []byte {
+	w.t.Helper()
+	blob, err := w.engine.Download(w.ctx(), w.accountID(user), e.BlobID, "message.eml", "message/rfc822")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer func() { _ = blob.Body.Close() }()
+	raw, err := io.ReadAll(blob.Body)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return raw
+}
+
+// MC-1: a REQUEST is an "Invited" event on the recipient's calendar, with
+// its organizer and place, that does not take their time yet; the message
+// shows it as an invitation card; the invitation's UID, SEQUENCE and
+// organizer are kept.
 func TestRequestMakesEvent(t *testing.T) {
 	w := newWorld(t)
 	cal := calendar.NewService(w.pool)
-	organizer := outside("priya")
 	uid := uuid.NewString() + "@google.com"
-	e := w.sendInvitation(w.asha, "google-request.ics", sent{uid: uid, organizer: organizer})
+	e := w.fromRavi(w.asha, "google-request.ics", sent{uid: uid})
+	organizer := w.address(w.ravi)
 
 	items := w.mailItems(cal, w.asha)
 	if len(items) == 0 {
@@ -173,24 +228,20 @@ func TestRequestMakesEvent(t *testing.T) {
 		t.Errorf("the invitation row: %+v", row)
 	}
 
-	var conv Conversation
-	w.must(http.StatusOK, w.asha, http.MethodGet, w.boxPath(w.asha)+"/threads/"+e.ThreadID, nil, &conv)
-	card := conv.Messages[0].Invite
+	card := w.card(w.asha, e)
 	if card == nil || card.ID == nil || *card.ID != *first.InviteID || card.Title != "Quarterly planning" || card.State != "invited" ||
-		!card.Repeats || !card.CanAnswer || card.Organizer.Address != organizer || card.Start != "2027-01-15T09:30:00Z" {
+		!card.Repeats || !card.CanAnswer || card.Organizer.Address != organizer || card.Start != "2027-01-15T09:30:00Z" || card.Unverified {
 		t.Errorf("the message shows the invitation: %+v", card)
 	}
 }
 
-// MC-1: Accept sends a REPLY with PARTSTAT=ACCEPTED from Asha's own address,
-// DKIM-signed, to the organizer; the event is then accepted and takes her
-// time.
+// MC-1: Accept sends a REPLY with PARTSTAT=ACCEPTED from Asha's own address
+// to the organizer; the event is then accepted and takes her time.
 func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 	w := newWorld(t)
 	cal := calendar.NewService(w.pool)
-	organizer := outside("ravi")
 	uid := "040000008200E00074C5B7101A82E008" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 1})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 1})
 	items := w.mailItems(cal, w.asha)
 	if len(items) != 1 {
 		t.Fatalf("one event: %+v", items)
@@ -203,15 +254,12 @@ func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 		t.Errorf("the answer: %+v", card)
 	}
 
-	raw := mailtest.Mailpit(t).RawTo(organizer, "Accepted: Vendor contract review")
-	if !mailtest.HasDKIMSignature(t, raw, w.domainName) {
-		t.Error("the reply is DKIM-signed for Asha's domain")
+	// The REPLY reaches the organizer's mailbox, from Asha's own address.
+	reply := w.arrived(w.ravi, "Accepted: Vendor contract review")
+	if len(reply.From) != 1 || !strings.EqualFold(reply.From[0].Email, w.address(w.asha)) || reply.From[0].Name != "Asha Patel" {
+		t.Errorf("the reply is from Asha's own address: %+v", reply.From)
 	}
-	if !bytes.Contains(bytes.ToLower(raw), []byte("from: \"asha patel\" <"+strings.ToLower(w.address(w.asha))+">")) &&
-		!bytes.Contains(bytes.ToLower(raw), []byte("from: asha patel <"+strings.ToLower(w.address(w.asha))+">")) {
-		t.Errorf("the reply is from Asha's own address:\n%s", raw)
-	}
-	method, ics := mailtest.CalendarPart(t, raw)
+	method, ics := mailtest.CalendarPart(t, w.rawOf(w.ravi, reply))
 	if method != "REPLY" {
 		t.Errorf("the calendar part's method: %q", method)
 	}
@@ -248,24 +296,32 @@ func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 	}
 }
 
-// MC-2: a REQUEST with a higher SEQUENCE moves the event.
+// MC-2: a REQUEST with a higher SEQUENCE moves the event; the card of the
+// older message says a newer version came, the newer one that it changed
+// the invitation and cleared the answer given to the old time.
 func TestHigherSequenceMovesEvent(t *testing.T) {
 	w := newWorld(t)
 	cal := calendar.NewService(w.pool)
-	organizer := outside("ravi")
 	uid := uuid.NewString()
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 1})
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 2,
-		start: "20270118T140000", end: "20270118T150000"})
+	older := w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 1})
 	items := w.mailItems(cal, w.asha)
+	w.must(http.StatusOK, w.asha, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/answer", map[string]string{"response": "accepted"}, nil)
+	newer := w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 2, start: "20270118T140000", end: "20270118T150000"})
+	items = w.mailItems(cal, w.asha)
 	// 14:00 India Standard Time is 08:30 UTC.
 	if len(items) != 1 || !items[0].StartsAt.Equal(time.Date(2027, 1, 18, 8, 30, 0, 0, time.UTC)) ||
-		!items[0].EndsAt.Equal(time.Date(2027, 1, 18, 9, 30, 0, 0, time.UTC)) {
-		t.Errorf("the event moved: %+v", items)
+		!items[0].EndsAt.Equal(time.Date(2027, 1, 18, 9, 30, 0, 0, time.UTC)) || items[0].InviteState != "Invited" {
+		t.Errorf("the event moved, and asks again: %+v", items)
 	}
 	var seq int
 	if err := w.pool.QueryRow(w.ctx(), `SELECT sequence FROM mail_calendar_invites WHERE user_id = $1`, w.asha).Scan(&seq); err != nil || seq != 2 {
 		t.Errorf("sequence %d %v", seq, err)
+	}
+	if c := w.card(w.asha, older); c == nil || !c.Stale || c.Updated {
+		t.Errorf("the older message's card: %+v", c)
+	}
+	if c := w.card(w.asha, newer); c == nil || c.Stale || !c.Updated || !c.AnswerCleared {
+		t.Errorf("the newer message's card: %+v", c)
 	}
 }
 
@@ -273,40 +329,160 @@ func TestHigherSequenceMovesEvent(t *testing.T) {
 func TestLowerSequenceIgnored(t *testing.T) {
 	w := newWorld(t)
 	cal := calendar.NewService(w.pool)
-	organizer := outside("ravi")
 	uid := uuid.NewString()
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 3})
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 2,
-		start: "20270118T170000", end: "20270118T180000"})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 3})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 2, start: "20270118T170000", end: "20270118T180000"})
 	items := w.mailItems(cal, w.asha)
 	if len(items) != 1 || !items[0].StartsAt.Equal(time.Date(2027, 1, 18, 6, 0, 0, 0, time.UTC)) {
 		t.Errorf("the older version is ignored: %+v", items)
 	}
-	// A REQUEST naming the same UID from somebody else is no change either.
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: outside("mallory"), sequence: 9,
-		start: "20270118T170000", end: "20270118T180000"})
-	if items := w.mailItems(cal, w.asha); len(items) != 1 || !items[0].StartsAt.Equal(time.Date(2027, 1, 18, 6, 0, 0, 0, time.UTC)) {
-		t.Errorf("another organizer cannot move it: %+v", items)
-	}
 }
 
-// MC-2: a CANCEL takes the event off the calendar.
+// MC-2: a CANCEL takes the event off the calendar, and a late copy of the
+// older REQUEST does not bring it back.
 func TestCancelRemovesEvent(t *testing.T) {
 	w := newWorld(t)
 	cal := calendar.NewService(w.pool)
-	organizer := outside("ravi")
 	uid := uuid.NewString()
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 1})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 1})
 	if len(w.mailItems(cal, w.asha)) != 1 {
 		t.Fatal("the event is on the calendar first")
 	}
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 2, method: MethodCancel})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 2, method: MethodCancel})
 	if items := w.mailItems(cal, w.asha); len(items) != 0 {
 		t.Errorf("the cancelled event is gone: %+v", items)
 	}
-	// A late copy of the old REQUEST does not bring it back.
-	w.sendInvitation(w.asha, "outlook-request.ics", sent{uid: uid, organizer: organizer, sequence: 1})
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 1})
 	if items := w.mailItems(cal, w.asha); len(items) != 0 {
 		t.Errorf("an older REQUEST after the CANCEL: %+v", items)
 	}
+}
+
+// A CANCEL or an update that claims to be from the organizer but comes from
+// outside (the engine cannot vouch for it), or from somebody else naming the
+// same UID, changes nothing, and its card says it could not be checked.
+func TestForgedCancelAndUpdateChangeNothing(t *testing.T) {
+	w := newWorld(t)
+	cal := calendar.NewService(w.pool)
+	uid := uuid.NewString()
+	ravi := w.address(w.ravi)
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, sequence: 1})
+	forged := w.fromOutside(w.asha, "Ravi Kumar <"+ravi+">", "outlook-request.ics", sent{uid: uid, organizer: ravi, sequence: 5, method: MethodCancel})
+	w.fromOutside(w.asha, "Ravi Kumar <"+ravi+">", "outlook-request.ics", sent{uid: uid, organizer: ravi, sequence: 6,
+		start: "20270118T170000", end: "20270118T180000"})
+	items := w.mailItems(cal, w.asha)
+	if len(items) != 1 || !items[0].StartsAt.Equal(time.Date(2027, 1, 18, 6, 0, 0, 0, time.UTC)) {
+		t.Errorf("neither the forged CANCEL nor the forged update counted: %+v", items)
+	}
+	if c := w.card(w.asha, forged); c == nil || !c.Unverified || c.ID != nil || c.CanAnswer ||
+		c.Warning != "We could not check that this invitation is from "+ravi+"." {
+		t.Errorf("the forged message's card: %+v", c)
+	}
+	// Ravi's own mailbox naming another organizer in the .ics: From is not
+	// the ORGANIZER, so it is no update either.
+	w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uid, organizer: outside("mallory"), sequence: 9,
+		start: "20270118T170000", end: "20270118T180000"})
+	if items := w.mailItems(cal, w.asha); len(items) != 1 || !items[0].StartsAt.Equal(time.Date(2027, 1, 18, 6, 0, 0, 0, time.UTC)) {
+		t.Errorf("an invitation whose From is not its ORGANIZER: %+v", items)
+	}
+}
+
+// A first invitation from outside that the engine cannot vouch for goes on
+// nobody's calendar; its card warns and offers no answer.
+func TestUnverifiedFirstRequestOnlyWarns(t *testing.T) {
+	w := newWorld(t)
+	cal := calendar.NewService(w.pool)
+	priya := outside("priya")
+	e := w.fromOutside(w.asha, "Priya Sharma <"+priya+">", "google-request.ics", sent{uid: uuid.NewString(), organizer: priya})
+	if items := w.mailItems(cal, w.asha); len(items) != 0 {
+		t.Errorf("an unverified invitation is on nobody's calendar: %+v", items)
+	}
+	c := w.card(w.asha, e)
+	if c == nil || !c.Unverified || c.ID != nil || c.CanAnswer || c.Title != "Quarterly planning" ||
+		c.Warning != "We could not check that this invitation is from "+priya+"." {
+		t.Errorf("the card warns: %+v", c)
+	}
+}
+
+// An invitation in Spam has no answer buttons and names no invitation, even
+// one that is on the calendar.
+func TestInvitationInSpamHasNoButtons(t *testing.T) {
+	w := newWorld(t)
+	e := w.fromRavi(w.asha, "outlook-request.ics", sent{uid: uuid.NewString(), sequence: 1})
+	if c := w.card(w.asha, e); c == nil || !c.CanAnswer {
+		t.Fatalf("in the Inbox it can be answered: %+v", c)
+	}
+	w.move([]string{e.ID}, "junk")
+	if c := w.card(w.asha, e); c == nil || c.CanAnswer || c.ID != nil {
+		t.Errorf("in Spam it cannot: %+v", c)
+	}
+}
+
+// An event of whole days is kept as its dates and shown on its person's own
+// days: for Asha in India, from midnight in Kolkata, not a day early.
+func TestAllDayInvitationIsThePersonsDays(t *testing.T) {
+	w := newWorld(t)
+	cal := calendar.NewService(w.pool)
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE users SET timezone = 'Asia/Kolkata' WHERE id = $1`, w.asha); err != nil {
+		t.Fatal(err)
+	}
+	e := w.fromRavi(w.asha, "apple-request.ics", sent{uid: uuid.NewString(), sequence: 2})
+	items := w.mailItems(cal, w.asha)
+	kolkata, _ := time.LoadLocation("Asia/Kolkata")
+	if len(items) != 1 || !items[0].AllDay || !items[0].StartsAt.Equal(time.Date(2027, 1, 20, 0, 0, 0, 0, kolkata)) ||
+		!items[0].EndsAt.Equal(time.Date(2027, 1, 22, 0, 0, 0, 0, kolkata)) {
+		t.Errorf("20 and 21 January, Asha's days: %+v", items)
+	}
+	if c := w.card(w.asha, e); c == nil || c.Start != "2027-01-20" || c.End != "2027-01-22" || !c.AllDay {
+		t.Errorf("the card's dates: %+v", c)
+	}
+	var card InviteCard
+	w.must(http.StatusOK, w.asha, http.MethodGet, "/api/mail/invites/"+items[0].InviteID.String(), nil, &card)
+	if card.Start != "2027-01-20" || card.End != "2027-01-22" {
+		t.Errorf("read back from the database: %+v", card)
+	}
+}
+
+// Two versions of one invitation handled at once never leave the older.
+func TestLowerSequenceNeverWinsAtOnce(t *testing.T) {
+	w := newWorld(t)
+	addrs := []string{w.address(w.asha)}
+	var d *mailbox.Delivered
+	boxes, err := w.boxes.DeliveredTo(w.ctx(), addrs)
+	if err != nil || len(boxes) != 1 {
+		t.Fatalf("Asha's mailbox: %v", err)
+	}
+	d = boxes[0]
+	uid := uuid.NewString()
+	version := func(seq int) *Invitation {
+		start := time.Date(2027, 1, 18, 6, seq, 0, 0, time.UTC)
+		return &Invitation{Method: MethodRequest, UID: uid, Sequence: seq, Organizer: Party{Address: "ravi@outside.test"},
+			Title: "v" + strconv.Itoa(seq), Start: start, End: start.Add(time.Hour), Zone: time.UTC}
+	}
+	for round := 0; round < 10; round++ {
+		var wg sync.WaitGroup
+		for _, seq := range []int{2*round + 2, 2*round + 1} {
+			wg.Add(1)
+			go func(seq int) {
+				defer wg.Done()
+				if err := w.svc.takeRequest(context.Background(), d, w.asha, addrs, version(seq)); err != nil {
+					t.Error(err)
+				}
+			}(seq)
+		}
+		wg.Wait()
+		var seq int
+		if err := w.pool.QueryRow(w.ctx(), `SELECT sequence FROM mail_calendar_invites WHERE user_id = $1 AND ical_uid = $2`, w.asha, uid).Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		if seq != 2*round+2 {
+			t.Fatalf("round %d: the kept sequence is %d", round, seq)
+		}
+	}
+}
+
+// A panic while handling new mail is logged, not the end of the server.
+func TestAPanicHandlingMailIsRecovered(t *testing.T) {
+	s := NewService(nil, nil, downEngine())
+	s.arriveSafely(arrival{to: []string{"nobody@example.test"}, messageID: "x"}) // boxes is nil: it panics inside
 }

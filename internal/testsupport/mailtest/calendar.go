@@ -7,6 +7,7 @@ package mailtest
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -18,13 +19,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/teamup/teamup/internal/mailhost"
 )
 
 // Invite is an iMIP message to write.
 type Invite struct {
-	From    string // "Name <address>" or an address: the organizer, or the guest replying
-	To      string // the address it goes to
-	Subject string
+	From string // "Name <address>" or an address: the organizer, or the guest replying
+	// Envelope is the SMTP sender, when it is not From's address (a test
+	// that forges From keeps the envelope outside).
+	Envelope string
+	To       string // the address it goes to
+	Subject  string
 	// Method is the calendar part's method: REQUEST, CANCEL or REPLY.
 	Method string
 	// ICS is the whole VCALENDAR, CRLF line endings.
@@ -96,7 +102,11 @@ func DeliverInvite(t testing.TB, in Invite) string {
 	if err != nil {
 		t.Fatalf("the From %q: %v", in.From, err)
 	}
-	sendSMTP(t, from.Address, []string{in.To}, raw)
+	envelope := from.Address
+	if in.Envelope != "" {
+		envelope = in.Envelope
+	}
+	sendSMTP(t, envelope, []string{in.To}, raw)
 	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -155,3 +165,39 @@ func findCalendar(contentType, encoding string, body io.Reader) (string, string,
 
 // Unfold joins an iCalendar object's folded lines back up.
 func Unfold(ics string) string { return strings.ReplaceAll(ics, "\r\n ", "") }
+
+// SubmitAs hands a whole message to the engine as an account of its own
+// sends it (JMAP Email/import into Sent, then EmailSubmission with the
+// address's identity), as a person of the same server, or TeamUp for them,
+// sends mail. The engine delivers it with no Received or
+// Authentication-Results header, which is how a sender is vouched for in
+// tests: no message from outside can be.
+func SubmitAs(t testing.TB, c *mailhost.Client, accountID, from string, raw []byte) {
+	t.Helper()
+	ctx := context.Background()
+	up, err := c.Upload(ctx, accountID, bytes.NewReader(raw), "message/rfc822")
+	if err != nil {
+		t.Fatalf("upload the message: %v", err)
+	}
+	folders, err := c.Folders(ctx, accountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent string
+	for _, f := range folders {
+		if f.Role == "sent" {
+			sent = f.ID
+		}
+	}
+	made, err := c.ImportEmail(ctx, accountID, up.BlobID, []string{sent}, []string{"$seen"})
+	if err != nil {
+		t.Fatalf("import the message: %v", err)
+	}
+	id, err := c.IdentityFor(ctx, accountID, from)
+	if err != nil {
+		t.Fatalf("the identity of %s: %v", from, err)
+	}
+	if _, err := c.Submit(ctx, accountID, id.ID, made.ID, nil); err != nil {
+		t.Fatalf("submit the message: %v", err)
+	}
+}
