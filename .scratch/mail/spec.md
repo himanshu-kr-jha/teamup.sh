@@ -184,6 +184,7 @@ Found while building stage 6, against v1.3.1 (24 December 2026, tried by hand on
 Found while building stage 7, against v1.3.1 (26 December 2026, tried by hand on test slot 6):
 
 - JMAP `Email/set` has no way to give a body part a `method` parameter on its Content-Type, which iMIP needs (`text/calendar; method=REPLY`), so TeamUp writes an invitation or a `REPLY` as a whole message itself (`mail.Compose`), uploads it, makes it a message of the account in Sent with `Email/import`, and submits that with the address's identity; the engine signs it with both of the domain's DKIM keys, as a draft sent from stage 4.
+- A JMAP `accountId` that is not an account is not always refused: the engine reads ids as numbers in its own base 32, and one that decodes to a number with no account (`goneabcdef12`) is answered as an account with the five default folders and no mail, while one that does not decode (`gone8f3a2b1c`, `gone-0000`) is refused with `accountNotFound`; so TeamUp never makes up an account id, and a test that needs one the engine refuses puts a hyphen in it (this made stage 5's `TestBrokenSharedInboxLeavesTheRest` flaky).
 - A message taken over SMTP that is `multipart/alternative` (text, then `text/calendar`) inside `multipart/mixed` with an `invite.ics` attachment comes back over JMAP with the calendar part and `invite.ics` both in `attachments`, the calendar part with no name.
 
 ## Overall design
