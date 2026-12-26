@@ -16,7 +16,9 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
-import { canWrite, isShared } from './shared';
+import { AccessBand } from './AccessBand';
+import { accessOver, bareName, endedAccessName, endedSentence, rememberOpened } from './access';
+import { canWrite, isAccess, isOwn, isShared, mayTidy } from './shared';
 import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
@@ -215,12 +217,15 @@ export function MailPage() {
       </div>
     );
   }
-  const own = boxes.data.find((b) => !isShared(b)) ?? boxes.data[0];
+  rememberOpened(boxes.data);
+  const own = boxes.data.find(isOwn) ?? boxes.data[0];
   if (!own) return <Navigate to="/chat" replace />;
   if (!boxParam || !isFolderRole(folderParam)) {
     return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
   }
   const box = boxes.data.find((b) => b.id === boxParam);
+  // A mailbox opened for reading whose opening has ended says so, rather than the page moving on without a word.
+  if (!box && endedAccessName(boxParam)) return <AccessEnded name={endedAccessName(boxParam)} ownId={own.id} />;
   if (!box) return <Navigate to={mailHref(own.id, 'inbox')} replace />;
 
   return (
@@ -243,6 +248,29 @@ export function MailPage() {
       }
     />
   );
+}
+
+/** In place of a mailbox whose opening has ended: whose it was, and the way back to the person's own mail. */
+function AccessEnded({ name, ownId }: { name: string; ownId: string }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center" role="status" data-testid="access-ended">
+      <p className="max-w-sm text-sm text-muted-foreground">{endedSentence(name)}</p>
+      <Button size="sm" variant="outline" onClick={() => void navigate(mailHref(ownId, 'inbox'))}>
+        Go to your Inbox
+      </Button>
+    </div>
+  );
+}
+
+/** Now, again every 30 seconds, so a page left open notices an opening's time is over. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  return now;
 }
 
 function MailScreen({
@@ -268,6 +296,11 @@ function MailScreen({
   const [cursor, setCursor] = useState<string | null>(null);
   const here = boxes.find((b) => b.id === box);
   const watchBox = isShared(here) ? here : undefined;
+  // A mailbox opened for reading is looked at, never changed: no shortcut writes, moves or flags in it.
+  const tidy = mayTidy(here);
+  const reading = isAccess(here);
+  const recorded = reading || here?.kind === 'left';
+  const now = useNow();
 
   const list = useInfiniteQuery({
     queryKey: [...MAIL_KEYS.threads, box, folder, q],
@@ -275,9 +308,11 @@ function MailScreen({
     initialPageParam: null as string | null,
     getNextPageParam: (last: ThreadPage) => last.next,
     staleTime: 15_000,
-    refetchInterval: MAIL_REFRESH_MS,
-    refetchOnWindowFocus: true,
-    retry: (count, err) => !mailUnreachable(err) && mailStatus(err) !== 409 && count < 1,
+    // Every page listed in a mailbox whose reading is recorded is a row of the record: it is listed when asked, not
+    // again by itself.
+    refetchInterval: recorded ? false : MAIL_REFRESH_MS,
+    refetchOnWindowFocus: !recorded,
+    retry: (count, err) => !mailUnreachable(err) && mailStatus(err) !== 409 && !(reading && mailStatus(err) === 404) && count < 1,
   });
   // A search page whose place in the list has gone (409) starts again from the top.
   const listClient = useQueryClient();
@@ -290,6 +325,12 @@ function MailScreen({
     return (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
   }, [list.data]);
   const ids = useMemo(() => items.map((t) => t.id), [items]);
+  // The opening is over (its time has passed, or the server no longer opens the mailbox): the box goes from the list,
+  // and the page says so in its place.
+  const accessEnded = reading && (accessOver(here?.until, now) || mailStatus(list.error) === 404);
+  useEffect(() => {
+    if (accessEnded) void listClient.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
+  }, [accessEnded, listClient]);
 
   // A new folder or a new search starts at the top.
   useEffect(() => {
@@ -324,6 +365,7 @@ function MailScreen({
   };
 
   useShortcut('mail.compose', () => {
+    if (reading) return false;
     write();
   });
   useShortcut('mail.next', () => {
@@ -343,19 +385,19 @@ function MailScreen({
     open(cursor);
   });
   useShortcut('mail.archive', () => {
-    if (!target || folder !== 'inbox') return false;
+    if (!tidy || !target || folder !== 'inbox') return false;
     void act('archive', target);
   });
   useShortcut('mail.trash', () => {
-    if (!target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
+    if (!tidy || !target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
     void act('trash', target);
   });
   useShortcut('mail.markRead', () => {
-    if (!target) return false;
+    if (!tidy || !target) return false;
     void mark([target], true);
   });
   useShortcut('mail.markUnread', () => {
-    if (!target) return false;
+    if (!tidy || !target) return false;
     void mark([target], false);
   });
   useShortcut('mail.search', () => {
@@ -363,15 +405,20 @@ function MailScreen({
     searchRef.current.focus();
   });
 
+  if (accessEnded) {
+    return <AccessEnded name={bareName(here?.name || here?.address || '')} ownId={(boxes.find(isOwn) ?? boxes[0]).id} />;
+  }
   return (
-    <div className="relative flex h-full min-h-0 bg-background" data-testid="mail-page">
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-testid="mail-page">
+      {reading && here && !accessEnded && <AccessBand name={here.name || here.address || ''} until={here.until} sessionId={here.sessionId} />}
+      <div className="relative flex min-h-0 flex-1">
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
         <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
           {watchBox && <WatchSwitch box={watchBox} />}
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
-          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && <EmptyTrash box={box} />}
+          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && here?.kind !== 'left' && tidy && <EmptyTrash box={box} />}
           <ThreadList
             box={box}
             folder={folder}
@@ -386,6 +433,7 @@ function MailScreen({
             onMore={() => void list.fetchNextPage()}
             onRetry={() => void list.refetch()}
             onArchive={(id) => void act('archive', id)}
+            tidy={tidy}
           />
         </div>
       </div>
@@ -395,7 +443,7 @@ function MailScreen({
         <NothingOpen />
       )}
       {/* On a phone Compose floats over the list, above the bottom bar. */}
-      {!threadId && canWrite(boxes) && (
+      {!threadId && canWrite(boxes) && !reading && (
         <Button
           type="button"
           onClick={write}
@@ -405,6 +453,7 @@ function MailScreen({
           Compose
         </Button>
       )}
+      </div>
       <UndoToast />
     </div>
   );

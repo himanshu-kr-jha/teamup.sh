@@ -39,9 +39,49 @@ type StorageUsage interface {
 type MemberMail interface {
 	// ProvisionTx gives a new member a mailbox while mailboxes are on.
 	ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error)
-	// LeaverTx revokes a leaver's app passwords and keeps their mailbox
-	// receiving, reserved, opened by nobody.
-	LeaverTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error)
+	// LeaverTx revokes a leaver's app passwords and does with their mailbox
+	// what mode says ("forward", "keep" or "close"; "" for forward to the
+	// receiver when they have a mailbox, else keep), read-only for
+	// receiverID (uuid.Nil for nobody); its addresses stay reserved.
+	LeaverTx(ctx context.Context, tx pgx.Tx, orgID, actorID, userID uuid.UUID, mode string, receiverID uuid.UUID) (func(context.Context), error)
+	// MailAddresses is the main address of everybody whose own mailbox is
+	// active, by person.
+	MailAddresses(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]string, error)
+}
+
+// MailChoice is what the deactivate dialog chose for the leaver's mail:
+// Mode "forward", "keep" or "close" ("" for the default, forward to the
+// receiver), and To the receiver (nil for the default receiver, found as for
+// Drive's hand-over).
+type MailChoice struct {
+	Mode string
+	To   *uuid.UUID
+}
+
+// errBadMailMode refuses a mode that is none of the three.
+var errBadMailMode = apperrors.New(apperrors.CodeBadRequest, "Choose forward, keep or close for their mail.")
+
+// errBadMailTo refuses a receiver who is not an active member of the
+// caller's organization, or is the person leaving.
+var errBadMailTo = apperrors.New(apperrors.CodeBadRequest,
+	"Choose an active member of your organization, other than the person leaving, to receive their mail.")
+
+// ParseMailChoice reads ?mail= and ?mailTo= as given in a request.
+func ParseMailChoice(mode, to string) (MailChoice, error) {
+	switch mode {
+	case "", "forward", "keep", "close":
+	default:
+		return MailChoice{}, errBadMailMode
+	}
+	out := MailChoice{Mode: mode}
+	if to != "" {
+		id, err := uuid.Parse(to)
+		if err != nil {
+			return MailChoice{}, errBadMailTo
+		}
+		out.To = &id
+	}
+	return out, nil
 }
 
 // SetMemberMail wires the mailboxes. Without it adding and deactivating
@@ -63,6 +103,15 @@ type Receiver struct {
 	Name       string    `json:"name"`
 	UsedBytes  int64     `json:"usedBytes"`
 	QuotaBytes *int64    `json:"quotaBytes"`
+	// HasMailbox says their mail can be forwarded to them.
+	HasMailbox bool `json:"hasMailbox"`
+}
+
+// LeaverMail is what the deactivate dialog's "Their mail" needs: whether the
+// person has a mailbox at all, and its address.
+type LeaverMail struct {
+	HasMailbox bool   `json:"hasMailbox"`
+	Address    string `json:"address,omitempty"`
 }
 
 // UserHandover is what deactivating somebody would do with their Drive files:
@@ -73,6 +122,8 @@ type UserHandover struct {
 	FileCount         int        `json:"fileCount"`
 	Bytes             int64      `json:"bytes"`
 	Receivers         []Receiver `json:"receivers"`
+	// Mail is the person's mailbox, for the dialog's "Their mail".
+	Mail LeaverMail `json:"mail"`
 }
 
 // errBadFilesTo refuses a receiver who is not an active member of the
@@ -176,6 +227,18 @@ func (s *Service) UserHandover(ctx context.Context, orgID, userID, actorID uuid.
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list receivers: %w", err)
 	}
+	if s.memberMail != nil {
+		addresses, err := s.memberMail.MailAddresses(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		if a, ok := addresses[userID]; ok {
+			out.Mail = LeaverMail{HasMailbox: true, Address: a}
+		}
+		for i := range out.Receivers {
+			_, out.Receivers[i].HasMailbox = addresses[out.Receivers[i].ID]
+		}
+	}
 	if s.usage != nil {
 		people, err := s.usage.People(ctx, orgID)
 		if err != nil {
@@ -203,6 +266,30 @@ func (s *Service) UserHandover(ctx context.Context, orgID, userID, actorID uuid.
 // checked before anything changes. What Drive does once the deactivation has
 // committed (telling the receiver) runs after the commit.
 func (s *Service) DeactivateUserHandingOver(ctx context.Context, orgID, userID, actorID uuid.UUID, filesTo *uuid.UUID) error {
+	return s.DeactivateUserWithChoices(ctx, orgID, userID, actorID, filesTo, MailChoice{})
+}
+
+// DeactivateUserWithChoices is DeactivateUserHandingOver with what happens to
+// the person's mail chosen too (stage 8): mail.To, when given, must be an
+// active member other than the person leaving, checked before anything
+// changes; without it the receiver is the Drive files' default one.
+func (s *Service) DeactivateUserWithChoices(ctx context.Context, orgID, userID, actorID uuid.UUID, filesTo *uuid.UUID, mail MailChoice) error {
+	switch mail.Mode {
+	case "", "forward", "keep", "close":
+	default:
+		return errBadMailMode
+	}
+	if mail.To != nil {
+		if *mail.To == userID {
+			return errBadMailTo
+		}
+		if err := requireActiveInOrg(ctx, s.db, orgID, *mail.To); err != nil {
+			if errors.Is(err, apperrors.ErrNotFound) {
+				return errBadMailTo
+			}
+			return err
+		}
+	}
 	if filesTo != nil {
 		if *filesTo == userID {
 			return errBadFilesTo
@@ -215,10 +302,10 @@ func (s *Service) DeactivateUserHandingOver(ctx context.Context, orgID, userID, 
 		}
 	}
 	if s.leaverFiles == nil {
-		return s.deactivateUser(ctx, orgID, userID, nil)
+		return s.deactivateUser(ctx, orgID, userID, actorID, mail, nil)
 	}
 	var after func(context.Context)
-	err := s.deactivateUser(ctx, orgID, userID, func(tx pgx.Tx) error {
+	err := s.deactivateUser(ctx, orgID, userID, actorID, mail, func(tx pgx.Tx) error {
 		var receiver uuid.UUID
 		if filesTo != nil {
 			// The receiver stays active until the hand-over commits.
@@ -255,4 +342,29 @@ func (s *Service) DeactivateUserHandingOver(ctx context.Context, orgID, userID, 
 		after(context.WithoutCancel(ctx))
 	}
 	return nil
+}
+
+// mailReceiver is who reads a leaver's mail: mail.To, held active until the
+// deactivation commits, or the Drive files' default receiver; nobody for
+// "close", or when nobody deactivates them through the members screen
+// (actorID uuid.Nil).
+func mailReceiver(ctx context.Context, tx pgx.Tx, orgID, userID, actorID uuid.UUID, mail MailChoice) (uuid.UUID, error) {
+	if mail.Mode == "close" || actorID == uuid.Nil {
+		return uuid.Nil, nil
+	}
+	if mail.To == nil {
+		return leaverReceiver(ctx, tx, orgID, userID, actorID)
+	}
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `
+		SELECT id FROM users
+		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL AND COALESCE(is_active, true)
+		FOR SHARE`, *mail.To, orgID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, errBadMailTo
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("check the mail's receiver: %w", err)
+	}
+	return id, nil
 }

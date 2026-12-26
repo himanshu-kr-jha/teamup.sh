@@ -18,7 +18,7 @@ import { tasksApi } from '@/shared/api/client';
 export function useOrganizationAccess(): { allowed: boolean; resolved: boolean } {
   const { user } = useAuth();
   // Anybody whose role lets them change something here.
-  const isAdmin = [PERMS.orgSettings, PERMS.members, PERMS.roles, PERMS.teams, PERMS.notesSettings, PERMS.leaveApprove, PERMS.storage, PERMS.mail].some((p) =>
+  const isAdmin = [PERMS.orgSettings, PERMS.members, PERMS.roles, PERMS.teams, PERMS.notesSettings, PERMS.leaveApprove, PERMS.storage, PERMS.mail, PERMS.mailAccess].some((p) =>
     can(user, p)
   );
 

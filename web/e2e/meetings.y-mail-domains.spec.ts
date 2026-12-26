@@ -94,6 +94,16 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     mia = await apiAs(MIA);
   });
 
+  // MD-22 points the mail host somewhere wrong; whatever happens in it, the host is put back as the specs after it
+  // expect, the right address alone.
+  let hostChanged = false;
+  test.afterEach(async () => {
+    if (!hostChanged) return;
+    hostChanged = false;
+    await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
+    await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
+  });
+
   test.afterAll(async () => {
     // Leave the server as other specs expect it: no relay, no noreply@, no domain.
     await mia.put('/mail/admin/noreply', { on: false }).catch(() => undefined);
@@ -175,6 +185,11 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
   });
 
   test('MD-22: a red check shows what was expected, what was found and how to fix it; a DKIM key wraps at 375 pixels', async ({ as }) => {
+    // Records are only ever added, so the right A record another mail spec published earlier in the run would
+    // still be there beside the wrong one, and the host check would stay green: the host's records go first.
+    const forget = await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
+    if (!forget.ok) throw new Error(`fakedns: ${forget.status} ${await forget.text()}`);
+    hostChanged = true;
     await dns({ type: 'A', name: MAIL_HOST, values: ['198.51.100.7'] });
     const { page } = await as(MIA, { phone: 'android', width: 375, height: 812 });
     await openMail(page);

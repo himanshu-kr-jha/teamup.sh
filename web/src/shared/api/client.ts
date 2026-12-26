@@ -413,8 +413,9 @@ export const orgApi = {
   removeAvatar: (id: string) => api.delete(`/users/${id}/avatar`),
   // Deactivating somebody hands their Drive files to filesTo, or without one to
   // their nearest manager (or, with none, to whoever deactivates them).
-  deactivateUser: (id: string, filesTo?: string) =>
-    api.delete(`/users/${id}`, { params: filesTo ? { filesTo } : undefined }),
+  // A person with a mailbox also says what happens to their mail: mail=forward|keep|close and, for the first two, mailTo.
+  deactivateUser: (id: string, filesTo?: string, mail?: { mail: 'forward' | 'keep' | 'close'; mailTo?: string }) =>
+    api.delete(`/users/${id}`, { params: filesTo || mail ? { ...(filesTo ? { filesTo } : {}), ...(mail ?? {}) } : undefined }),
   // What deactivating somebody would hand over from their Drive, to whom by
   // default, and who could receive it with what they use.
   userHandover: (id: string) =>
@@ -422,7 +423,9 @@ export const orgApi = {
       defaultReceiverId: string;
       fileCount: number;
       bytes: number;
-      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null }[];
+      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null; hasMailbox?: boolean }[];
+      /** Present once TeamUp Mail is installed: whether they have a mailbox; their mail goes to defaultReceiverId by default. */
+      mail?: { hasMailbox: boolean };
     }>(`/users/${id}/handover`),
   /** Ends their sessions; the password in the response is never visible again. */
   resetPassword: (id: string) => api.post<{ temporaryPassword: string }>(`/users/${id}/reset-password`),

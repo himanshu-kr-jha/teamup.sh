@@ -68,6 +68,14 @@
     @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
+  /*
+   * Every radio button looks the same, light and dark: a thin ring, filled
+   * with the primary colour when chosen. The browser's own is a heavy grey
+   * disc in the dark.
+   */
+  input[type='radio'] {
+    @apply h-4 w-4 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground/60 bg-background transition-[border-width,border-color] checked:border-[5px] checked:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50;
+  }
 }
 
 @layer utilities {

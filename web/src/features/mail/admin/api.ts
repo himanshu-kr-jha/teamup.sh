@@ -1,6 +1,7 @@
 import { api } from '@/shared/api/client';
 import type { DnsCheck } from './checks';
 import type { GrantInput, GrantRole } from '../shared';
+import type { AccessEntry } from '../access';
 
 /** GET /mail/admin/settings. */
 export interface MailSettings {
@@ -87,7 +88,27 @@ export const mailAdminApi = {
   teamAddresses: async () => listOf<TeamAddress>((await api.get('/mail/admin/team-addresses')).data, 'teamAddresses'),
   makeTeamAddress: (data: { address: string; localPart: string; domainId: string; teamId: string }) => api.post<TeamAddress>('/mail/admin/team-addresses', data),
   removeTeamAddress: (id: string) => api.delete(`/mail/admin/team-addresses/${id}`),
+  /** Opens somebody's mailbox for reading; `hours` is 1 to 168. The mailbox then shows in Mail's list of boxes until `until`. */
+  openAccess: (data: { userId: string; reason: string; hours: number }) =>
+    api.post<{ sessionId: string; mailboxId: string; until: string }>('/mail/access', data),
+  /** Every opening and what was read in it, newest first. */
+  accessLog: async () => listOf<AccessEntry>((await api.get('/mail/access/log')).data, 'entries'),
+  /** Everybody whose mailbox may be opened: everybody else with a mailbox but the owner, leavers marked. */
+  accessPeople: async () => listOf<AccessPerson>((await api.get('/mail/access/people')).data, 'people'),
+  /** Ends a running opening now; the owner and anybody who may read somebody else's mail may end any. */
+  endAccess: (sessionId: string) => api.post(`/mail/access/${sessionId}/end`),
 };
+
+/** Somebody whose mailbox may be opened. */
+export interface AccessPerson {
+  userId: string;
+  name: string;
+  address: string;
+  /** They have been deactivated. */
+  left: boolean;
+}
+
+export const ACCESS_PEOPLE_KEY = ['mail', 'access', 'people'] as const;
 
 /** A list the server may send bare or wrapped in an object under `key`. */
 export function listOf<T>(data: unknown, key: string): T[] {
@@ -135,6 +156,8 @@ export interface TeamAddress {
 export const SHARED_KEY = ['mail', 'admin', 'shared'] as const;
 export const ALIASES_KEY = ['mail', 'admin', 'aliases'] as const;
 export const TEAM_ADDRESSES_KEY = ['mail', 'admin', 'team-addresses'] as const;
+
+export const ACCESS_LOG_KEY = ['mail', 'access', 'log'] as const;
 
 export const MAIL_SETTINGS_KEY = ['mail', 'settings'] as const;
 export const MAIL_DOMAINS_KEY = ['mail', 'domains'] as const;

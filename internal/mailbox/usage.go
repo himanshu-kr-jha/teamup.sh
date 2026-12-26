@@ -191,8 +191,9 @@ func (s *Service) RefreshAddresses(ctx context.Context, addresses []string) erro
 }
 
 // Run is the mailboxes' background work until ctx ends: the quotas every 10
-// minutes; the usage, the mailing lists (aliases and team addresses) and the
-// automatic replies of leave that ended every hour.
+// minutes; the usage, the mailing lists (aliases and team addresses), the
+// automatic replies of leave that ended and leavers' forwards whose 30 days
+// are over every hour.
 func (s *Service) Run(ctx context.Context) {
 	if !s.Installed() {
 		return
@@ -218,6 +219,9 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if err := s.MoveOnLeaveReplies(ctx); err != nil {
 				s.logger.Warn().Err(err).Msg("mail: could not move automatic replies on from leave that ended")
+			}
+			if err := s.SweepLeavers(ctx); err != nil {
+				s.logger.Warn().Err(err).Msg("mail: could not end leavers' forwards whose 30 days are over")
 			}
 		}
 	}

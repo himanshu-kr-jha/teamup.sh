@@ -30,8 +30,16 @@ export interface MailBox {
   /** Its address or name, when the server says it. */
   name?: string;
   address?: string;
-  /** "shared" for a shared inbox the person was given, "personal" for their own mailbox. */
-  kind?: 'personal' | 'shared';
+  /**
+   * "shared" for a shared inbox the person was given, "personal" for their own mailbox, "access" for somebody's
+   * mailbox opened for reading with a reason (until `until`), "left" for the mailbox of somebody who has left,
+   * read-only for the person it was given to. For the last two `name` is the person's name.
+   */
+  kind?: 'personal' | 'shared' | 'access' | 'left';
+  /** When an opened mailbox closes again, as an ISO time. */
+  until?: string;
+  /** The opening of an "access" mailbox, which End now ends. */
+  sessionId?: string;
   /** What a shared inbox lets the person do. */
   role?: GrantRole;
   /** Whether the person switched on notifications for a shared inbox. */

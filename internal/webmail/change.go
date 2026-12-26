@@ -108,8 +108,17 @@ func (s *Service) resolve(ctx context.Context, accountID string, byRole map[stri
 
 // SetRead marks messages read or unread, and answers how many changed.
 func (s *Service) SetRead(ctx context.Context, orgID, userID, boxID uuid.UUID, sel Selection, read bool) (int, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
+		return 0, err
+	}
+	change := "unread"
+	if read {
+		change = "read"
+	}
+	// A receiver's change to a leaver's mailbox is in the trail first.
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessChanged,
+		map[string]any{"change": change, "ids": sel.IDs, "threadIds": sel.ThreadIDs}); err != nil {
 		return 0, err
 	}
 	byRole, err := s.folders(ctx, o.EngineID)
@@ -177,8 +186,12 @@ func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel 
 	default:
 		return nil, apperrors.New(apperrors.CodeBadRequest, SentenceBadTarget)
 	}
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessChanged,
+		map[string]any{"change": "move:" + to, "ids": sel.IDs, "threadIds": sel.ThreadIDs}); err != nil {
 		return nil, err
 	}
 	byRole, err := s.folders(ctx, o.EngineID)
@@ -234,8 +247,15 @@ func (s *Service) Restore(ctx context.Context, orgID, userID, boxID uuid.UUID, i
 	if err := checkSize(len(items)); err != nil {
 		return 0, err
 	}
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
+		return 0, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessChanged, map[string]any{"change": "restore", "ids": ids}); err != nil {
 		return 0, err
 	}
 	patches := map[string]map[string]any{}
