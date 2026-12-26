@@ -47,7 +47,7 @@ function Entry({ e }: { e: AccessEntry }) {
         <ul className="space-y-0.5 border-l-2 border-border pl-3 text-xs">
           {e.actions.map((a, i) => (
             <li key={`${a.at}-${i}`} className="break-anywhere">
-              <span className="text-muted-foreground">{a.kind === 'read' ? 'Read' : 'Downloaded'}</span> {a.what || 'Untitled'}
+              <span className="text-muted-foreground">{a.kind === 'read' ? 'Read' : a.kind === 'searched' ? 'Searched for' : 'Downloaded'}</span> {a.what || 'Untitled'}
             </li>
           ))}
         </ul>

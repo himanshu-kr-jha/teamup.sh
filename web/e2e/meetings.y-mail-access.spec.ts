@@ -309,7 +309,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(choice(dialog, /^Forward new mail to /)).toBeChecked();
     await expect(choice(dialog, /^Forward new mail to /)).toHaveAccessibleName(forwardName);
     await expect(choice(dialog, /^Keep receiving, read-only for /)).not.toBeChecked();
-    await expect(choice(dialog, /^Keep receiving, read-only for /)).toHaveAccessibleName(new RegExp(`^Keep receiving, read-only for ${escape(LEO.name)}$`));
+    await expect(choice(dialog, /^Keep receiving, read-only for /)).toHaveAccessibleName(new RegExp(`^Keep receiving, read-only for ${escape(MONA.name)}$`));
     await expect(choice(dialog, /^Stop receiving$/)).not.toBeChecked();
     await shot(admin.page, 'laptop-light-deactivate');
     await dialog.getByRole('button', { name: 'Deactivate', exact: true }).click();

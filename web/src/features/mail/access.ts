@@ -79,8 +79,8 @@ export function untilWords(until: string | undefined, now: Date = new Date()): s
 
 /** One thing done in an opened mailbox, as the audit list gives it. */
 export interface AccessAction {
-  kind: 'read' | 'downloaded';
-  /** The conversation's subject, or the attachment's name. */
+  kind: 'read' | 'searched' | 'downloaded';
+  /** The conversation's subject, what was searched for, or the attachment's name. */
   what: string;
   at: string;
 }
@@ -102,12 +102,17 @@ function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** "3 conversations read, 1 attachment downloaded", or "Nothing read" when the box was opened and left alone. */
+/** "3 conversations read, 1 search, 1 attachment downloaded", or "Nothing read" when the box was opened and left alone. */
 export function actionsSummary(actions: AccessAction[]): string {
   const read = actions.filter((a) => a.kind === 'read').length;
+  const searched = actions.filter((a) => a.kind === 'searched').length;
   const got = actions.filter((a) => a.kind === 'downloaded').length;
-  if (read === 0 && got === 0) return 'Nothing read';
-  return [read > 0 && `${count(read, 'conversation', 'conversations')} read`, got > 0 && `${count(got, 'attachment', 'attachments')} downloaded`]
+  if (read === 0 && searched === 0 && got === 0) return 'Nothing read';
+  return [
+    read > 0 && `${count(read, 'conversation', 'conversations')} read`,
+    searched > 0 && count(searched, 'search', 'searches'),
+    got > 0 && `${count(got, 'attachment', 'attachments')} downloaded`,
+  ]
     .filter(Boolean)
     .join(', ');
 }
