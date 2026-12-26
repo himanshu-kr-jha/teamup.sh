@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
+
+	"github.com/teamup/teamup/internal/pgtypes"
 )
 
 // DefaultDBMaxConns is how many PostgreSQL connections one server holds.
@@ -120,5 +122,8 @@ func databasePoolConfig(dsn string, maxConns int) (*pgxpool.Config, error) {
 	if cfg.MaxConnIdleTime == 0 {
 		cfg.MaxConnIdleTime = 30 * time.Minute
 	}
+	// Ids are sent to PostgreSQL as bytes, not formatted as text and parsed
+	// back, which made lists of ids the largest single cost of the server.
+	cfg.AfterConnect = pgtypes.AfterConnect(cfg.AfterConnect)
 	return cfg, nil
 }
