@@ -31,6 +31,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/teamup/teamup/internal/pgtypes"
 )
 
 // EnvDatabaseURL names the environment variable holding the DSN of a migrated
@@ -151,6 +153,8 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	// that is more than the test server's 100, and a package that connected
 	// last failed with "too many clients". Six each is plenty for any test.
 	poolCfg.MaxConns = 6
+	// Tests send values exactly as the server does.
+	poolCfg.AfterConnect = pgtypes.AfterConnect(poolCfg.AfterConnect)
 
 	p, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
