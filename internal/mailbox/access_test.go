@@ -494,10 +494,10 @@ func TestAccessIsReadOnly(t *testing.T) {
 		body         any
 	}{
 		{http.MethodPost, box + "/messages/flags", map[string]any{"ids": []string{e.ID}, "read": true}},
-		{http.MethodPost, box + "/messages/flags", map[string]any{"ids": []string{e.ID}, "flagged": true}},
+		{http.MethodPost, box + "/messages/flags", map[string]any{"ids": []string{e.ID}, "read": false}},
 		{http.MethodPost, box + "/messages/move", map[string]any{"ids": []string{e.ID}, "to": "trash"}},
 		{http.MethodPost, box + "/messages/move", map[string]any{"ids": []string{e.ID}, "to": "archive"}},
-		{http.MethodPost, box + "/messages/restore", map[string]any{"ids": []string{e.ID}}},
+		{http.MethodPost, box + "/messages/restore", map[string]any{"items": []map[string]any{{"id": e.ID, "mailboxIds": []string{"a"}}}}},
 		{http.MethodPost, box + "/trash/empty", nil},
 		{http.MethodPost, box + "/threads/" + e.ThreadID + "/handled", map[string]any{"handled": true}},
 		{http.MethodGet, box + "/compose?reply=" + e.ID + "&mode=reply", nil},
