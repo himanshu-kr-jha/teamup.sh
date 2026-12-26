@@ -181,6 +181,11 @@ Found while building stage 6, against v1.3.1 (24 December 2026, tried by hand on
 - A JMAP email id stays the same when the message moves between folders (moved to Archive by hand, the task's link then said `archive` with the same conversation), so `task_mail_sources.email_id` finds the message after a move; the Message-ID is kept beside it in case a mail app copies rather than moves.
 - `Blob/lookup` answers the part blobs of a message that is the account's, as stage 4 found for drafts, so the stage 6 routes check every ticked attachment with it.
 
+Found while building stage 7, against v1.3.1 (26 December 2026, tried by hand on test slot 6):
+
+- JMAP `Email/set` has no way to give a body part a `method` parameter on its Content-Type, which iMIP needs (`text/calendar; method=REPLY`), so TeamUp writes an invitation or a `REPLY` as a whole message itself (`mail.Compose`), uploads it, makes it a message of the account in Sent with `Email/import`, and submits that with the address's identity; the engine signs it with both of the domain's DKIM keys, as a draft sent from stage 4.
+- A message taken over SMTP that is `multipart/alternative` (text, then `text/calendar`) inside `multipart/mixed` with an `invite.ics` attachment comes back over JMAP with the calendar part and `invite.ics` both in `attachments`, the calendar part with no name.
+
 ## Overall design
 ### The pieces
 
@@ -1177,6 +1182,25 @@ ALTER TABLE meeting_series_guest_invites ADD COLUMN responded_at TIMESTAMPTZ;
 - **Invitations to outside guests**, for an organization with mailboxes on: `InviteGuests` sends the invitation from the organizer's own address through Stalwart (as the organizer's account), with `ORGANIZER` the organizer's address, rather than from `noreply@`; a guest's Accept or Decline arrives in the organizer's mailbox as an iMIP `REPLY`, which TeamUp reads on delivery and records on the guest's row, and the meeting's guest list shows "Accepted", "Declined" or "No answer yet".
   The reply message stays in the organizer's mailbox.
 - Organizations without mailboxes keep today's guest invitations through `internal/mail`, unchanged.
+
+Settled while building (26 December 2026):
+
+- The routes and shapes are in `internal/webmail/API-stage7.md`: a message's `invite`, `POST /api/mail/invites/:id/answer`, the calendar's items with source `mail`, and the guest list's `response` and `respondedAt`.
+- The invitation's row is the calendar event: `mail_calendar_invites` keeps the title, the place, the description, the times, whether it lasts whole days, the zone it repeats in, its `RRULE` and `EXDATE`s, the mailbox it arrived in and the address it was sent to, and when a `CANCEL` took it off; the spec's `event_id` is left out, as there is no other event for it to point at.
+- The calendar shows each invitation as an item with source `mail`, state words "Invited", "Accepted", "Maybe" and "Declined"; only an accepted one counts in availability and in a meeting's conflicts ("busy once accepted" read strictly: Maybe does not take the time).
+- A repeating invitation is expanded on every read from its `RRULE` in its own zone (with `github.com/teambition/rrule-go`, which `github.com/emersion/go-ical` brings), less its `EXDATE`s, at most 200 occurrences a read; one occurrence moved on its own (a `VEVENT` with a `RECURRENCE-ID`) is not shown in v1, and a `CANCEL` of one occurrence becomes an `EXDATE`.
+- An event of whole days is placed from midnight on the recipient's own clock (their time zone in TeamUp), so it covers their days.
+- A time in a zone the system does not know by name is read in the Windows zone names Outlook writes (a short list of the common ones), and failing that at the fixed offset the calendar's own `VTIMEZONE` gives.
+- `SEQUENCE`: a higher one replaces what is kept; an equal one refreshes the details; a lower one changes nothing; after a `CANCEL`, only a higher one brings the event back. A new time with a higher `SEQUENCE` clears the person's answer, which was to the old time, as Google Calendar does.
+- A `REQUEST` or `CANCEL` is taken only from the organizer the invitation first named, so somebody else's message naming the same `UID` changes nothing; one the person organizes themself is not put on their calendar.
+- Never read for an invitation: spam (the engine's `message-ingest.spam`), a message in Junk or Trash, and a message whose top Authentication-Results header says `dmarc=fail`.
+- Shared inboxes: an invitation to a shared inbox (`orders@`) is put on nobody's calendar, and its card shows the event without Accept, Maybe and Decline; a guest's `REPLY` is only ever matched in a person's own mailbox.
+- Answering: the `REPLY` goes from the address the invitation was sent to when it is one of the mailbox's, otherwise its main address; it names only that attendee, with the same `UID` and `SEQUENCE`; its subject is "Accepted: ", "Tentative: " or "Declined: " and the title; it is kept in Sent.
+- The daily cap counts both a `REPLY` and a guest's invitation from the organizer's address, as they are messages from the person's address; a `REPLY` at the cap is refused with the cap's sentence, while a guest's invitation at the cap (or with the engine away) goes as before, through noreply@ or the setup wizard's mail server, so a guest is never left uninvited.
+- A guest's invitation from the organizer's address is from the organizer's name alone ("Olga Organizer", not "Olga Organizer via Acme"), with no Reply-To, and `ORGANIZER` is the organizer's main mail address; the meeting's `UID` stays `<meeting id>@<TeamUp's host>` (the series' id for a recurring meeting) whichever way it goes.
+- A guest's `REPLY` is recorded when the `UID` is one of those of a meeting or series the mailbox's owner organizes in their organization, the `REPLY`'s `ORGANIZER` is one of the mailbox's addresses, and its `ATTENDEE` is the address the message came from and one invited to the meeting; an unknown `UID`, somebody else's mailbox, or an address not invited changes nothing; the reply stays in the organizer's mailbox.
+- `GuestLink.mailConfigured` is also true when the organizer can send from their own address.
+- The guest list's `response` is the stored word (`accepted`, `declined`, `tentative`), shown as "Accepted", "Declined", "Maybe" or "No answer yet".
 
 ### Acceptance criteria
 

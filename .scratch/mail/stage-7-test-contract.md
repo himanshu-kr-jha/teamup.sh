@@ -1,6 +1,6 @@
 # Mail stage 7: the test contract
 
-Status: tests not yet written.
+Status: tests written and the code built to them (26 December 2026); the Go tests and the e2e spec run on CI. MC-1 to MC-5 also tried by hand on test slot 6 against the built server, the real engine and Mailpit.
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "7. Calendar invitations by mail (stage 7)", criteria MC-1 to MC-7.
 
@@ -34,6 +34,7 @@ The `REPLY`s are checked with `github.com/emersion/go-ical`, which the tests add
 - `calendar` events made from mail carry `source` `mail` and the invitation's id; their state words: "Invited", "Accepted", "Maybe", "Declined".
 - The guest list's words: "Accepted", "Declined", "Maybe", "No answer yet".
 - The guest-invite answer JSON (`GuestInvite`) gains `"response"` and `"respondedAt"`.
+- The answer route is `POST /api/mail/invites/:id/answer`, and the rest of the shapes are in `internal/webmail/API-stage7.md`.
 
 ## UI: test ids, labels and words
 
