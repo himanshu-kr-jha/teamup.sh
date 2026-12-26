@@ -45,6 +45,8 @@ process.env.TZ_E2E_CHOSEN = process.env.TZ;
 
 export default defineConfig({
   testDir: './e2e',
+  // e2e/shards.test.mjs is a vitest file (make test-web runs it), not a browser spec.
+  testIgnore: '**/*.test.mjs',
   globalSetup: './e2e/global-setup.ts',
   // The specs share one seeded organization and some of them change it, so they
   // run one after another, in file order.
