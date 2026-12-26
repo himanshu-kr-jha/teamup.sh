@@ -63,7 +63,7 @@ test.describe('word suggestions', () => {
     await page.keyboard.type('.');
     await expect(box(page)).toHaveValue(/share\.$/i);
     // Ctrl+Z takes it back, as any typing.
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(box(page)).not.toHaveValue(/share\.$/i);
     await box(page).fill('');
 

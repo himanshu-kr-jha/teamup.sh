@@ -687,7 +687,9 @@ func (h *Handler) DeleteMessage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.DeleteMessage(c.Request.Context(), messageID, cl.UserID); err != nil {
+	// Organization admins may delete a feed's messages anywhere.
+	isOrgAdmin := auth.GetUserFromContext(c).Can(auth.PermChannelsAll)
+	if err := h.service.DeleteMessageAs(c.Request.Context(), messageID, cl.UserID, isOrgAdmin); err != nil {
 		httpx.Error(c, err, "failed to delete message")
 		return
 	}

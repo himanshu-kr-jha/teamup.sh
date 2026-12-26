@@ -456,6 +456,26 @@ func (s *Service) IsChannelMember(ctx context.Context, orgID, channelID, userID 
 // work the caller should not wait on, and none of it affects whether the call
 // was created.
 func (s *Service) Ring(ctx context.Context, call *Call, callerID, callerName string, invitees []uuid.UUID) {
+	s.ring(ctx, call, callerID, callerName, invitees)
+}
+
+// RingInBackground is Ring off the request, counted among the ringers so that
+// Close waits for it. It is counted here, before the goroutine starts, so a
+// Close that follows the request never sees the count go up under its Wait.
+func (s *Service) RingInBackground(ctx context.Context, call *Call, callerID, callerName string, invitees []uuid.UUID) {
+	select {
+	case <-s.ringStop:
+		return
+	default:
+	}
+	s.ringers.Add(1)
+	go func() {
+		defer s.ringers.Done()
+		s.ring(ctx, call, callerID, callerName, invitees)
+	}()
+}
+
+func (s *Service) ring(ctx context.Context, call *Call, callerID, callerName string, invitees []uuid.UUID) {
 	// The list arrives from a request body — the create-call handler passes on
 	// whatever ids it was given — so it is resolved against the call's own
 	// organization first. A ring carries a LiveKit token, and a token issued to

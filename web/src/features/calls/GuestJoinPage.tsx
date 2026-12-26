@@ -485,9 +485,10 @@ function GuestRecording({ meeting, children }: { meeting: GuestMeeting | undefin
  * The meeting's name in the bar. A rename reaches a guest as a packet the
  * server sends into the room (a guest has no socket); after a reconnect the
  * name is read again, so a rename made while the connection was down is caught
- * up.
+ * up. LiveKit can come back from a drop without emitting Reconnected (a browser test, 25
+ * December), so the browser coming back online reads it too.
  */
-function GuestTitle({ link, initial }: { link: string; initial: string }) {
+export function GuestTitle({ link, initial }: { link: string; initial: string }) {
   const room = useRoomContext();
   const [title, setTitle] = useState(initial);
   useEffect(() => {
@@ -506,10 +507,12 @@ function GuestTitle({ link, initial }: { link: string; initial: string }) {
     };
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.Reconnected, onReconnected);
+    window.addEventListener("online", onReconnected);
     return () => {
       live = false;
       room.off(RoomEvent.DataReceived, onData);
       room.off(RoomEvent.Reconnected, onReconnected);
+      window.removeEventListener("online", onReconnected);
     };
   }, [room, link]);
   return <>{title}</>;

@@ -34,7 +34,7 @@ func (s *Service) BitbucketEvent(ctx context.Context, hookKey, event, delivery, 
 			return nil
 		}
 	}
-	if err := s.bitbucketDispatch(ctx, c, event, body); err != nil {
+	if err := s.bitbucketDispatch(withDelivery(ctx, c.Provider, delivery, body), c, event, body); err != nil {
 		if delivery != "" {
 			_, _ = s.db.Exec(ctx, `DELETE FROM code_deliveries WHERE connection_id = $1 AND delivery_id = $2`, c.ID, delivery)
 		}
@@ -135,6 +135,22 @@ func (s *Service) onBitbucketPull(ctx context.Context, c *connection, action str
 		}
 	}
 
+	info := e.PullRequest.info()
+	switch action {
+	case "created":
+		s.publishPull(ctx, c, pr, info, "pull.opened", "")
+	case "updated":
+		if len(added) > 0 && pr.state == "open" {
+			s.publishPull(ctx, c, pr, info, "pull.review_requested", added[0].name())
+		} else {
+			s.publishPull(ctx, c, pr, info, "pull.updated", e.Actor.name())
+		}
+	case "fulfilled":
+		s.publishPull(ctx, c, pr, info, "pull.merged", e.Actor.name())
+	case "rejected":
+		s.publishPull(ctx, c, pr, info, "pull.closed", e.Actor.name())
+	}
+
 	switch action {
 	case "created":
 		to := "in_progress"
@@ -164,6 +180,9 @@ func (s *Service) onBitbucketPull(ctx context.Context, c *connection, action str
 		}
 		if err := s.setReviewer(ctx, c.OrgID, pr, who.name(), who.UUID, state); err != nil {
 			return err
+		}
+		if event := reviewEvents[state]; event != "" {
+			s.publishPull(ctx, c, pr, info, event, who.name())
 		}
 		if who.UUID == e.PullRequest.Author.UUID || (state != "approved" && state != "changes_requested") {
 			return nil
@@ -234,13 +253,22 @@ func splitAuthor(raw string) (name, email string) {
 
 func (s *Service) onBitbucketPush(ctx context.Context, c *connection, body []byte) error {
 	var e struct {
-		Repository bbRepo `json:"repository"`
+		Repository bbRepo    `json:"repository"`
+		Actor      bbAccount `json:"actor"`
 		Push       struct {
 			Changes []struct {
 				New *struct {
-					Type string `json:"type"`
-					Name string `json:"name"`
+					Type   string `json:"type"`
+					Name   string `json:"name"`
+					Target struct {
+						Hash string `json:"hash"`
+					} `json:"target"`
 				} `json:"new"`
+				Links struct {
+					HTML struct {
+						Href string `json:"href"`
+					} `json:"html"`
+				} `json:"links"`
 				Commits []struct {
 					Hash    string    `json:"hash"`
 					Message string    `json:"message"`
@@ -270,6 +298,10 @@ func (s *Service) onBitbucketPush(ctx context.Context, c *connection, body []byt
 		if err := s.storeCommits(ctx, c, e.Repository.info(), ch.New.Name, commits); err != nil {
 			return err
 		}
+		if e.Repository.isMainBranch(ch.New.Name) {
+			s.publishPush(ctx, c, e.Repository.info(), pushed{branch: ch.New.Name, commit: ch.New.Target.Hash,
+				url: ch.Links.HTML.Href, by: e.Actor.name(), commits: commits})
+		}
 	}
 	return nil
 }
@@ -281,6 +313,11 @@ func (s *Service) onBitbucketStatus(ctx context.Context, c *connection, body []b
 		CommitStatus struct {
 			State   string `json:"state"`
 			Refname string `json:"refname"`
+			Name    string `json:"name"`
+			URL     string `json:"url"`
+			Commit  struct {
+				Hash string `json:"hash"`
+			} `json:"commit"`
 		} `json:"commit_status"`
 		Repository bbRepo `json:"repository"`
 	}
@@ -313,10 +350,14 @@ func (s *Service) onBitbucketStatus(ctx context.Context, c *connection, body []b
 		}
 	}
 	rows.Close()
+	ci := ciResult{name: e.CommitStatus.Name, event: commitStatusEvents[e.CommitStatus.State], commit: e.CommitStatus.Commit.Hash,
+		branch: e.CommitStatus.Refname, checks: result, url: e.CommitStatus.URL}
+	defer func() { s.publishCI(ctx, c, repoID, e.Repository.FullName, ci) }()
 	for _, f := range prs {
 		if _, err := s.db.Exec(ctx, `UPDATE code_pull_requests SET checks = $2, updated_at = NOW() WHERE id = $1`, f.pr.id, result); err != nil {
 			return err
 		}
+		ci.pulls = append(ci.pulls, ciPull{id: f.pr.id, url: e.CommitStatus.URL})
 		if result == "failing" && f.before != "failing" {
 			pr := f.pr
 			s.tell(ctx, c.OrgID, pr.authorID, "code.checks_failed", "A build failed on your pull request",

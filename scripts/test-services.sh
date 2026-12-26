@@ -19,7 +19,7 @@
 # while the server starts; 55470, before, sometimes could, for minutes.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck disable=SC1091
 . "$ROOT/web/e2e/test-services.env"
 
@@ -53,15 +53,36 @@ running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "tr
 exists() { docker inspect "$1" >/dev/null 2>&1; }
 
 # Starts a stopped container, or creates it with the arguments given.
+#
+# A host port it publishes can be taken for a moment: on Linux, slot 0's ports
+# sit in the range outgoing connections are given, and on a CI runner one
+# passing through held 55464 just as LiveKit started ("failed to bind"), which
+# failed the whole run before a test. That is waited out, about half a minute
+# at most; the container made is started again rather than made twice. A port
+# that stays taken, or any other failure, ends the run and says why.
 ensure() {
   local name="$1"; shift
+  local attempt out
   if running "$name"; then
     say "  $name already running"
-  elif exists "$name"; then
-    docker start "$name" >/dev/null && say "  $name started"
-  else
-    docker run -d --name "$name" "$@" >/dev/null && say "  $name created"
+    return 0
   fi
+  for attempt in 1 2 3 4 5 6; do
+    if exists "$name"; then
+      out="$(docker start "$name" 2>&1 >/dev/null)" && { say "  $name started"; return 0; }
+    else
+      out="$(docker run -d --name "$name" "$@" 2>&1 >/dev/null)" && { say "  $name created"; return 0; }
+    fi
+    case "$out" in
+      *"address already in use"* | *"port is already allocated"* | *"failed to bind"*) ;;
+      *) say "$name could not start: $out" >&2; exit 1 ;;
+    esac
+    [ "$attempt" -lt 6 ] || break
+    say "  $name: a port it publishes is taken; trying again"
+    sleep $((attempt * 2))
+  done
+  say "$name could not start: a port it publishes stays taken (see who holds it with lsof -i or ss -ltnup): $out" >&2
+  exit 1
 }
 
 livekit_config() {
@@ -149,18 +170,31 @@ wait_for_postgres() {
 # packages' pools, the servers some tests start and the migration tests' own
 # databases together went past Postgres's default of 100 connections: whichever
 # test connected last failed with "too many clients already". The test server
-# allows more. A container made before this keeps its old limit until it is
-# raised here and restarted, which up does under the test services' lock.
+# allows more.
+#
+# It also never waits for the disk. Every DROP DATABASE waits for a checkpoint,
+# and with each package cloning and dropping databases at once, on a busy
+# machine, one checkpoint spent 177 s in fsync on 4 December and three packages
+# ran out of go test's ten minutes behind it. A test database that a crash loses
+# is no loss; queries behave the same either way.
+#
+# A container made before this keeps its old settings until they are set here
+# and it is restarted, which up does under the test services' lock.
 PG_MAX_CONNECTIONS=400
-enough_connections() {
+PG_SETTINGS=(-c max_connections="$PG_MAX_CONNECTIONS" -c fsync=off -c synchronous_commit=off -c full_page_writes=off)
+pg_settings() {
   wait_for_postgres
-  local now
-  now="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW max_connections')"
-  if [ "${now:-0}" -lt "$PG_MAX_CONNECTIONS" ]; then
+  local conns fsync
+  conns="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW max_connections')"
+  fsync="$(docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -Atqc 'SHOW fsync')"
+  if [ "${conns:-0}" -lt "$PG_MAX_CONNECTIONS" ] || [ "$fsync" != "off" ]; then
     docker exec "$PREFIX-pg" psql -h 127.0.0.1 -U teamup -d postgres -q \
-      -c "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS" >/dev/null
+      -c "ALTER SYSTEM SET max_connections = $PG_MAX_CONNECTIONS" \
+      -c "ALTER SYSTEM SET fsync = off" \
+      -c "ALTER SYSTEM SET synchronous_commit = off" \
+      -c "ALTER SYSTEM SET full_page_writes = off" >/dev/null
     docker restart "$PREFIX-pg" >/dev/null
-    say "  $PREFIX-pg now allows $PG_MAX_CONNECTIONS connections (was $now)"
+    say "  $PREFIX-pg now allows $PG_MAX_CONNECTIONS connections and does not wait for the disk"
     wait_for_postgres
   fi
 }
@@ -200,8 +234,8 @@ up() {
   say "Starting the test services"
   ensure "$PREFIX-pg" -p "127.0.0.1:$E2E_PG_SERVICE_PORT:5432" \
     -e POSTGRES_USER=teamup -e POSTGRES_PASSWORD=teamup -e POSTGRES_DB=postgres "$PG_IMAGE" \
-    -c max_connections="$PG_MAX_CONNECTIONS"
-  enough_connections
+    "${PG_SETTINGS[@]}"
+  pg_settings
   ensure "$PREFIX-redis" -p "127.0.0.1:$E2E_REDIS_SERVICE_PORT:6379" "$REDIS_IMAGE"
   on_network "$PREFIX-redis"
   ensure "$PREFIX-minio" -p "127.0.0.1:$E2E_MINIO_SERVICE_PORT:9000" \
@@ -264,6 +298,9 @@ down() {
   done
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
 }
+
+# Sourced (by the tests), it only defines the functions above.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in
   up) up ;;

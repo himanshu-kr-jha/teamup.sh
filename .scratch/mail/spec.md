@@ -347,7 +347,7 @@ It is useful alone because TeamUp's own messages (invitations, reminders, leave 
 
 ### Design
 
-Migration `0074_mail_domains`:
+Migration `0080_mail_domains`:
 
 ```sql
 CREATE TABLE org_mail_settings (
@@ -513,7 +513,7 @@ UI:
 
 Backend (`internal/mailhost`, `internal/mailsetup`, `internal/mail`):
 
-- MD-1 Migration 0074 gives `mail.manage` to existing system admin roles, and a custom role gets it only when ticked.
+- MD-1 Migration 0080 gives `mail.manage` to existing system admin roles, and a custom role gets it only when ticked.
 - MD-2 Without `mail.manage`, every `/api/mail/admin/*` route answers 403; with the engine not configured, every one answers 404.
 - MD-3 Adding "Example.COM." stores `example.com`; adding `https://example.com`, `a@b.com`, `localhost` or the server's own host name is refused with 400 and a sentence.
 - MD-4 Verification succeeds only when `_teamup-verify.<domain>` has `teamup-verify=<token>` among its TXT values; another value or none leaves it unverified, and the answer says what was found.
@@ -551,7 +551,7 @@ It is useful alone (a team can run its mail on Thunderbird, Outlook or the phone
 
 ### Design
 
-Migration `0075_mailboxes`:
+Migration `0081_mailboxes`:
 
 ```sql
 CREATE TABLE mailboxes (
@@ -720,7 +720,7 @@ UI (`meetings.y-mail-mailboxes.spec.ts`):
 
 ### Design
 
-Migration `0076_mail_reading`:
+Migration `0082_mail_reading`:
 
 ```sql
 CREATE TABLE mail_notify_prefs (
@@ -936,7 +936,7 @@ UI (`meetings.y-mail-write.spec.ts`):
 
 ### Design
 
-Migration `0077_mail_shared`:
+Migration `0083_mail_shared`:
 
 ```sql
 CREATE TABLE mail_inbox_grants (
@@ -1061,7 +1061,7 @@ Settled while building (23 December 2026):
 
 ### Design
 
-Migration `0078_mail_links`:
+Migration `0084_mail_links`:
 
 ```sql
 -- A task made from a mail remembers where it came from.
@@ -1148,7 +1148,7 @@ UI (`meetings.y-mail-together.spec.ts`):
 
 ### Design
 
-Migration `0079_mail_invitations`:
+Migration `0085_mail_invitations`:
 
 ```sql
 -- An invitation that arrived by mail and was put on somebody's calendar.
@@ -1199,7 +1199,7 @@ UI (`meetings.y-mail-invites.spec.ts`):
 
 ### Design
 
-Migration `0080_mail_access`:
+Migration `0086_mail_access`:
 
 ```sql
 CREATE TABLE mail_access_sessions (
@@ -1267,7 +1267,7 @@ Backend (`internal/mailbox`, `internal/org`, `internal/audit`):
 - ML-7 After 30 days (time moved in the test) forwarding and the automatic reply stop and the manager can still read.
 - ML-8 "Stop receiving" makes Stalwart refuse new mail to the address with the sentence; the address stays reserved.
 - ML-9 The leaver's mail counts in the organization's total and not in the receiver's usage.
-- ML-10 Migration 0080 gives `mail.access` to no admin role.
+- ML-10 Migration 0086 gives `mail.access` to no admin role.
 
 UI (`meetings.y-mail-access.spec.ts`):
 
@@ -1298,18 +1298,19 @@ No Go test that needs Stalwart is ever skipped in CI, because CI fails any run w
 
 Each stage is its own PR into the long-lived branch `mail`, test-first, passing `make check`, with its own What's new entry where people see a change; `mail` reaches `main` once every stage is on it (owner decision 7), and ships from there with Mail off until the owner turns it on.
 Migration numbers follow the stage order; a stage that merges out of order takes the next free number.
+Mail's migrations were renumbered on 26 December 2026 when `main` was merged into `mail`: `main` took 0074 to 0079 (feeds and API keys) and may already be in production, so stages 1 to 6 moved from 0074-0078 to 0080-0084, and stages 7 and 8 take 0085 and 0086.
 Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over 1,500, tests not counted.
 
 | Stage | What | Migration | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | The engine (compose, test services, `mailhost`, `Apply`, outbox), mail domains, TXT proof, DNS checks, port-25 test, relay, daily recheck, `noreply@` for TeamUp's own messages, `mail.manage` | 0074 | L | |
-| 2 | Turning mailboxes on, address pattern, addresses and reserved addresses, app passwords and mail apps, the MX step, mail in the quota, limits, spam, leavers' safe default | 0075 | L | 1 |
-| 3 | Reading in TeamUp: Mail tab, folders, conversations, clean HTML, attachments, search, unread badge, live updates, notifications | 0076 | L | 2 |
+| 1 | The engine (compose, test services, `mailhost`, `Apply`, outbox), mail domains, TXT proof, DNS checks, port-25 test, relay, daily recheck, `noreply@` for TeamUp's own messages, `mail.manage` | 0080 | L | |
+| 2 | Turning mailboxes on, address pattern, addresses and reserved addresses, app passwords and mail apps, the MX step, mail in the quota, limits, spam, leavers' safe default | 0081 | L | 1 |
+| 3 | Reading in TeamUp: Mail tab, folders, conversations, clean HTML, attachments, search, unread badge, live updates, notifications | 0082 | L | 2 |
 | 4 | Writing in TeamUp: compose, reply, forward, drafts, attachments and Drive links, signature, the daily cap | none | M | 3 |
-| 5 | Shared inboxes with grants and "handled by", aliases to several people, team addresses, `noreply@`'s automatic reply | 0077 | L | 3 (4 for replying as) |
-| 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0078 | M | 3 |
-| 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0079 | M | 4 |
-| 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0080 | M | 3 (5 for read-only views) |
+| 5 | Shared inboxes with grants and "handled by", aliases to several people, team addresses, `noreply@`'s automatic reply | 0083 | L | 3 (4 for replying as) |
+| 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0084 | M | 3 |
+| 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0085 | M | 4 |
+| 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0086 | M | 3 (5 for read-only views) |
 
 Why this order:
 

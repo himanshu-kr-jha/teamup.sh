@@ -269,10 +269,22 @@ type bbAccount struct {
 func (a bbAccount) name() string { return firstNonEmpty(a.DisplayName, a.Nickname) }
 
 type bbRepo struct {
-	UUID      string  `json:"uuid"`
-	FullName  string  `json:"full_name"`
-	IsPrivate bool    `json:"is_private"`
-	Links     bbLinks `json:"links"`
+	UUID       string  `json:"uuid"`
+	FullName   string  `json:"full_name"`
+	IsPrivate  bool    `json:"is_private"`
+	Links      bbLinks `json:"links"`
+	Mainbranch *struct {
+		Name string `json:"name"`
+	} `json:"mainbranch"`
+}
+
+// isMainBranch says whether a branch is the repository's main one: as the
+// payload names it, or main or master when it does not.
+func (r bbRepo) isMainBranch(name string) bool {
+	if r.Mainbranch != nil && r.Mainbranch.Name != "" {
+		return name == r.Mainbranch.Name
+	}
+	return name == "main" || name == "master"
 }
 
 func (r bbRepo) info() repoInfo {
@@ -287,21 +299,27 @@ type bbBranch struct {
 	Branch struct {
 		Name string `json:"name"`
 	} `json:"branch"`
+	Commit struct {
+		Hash string `json:"hash"`
+	} `json:"commit"`
 }
 
 type bbPull struct {
-	ID           int         `json:"id"`
-	Title        string      `json:"title"`
-	Description  string      `json:"description"`
-	State        string      `json:"state"`
-	Draft        bool        `json:"draft"`
-	Author       bbAccount   `json:"author"`
-	Source       bbBranch    `json:"source"`
-	Destination  bbBranch    `json:"destination"`
-	Reviewers    []bbAccount `json:"reviewers"`
-	Links        bbLinks     `json:"links"`
-	CreatedOn    time.Time   `json:"created_on"`
-	UpdatedOn    time.Time   `json:"updated_on"`
+	ID          int         `json:"id"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	State       string      `json:"state"`
+	Draft       bool        `json:"draft"`
+	Author      bbAccount   `json:"author"`
+	Source      bbBranch    `json:"source"`
+	Destination bbBranch    `json:"destination"`
+	Reviewers   []bbAccount `json:"reviewers"`
+	Links       bbLinks     `json:"links"`
+	CreatedOn   time.Time   `json:"created_on"`
+	UpdatedOn   time.Time   `json:"updated_on"`
+	MergeCommit *struct {
+		Hash string `json:"hash"`
+	} `json:"merge_commit"`
 	Participants []struct {
 		User     bbAccount `json:"user"`
 		Role     string    `json:"role"`
@@ -313,7 +331,10 @@ type bbPull struct {
 func (p bbPull) info() pullInfo {
 	out := pullInfo{Number: p.ID, Title: p.Title, Body: p.Description, URL: p.Links.HTML.Href,
 		Head: p.Source.Branch.Name, Base: p.Destination.Branch.Name,
-		AuthorLogin: p.Author.name(), AuthorKey: p.Author.UUID, OpenedAt: p.CreatedOn}
+		AuthorLogin: p.Author.name(), AuthorKey: p.Author.UUID, OpenedAt: p.CreatedOn, HeadSHA: p.Source.Commit.Hash}
+	if p.MergeCommit != nil {
+		out.MergeCommit = p.MergeCommit.Hash
+	}
 	updated := p.UpdatedOn
 	switch strings.ToUpper(p.State) {
 	case "MERGED":

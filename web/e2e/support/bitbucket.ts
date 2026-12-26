@@ -98,7 +98,7 @@ export async function connectBitbucket(page: Page, bitbucket: Awaited<ReturnType
   await page.goto('/organization');
   await page.getByRole('tab', { name: 'Integrations' }).click();
   await page.getByLabel('1. Your workspace').fill('cognecto');
-  await page.getByLabel('Key').fill('e2e-key');
+  await page.getByLabel('Key', { exact: true }).fill('e2e-key');
   await page.getByLabel('Secret').fill('e2e-secret');
   bitbucket.signInAs('owner-code');
   await page.getByRole('button', { name: 'Connect Bitbucket' }).click();

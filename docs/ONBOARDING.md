@@ -118,6 +118,7 @@ cd web && npx playwright install chromium && cd ..
 
 The test services are separate from `./setup.sh`'s stack and never touch your local data.
 `scripts/test-services.sh status` says what is running and `scripts/test-services.sh down` removes them.
+The test Postgres runs with `fsync`, `synchronous_commit` and `full_page_writes` off, because on Linux its fsync is real and every `DROP DATABASE` waits on it; Docker Desktop on macOS hides that, so only Linux machines and CI feel it.
 
 Things worth knowing:
 

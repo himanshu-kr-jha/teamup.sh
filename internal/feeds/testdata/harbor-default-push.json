@@ -1,0 +1,27 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "harbor-webhook"
+  },
+  "body": {
+    "type": "PUSH_ARTIFACT",
+    "occur_at": 1798103642,
+    "operator": "robot$ci-pusher",
+    "event_data": {
+      "resources": [
+        {
+          "digest": "sha256:954b378c375d852eb3c63ab88978f640b4348b01c1b3456a024a81536dafbbf4",
+          "tag": "1.4.2",
+          "resource_url": "harbor.example.com/library/billing-api:1.4.2"
+        }
+      ],
+      "repository": {
+        "date_created": 1766400000,
+        "name": "billing-api",
+        "namespace": "library",
+        "repo_full_name": "library/billing-api",
+        "repo_type": "private"
+      }
+    }
+  }
+}

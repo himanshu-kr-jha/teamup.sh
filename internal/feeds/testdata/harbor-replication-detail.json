@@ -1,0 +1,43 @@
+{
+  "headers": {
+    "Content-Type": "application/cloudevents+json",
+    "User-Agent": "harbor-webhook"
+  },
+  "body": {
+    "specversion": "1.0",
+    "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+    "requestid": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    "source": "/projects/1/webhook/policies/8",
+    "type": "harbor.replication.status.changed",
+    "datacontenttype": "application/json",
+    "time": "2026-12-24T09:41:20Z",
+    "data": {
+      "replication": {
+        "harbor_hostname": "harbor.example.com",
+        "job_status": "Success",
+        "artifact_type": "image",
+        "authentication_type": "basic",
+        "override_mode": true,
+        "trigger_type": "EVENT_BASED",
+        "policy_creator": "admin",
+        "execution_timestamp": 1766569280,
+        "src_resource": {
+          "registry_name": "Local",
+          "endpoint": "https://harbor.example.com",
+          "namespace": "library"
+        },
+        "dest_resource": {
+          "registry_name": "dr-site",
+          "registry_type": "harbor",
+          "endpoint": "https://harbor-dr.example.com",
+          "namespace": "mirror"
+        },
+        "successful_artifact": [
+          {"type": "image", "status": "Success", "name_tag": "billing-api:1.4.2"},
+          {"type": "image", "status": "Success", "name_tag": "billing-api:latest"}
+        ]
+      }
+    },
+    "operator": "auto"
+  }
+}

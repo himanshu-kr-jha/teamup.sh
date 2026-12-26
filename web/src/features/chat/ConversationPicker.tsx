@@ -31,6 +31,8 @@ export function ConversationPicker({ chosen, onToggle }: { chosen: string[]; onT
       ((data?.data ?? []) as Array<{ id: string; name?: string; type: string }>)
         // Only administrators post announcements, so the others are not offered them.
         .filter((c) => c.type !== 'announcement' || isAdmin)
+        // Only its feed posts in a person's conversation with a feed; the server refuses anybody else.
+        .filter((c) => c.type !== 'feed')
         .filter((c) => !term || (c.name ?? '').toLowerCase().includes(term)),
     [data, term, isAdmin]
   );

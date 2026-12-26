@@ -11,6 +11,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/auth"
 )
 
 // MailSource is where a task made from a mail came from, as one viewer may
@@ -40,8 +42,12 @@ func (s *Service) SetMailSources(m MailSources) { s.mailSources = m }
 
 // attachMailSource tells a task, read by one viewer on its page, where it
 // came from. A failure to ask leaves the line off rather than the page.
+//
+// A request made with an API key is told nothing of mail: keys reach tasks
+// and projects only (.scratch/api-keys/design.md), and the line names a
+// mailbox, a subject and a sender, which are mail's.
 func (s *Service) attachMailSource(ctx context.Context, orgID, viewerID uuid.UUID, t *Task) {
-	if s.mailSources == nil {
+	if s.mailSources == nil || auth.APIKeyFrom(ctx) != nil {
 		return
 	}
 	src, err := s.mailSources.MailSource(ctx, orgID, viewerID, t.ID)
