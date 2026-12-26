@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AtSign, Loader2, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react';
+import { AtSign, LoaderCircle, Pencil, Plus, Trash, UsersRound, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -92,7 +92,7 @@ function ListCard({
         <p className="text-sm text-muted-foreground">{words}</p>
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
-        {loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {loading && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {empty && <p className="text-sm text-muted-foreground">{empty}</p>}
         {children}
@@ -159,7 +159,7 @@ export function SharedInboxesCard() {
                       <Pencil className="h-4 w-4" aria-hidden="true" />
                     </IconButton>
                     <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${s.name}`} title={`Delete ${s.name}`} onClick={() => setDialog({ kind: 'delete', row: s })}>
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      <Trash className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </>
                 }
@@ -169,7 +169,7 @@ export function SharedInboxesCard() {
                 <p className="text-xs text-muted-foreground">{grantsSentence(s)}</p>
                 {s.inEngine === false && (
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                     Waiting for the mail server
                   </p>
                 )}
@@ -306,7 +306,7 @@ function SharedDialog({ row, onClose }: { row: SharedInbox | null; onClose: () =
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !ok}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {row ? 'Save' : 'Add'}
             </Button>
           </DialogFooter>
@@ -431,7 +431,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
               Cancel
             </Button>
             <Button className="max-sm:flex-1" onClick={() => void save()} disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Save
             </Button>
           </DialogFooter>
@@ -491,7 +491,7 @@ function DeleteDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={() => void go()} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Delete
           </Button>
         </DialogFooter>
@@ -528,7 +528,7 @@ export function AliasesCard() {
                       <Pencil className="h-4 w-4" aria-hidden="true" />
                     </IconButton>
                     <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${a.address}`} title={`Delete ${a.address}`} onClick={() => setDialog({ kind: 'delete', row: a })}>
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      <Trash className="h-4 w-4" aria-hidden="true" />
                     </Button>
                   </>
                 }
@@ -634,7 +634,7 @@ function AliasDialog({ row, onClose }: { row: MailAlias | null; onClose: () => v
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !!problem || (!row && !input.ready)}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               {row ? 'Save' : 'Add'}
             </Button>
           </DialogFooter>
@@ -668,7 +668,7 @@ export function TeamAddressesCard() {
                 testid="team-address-row"
                 actions={
                   <Button size="sm" variant="ghost" className="shrink-0 px-2 text-muted-foreground" aria-label={`Delete ${t.address}`} title={`Delete ${t.address}`} onClick={() => setDialog({ kind: 'delete', row: t })}>
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    <Trash className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 }
               >
@@ -750,7 +750,7 @@ function TeamAddressDialog({ onClose }: { onClose: () => void }) {
               Cancel
             </Button>
             <Button type="submit" disabled={busy || !teamId || !input.ready}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Add
             </Button>
           </DialogFooter>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Download, History, Video } from 'lucide-react';
+import { ChevronLeft, Download, RotateCcwClock, Video } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -258,7 +258,7 @@ function DayCard({ day, meetingId, reviewer }: { day: AttendanceDay; meetingId: 
             title="Call log"
             onClick={() => setShowingLog(true)}
           >
-            <History className="h-4 w-4" />
+            <RotateCcwClock className="h-4 w-4" />
           </Button>
         )}
       </header>

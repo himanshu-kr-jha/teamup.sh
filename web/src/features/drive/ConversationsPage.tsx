@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpDown,
-  CheckSquare,
+  SquareCheckBig,
   Download,
   Eye,
   File as FileIcon,
@@ -12,11 +12,11 @@ import {
   HardDrive,
   Hash,
   ImageIcon,
-  Loader2,
+  LoaderCircle,
   MessageSquare,
-  MoreVertical,
-  Music,
-  Trash2,
+  EllipsisVertical,
+  EighthNotes,
+  Trash,
   Video,
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -63,7 +63,7 @@ export function sourceHref(f: ConversationFile): string | null {
   }
 }
 
-const KIND_ICON: Record<ConversationKind, typeof Hash> = { chat: MessageSquare, tasks: CheckSquare, meetings: Video };
+const KIND_ICON: Record<ConversationKind, typeof Hash> = { chat: MessageSquare, tasks: SquareCheckBig, meetings: Video };
 const KIND_WORD: Record<ConversationKind, string> = { chat: 'Chat', tasks: 'Task', meetings: 'Meeting' };
 
 function FileKindIcon({ name }: { name: string }) {
@@ -76,7 +76,7 @@ function FileKindIcon({ name }: { name: string }) {
     case 'video':
       return <Film className={cn(cls, 'text-violet-600 dark:text-violet-400')} aria-hidden="true" />;
     case 'audio':
-      return <Music className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
+      return <EighthNotes className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
     default:
       return <FileIcon className={cn(cls, 'text-muted-foreground')} aria-hidden="true" />;
   }
@@ -228,7 +228,7 @@ export function ConversationsPage() {
             </div>
           ) : !data ? (
             <div className="flex justify-center py-16">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+              <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
             </div>
           ) : items.length === 0 ? (
             <p data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">
@@ -345,7 +345,7 @@ function ConversationRow({
               title="More actions"
               className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
-              <MoreVertical className="h-4 w-4" aria-hidden="true" />
+              <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -367,7 +367,7 @@ function ConversationRow({
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onRemove} className="text-destructive focus:text-destructive">
-              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
               Remove from conversation
             </DropdownMenuItem>
           </DropdownMenuContent>

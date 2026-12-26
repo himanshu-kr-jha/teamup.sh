@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { Github, Loader2, Unlink } from 'lucide-react';
+import { LoaderCircle, LinkBroken } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { integrationsApi } from '@/shared/api/client';
-import { BitbucketMark } from '@/features/admin/IntegrationsTab';
+import { BitbucketMark, GithubMark } from '@/features/admin/IntegrationsTab';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 
@@ -94,19 +94,19 @@ export function ConnectedAccounts() {
         </p>
         {accounts.map((account) => (
           <div key={account.provider} className="flex flex-wrap items-center gap-3 rounded-md border border-border p-3">
-            {account.provider === 'github' ? <Github className="h-5 w-5 shrink-0" aria-hidden="true" /> : <BitbucketMark />}
+            {account.provider === 'github' ? <GithubMark className="h-5 w-5 shrink-0" aria-hidden="true" /> : <BitbucketMark />}
             <div className="min-w-0 flex-1">
               <p className="font-medium">{NAMES[account.provider]}</p>
               <p className="truncate text-muted-foreground">{account.login ? `Linked as @${account.login}` : 'Not linked'}</p>
             </div>
             {account.login ? (
               <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => unlink(account.provider)} aria-label={`Unlink ${NAMES[account.provider]}`}>
-                <Unlink className="mr-1 h-4 w-4" aria-hidden="true" />
+                <LinkBroken className="mr-1 h-4 w-4" aria-hidden="true" />
                 Unlink
               </Button>
             ) : (
               <Button size="sm" disabled={busy !== null} onClick={() => link(account.provider)}>
-                {busy === account.provider && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {busy === account.provider && <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
                 Link {NAMES[account.provider]}
               </Button>
             )}

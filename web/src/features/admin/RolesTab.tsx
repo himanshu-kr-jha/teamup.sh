@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Pencil, Plus, Shield, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Shield, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -113,7 +113,7 @@ export function RolesTab({ canManage }: { canManage: boolean }) {
                       <Pencil className="h-4 w-4" />
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => remove(r)} aria-label={`Delete the ${r.name} role`}>
-                      <Trash2 className="h-4 w-4" />
+                      <Trash className="h-4 w-4" />
                     </Button>
                   </div>
                 )}

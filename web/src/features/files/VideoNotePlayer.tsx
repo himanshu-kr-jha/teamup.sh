@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Loader2, Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Download, LoaderCircle, Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { clock, whenDurationKnown } from './media';
 
@@ -106,7 +106,7 @@ export function VideoNotePlayer({
       {/* Until the first frame is in, a themed placeholder rather than black. */}
       {!ready && (
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" />
         </span>
       )}
 
@@ -121,7 +121,7 @@ export function VideoNotePlayer({
         </button>
       )}
       {waiting && playing && (
-        <Loader2 className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-spin text-white drop-shadow" aria-hidden="true" />
+        <LoaderCircle className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-spin text-white drop-shadow" aria-hidden="true" />
       )}
 
       <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm" data-testid="video-time">

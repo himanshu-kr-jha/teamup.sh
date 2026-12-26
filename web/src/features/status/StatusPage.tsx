@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { TriangleExclamationPoint, CircleCheck, LoaderCircle, RefreshCw, CircleX } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/shared/components/ui/button';
 import { statusApi, type StatusReport } from '@/shared/api/client';
@@ -53,7 +53,7 @@ export function StatusPage() {
 
         {isPending ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : (
           <>
@@ -69,11 +69,11 @@ export function StatusPage() {
               role="status"
             >
               {overall === 'operational' ? (
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <CircleCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               ) : overall === 'degraded' ? (
-                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               ) : (
-                <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+                <CircleX className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{overallText(overall)}</p>

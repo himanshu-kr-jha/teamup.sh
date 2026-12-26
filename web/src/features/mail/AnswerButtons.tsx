@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, HelpCircle, Loader2, X } from 'lucide-react';
+import { Check, CircleQuestionMark, LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { useToast } from '@/shared/hooks/useToast';
 import { INVITE_ANSWERS, answerWord, type InviteAnswer, type InviteState } from './invites';
 import { MAIL_KEYS, mailError, mailReadApi } from './readApi';
 
-const ICON = { accepted: Check, tentative: HelpCircle, declined: X } as const;
+const ICON = { accepted: Check, tentative: CircleQuestionMark, declined: X } as const;
 
 const CHOSEN: Partial<Record<InviteState, InviteAnswer>> = { accepted: 'accepted', tentative: 'tentative', declined: 'declined' };
 
@@ -75,7 +75,7 @@ export function AnswerButtons({
             disabled={disabled || busy !== null}
             onClick={() => void answer(a)}
           >
-            {busy === a ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />}
+            {busy === a ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />}
             {answerWord(a)}
           </Button>
         );

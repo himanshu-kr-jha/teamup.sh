@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { useSharedWithMe, type DriveItem, type SharedItem } from './api';
 import { useDriveSection } from './DriveShell';
@@ -47,7 +47,7 @@ export function SharedPage() {
           </div>
         ) : !data ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : items.length === 0 ? (
           <p data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">

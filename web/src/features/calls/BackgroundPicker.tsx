@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { Link } from 'react-router-dom';
 import { useLocalParticipant } from '@livekit/components-react';
 import { TrackEvent, type LocalVideoTrack } from 'livekit-client';
-import { Ban, Check, ImagePlus, Loader2, Sparkles } from 'lucide-react';
+import { Ban, Check, ImagePlus, LoaderCircle, Sparkles } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -224,7 +224,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
           data-lk-enabled={on}
           data-testid="background-effects"
         >
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
+          {busy ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -435,7 +435,7 @@ function EffectsPreview({ track }: { track: LocalVideoTrack }) {
       />
       {busy && (
         <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
-          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
           Getting it ready…
         </span>
       )}

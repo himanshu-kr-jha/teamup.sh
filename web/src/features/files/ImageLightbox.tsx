@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ChevronLeft, ChevronRight, Download, ImageOff, Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, ImageOff, LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { downloadAttachment } from './download';
@@ -280,7 +280,7 @@ export function ImageLightbox({
                     )}
                     {!showing && (
                       <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                        <Loader2
+                        <LoaderCircle
                           className="h-8 w-8 animate-spin text-white/80"
                           role="img"
                           aria-label="Loading image"

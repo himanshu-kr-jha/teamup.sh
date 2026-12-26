@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CircleOff, DoorClosed, Loader2, LogIn, ShieldX } from 'lucide-react';
+import { CircleOff, DoorClosed, LoaderCircle, LogIn, ShieldX } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -114,7 +114,7 @@ export function KnockScreen({ callId, onAdmitted }: { callId: string; onAdmitted
               {back}
               <Button disabled={stage.name === 'asking'} onClick={() => void knock(false)}>
                 {stage.name === 'asking' ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <LogIn className="mr-2 h-4 w-4" aria-hidden="true" />
                 )}
@@ -124,7 +124,7 @@ export function KnockScreen({ callId, onAdmitted }: { callId: string; onAdmitted
           </>
         ) : waiting ? (
           <div role="status">
-            <Loader2 className="mx-auto mb-3 h-10 w-10 animate-spin text-primary" aria-hidden="true" />
+            <LoaderCircle className="mx-auto mb-3 h-10 w-10 animate-spin text-primary" aria-hidden="true" />
             <h1 className="text-lg font-semibold">Waiting for someone to let you in</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               The people on this call know you are here. You will go in as soon as someone admits you, so

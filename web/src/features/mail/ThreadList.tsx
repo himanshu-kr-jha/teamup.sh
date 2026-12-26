@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, Loader2, Paperclip, RefreshCw } from 'lucide-react';
+import { Archive, LoaderCircle, Paperclip, RefreshCw } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import {
@@ -270,7 +270,7 @@ export function ThreadList({
       {hasMore && (
         <div className="flex justify-center p-3">
           <Button size="sm" variant="ghost" onClick={onMore} disabled={loadingMore}>
-            {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {loadingMore && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             Show older mail
           </Button>
         </div>

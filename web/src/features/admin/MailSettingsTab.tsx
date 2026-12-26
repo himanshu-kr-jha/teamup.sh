@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, Send } from 'lucide-react';
+import { CircleCheck, LoaderCircle, Send } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -102,7 +102,7 @@ export function MailSettingsTab() {
       </CardHeader>
       <CardContent>
         {isPending ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
+          <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : error ? (
           <p className="text-sm text-destructive">{apiErrorMessage(error, 'Could not load the mail settings.')}</p>
         ) : (
@@ -150,14 +150,14 @@ export function MailSettingsTab() {
 
             {result && (
               <p role="status" className={result.ok ? 'flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400' : 'text-sm text-destructive'}>
-                {result.ok && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+                {result.ok && <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 break-anywhere">{result.text}</span>
               </p>
             )}
 
             <div className="flex flex-wrap items-center gap-2">
               <Button type="submit" disabled={!!missing || !dirty || saving} title={missing ?? undefined}>
-                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
                 Save
               </Button>
               <Button
@@ -167,7 +167,7 @@ export function MailSettingsTab() {
                 disabled={!saved?.configured || dirty || testing}
                 title={dirty ? 'Save first.' : !saved?.configured ? 'Save the settings first.' : undefined}
               >
-                {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                {testing ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
                 Send test email
               </Button>
               {dirty && saved?.configured && <span className="text-xs text-muted-foreground">Save before testing.</span>}

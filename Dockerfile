@@ -6,7 +6,7 @@
 #
 # Node runs on the build machine's architecture: the output is the same files
 # whichever image they end up in.
-FROM --platform=$BUILDPLATFORM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 
 # The exact version web/package.json names in packageManager, so the image
 # resolves the lockfile the same way CI and every developer do.
@@ -27,7 +27,7 @@ RUN pnpm build
 # GOARCH. Building `--platform linux/arm64` the ordinary way would run this
 # stage under QEMU, which is slow, and the hardcoded `GOARCH=amd64` it used to
 # carry would then have put an amd64 binary inside an arm64 image.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:b82b693a5d1505a9addd21e8ffdd78df3911b2d2189f355418aa5cd13f3a7031 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 # Supplied by buildx, one value per requested platform.
 ARG TARGETARCH

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { Copy, KeyRound, Loader2, Plus } from 'lucide-react';
+import { Copy, KeyRound, LoaderCircle, Plus } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -244,7 +244,7 @@ function SignatureSection() {
         </p>
       )}
       <Button size="sm" onClick={() => void save()} disabled={busy || !!problem || text.trim() === saved.trim()}>
-        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+        {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
         Save signature
       </Button>
     </section>
@@ -339,7 +339,7 @@ function MakeAppPasswordDialog({ onClose }: { onClose: () => void }) {
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || !!problem} title={label ? problem || undefined : undefined}>
-                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                 Make
               </Button>
             </DialogFooter>

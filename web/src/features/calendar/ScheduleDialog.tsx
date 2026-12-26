@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addHours, addMinutes, startOfDay } from 'date-fns';
-import { AlertTriangle, Loader2, Mail, X } from 'lucide-react';
+import { TriangleExclamationPoint, LoaderCircle, Mail, X } from 'lucide-react';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { PeoplePicker } from '@/shared/components/PeoplePicker';
 import { Input } from '@/shared/components/ui/input';
@@ -385,7 +385,7 @@ export function ScheduleDialog({
       <div className="space-y-1" aria-label="Who can make it">
         <div className="flex items-center gap-2 text-sm font-medium">
           Can they make it?
-          {isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Checking" />}
+          {isFetching && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Checking" />}
         </div>
         {error ? (
           <p className="text-sm text-muted-foreground">Could not check right now. You can still schedule it.</p>
@@ -415,7 +415,7 @@ export function ScheduleDialog({
 
       {conflicts.length > 0 && (
         <div role="status" className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-50 p-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <p className="min-w-0">
             {conflicts
               .map((c) => `${nameOf(c.userId)}: ${c.state === 'focus' ? 'focus time' : 'another meeting'}`)

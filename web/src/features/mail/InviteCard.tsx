@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
+import { TriangleExclamationPoint, CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { AnswerButtons } from './AnswerButtons';
 import {
@@ -75,7 +75,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
       )}
       {invite.unverified && (
         <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-unverified">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <TriangleExclamationPoint className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {invite.warning}
         </p>
       )}

@@ -1,6 +1,6 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, MoreVertical, Music, Pencil, RotateCcw, Send, Trash2, UserPlus, Users } from 'lucide-react';
+import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, EllipsisVertical, EighthNotes, Pencil, RotateCcw, Send, Trash, UserPlus, Users } from 'lucide-react';
 import { format, isThisYear, isToday, parseISO } from 'date-fns';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { formatBytes } from '@/features/storage/storage';
@@ -28,7 +28,7 @@ function KindIcon({ item }: { item: DriveItem }) {
     case 'video':
       return <Film className={cn(cls, 'text-violet-600 dark:text-violet-400')} aria-hidden="true" />;
     case 'audio':
-      return <Music className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
+      return <EighthNotes className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
     default:
       return <FileIcon className={cn(cls, 'text-muted-foreground')} aria-hidden="true" />;
   }
@@ -155,14 +155,14 @@ export function ItemRow({
       : [size, when].filter(Boolean).join(' · ');
 
   const menu: { label: string; icon: ReactNode; run?: () => void; danger?: boolean }[] = inTrash
-    ? [{ label: 'Delete forever', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDeleteForever, danger: true }]
+    ? [{ label: 'Delete forever', icon: <Trash className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDeleteForever, danger: true }]
     : [
         { label: 'Share', icon: <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onShare },
         { label: 'Rename', icon: <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onRename },
         { label: 'Move', icon: <FolderInput className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onMove },
         { label: 'Download', icon: <Download className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onDownload },
         { label: 'Send to...', icon: <Send className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onSendTo },
-        { label: 'Move to trash', icon: <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onTrash, danger: true },
+        { label: 'Move to trash', icon: <Trash className="mr-2 h-4 w-4" aria-hidden="true" />, run: actions.onTrash, danger: true },
       ];
   const shown = menu.filter((m) => m.run);
 
@@ -260,7 +260,7 @@ export function ItemRow({
                 title="More actions"
                 className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

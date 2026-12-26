@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, Trash2 } from 'lucide-react';
+import { LoaderCircle, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -44,7 +44,7 @@ export function TrashPage() {
           <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Trash</h1>
           {items.length > 0 && (
             <Button variant="outline" size="sm" className="h-9 text-destructive hover:text-destructive" onClick={() => setEmptying(true)}>
-              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
               Empty trash
             </Button>
           )}
@@ -61,7 +61,7 @@ export function TrashPage() {
           </div>
         ) : !data ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
           </div>
         ) : items.length === 0 ? (
           <p data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">

@@ -3,7 +3,7 @@ import { zoneLabel } from '@/shared/utils/zoneLabel';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, format, isSameDay, isToday, parse, isValid } from 'date-fns';
-import { AlertTriangle, CalendarPlus, CheckSquare, ChevronLeft, ChevronRight, Eye, Loader2, NotebookPen, TimerOff, Palmtree, PartyPopper } from 'lucide-react';
+import { TriangleExclamationPoint, CalendarPlus, SquareCheckBig, ChevronLeft, ChevronRight, Eye, LoaderCircle, NotebookPen, TimerOff, TreePalm, PartyPopper } from 'lucide-react';
 import type { AxiosError } from 'axios';
 import { Button } from '@/shared/components/ui/button';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
@@ -230,7 +230,7 @@ export function CalendarPage() {
             {rangeTitle(days, view, anchor)}
           </h2>
           {isFetching && !isPending && (
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Refreshing" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Refreshing" />
           )}
           <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
             {groups.length > 0 && (
@@ -298,7 +298,7 @@ export function CalendarPage() {
 
       {refused ? (
         <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-sm">
-          <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
+          <TriangleExclamationPoint className="h-4 w-4 text-destructive" aria-hidden="true" />
           You can only see your own calendar and those of the people you manage.
           <Button variant="outline" size="sm" onClick={openMine}>
             Open my calendar
@@ -306,7 +306,7 @@ export function CalendarPage() {
         </div>
       ) : error && !data ? (
         <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-sm">
-          <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
+          <TriangleExclamationPoint className="h-4 w-4 text-destructive" aria-hidden="true" />
           {apiErrorMessage(error, 'Could not load this calendar.')}
           <Button variant="outline" size="sm" onClick={() => refetch()}>
             Try again
@@ -314,7 +314,7 @@ export function CalendarPage() {
         </div>
       ) : isPending ? (
         <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-border py-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
           Loading the calendar
         </div>
       ) : items.length === 0 && dueTasks.length === 0 && marks.length === 0 ? (
@@ -449,11 +449,11 @@ function Legend() {
         <span className="line-through">Declined</span>
       </span>
       <span className="flex items-center gap-1">
-        <CheckSquare className="h-3 w-3" aria-hidden="true" />
+        <SquareCheckBig className="h-3 w-3" aria-hidden="true" />
         Task due
       </span>
       <span className="flex items-center gap-1">
-        <Palmtree className="h-3 w-3 text-slate-500" aria-hidden="true" />
+        <TreePalm className="h-3 w-3 text-slate-500" aria-hidden="true" />
         Leave
       </span>
       <span className="flex items-center gap-1">

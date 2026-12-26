@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, File as FileIcon, FileAudio, FileText, Loader2, Play, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, File as FileIcon, FileHeadphone, FileText, LoaderCircle, Play, Trash, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { humanSize } from './size';
@@ -136,7 +136,7 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
         ) : (
           <>
             {kind === 'audio' ? (
-              <FileAudio className="h-6 w-6" aria-hidden="true" />
+              <FileHeadphone className="h-6 w-6" aria-hidden="true" />
             ) : kind === 'pdf' ? (
               <FileText className="h-6 w-6 text-red-500" aria-hidden="true" />
             ) : kind === 'text' ? (
@@ -237,13 +237,13 @@ function StagedPreview({
       case 'audio':
         return (
           <div className="w-full max-w-md rounded-xl bg-white/10 p-6 text-center" onClick={(e) => e.stopPropagation()}>
-            <FileAudio className="mx-auto mb-4 h-10 w-10 text-white/80" aria-hidden="true" />
+            <FileHeadphone className="mx-auto mb-4 h-10 w-10 text-white/80" aria-hidden="true" />
             <audio src={url} controls autoPlay className="w-full" />
           </div>
         );
       case 'text':
         return text === null ? (
-          <Loader2 className="h-6 w-6 animate-spin text-white/80" aria-label="Loading" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-white/80" aria-label="Loading" />
         ) : (
           <div
             className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-lg bg-background text-foreground shadow-xl"
@@ -273,7 +273,7 @@ function StagedPreview({
           {count > 1 && <span className="ml-2 text-white/50">{position + 1} of {count}</span>}
         </span>
         <Button variant="secondary" size="sm" onClick={onRemove}>
-          <Trash2 className="mr-2 h-4 w-4" />
+          <Trash className="mr-2 h-4 w-4" />
           Remove
         </Button>
         <Button variant="secondary" size="icon" onClick={onClose} aria-label="Close preview">

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, Loader2 } from 'lucide-react';
+import { CalendarCheck, LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -129,7 +129,7 @@ export function OutOfOfficeSection() {
         </p>
       )}
       <Button size="sm" onClick={() => void save()} disabled={busy}>
-        {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+        {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
         Save
       </Button>
     </section>

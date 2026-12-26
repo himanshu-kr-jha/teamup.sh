@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -77,7 +77,7 @@ export function OrganizationCard() {
       </CardHeader>
       <CardContent>
         {!data ? (
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
+          <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : (
           <FieldErrorsProvider api={fields.api}>
             <form onSubmit={save} className="max-w-md space-y-4">
@@ -103,7 +103,7 @@ export function OrganizationCard() {
                 disabled={saving || !dirty || !!tooLong || !tidy}
                 title={tooLong || (!tidy ? 'Give the organization a name' : undefined)}
               >
-                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
                 Save
               </Button>
             </form>

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle } from 'lucide-react';
+import { TriangleExclamationPoint } from 'lucide-react';
 import { useServiceStatus } from './StatusPage';
 import { downNames } from './statusText';
 
@@ -19,7 +19,7 @@ export function OutageBanner() {
       data-testid="outage-banner"
       className="flex shrink-0 items-center gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-sm"
     >
-      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+      <TriangleExclamationPoint className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         {names.length ? `Not working right now: ${names.join(', ')}.` : 'Some things are not working right now.'}
       </span>

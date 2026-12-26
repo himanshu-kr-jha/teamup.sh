@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, HardDrive, X } from 'lucide-react';
+import { TriangleExclamationPoint, HardDrive, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
@@ -65,7 +65,7 @@ export function StorageBanner() {
       {red ? (
         <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400 sm:mt-0" aria-hidden="true" />
       ) : (
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 sm:mt-0" aria-hidden="true" />
+        <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 sm:mt-0" aria-hidden="true" />
       )}
       <span className="min-w-0 flex-1 break-anywhere">{banner.text}</span>
       <Link to="/settings?tab=storage" className="shrink-0 font-medium underline underline-offset-2">

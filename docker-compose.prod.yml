@@ -94,7 +94,7 @@ services:
     # on a new machine. Chainguard still builds it. It publishes only `latest`
     # for free, so this is pinned by digest. The image has no shell, so it has
     # no healthcheck of its own; the app's readiness probe covers object storage.
-    image: cgr.dev/chainguard/minio@sha256:cee9a8e35885e93f14b3cb32960e5017aff74e2adfb52ba87c65003b0163886b
+    image: cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     command: server /data
@@ -117,7 +117,7 @@ services:
           memory: 512M
 
   livekit:
-    image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    image: livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -476,7 +476,7 @@ services:
 
   # Reverse proxy (nginx)
   nginx:
-    image: nginx:1.31.8-alpine@sha256:713fc2ebfd92e8217db451477182ee91944b123d2b1ee9fd5a8c6e91ca6c3a11
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     ports:

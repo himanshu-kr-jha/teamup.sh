@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
 import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
@@ -24,7 +24,7 @@ export function ViewFrame({ children, wide = false }: { children: ReactNode; wid
 export function LoadingState({ label }: { label: string }) {
   return (
     <div role="status" data-testid="view-loading" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
       {label}
     </div>
   );
@@ -54,7 +54,7 @@ export function ErrorState({
   const badFilter = !!team && isClientError(error);
   return (
     <div role="alert" className="rounded-lg border border-border px-4 py-12 text-center">
-      <AlertTriangle className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden />
+      <TriangleExclamationPoint className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden />
       <p className="text-sm">{badFilter ? 'That team is not one you can view.' : apiErrorMessage(error, fallback)}</p>
       {badFilter ? (
         <Button variant="outline" size="sm" className="mt-3" onClick={() => update({ team: null })}>

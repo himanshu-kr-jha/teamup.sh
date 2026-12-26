@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownWideNarrow, HardDrive, Loader2, Pencil, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, HardDrive, LoaderCircle, Pencil, Search } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -45,7 +45,7 @@ export function StorageTab() {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          {settings.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {settings.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
           {settings.isError && (
             <p className="text-sm text-destructive">{apiErrorMessage(settings.error, 'Could not load the storage settings.')}</p>
           )}
@@ -136,7 +136,7 @@ function PeopleCard() {
         </div>
       </CardHeader>
       <CardContent>
-        {people.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {people.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {people.isError && <p className="text-sm text-destructive">{apiErrorMessage(people.error, 'Could not load everybody’s usage.')}</p>}
         {people.data && (
           <div data-testid="storage-people" className="space-y-2 md:space-y-0 md:divide-y md:divide-border md:rounded-lg md:border md:border-border">
@@ -214,7 +214,7 @@ function TeamsCard() {
         <p className="text-sm text-muted-foreground">Members’ usage adds up each member of the team; somebody on two teams counts in both.</p>
       </CardHeader>
       <CardContent>
-        {teams.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {teams.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {teams.isError && <p className="text-sm text-destructive">{apiErrorMessage(teams.error, 'Could not load the teams.')}</p>}
         {teams.data && (
           <div data-testid="storage-teams" className="space-y-2 md:space-y-0 md:divide-y md:divide-border md:rounded-lg md:border md:border-border">
@@ -287,7 +287,7 @@ function ChangesCard() {
         <CardTitle>Recent changes</CardTitle>
       </CardHeader>
       <CardContent>
-        {changes.isPending && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {changes.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {changes.isError && <p className="text-sm text-destructive">{apiErrorMessage(changes.error, 'Could not load the changes.')}</p>}
         {changes.data && (
           <ul data-testid="storage-changes" className="space-y-2">
@@ -438,7 +438,7 @@ function LimitDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Save
             </Button>
           </DialogFooter>

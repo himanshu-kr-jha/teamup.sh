@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, CalendarClock, ClipboardList, Loader2, Pencil, Plus, UsersRound, Video } from 'lucide-react';
+import { Archive, CalendarClock, ClipboardList, LoaderCircle, Pencil, Plus, UsersRound, Video } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent } from '@/shared/components/ui/card';
 import {
@@ -99,7 +99,7 @@ export function StandingMeetings() {
 
       {isPending ? (
         <div role="status" className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
           Loading standing meetings
         </div>
       ) : error ? (
@@ -167,7 +167,7 @@ export function StandingMeetings() {
                       onClick={() => void joinStanding(meeting.id)}
                     >
                       {joining === meeting.id ? (
-                        <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
+                        <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
                       ) : (
                         <Video className="mr-1 h-4 w-4" aria-hidden="true" />
                       )}
@@ -209,7 +209,7 @@ export function StandingMeetings() {
               Keep it
             </Button>
             <Button variant="destructive" onClick={archive} disabled={busyArchiving}>
-              {busyArchiving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busyArchiving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
               Archive
             </Button>
           </DialogFooter>

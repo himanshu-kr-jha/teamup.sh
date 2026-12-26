@@ -1,11 +1,11 @@
-import { Palmtree, PartyPopper } from 'lucide-react';
+import { TreePalm, PartyPopper } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { markLabel, type DayMark } from './dayMarks';
 
 /** Leave or a holiday, on the day it covers. It has a date and no time, so it sits with the day. */
 export function DayMarkChip({ mark, whose, compact }: { mark: DayMark; whose?: string; compact?: boolean }) {
   const label = markLabel(mark, whose);
-  const Icon = mark.kind === 'holiday' ? PartyPopper : Palmtree;
+  const Icon = mark.kind === 'holiday' ? PartyPopper : TreePalm;
   return (
     <span
       className={cn(

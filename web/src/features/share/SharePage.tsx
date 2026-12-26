@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FileText, Hash, Loader2, Megaphone, Search, Send, Share2, X } from 'lucide-react';
+import { Check, FileText, Hash, LoaderCircle, Megaphone, Search, Send, Share2, X } from 'lucide-react';
 import { personFacts, rankBy } from '@/shared/utils/peopleSearch';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -310,7 +310,7 @@ export function SharePage() {
             Cancel
           </Button>
           <Button onClick={() => void send()} disabled={busy || nothing || chosen.length === 0}>
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+            {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
             Send
           </Button>
         </div>

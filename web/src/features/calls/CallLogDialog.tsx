@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Button } from '@/shared/components/ui/button';
 import { callsApi } from '@/shared/api/client';
@@ -71,12 +71,12 @@ export function CallLogDialog({
 
         {isPending ? (
           <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
             Loading the log
           </div>
         ) : !data ? (
           <div role="alert" className="py-8 text-center text-sm">
-            <AlertTriangle className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden="true" />
+            <TriangleExclamationPoint className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden="true" />
             {isClientError(error) ? (
               <p>You do not have access to the log of this call.</p>
             ) : (

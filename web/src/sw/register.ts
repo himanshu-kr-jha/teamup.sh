@@ -33,12 +33,13 @@ export const isUpdateReady = () => updateReady;
 /** Moves this tab to the new version. Other tabs stay as they are until they reload for themselves. */
 export function applyUpdate() {
   // The message to the waiting worker is sent again each second for a while, to
-  // whichever worker is waiting then. The generated worker adds its message
-  // listener inside its module loader's callback, not on the script's first
-  // run, so a waiting worker the browser stopped while idle (a tab sat in a
-  // call) is started again by the first message and misses it: CI saw one stay
-  // installed and never take over (26 December 2026). The next message finds it
-  // awake. A worker can also be replaced by a newer one between offer and press.
+  // whichever worker is waiting then. CI saw a waiting worker asked once stay
+  // installed and never take over (26 December 2026), after a tab sat in a call
+  // long enough for the browser to stop the idle worker. The generated worker
+  // (vite-plugin-pwa) adds its message listener inside its module loader's
+  // callback rather than on the script's first run, so a worker started by the
+  // message itself can miss it; the next message finds it running. A worker can
+  // also be replaced by a newer one between the offer and the press.
   let tries = 0;
   const ask = async () => {
     const current = (await navigator.serviceWorker.getRegistration().catch(() => undefined)) ?? registration;

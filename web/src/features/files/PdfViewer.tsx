@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Loader2, Minus, Plus, X } from 'lucide-react';
+import { Download, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/shared/components/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -190,7 +190,7 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
           </div>
         ) : !doc || pageWidth === 0 ? (
           <div className="flex h-full items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-white/80" aria-label="Opening the PDF" />
+            <LoaderCircle className="h-8 w-8 animate-spin text-white/80" aria-label="Opening the PDF" />
           </div>
         ) : (
           <div className="mx-auto flex w-max min-w-full flex-col items-center gap-4">
@@ -269,7 +269,7 @@ function PdfPage({ doc, number, width }: { doc: PDFDocumentProxy; number: number
       <canvas ref={canvas} className="block h-full w-full" />
       {!drawn && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-slate-400" aria-hidden="true" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-slate-400" aria-hidden="true" />
         </div>
       )}
     </div>

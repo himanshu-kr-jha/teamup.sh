@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type SVGProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Github, Loader2, RefreshCw, Unplug } from 'lucide-react';
+import { TriangleExclamationPoint, Check, CircleCheck, Copy, ExternalLink, LoaderCircle, RefreshCw, Unplug } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -82,6 +82,31 @@ export function IntegrationsTab({
   );
 }
 
+/**
+ * GitHub's mark, drawn as the outline lucide-react drew before it left brand
+ * marks out, so it sits beside the other icons as it always has.
+ */
+export function GithubMark({ className, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn('lucide', className)}
+      {...props}
+    >
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
+  );
+}
+
 export function BitbucketMark({ small }: { small?: boolean } = {}) {
   return (
     <span
@@ -147,11 +172,11 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-3 space-y-0">
-        <Github className="h-5 w-5" aria-hidden="true" />
+        <GithubMark className="h-5 w-5" aria-hidden="true" />
         <CardTitle className="text-base">GitHub</CardTitle>
         {connection.status === 'active' && (
           <span className="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-600">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Connected
           </span>
         )}
@@ -170,7 +195,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
             </ol>
             {lost && (
               <div role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="space-y-1">
                   <p className="font-medium">GitHub made the app, but TeamUp could not take its keys.</p>
                   <p>
@@ -202,7 +227,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
                 />
               </div>
               <Button type="submit" disabled={!organization.trim() || busy !== null}>
-                {busy === 'connect' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Github className="mr-2 h-4 w-4" aria-hidden="true" />}
+                {busy === 'connect' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <GithubMark className="mr-2 h-4 w-4" aria-hidden="true" />}
                 Connect GitHub
               </Button>
             </form>
@@ -221,7 +246,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
             </p>
             {connection.lastError && (
               <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {connection.lastError}
               </p>
             )}
@@ -232,7 +257,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
                   Keep it
                 </Button>
                 <Button variant="destructive" size="sm" disabled={busy !== null} onClick={disconnect}>
-                  {busy === 'disconnect' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {busy === 'disconnect' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                   Disconnect
                 </Button>
               </div>
@@ -248,7 +273,7 @@ function GitHubCard({ connection, lost = false }: { connection: CodeConnection; 
                 )}
                 {connection.status === 'active' && (
                   <Button size="sm" variant="outline" disabled={busy !== null} onClick={sync}>
-                    {busy === 'sync' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />}
+                    {busy === 'sync' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />}
                     Refresh repositories
                   </Button>
                 )}
@@ -348,7 +373,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
         <CardTitle className="text-base">Bitbucket</CardTitle>
         {connection.status === 'active' && (
           <span className="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-600">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            <CircleCheck className="h-4 w-4" aria-hidden="true" />
             Connected
           </span>
         )}
@@ -410,7 +435,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
                 </div>
               </div>
               <Button type="submit" disabled={!workspace.trim() || !key.trim() || !secret.trim() || busy !== null}>
-                {busy === 'connect' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <BitbucketMark />}
+                {busy === 'connect' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <BitbucketMark />}
                 <span className={busy === 'connect' ? '' : 'ml-2'}>Connect Bitbucket</span>
               </Button>
               <p className="text-xs text-muted-foreground">Bitbucket then asks you to sign in as an owner of the workspace and allow TeamUp.</p>
@@ -424,7 +449,7 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
             </p>
             {connection.lastError && (
               <p role="alert" className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 {connection.lastError}
               </p>
             )}
@@ -435,14 +460,14 @@ function BitbucketCard({ connection }: { connection: CodeConnection }) {
                   Keep it
                 </Button>
                 <Button variant="destructive" size="sm" disabled={busy !== null} onClick={disconnect}>
-                  {busy === 'disconnect' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {busy === 'disconnect' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                   Disconnect
                 </Button>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" disabled={busy !== null} onClick={sync}>
-                  {busy === 'sync' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />}
+                  {busy === 'sync' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />}
                   Refresh repositories
                 </Button>
                 <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setConfirming(true)}>
