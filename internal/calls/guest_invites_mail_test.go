@@ -28,6 +28,7 @@ import (
 	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/mailsetup/dnstest"
 	"github.com/teamup/teamup/internal/quota"
+	"github.com/teamup/teamup/internal/safedial"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
 	"github.com/teamup/teamup/internal/webmail"
 )
@@ -56,6 +57,9 @@ func (w wizardSMTP) GetConfigInto(_ context.Context, _ uuid.UUID, key string, ds
 
 func wizardMailer(t *testing.T) *tumail.Service {
 	t.Helper()
+	// Mailpit is on this machine: let the wizard's mail server be reached
+	// there, as a self-hoster with a local relay allows it.
+	t.Setenv(safedial.EnvAllow, "127.0.0.1,::1")
 	host, port, err := net.SplitHostPort(mailtest.Mailpit(t).SMTPAddr())
 	if err != nil {
 		t.Fatal(err)
