@@ -16,7 +16,7 @@ Inside the app the web app knows where it is: the user agent ends in `TeamUpApp`
 
 ## Build it
 
-You need Node 24 (22.12 or newer works), JDK 21 and the Android SDK (Android Studio installs it).
+You need Node 26 (22.12 or newer works), JDK 21 and the Android SDK (Android Studio installs it).
 
 ```bash
 cd mobile

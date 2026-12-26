@@ -82,11 +82,11 @@ if command -v node >/dev/null 2>&1; then
   if version_at_least "$NODE_VER" "22.12.0"; then
     ok "Node.js $NODE_VER"
   else
-    fail "Node.js $NODE_VER is too old: 22.12 or newer is required (24 recommended)"
+    fail "Node.js $NODE_VER is too old: 22.12 or newer is required (26 recommended)"
     info "https://nodejs.org/"
   fi
 else
-  fail "Node.js is not installed (need 22.12+, 24 recommended)"
+  fail "Node.js is not installed (need 22.12+, 26 recommended)"
   info "https://nodejs.org/"
 fi
 
