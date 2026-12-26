@@ -100,12 +100,22 @@ func (s *Service) LeaverTx(ctx context.Context, tx pgx.Tx, orgID, actorID, userI
 	default:
 		return nil, refuse(SentenceBadLeaverMode)
 	}
+	// The mailboxes left to this person go on to whoever receives theirs,
+	// whether or not they had a mailbox of their own.
+	passed, err := s.passOnTx(ctx, tx, orgID, actorID, userID, mode, receiverID)
+	if err != nil {
+		return nil, err
+	}
+	after := func(ctx context.Context) { s.runSoon(ctx) }
 	var id uuid.UUID
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE mailboxes SET state = 'leaver'
 		WHERE org_id = $1 AND user_id = $2 AND kind = 'personal' AND state = 'active'
 		RETURNING id`, orgID, userID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if passed {
+			return after, nil
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -177,7 +187,79 @@ func (s *Service) LeaverTx(ctx context.Context, tx pgx.Tx, orgID, actorID, userI
 		New: map[string]any{"mode": mode, "receiverId": receiver, "until": until, "user": userID}}); err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context) { s.runSoon(ctx) }, nil
+	return after, nil
+}
+
+// passOnTx moves every leaver's mailbox received by leaverID, who is leaving
+// now, to the receiver of their own mail: a forward keeps the days it has
+// left (and becomes keep when the new receiver has no mailbox to forward
+// to), keep stays keep. With nobody to receive theirs (they stop receiving,
+// or there is nobody), those mailboxes are kept, read by nobody. Each move is
+// recorded as mail.leaver_mode and told to the engine. It answers whether
+// anything moved.
+func (s *Service) passOnTx(ctx context.Context, tx pgx.Tx, orgID, actorID, leaverID uuid.UUID, mode string, receiverID uuid.UUID) (bool, error) {
+	if mode == LeaverClose || receiverID == leaverID {
+		receiverID = uuid.Nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id, COALESCE(leaver_mode, 'keep'), leaver_forward_until FROM mailboxes
+		WHERE org_id = $1 AND state = 'leaver' AND leaver_receiver = $2
+		ORDER BY id FOR UPDATE`, orgID, leaverID)
+	if err != nil {
+		return false, err
+	}
+	type left struct {
+		id    uuid.UUID
+		mode  string
+		until *time.Time
+	}
+	var list []left
+	for rows.Next() {
+		var l left
+		if err := rows.Scan(&l.id, &l.mode, &l.until); err != nil {
+			rows.Close()
+			return false, err
+		}
+		list = append(list, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(list) == 0 {
+		return false, err
+	}
+	address := ""
+	if receiverID != uuid.Nil {
+		if address, _, err = receiverMailbox(ctx, tx, orgID, receiverID); err != nil {
+			return false, err
+		}
+	}
+	var receiver *uuid.UUID
+	if receiverID != uuid.Nil {
+		r := receiverID
+		receiver = &r
+	}
+	for _, l := range list {
+		newMode, until := l.mode, l.until
+		if newMode == LeaverForward && address == "" {
+			newMode, until = LeaverKeep, nil
+		}
+		if newMode != LeaverForward {
+			until = nil
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE mailboxes SET leaver_mode = $2, leaver_receiver = $3, leaver_forward_until = $4 WHERE id = $1`,
+			l.id, newMode, receiver, until); err != nil {
+			return false, err
+		}
+		id := l.id
+		if err := mailsetup.Enqueue(ctx, tx, orgID, jobLeaver, &id, map[string]any{"mailboxId": id}); err != nil {
+			return false, err
+		}
+		if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actorID, Action: ActionLeaverMode, ResourceType: "mail", ResourceID: &id,
+			New: map[string]any{"mode": newMode, "receiverId": receiver, "until": until, "passedOnFrom": leaverID}}); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // SweepLeavers ends every forward whose 30 days are over by the service's
@@ -185,6 +267,12 @@ func (s *Service) LeaverTx(ctx context.Context, tx pgx.Tx, orgID, actorID, userI
 // mail.leaver_mode with no actor, and the engine is told to remove the
 // forward and the automatic reply.
 func (s *Service) SweepLeavers(ctx context.Context) error {
+	return s.SweepLeaversIn(ctx, nil)
+}
+
+// SweepLeaversIn is SweepLeavers for one organization (nil for every one),
+// so a test sweeps only its own.
+func (s *Service) SweepLeaversIn(ctx context.Context, orgID *uuid.UUID) error {
 	if !s.Installed() {
 		return nil
 	}
@@ -193,7 +281,8 @@ func (s *Service) SweepLeavers(ctx context.Context) error {
 		rows, err := tx.Query(ctx, `
 			UPDATE mailboxes SET leaver_mode = 'keep', leaver_forward_until = NULL
 			WHERE state = 'leaver' AND leaver_mode = 'forward' AND leaver_forward_until <= $1
-			RETURNING id, org_id, leaver_receiver`, s.Now().UTC())
+			  AND ($2::uuid IS NULL OR org_id = $2)
+			RETURNING id, org_id, leaver_receiver`, s.Now().UTC(), orgID)
 		if err != nil {
 			return err
 		}

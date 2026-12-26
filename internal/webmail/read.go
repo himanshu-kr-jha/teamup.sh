@@ -329,13 +329,6 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		conds = append(conds, map[string]any{"inMailbox": f.ID})
 	}
 	conds = append(conds, SearchFilter(q)...)
-	if o.ReadOnly() && strings.TrimSpace(q) != "" && before == "" {
-		// A search during audited access is recorded, as what was looked
-		// for says as much as what was read.
-		if err := s.boxes.RecordAccess(ctx, o, userID, mailbox.ActionAccessSearched, map[string]any{"query": q, "folder": folder}); err != nil {
-			return nil, err
-		}
-	}
 	// A folder pages by time: the next page is what arrived before the last
 	// row, less the conversations already shown above it. A search pages
 	// after the last row's message, and starts again if that is gone.
@@ -423,6 +416,27 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 			next = "t:" + at.Format(time.RFC3339) + "~" + strings.Join(same, ",")
 		}
 		out.Next = &next
+	}
+	if o.Recorded() {
+		// Every page listed or searched in a recorded mailbox is in the
+		// trail before it is shown: subjects, senders and snippets are read
+		// as surely as a conversation, and what was looked for says as much.
+		ids := make([]string, 0, len(out.Threads))
+		subjects := make([]string, 0, len(out.Threads))
+		for _, r := range out.Threads {
+			ids, subjects = append(ids, r.ID), append(subjects, r.Subject)
+		}
+		v := map[string]any{"folder": folder, "cursor": before, "threadIds": ids, "subjects": subjects}
+		action := mailbox.ActionAccessListed
+		if strings.TrimSpace(q) != "" {
+			action, v["query"] = mailbox.ActionAccessSearched, q
+		}
+		if v["folder"] == "" && action == mailbox.ActionAccessListed {
+			v["folder"] = "inbox"
+		}
+		if err := s.boxes.Record(ctx, o, userID, action, v); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -663,6 +677,11 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 	if err != nil {
 		return nil, err
 	}
+	if opened.ReadOnly() {
+		// Pictures from outside never load during audited access: they
+		// would tell the sender the mail was opened.
+		o.Pictures, trusted = false, nil
+	}
 	out := &Conversation{ID: threadID, BoxID: boxID, Messages: make([]Message, 0, len(shown))}
 	var unread []string
 	for _, e := range shown {
@@ -688,10 +707,19 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
-	if opened.ReadOnly() {
-		// Recorded before anything is shown.
-		if err := s.boxes.RecordAccess(ctx, opened, userID, mailbox.ActionAccessRead,
-			map[string]any{"threadId": threadID, "subject": out.Subject}); err != nil {
+	if opened.Recorded() {
+		// Recorded before anything is shown, with the pictures the messages
+		// carry (shown in place, not downloads).
+		pictures := 0
+		for _, e := range shown {
+			for _, p := range e.Attachments {
+				if p.Cid != "" {
+					pictures++
+				}
+			}
+		}
+		if err := s.boxes.RecordRead(ctx, opened, userID, threadID,
+			map[string]any{"subject": out.Subject, "pictures": pictures}); err != nil {
 			return nil, err
 		}
 	}

@@ -389,8 +389,13 @@ func (s *Service) timeZone(ctx context.Context, userID uuid.UUID) *time.Location
 // a comment of the maker's, as Drive's "Attach to a task" puts one there.
 func (s *Service) MakeTask(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body TaskBody, isOrgAdmin bool) (*tasks.Task, error) {
 	// A mailbox the caller may not copy out of (audited access) is refused
-	// before anything else is asked.
-	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+	// before anything else is asked; a receiver's copy out of a leaver's
+	// mailbox is in the trail first.
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessCopied, map[string]any{"copy": "task", "messageId": messageID}); err != nil {
 		return nil, err
 	}
 	if s.tasks == nil {
@@ -564,8 +569,13 @@ type Shared struct {
 // nothing anywhere.
 func (s *Service) Share(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body ShareBody, isOrgAdmin bool) (*Shared, error) {
 	// A mailbox the caller may not copy out of (audited access) is refused
-	// before anything else is asked.
-	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+	// before anything else is asked; a receiver's copy out of a leaver's
+	// mailbox is in the trail first.
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessCopied, map[string]any{"copy": "chat", "messageId": messageID}); err != nil {
 		return nil, err
 	}
 	if s.chat == nil {
@@ -674,8 +684,13 @@ type SavedToDrive struct {
 // all together and then each as Drive records it.
 func (s *Service) SaveToDrive(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body SaveBody) (*SavedToDrive, error) {
 	// A mailbox the caller may not copy out of (audited access) is refused
-	// before anything else is asked.
-	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+	// before anything else is asked; a receiver's copy out of a leaver's
+	// mailbox is in the trail first.
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessCopied, map[string]any{"copy": "drive", "messageId": messageID}); err != nil {
 		return nil, err
 	}
 	if s.drive == nil {

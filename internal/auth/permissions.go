@@ -59,7 +59,7 @@ var Catalog = []Permission{
 	{PermRoles, "Organization", "Manage roles", "Create and change roles, and give people roles. Nobody can grant a permission they do not have."},
 	{PermTeams, "Organization", "Manage all teams", "Delete teams and change who is on any team, not only teams they run."},
 	{PermStorage, "Organization", "Manage storage", "How much each person and the organization may store, everybody's usage, the size of every team folder, and changing the organization folder."},
-	{PermMail, "Organization", "Manage mail", "Mail domains and their DNS, the relay, turning TeamUp Mail on, addresses, shared inboxes and the mail limits. Does not let anybody read somebody else's mail."},
+	{PermMail, "Mail", "Manage mail", "Mail domains and their DNS, the relay, turning TeamUp Mail on, addresses, shared inboxes and the mail limits. Does not let anybody read somebody else's mail."},
 	{PermMailAccess, "Mail", "Read somebody else's mail", "Open another person's mailbox read-only, for a legal hold or an investigation. Every opening is recorded and cannot be deleted."},
 	{PermAPIKeys, "Organization", "Manage API keys", "See and revoke everybody's API keys, turn API keys off for the organization, and forbid keys that never expire."},
 	{PermTasksAll, "Work", "See and change everybody's tasks", "Every task in the organization, and the whole organization's dashboard."},

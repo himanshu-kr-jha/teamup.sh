@@ -7,6 +7,8 @@ ALTER TABLE mailboxes DROP COLUMN IF EXISTS leaver_forward_until;
 ALTER TABLE mailboxes DROP COLUMN IF EXISTS leaver_receiver;
 ALTER TABLE mailboxes DROP COLUMN IF EXISTS leaver_mode;
 
+DROP TRIGGER IF EXISTS mail_access_sessions_fixed ON mail_access_sessions;
+DROP FUNCTION IF EXISTS mail_access_sessions_fixed();
 DROP TABLE IF EXISTS mail_access_sessions;
 
 -- No role gets mail.access from the up migration, but a role may have been

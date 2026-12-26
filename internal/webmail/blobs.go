@@ -76,9 +76,10 @@ func (s *Service) Attachment(ctx context.Context, orgID, userID, boxID uuid.UUID
 		return nil, errMessageNotFound
 	}
 	name := attachmentName(p)
-	if o.ReadOnly() {
-		// Recorded before a byte is sent.
-		if err := s.boxes.RecordAccess(ctx, o, userID, mailbox.ActionAccessDownloaded,
+	if p.Cid == "" {
+		// Recorded before a byte is sent; a picture the message shows in
+		// place was recorded with the read.
+		if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessDownloaded,
 			map[string]any{"messageId": messageID, "attachment": name, "partId": partID}); err != nil {
 			return nil, err
 		}
@@ -135,11 +136,9 @@ func (s *Service) Raw(ctx context.Context, orgID, userID, boxID uuid.UUID, messa
 		return nil, err
 	}
 	name := emlName(heads[0].Subject)
-	if o.ReadOnly() {
-		if err := s.boxes.RecordAccess(ctx, o, userID, mailbox.ActionAccessDownloaded,
-			map[string]any{"messageId": messageID, "attachment": name}); err != nil {
-			return nil, err
-		}
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessDownloaded,
+		map[string]any{"messageId": messageID, "attachment": name}); err != nil {
+		return nil, err
 	}
 	blob, err := s.engine.Download(ctx, o.EngineID, heads[0].BlobID, name, "message/rfc822")
 	if err != nil {

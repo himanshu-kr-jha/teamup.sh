@@ -42,3 +42,18 @@ ALTER TABLE mailboxes ADD COLUMN leaver_forward_until TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS mail_access_sessions_actor ON mail_access_sessions (actor_id, ends_at);
 CREATE INDEX IF NOT EXISTS mail_access_sessions_org ON mail_access_sessions (org_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS mailboxes_leaver_receiver ON mailboxes (leaver_receiver) WHERE leaver_receiver IS NOT NULL;
+
+-- A session is fixed once made: only its end can move, and only sooner (it
+-- is ended early, or because its holder lost mail.access). What the audit
+-- list shows comes from the audit rows, which cannot change at all.
+CREATE FUNCTION mail_access_sessions_fixed() RETURNS trigger AS $$
+BEGIN
+    IF NEW.id <> OLD.id OR NEW.org_id <> OLD.org_id OR NEW.actor_id <> OLD.actor_id
+       OR NEW.mailbox_id <> OLD.mailbox_id OR NEW.reason <> OLD.reason
+       OR NEW.started_at <> OLD.started_at OR NEW.ends_at > OLD.ends_at THEN
+        RAISE EXCEPTION 'a mail access session can only be ended sooner';
+    END IF;
+    RETURN NEW;
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER mail_access_sessions_fixed BEFORE UPDATE ON mail_access_sessions
+    FOR EACH ROW EXECUTE FUNCTION mail_access_sessions_fixed();
