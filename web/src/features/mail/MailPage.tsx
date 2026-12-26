@@ -16,7 +16,8 @@ import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
 import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
-import { canWrite, isShared } from './shared';
+import { AccessBand } from './AccessBand';
+import { canWrite, isAccess, isOwn, isShared, mayTidy } from './shared';
 import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
 
 /** How long typing rests before the results follow it. */
@@ -215,7 +216,7 @@ export function MailPage() {
       </div>
     );
   }
-  const own = boxes.data.find((b) => !isShared(b)) ?? boxes.data[0];
+  const own = boxes.data.find(isOwn) ?? boxes.data[0];
   if (!own) return <Navigate to="/chat" replace />;
   if (!boxParam || !isFolderRole(folderParam)) {
     return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
@@ -268,6 +269,9 @@ function MailScreen({
   const [cursor, setCursor] = useState<string | null>(null);
   const here = boxes.find((b) => b.id === box);
   const watchBox = isShared(here) ? here : undefined;
+  // A mailbox opened for reading is looked at, never changed: no shortcut writes, moves or flags in it.
+  const tidy = mayTidy(here);
+  const reading = isAccess(here);
 
   const list = useInfiniteQuery({
     queryKey: [...MAIL_KEYS.threads, box, folder, q],
@@ -324,6 +328,7 @@ function MailScreen({
   };
 
   useShortcut('mail.compose', () => {
+    if (reading) return false;
     write();
   });
   useShortcut('mail.next', () => {
@@ -343,19 +348,19 @@ function MailScreen({
     open(cursor);
   });
   useShortcut('mail.archive', () => {
-    if (!target || folder !== 'inbox') return false;
+    if (!tidy || !target || folder !== 'inbox') return false;
     void act('archive', target);
   });
   useShortcut('mail.trash', () => {
-    if (!target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
+    if (!tidy || !target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
     void act('trash', target);
   });
   useShortcut('mail.markRead', () => {
-    if (!target) return false;
+    if (!tidy || !target) return false;
     void mark([target], true);
   });
   useShortcut('mail.markUnread', () => {
-    if (!target) return false;
+    if (!tidy || !target) return false;
     void mark([target], false);
   });
   useShortcut('mail.search', () => {
@@ -364,14 +369,16 @@ function MailScreen({
   });
 
   return (
-    <div className="relative flex h-full min-h-0 bg-background" data-testid="mail-page">
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-testid="mail-page">
+      {reading && here && <AccessBand name={here.name || here.address || ''} until={here.until} />}
+      <div className="relative flex min-h-0 flex-1">
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
         <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
           {watchBox && <WatchSwitch box={watchBox} />}
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
-          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && <EmptyTrash box={box} />}
+          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && here?.kind !== 'left' && tidy && <EmptyTrash box={box} />}
           <ThreadList
             box={box}
             folder={folder}
@@ -386,6 +393,7 @@ function MailScreen({
             onMore={() => void list.fetchNextPage()}
             onRetry={() => void list.refetch()}
             onArchive={(id) => void act('archive', id)}
+            tidy={tidy}
           />
         </div>
       </div>
@@ -395,7 +403,7 @@ function MailScreen({
         <NothingOpen />
       )}
       {/* On a phone Compose floats over the list, above the bottom bar. */}
-      {!threadId && canWrite(boxes) && (
+      {!threadId && canWrite(boxes) && !reading && (
         <Button
           type="button"
           onClick={write}
@@ -405,6 +413,7 @@ function MailScreen({
           Compose
         </Button>
       )}
+      </div>
       <UndoToast />
     </div>
   );
