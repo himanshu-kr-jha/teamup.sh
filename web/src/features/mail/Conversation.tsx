@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { bareName, endedAccessName, endedSentence } from './access';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, HardDrive, ListTodo, LoaderCircle, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
@@ -30,7 +31,7 @@ import {
   type Person,
 } from './list';
 import { refreshMail, threadKey, useMailMoves } from './moves';
-import { MAIL_KEYS, attachmentUrl, mailError, mailReadApi, mailUnreachable, rawUrl, useMailBoxes } from './readApi';
+import { MAIL_KEYS, attachmentUrl, mailError, mailReadApi, mailStatus, mailUnreachable, rawUrl, useMailBoxes } from './readApi';
 import { handledLine, isAccess, isShared, mayAnswer, type Handled } from './shared';
 
 /** Conversations opened in this tab, so only the first load marks mail read: a refresh must not undo Mark unread. */
@@ -190,7 +191,7 @@ function MessageView({
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       <div className="px-3 pb-3">
-        {message.hasOutsidePictures && !pictures && (
+        {message.hasOutsidePictures && !pictures && !readOnly && (
           <PicturesBar
             sender={who}
             onShow={() => void onShowPictures()}
@@ -338,6 +339,7 @@ export function Conversation({
 
   const boxes = useMailBoxes();
   const here = boxes.data?.find((b) => b.id === box);
+  const accessEnded = endedAccessName(box);
   const shared = isShared(here);
   // A mailbox opened for reading: nothing is marked read, nothing can be changed.
   const reading = isAccess(here);
@@ -360,8 +362,10 @@ export function Conversation({
     staleTime: 0,
     gcTime: 60_000,
     refetchOnMount: 'always',
+    // In a mailbox whose reading is recorded, coming back to the window is not reading it again.
+    refetchOnWindowFocus: !reading && here?.kind !== 'left',
     placeholderData: keepPreviousData,
-    retry: (count, err) => !mailUnreachable(err) && count < 1,
+    retry: (count, err) => !mailUnreachable(err) && !(reading && mailStatus(err) === 404) && count < 1,
   });
 
   const data = view?.messages;
@@ -495,13 +499,20 @@ export function Conversation({
                 Loading
               </div>
             )}
-            {error && !data && (
-              <div className="rounded-lg border border-border bg-card p-4 text-sm" role="alert">
-                <p>{mailError(error, 'Could not open that conversation.')}</p>
-                <Button size="sm" variant="outline" className="mt-3" onClick={() => void refetch()}>
-                  Try again
-                </Button>
+            {error && !data && (reading || accessEnded) && mailStatus(error) === 404 ? (
+              <div className="rounded-lg border border-border bg-card p-4 text-sm" role="status" data-testid="access-ended">
+                <p>{endedSentence(bareName(here?.name || here?.address || accessEnded || ''))}</p>
               </div>
+            ) : (
+              error &&
+              !data && (
+                <div className="rounded-lg border border-border bg-card p-4 text-sm" role="alert">
+                  <p>{mailError(error, 'Could not open that conversation.')}</p>
+                  <Button size="sm" variant="outline" className="mt-3" onClick={() => void refetch()}>
+                    Try again
+                  </Button>
+                </div>
+              )
             )}
             {shared && newest && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm" data-testid="shared-bar">

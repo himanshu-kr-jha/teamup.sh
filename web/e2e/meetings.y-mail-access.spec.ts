@@ -53,6 +53,8 @@ const band = (page: Page) => page.getByTestId('access-band');
 const bandText = (name: string) => words(`You are reading ${name}'s mail. This is recorded.`);
 const log = (page: Page) => page.getByTestId('mail-access-log');
 const entries = (page: Page) => log(page).getByTestId('mail-access-entry');
+/** The conversations an entry says were read (listed pages name their subjects too, so they are left out). */
+const reads = (entry: Locator) => entry.locator('[data-testid="mail-access-action"][data-kind="read"]');
 const readCard = (page: Page) => page.getByRole('region', { name: 'Read a mailbox', exact: true });
 
 async function openMail(page: Page) {
@@ -206,13 +208,15 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     // The audit list on the same screen shows the opening and the conversation read, newest first.
     await openOrganizationMail(lena.page);
     await expect(log(lena.page)).toBeVisible();
-    await expect(entries(lena.page).first()).toContainText(first.subject, { timeout: 30_000 });
+    await expect(reads(entries(lena.page).first()).first()).toContainText(first.subject, { timeout: 30_000 });
     const opening = entries(lena.page).filter({ hasText: REASON });
     await expect(opening).toHaveCount(1);
     await expect(opening).toContainText(ASHA.name);
     await expect(opening).toContainText(LENA.name);
-    await expect(entries(lena.page).filter({ hasText: first.subject })).toHaveCount(1);
-    await expect(entries(lena.page).filter({ hasText: second.subject })).toHaveCount(0);
+    await expect(reads(opening).filter({ hasText: first.subject })).toHaveCount(1);
+    await expect(reads(opening).filter({ hasText: second.subject })).toHaveCount(0);
+    // Listing her Inbox is in the trail too.
+    await expect(opening.locator('[data-testid="mail-access-action"][data-kind="listed"]').first()).toBeVisible();
     await shot(lena.page, 'laptop-light-log');
 
     // A second conversation read is listed under the same opening (one entry per opening), above the first.
@@ -221,10 +225,8 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await thread(lena.page, second.subject).click();
     await expect(conversation(lena.page)).toContainText(second.subject);
     await openOrganizationMail(lena.page);
-    await expect(entries(lena.page).first()).toContainText(second.subject, { timeout: 30_000 });
-    const reads = entries(lena.page).first().getByRole('listitem');
-    await expect(reads.nth(0)).toContainText(second.subject);
-    await expect(reads.nth(1)).toContainText(first.subject);
+    await expect(reads(entries(lena.page).first()).first()).toContainText(second.subject, { timeout: 30_000 });
+    await expect(reads(entries(lena.page).first()).nth(1)).toContainText(first.subject);
 
     // Nothing was marked read: Asha's messages are still unread, and nothing told her.
     await asha.page.goto('/mail');

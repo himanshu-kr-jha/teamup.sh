@@ -38,6 +38,8 @@ export interface MailBox {
   kind?: 'personal' | 'shared' | 'access' | 'left';
   /** When an opened mailbox closes again, as an ISO time. */
   until?: string;
+  /** The opening of an "access" mailbox, which End now ends. */
+  sessionId?: string;
   /** What a shared inbox lets the person do. */
   role?: GrantRole;
   /** Whether the person switched on notifications for a shared inbox. */

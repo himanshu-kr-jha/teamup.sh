@@ -111,10 +111,14 @@ function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string 
         <Icon className={cn('h-4 w-4 shrink-0', box.kind === 'access' && 'text-destructive')} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           {box.kind === 'access' || box.kind === 'left' ? (
-            // The person's name wraps where it must; "(read-only)" and "(left)" stay whole.
-            <span className="block break-words leading-snug">
-              {bareName(name)} <span className="whitespace-nowrap">({box.kind === 'access' ? 'read-only' : 'left'})</span>
-            </span>
+            // The person's name takes at most two lines, broken between words (the whole name on hover);
+            // "(read-only)" or "(left)" has a line of its own.
+            <>
+              <span className="line-clamp-2 break-normal leading-snug" title={bareName(name)}>
+                {bareName(name)}{' '}
+              </span>
+              <span className="block text-xs font-normal leading-snug">({box.kind === 'access' ? 'read-only' : 'left'})</span>
+            </>
           ) : (
             <span className="block truncate">{name}</span>
           )}

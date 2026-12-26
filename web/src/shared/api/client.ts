@@ -423,7 +423,7 @@ export const orgApi = {
       defaultReceiverId: string;
       fileCount: number;
       bytes: number;
-      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null }[];
+      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null; hasMailbox?: boolean }[];
       /** Present once TeamUp Mail is installed: whether they have a mailbox; their mail goes to defaultReceiverId by default. */
       mail?: { hasMailbox: boolean };
     }>(`/users/${id}/handover`),

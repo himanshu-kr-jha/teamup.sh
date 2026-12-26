@@ -93,7 +93,22 @@ export const mailAdminApi = {
     api.post<{ sessionId: string; mailboxId: string; until: string }>('/mail/access', data),
   /** Every opening and what was read in it, newest first. */
   accessLog: async () => listOf<AccessEntry>((await api.get('/mail/access/log')).data, 'entries'),
+  /** Everybody whose mailbox may be opened: everybody else with a mailbox but the owner, leavers marked. */
+  accessPeople: async () => listOf<AccessPerson>((await api.get('/mail/access/people')).data, 'people'),
+  /** Ends a running opening now; the owner and anybody who may read somebody else's mail may end any. */
+  endAccess: (sessionId: string) => api.post(`/mail/access/${sessionId}/end`),
 };
+
+/** Somebody whose mailbox may be opened. */
+export interface AccessPerson {
+  userId: string;
+  name: string;
+  address: string;
+  /** They have been deactivated. */
+  left: boolean;
+}
+
+export const ACCESS_PEOPLE_KEY = ['mail', 'access', 'people'] as const;
 
 /** A list the server may send bare or wrapped in an object under `key`. */
 export function listOf<T>(data: unknown, key: string): T[] {

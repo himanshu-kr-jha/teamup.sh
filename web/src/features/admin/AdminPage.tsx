@@ -54,6 +54,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { LEAVER_DEFAULT, leaverChoices, leaverParams, type LeaverMode } from '@/features/mail/access';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { Button } from '@/shared/components/ui/button';
+import { cn } from '@/shared/utils/cn';
 import { Input } from '@/shared/components/ui/input';
 import { Textarea } from '@/shared/components/ui/textarea';
 import { Label } from '@/shared/components/ui/label';
@@ -354,7 +355,11 @@ function MembersTab({
   const [mailMode, setMailMode] = useState<LeaverMode>(LEAVER_DEFAULT);
   const [mailTo, setMailTo] = useState('');
   const mailReceiver = mailTo || leaver?.defaultReceiverId || '';
-  const mailReceiverName = leaver?.receivers.find((r) => r.id === mailReceiver)?.name ?? '';
+  const mailReceiverRow = leaver?.receivers.find((r) => r.id === mailReceiver);
+  const mailReceiverName = mailReceiverRow?.name ?? '';
+  // Mail is forwarded only to somebody with a mailbox; for anybody else the dialog shows, and sends, keep.
+  const canForward = mailReceiverRow?.hasMailbox !== false;
+  const shownMode: LeaverMode = mailMode === 'forward' && !canForward ? 'keep' : mailMode;
   const overQuota = chosenReceiver && leaver ? overQuotaWarning(chosenReceiver, leaver.bytes) : null;
 
   // Throws on failure, so the confirmation stays open and says why.
@@ -362,7 +367,7 @@ function MembersTab({
     await orgApi.deactivateUser(
       userId,
       handsFilesOver ? filesReceiver : undefined,
-      hasMailbox ? leaverParams(mailMode, mailReceiver) : undefined
+      hasMailbox ? leaverParams(shownMode, mailReceiver) : undefined
     );
     refresh();
     toast.success('Member deactivated.');
@@ -568,20 +573,32 @@ function MembersTab({
               Their mail
             </legend>
             <div role="radiogroup" aria-labelledby="leaver-mail-legend">
-              {leaverChoices(mailReceiverName).map((c) => (
-                <label key={c.mode} className="flex cursor-pointer items-start gap-2.5 py-2.5 text-sm leading-5">
-                  <input
-                    type="radio"
-                    name="leaver-mail"
-                    value={c.mode}
-                    checked={mailMode === c.mode}
-                    onChange={() => setMailMode(c.mode)}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
-                  />
-                  <span className="min-w-0 break-anywhere">{c.label}</span>
-                </label>
-              ))}
+              {leaverChoices(mailReceiverName).map((c) => {
+                const off = c.mode === 'forward' && !canForward;
+                return (
+                  <label
+                    key={c.mode}
+                    className={cn('flex items-start gap-2.5 py-2.5 text-sm leading-5', off ? 'cursor-not-allowed text-muted-foreground' : 'cursor-pointer')}
+                  >
+                    <input
+                      type="radio"
+                      name="leaver-mail"
+                      value={c.mode}
+                      checked={shownMode === c.mode}
+                      disabled={off}
+                      onChange={() => setMailMode(c.mode)}
+                      className="mt-0.5"
+                    />
+                    <span className="min-w-0 break-anywhere">{c.label}</span>
+                  </label>
+                );
+              })}
             </div>
+            {!canForward && (
+              <p className="text-xs text-muted-foreground">
+                {mailReceiverName} has no mailbox, so their mail cannot be forwarded there. It is kept, read-only for {mailReceiverName}.
+              </p>
+            )}
             {mailMode !== 'close' && (
               <div className="space-y-1.5 pt-1">
                 <Label htmlFor="leaver-mail-to">Their mail goes to</Label>

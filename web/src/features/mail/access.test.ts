@@ -3,7 +3,9 @@ import {
   ACCESS_CHOICES,
   accessProblem,
   accessTitle,
+  actionWords,
   actionsSummary,
+  entryTitle,
   bandText,
   bareName,
   confirmSentence,
@@ -89,6 +91,38 @@ describe('the audit list', () => {
         { kind: 'downloaded', what: 'c.pdf', at: '' },
       ])
     ).toBe('2 conversations read, 1 attachment downloaded');
+  });
+  it('counts pages listed and changes too', () => {
+    expect(
+      actionsSummary([
+        { kind: 'listed', what: 'Inbox', at: '', subjects: ['a', 'b'] },
+        { kind: 'listed', what: 'Archive', at: '', subjects: [] },
+        { kind: 'changed', what: 'move:archive', at: '' },
+      ])
+    ).toBe('2 pages listed, 1 change');
+  });
+  it('says each action in words', () => {
+    expect(actionWords({ kind: 'listed', what: 'Inbox', at: '', subjects: ['a', 'b', 'c'] })).toBe('Listed 3 conversations in Inbox');
+    expect(actionWords({ kind: 'listed', what: 'Archive', at: '', subjects: ['a'] })).toBe('Listed 1 conversation in Archive');
+    expect(actionWords({ kind: 'read', what: 'Q3', at: '' })).toBe('Read Q3');
+    expect(actionWords({ kind: 'searched', what: 'invoice', at: '' })).toBe('Searched for invoice');
+    expect(actionWords({ kind: 'changed', what: 'move:archive', at: '' })).toBe('Moved to Archive');
+    expect(actionWords({ kind: 'changed', what: 'read', at: '' })).toBe('Marked read');
+    expect(actionWords({ kind: 'copied', what: 'task', at: '' })).toBe('Made a task from a message');
+    expect(actionWords({ kind: 'ended', what: 'permission removed', at: '' })).toBe('Ended: the permission was taken away');
+  });
+  it("names a receiver's reading of a leaver's mailbox", () => {
+    expect(entryTitle({ ...entry('l', '2026-12-26T10:00:00Z'), kind: 'left' })).toEqual({
+      actor: 'Ravi Kumar',
+      verb: 'read',
+      mailbox: 'Asha Patel',
+      tail: "'s mail (left)",
+    });
+    expect(entryTitle(entry('a', '2026-12-26T10:00:00Z')).verb).toBe('opened');
+  });
+  it("orders a receiver's reading by its latest action", () => {
+    const left = { ...entry('l', '2026-12-20T10:00:00Z'), kind: 'left' as const, until: '2026-12-27T10:00:00Z' };
+    expect(newestFirst([entry('a', '2026-12-26T10:00:00Z'), left]).map((e) => e.id)).toEqual(['l', 'a']);
   });
   it('puts the newest opening first', () => {
     const list = newestFirst([entry('a', '2026-12-25T10:00:00Z'), entry('b', '2026-12-26T10:00:00Z')]);
