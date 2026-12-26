@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
+import { CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { AnswerButtons } from './AnswerButtons';
 import {
@@ -42,6 +42,8 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
   const theirs = inviteOrganizerTime(invite, zone);
   const cancelled = state === 'cancelled';
   const link = webLink(invite.link);
+  // A place that is the link itself is said once, as the link.
+  const place = invite.location && webLink(invite.location) !== link ? invite.location : '';
 
   return (
     <section
@@ -70,7 +72,9 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
       )}
       <dl className="mt-2 space-y-1.5">
         <div className="flex min-w-0 items-start gap-2">
-          <dt className="sr-only">When</dt>
+          <dt>
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="When" />
+          </dt>
           <dd className={cn('min-w-0 break-words tabular-nums', cancelled && 'line-through')} data-testid="invite-time">
             {inviteTime(invite, zone)}
             {theirs && (
@@ -80,12 +84,12 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
             )}
           </dd>
         </div>
-        {invite.location && (
+        {place && (
           <div className="flex min-w-0 items-start gap-2">
             <dt>
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Where" />
             </dt>
-            <dd className="min-w-0 break-words">{invite.location}</dd>
+            <dd className="min-w-0 break-words">{place}</dd>
           </div>
         )}
         {link && (

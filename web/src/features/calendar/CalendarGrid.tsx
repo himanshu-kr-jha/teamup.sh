@@ -338,6 +338,8 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
   const left = (inset ? INSET_PERCENT : 0) + column * width;
   // The time only when there is width for it to be read.
   const showTime = segment.endMinute - segment.startMinute >= 40 && columns === 1;
+  // A second line fits from about half an hour; a shorter block says the state beside the name.
+  const stateLine = segment.endMinute - segment.startMinute >= 40;
   const finished =
     (item.status === 'ended' &&
       !(item.source === 'meeting' && meetingStillOn({ status: item.status, scheduledEnd: item.endsAt }, new Date()))) ||
@@ -370,8 +372,13 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
       <span className="relative flex w-full min-w-0 items-center gap-0.5 font-medium">
         <span className={cn('min-w-0 truncate', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
         {item.seriesId && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
+        {inviteState && !stateLine && (
+          <span className="shrink-0 font-normal opacity-80" data-testid="invite-mark">
+            · {inviteStateWord(inviteState)}
+          </span>
+        )}
       </span>
-      {inviteState && (
+      {inviteState && stateLine && (
         <span className="relative block w-full truncate opacity-80" data-testid="invite-mark">
           {inviteStateWord(inviteState)}
         </span>
