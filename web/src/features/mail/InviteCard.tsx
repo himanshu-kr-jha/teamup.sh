@@ -43,7 +43,8 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
   const cancelled = state === 'cancelled';
   const link = webLink(invite.link);
   // A place that is the link itself is said once, as the link.
-  const place = invite.location && webLink(invite.location) !== link ? invite.location : '';
+  const placeLink = webLink(invite.location);
+  const place = invite.location && !(placeLink && placeLink === link) ? invite.location : '';
 
   return (
     <section
