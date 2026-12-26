@@ -69,7 +69,9 @@ type Service struct {
 	store       Store
 	quota       Quota
 	baseURL     string
-	logger      zerolog.Logger
+	// guestReplies records guests' answers to TeamUp meetings (stage 7).
+	guestReplies GuestReplies
+	logger       zerolog.Logger
 	// Now is the clock; the notifications' 5 minutes count by it.
 	Now func() time.Time
 

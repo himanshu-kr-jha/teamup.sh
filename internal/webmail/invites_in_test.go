@@ -144,7 +144,7 @@ func TestRequestMakesEvent(t *testing.T) {
 	}
 	first := items[0]
 	if first.Title != "Quarterly planning" || first.InviteState != "Invited" || first.InviteID == nil ||
-		first.Location != "Board room 4, Bengaluru" || first.OrganizerAddress != organizer {
+		first.Location != "Board room 4, Bengaluru" || first.Organizer != organizer {
 		t.Errorf("the event: %+v", first)
 	}
 	if want := time.Date(2027, 1, 15, 9, 30, 0, 0, time.UTC); !first.StartsAt.Equal(want) {
@@ -176,7 +176,8 @@ func TestRequestMakesEvent(t *testing.T) {
 	var conv Conversation
 	w.must(http.StatusOK, w.asha, http.MethodGet, w.boxPath(w.asha)+"/threads/"+e.ThreadID, nil, &conv)
 	card := conv.Messages[0].Invite
-	if card == nil || card.ID == nil || *card.ID != *first.InviteID || card.Title != "Quarterly planning" || card.State != "Invited" || !card.Repeats {
+	if card == nil || card.ID == nil || *card.ID != *first.InviteID || card.Title != "Quarterly planning" || card.State != "invited" ||
+		!card.Repeats || !card.CanAnswer || card.Organizer.Address != organizer || card.Start != "2027-01-15T09:30:00Z" {
 		t.Errorf("the message shows the invitation: %+v", card)
 	}
 }
@@ -196,9 +197,9 @@ func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 	}
 
 	var card InviteCard
-	w.must(http.StatusOK, w.asha, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/respond",
+	w.must(http.StatusOK, w.asha, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/answer",
 		map[string]string{"response": "accepted"}, &card)
-	if card.State != "Accepted" || card.Response != "accepted" {
+	if card.State != "accepted" {
 		t.Errorf("the answer: %+v", card)
 	}
 
@@ -242,7 +243,7 @@ func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 		t.Errorf("the response is recorded: %q %v", response, err)
 	}
 	// Somebody else cannot answer Asha's invitation.
-	if rec := w.raw(w.ravi, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/respond", map[string]string{"response": "declined"}); rec.Code != http.StatusNotFound {
+	if rec := w.raw(w.ravi, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/answer", map[string]string{"response": "declined"}); rec.Code != http.StatusNotFound {
 		t.Errorf("Ravi answering Asha's invitation: %d", rec.Code)
 	}
 }

@@ -154,6 +154,10 @@ type GuestJoin struct {
 type GuestInvite struct {
 	Email     string     `json:"email"`
 	EmailedAt *time.Time `json:"emailedAt,omitempty"`
+	// Response is the guest's answer by mail (TeamUp Mail, stage 7):
+	// accepted, declined or tentative; "" while none came.
+	Response    string     `json:"response,omitempty"`
+	RespondedAt *time.Time `json:"respondedAt,omitempty"`
 }
 
 func guestPath(token string) string { return "/join/" + token }
@@ -180,7 +184,7 @@ func (s *Service) GuestLinkFor(ctx context.Context, orgID, callID, userID uuid.U
 		}
 	}
 	link := &GuestLink{CanManage: mayManageGuests(call, userID, admin), Invites: []GuestInvite{},
-		MailConfigured: s.guestMail != nil && s.guestMail.Configured(ctx, orgID), Repeats: call.Repeats}
+		MailConfigured: s.canEmailGuests(ctx, orgID, call.CreatedBy), Repeats: call.Repeats}
 	home, err := s.guestHomeOf(ctx, call)
 	if err != nil {
 		return nil, err

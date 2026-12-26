@@ -15,7 +15,6 @@ import (
 	"context"
 	"fmt"
 	"html/template"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,11 +30,14 @@ import (
 
 // meetingFacts is what every guest's email about one meeting says.
 type meetingFacts struct {
-	callID     uuid.UUID
-	title      string
-	org        string
-	organizer  mail.Person
-	start, end *time.Time
+	callID    uuid.UUID
+	title     string
+	org       string
+	organizer mail.Person
+	// organizerID is the member who organizes it: whose own address sends
+	// the emails when the organization has mailboxes on.
+	organizerID uuid.UUID
+	start, end  *time.Time
 	// join is the link that needs nothing more; fallback and passcode are the
 	// other one, for when that cannot be used. Empty when the link is off.
 	join, fallback, passcode string
@@ -74,12 +76,12 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 	var recording bool
 	var seriesID *uuid.UUID
 	if err := s.db.QueryRow(ctx, `
-		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.name, u.email, c.scheduled_start, c.scheduled_end,
+		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.id, u.name, u.email, c.scheduled_start, c.scheduled_end,
 		       EXISTS (SELECT 1 FROM call_recordings r WHERE r.call_id = c.id AND r.status IN ('starting', 'recording')),
 		       c.series_id
 		FROM calls c JOIN organizations o ON o.id = c.org_id JOIN users u ON u.id = c.created_by
 		WHERE c.id = $1 AND c.org_id = $2`, callID, orgID).
-		Scan(&f.title, &f.org, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &recording, &seriesID); err != nil {
+		Scan(&f.title, &f.org, &f.organizerID, &f.organizer.Name, &f.organizer.Email, &f.start, &f.end, &recording, &seriesID); err != nil {
 		return nil, fmt.Errorf("read the meeting: %w", err)
 	}
 	// An ad hoc call nobody named is "Call with" whoever invited the guest.
@@ -151,11 +153,7 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 // eventUID is the same for every email about one meeting: its id, at the
 // address TeamUp is on.
 func (s *Service) eventUID(callID uuid.UUID) string {
-	host := "teamup"
-	if u, err := url.Parse(s.baseURL); err == nil && u.Hostname() != "" {
-		host = u.Hostname()
-	}
-	return callID.String() + "@" + host
+	return callID.String() + "@" + s.ownHost()
 }
 
 // guestEmail is one email to one guest. ok is false when there is nothing to

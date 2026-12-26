@@ -97,6 +97,9 @@ func (s *Service) arrived(ctx context.Context, a arrival) {
 				s.broadcaster.BroadcastToUser(r.String(), msg)
 			}
 		}
+		if !a.spam {
+			s.invitationArrived(ctx, d, a.messageID)
+		}
 		if a.spam || s.notifier == nil || len(d.Watchers) == 0 {
 			continue
 		}
