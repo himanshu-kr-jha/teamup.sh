@@ -47,7 +47,7 @@ const words = (sentence: string) => new RegExp(escape(sentence).replace(/'/g, "[
 const thread = (page: Page, subject: string) => page.locator('[data-testid="mail-thread"]', { hasText: subject });
 const conversation = (page: Page) => page.getByTestId('mail-conversation');
 const folders = (page: Page) => page.getByRole('navigation', { name: 'Mail folders' });
-const folder = (page: Page, name: string) => folders(page).getByRole('link', { name: new RegExp(`^${escape(name)}\\b`) });
+const folder = (page: Page, name: string) => folders(page).getByRole('link', { name: new RegExp(`^${escape(name)}(?!\\w)`) });
 const messageFrame = (page: Page, from: string) => page.frameLocator(`iframe[title="Message from ${from}"]`);
 const band = (page: Page) => page.getByTestId('access-band');
 const bandText = (name: string) => words(`You are reading ${name}'s mail. This is recorded.`);
@@ -215,14 +215,16 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(entries(lena.page).filter({ hasText: second.subject })).toHaveCount(0);
     await shot(lena.page, 'laptop-light-log');
 
-    // A second conversation read is a second entry, above the first.
+    // A second conversation read is listed under the same opening (one entry per opening), above the first.
     await openMail(lena.page);
     await folder(lena.page, `${ASHA.name} (read-only)`).click();
     await thread(lena.page, second.subject).click();
     await expect(conversation(lena.page)).toContainText(second.subject);
     await openOrganizationMail(lena.page);
     await expect(entries(lena.page).first()).toContainText(second.subject, { timeout: 30_000 });
-    await expect(entries(lena.page).nth(1)).toContainText(first.subject);
+    const reads = entries(lena.page).first().getByRole('listitem');
+    await expect(reads.nth(0)).toContainText(second.subject);
+    await expect(reads.nth(1)).toContainText(first.subject);
 
     // Nothing was marked read: Asha's messages are still unread, and nothing told her.
     await asha.page.goto('/mail');

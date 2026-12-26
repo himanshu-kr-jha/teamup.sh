@@ -175,24 +175,17 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
   });
 
   test('MD-22: a red check shows what was expected, what was found and how to fix it; a DKIM key wraps at 375 pixels', async ({ as }) => {
+    // Records are only ever added, so the right A record another mail spec published earlier in the run would
+    // still be there beside the wrong one, and the host check would stay green: the host's records go first.
+    const forget = await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
+    if (!forget.ok) throw new Error(`fakedns: ${forget.status} ${await forget.text()}`);
     await dns({ type: 'A', name: MAIL_HOST, values: ['198.51.100.7'] });
     const { page } = await as(MIA, { phone: 'android', width: 375, height: 812 });
     await openMail(page);
     await page.waitForTimeout(10_500); // Check again waits 10 seconds after the last check
+    await domainCard(page).getByRole('button', { name: 'Check again' }).click();
     const host = check(page, 'host');
-    // A check of the domain since the page opened (the server's own recheck, or the one MD-21 ended with on a slow
-    // runner) moves those 10 seconds on, and then the click is refused and the card keeps the green it had: press
-    // again until a check has run with the new record.
-    await expect
-      .poll(
-        async () => {
-          await domainCard(page).getByRole('button', { name: 'Check again' }).click();
-          await page.waitForTimeout(1_500);
-          return host.getAttribute('data-state');
-        },
-        { message: 'a check runs with the wrong A record', timeout: 45_000, intervals: [10_500] }
-      )
-      .toBe('wrong');
+    await expect(host).toHaveAttribute('data-state', 'wrong');
     await expect(host).toContainText(`Expected A record ${MAIL_HOST}`);
     await expect(host).toContainText('Found');
     await expect(host).toContainText('198.51.100.7');
@@ -209,6 +202,9 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     expect(sideways, 'the page never scrolls sideways at 375 pixels').toBe(false);
     await shot(page, 'phone-red-check');
+    // The host as the specs after this one expect it.
+    await fetch(`${FAKEDNS}/records?name=${encodeURIComponent(MAIL_HOST)}`, { method: 'DELETE' });
+    await dns({ type: 'A', name: MAIL_HOST, values: [PUBLIC_IP] });
   });
 
   test('MD-23: the MX row is grey with its "Not yet" sentence', async ({ as }) => {
