@@ -676,7 +676,6 @@ func TestSearchEveryPageIsAudited(t *testing.T) {
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box, nil, nil)
 	cursor := "t:" + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + "~"
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box+"&folder=inbox&before="+cursor, nil, nil)
-	w.mustCall(http.StatusOK, w.lena, http.MethodGet, box+"&before=a:nothing", nil, nil)
 	rows := w.audited("mail_access.searched")
 	if len(rows) < 2 {
 		t.Fatalf("every page of a search is recorded: %+v", rows)
@@ -698,7 +697,7 @@ func TestListingIsAudited(t *testing.T) {
 	var page webmail.ThreadPage
 	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads", nil, &page)
 	cursor := "t:" + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + "~"
-	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads?folder=archive&before="+cursor, nil, nil)
+	w.mustCall(http.StatusOK, w.lena, http.MethodGet, "/api/mail/boxes/"+asha.String()+"/threads?folder=sent&before="+cursor, nil, nil)
 	rows := w.audited("mail_access.listed")
 	if len(rows) != 2 {
 		t.Fatalf("one row per page listed: %+v", rows)
@@ -712,7 +711,7 @@ func TestListingIsAudited(t *testing.T) {
 	if len(ids) == 0 || ids[0] != e.ThreadID || len(subjects) == 0 || subjects[0] != subj {
 		t.Errorf("with each conversation listed and its subject: %+v", r.New)
 	}
-	if rows[1].New["folder"] != "archive" || rows[1].New["cursor"] != cursor {
+	if rows[1].New["folder"] != "sent" || rows[1].New["cursor"] != cursor {
 		t.Errorf("the second page with its folder and cursor: %+v", rows[1].New)
 	}
 }

@@ -446,10 +446,19 @@ func TestLeaverDefaultForwardsAndReplies(t *testing.T) {
 			t.Errorf("Sam does not see Asha's mailbox: %+v", b)
 		}
 	}
-	// Reading as the receiver is not audited access.
-	var n int
-	if err := w.pool.QueryRow(w.ctx(), `SELECT count(*) FROM audit_logs WHERE resource_type = 'mail_access'`).Scan(&n); err != nil || n != 0 {
-		t.Errorf("no mail_access rows: %d %v", n, err)
+	// Reading as the receiver is not audited access (no opening, no red
+	// band), but what Ravi read is in the trail, marked as a leaver's
+	// mailbox (owner's decision, 26 December 2026).
+	var opened, theirs, others int
+	if err := w.pool.QueryRow(w.ctx(), `
+		SELECT count(*) FILTER (WHERE action = 'mail_access.opened'),
+		       count(*) FILTER (WHERE action <> 'mail_access.opened' AND new_value->>'left' = 'true' AND user_id = $1),
+		       count(*) FILTER (WHERE action <> 'mail_access.opened' AND (new_value->>'left' IS DISTINCT FROM 'true' OR user_id <> $1))
+		FROM audit_logs WHERE resource_type = 'mail_access'`, w.ravi).Scan(&opened, &theirs, &others); err != nil {
+		t.Fatal(err)
+	}
+	if opened != 0 || theirs == 0 || others != 0 {
+		t.Errorf("no opening, and Ravi's reading recorded as a leaver's mailbox: %d %d %d", opened, theirs, others)
 	}
 }
 
