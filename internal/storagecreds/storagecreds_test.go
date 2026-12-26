@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 func TestStaticKeyWhenBothPartsAreSet(t *testing.T) {
@@ -14,7 +16,7 @@ func TestStaticKeyWhenBothPartsAreSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.GetWithContext(nil)
+	v, err := c.GetWithContext(&credentials.CredContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +93,7 @@ func TestNoKeyMeansTheInstanceRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := c.GetWithContext(nil)
+	v, err := c.GetWithContext(&credentials.CredContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
