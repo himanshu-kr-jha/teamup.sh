@@ -40,7 +40,8 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
 
   const zone = viewerZone();
   const theirs = inviteOrganizerTime(invite, zone);
-  const cancelled = state === 'cancelled';
+  // An unchecked cancellation took nothing off the calendar, so it is not shown as one.
+  const cancelled = state === 'cancelled' && !invite.unverified;
   const reply = invite.method === 'REPLY';
   // Buttons only where the server says they can be pressed: never on a guest's
   // answer, a shared inbox's, an unchecked or a junked invitation.

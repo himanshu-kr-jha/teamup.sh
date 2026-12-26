@@ -154,7 +154,7 @@ export function MonthGrid({
                       data-testid="month-item"
                     >
                       <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass(item))} aria-hidden="true" />
-                      {isSameDay(new Date(item.startsAt), day) && (
+                      {!item.allDay && isSameDay(new Date(item.startsAt), day) && (
                         <span className="shrink-0 tabular-nums text-muted-foreground">
                           {formatTime(new Date(item.startsAt))}
                         </span>
