@@ -1,8 +1,16 @@
 package main
 
 import (
+	"context"
+	"os"
 	"runtime"
 	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/teamup/teamup/internal/testsupport"
 )
 
 const testDSN = "postgres://teamup:teamup@localhost:5432/teamup?sslmode=disable"
@@ -87,5 +95,54 @@ func TestCPUQuotaIsReadFromTheCgroup(t *testing.T) {
 				t.Errorf("parseCPUMax(%q): got %d want %d", c.max, got, c.want)
 			}
 		})
+	}
+}
+
+// Every connection the server opens sends ids as bytes. Without the codec
+// pgx formats each uuid.UUID as text and parses it back, about 20
+// allocations an id, and on the task list that was 18% of the server's CPU.
+func TestServerConnectionsEncodeIDsNatively(t *testing.T) {
+	dsn := os.Getenv(testsupport.EnvDatabaseURL)
+	if dsn == "" {
+		t.Skipf("%s not set", testsupport.EnvDatabaseURL)
+	}
+	cfg, err := databasePoolConfig(dsn, 2)
+	if err != nil {
+		t.Fatalf("build pool config: %v", err)
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	defer conn.Release()
+
+	list := make([]uuid.UUID, 500)
+	for i := range list {
+		list[i] = uuid.New()
+	}
+	m := conn.Conn().TypeMap()
+	buf := make([]byte, 0, 32*1024)
+	allocs := testing.AllocsPerRun(10, func() {
+		if _, err := m.Encode(pgtype.UUIDArrayOID, pgtype.BinaryFormatCode, list, buf[:0]); err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+	})
+	if perID := allocs / float64(len(list)); perID > 3 {
+		t.Fatalf("a server connection allocated %.1f times an id; the uuid codec is not registered", perID)
+	}
+
+	// And the ids reach PostgreSQL intact.
+	var n int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM unnest($1::uuid[]) AS u WHERE u = ANY($1)`, list).Scan(&n); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if n != len(list) {
+		t.Fatalf("PostgreSQL saw %d ids, want %d", n, len(list))
 	}
 }
