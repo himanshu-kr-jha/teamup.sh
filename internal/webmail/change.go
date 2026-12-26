@@ -108,7 +108,7 @@ func (s *Service) resolve(ctx context.Context, accountID string, byRole map[stri
 
 // SetRead marks messages read or unread, and answers how many changed.
 func (s *Service) SetRead(ctx context.Context, orgID, userID, boxID uuid.UUID, sel Selection, read bool) (int, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
 		return 0, err
 	}
@@ -177,7 +177,7 @@ func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel 
 	default:
 		return nil, apperrors.New(apperrors.CodeBadRequest, SentenceBadTarget)
 	}
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func (s *Service) Restore(ctx context.Context, orgID, userID, boxID uuid.UUID, i
 	if err := checkSize(len(items)); err != nil {
 		return 0, err
 	}
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
 		return 0, err
 	}

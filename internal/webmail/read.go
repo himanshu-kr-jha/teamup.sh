@@ -55,8 +55,10 @@ type Box struct {
 	Address  string    `json:"address"`
 	Role     string    `json:"role,omitempty"`
 	Watching *bool     `json:"watching,omitempty"`
-	Unread   int       `json:"unread"`
-	Folders  []Folder  `json:"folders"`
+	// Until is when audited access to the mailbox ends (kind "access").
+	Until   *time.Time `json:"until,omitempty"`
+	Unread  int        `json:"unread"`
+	Folders []Folder   `json:"folders"`
 }
 
 // folders is an account's six folders by role. The engine makes every one
@@ -107,6 +109,26 @@ func (s *Service) folders(ctx context.Context, accountID string) (map[string]mai
 	return byRole, nil
 }
 
+// foldersOf is the folders of an opened mailbox: as folders makes them for
+// a mailbox the caller may change, and as the engine has them, making
+// nothing, during audited access.
+func (s *Service) foldersOf(ctx context.Context, o *mailbox.Opened) (map[string]mailhost.Folder, error) {
+	if !o.ReadOnly() {
+		return s.folders(ctx, o.EngineID)
+	}
+	list, err := s.engine.Folders(ctx, o.EngineID)
+	if err != nil {
+		return nil, err
+	}
+	return byRoleOf(list), nil
+}
+
+// inJunk says whether a message is in Spam, which audited access never shows.
+func inJunk(e *mailhost.Email, byRole map[string]mailhost.Folder) bool {
+	f, ok := byRole["junk"]
+	return ok && e.MailboxIDs[f.ID]
+}
+
 func byRoleOf(list []mailhost.Folder) map[string]mailhost.Folder {
 	byRole := map[string]mailhost.Folder{}
 	for _, f := range list {
@@ -119,13 +141,18 @@ func byRoleOf(list []mailhost.Folder) map[string]mailhost.Folder {
 
 func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
 	b := Box{ID: o.ID, Kind: o.Kind, Name: o.Name, Address: o.Address, Folders: []Folder{}}
-	if o.Kind == mailbox.KindShared {
+	switch o.Kind {
+	case mailbox.KindShared:
 		watching := o.Watching
 		b.Role, b.Watching = o.Role, &watching
+	case mailbox.KindLeft:
+		b.Role = o.Role
+	case mailbox.KindAccess:
+		b.Role, b.Until = o.Role, o.Until
 	}
 	for _, r := range folderRoles {
 		f, ok := byRole[r.role]
-		if !ok {
+		if !ok || (o.ReadOnly() && r.role == "junk") {
 			continue
 		}
 		if r.role == "inbox" {
@@ -144,7 +171,7 @@ func (s *Service) Boxes(ctx context.Context, orgID, userID uuid.UUID) ([]Box, er
 	}
 	out := make([]Box, 0, len(opened))
 	for _, o := range opened {
-		byRole, err := s.folders(ctx, o.EngineID)
+		byRole, err := s.foldersOf(ctx, o)
 		if err != nil {
 			if s.skipBroken(o, err) {
 				continue
@@ -163,7 +190,7 @@ func (s *Service) Boxes(ctx context.Context, orgID, userID uuid.UUID) ([]Box, er
 // the person's own mailbox, or an engine that does not answer at all, still
 // fails the list.
 func (s *Service) skipBroken(o *mailbox.Opened, err error) bool {
-	if o.Kind != mailbox.KindShared || errors.Is(err, mailhost.ErrUnavailable) {
+	if o.Kind == mailbox.KindPersonal || errors.Is(err, mailhost.ErrUnavailable) {
 		return false
 	}
 	s.logger.Warn().Err(err).Str("mailbox", o.ID.String()).Msg("mail: a shared inbox could not be read, so it is left out of the list")
@@ -183,7 +210,8 @@ type BoxUnread struct {
 }
 
 // Unread counts unread conversations in the Inbox of every mailbox the
-// caller may open; Spam never counts.
+// caller may open; Spam never counts, nor a mailbox opened for audited
+// access, which is not the caller's mail.
 func (s *Service) Unread(ctx context.Context, orgID, userID uuid.UUID) (*Unread, error) {
 	opened, err := s.boxes.Openable(ctx, orgID, userID, mailbox.PurposeRead)
 	if err != nil {
@@ -191,6 +219,9 @@ func (s *Service) Unread(ctx context.Context, orgID, userID uuid.UUID) (*Unread,
 	}
 	out := &Unread{Boxes: []BoxUnread{}}
 	for _, o := range opened {
+		if o.ReadOnly() {
+			continue
+		}
 		n, err := s.inboxUnread(ctx, o.EngineID)
 		if err != nil {
 			if s.skipBroken(o, err) {
@@ -280,7 +311,7 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 	if err != nil {
 		return nil, err
 	}
-	byRole, err := s.folders(ctx, o.EngineID)
+	byRole, err := s.foldersOf(ctx, o)
 	if err != nil {
 		return nil, engineErr(err, errFolderNotFound)
 	}
@@ -291,13 +322,20 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		conds = append(conds, map[string]any{"inMailboxOtherThan": []string{byRole["junk"].ID, byRole["trash"].ID}})
 	} else {
 		f, ok := resolveFolder(byRole, folder)
-		if !ok {
+		if !ok || (o.ReadOnly() && f.Role == "junk") {
 			return nil, errFolderNotFound
 		}
 		inFolder = f.Role
 		conds = append(conds, map[string]any{"inMailbox": f.ID})
 	}
 	conds = append(conds, SearchFilter(q)...)
+	if o.ReadOnly() && strings.TrimSpace(q) != "" && before == "" {
+		// A search during audited access is recorded, as what was looked
+		// for says as much as what was read.
+		if err := s.boxes.RecordAccess(ctx, o, userID, mailbox.ActionAccessSearched, map[string]any{"query": q, "folder": folder}); err != nil {
+			return nil, err
+		}
+	}
 	// A folder pages by time: the next page is what arrived before the last
 	// row, less the conversations already shown above it. A search pages
 	// after the last row's message, and starts again if that is gone.
@@ -570,7 +608,11 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 	if err != nil {
 		return nil, err
 	}
-	byRole, err := s.folders(ctx, opened.EngineID)
+	if opened.ReadOnly() {
+		// Audited access never marks anything read.
+		o.Peek = true
+	}
+	byRole, err := s.foldersOf(ctx, opened)
 	if err != nil {
 		return nil, engineErr(err, errThreadNotFound)
 	}
@@ -586,8 +628,23 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 	if err != nil {
 		return nil, engineErr(err, errThreadNotFound)
 	}
+	if opened.ReadOnly() {
+		// Nor shows Spam.
+		kept := emails[:0]
+		for i := range emails {
+			if !inJunk(&emails[i], byRole) {
+				kept = append(kept, emails[i])
+			}
+		}
+		if emails = kept; len(emails) == 0 {
+			return nil, errThreadNotFound
+		}
+	}
 	inFolder := ""
 	if f, ok := resolveFolder(byRole, o.Folder); ok && o.Folder != "" {
+		if opened.ReadOnly() && f.Role == "junk" {
+			return nil, errThreadNotFound
+		}
 		inFolder = f.Role
 	}
 	var shown []*mailhost.Email
@@ -631,6 +688,13 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
+	if opened.ReadOnly() {
+		// Recorded before anything is shown.
+		if err := s.boxes.RecordAccess(ctx, opened, userID, mailbox.ActionAccessRead,
+			map[string]any{"threadId": threadID, "subject": out.Subject}); err != nil {
+			return nil, err
+		}
+	}
 	if opened.Kind == mailbox.KindShared {
 		if out.Handled, err = s.lastHandled(ctx, userID, boxID, threadID); err != nil {
 			return nil, err

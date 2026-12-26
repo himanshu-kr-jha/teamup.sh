@@ -124,7 +124,7 @@ type source struct {
 
 // readSource opens the mailbox for reading and reads one message of it.
 func (s *Service) readSource(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string) (*source, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy)
 	if err != nil {
 		return nil, err
 	}
@@ -388,6 +388,11 @@ func (s *Service) timeZone(ctx context.Context, userID uuid.UUID) *time.Location
 // remembering where it came from; ticked attachments become files on it, in
 // a comment of the maker's, as Drive's "Attach to a task" puts one there.
 func (s *Service) MakeTask(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body TaskBody, isOrgAdmin bool) (*tasks.Task, error) {
+	// A mailbox the caller may not copy out of (audited access) is refused
+	// before anything else is asked.
+	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+		return nil, err
+	}
 	if s.tasks == nil {
 		return nil, errNoTasks
 	}
@@ -515,6 +520,11 @@ func (s *Service) MailSource(ctx context.Context, orgID, viewerID, taskID uuid.U
 		}
 		return nil, err
 	}
+	if o.ReadOnly() {
+		// Audited access reads only through the mail screens, where it is
+		// recorded; a task's link to the mail is not a way in.
+		return &tasks.MailSource{}, nil
+	}
 	out := &tasks.MailSource{CanOpen: true, Subject: subject, From: from, BoxID: &o.ID}
 	// Where the message is now; the engine being away only loses the
 	// conversation from the link, not the line.
@@ -553,6 +563,11 @@ type Shared struct {
 // conversation and the storage for every copy together, so a refusal posts
 // nothing anywhere.
 func (s *Service) Share(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body ShareBody, isOrgAdmin bool) (*Shared, error) {
+	// A mailbox the caller may not copy out of (audited access) is refused
+	// before anything else is asked.
+	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+		return nil, err
+	}
 	if s.chat == nil {
 		return nil, errNoChat
 	}
@@ -658,6 +673,11 @@ type SavedToDrive struct {
 // may edit, each a new file they own, checked against their storage first
 // all together and then each as Drive records it.
 func (s *Service) SaveToDrive(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string, body SaveBody) (*SavedToDrive, error) {
+	// A mailbox the caller may not copy out of (audited access) is refused
+	// before anything else is asked.
+	if _, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeCopy); err != nil {
+		return nil, err
+	}
 	if s.drive == nil {
 		return nil, errNoDrive
 	}

@@ -640,7 +640,14 @@ func (h *Handler) DeleteUser(c *gin.Context) {
 		httpx.Error(c, err, "failed to deactivate user")
 		return
 	}
-	if err := h.service.DeactivateUserHandingOver(c.Request.Context(), orgID, userID, actor.UserID, filesTo); err != nil {
+	// Their mail is forwarded, kept or stopped as ?mail= says, read-only for
+	// ?mailTo= or by default for the Drive files' receiver (stage 8).
+	mail, err := ParseMailChoice(c.Query("mail"), c.Query("mailTo"))
+	if err != nil {
+		httpx.Error(c, err, "failed to deactivate user")
+		return
+	}
+	if err := h.service.DeactivateUserWithChoices(c.Request.Context(), orgID, userID, actor.UserID, filesTo, mail); err != nil {
 		httpx.Error(c, err, "failed to deactivate user")
 		return
 	}

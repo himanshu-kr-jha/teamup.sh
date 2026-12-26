@@ -30,6 +30,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	registerListRoutes(admin, h)
 	h.sharedRoutes(admin)
 
+	h.accessRoutes(rg)
+
 	me := rg.Group("/mail/me")
 	me.Use(h.installed)
 	me.GET("", h.me)
