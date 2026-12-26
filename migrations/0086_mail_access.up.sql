@@ -1,0 +1,33 @@
+-- TeamUp Mail, stage 8: audited access to another person's mailbox, the
+-- append-only audit trail that records it, and the leaver columns on
+-- mailboxes (spec, "8. Audited access and leavers").
+--
+-- mail.access is a permission string on roles, not a row in a table, so
+-- nothing is inserted here: it is added to the Go catalogue and given to no
+-- role. Only the owner role (which holds "*") can use it until somebody ticks
+-- it for a role on the Roles screen.
+
+CREATE TABLE IF NOT EXISTS mail_access_sessions (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    actor_id      UUID NOT NULL REFERENCES users(id),
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id),
+    reason        TEXT NOT NULL CHECK (length(reason) >= 10),
+    started_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ends_at       TIMESTAMPTZ NOT NULL
+);
+
+-- Audit rows about mail access can be added, never changed or deleted.
+CREATE FUNCTION mail_audit_append_only() RETURNS trigger AS $$
+BEGIN
+    IF OLD.resource_type = 'mail_access' THEN
+        RAISE EXCEPTION 'mail access audit rows cannot be changed or deleted';
+    END IF;
+    RETURN OLD;
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER mail_audit_append_only BEFORE UPDATE OR DELETE ON audit_logs
+    FOR EACH ROW EXECUTE FUNCTION mail_audit_append_only();
+
+ALTER TABLE mailboxes ADD COLUMN leaver_mode VARCHAR(10) CHECK (leaver_mode IN ('forward', 'keep', 'close'));
+ALTER TABLE mailboxes ADD COLUMN leaver_receiver UUID REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE mailboxes ADD COLUMN leaver_forward_until TIMESTAMPTZ;

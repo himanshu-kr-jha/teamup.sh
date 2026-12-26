@@ -31,6 +31,7 @@ const (
 	PermTeams         = "teams.manage"
 	PermStorage       = "storage.manage"
 	PermMail          = "mail.manage"
+	PermMailAccess    = "mail.access"
 	PermTasksAll      = "tasks.all"
 	PermChannelsAll   = "channels.all"
 	PermMeetingsAll   = "meetings.all"
@@ -59,6 +60,7 @@ var Catalog = []Permission{
 	{PermTeams, "Organization", "Manage all teams", "Delete teams and change who is on any team, not only teams they run."},
 	{PermStorage, "Organization", "Manage storage", "How much each person and the organization may store, everybody's usage, the size of every team folder, and changing the organization folder."},
 	{PermMail, "Organization", "Manage mail", "Mail domains and their DNS, the relay, turning TeamUp Mail on, addresses, shared inboxes and the mail limits. Does not let anybody read somebody else's mail."},
+	{PermMailAccess, "Mail", "Read somebody else's mail", "Open another person's mailbox read-only, for a legal hold or an investigation. Every opening is recorded and cannot be deleted."},
 	{PermAPIKeys, "Organization", "Manage API keys", "See and revoke everybody's API keys, turn API keys off for the organization, and forbid keys that never expire."},
 	{PermTasksAll, "Work", "See and change everybody's tasks", "Every task in the organization, and the whole organization's dashboard."},
 	{PermChannelsAll, "Work", "Administer every channel", "Manage any channel and post where only its administrators can."},
@@ -86,6 +88,20 @@ func AllPermissions() []string {
 	return out
 }
 
+// adminPermissions is every permission but mail.access: reading somebody
+// else's mail is the most sensitive power in TeamUp, so it is never a built-in
+// role's default. The owner (which holds "*") has it, and anybody else gets it
+// only when an organization ticks it for a role.
+func adminPermissions() []string {
+	var out []string
+	for _, k := range AllPermissions() {
+		if k != PermMailAccess {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // DefaultRolePermissions is what the built-in roles start with.
 func DefaultRolePermissions() []struct {
 	Name        string
@@ -96,7 +112,7 @@ func DefaultRolePermissions() []struct {
 		Permissions []string
 	}{
 		{"owner", []string{Every}},
-		{"admin", AllPermissions()},
+		{"admin", adminPermissions()},
 		{"manager", []string{PermCallsRecord}},
 		{"member", []string{}},
 	}
