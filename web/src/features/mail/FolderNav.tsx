@@ -7,7 +7,7 @@ import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
 import type { MailBox, MailFolder } from './readApi';
-import { accessTitle, untilWords } from './access';
+import { accessTitle, bareName, untilWords } from './access';
 import { canWrite, isAccess, isOwn, isShared } from './shared';
 
 const ICONS: Record<FolderRole, LucideIcon> = {
@@ -110,8 +110,15 @@ function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string 
       >
         <Icon className={cn('h-4 w-4 shrink-0', box.kind === 'access' && 'text-destructive')} aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <span className={cn('block', box.kind === 'access' || box.kind === 'left' ? 'break-words leading-snug' : 'truncate')}>{name}</span>
-          {until && <span className="block truncate text-xs font-normal text-muted-foreground">{until}</span>}
+          {box.kind === 'access' || box.kind === 'left' ? (
+            // The person's name wraps where it must; "(read-only)" and "(left)" stay whole.
+            <span className="block break-words leading-snug">
+              {bareName(name)} <span className="whitespace-nowrap">({box.kind === 'access' ? 'read-only' : 'left'})</span>
+            </span>
+          ) : (
+            <span className="block truncate">{name}</span>
+          )}
+          {until && <span className="block text-xs font-normal leading-snug text-muted-foreground">{until}</span>}
         </span>
         {unread > 0 && (
           <>

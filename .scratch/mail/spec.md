@@ -187,6 +187,14 @@ Found while building stage 7, against v1.3.1 (26 December 2026, tried by hand on
 - A JMAP `accountId` that is not an account is not always refused: the engine reads ids as numbers in its own base 32, and one that decodes to a number with no account (`goneabcdef12`) is answered as an account with the five default folders and no mail, while one that does not decode (`gone8f3a2b1c`, `gone-0000`) is refused with `accountNotFound`; so TeamUp never makes up an account id, and a test that needs one the engine refuses puts a hyphen in it (this made stage 5's `TestBrokenSharedInboxLeavesTheRest` flaky).
 - A message taken over SMTP that is `multipart/alternative` (text, then `text/calendar`) inside `multipart/mixed` with an `invite.ics` attachment comes back over JMAP with the calendar part and `invite.ics` both in `attachments`, the calendar part with no name.
 
+Found while building stage 8, against v1.3.1 (26 December 2026, tried by hand on test slot 6):
+
+- An account's own Sieve script is JMAP `SieveScript/set` (`urn:ietf:params:jmap:sieve`, which the session offers) with the script uploaded as a blob, `onSuccessActivateScript` to make it the active one and `onSuccessDeactivateScript` before it can be destroyed; the engine runs it on delivery and its `redirect :copy` to an account of the same server lands in that account's Inbox, while the leaver's own copy is kept as usual.
+- The script's `vacation :days 30` answers a sender once (two messages from one sender got one reply, sent from the account's address through the outbound route).
+- The script runs before the spam filter's headers are on the message: `header :contains "X-Spam-Status" "Yes"` never matched, so spam was forwarded and spammers answered; the `spamtest` extension (RFC 3685, with `relational` and `comparator-i;ascii-numeric`) does see the filter's verdict, and `if not spamtest :value "ge" ... "5"` keeps spam out of both. Spam is still filed into the leaver's Junk.
+- Once the script is destroyed the account has no active script and delivers as before; the script counts in `usedDiskQuota` while it exists (as the `managed` vacation does, stage 6).
+- A Postgres row trigger holds even for the table's owner (only `ALTER TABLE ... DISABLE TRIGGER`, a deliberate act of the owner or a superuser, or `TRUNCATE`, which fires no row trigger, gets past it); the `ON DELETE CASCADE` from `organizations` and the `ON DELETE SET NULL` from `users` both fire it, so deleting an organization or deleting a person for good fails while they have `mail_access` rows.
+
 ## Overall design
 ### The pieces
 
@@ -1287,6 +1295,23 @@ Leavers:
 - Read-only for the receiver: the mailbox appears in their Mail as "Asha Patel (left)" like a shared inbox with a `read` grant; this is not audited access (the administrator chose it at deactivation, which is audited as `mail.leaver_mode`).
 - The address stays reserved in every case; the mailbox counts in the organization's total, not against the receiver.
   **Decided here (owner can change):** the receiver does not pay for the leaver's mail, unlike Drive files, because the mail is not moved into the receiver's mailbox and cannot be trimmed by them.
+
+Settled while building (26 December 2026; the coordinator's decisions the same day):
+
+- The routes and shapes are in `internal/webmail/API-stage8.md`: `/api/mail/access` (open, end, people, the log in two shapes), the boxes of kind `access` and `left`, the handover's `mail`, and `DELETE /api/users/:id?mail=&mailTo=`.
+- The append-only trigger returns `NEW` for an `UPDATE` and `OLD` for a `DELETE` of any other row: the spec's `RETURN OLD` for both would have silently turned every `UPDATE` of any other audit row into a no-op. `TestOtherAuditRowsUnaffected` checks an update really takes effect.
+- Audited access goes through `mailbox.Open` like every other reader: an active `mail_access_sessions` row (by the service's clock, so tests can move it) opens the mailbox as kind `access`; anything but reading (`PurposeRead`) is refused there with 403. Two purposes were added to tell the writes apart: `PurposeChange` (flags, moves, restore, Mark handled), which a read grant and a leaver's receiver keep, and `PurposeCopy` (Make a task, Share to chat, Save to Drive).
+- Make a task, Share to chat and Save to Drive are refused during audited access rather than audited, as each would carry a copy of the mail outside the record; downloading the raw message is allowed and audited like an attachment (its `.eml` name is the `attachment`). A search is recorded too, as `mail_access.searched` with the query: what was looked for says as much as what was read. A task's "From a mail" line does not open the mail for the actor.
+- Every `mail_access` row names the session as its `resource_id`, so the audit list groups what was done by opening; the opening's new value also carries the person's `userId`. Ending a session early is `POST /api/mail/access/:id/end`, audited as `mail_access.ended`.
+- A mailbox reached two ways (a leaver's receiver who also opens it for audited access) is reached the unaudited way.
+- During audited access the Archive folder is never made (the folders are read as the engine has them), so the session changes nothing in the account.
+- Nothing in the app deletes an organization, and nothing deletes a person for good (deactivation is a soft delete); should a route ever hit the trigger, `httpx.Error` answers 409 with "This holds a permanent record of reading somebody's mail, which cannot be changed or deleted. Ask the server's operator." rather than 500.
+- The forward is one Sieve script of the account (`teamup-leaver`): `redirect :copy` to the receiver's main address and `vacation :days 30` with the subject "<name> no longer works at <organization>", both skipped for spam (see "Found while building stage 8"). It replaces the leaver's own out-of-office while it runs; under keep and close their own out-of-office is turned off, so a leaver never answers "back on Monday".
+- A leaver's account has no per-person limit in the engine any more (`maxDiskQuota` removed), since what it stores counts against nobody; otherwise the old limit would refuse their mail once it filled.
+- The default (no `?mail`) forwards to the receiver when they have a mailbox, and otherwise keeps, so a deactivation through an old screen or for a person whose manager has no mailbox never fails; an explicit `mail=forward` to somebody without one is refused. `DeactivateUser` without the members screen (no actor) keeps the mailbox receiving, read by nobody, as before stage 8.
+- The second choice reads "Keep receiving, read-only for <receiver>": the mailbox is read-only for the receiver, the leaver cannot sign in.
+- Closing adds the leaver's live addresses to the RCPT script that refuses retired team addresses; releasing such an address stops the refusal (Release now always tells the engine).
+- The receiver's live updates and notifications for a leaver's mailbox are not wired: they see new mail in "(left)" when they open it.
 
 ### Acceptance criteria
 
