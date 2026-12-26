@@ -33,6 +33,9 @@ const (
 	// can change while they are looking at it.
 	TypeChatReadReceipt = "chat.read.receipt"
 	TypeChatMembership  = "chat.membership.changed"
+	// TypeChatCard is a feed's message showing a new card: the badge of a
+	// change's thread moving on. Not an edit: the text stays as it was.
+	TypeChatCard = "chat.card"
 
 	// Presence
 	TypePresenceUpdate  = "presence.update"
@@ -161,13 +164,24 @@ type MessageData struct {
 	// Forwarded says it was passed on from another conversation.
 	Forwarded bool                `json:"forwarded,omitempty"`
 	Reactions map[string][]string `json:"reactions,omitempty"` // emoji -> userIDs
-	// Kind is "user" for something somebody wrote and "event" for something
-	// that happened, like a missed call.
-	Kind      string     `json:"kind,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
-	EditedAt  *time.Time `json:"editedAt,omitempty"`
-	DeletedAt *time.Time `json:"deletedAt,omitempty"`
-	Pending   bool       `json:"pending,omitempty"` // For optimistic UI
+	// Kind is "user" for something somebody wrote, "event" for something
+	// that happened, like a missed call, and "bot" for an event a feed posted.
+	Kind string `json:"kind,omitempty"`
+	// Bot is set on kind "bot": who it is shown from.
+	Bot *BotSender `json:"bot,omitempty"`
+	// Card is set on kind "bot": what the web renders (internal/feeds Card).
+	Card      json.RawMessage `json:"card,omitempty"`
+	CreatedAt time.Time       `json:"createdAt"`
+	EditedAt  *time.Time      `json:"editedAt,omitempty"`
+	DeletedAt *time.Time      `json:"deletedAt,omitempty"`
+	Pending   bool            `json:"pending,omitempty"` // For optimistic UI
+}
+
+// BotSender is the feed a bot message came from. FeedID is null once the feed
+// is deleted; the name stays.
+type BotSender struct {
+	Name   string  `json:"name"`
+	FeedID *string `json:"feedId"`
 }
 
 type Attachment struct {
@@ -190,6 +204,13 @@ type ChatEditPayload struct {
 
 type ChatDeletePayload struct {
 	MessageID string `json:"messageId"`
+}
+
+// ChatCardPayload is a feed's message's new card, whole.
+type ChatCardPayload struct {
+	ChannelID string          `json:"channelId"`
+	MessageID string          `json:"messageId"`
+	Card      json.RawMessage `json:"card"`
 }
 
 type ChatReactionPayload struct {

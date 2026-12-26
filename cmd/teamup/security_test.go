@@ -74,3 +74,27 @@ func TestAnAPIRequestCannotSendMegabytes(t *testing.T) {
 		}
 	}
 }
+
+// A key in an address is refused before anything acts on it, and a search for
+// the letters is not taken for a key.
+func TestAnAPIKeyInAURLIsRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(refuseKeysInURLs())
+	reached := false
+	r.GET("/api/tasks", func(c *gin.Context) { reached = true; c.String(http.StatusOK, "ok") })
+	key := "tuk_" + strings.Repeat("Ab3-_", 8) + "xyz"
+	for _, q := range []string{"?api_key=" + key, "?access_token=" + key, "?x=1&token=" + key} {
+		reached = false
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tasks"+q, nil))
+		if w.Code != http.StatusBadRequest || reached || !strings.Contains(w.Body.String(), "Authorization header") {
+			t.Errorf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tasks?search=tuk_", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("a search for tuk_: %d", w.Code)
+	}
+}

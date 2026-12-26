@@ -72,6 +72,13 @@ describe('watchChatChanges', () => {
     expect(stale(['thread', 'root'])).toBe(false);
   });
 
+  it('marks cached threads stale when a feed message’s card moves, so a closed thread shows the new badge', () => {
+    const { handlers, stale } = setup();
+    handlers.get('chat.card')!({ payload: { channelId: 'c1', messageId: 'root', card: { v: 1 } } });
+    expect(stale(['thread', 'root'])).toBe(true);
+    expect(stale(['channels'])).toBe(false);
+  });
+
   it('marks cached threads stale on a delete, so a deleted reply is not served from cache', () => {
     const { handlers, stale } = setup();
     handlers.get('chat.delete')!({ payload: { messageId: 'm1' } });

@@ -229,7 +229,7 @@ func (h *Handler) CreateCall(c *gin.Context) {
 			name = display
 		}
 	}
-	go h.service.Ring(ringCtx, call, user.UserID, name, inviteeIDs)
+	h.service.RingInBackground(ringCtx, call, user.UserID, name, inviteeIDs)
 
 	// Say so rather than quietly reaching a subset.
 	call.NotInvited = notInvited

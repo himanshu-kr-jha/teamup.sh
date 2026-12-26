@@ -1,0 +1,45 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "GitLab/17.6.1",
+    "X-Gitlab-Event": "Push Hook",
+    "X-Gitlab-Event-UUID": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+    "X-Gitlab-Token": "tuh_the-secret-token-made-by-teamup"
+  },
+  "body": {
+    "object_kind": "push",
+    "event_name": "push",
+    "before": "5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392",
+    "after": "a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0",
+    "ref": "refs/heads/main",
+    "user_name": "Ravi Kumar",
+    "user_username": "ravi",
+    "project_id": 42,
+    "project": {
+      "id": 42,
+      "name": "billing-api",
+      "web_url": "https://gitlab.example.com/acme/billing-api",
+      "path_with_namespace": "acme/billing-api",
+      "default_branch": "main"
+    },
+    "commits": [
+      {
+        "id": "a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0",
+        "message": "Merge branch 'bil-31-invoice-reminders' into 'main'\n\nSend invoice reminders\n",
+        "title": "Merge branch 'bil-31-invoice-reminders' into 'main'",
+        "timestamp": "2026-12-24T11:02:15+00:00",
+        "url": "https://gitlab.example.com/acme/billing-api/-/commit/a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0",
+        "author": {"name": "Ravi Kumar", "email": "ravi@example.com"}
+      },
+      {
+        "id": "5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392",
+        "message": "Send invoice reminders\n",
+        "title": "Send invoice reminders",
+        "timestamp": "2026-12-24T10:11:40+00:00",
+        "url": "https://gitlab.example.com/acme/billing-api/-/commit/5f1d0e8c9b7a6f5e4d3c2b1a09f8e7d6c5b4a392",
+        "author": {"name": "Asha Rao", "email": "asha@example.com"}
+      }
+    ],
+    "total_commits_count": 2
+  }
+}

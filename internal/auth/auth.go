@@ -80,7 +80,9 @@ type Service struct {
 	afterSignIn []gin.HandlerFunc
 	cfg         Config
 	providers   map[string]Provider
-	verifier    *oidc.IDTokenVerifier
+	// keys signs requests in with personal API keys; see apikey.go.
+	keys     KeyAuthenticator
+	verifier *oidc.IDTokenVerifier
 
 	// Forgotten passwords: see reset.go.
 	resetMailer  ResetMailer
@@ -608,9 +610,13 @@ func accessTokenFrom(c *gin.Context) string {
 // AuthMiddleware validates access token from cookie
 func (s *Service) AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if key, ok := bearerKey(c); ok {
+			s.keyMiddleware(c, key)
+			return
+		}
 		accessToken := accessTokenFrom(c)
 		if accessToken == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			unauthorized(c)
 			return
 		}
 
@@ -628,7 +634,7 @@ func (s *Service) AuthMiddleware() gin.HandlerFunc {
 				// validation error, which never contains the token itself.
 				logger := observability.Logger(c.Request.Context())
 				logger.Debug().Err(err).Str("path", c.FullPath()).Msg("signed-in request refused")
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+				unauthorized(c)
 				return
 			}
 		}
@@ -678,6 +684,14 @@ func (s *Service) AuthMiddleware() gin.HandlerFunc {
 	}
 }
 
+// unauthorized refuses a request that is not signed in, saying how to sign in
+// as RFC 6750 asks: a client with an API key (an MCP client) reads it, and a
+// browser ignores a Bearer challenge.
+func unauthorized(c *gin.Context) {
+	c.Header("WWW-Authenticate", `Bearer realm="TeamUp"`)
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+}
+
 // AfterSignedIn adds a check every signed-in request passes once its person
 // is known, wherever the route is registered: the limits per person.
 func (s *Service) AfterSignedIn(h gin.HandlerFunc) {
@@ -706,6 +720,7 @@ func GetUserFromContext(c *gin.Context) *UserContext {
 		IDToken:            c.GetString("id_token"),
 		MustChangePassword: c.GetBool("must_change_password"),
 		Permissions:        permissionsFrom(c),
+		APIKey:             apiKeyFromGin(c),
 	}
 }
 
@@ -734,6 +749,8 @@ type UserContext struct {
 	MustChangePassword bool
 	// Permissions are what the person's roles let them do; see Can.
 	Permissions []string
+	// APIKey is the key the request was made with, nil for a session.
+	APIKey *APIKey
 }
 
 func (u *UserContext) HasRole(role string) bool {

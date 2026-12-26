@@ -8,6 +8,8 @@ export type WSMessageType =
   | 'chat.read.receipt'
   // Outbound only: somebody was added to a channel, so the channel list is out of date.
   | 'chat.membership.changed'
+  // Outbound only: a feed's message shows a new card, a change's thread moving its badge on.
+  | 'chat.card'
   | 'presence.update' | 'presence.changed' | 'presence.sync'
   | 'call.invite' | 'call.invited' | 'call.pending' | 'call.accept' | 'call.decline' | 'call.ended' | 'call.reach' | 'call.missed' | 'call.signaling.relay'
   // Outbound only: somebody asks to join a private call; the answer, to them; and

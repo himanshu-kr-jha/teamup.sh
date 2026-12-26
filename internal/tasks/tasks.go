@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/auth"
+
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
 )
@@ -117,11 +119,13 @@ type Label struct {
 }
 
 type TaskComment struct {
-	ID          uuid.UUID    `json:"id"`
-	TaskID      uuid.UUID    `json:"taskId"`
-	UserID      uuid.UUID    `json:"userId"`
-	UserName    string       `json:"userName,omitempty"`
-	Content     string       `json:"content"`
+	ID       uuid.UUID `json:"id"`
+	TaskID   uuid.UUID `json:"taskId"`
+	UserID   uuid.UUID `json:"userId"`
+	UserName string    `json:"userName,omitempty"`
+	Content  string    `json:"content"`
+	// ViaAPIKey is the name of the API key the comment was written with.
+	ViaAPIKey   string       `json:"viaApiKey,omitempty"`
 	Attachments []Attachment `json:"attachments"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	UpdatedAt   *time.Time   `json:"updatedAt,omitempty"`
@@ -147,7 +151,9 @@ type TaskActivity struct {
 	UserID   *uuid.UUID `json:"userId,omitempty"`
 	UserName string     `json:"userName,omitempty"`
 	// github or bitbucket when the change came from there; empty for a person's own.
-	Source    string    `json:"source,omitempty"`
+	Source string `json:"source,omitempty"`
+	// ViaAPIKey is the name of the API key the change was made with.
+	ViaAPIKey string    `json:"viaApiKey,omitempty"`
 	Field     string    `json:"field"`
 	OldValue  string    `json:"oldValue"`
 	NewValue  string    `json:"newValue"`
@@ -1449,11 +1455,24 @@ func activityValue(value any) string {
 	}
 }
 
+// viaKey is the API key the change behind ctx is made with, as the two
+// columns that mark a row with it, or NULLs for a change made in the app. What
+// a key does is its owner's doing; the mark says it was done through the key.
+func viaKey(ctx context.Context) (*uuid.UUID, *string) {
+	k := auth.APIKeyFrom(ctx)
+	if k == nil {
+		return nil, nil
+	}
+	id, name := k.ID, k.Name
+	return &id, &name
+}
+
 func recordActivity(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, field, oldValue, newValue string) error {
+	keyID, keyName := viaKey(ctx)
 	_, err := tx.Exec(ctx, `
-		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, created_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NOW())
-	`, taskID, userID, field, oldValue, newValue)
+		INSERT INTO task_activities (id, task_id, user_id, field, old_value, new_value, api_key_id, api_key_name, created_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, NOW())
+	`, taskID, userID, field, oldValue, newValue, keyID, keyName)
 	if err != nil {
 		return fmt.Errorf("record activity: %w", err)
 	}
@@ -1529,13 +1548,14 @@ func (s *Service) AddComment(ctx context.Context, orgID, taskID, userID uuid.UUI
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 
 	var c TaskComment
+	keyID, keyName := viaKey(ctx)
 	err = tx.QueryRow(ctx, `
-		INSERT INTO task_comments (id, task_id, user_id, content, created_at)
-		SELECT gen_random_uuid(), t.id, $2, $3, NOW()
+		INSERT INTO task_comments (id, task_id, user_id, content, api_key_id, api_key_name, created_at)
+		SELECT gen_random_uuid(), t.id, $2, $3, $5, $6, NOW()
 		FROM tasks t WHERE t.id = $1 AND t.org_id = $4 AND t.deleted_at IS NULL
-		RETURNING id, task_id, user_id, content, created_at, updated_at
-	`, taskID, userID, content, orgID).Scan(
-		&c.ID, &c.TaskID, &c.UserID, &c.Content, &c.CreatedAt, &c.UpdatedAt)
+		RETURNING id, task_id, user_id, content, COALESCE(api_key_name, ''), created_at, updated_at
+	`, taskID, userID, content, orgID, keyID, keyName).Scan(
+		&c.ID, &c.TaskID, &c.UserID, &c.Content, &c.ViaAPIKey, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
@@ -1673,7 +1693,7 @@ func (s *Service) announceComment(ctx context.Context, orgID, taskID uuid.UUID, 
 
 func (s *Service) ListComments(ctx context.Context, orgID, taskID uuid.UUID) ([]TaskComment, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT c.id, c.task_id, c.user_id, u.name, c.content, c.created_at, c.updated_at
+		SELECT c.id, c.task_id, c.user_id, u.name, c.content, COALESCE(c.api_key_name, ''), c.created_at, c.updated_at
 		FROM task_comments c
 		JOIN tasks t ON t.id = c.task_id
 		JOIN users u ON u.id = c.user_id
@@ -1688,7 +1708,7 @@ func (s *Service) ListComments(ctx context.Context, orgID, taskID uuid.UUID) ([]
 	comments := []TaskComment{}
 	for rows.Next() {
 		var c TaskComment
-		if err := rows.Scan(&c.ID, &c.TaskID, &c.UserID, &c.UserName, &c.Content,
+		if err := rows.Scan(&c.ID, &c.TaskID, &c.UserID, &c.UserName, &c.Content, &c.ViaAPIKey,
 			&c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan comment: %w", err)
 		}
@@ -1850,7 +1870,7 @@ func (s *Service) RemoveLabel(ctx context.Context, orgID, taskID, labelID uuid.U
 func (s *Service) GetActivities(ctx context.Context, orgID, taskID uuid.UUID) ([]TaskActivity, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT a.id, a.task_id, a.user_id, COALESCE(u.name, ''), COALESCE(a.source, ''), a.field,
-		       COALESCE(a.old_value, ''), COALESCE(a.new_value, ''), a.created_at
+		       COALESCE(a.old_value, ''), COALESCE(a.new_value, ''), COALESCE(a.api_key_name, ''), a.created_at
 		FROM task_activities a
 		JOIN tasks t ON t.id = a.task_id
 		LEFT JOIN users u ON u.id = a.user_id
@@ -1866,7 +1886,7 @@ func (s *Service) GetActivities(ctx context.Context, orgID, taskID uuid.UUID) ([
 	for rows.Next() {
 		var a TaskActivity
 		if err := rows.Scan(&a.ID, &a.TaskID, &a.UserID, &a.UserName, &a.Source, &a.Field,
-			&a.OldValue, &a.NewValue, &a.CreatedAt); err != nil {
+			&a.OldValue, &a.NewValue, &a.ViaAPIKey, &a.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan activity: %w", err)
 		}
 		activities = append(activities, a)

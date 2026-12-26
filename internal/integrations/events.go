@@ -67,7 +67,7 @@ func (s *Service) GitHubEvent(ctx context.Context, hookKey, event, delivery, sig
 			return nil // seen already
 		}
 	}
-	err = s.dispatch(ctx, c, event, body)
+	err = s.dispatch(ctx, c, event, delivery, body)
 	if err != nil && delivery != "" {
 		// Failed partway: GitHub retries it, and the retry must be acted on.
 		_, _ = s.db.Exec(ctx, `DELETE FROM code_deliveries WHERE connection_id = $1 AND delivery_id = $2`, c.ID, delivery)
@@ -75,7 +75,8 @@ func (s *Service) GitHubEvent(ctx context.Context, hookKey, event, delivery, sig
 	return err
 }
 
-func (s *Service) dispatch(ctx context.Context, c *connection, event string, body []byte) error {
+func (s *Service) dispatch(ctx context.Context, c *connection, event, delivery string, body []byte) error {
+	ctx = withDelivery(ctx, c.Provider, delivery, body)
 	switch event {
 	case "installation":
 		return s.onInstallation(ctx, c, body)
@@ -242,12 +243,32 @@ func (s *Service) onPullRequest(ctx context.Context, c *connection, body []byte)
 			s.onMerged(ctx, c.OrgID, pr, e.Sender.Login)
 		}
 	}
+	info := e.PullRequest.info()
+	switch e.Action {
+	case "opened":
+		s.publishPull(ctx, c, pr, info, "pull.opened", "")
+	case "reopened":
+		s.publishPull(ctx, c, pr, info, "pull.reopened", e.Sender.Login)
+	case "ready_for_review":
+		s.publishPull(ctx, c, pr, info, "pull.ready", e.Sender.Login)
+	case "review_requested":
+		s.publishPull(ctx, c, pr, info, "pull.review_requested", e.RequestedReviewer.Login)
+	case "synchronize":
+		s.publishPull(ctx, c, pr, info, "pull.updated", e.Sender.Login)
+	case "closed":
+		event := "pull.closed"
+		if pr.state == "merged" {
+			event = "pull.merged"
+		}
+		s.publishPull(ctx, c, pr, info, event, e.Sender.Login)
+	}
 	return nil
 }
 
 type storedPull struct {
 	provider string
 	id       uuid.UUID
+	repoID   uuid.UUID
 	number   int
 	title    string
 	url      string
@@ -271,12 +292,14 @@ type pullInfo struct {
 	OpenedAt    time.Time
 	MergedAt    *time.Time
 	ClosedAt    *time.Time
+	HeadSHA     string
+	MergeCommit string
 }
 
 func (p ghPull) info() pullInfo {
 	return pullInfo{Number: p.Number, Title: p.Title, Body: p.Body, State: p.state(), URL: p.HTMLURL,
 		Head: p.Head.Ref, Base: p.Base.Ref, AuthorLogin: p.User.Login, AuthorKey: p.User.Login,
-		OpenedAt: p.CreatedAt, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt}
+		OpenedAt: p.CreatedAt, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt, HeadSHA: p.Head.SHA, MergeCommit: p.MergeCommitSHA}
 }
 
 // storePull keeps the pull request as the provider has it now, and links it to
@@ -286,7 +309,7 @@ func (s *Service) storePull(ctx context.Context, c *connection, repo repoInfo, p
 	if err != nil {
 		return nil, err
 	}
-	pr := &storedPull{provider: c.Provider, number: p.Number, title: p.Title, url: p.URL, state: p.State, repoName: repo.FullName,
+	pr := &storedPull{provider: c.Provider, repoID: repoID, number: p.Number, title: p.Title, url: p.URL, state: p.State, repoName: repo.FullName,
 		author: p.AuthorLogin, authorID: s.personFor(ctx, c.OrgID, c.Provider, p.AuthorKey, "")}
 	opened := p.OpenedAt
 	if opened.IsZero() {
@@ -421,6 +444,9 @@ func (s *Service) onReview(ctx context.Context, c *connection, body []byte) erro
 	if err := s.setReviewer(ctx, c.OrgID, pr, e.Review.User.Login, e.Review.User.Login, state); err != nil {
 		return err
 	}
+	if event := reviewEvents[state]; event != "" {
+		s.publishPull(ctx, c, pr, e.PullRequest.info(), event, e.Review.User.Login)
+	}
 	if strings.EqualFold(e.Review.User.Login, pr.author) {
 		return nil
 	}
@@ -442,7 +468,12 @@ func (s *Service) onCheckSuite(ctx context.Context, c *connection, body []byte) 
 	var e struct {
 		Action     string `json:"action"`
 		CheckSuite struct {
-			Conclusion   string `json:"conclusion"`
+			Conclusion string `json:"conclusion"`
+			HeadSHA    string `json:"head_sha"`
+			HeadBranch string `json:"head_branch"`
+			App        struct {
+				Name string `json:"name"`
+			} `json:"app"`
 			PullRequests []struct {
 				Number int `json:"number"`
 			} `json:"pull_requests"`
@@ -463,6 +494,9 @@ func (s *Service) onCheckSuite(ctx context.Context, c *connection, body []byte) 
 	if err != nil {
 		return err
 	}
+	ci := ciResult{name: e.CheckSuite.App.Name, event: checkSuiteEvents[e.CheckSuite.Conclusion], commit: e.CheckSuite.HeadSHA,
+		branch: e.CheckSuite.HeadBranch, checks: result, url: e.Repository.info().URL + "/commit/" + e.CheckSuite.HeadSHA + "/checks"}
+	defer func() { s.publishCI(ctx, c, repoID, e.Repository.FullName, ci) }()
 	for _, p := range e.CheckSuite.PullRequests {
 		pr := storedPull{provider: c.Provider}
 		var before string
@@ -477,6 +511,7 @@ func (s *Service) onCheckSuite(ctx context.Context, c *connection, body []byte) 
 		if _, err := s.db.Exec(ctx, `UPDATE code_pull_requests SET checks = $2, updated_at = NOW() WHERE id = $1`, pr.id, result); err != nil {
 			return err
 		}
+		ci.pulls = append(ci.pulls, ciPull{id: pr.id, url: pr.url + "/checks"})
 		if result == "failing" && before != "failing" {
 			s.tell(ctx, c.OrgID, pr.authorID, "code.checks_failed", "Checks failed on your pull request",
 				fmt.Sprintf("#%d %s in %s", pr.number, pr.title, pr.repoName), &pr)
@@ -544,9 +579,14 @@ var githubMention = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])@([A-Za-z0-9](?:[A-Za
 func (s *Service) onPush(ctx context.Context, c *connection, body []byte) error {
 	var e struct {
 		Ref        string `json:"ref"`
+		After      string `json:"after"`
+		Compare    string `json:"compare"`
 		Deleted    bool   `json:"deleted"`
 		Repository ghRepo `json:"repository"`
-		Commits    []struct {
+		Pusher     struct {
+			Name string `json:"name"`
+		} `json:"pusher"`
+		Commits []struct {
 			ID        string    `json:"id"`
 			Message   string    `json:"message"`
 			URL       string    `json:"url"`
@@ -570,7 +610,15 @@ func (s *Service) onPush(ctx context.Context, c *connection, body []byte) error 
 		commits = append(commits, commitInfo{SHA: cm.ID, Message: cm.Message, URL: cm.URL, At: cm.Timestamp,
 			AuthorLogin: cm.Author.Username, AuthorKey: cm.Author.Username, AuthorEmail: cm.Author.Email, AuthorName: cm.Author.Name})
 	}
-	return s.storeCommits(ctx, c, e.Repository.info(), strings.TrimPrefix(e.Ref, "refs/heads/"), commits)
+	branch := strings.TrimPrefix(e.Ref, "refs/heads/")
+	if err := s.storeCommits(ctx, c, e.Repository.info(), branch, commits); err != nil {
+		return err
+	}
+	if e.Repository.DefaultBranch != "" && branch == e.Repository.DefaultBranch {
+		s.publishPush(ctx, c, e.Repository.info(), pushed{branch: branch, commit: e.After, url: e.Compare,
+			by: e.Pusher.Name, commits: commits})
+	}
+	return nil
 }
 
 // commitInfo is a commit as any provider describes it.

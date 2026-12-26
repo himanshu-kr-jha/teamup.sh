@@ -26,6 +26,8 @@ import {
   HardDrive,
   AtSign,
   Palmtree,
+  Radio,
+  KeyRound,
   Search,
   X,
   Video,
@@ -42,6 +44,8 @@ import { CallRecordingTab } from './CallRecordingTab';
 import { ProjectsTab } from './ProjectsTab';
 import { IntegrationsTab } from './IntegrationsTab';
 import { SystemTab } from './SystemTab';
+import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
+import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
 import { MailTab } from '@/features/mail/admin/MailTab';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
@@ -99,6 +103,8 @@ export function AdminPage() {
     leave: can(user, PERMS.leaveApprove),
     storage: can(user, PERMS.storage),
     mail: can(user, PERMS.mail),
+    feeds: can(user, PERMS.channelsAll),
+    apiKeys: can(user, PERMS.apiKeys),
   };
   const mayAnything = Object.values(may).some(Boolean);
   // Somebody who runs a team can manage that team without administering the
@@ -141,6 +147,8 @@ export function AdminPage() {
           {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
           <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
           {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
+          {may.feeds && <TabsTrigger value="feeds"><Radio className="mr-2 h-4 w-4" />Feeds</TabsTrigger>}
+          {may.apiKeys && <TabsTrigger value="api-keys"><KeyRound className="mr-2 h-4 w-4" />API keys</TabsTrigger>}
           {may.settings && <TabsTrigger value="system"><Gauge className="mr-2 h-4 w-4" />System</TabsTrigger>}
         </ScrollTabsList>
         </div>
@@ -221,6 +229,16 @@ export function AdminPage() {
                 )
               }
             />
+          </TabsContent>
+        )}
+        {may.apiKeys && (
+          <TabsContent value="api-keys" className="p-4 md:p-6">
+            <ApiKeysAdminTab />
+          </TabsContent>
+        )}
+        {may.feeds && (
+          <TabsContent value="feeds" className="p-4 md:p-6">
+            <FeedsAdminTab />
           </TabsContent>
         )}
         {may.settings && (

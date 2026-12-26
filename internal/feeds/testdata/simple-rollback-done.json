@@ -1,0 +1,18 @@
+{
+  "headers": {
+    "Content-Type": "application/json",
+    "User-Agent": "teamup-notify/1"
+  },
+  "body": {
+    "event": "rollback.done",
+    "project": "billing-api",
+    "version": "1.4.1",
+    "previous": "1.4.2",
+    "environment": "production",
+    "server": "vm-3.example.com",
+    "text": "Rolled back after a failed health check",
+    "durationSeconds": 48,
+    "occurredAt": "2026-12-24T14:41:12Z",
+    "deliveryId": "rollback-1.4.1-1766568072"
+  }
+}

@@ -54,6 +54,7 @@ var tablesToClean = []string{
 	"scrum_people_orders", "scrum_task_orders", "scrum_entries", "scrum_participants", "scrums",
 	"sprint_tasks", "task_mail_sources", "task_branches", "task_key_aliases", "task_activities", "task_watchers", "task_attachments",
 	"task_comments", "task_labels", "labels", "tasks", "sprints", "projects",
+	"feed_inboxes", "feed_events", "feeds", "api_key_settings", "api_keys",
 	"multipart_uploads", "attachments", "message_reactions", "messages",
 	"channel_members", "channels", "team_members", "teams",
 	"user_roles", "roles", "users", "organizations",

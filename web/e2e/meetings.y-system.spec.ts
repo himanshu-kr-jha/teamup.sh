@@ -20,13 +20,19 @@ test('an administrator sees the server, people, calls and the last backup, live'
   await expect(tab).toBeVisible();
   await expect(olivia.page.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
 
-  // The machine, read from the server it runs on. Processors need two readings
-  // fifteen seconds apart before they have a number.
-  for (const meter of ['Memory', 'Disk']) {
-    await expect(tab.getByRole('meter', { name: meter })).toHaveAttribute('aria-valuenow', /^\d+$/);
+  // The machine, read from the server it runs on (the same machine as this
+  // test). Processors need two readings fifteen seconds apart before they have
+  // a number. Only Linux has the /proc the server reads them from; anywhere
+  // else, such as a developer's Mac, the tab says so instead.
+  if (process.platform === 'linux') {
+    for (const meter of ['Memory', 'Disk']) {
+      await expect(tab.getByRole('meter', { name: meter })).toHaveAttribute('aria-valuenow', /^\d+$/);
+    }
+    await expect(tab.getByRole('meter', { name: 'Processors' })).toHaveAttribute('aria-valuenow', /^\d+$/, { timeout: 30_000 });
+    await expect(tab.getByText(/free of \d/)).toBeVisible();
+  } else {
+    await expect(tab.getByText('This server does not let TeamUp read its processors and memory.')).toBeVisible();
   }
-  await expect(tab.getByRole('meter', { name: 'Processors' })).toHaveAttribute('aria-valuenow', /^\d+$/, { timeout: 30_000 });
-  await expect(tab.getByText(/free of \d/)).toBeVisible();
 
   // Olivia herself is online.
   await expect(figure(tab, 'Online now')).not.toHaveText('0');
