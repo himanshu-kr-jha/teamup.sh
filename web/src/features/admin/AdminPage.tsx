@@ -51,6 +51,7 @@ import { MailTab } from '@/features/mail/admin/MailTab';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
+import { LEAVER_DEFAULT, leaverChoices, leaverParams, type LeaverMode } from '@/features/mail/access';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -102,7 +103,7 @@ export function AdminPage() {
     notes: can(user, PERMS.notesSettings),
     leave: can(user, PERMS.leaveApprove),
     storage: can(user, PERMS.storage),
-    mail: can(user, PERMS.mail),
+    mail: can(user, PERMS.mail) || can(user, PERMS.mailAccess),
     feeds: can(user, PERMS.channelsAll),
     apiKeys: can(user, PERMS.apiKeys),
   };
@@ -348,11 +349,21 @@ function MembersTab({
   const filesReceiver = filesTo || leaver?.defaultReceiverId || '';
   const handsFilesOver = !!leaver && leaver.fileCount > 0;
   const chosenReceiver = handsFilesOver ? leaver.receivers.find((r) => r.id === filesReceiver) : undefined;
+  // Their mail, for a person with a mailbox: what happens to new mail and who reads what is there.
+  const hasMailbox = !!leaver?.mail?.hasMailbox;
+  const [mailMode, setMailMode] = useState<LeaverMode>(LEAVER_DEFAULT);
+  const [mailTo, setMailTo] = useState('');
+  const mailReceiver = mailTo || leaver?.defaultReceiverId || '';
+  const mailReceiverName = leaver?.receivers.find((r) => r.id === mailReceiver)?.name ?? '';
   const overQuota = chosenReceiver && leaver ? overQuotaWarning(chosenReceiver, leaver.bytes) : null;
 
   // Throws on failure, so the confirmation stays open and says why.
   const deactivate = async (userId: string) => {
-    await orgApi.deactivateUser(userId, handsFilesOver ? filesReceiver : undefined);
+    await orgApi.deactivateUser(
+      userId,
+      handsFilesOver ? filesReceiver : undefined,
+      hasMailbox ? leaverParams(mailMode, mailReceiver) : undefined
+    );
     refresh();
     toast.success('Member deactivated.');
   };
@@ -540,15 +551,61 @@ function MembersTab({
           if (!open) {
             setDeactivating(null);
             setFilesTo('');
+            setMailTo('');
+            setMailMode(LEAVER_DEFAULT);
           }
         }}
         title={`Deactivate ${deactivating?.name ?? 'this member'}?`}
         description="They are signed out everywhere and can no longer sign in. Their messages and tasks stay."
         submitLabel="Deactivate"
         destructive
-        disabledReason={leaverQuery.isLoading ? 'Finding out what is in their Drive' : undefined}
+        disabledReason={leaverQuery.isLoading ? 'Finding out what is in their Drive and mail' : undefined}
         onSubmit={() => deactivate(deactivating.id)}
       >
+        {hasMailbox && leaver && (
+          <fieldset className="space-y-2 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium" id="leaver-mail-legend">
+              Their mail
+            </legend>
+            <div role="radiogroup" aria-labelledby="leaver-mail-legend" className="space-y-2">
+              {leaverChoices(mailReceiverName).map((c) => (
+                <label key={c.mode} className="flex min-h-10 cursor-pointer items-start gap-2.5 text-sm leading-snug">
+                  <input
+                    type="radio"
+                    name="leaver-mail"
+                    value={c.mode}
+                    checked={mailMode === c.mode}
+                    onChange={() => setMailMode(c.mode)}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+                  />
+                  <span className="min-w-0 break-anywhere">{c.label}</span>
+                </label>
+              ))}
+            </div>
+            {mailMode !== 'close' && (
+              <div className="space-y-1.5 pt-1">
+                <Label htmlFor="leaver-mail-to">Their mail goes to</Label>
+                <select
+                  id="leaver-mail-to"
+                  value={mailReceiver}
+                  onChange={(e) => setMailTo(e.target.value)}
+                  className="h-10 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {leaver.receivers.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {mailMode === 'close'
+                ? 'New mail is refused with "This address is no longer in use." The address stays reserved and what is in the mailbox is kept.'
+                : 'The address stays reserved, and the mailbox keeps counting in the organization, not against the receiver.'}
+            </p>
+          </fieldset>
+        )}
         {handsFilesOver && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

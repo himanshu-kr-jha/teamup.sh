@@ -1,13 +1,14 @@
 import { useId } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Archive, ChevronDown, FileText, Inbox, MailX, PenLine, Send, Trash, UsersRound, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, Eye, FileText, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
 import type { MailBox, MailFolder } from './readApi';
-import { canWrite, isShared } from './shared';
+import { accessTitle, untilWords } from './access';
+import { canWrite, isAccess, isOwn, isShared } from './shared';
 
 const ICONS: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
@@ -71,32 +72,47 @@ function FolderLink({
 }
 
 function folders(box: MailBox | undefined, q: string, of?: string, nested?: boolean) {
-  return FOLDER_ROLES.map((role) => (
+  // An opened mailbox shows no Junk: spam is not shown there.
+  return FOLDER_ROLES.filter((role) => !(role === 'junk' && isAccess(box))).map((role) => (
     <FolderLink key={role} box={box?.id ?? ''} role={role} folder={box?.folders.find((f) => f.role === role)} q={q} of={of} nested={nested} />
   ));
 }
 
+/** Somebody else's mailbox the person may read: opened with a reason, or left behind. */
+const readOnlyOthers = (b: MailBox) => b.kind === 'access' || b.kind === 'left';
+
 const inboxUnread = (b: MailBox) => b.folders.find((f) => f.role === 'inbox')?.unread ?? 0;
 
-/** A shared inbox in the column: its name, its unread count, and its folders under it while it is the one open. */
+/** What a box is called in the list: a shared inbox by its name, somebody's mailbox with whether it is read-only or left. */
+function boxName(b: MailBox): string {
+  if (b.kind === 'access' || b.kind === 'left') return accessTitle(b.kind, b.name || b.address || 'Mailbox');
+  return b.name || b.address || 'Shared inbox';
+}
+
+/** A shared inbox, or a mailbox opened or left behind, in the column: its name, its unread count, and its folders under it while it is the one open. */
 function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string }) {
   const id = useId();
   const unread = inboxUnread(box);
-  const name = box.name || box.address || 'Shared inbox';
+  const name = boxName(box);
+  const Icon = box.kind === 'access' ? Eye : box.kind === 'left' ? UserRoundX : UsersRound;
+  const until = box.kind === 'access' ? untilWords(box.until) : '';
   return (
     <li className="space-y-1">
       <NavLink
         to={mailHref(box.id, 'inbox', undefined, q)}
         aria-current={open ? 'true' : undefined}
         aria-describedby={unread > 0 ? id : undefined}
-        data-testid="shared-box"
+        data-testid={box.kind === 'access' ? 'access-box' : box.kind === 'left' ? 'left-box' : 'shared-box'}
         className={cn(
           'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
           open ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
         )}
       >
-        <UsersRound className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <Icon className={cn('h-4 w-4 shrink-0', box.kind === 'access' && 'text-destructive')} aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{name}</span>
+          {until && <span className="block truncate text-xs font-normal text-muted-foreground">{until}</span>}
+        </span>
         {unread > 0 && (
           <>
             <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums text-primary" aria-hidden="true">
@@ -116,10 +132,10 @@ function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string 
 /** On a phone: which mailbox is open, and the way to another. A native select, so the phone's own picker opens. */
 function BoxPicker({ boxes, current, q }: { boxes: MailBox[]; current: MailBox; q: string }) {
   const navigate = useNavigate();
-  const own = boxes.find((b) => !isShared(b));
+  const own = boxes.find(isOwn);
   const text = (b: MailBox) => {
     const unread = inboxUnread(b);
-    const name = isShared(b) ? b.name || b.address || 'Shared inbox' : 'My mail';
+    const name = isOwn(b) ? 'My mail' : boxName(b);
     return unread > 0 ? `${name} (${unread})` : name;
   };
   return (
@@ -132,13 +148,24 @@ function BoxPicker({ boxes, current, q }: { boxes: MailBox[]; current: MailBox; 
         className="h-9 max-w-[12rem] appearance-none truncate rounded-full border border-primary/30 bg-card py-1.5 pl-3 pr-8 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {own && <option value={own.id}>{text(own)}</option>}
-        <optgroup label="Shared">
-          {boxes.filter(isShared).map((b) => (
-            <option key={b.id} value={b.id}>
-              {text(b)}
-            </option>
-          ))}
-        </optgroup>
+        {boxes.some(isShared) && (
+          <optgroup label="Shared">
+            {boxes.filter(isShared).map((b) => (
+              <option key={b.id} value={b.id}>
+                {text(b)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {boxes.some(readOnlyOthers) && (
+          <optgroup label="Read-only">
+            {boxes.filter(readOnlyOthers).map((b) => (
+              <option key={b.id} value={b.id}>
+                {text(b)}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
       <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
     </div>
@@ -164,8 +191,9 @@ export function FolderNav({
 }) {
   const current = boxes.find((b) => b.id === box) ?? boxes[0];
   // Only a mailbox of the person's own: somebody with shared inboxes alone has none.
-  const own = boxes.find((b) => !isShared(b));
+  const own = boxes.find(isOwn);
   const shared = boxes.filter(isShared);
+  const readOnly = boxes.filter(readOnlyOthers);
 
   return (
     <nav
@@ -174,30 +202,44 @@ export function FolderNav({
     >
       {/* On a laptop Compose tops the column; on a phone it floats over the list (MailPage). Nobody
           who may only read gets it. */}
-      {canWrite(boxes) && (
+      {canWrite(boxes) && !isAccess(current) && (
         <Button type="button" className="mb-2 hidden w-full justify-start gap-2 lg:flex" onClick={onCompose} {...shortcutHint('mail.compose', 'Compose')}>
           <PenLine className="h-4 w-4" aria-hidden="true" />
           Compose
         </Button>
       )}
-      {shared.length === 0 ? (
+      {shared.length === 0 && readOnly.length === 0 ? (
         folders(current, q)
       ) : (
         <>
           {/* A phone: the picker, then the open mailbox's folders. */}
           <div className="contents lg:hidden">
             {current && <BoxPicker boxes={boxes} current={current} q={q} />}
-            {folders(current, q, isShared(current) ? current?.name || current?.address : undefined)}
+            {folders(current, q, current && !isOwn(current) ? boxName(current) : undefined)}
           </div>
           {/* A laptop: the person's own folders, then the shared inboxes. */}
           <div className="hidden lg:contents">
             {own && folders(own, q)}
-            <h2 className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', own && 'mt-4')}>Shared</h2>
-            <ul className="space-y-1">
-              {shared.map((b) => (
-                <SharedEntry key={b.id} box={b} open={b.id === box} q={q} />
-              ))}
-            </ul>
+            {shared.length > 0 && (
+              <>
+                <h2 className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', own && 'mt-4')}>Shared</h2>
+                <ul className="space-y-1">
+                  {shared.map((b) => (
+                    <SharedEntry key={b.id} box={b} open={b.id === box} q={q} />
+                  ))}
+                </ul>
+              </>
+            )}
+            {readOnly.length > 0 && (
+              <>
+                <h2 className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', (own || shared.length > 0) && 'mt-4')}>Read-only</h2>
+                <ul className="space-y-1">
+                  {readOnly.map((b) => (
+                    <SharedEntry key={b.id} box={b} open={b.id === box} q={q} />
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </>
       )}

@@ -12,6 +12,9 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { MAIL_DOMAINS_KEY, MAIL_SETTINGS_KEY, mailAdminApi, type MailDomain, type MailSettings, type RelayKind } from './api';
+import { PERMS, can } from '@/shared/permissions';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { AccessCard } from './AccessCard';
 import { MailboxesCard } from './MailboxesCard';
 import { AliasesCard, SharedInboxesCard, TeamAddressesCard } from './SharedCards';
 import {
@@ -50,6 +53,19 @@ function notInstalled(err: unknown): boolean {
  * says so and shows nothing else.
  */
 export function MailTab() {
+  const { user } = useAuth();
+  // Somebody who may read mailboxes but not manage mail sees only that card, which needs no settings.
+  if (!can(user, PERMS.mail)) {
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-6">
+        <AccessCard />
+      </div>
+    );
+  }
+  return <ManageMail mayRead={can(user, PERMS.mailAccess)} />;
+}
+
+function ManageMail({ mayRead }: { mayRead: boolean }) {
   const settings = useQuery({
     queryKey: SETTINGS,
     queryFn: async () => (await mailAdminApi.settings()).data,
@@ -106,6 +122,7 @@ export function MailTab() {
           <TeamAddressesCard />
         </>
       )}
+      {s.mailboxesOn && mayRead && <AccessCard />}
       <SendingCard settings={s} />
       <LimitsCard settings={s} />
     </div>

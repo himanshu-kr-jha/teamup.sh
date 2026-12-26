@@ -31,7 +31,7 @@ import {
 } from './list';
 import { refreshMail, threadKey, useMailMoves } from './moves';
 import { MAIL_KEYS, attachmentUrl, mailError, mailReadApi, mailUnreachable, rawUrl, useMailBoxes } from './readApi';
-import { handledLine, isShared, mayAnswer, type Handled } from './shared';
+import { handledLine, isAccess, isShared, mayAnswer, type Handled } from './shared';
 
 /** Conversations opened in this tab, so only the first load marks mail read: a refresh must not undo Mark unread. */
 const opened = new Set<string>();
@@ -69,7 +69,7 @@ function SenderAvatar({ person }: { person: Person | undefined }) {
   return <UserAvatar name={personLabel(person) || '?'} className="h-8 w-8" fallbackClassName="text-xs" decorative />;
 }
 
-function AttachmentRow({ box, message }: { box: string; message: MailMessage }) {
+function AttachmentRow({ box, message, readOnly }: { box: string; message: MailMessage; readOnly?: boolean }) {
   const links: FileLinks = useCallback(async (file) => attachmentUrl(box, message.id, file.objectKey), [box, message.id]);
   const sender = peopleOf(message.from)[0];
   if (!message.attachments?.length) return null;
@@ -87,7 +87,7 @@ function AttachmentRow({ box, message }: { box: string; message: MailMessage }) 
               attachment={file}
               from={{ name: personLabel(sender), at: message.date }}
               // Saved from the mail server into Drive: the mail keeps its attachment.
-              saveTo={{ save: (folderId) => mailApi.saveAttachments(box, message.id, { attachmentIds: [a.id], folderId }) }}
+              saveTo={readOnly ? undefined : { save: (folderId) => mailApi.saveAttachments(box, message.id, { attachmentIds: [a.id], folderId }) }}
             />
           );
         })}
@@ -135,7 +135,9 @@ function MessageView({
   onToggle,
   pictures,
   onShowPictures,
+  readOnly,
 }: {
+  readOnly?: boolean;
   box: string;
   message: MailMessage;
   open: boolean;
@@ -193,7 +195,7 @@ function MessageView({
             sender={who}
             onShow={() => void onShowPictures()}
             onAlways={
-              message.senderVerified
+              message.senderVerified && !readOnly
                 ? async () => {
                     if (sender) await onShowPictures(sender);
                   }
@@ -207,7 +209,7 @@ function MessageView({
           title={frameTitle(sender)}
         />
         {message.invite && <InviteCard invite={message.invite} />}
-        <AttachmentRow box={box} message={message} />
+        <AttachmentRow box={box} message={message} readOnly={readOnly} />
       </div>
     </article>
   );
@@ -337,6 +339,8 @@ export function Conversation({
   const boxes = useMailBoxes();
   const here = boxes.data?.find((b) => b.id === box);
   const shared = isShared(here);
+  // A mailbox opened for reading: nothing is marked read, nothing can be changed.
+  const reading = isAccess(here);
   const [dialog, setDialog] = useState<'task' | 'share' | null>(null);
   const [marked, setMarked] = useState<Handled | null>(null);
   const [marking, setMarking] = useState(false);
@@ -344,7 +348,7 @@ export function Conversation({
     queryKey: threadKey(box, threadId, pictures, folder),
     queryFn: async () => {
       const key = `${box}/${threadId}`;
-      const peek = opened.has(key);
+      const peek = opened.has(key) || reading;
       const messages = await mailReadApi.thread(box, threadId, { peek, pictures, folder });
       if (!peek) {
         opened.add(key);
@@ -370,7 +374,7 @@ export function Conversation({
     if (fresh.length === 0) return;
     // A message that arrives while the conversation is open is read by
     // being shown: the refetch only peeked, so it is marked read here.
-    const arrivedUnread = known.size > 0 ? fresh.filter((m) => m.unread).map((m) => m.id) : [];
+    const arrivedUnread = known.size > 0 && !reading ? fresh.filter((m) => m.unread).map((m) => m.id) : [];
     if (arrivedUnread.length > 0) {
       void mailReadApi
         .flags(box, { ids: arrivedUnread }, true)
@@ -385,7 +389,7 @@ export function Conversation({
       });
       return next;
     });
-  }, [data, known, box, client]);
+  }, [data, known, box, client, reading]);
 
   const newest = data?.[data.length - 1];
   const saving = useSaveAttachments(box, newest);
@@ -532,6 +536,7 @@ export function Conversation({
                 }
                 pictures={pictures}
                 onShowPictures={showPictures}
+                readOnly={reading}
               />
             ))}
             {newest && folder !== 'drafts' && mayAnswer(here) && (
@@ -552,7 +557,7 @@ export function Conversation({
             )}
           </div>
         </div>
-        <ActionBar folder={folder} actions={actions} />
+        {!reading && <ActionBar folder={folder} actions={actions} />}
       </div>
       {dialog === 'task' && newest && <MakeTaskDialog box={box} message={newest} onClose={() => setDialog(null)} />}
       {dialog === 'share' && newest && <ShareToChatDialog box={box} message={newest} onClose={() => setDialog(null)} />}
