@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, History, Inbox, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
+import { ChevronRight, RotateCcwClock, Inbox, Pencil, Plus, Trash, Undo2 } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -358,7 +358,7 @@ function LeaveSection({
                 </div>
                 <div className="flex shrink-0 items-center">
                   <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`History of ${what}`} title="History" onClick={() => onHistory(l)}>
-                    <History className="h-4 w-4" />
+                    <RotateCcwClock className="h-4 w-4" />
                   </Button>
                   {l.status !== 'rejected' && (
                     <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Change ${what}`} title="Change" onClick={() => onEdit(l)}>
@@ -384,7 +384,7 @@ const REMOVAL: Record<'withdraw' | 'cancel' | 'clear' | 'remove', string> = {
 };
 
 function RemoveButton({ kind, what, onClick }: { kind: keyof typeof REMOVAL; what: string; onClick: () => void }) {
-  const Icon = kind === 'withdraw' || kind === 'cancel' ? Undo2 : Trash2;
+  const Icon = kind === 'withdraw' || kind === 'cancel' ? Undo2 : Trash;
   return (
     <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`${REMOVAL[kind]} ${what}`} title={REMOVAL[kind]} onClick={onClick}>
       <Icon className="h-4 w-4" />
@@ -777,7 +777,7 @@ export function Holidays({
               <span className="min-w-0 flex-1 break-anywhere">{h.name}</span>
               {keeps && (
                 <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`Remove ${h.name}`} title="Remove" onClick={() => setRemoving(h)}>
-                  <Trash2 className="h-4 w-4" />
+                  <Trash className="h-4 w-4" />
                 </Button>
               )}
             </li>

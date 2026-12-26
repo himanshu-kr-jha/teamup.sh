@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, File as FileIcon, Loader2, X } from 'lucide-react';
+import { Download, File as FileIcon, LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { ImageLightbox } from '@/features/files/ImageLightbox';
@@ -81,7 +81,7 @@ function MediaViewer({ item, kind, onClose }: { item: DriveItem; kind: 'audio' |
         {isError ? (
           <p className="text-sm text-white/90">This file could not be opened.</p>
         ) : !url ? (
-          <Loader2 className="h-8 w-8 animate-spin text-white/80" aria-label="Opening the file" />
+          <LoaderCircle className="h-8 w-8 animate-spin text-white/80" aria-label="Opening the file" />
         ) : kind === 'video' ? (
           <video src={url} controls playsInline className="max-h-full max-w-full rounded-md bg-black" onClick={(e) => e.stopPropagation()} />
         ) : (

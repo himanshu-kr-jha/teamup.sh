@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
-import { Loader2, MessageSquareText, Paperclip, SendHorizontal, X } from 'lucide-react';
+import { LoaderCircle, MessageSquareText, Paperclip, SendHorizontal, X } from 'lucide-react';
 import {
   callsApi,
   type MeetingChat,
@@ -673,7 +673,7 @@ function Composer({
           data-testid="meeting-chat-uploading"
         >
           <div className="flex items-center gap-2 text-xs">
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+            <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate" title={uploads.uploading.name}>
               Uploading {uploads.uploading.name}
             </span>

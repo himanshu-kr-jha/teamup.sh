@@ -3,7 +3,7 @@ import { format } from 'date-fns';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParticipants, useRemoteParticipants, useRoomContext } from '@livekit/components-react';
 import { RoomEvent, type RemoteParticipant } from 'livekit-client';
-import { NotebookPen, PauseCircle } from 'lucide-react';
+import { NotebookPen, CirclePause } from 'lucide-react';
 import { callsApi, guestApi, type CallNotesState, type NotesPause } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -219,7 +219,7 @@ export function NotesBanner({ asGuest = false, source }: { asGuest?: boolean; so
   const said = notesBannerText(state, participants.some(isNotetaker), asGuest);
   if (!said) return null;
   const paused = said.tone === 'paused';
-  const Icon = paused ? PauseCircle : NotebookPen;
+  const Icon = paused ? CirclePause : NotebookPen;
   return (
     <div
       role="status"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, Track, type Participant, type TrackPublication } from 'livekit-client';
-import { AlertTriangle, X } from 'lucide-react';
+import { TriangleExclamationPoint, X } from 'lucide-react';
 import { useToast } from '@/shared/hooks/useToast';
 import { markReported, mediaFailure, type InputDevice, type MediaFailure } from './mediaErrors';
 
@@ -64,7 +64,7 @@ export function MediaErrorBanner({ hidden }: { hidden: boolean }) {
       data-testid="media-error"
       className="flex items-start gap-3 border-b border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300"
     >
-      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+      <TriangleExclamationPoint className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 leading-snug">
         {shown.map((f) => (
           <p key={f.device}>{f.text}</p>

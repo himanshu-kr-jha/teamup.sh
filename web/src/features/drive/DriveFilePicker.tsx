@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Folder, Loader2 } from 'lucide-react';
+import { Folder, LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -90,7 +90,7 @@ export function DriveFilePicker({
           <ul className="max-h-72 min-h-[6rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
             {isLoading && !isError && (
               <li className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
                 Loading…
               </li>
             )}
@@ -152,7 +152,7 @@ export function DriveFilePicker({
             Cancel
           </Button>
           <Button onClick={() => void go()} disabled={busy || chosen.length === 0}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             {actionLabel}
           </Button>
         </DialogFooter>

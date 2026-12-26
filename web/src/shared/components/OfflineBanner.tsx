@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { WifiOff, Loader2 } from 'lucide-react';
+import { WifiOff, LoaderCircle } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 
@@ -74,12 +74,12 @@ export function OfflineBanner() {
           </>
         ) : disconnected ? (
           <>
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <LoaderCircle className="w-4 h-4 animate-spin" />
             Reconnecting… new messages and calls will not arrive until this clears.
           </>
         ) : (
           <>
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <LoaderCircle className="w-4 h-4 animate-spin" />
             Syncing {pendingCount} pending change{pendingCount !== 1 ? 's' : ''}...
           </>
         )}

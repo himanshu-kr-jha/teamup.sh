@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Camera, Loader2, Trash2 } from 'lucide-react';
+import { Camera, LoaderCircle, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { orgApi } from '@/shared/api/client';
@@ -96,7 +96,7 @@ export function ProfilePicture() {
         />
         {busy && (
           <span className="absolute inset-0 flex items-center justify-center rounded-full bg-background/70">
-            <Loader2 className="h-6 w-6 animate-spin" aria-label="Saving" />
+            <LoaderCircle className="h-6 w-6 animate-spin" aria-label="Saving" />
           </span>
         )}
       </div>
@@ -116,7 +116,7 @@ export function ProfilePicture() {
           </Button>
           {user.avatarUrl && (
             <Button type="button" variant="ghost" size="sm" onClick={remove} disabled={busy}>
-              <Trash2 className="mr-2 h-4 w-4" />
+              <Trash className="mr-2 h-4 w-4" />
               Remove
             </Button>
           )}

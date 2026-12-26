@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Check, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
+import { Camera, Check, LoaderCircle, RotateCcw, Trash, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { cn } from '@/shared/utils/cn';
@@ -223,7 +223,7 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (file: File) => vo
         title="Discard"
         onClick={() => onCancel()}
       >
-        <Trash2 className="h-4 w-4" />
+        <Trash className="h-4 w-4" />
       </Button>
       <span className="flex shrink-0 items-center gap-1.5">
         <span className={cn('h-2 w-2 rounded-full bg-red-500', recording && 'animate-pulse')} aria-hidden="true" />
@@ -235,7 +235,7 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (file: File) => vo
         <LevelBars levels={levels} className="min-w-0 flex-1" />
       ) : (
         <span className="flex min-w-0 flex-1 items-center gap-2 truncate text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
           Starting the microphone…
         </span>
       )}
@@ -256,7 +256,7 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (file: File) => vo
           else onCancel('Nothing was recorded.');
         }}
       >
-        {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />}
+        {saving ? <LoaderCircle className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />}
         Done
       </Button>
     </div>

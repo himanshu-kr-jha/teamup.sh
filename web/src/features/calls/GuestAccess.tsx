@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2, Loader2, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
+import { Copy, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -91,7 +91,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
     else toast.error('Could not copy. Your browser did not allow it.');
   };
 
-  if (isPending) return <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />;
+  if (isPending) return <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />;
   if (error || !link) return null;
 
   const invite = async () => {
@@ -172,7 +172,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
             </p>
             {link.repeats && <SeriesNote repeats={link.repeats} />}
             <Button size="sm" disabled={busy} onClick={() => change({ enabled: true, passcode: newPasscode() }, 'Guest links made.')}>
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />}
+              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <LinkHorizontal className="mr-2 h-4 w-4" />}
               Make guest links
             </Button>
             {inviteForm}

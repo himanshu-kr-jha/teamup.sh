@@ -8,7 +8,7 @@ import {
   Users,
   Shield,
   UsersRound,
-  Trash2,
+  Trash,
   Plus,
   Copy,
   UserPlus,
@@ -24,7 +24,7 @@ import {
   Plug,
   Gauge,
   HardDrive,
-  Palmtree,
+  TreePalm,
   Radio,
   KeyRound,
   Search,
@@ -134,7 +134,7 @@ export function AdminPage() {
           <TabsTrigger value="roles"><Shield className="mr-2 h-4 w-4" />Roles</TabsTrigger>
           <TabsTrigger value="teams"><UsersRound className="mr-2 h-4 w-4" />Teams</TabsTrigger>
           {(may.members || may.settings || may.leave) && (
-            <TabsTrigger value="leave"><Palmtree className="mr-2 h-4 w-4" />Leave &amp; holidays</TabsTrigger>
+            <TabsTrigger value="leave"><TreePalm className="mr-2 h-4 w-4" />Leave &amp; holidays</TabsTrigger>
           )}
           {may.settings && <TabsTrigger value="email"><Mail className="mr-2 h-4 w-4" />Email</TabsTrigger>}
           {may.settings && <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>}
@@ -514,7 +514,7 @@ function MembersTab({
                       aria-label={`Deactivate ${u.name}`}
                       title="Deactivate"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash className="h-4 w-4" />
                     </Button>
                   )}
                 </div>
@@ -1451,7 +1451,7 @@ function TeamsTab({
                         aria-label={`Delete the team ${t.name}`}
                         title="Delete team"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash className="h-4 w-4" />
                       </Button>
                     )}
                   </div>

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Loader2, X, XCircle } from 'lucide-react';
+import { CircleCheck, LoaderCircle, X, CircleX } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { PANEL_CLOSE_MS, closesBySelf } from './drive';
 import { useUploads, type UploadRow } from './uploads';
@@ -19,11 +19,11 @@ function Row({ row, onCancel }: { row: UploadRow; onCancel: () => void }) {
     <li data-testid="upload-row" data-name={row.name} data-status={row.status} className="space-y-1 px-3 py-2">
       <div className="flex items-center gap-2">
         {row.status === 'done' ? (
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+          <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
         ) : row.status === 'failed' ? (
-          <XCircle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+          <CircleX className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
         ) : row.status === 'uploading' ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+          <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
         ) : (
           <span className="h-4 w-4 shrink-0" aria-hidden="true" />
         )}

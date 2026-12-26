@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { FileWarning, HardDrive, X } from 'lucide-react';
+import { FileExclamationPoint, HardDrive, X } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -18,7 +18,7 @@ export function UploadRefusal({
   className?: string;
   kind?: 'quota' | 'mismatch';
 }) {
-  const Icon = kind === 'mismatch' ? FileWarning : HardDrive;
+  const Icon = kind === 'mismatch' ? FileExclamationPoint : HardDrive;
   return (
     <div
       role="alert"

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CheckSquare, Hash, Loader2, Megaphone, Search, Send, User } from 'lucide-react';
+import { Check, SquareCheckBig, Hash, LoaderCircle, Megaphone, Search, Send, User } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
   Dialog,
@@ -191,7 +191,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
                 option(
                   t.id,
                   tasks.includes(t.id),
-                  <CheckSquare className={iconCls} aria-hidden="true" />,
+                  <SquareCheckBig className={iconCls} aria-hidden="true" />,
                   t.key ? `${t.key} ${t.title}` : t.title,
                   () => flip(tasks, setTasks, t.id)
                 )
@@ -229,7 +229,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
             Cancel
           </Button>
           <Button onClick={() => void send()} disabled={places === 0 || busy}>
-            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="mr-2 h-4 w-4" aria-hidden="true" />}
+            {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="mr-2 h-4 w-4" aria-hidden="true" />}
             Send
           </Button>
         </DialogFooter>

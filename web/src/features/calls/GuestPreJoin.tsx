@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { CalendarClock, Clock, FileText, Loader2, Mic, MicOff, Repeat, UserRound, Users, Video, VideoOff } from 'lucide-react';
+import { CalendarClock, Clock, FileText, LoaderCircle, Mic, MicOff, Repeat, UserRound, Users, Video, VideoOff } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -201,7 +201,7 @@ export function GuestPreJoin({
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-16 text-center text-slate-200">
               {camera ? (
                 <>
-                  <Loader2 className="h-7 w-7 animate-spin" aria-hidden="true" />
+                  <LoaderCircle className="h-7 w-7 animate-spin" aria-hidden="true" />
                   <p className="text-sm">{effects ? 'Starting your background…' : 'Starting your camera…'}</p>
                 </>
               ) : (
@@ -319,7 +319,7 @@ export function GuestPreJoin({
             role="status"
             data-testid="guest-armed"
           >
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
+            <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
             <p className="min-w-0 flex-1 text-sm">You are ready. You join by yourself as soon as the meeting starts.</p>
             <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => setArmed(false)}>
               Cancel
@@ -328,7 +328,7 @@ export function GuestPreJoin({
         ) : (
           <Button type="submit" size="lg" className="w-full" disabled={busy || releasing || !ready}>
             {busy || releasing ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
               <Video className="mr-2 h-4 w-4" aria-hidden="true" />
             )}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, KeyRound, Plus } from 'lucide-react';
+import { TriangleExclamationPoint, KeyRound, Plus } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -106,13 +106,13 @@ export function ApiKeysSettings() {
       <CardContent className="space-y-3">
         {off && (
           <div role="status" data-testid="api-keys-off" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             API keys are turned off for your organization, so your keys do not work for now. An administrator can turn them back on.
           </div>
         )}
         {soon.length > 0 && !off && (
           <div role="status" data-testid="api-keys-expiring" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="break-anywhere">
               {soon.length === 1 ? `${soon[0].name} expires within a week.` : `${soon.length} of your keys expire within a week.`} Make a new one and
               switch your agent to it before then.

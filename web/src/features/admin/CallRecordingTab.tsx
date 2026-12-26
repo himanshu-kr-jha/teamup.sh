@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Loader2, Video } from 'lucide-react';
+import { LoaderCircle, Video } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Label } from '@/shared/components/ui/label';
 import { Switch } from '@/shared/components/ui/switch';
@@ -45,7 +45,7 @@ export function CallRecordingTab() {
     }
   };
 
-  if (isPending) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+  if (isPending) return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   if (error || !settings) return <p className="text-sm text-destructive">{apiErrorMessage(error, 'Could not load the recording setting.')}</p>;
 
   const kept = KEEP.find((k) => k.value === keepValue(settings.retentionDays))?.label ?? '90 days';

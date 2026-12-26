@@ -3,7 +3,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarClock, ExternalLink, History, Loader2, Pencil, Repeat, Timer, Trash2, Video } from 'lucide-react';
+import { CalendarClock, ExternalLink, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { calendarApi, meetingsApi } from '@/shared/api/client';
@@ -196,7 +196,7 @@ export function EventDialog({
                 Keep it
               </Button>
               <Button variant="destructive" disabled={removing} onClick={() => void remove()}>
-                {removing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {removing && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
                 {ownBlock ? 'Remove' : 'Cancel meeting'}
               </Button>
             </DialogFooter>
@@ -205,7 +205,7 @@ export function EventDialog({
               <DialogFooter className="flex-row flex-wrap justify-end gap-2 sm:space-x-0">
                 {(ownBlock || canChangeMeeting) && (
                   <Button variant="outline" onClick={() => setConfirming(true)}>
-                    <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Trash className="mr-1 h-4 w-4" aria-hidden="true" />
                     {ownBlock ? 'Remove' : 'Cancel meeting'}
                   </Button>
                 )}
@@ -217,7 +217,7 @@ export function EventDialog({
                 )}
                 {hasLog && (
                   <Button variant="outline" onClick={() => setShowingLog(true)}>
-                    <History className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <RotateCcwClock className="mr-1 h-4 w-4" aria-hidden="true" />
                     Log
                   </Button>
                 )}
@@ -234,7 +234,7 @@ export function EventDialog({
                     }}
                   >
                     {joining !== null ? (
-                      <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
+                      <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
                     ) : (
                       <Video className="mr-1 h-4 w-4" aria-hidden="true" />
                     )}

@@ -1,4 +1,4 @@
-import { Bell, BellOff, Loader2 } from 'lucide-react';
+import { Bell, BellOff, LoaderCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { usePushSubscription } from './usePushSubscription';
@@ -20,7 +20,7 @@ export function PushSettings() {
       <Card>
         <CardHeader><CardTitle>Notifications</CardTitle></CardHeader>
         <CardContent>
-          <Loader2 className="h-4 w-4 animate-spin" aria-label="Checking" />
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-label="Checking" />
         </CardContent>
       </Card>
     );
@@ -53,13 +53,13 @@ export function PushSettings() {
 
         {state === 'off' && (
           <Button onClick={enable} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
             Turn on notifications
           </Button>
         )}
         {state === 'on' && (
           <Button variant="outline" onClick={disable} disabled={busy}>
-            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
             Turn off on this device
           </Button>
         )}

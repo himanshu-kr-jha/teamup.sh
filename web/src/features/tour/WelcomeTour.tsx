@@ -6,11 +6,11 @@ import {
   Bell,
   BellRing,
   CalendarDays,
-  CheckCircle2,
-  CheckSquare,
+  CircleCheck,
+  SquareCheckBig,
   CircleDot,
   FolderGit2,
-  Loader2,
+  LoaderCircle,
   MessageSquare,
   NotebookPen,
   PartyPopper,
@@ -73,7 +73,7 @@ const PLACES: Extract<Step, { kind: 'place' }>[] = [
     target: 'tasks',
     title: 'Tasks',
     body: 'Your work and your team’s on a board, with due dates, comments, labels and the people involved. You hear, with a sound, when a task of yours changes, and Tasks shows how many have news.',
-    Icon: CheckSquare,
+    Icon: SquareCheckBig,
   },
   {
     kind: 'place',
@@ -433,7 +433,7 @@ function NotificationsStep({ motion, onBack, onNext }: { motion: boolean; onBack
   return (
     <>
       <Illustration motion={motion && !on}>
-        {on ? <CheckCircle2 className="h-7 w-7" aria-hidden="true" /> : <BellRing className={cn('h-7 w-7', motion && 'animate-tour-ring')} aria-hidden="true" />}
+        {on ? <CircleCheck className="h-7 w-7" aria-hidden="true" /> : <BellRing className={cn('h-7 w-7', motion && 'animate-tour-ring')} aria-hidden="true" />}
       </Illustration>
       <h2 id="tour-title" className="text-center text-xl font-semibold">
         {on ? 'You will be notified' : 'Turn on notifications'}
@@ -457,7 +457,7 @@ function NotificationsStep({ motion, onBack, onNext }: { motion: boolean; onBack
               Not now
             </Button>
             <Button onClick={() => void enable()} disabled={busy || state === 'checking'} data-autofocus>
-              {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Bell className="mr-2 h-4 w-4" aria-hidden="true" />}
+              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Bell className="mr-2 h-4 w-4" aria-hidden="true" />}
               Turn on notifications
             </Button>
           </>

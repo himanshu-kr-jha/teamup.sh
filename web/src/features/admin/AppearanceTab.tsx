@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Hash, ImagePlus, Loader2, MessageSquare, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Hash, ImagePlus, LoaderCircle, MessageSquare, RotateCcw, Trash } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
 import { Input } from '@/shared/components/ui/input';
@@ -78,7 +78,7 @@ export function AppearanceTab() {
   });
 
   if (!branding) {
-    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+    return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   }
 
   const shownLogo = logo === undefined ? branding.logoUrl : logo ?? '';
@@ -230,7 +230,7 @@ export function AppearanceTab() {
                   </Button>
                   {shownLogo && (
                     <Button type="button" variant="ghost" size="sm" onClick={() => setLogo(null)}>
-                      <Trash2 className="mr-2 h-4 w-4" />
+                      <Trash className="mr-2 h-4 w-4" />
                       Remove
                     </Button>
                   )}
@@ -246,7 +246,7 @@ export function AppearanceTab() {
 
               <div className="flex flex-wrap gap-2">
                 <Button onClick={save} disabled={!dirty || saving || (hexText !== '' && !isHexColor(hexText))}>
-                  {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
                   Save
                 </Button>
                 <Button

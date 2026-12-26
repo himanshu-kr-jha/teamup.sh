@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, CheckCheck, Loader2, X, BellRing } from 'lucide-react';
+import { Bell, CheckCheck, LoaderCircle, X, BellRing } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import {
   DropdownMenu,
@@ -195,7 +195,7 @@ export function NotificationBell() {
         <div className="max-h-96 overflow-y-auto">
           {isLoading && (
             <div className="flex items-center justify-center p-6 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <LoaderCircle className="h-4 w-4 animate-spin" />
             </div>
           )}
 
