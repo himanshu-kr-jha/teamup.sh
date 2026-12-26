@@ -109,6 +109,11 @@ export interface Message {
   html?: string;
   /** Files sent with the message; it is then multipart/mixed, the words first. */
   attachments?: Array<{ name: string; type: string; content: Buffer }>;
+  /**
+   * A calendar invitation or answer (iMIP, RFC 6047) as real clients send it: the words and a text/calendar part
+   * with the method as alternatives, and the same calendar again as an invite.ics attachment, all multipart/mixed.
+   */
+  calendar?: { method: 'REQUEST' | 'REPLY' | 'CANCEL'; ics: string };
 }
 
 export const OUTSIDE: Outside = { name: 'Priya Outside', address: 'priya@outside.test' };
@@ -129,7 +134,34 @@ function wire(m: Message): string {
     'X-Teamup-Test: ham',
   ];
   let body: string[];
-  if (m.attachments?.length) {
+  if (m.calendar) {
+    const mixed = `m-${Math.random().toString(36).slice(2, 12)}`;
+    const alt = `a-${Math.random().toString(36).slice(2, 12)}`;
+    const ics = m.calendar.ics.replace(/\r?\n/g, '\r\n');
+    const wrapped = Buffer.from(ics, 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+    head.push(`Content-Type: multipart/mixed; boundary="${mixed}"`);
+    body = [
+      `--${mixed}`,
+      `Content-Type: multipart/alternative; boundary="${alt}"`,
+      '',
+      `--${alt}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      m.text,
+      `--${alt}`,
+      `Content-Type: text/calendar; charset=utf-8; method=${m.calendar.method}`,
+      '',
+      ics,
+      `--${alt}--`,
+      `--${mixed}`,
+      `Content-Type: application/ics; name="invite.ics"`,
+      'Content-Transfer-Encoding: base64',
+      'Content-Disposition: attachment; filename="invite.ics"',
+      '',
+      wrapped,
+      `--${mixed}--`,
+    ];
+  } else if (m.attachments?.length) {
     const boundary = `m-${Math.random().toString(36).slice(2, 12)}`;
     head.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
     body = [`--${boundary}`, 'Content-Type: text/plain; charset=utf-8', '', m.text];
