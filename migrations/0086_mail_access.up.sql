@@ -18,12 +18,19 @@ CREATE TABLE IF NOT EXISTS mail_access_sessions (
 );
 
 -- Audit rows about mail access can be added, never changed or deleted.
+-- Other rows pass through unchanged: an UPDATE goes on with NEW, a DELETE
+-- with OLD (returning OLD from an UPDATE would silently undo it).
+-- TRUNCATE fires no row trigger, so only somebody who may truncate the whole
+-- table (the test support, the server's operator) can empty it.
 CREATE FUNCTION mail_audit_append_only() RETURNS trigger AS $$
 BEGIN
     IF OLD.resource_type = 'mail_access' THEN
         RAISE EXCEPTION 'mail access audit rows cannot be changed or deleted';
     END IF;
-    RETURN OLD;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
 END $$ LANGUAGE plpgsql;
 CREATE TRIGGER mail_audit_append_only BEFORE UPDATE OR DELETE ON audit_logs
     FOR EACH ROW EXECUTE FUNCTION mail_audit_append_only();
@@ -31,3 +38,7 @@ CREATE TRIGGER mail_audit_append_only BEFORE UPDATE OR DELETE ON audit_logs
 ALTER TABLE mailboxes ADD COLUMN leaver_mode VARCHAR(10) CHECK (leaver_mode IN ('forward', 'keep', 'close'));
 ALTER TABLE mailboxes ADD COLUMN leaver_receiver UUID REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE mailboxes ADD COLUMN leaver_forward_until TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS mail_access_sessions_actor ON mail_access_sessions (actor_id, ends_at);
+CREATE INDEX IF NOT EXISTS mail_access_sessions_org ON mail_access_sessions (org_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS mailboxes_leaver_receiver ON mailboxes (leaver_receiver) WHERE leaver_receiver IS NOT NULL;
