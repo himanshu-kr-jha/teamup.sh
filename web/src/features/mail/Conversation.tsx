@@ -11,6 +11,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { useOpenCompose } from './composeOpen';
 import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
 import { mailApi } from './api';
+import { InviteCard } from './InviteCard';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -201,6 +202,7 @@ function MessageView({
           />
         )}
         <MessageFrame html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')} title={frameTitle(sender)} />
+        {message.invite && <InviteCard invite={message.invite} />}
         <AttachmentRow box={box} message={message} />
       </div>
     </article>

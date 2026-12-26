@@ -1,5 +1,6 @@
 import { addDays, addMinutes, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { formatTime } from '@/shared/utils/cn';
+import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
 import type { Repeat } from './recurrence';
 
 /**
@@ -9,7 +10,7 @@ import type { Repeat } from './recurrence';
  */
 
 export type CalendarKind = 'busy' | 'focus' | 'open' | 'entry';
-export type CalendarSource = 'block' | 'meeting' | 'call' | 'standing' | 'google';
+export type CalendarSource = 'block' | 'meeting' | 'call' | 'standing' | 'google' | 'mail';
 
 /**
  * One thing on somebody's calendar. Without authority over that person the server
@@ -44,6 +45,12 @@ export interface CalendarItem {
   repeats?: string;
   repeat?: Repeat;
   timeZone?: string;
+  /** On an event made from an invitation by mail: the invitation, and where it stands for this person. */
+  inviteId?: string;
+  inviteState?: string;
+  /** Where an invitation by mail says it is, and who sent it. */
+  location?: string;
+  organizer?: string;
 }
 
 export type CalendarView = 'month' | 'week' | 'day';
@@ -343,7 +350,7 @@ const RANK: Record<Availability, number> = { free: 0, open: 1, focus: 2, busy: 3
 
 export interface AvailabilityPerson {
   userId: string;
-  items: Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt'>[];
+  items: Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt' | 'inviteState'>[];
 }
 
 type Slot = Pick<CalendarItem, 'startsAt' | 'endsAt'>;
@@ -354,6 +361,8 @@ export function availabilityAt(items: AvailabilityPerson['items'], start: Date, 
   for (const item of items) {
     if (ignore && item.kind === 'busy' && sameInstant(item.startsAt, ignore.startsAt) && sameInstant(item.endsAt, ignore.endsAt)) continue;
     if (!hasOverlap(start, end, new Date(item.startsAt), new Date(item.endsAt))) continue;
+    // An invitation by mail takes the time only once it is accepted.
+    if (!countsAsBusy(normalizeInviteState(item.inviteState))) continue;
     // The server tells nobody else what an entry is; it is busy time.
     const kind = item.kind === 'entry' ? 'busy' : item.kind;
     if (RANK[kind] > RANK[answer]) answer = kind;

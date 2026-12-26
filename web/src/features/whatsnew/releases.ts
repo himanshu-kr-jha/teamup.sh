@@ -26,6 +26,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-26-mailinvites',
+    date: '2026-12-26',
+    title: 'Invitations by mail',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Answer an invitation in your mail',
+        body: "A message that carries a calendar invitation now shows it in place: the title, the time in your own time zone (and the organizer's when it differs), the place or link, and who sent it. Accept, Maybe or Decline sends your answer from your own address, and the event goes on your calendar. A moved invitation updates it and a cancelled one takes it off.",
+        link: '/mail',
+      },
+      {
+        area: 'calendar',
+        title: 'Invited events wait for your answer',
+        body: 'An event that came by mail shows as Invited, Accepted, Maybe or Declined, with the same three buttons. Until you accept it, it is drawn outlined and does not count as busy time.',
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'See who answered your guests',
+        body: "When your organization has mailboxes, guests from outside are invited from your own address, and their Accept or Decline shows in the meeting's guest list as Accepted, Declined, Maybe or No answer yet.",
+      },
+    ],
+  },
+  {
     id: '2026-12-24-mailtasks',
     date: '2026-12-24',
     title: 'Mail works with tasks, chat and Drive',

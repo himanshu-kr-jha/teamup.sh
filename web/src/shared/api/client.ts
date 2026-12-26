@@ -711,7 +711,7 @@ export interface GuestLink {
   passcode?: string;
   canManage: boolean;
   /** People from outside invited by email. */
-  invites: Array<{ email: string; emailedAt?: string }>;
+  invites: Array<{ email: string; emailedAt?: string; response?: 'accepted' | 'declined' | 'tentative' | null; respondedAt?: string | null }>;
   /** Whether invitations can be emailed; without mail they are sent by hand. */
   mailConfigured: boolean;
   /** For a recurring meeting, whose link and invitations are for every meeting in it: "Every Tuesday". */
