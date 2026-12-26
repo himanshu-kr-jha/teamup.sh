@@ -110,7 +110,7 @@ function SharedEntry({ box, open, q }: { box: MailBox; open: boolean; q: string 
       >
         <Icon className={cn('h-4 w-4 shrink-0', box.kind === 'access' && 'text-destructive')} aria-hidden="true" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate">{name}</span>
+          <span className={cn('block', box.kind === 'access' || box.kind === 'left' ? 'break-words leading-snug' : 'truncate')}>{name}</span>
           {until && <span className="block truncate text-xs font-normal text-muted-foreground">{until}</span>}
         </span>
         {unread > 0 && (
@@ -145,7 +145,7 @@ function BoxPicker({ boxes, current, q }: { boxes: MailBox[]; current: MailBox; 
         data-testid="box-picker"
         value={current.id}
         onChange={(e) => void navigate(mailHref(e.target.value, 'inbox', undefined, q))}
-        className="h-9 max-w-[12rem] appearance-none truncate rounded-full border border-primary/30 bg-card py-1.5 pl-3 pr-8 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-9 max-w-[15rem] appearance-none truncate rounded-full border border-primary/30 bg-card py-1.5 pl-3 pr-8 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {own && <option value={own.id}>{text(own)}</option>}
         {boxes.some(isShared) && (

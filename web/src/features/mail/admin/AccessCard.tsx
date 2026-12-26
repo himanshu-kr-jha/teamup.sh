@@ -29,7 +29,7 @@ import { ACCESS_LOG_KEY, mailAdminApi } from './api';
 import { useDirectory } from './PeoplePicker';
 
 const SELECT =
-  'h-10 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'block h-10 w-full min-w-0 cursor-pointer truncate rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** One opening in the audit list: who opened whose mailbox and why, until when, and what was read. */
 function Entry({ e }: { e: AccessEntry }) {
@@ -153,7 +153,7 @@ export function AccessCard() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={ids.hours}>For how long</Label>
-              <select id={ids.hours} value={hours} onChange={(e) => setHours(Number(e.target.value))} className={cn(SELECT, 'sm:max-w-xs')}>
+              <select id={ids.hours} value={hours} onChange={(e) => setHours(Number(e.target.value))} className={cn(SELECT, 'block sm:max-w-xs')}>
                 {ACCESS_CHOICES.map((c) => (
                   <option key={c.hours} value={c.hours}>
                     {c.label}
