@@ -55,10 +55,12 @@ type Box struct {
 	Address  string    `json:"address"`
 	Role     string    `json:"role,omitempty"`
 	Watching *bool     `json:"watching,omitempty"`
-	// Until is when audited access to the mailbox ends (kind "access").
-	Until   *time.Time `json:"until,omitempty"`
-	Unread  int        `json:"unread"`
-	Folders []Folder   `json:"folders"`
+	// Until is when audited access to the mailbox ends, and SessionID the
+	// opening, which End now ends (kind "access").
+	Until     *time.Time `json:"until,omitempty"`
+	SessionID *uuid.UUID `json:"sessionId,omitempty"`
+	Unread    int        `json:"unread"`
+	Folders   []Folder   `json:"folders"`
 }
 
 // folders is an account's six folders by role. The engine makes every one
@@ -148,7 +150,8 @@ func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
 	case mailbox.KindLeft:
 		b.Role = o.Role
 	case mailbox.KindAccess:
-		b.Role, b.Until = o.Role, o.Until
+		sid := o.SessionID
+		b.Role, b.Until, b.SessionID = o.Role, o.Until, &sid
 	}
 	for _, r := range folderRoles {
 		f, ok := byRole[r.role]
@@ -434,7 +437,7 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		if v["folder"] == "" && action == mailbox.ActionAccessListed {
 			v["folder"] = "inbox"
 		}
-		if err := s.boxes.Record(ctx, o, userID, action, v); err != nil {
+		if err := s.boxes.RecordPage(ctx, o, userID, action, v); err != nil {
 			return nil, err
 		}
 	}

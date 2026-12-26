@@ -113,6 +113,41 @@ func (s *Service) Record(ctx context.Context, o *Opened, actorID uuid.UUID, acti
 		ResourceType: ResourceAccess, ResourceID: &id, New: v})
 }
 
+// RecordPage records a page listed or searched in a recorded mailbox
+// (action ActionAccessListed or ActionAccessSearched), unless the same person
+// was shown the very same page there within RereadWindow (a reload).
+func (s *Service) RecordPage(ctx context.Context, o *Opened, actorID uuid.UUID, action string, values map[string]any) error {
+	if !o.Recorded() {
+		return nil
+	}
+	resource := o.SessionID
+	if o.Kind == KindLeft {
+		resource = o.ID
+	}
+	page := map[string]any{}
+	for _, k := range []string{"folder", "cursor", "query", "threadIds"} {
+		if v, ok := values[k]; ok {
+			page[k] = v
+		}
+	}
+	same, err := json.Marshal(page)
+	if err != nil {
+		return err
+	}
+	var recent bool
+	if err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM audit_logs
+		               WHERE org_id = $1 AND resource_type = 'mail_access' AND resource_id = $2 AND user_id = $3
+		                 AND action = $4 AND new_value @> $5::jsonb AND created_at > $6)`,
+		o.OrgID, resource, actorID, action, same, s.Now().Add(-RereadWindow)).Scan(&recent); err != nil {
+		return err
+	}
+	if recent {
+		return nil
+	}
+	return s.Record(ctx, o, actorID, action, values)
+}
+
 // RecordRead records a conversation read in a recorded mailbox, unless the
 // same person read it there within RereadWindow (in the same session, for
 // audited access).

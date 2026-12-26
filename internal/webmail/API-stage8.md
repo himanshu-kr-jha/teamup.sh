@@ -120,3 +120,15 @@ Under forward and keep the receiver's `GET /api/mail/boxes` lists the mailbox wi
 
 In every case the addresses stay reserved, the mailbox has no per-person limit in the engine, and what it stores counts in the organization's total only.
 Releasing a closed leaver's address stops the engine refusing it.
+
+## Changed after review (26 December 2026)
+
+- `GET /api/mail/boxes` gives an `access` box its `sessionId`, which `POST /api/mail/access/:id/end` ends. That route now ends any running session of the organization for the owner or any holder of mail.access (no longer only the actor's), recording `{"endedBy", "sessionActorId"}`; a session already over answers 404.
+- A session ends by itself, recorded with `{"reason": "permission removed"}`, on the actor's first request after they lose mail.access.
+- `POST /api/mail/access` for the owner answers 403 "The owner's mailbox cannot be opened this way."; `GET /api/mail/access/people` leaves the owner out.
+- Every list page (`mail_access.listed`: `{"mailboxId", "folder", "cursor", "threadIds", "subjects"}`) and search page (`mail_access.searched`: the same with `"query"`) of a recorded mailbox is a row; an identical page within 10 minutes is not. A conversation read again within 10 minutes is not a new row; `mail_access.read` carries `"pictures"`, the count of pictures shown in place, which are not downloads.
+- A receiver of a leaver's mailbox (`kind` `left`) is recorded the same way: `mail_access.listed`, `.searched`, `.read`, `.downloaded`, `.changed` (`{"change": "read" | "unread" | "move:<to>" | "restore", "ids", "threadIds"}`) and `.copied` (`{"copy": "task" | "chat" | "drive", "messageId"}`), each with `"left": true`, the receiver as actor and the leaver's mailbox as `resource_id`.
+- `GET /api/mail/access/log` entries gain `kind` (`access` or `left`), `sessionId`, `actorId` and `moreActions`; `actions[].kind` is `read`, `listed`, `searched`, `downloaded`, `changed`, `copied` or `ended`, with `subjects` for a listed or searched page. A `left` entry has no reason; its `startedAt` and `until` are its first and last action. The newest 50 entries, each with its newest 100 actions. It is read from the audit rows alone.
+- `GET /api/mail/access` (the full shape) changes the same way: `kind`, `sessionId`, `moreEvents`, and events with `folder`, `subjects`, `change`, `copy`, `reason` and `by`.
+- `GET /api/users/:id/handover`'s receivers carry `hasMailbox`; the dialog forwards only to one that has.
+
