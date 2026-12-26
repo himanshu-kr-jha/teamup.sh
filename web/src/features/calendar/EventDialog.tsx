@@ -35,6 +35,13 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 /** One thing on a calendar, and whatever may be done with it. */
+/** The days of an event of whole days: "Dec 27, 2026, all day", or from one day to its last. */
+function allDayText(item: CalendarItem): string {
+  const first = formatDate(item.startsAt);
+  const last = formatDate(new Date(new Date(item.endsAt).getTime() - 1).toISOString());
+  return last === first ? `${first}, all day` : `${first} to ${last}, all day`;
+}
+
 export function EventDialog({
   item,
   own,
@@ -118,8 +125,14 @@ export function EventDialog({
           <DialogHeader>
             <DialogTitle className="break-anywhere pr-6">{itemLabel(item)}</DialogTitle>
             <DialogDescription className="tabular-nums">
-              {formatDate(item.startsAt)}, {formatTime(item.startsAt)} to{' '}
-              {sameDay ? formatTime(item.endsAt) : `${formatDate(item.endsAt)}, ${formatTime(item.endsAt)}`}
+              {item.allDay ? (
+                allDayText(item)
+              ) : (
+                <>
+                  {formatDate(item.startsAt)}, {formatTime(item.startsAt)} to{' '}
+                  {sameDay ? formatTime(item.endsAt) : `${formatDate(item.endsAt)}, ${formatTime(item.endsAt)}`}
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
 

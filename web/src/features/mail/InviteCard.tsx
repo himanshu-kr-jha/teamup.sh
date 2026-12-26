@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 import { AnswerButtons } from './AnswerButtons';
 import {
@@ -41,6 +41,11 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
   const zone = viewerZone();
   const theirs = inviteOrganizerTime(invite, zone);
   const cancelled = state === 'cancelled';
+  const reply = invite.method === 'REPLY';
+  // Buttons only where the server says they can be pressed: never on a guest's
+  // answer, a shared inbox's, an unchecked or a junked invitation.
+  const answerable = !!invite.id && invite.canAnswer && !cancelled && !reply;
+  const guest = invite.repliedBy ? invite.repliedBy.name?.trim() || invite.repliedBy.address : '';
   const link = webLink(invite.link);
   // A place that is the link itself is said once, as the link.
   const placeLink = webLink(invite.location);
@@ -56,14 +61,38 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
         <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <h3 className={cn('min-w-0 flex-1 basis-40 break-words text-sm font-semibold', cancelled && 'line-through')}>{invite.title}</h3>
-        <span data-testid="invite-card-state" className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', STATE_STYLE[state])}>
-          {inviteStateWord(state)}
-        </span>
+        {!reply && !invite.unverified && (
+          <span data-testid="invite-card-state" className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', STATE_STYLE[state])}>
+            {inviteStateWord(state)}
+          </span>
+        )}
       </div>
-      {invite.updated && !cancelled && (
+      {reply && (
+        <p className="mt-1.5 text-sm" data-testid="invite-reply">
+          {guest} {state === 'accepted' ? 'accepted' : state === 'declined' ? 'declined' : state === 'tentative' ? 'might come (Maybe)' : 'answered'}.
+        </p>
+      )}
+      {invite.unverified && (
+        <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-unverified">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {invite.warning}
+        </p>
+      )}
+      {invite.stale && !cancelled && (
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-stale">
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          A newer version of this invitation came since.
+        </p>
+      )}
+      {invite.updated && !invite.stale && !cancelled && (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-updated">
           <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          This invitation was updated.
+          {invite.answerCleared ? 'Updated. The time changed, so your earlier answer was cleared.' : 'Updated.'}
+        </p>
+      )}
+      {invite.repeatsUnsupported && (
+        <p className="mt-1.5 text-xs text-muted-foreground" data-testid="invite-repeats-unsupported">
+          This event repeats in a way TeamUp does not show; only its first time is on your calendar.
         </p>
       )}
       {cancelled && (
@@ -74,7 +103,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
       <dl className="mt-2 space-y-1.5">
         <div className="flex min-w-0 items-start gap-2">
           <dt>
-            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="When" />
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="When" />
           </dt>
           <dd className={cn('min-w-0 break-words tabular-nums', cancelled && 'line-through')} data-testid="invite-time">
             {inviteTime(invite, zone)}
@@ -88,7 +117,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         {place && (
           <div className="flex min-w-0 items-start gap-2">
             <dt>
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Where" />
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="Where" />
             </dt>
             <dd className="min-w-0 break-words">{place}</dd>
           </div>
@@ -96,7 +125,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         {link && (
           <div className="flex min-w-0 items-start gap-2">
             <dt>
-              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Link" />
+              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="Link" />
             </dt>
             <dd className="min-w-0">
               <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all font-medium text-primary hover:underline">
@@ -109,7 +138,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         {invite.organizer && (
           <div className="flex min-w-0 items-start gap-2">
             <dt>
-              <User className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Organizer" />
+              <User className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" role="img" aria-label="Organizer" />
             </dt>
             <dd className="min-w-0 break-words" data-testid="invite-organizer">
               {organizerLabel(invite.organizer)}
@@ -117,9 +146,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
           </div>
         )}
       </dl>
-      {!cancelled && (
-        <AnswerButtons inviteId={invite.id} state={state} onState={setState} disabled={!invite.canAnswer} className="mt-3" />
-      )}
+      {answerable && invite.id && <AnswerButtons inviteId={invite.id} state={state} onState={setState} className="mt-3" />}
     </section>
   );
 }

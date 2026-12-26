@@ -21,7 +21,6 @@ Everything here is behind the session, under `/api`.
   "repeats": true,
   "organizer": { "name": "Priya Sharma", "address": "priya.sharma@gmail.com" },
   "state": "invited",
-  "updated": false,
   "canAnswer": true
 }
 ```
@@ -32,8 +31,11 @@ Everything here is behind the session, under `/api`.
 - `timeZone` is the zone the organizer wrote the times in, an IANA name, or `""`.
 - `link` is the first `http` or `https` address in the place or the description, when there is one.
 - `state` is `invited`, `accepted`, `tentative`, `declined` or `cancelled`; on a `REPLY` it is what the guest answered.
-- `updated` says a newer version of the invitation came since this message, and the card then shows the invitation as it now is.
-- `canAnswer` says Accept, Maybe and Decline may be pressed: only on the reader's own invitation, not cancelled.
+- `stale` says a newer version of the invitation came since this message, and the card then shows the invitation as it now is; `updated` says this message changed an earlier version, and `answerCleared` that the new time cleared the answer given before.
+- `unverified` says the engine could not vouch that the invitation is from its organizer, and `warning` says so in words ("We could not check that this invitation is from <organizer>."); such an invitation is on nobody's calendar and has no `id`.
+- `repeatsUnsupported` says it repeats by a rule TeamUp does not repeat, so only its first time is on the calendar.
+- `repliedBy` is, on a guest's `REPLY`, the guest who answered.
+- `canAnswer` says Accept, Maybe and Decline may be pressed: only on the reader's own invitation, trusted, not cancelled, and not in Spam or Trash. The screens show no buttons at all when it is false or `id` is absent.
 - A calendar part without a file name of its own is not listed in `attachments`; an `invite.ics` attachment still is.
 
 ## Answering
@@ -74,6 +76,7 @@ Everything here is behind the session, under `/api`.
 - A repeating invitation has one item per occurrence in the range, each `id` `mail:<invite id>:<start in UTC>`.
 - Only an accepted invitation takes the person's time: `GET /api/calendar/availability` and a meeting's conflicts leave the others out.
 - A cancelled invitation has no item.
+- An event of whole days has `allDay` true and runs from midnight to midnight on its person's own clock; the screens put it in the all-day row.
 
 ## Guests' answers
 

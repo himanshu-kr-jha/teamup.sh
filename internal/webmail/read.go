@@ -622,7 +622,7 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 			// name of its own is not listed again as a file.
 			kept := m.Attachments[:0]
 			for _, a := range m.Attachments {
-				if !(strings.EqualFold(a.Type, "text/calendar") && a.Name == "attachment") {
+				if !strings.EqualFold(a.Type, "text/calendar") || a.Name != "attachment" {
 					kept = append(kept, a)
 				}
 			}

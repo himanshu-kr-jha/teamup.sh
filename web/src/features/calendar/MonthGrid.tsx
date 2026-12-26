@@ -20,7 +20,9 @@ const KIND_DOT: Record<CalendarItem['kind'], string> = {
 
 /** A hollow dot for an invitation by mail that does not yet take the time. */
 function dotClass(item: CalendarItem): string {
-  if (item.source === 'mail' && !countsAsBusy(normalizeInviteState(item.inviteState))) return 'border border-primary bg-transparent';
+  const state = item.source === 'mail' ? normalizeInviteState(item.inviteState) : undefined;
+  if (state === 'declined') return 'border border-muted-foreground bg-transparent opacity-60';
+  if (item.source === 'mail' && !countsAsBusy(state)) return 'border border-primary bg-transparent';
   return KIND_DOT[item.kind];
 }
 

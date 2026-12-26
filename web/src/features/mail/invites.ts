@@ -16,7 +16,10 @@ export const INVITE_ANSWERS: InviteAnswer[] = ['accepted', 'tentative', 'decline
 
 /** An invitation in a message, as the server describes it. */
 export interface MailInvite {
-  id: string;
+  /** The invitation on the reader's calendar; absent when it is on nobody's (a shared inbox, a guest's answer, one not checked, one in Spam). */
+  id?: string;
+  /** REQUEST, CANCEL or REPLY. */
+  method?: string;
   title: string;
   /** An instant (RFC 3339), or a plain date (YYYY-MM-DD) for an all-day event. */
   start: string;
@@ -28,8 +31,19 @@ export interface MailInvite {
   link?: string;
   organizer: Person | string;
   state: InviteState;
-  /** A later invitation moved or changed an earlier one. */
+  /** This message is older than the invitation as it now is. */
+  stale?: boolean;
+  /** This message changed an earlier version of the invitation. */
   updated?: boolean;
+  /** The change of time cleared the answer given to the old one. */
+  answerCleared?: boolean;
+  /** The sender could not be checked to be the organizer; warning says so. */
+  unverified?: boolean;
+  warning?: string;
+  /** It repeats by a rule TeamUp does not repeat, so only its first time is on the calendar. */
+  repeatsUnsupported?: boolean;
+  /** On a guest's answer: who answered. */
+  repliedBy?: Person;
   /** Whether the person may answer: not for a cancelled one, nor one in a shared inbox. */
   canAnswer: boolean;
 }

@@ -2,7 +2,18 @@ import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
-import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
+import {
+  calendarIn,
+  clearMail,
+  mailAdmin,
+  mailboxesReady,
+  ours,
+  provenDomain,
+  receivedBy,
+  submitAs,
+  turnMailboxesOff,
+  turnMailboxesOn,
+} from './support/mail';
 import { apiAs, dayParam, ensureMember, iso } from './support/meetings';
 import { PASSWORD } from './support/people';
 
@@ -15,13 +26,14 @@ import { PASSWORD } from './support/people';
 // cmd/fakedns answers for DNS, mail from "outside" is delivered over SMTP, and mail
 // leaving for an outside domain is relayed by the engine to Mailpit.
 //
-// Stalwart refuses more than 25 messages an hour from one sender domain to one
-// recipient; this file delivers one message from each of two outside addresses.
+// An invitation, and a guest's answer, count only when the engine vouches for the sender
+// (owner's decision, 26 December 2026), and the test engine can vouch only for its own
+// accounts, so the organizer of MC-6 and the guest of MC-7 are Ravi, a person of the same
+// server, whose calendar sends through the engine as his account (support/mail.ts submitAs).
 
 const ASHA = { key: 'asha-patel', name: 'Asha Patel', email: 'asha.patel@e2e.test', password: PASSWORD };
 const RAVI = { key: 'ravi-kumar', name: 'Ravi Kumar', email: 'ravi.kumar@e2e.test', password: PASSWORD };
 const DOMAIN = `e2e-${Date.now().toString(36)}-invites.test`;
-const MAILPIT = process.env.E2E_MAILPIT_API ?? 'http://127.0.0.1:55481';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/mail-invites-${name}.png`, fullPage: false });
 
@@ -86,36 +98,6 @@ function request(o: { uid: string; title: string; start: Date; organizer: { name
   ].join('\r\n');
 }
 
-interface Caught {
-  ID: string;
-  Subject: string;
-  From: { Address: string };
-  To: Array<{ Address: string }>;
-}
-
-/** The messages Mailpit caught for a recipient. */
-async function caughtFor(address: string): Promise<Caught[]> {
-  const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`);
-  if (!res.ok) throw new Error(`Mailpit answered ${res.status}`);
-  return ((await res.json()) as { messages: Caught[] }).messages ?? [];
-}
-
-/**
- * The calendar a message carries, unfolded: the first part Mailpit has decoded that holds a VCALENDAR,
- * whether it came as the alternative part or as the invite.ics attachment.
- */
-async function calendarOf(id: string): Promise<string> {
-  const message = (await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json()) as {
-    Attachments?: Array<{ PartID: string }>;
-    Inline?: Array<{ PartID: string }>;
-  };
-  for (const part of [...(message.Attachments ?? []), ...(message.Inline ?? [])]) {
-    const text = await (await fetch(`${MAILPIT}/api/v1/message/${id}/part/${part.PartID}`)).text();
-    if (text.includes('BEGIN:VCALENDAR')) return text.replace(/\r?\n[ \t]/g, '');
-  }
-  throw new Error(`message ${id} carries no calendar`);
-}
-
 /** One property's line, with its parameters, from an unfolded calendar. */
 const line = (ics: string, name: string) => ics.split(/\r?\n/).find((l) => l.startsWith(`${name}:`) || l.startsWith(`${name};`)) ?? '';
 
@@ -126,6 +108,7 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
   let ashaId: string;
   let raviId: string;
   let ashaAddress = '';
+  let raviAddress = '';
   let mailboxesOn = false;
 
   test.beforeAll(async () => {
@@ -143,6 +126,13 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
       ashaAddress = (await asha.get<{ addresses: Array<{ address: string }> }>('/mail/me')).addresses[0].address;
     } finally {
       await asha.dispose();
+    }
+    const ravi = await apiAs(RAVI);
+    try {
+      await expect.poll(async () => (await ravi.get<{ on: boolean }>('/mail/me')).on).toBe(true);
+      raviAddress = (await ravi.get<{ addresses: Array<{ address: string }> }>('/mail/me')).addresses[0].address;
+    } finally {
+      await ravi.dispose();
     }
   });
 
@@ -164,11 +154,11 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
   test('MC-6: an invitation in the Inbox shows Accept, Maybe and Decline, Accept puts it on the calendar and sends the REPLY, phone and dark', async ({ as }) => {
     test.setTimeout(180_000);
     const { title, tag } = unique('Budget review');
-    const organizer = { name: 'Priya Outside', address: `priya-${tag}@outside.test` };
+    const organizer = { name: 'Ravi Kumar', address: raviAddress };
     const uid = `${tag}@outside.test`;
     const start = eventStart();
     const subject = `Invitation: ${title}`;
-    await deliver({
+    await submitAs(raviId, {
       to: ashaAddress,
       from: organizer,
       subject,
@@ -203,12 +193,12 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
 
     // Accept answers for the person: the REPLY leaves from Asha's own address, to the organizer, as ACCEPTED.
     await card.getByRole('button', { name: 'Accept', exact: true }).click();
-    let caught: Caught[] = [];
+    let raw = '';
     await expect
-      .poll(async () => (caught = await caughtFor(organizer.address)).length, { message: 'Mailpit caught the reply', timeout: 45_000 })
+      .poll(async () => (raw = await receivedBy(raviId, `Accepted: ${title}`)).length, { message: "the reply reaches Ravi's mailbox", timeout: 45_000 })
       .toBeGreaterThan(0);
-    expect(caught[0].From.Address).toBe(ashaAddress);
-    const reply = await calendarOf(caught[0].ID);
+    expect(raw).toMatch(new RegExp(`^From: .*<?${ashaAddress.replace(/[.]/g, '\\.')}>?`, 'mi'));
+    const reply = calendarIn(raw);
     expect(reply).toContain('METHOD:REPLY');
     expect(line(reply, 'UID')).toBe(`UID:${uid}`);
     expect(line(reply, 'ATTENDEE')).toContain('PARTSTAT=ACCEPTED');
@@ -234,10 +224,10 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
     }
   });
 
-  test('MC-7: an outside guest invited by an organizer with mailboxes on declines by mail, and the guest list says Declined', async ({ as }) => {
+  test('MC-7: a guest invited by an organizer with mailboxes on declines by mail, and the guest list says Declined', async ({ as }) => {
     test.setTimeout(180_000);
-    const { title, tag } = unique('Supplier call');
-    const guest = { name: 'Gita Guest', address: `gita-${tag}@outside.test` };
+    const { title } = unique('Supplier call');
+    const guest = { name: 'Ravi Kumar', address: raviAddress };
     const start = eventStart();
 
     // Asha schedules a meeting and invites the guest by email.
@@ -248,18 +238,18 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
         title,
         startsAt: iso(start),
         endsAt: iso(new Date(start.getTime() + 30 * 60_000)),
-        inviteeIds: [raviId],
+        inviteeIds: [],
       });
       const id = created.meeting.id as string;
       await asha.post(`/calls/${id}/guest-invites`, { emails: [guest.address], timeZone: 'UTC' });
 
       // The invitation left from Asha's own address, with her as its organizer.
-      let caught: Caught[] = [];
+      let raw = '';
       await expect
-        .poll(async () => (caught = await caughtFor(guest.address)).length, { message: 'Mailpit caught the invitation', timeout: 45_000 })
+        .poll(async () => (raw = await receivedBy(raviId, `Invitation: ${title}`)).length, { message: "the invitation reaches the guest's mailbox", timeout: 45_000 })
         .toBeGreaterThan(0);
-      expect(caught[0].From.Address).toBe(ashaAddress);
-      const invitation = await calendarOf(caught[0].ID);
+      expect(raw).toMatch(new RegExp(`^From: .*<?${ashaAddress.replace(/[.]/g, '\\.')}>?`, 'mi'));
+      const invitation = calendarIn(raw);
       expect(invitation).toContain('METHOD:REQUEST');
       expect(line(invitation, 'ORGANIZER')).toContain(`mailto:${ashaAddress}`);
       const uid = line(invitation, 'UID').slice('UID:'.length);
@@ -287,7 +277,7 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
         'END:VCALENDAR',
         '',
       ].join('\r\n');
-      await deliver({
+      await submitAs(raviId, {
         to: ashaAddress,
         from: guest,
         subject: `Declined: ${title}`,

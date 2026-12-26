@@ -445,6 +445,10 @@ function Legend() {
         Invited
       </span>
       <span className="flex items-center gap-1">
+        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-muted-foreground opacity-60" aria-hidden="true" />
+        <span className="line-through">Declined</span>
+      </span>
+      <span className="flex items-center gap-1">
         <CheckSquare className="h-3 w-3" aria-hidden="true" />
         Task due
       </span>

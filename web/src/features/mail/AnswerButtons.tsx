@@ -11,6 +11,13 @@ const ICON = { accepted: Check, tentative: HelpCircle, declined: X } as const;
 
 const CHOSEN: Partial<Record<InviteState, InviteAnswer>> = { accepted: 'accepted', tentative: 'tentative', declined: 'declined' };
 
+/** The chosen answer's colour, readable in both themes. */
+const CHOSEN_STYLE: Record<InviteAnswer, string> = {
+  accepted: 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800 dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-700',
+  tentative: 'border-amber-600 bg-amber-500 text-amber-950 hover:bg-amber-600 dark:border-amber-400 dark:bg-amber-400 dark:hover:bg-amber-500',
+  declined: 'border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-500 dark:bg-rose-600 dark:hover:bg-rose-700',
+};
+
 /** Answers an invitation that came by mail; the answer is what the server says it now is. */
 export function useAnswerInvite(inviteId: string, onState: (state: InviteState) => void) {
   const client = useQueryClient();
@@ -38,12 +45,15 @@ export function AnswerButtons({
   state,
   onState,
   disabled,
+  disabledReason,
   className,
 }: {
   inviteId: string;
   state: InviteState;
   onState: (state: InviteState) => void;
   disabled?: boolean;
+  /** Said on each button while they cannot be pressed. */
+  disabledReason?: string;
   className?: string;
 }) {
   const { answer, busy } = useAnswerInvite(inviteId, onState);
@@ -58,9 +68,10 @@ export function AnswerButtons({
             key={a}
             type="button"
             size="sm"
-            variant={on ? 'default' : 'outline'}
-            className="h-9 min-w-0 gap-1 px-2 sm:px-3"
+            variant="outline"
+            className={cn('h-11 min-w-0 gap-1 px-2 sm:h-9 sm:px-3', on && CHOSEN_STYLE[a])}
             aria-pressed={on}
+            title={disabled ? disabledReason : undefined}
             disabled={disabled || busy !== null}
             onClick={() => void answer(a)}
           >

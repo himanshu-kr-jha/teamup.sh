@@ -343,3 +343,69 @@ export async function turnMailboxesOff(admin: Api) {
     )
     .toBe(200);
 }
+
+// ---------------------------------------------------------------------------
+// Mail one person of this server sends another (stage 7).
+//
+// An invitation's change, and a guest's answer, count only when the engine
+// vouches for the sender, and the test engine can vouch only for its own
+// accounts (it scores mail from outside by real DNS, which a test domain has
+// none of). So a test's organizer or guest is a person of the same server,
+// whose calendar sends through the engine as their account.
+
+function engineAuth() {
+  const url = process.env.TEAMUP_TEST_STALWART_URL;
+  const secret = process.env.TEAMUP_TEST_STALWART_SECRET;
+  if (!url || !secret) throw new Error('TEAMUP_TEST_STALWART_URL and TEAMUP_TEST_STALWART_SECRET are not set; run through the test services');
+  return { url, header: `Basic ${Buffer.from(`teamup-engine:${secret}`).toString('base64')}` };
+}
+
+/** Sends a message from a person's own mailbox, as their mail program would: into Sent, then out through their identity. */
+export async function submitAs(userId: string, m: Message): Promise<void> {
+  const from = (m.from ?? OUTSIDE).address;
+  const [account] = engineIds([userId]);
+  if (!account) throw new Error(`${userId} has no mailbox in the engine`);
+  const { url, header } = engineAuth();
+  const up = await fetch(`${url}/jmap/upload/${account}/`, { method: 'POST', headers: { Authorization: header, 'Content-Type': 'message/rfc822' }, body: wire(m) });
+  if (!up.ok) throw new Error(`upload answered ${up.status}: ${await up.text()}`);
+  const { blobId } = (await up.json()) as { blobId: string };
+  const found = await jmap(account, [
+    ['Mailbox/query', { filter: { role: 'sent' } }, 'm'],
+    ['Identity/get', { ids: null }, 'i'],
+  ]);
+  const sent: string = found.methodResponses[0][1].ids[0];
+  const identity = (found.methodResponses[1][1].list as Array<{ id: string; email: string }>).find((x) => x.email.toLowerCase() === from.toLowerCase());
+  if (!identity) throw new Error(`${from} is not an identity of ${userId}`);
+  const made = await jmap(account, [['Email/import', { emails: { e: { blobId, mailboxIds: { [sent]: true }, keywords: { $seen: true } } } }, 'e']]);
+  const email = made.methodResponses[0][1].created?.e?.id;
+  if (!email) throw new Error(`import answered ${JSON.stringify(made.methodResponses[0][1])}`);
+  const sub = await jmap(account, [['EmailSubmission/set', { create: { s: { identityId: identity.id, emailId: email } } }, 's']]);
+  if (!sub.methodResponses[0][1].created?.s) throw new Error(`submission answered ${JSON.stringify(sub.methodResponses[0][1])}`);
+}
+
+/** A message in a person's mailbox whose subject contains subject, as its whole text, or '' when there is none yet. */
+export async function receivedBy(userId: string, subject: string): Promise<string> {
+  const [account] = engineIds([userId]);
+  if (!account) return '';
+  const res = await jmap(account, [
+    ['Email/query', { sort: [{ property: 'receivedAt', isAscending: false }], limit: 50 }, 'q'],
+    ['Email/get', { '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['subject', 'blobId'] }, 'g'],
+  ]);
+  const hit = (res.methodResponses[1][1].list as Array<{ subject: string; blobId: string }>).find((e) => e.subject?.includes(subject));
+  if (!hit) return '';
+  const { url, header } = engineAuth();
+  const raw = await fetch(`${url}/jmap/download/${account}/${hit.blobId}/m.eml?accept=message/rfc822`, { headers: { Authorization: header } });
+  return raw.ok ? raw.text() : '';
+}
+
+/** The text/calendar part of a whole message, decoded and unfolded. */
+export function calendarIn(raw: string): string {
+  for (const part of raw.split(/\r?\n--[^\r\n]+/)) {
+    if (!/content-type:\s*text\/calendar/i.test(part)) continue;
+    const [head, ...rest] = part.split(/\r?\n\r?\n/);
+    const body = rest.join('\n\n');
+    const text = /content-transfer-encoding:\s*base64/i.test(head) ? Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8') : body;
+    return text.replace(/\r?\n[ \t]/g, '');
+  }
+  return '';
+}

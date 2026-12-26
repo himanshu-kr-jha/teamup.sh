@@ -8,6 +8,7 @@ import {
   meetingStillOn,
   MIN_EVENT_MINUTES,
   dayLabelKey,
+  allDayOn,
   itemKey,
   itemLabel,
   durationLabel,
@@ -113,7 +114,8 @@ export function CalendarGrid({
   const columns = `3.25rem repeat(${days.length}, minmax(0, 1fr))`;
   const dueByDay = useMemo(() => days.map((day) => tasksDueOn(dueTasks, day)), [days, dueTasks]);
   const marksByDay = useMemo(() => days.map((day) => marksOn(marks, day)), [days, marks]);
-  const allDay = dueByDay.some((due) => due.length > 0) || marksByDay.some((m) => m.length > 0);
+  const wholeByDay = useMemo(() => days.map((day) => allDayOn(items, day)), [days, items]);
+  const allDay = dueByDay.some((due) => due.length > 0) || marksByDay.some((m) => m.length > 0) || wholeByDay.some((w) => w.length > 0);
 
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" tabIndex={0} aria-label="Hours of the day">
@@ -158,6 +160,11 @@ export function CalendarGrid({
                   {dueByDay[i].map((task) => (
                     <li key={task.id}>
                       <DueChip task={task} now={now} compact={view === 'week'} />
+                    </li>
+                  ))}
+                  {wholeByDay[i].map((item, n) => (
+                    <li key={itemKey(item, n)}>
+                      <AllDayChip item={item} onSelect={onSelect} />
                     </li>
                   ))}
                 </ul>
@@ -360,7 +367,7 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
       onClick={() => onSelect(item)}
       aria-label={`${eventName(item)}${inviteState ? `, ${inviteStateWord(inviteState)}` : ''}, ${rangeText(item)}`}
       data-invite-state={inviteState}
-      style={{ ...positionStyle(segment.startMinute, segment.endMinute), left: `calc(${left}% + 1px)`, width: `calc(${width}% - 2px)` }}
+      style={{ ...positionStyle(segment.startMinute, segment.endMinute), left: `calc(${left}% + 1px)`, width: `calc(${width}% - 4px)` }}
       className={cn(
         'absolute z-[1] flex flex-col justify-start overflow-hidden rounded border-l-2 px-1 py-0.5 text-left text-[11px] leading-tight shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         EVENT_STYLE[kind],
@@ -370,10 +377,10 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
     >
       <Overrun segment={segment} />
       <span className="relative flex w-full min-w-0 items-center gap-0.5 font-medium">
-        <span className={cn('min-w-0 truncate', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
+        <span className={cn('min-w-[4ch] truncate', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
         {item.seriesId && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
         {inviteState && !stateLine && (
-          <span className="shrink-0 font-normal opacity-80" data-testid="invite-mark">
+          <span className="min-w-0 truncate font-normal opacity-80" data-testid="invite-mark">
             · {inviteStateWord(inviteState)}
           </span>
         )}
@@ -384,6 +391,29 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
         </span>
       )}
       {showTime && <span className="relative block w-full truncate tabular-nums opacity-80">{rangeText(item)}</span>}
+    </button>
+  );
+}
+
+/** An event of whole days, in the all-day row: its name, and an invitation's state. */
+function AllDayChip({ item, onSelect }: { item: CalendarItem; onSelect: (item: CalendarItem) => void }) {
+  const inviteState = item.source === 'mail' ? normalizeInviteState(item.inviteState) : undefined;
+  const tentative = item.source === 'mail' && !countsAsBusy(inviteState);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      aria-label={`${eventName(item)}${inviteState ? `, ${inviteStateWord(inviteState)}` : ''}, all day`}
+      data-invite-state={inviteState}
+      data-testid="all-day-event"
+      className={cn(
+        'flex w-full min-w-0 items-center gap-1 rounded border-l-2 px-1 py-0.5 text-left text-[11px] leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        tentative ? EVENT_STYLE.tentative : EVENT_STYLE.busy,
+        inviteState === 'declined' && 'opacity-60'
+      )}
+    >
+      <span className={cn('min-w-[4ch] truncate font-medium', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
+      {inviteState && <span className="min-w-0 truncate opacity-80">· {inviteStateWord(inviteState)}</span>}
     </button>
   );
 }

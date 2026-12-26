@@ -201,7 +201,11 @@ function MessageView({
             }
           />
         )}
-        <MessageFrame html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')} title={frameTitle(sender)} />
+        <MessageFrame
+          html={message.html?.trim() ? message.html : textAsHtml(message.text ?? '')}
+          plain={!message.html?.trim()}
+          title={frameTitle(sender)}
+        />
         {message.invite && <InviteCard invite={message.invite} />}
         <AttachmentRow box={box} message={message} />
       </div>
