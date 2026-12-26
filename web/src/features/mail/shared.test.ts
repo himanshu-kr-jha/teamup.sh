@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasPeopleProblem, canWrite, cleanLocalPart, fromChoices, handledLine, mayAnswer, newMessageBox, ownUnread } from './shared';
+import { aliasPeopleProblem, canWrite, cleanLocalPart, fromChoices, handledLine, isOwn, mayAnswer, mayTidy, newMessageBox, ownUnread } from './shared';
 
 describe('handledLine', () => {
   it('says who replied and when', () => {
@@ -99,5 +99,26 @@ describe('where a new message is written', () => {
     expect(canWrite([help])).toBe(false);
     expect(canWrite([help, orders])).toBe(true);
     expect(canWrite([own])).toBe(true);
+  });
+});
+
+describe('boxes opened for reading', () => {
+  const access = { id: 'x', kind: 'access' as const };
+  const left = { id: 'l', kind: 'left' as const };
+  it('are never the own mailbox, and nobody writes in them or tidies an audited one', () => {
+    expect(isOwn({ id: 'a', kind: 'personal' })).toBe(true);
+    expect(isOwn({ id: 'a' })).toBe(true);
+    expect(isOwn(access)).toBe(false);
+    expect(isOwn(left)).toBe(false);
+    expect(mayAnswer(access)).toBe(false);
+    expect(mayAnswer(left)).toBe(false);
+    expect(mayTidy(access)).toBe(false);
+    expect(mayTidy(left)).toBe(true);
+  });
+  it('do not make Compose appear and are not the place for a new message', () => {
+    expect(canWrite([access, left])).toBe(false);
+    expect(canWrite([access, { id: 'a', kind: 'personal' }])).toBe(true);
+    expect(newMessageBox(access, [access, { id: 'a', kind: 'personal' }])?.id).toBe('a');
+    expect(newMessageBox(access, [access, left])).toBeUndefined();
   });
 });

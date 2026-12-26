@@ -189,10 +189,13 @@ func (s *Service) Contacts(ctx context.Context, orgID, userID uuid.UUID, q strin
 	if len([]rune(q)) > 100 {
 		q = string([]rune(q)[:100])
 	}
-	boxes, err := s.boxes.Openable(ctx, orgID, userID, "read")
+	all, err := s.boxes.Openable(ctx, orgID, userID, "read")
 	if err != nil {
 		return nil, err
 	}
+	// Somebody else's mailbox, opened for audited access or left to the
+	// caller, is not theirs to take addresses from.
+	boxes := ownOrShared(all)
 	if len(boxes) == 0 {
 		return nil, apperrors.New(apperrors.CodeNotFound, "You have no mailbox.")
 	}

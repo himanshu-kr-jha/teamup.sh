@@ -26,6 +26,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-26-mailaudit',
+    date: '2026-12-26',
+    title: 'Mail when somebody leaves, and audited access',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Choose what happens to a leaver\'s mail',
+        body: 'When you deactivate somebody who has a mailbox, the dialog asks what to do with their mail: forward new mail to their manager for 30 days with an automatic reply and then keep it read-only, keep receiving it read-only for somebody, or stop receiving. The person who gets it finds it in Mail as the leaver\'s name followed by (left), and what they read there is recorded. The address stays reserved.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Read a mailbox, on the record',
+        body: 'People who have the Read somebody else\'s mail permission can open one person\'s mailbox read-only under Organization, Mail, with a reason of at least 10 characters and for 1 hour to 7 days. A red band says the reading is recorded, nothing is marked read, Spam is not shown and pictures from outside never load. Every opening and everything listed, read or downloaded is kept there for good, and the person is not told. The owner\'s mailbox cannot be opened this way.',
+        link: '/organization?tab=mail',
+      },
+    ],
+  },
+  {
     id: '2026-12-26-invites',
     date: '2026-12-26',
     title: 'Invitations by mail',

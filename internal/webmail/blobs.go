@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 )
 
@@ -67,11 +68,22 @@ func (s *Service) Attachment(ctx context.Context, orgID, userID, boxID uuid.UUID
 	if len(emails) == 0 {
 		return nil, errMessageNotFound
 	}
+	if err := s.hiddenFromAccess(ctx, o, &emails[0]); err != nil {
+		return nil, err
+	}
 	p, ok := findPart(&emails[0], partID)
 	if !ok {
 		return nil, errMessageNotFound
 	}
 	name := attachmentName(p)
+	if p.Cid == "" {
+		// Recorded before a byte is sent; a picture the message shows in
+		// place was recorded with the read.
+		if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessDownloaded,
+			map[string]any{"messageId": messageID, "attachment": name, "partId": partID}); err != nil {
+			return nil, err
+		}
+	}
 	blob, err := s.engine.Download(ctx, o.EngineID, p.BlobID, name, "application/octet-stream")
 	if err != nil {
 		return nil, engineErr(err, errMessageNotFound)
@@ -91,6 +103,22 @@ func (s *Service) Attachment(ctx context.Context, orgID, userID, boxID uuid.UUID
 	return f, nil
 }
 
+// hiddenFromAccess answers not found for a message in Spam during audited
+// access, which never shows Spam.
+func (s *Service) hiddenFromAccess(ctx context.Context, o *mailbox.Opened, e *mailhost.Email) error {
+	if !o.ReadOnly() {
+		return nil
+	}
+	byRole, err := s.foldersOf(ctx, o)
+	if err != nil {
+		return engineErr(err, errMessageNotFound)
+	}
+	if inJunk(e, byRole) {
+		return errMessageNotFound
+	}
+	return nil
+}
+
 // Raw is the message exactly as it arrived, to download as a .eml file.
 func (s *Service) Raw(ctx context.Context, orgID, userID, boxID uuid.UUID, messageID string) (*File, error) {
 	o, err := s.open(ctx, orgID, userID, boxID)
@@ -104,7 +132,14 @@ func (s *Service) Raw(ctx context.Context, orgID, userID, boxID uuid.UUID, messa
 	if len(heads) == 0 {
 		return nil, errMessageNotFound
 	}
+	if err := s.hiddenFromAccess(ctx, o, &heads[0]); err != nil {
+		return nil, err
+	}
 	name := emlName(heads[0].Subject)
+	if err := s.boxes.Record(ctx, o, userID, mailbox.ActionAccessDownloaded,
+		map[string]any{"messageId": messageID, "attachment": name}); err != nil {
+		return nil, err
+	}
 	blob, err := s.engine.Download(ctx, o.EngineID, heads[0].BlobID, name, "message/rfc822")
 	if err != nil {
 		return nil, engineErr(err, errMessageNotFound)

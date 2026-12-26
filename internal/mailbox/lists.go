@@ -863,11 +863,16 @@ func removeListNamed(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, lo
 }
 
 // applyRetired makes the engine refuse every retired team address of the
-// organization, and stop refusing the ones the payload says were let go.
+// organization and every address of a leaver whose mail was stopped (stage
+// 8), and stop refusing the ones the payload says were let go.
 func (s *Service) applyRetired(ctx context.Context, tx pgx.Tx, engine *mailhost.Client, orgID uuid.UUID, remove []string) error {
 	rows, err := tx.Query(ctx, `
 		SELECT address FROM mail_addresses
-		WHERE org_id = $1 AND kind = 'team' AND removed_at IS NOT NULL AND released_at IS NULL`, orgID)
+		WHERE org_id = $1 AND kind = 'team' AND removed_at IS NOT NULL AND released_at IS NULL
+		UNION
+		SELECT a.address FROM mail_addresses a JOIN mailboxes mb ON mb.id = a.mailbox_id
+		WHERE mb.org_id = $1 AND mb.kind = 'personal' AND mb.state = 'leaver' AND mb.leaver_mode = 'close'
+		  AND a.removed_at IS NULL AND a.released_at IS NULL`, orgID)
 	if err != nil {
 		return err
 	}

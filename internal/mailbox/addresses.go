@@ -245,11 +245,10 @@ func (s *Service) Release(ctx context.Context, orgID, actor, addressID uuid.UUID
 		if !h.removed && (h.kind == "alias" || h.kind == "team") {
 			return conflict(fmt.Sprintf("%s is an alias or a team address now. Delete that first.", address))
 		}
-		if h.kind == "team" {
-			// The engine stops refusing mail to it once it is let go.
-			if err := mailsetup.Enqueue(ctx, tx, orgID, jobRetired, nil, map[string]any{"remove": []string{address}}); err != nil {
-				return err
-			}
+		// The engine stops refusing mail to it once it is let go: a deleted
+		// team's, or a leaver's whose mail was stopped.
+		if err := mailsetup.Enqueue(ctx, tx, orgID, jobRetired, nil, map[string]any{"remove": []string{address}}); err != nil {
+			return err
 		}
 		return s.release(ctx, tx, orgID, actor, h, address)
 	})

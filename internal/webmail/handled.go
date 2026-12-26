@@ -97,7 +97,7 @@ var errOnlyShared = apperrors.New(apperrors.CodeBadRequest, mailbox.SentenceOnly
 // MarkHandled records that the caller handled a conversation of a shared
 // inbox they may open, and answers the line everybody there now sees.
 func (s *Service) MarkHandled(ctx context.Context, orgID, userID, boxID uuid.UUID, threadID string) (*Handled, error) {
-	o, err := s.open(ctx, orgID, userID, boxID)
+	o, err := s.boxes.Open(ctx, orgID, userID, boxID, mailbox.PurposeChange)
 	if err != nil {
 		return nil, err
 	}

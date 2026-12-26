@@ -50,10 +50,23 @@ func (s *Service) needsMailbox(ctx context.Context, orgID, userID uuid.UUID) err
 	if err != nil {
 		return err
 	}
-	if len(opened) == 0 {
+	if len(ownOrShared(opened)) == 0 {
 		return apperrors.New(apperrors.CodeNotFound, mailbox.SentenceNoMailbox)
 	}
 	return nil
+}
+
+// ownOrShared is the caller's own mailbox and the shared inboxes of a list,
+// leaving out somebody else's mailbox opened for audited access or left to
+// them.
+func ownOrShared(list []*mailbox.Opened) []*mailbox.Opened {
+	out := make([]*mailbox.Opened, 0, len(list))
+	for _, o := range list {
+		if o.Kind == mailbox.KindPersonal || o.Kind == mailbox.KindShared {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // level is a person's notification level; "inside" until they choose.

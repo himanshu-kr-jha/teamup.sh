@@ -8,7 +8,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
+        // In the dark the primary button's words are dark: at half opacity on a dark page a disabled one all but
+        // vanished, so there it is a faint primary with light words instead.
+        default:
+          'bg-primary text-primary-foreground hover:bg-primary/90 dark:disabled:bg-primary/30 dark:disabled:text-foreground/70 dark:disabled:opacity-100',
         destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
         outline: 'border border-input bg-background hover:bg-accent hover:text-accent-foreground',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',

@@ -57,7 +57,19 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   await alice.page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Bold' }).click();
   await expect(box).toHaveValue('make *this* bold');
   // And the keys: Ctrl+I on a selection.
-  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(12, 16));
+  // The button puts the selection back on the next frame (shared/richText/composer.tsx); select only after that,
+  // or the frame can land after this and take the selection back to "this".
+  await box.evaluate(
+    (el: HTMLTextAreaElement) =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            el.setSelectionRange(12, 16);
+            done();
+          })
+        )
+      )
+  );
   await box.press('Control+i');
   await expect(box).toHaveValue('make *this* _bold_');
   await alice.page.screenshot({ path: 'test-results/formatting-composer.png' });

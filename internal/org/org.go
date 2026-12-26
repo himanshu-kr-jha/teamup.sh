@@ -359,14 +359,17 @@ func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name,
 // This is the deactivation alone: the person's Drive files are left as they
 // are. The members screen deactivates with DeactivateUserHandingOver, which
 // hands them over in the same transaction.
+//
+// Their mailbox, if they have one, keeps receiving, read by nobody.
 func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) error {
-	return s.deactivateUser(ctx, orgID, userID, nil)
+	return s.deactivateUser(ctx, orgID, userID, uuid.Nil, MailChoice{Mode: "keep"}, nil)
 }
 
-// deactivateUser is DeactivateUser with, when handOver is not nil, more to do
-// in its transaction, once the person is deactivated and their sessions
-// revoked; an error from it rolls everything back, and nothing is told.
-func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, handOver func(tx pgx.Tx) error) error {
+// deactivateUser is DeactivateUser by actorID (uuid.Nil for nobody), with
+// mail chosen for their mailbox and, when handOver is not nil, more to do in
+// its transaction, once the person is deactivated and their sessions
+// revoked; an error from either rolls everything back, and nothing is told.
+func (s *Service) deactivateUser(ctx context.Context, orgID, userID, actorID uuid.UUID, mail MailChoice, handOver func(tx pgx.Tx) error) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -394,8 +397,15 @@ func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, h
 	}
 	var afterMail func(context.Context)
 	if s.memberMail != nil {
-		fn, err := s.memberMail.LeaverTx(ctx, tx, orgID, userID)
+		receiver, err := mailReceiver(ctx, tx, orgID, userID, actorID, mail)
 		if err != nil {
+			return err
+		}
+		fn, err := s.memberMail.LeaverTx(ctx, tx, orgID, actorID, userID, mail.Mode, receiver)
+		if err != nil {
+			if apperrors.HTTPStatus(err) < 500 {
+				return err
+			}
 			return fmt.Errorf("close their mailbox to them: %w", err)
 		}
 		afterMail = fn

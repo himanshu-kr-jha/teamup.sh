@@ -1,6 +1,6 @@
 # Mail stage 8: the test contract
 
-Status: tests not yet written.
+Status: tests written and the code built to them (26 December 2026); the Go tests and the e2e spec run on CI. ML-1 to ML-6 and ML-8 to ML-10 also tried by hand on test slot 6 against the built server, the real engine and Mailpit; ML-7 (the clock moved 31 days) only in its Go test.
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "8. Audited access and leavers (stage 8)", criteria ML-1 to ML-12.
 

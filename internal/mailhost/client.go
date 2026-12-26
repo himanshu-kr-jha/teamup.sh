@@ -142,7 +142,12 @@ func (r *reply) UnmarshalJSON(b []byte) error {
 // do sends one JMAP request and answers its method responses in order. A
 // method that answered "error" is returned as a *MethodError.
 func (c *Client) do(ctx context.Context, calls ...call) ([]reply, error) {
-	body, err := json.Marshal(map[string]any{"using": using, "methodCalls": calls})
+	return c.doUsing(ctx, using, calls...)
+}
+
+// doUsing is do naming the capabilities given.
+func (c *Client) doUsing(ctx context.Context, capabilities []string, calls ...call) ([]reply, error) {
+	body, err := json.Marshal(map[string]any{"using": capabilities, "methodCalls": calls})
 	if err != nil {
 		return nil, err
 	}

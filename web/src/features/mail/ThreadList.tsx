@@ -111,6 +111,7 @@ function Row({
   open,
   cursor,
   onArchive,
+  tidy,
 }: {
   box: string;
   folder: FolderRole;
@@ -119,6 +120,7 @@ function Row({
   open: boolean;
   cursor: boolean;
   onArchive: (id: string) => void;
+  tidy: boolean;
 }) {
   const dot = unreadDot(item);
   const ref = useRef<HTMLAnchorElement>(null);
@@ -133,7 +135,7 @@ function Row({
       data-cursor={cursor ? 'true' : undefined}
       className="border-b border-border"
     >
-      <SwipeRow enabled={offersArchive(folder)} onArchive={() => onArchive(item.id)}>
+      <SwipeRow enabled={tidy && offersArchive(folder)} onArchive={() => onArchive(item.id)}>
         <Link
           ref={ref}
           to={mailHref(box, folder, item.id, q)}
@@ -218,6 +220,7 @@ export function ThreadList({
   onMore,
   onRetry,
   onArchive,
+  tidy = true,
 }: {
   box: string;
   folder: FolderRole;
@@ -232,6 +235,8 @@ export function ThreadList({
   onMore: () => void;
   onRetry: () => void;
   onArchive: (id: string) => void;
+  /** False in a mailbox opened for reading: rows are not swiped away. */
+  tidy?: boolean;
 }) {
   if (loading && items.length === 0) {
     return (
@@ -264,7 +269,7 @@ export function ThreadList({
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <ul aria-label="Conversations">
         {items.map((item) => (
-          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} />
+          <Row key={item.id} box={box} folder={folder} item={item} q={q} open={openId === item.id} cursor={cursorId === item.id} onArchive={onArchive} tidy={tidy} />
         ))}
       </ul>
       {hasMore && (

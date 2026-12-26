@@ -80,6 +80,8 @@ func (s *Service) applyJob(ctx context.Context, tx pgx.Tx, engine *mailhost.Clie
 		return engine.DeleteAppPassword(ctx, *engineID, p.EngineID)
 	case jobRoles:
 		return s.syncRoles(ctx, tx, engine, j.OrgID)
+	case jobLeaver:
+		return s.applyLeaver(ctx, tx, engine, p.MailboxID)
 	}
 	return fmt.Errorf("mail: unknown mailbox job %q", j.Kind)
 }

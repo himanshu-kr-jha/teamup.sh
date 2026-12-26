@@ -17,18 +17,28 @@ export const GRANT_LABEL: Record<GrantRole, string> = {
 export interface BoxKind {
   id: string;
   address?: string;
-  kind?: 'personal' | 'shared';
+  /** "access" is somebody's mailbox opened for reading with a reason, "left" the mailbox of somebody who has left. */
+  kind?: 'personal' | 'shared' | 'access' | 'left';
   role?: GrantRole;
 }
 
-/** The person's own mailbox is every box that is not shared. */
 export const isShared = (box: BoxKind | undefined): boolean => box?.kind === 'shared';
 
-/** Whether the person may answer in this box: always in their own, only with a reply grant in a shared one. */
+/** The person's own mailbox: not a shared inbox, not somebody else's opened or left behind. */
+export const isOwn = (box: BoxKind | undefined): boolean => !!box && (box.kind === undefined || box.kind === 'personal');
+
+/** A mailbox opened under audited access (spec section 8): read-only, with nothing changed by reading. */
+export const isAccess = (box: BoxKind | undefined): boolean => box?.kind === 'access';
+
+/** Whether the person may answer in this box: always in their own, only with a reply grant in a shared one, never in one that is read-only for them. */
 export function mayAnswer(box: BoxKind | undefined): boolean {
   if (!box) return false;
+  if (box.kind === 'access' || box.kind === 'left') return false;
   return !isShared(box) || box.role === 'reply';
 }
+
+/** Whether the person may archive, move, flag or mark mail in this box: not in one opened for reading, where nothing is touched. */
+export const mayTidy = (box: BoxKind | undefined): boolean => !!box && !isAccess(box);
 
 /** Who answered or handled a conversation, as the server says it. */
 export interface Handled {
@@ -92,7 +102,7 @@ export function cleanLocalPart(text: string): string {
 
 /** Whether the person can write a new message at all: from their own mailbox, or from a shared inbox they may reply from. */
 export function canWrite(boxes: BoxKind[]): boolean {
-  return boxes.some((b) => !isShared(b) || b.role === 'reply');
+  return boxes.some((b) => isOwn(b) || (isShared(b) && b.role === 'reply'));
 }
 
 /**
@@ -102,5 +112,5 @@ export function canWrite(boxes: BoxKind[]): boolean {
  */
 export function newMessageBox<B extends BoxKind>(here: B | undefined, boxes: B[]): B | undefined {
   if (here && isShared(here) && here.role === 'reply') return here;
-  return boxes.find((b) => !isShared(b)) ?? boxes.find((b) => isShared(b) && b.role === 'reply');
+  return boxes.find(isOwn) ?? boxes.find((b) => isShared(b) && b.role === 'reply');
 }
