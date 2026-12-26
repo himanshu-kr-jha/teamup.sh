@@ -38,18 +38,18 @@ func TestMailManageIsOnTheRolesScreen(t *testing.T) {
 	}
 }
 
-// migrationGrant is the statement of 0074 that hands mail.manage to the
+// migrationGrant is the statement of 0080 that hands mail.manage to the
 // existing admin roles, read from the migration itself so the test runs what
 // production runs.
 func migrationGrant(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../migrations/0074_mail_domains.up.sql")
+	raw, err := os.ReadFile("../../migrations/0080_mail_domains.up.sql")
 	if err != nil {
-		t.Fatalf("read migration 0074: %v", err)
+		t.Fatalf("read migration 0080: %v", err)
 	}
 	stmt := regexp.MustCompile(`(?s)UPDATE roles SET permissions = permissions \|\| '\["mail\.manage"\]'::jsonb.*?;`).Find(raw)
 	if stmt == nil {
-		t.Fatalf("migration 0074 has no UPDATE that gives admin roles mail.manage")
+		t.Fatalf("migration 0080 has no UPDATE that gives admin roles mail.manage")
 	}
 	return string(stmt)
 }
@@ -60,7 +60,7 @@ func TestMigrationGivesMailManageToSystemAdminsOnly(t *testing.T) {
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
 
-	// The organization as it was before 0074: its admin role without the key.
+	// The organization as it was before 0080: its admin role without the key.
 	if _, err := pool.Exec(ctx, `UPDATE roles SET permissions = permissions - 'mail.manage' WHERE org_id = $1`, org.ID); err != nil {
 		t.Fatal(err)
 	}
