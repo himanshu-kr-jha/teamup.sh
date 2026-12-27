@@ -3,7 +3,7 @@ import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { ours, provenDomain, turnMailboxesOff } from './support/mail';
-import { apiAs, ensureMember } from './support/meetings';
+import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
 
 // TeamUp Mail, stage 9: signing in with the work address (.scratch/mail/spec.md
@@ -15,6 +15,7 @@ import { PASSWORD } from './support/people';
 // mail), which moves everybody back, and removes the domain.
 
 const MAILPIT = process.env.E2E_MAILPIT_API ?? 'http://127.0.0.1:55481';
+const SMTP_PORT = Number(process.env.E2E_MAILPIT_SMTP_PORT ?? 55480);
 const STAMP = Date.now().toString(36);
 const DOMAIN = `e2e-signin-${STAMP}.test`;
 const ASHA = { key: 'asha-patel', name: 'Asha Patel', email: 'asha.patel@e2e.test', password: PASSWORD };
@@ -45,6 +46,10 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
     const ashaId = await ensureMember(ASHA);
     const rheaId = await ensureMember(RHEA);
     owner = await apiAs('owner');
+    // TeamUp's own messages (welcomes, notices, recovery links) go out
+    // through the setup wizard's mail server, Mailpit here, as
+    // meetings.y-mail.spec.ts sets it up; afterAll takes it away again.
+    await owner.put('/org/mail', { host: '127.0.0.1', port: SMTP_PORT, user: '', password: '', from: 'TeamUp <teamup@e2e.test>' });
     await provenDomain(owner, DOMAIN);
     await owner.post('/mail/admin/mailboxes/turn-on', { overrides: [] });
     const { mailboxes } = await owner.get<{ mailboxes: Array<{ userId: string; address: string }> }>('/mail/admin/mailboxes');
@@ -56,6 +61,8 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
 
   test.afterAll(async () => {
     await turnMailboxesOff(owner).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    // Later specs add members too, and must find no mail server set up, as before.
+    sql(`DELETE FROM org_configs WHERE key = 'smtp'`);
     await ours(owner, DOMAIN)
       .then((d) => owner.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);
