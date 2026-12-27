@@ -163,7 +163,9 @@ func TestSenderPicturesOnlyForSendersTheEngineVouchesFor(t *testing.T) {
 	asha := w.address(w.asha)
 	ravi := w.address(w.ravi)
 	box := w.box(w.ravi)
-	from := func(name, address string) []mailhost.MailAddress { return []mailhost.MailAddress{{Name: name, Email: address}} }
+	from := func(name, address string) []mailhost.MailAddress {
+		return []mailhost.MailAddress{{Name: name, Email: address}}
+	}
 	received := []string{"from mx.outside.test by " + mailHostname}
 	pass := mailHostname + "; spf=pass smtp.mailfrom=" + w.domainName + "; dmarc=pass header.from=" + w.domainName
 	cases := []struct {
