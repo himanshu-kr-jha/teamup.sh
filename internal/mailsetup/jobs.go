@@ -467,6 +467,19 @@ func (s *Service) Declaration(ctx context.Context) (mailhost.Declaration, error)
 	d.EventsURL, d.EventsSecret = s.cfg.EventsURL, s.cfg.EventsSecret
 	d.CertFile, d.KeyFile = s.cfg.CertFile, s.cfg.KeyFile
 	d.Blobs = s.cfg.Blobs
+	d.DNSResolver = s.cfg.EngineDNS
+	// Every domain the engine has, and the mail host name: the spam filter
+	// never counts a link to one of them against a message.
+	rows, err := s.db.Query(ctx, `SELECT name FROM mail_domains WHERE removed_at IS NULL AND engine_id IS NOT NULL ORDER BY name`)
+	if err != nil {
+		return d, err
+	}
+	if d.LocalDomains, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return d, err
+	}
+	if s.cfg.MailHostname != "" {
+		d.LocalDomains = append(d.LocalDomains, s.cfg.MailHostname)
+	}
 	var limit *int
 	var attachments *int64
 	if err := s.db.QueryRow(ctx, `SELECT max(daily_send_limit), max(max_attachment_bytes) FROM org_mail_settings`).Scan(&limit, &attachments); err != nil {

@@ -1052,7 +1052,7 @@ If a recording ends at once as failed with a connection error, the media path fr
 
 TeamUp Mail gives an organization mailboxes on its own domains (`.scratch/mail/spec.md`).
 Its engine is Stalwart, unmodified, in its own container; TeamUp drives it only over its API on the compose network and never shows its own screens to anybody (ADR 0002).
-Every server ships with it off: the `stalwart` and `stalwart-db` services of `docker-compose.prod.yml` are in the compose profile `mail`, so a plain `docker compose up -d`, and so `make deploy`, never starts them.
+Every server ships with it off: the `stalwart`, `stalwart-db` and `unbound` services of `docker-compose.prod.yml` are in the compose profile `mail`, so a plain `docker compose up -d`, and so `make deploy`, never starts them.
 With `TEAMUP_MAIL_ENGINE_URL` empty, every mail route answers 404, Organization, Mail says "TeamUp Mail is not installed on this server.", and each organization's own messages go through its mail server under Organization, Email, exactly as before.
 
 Nothing below is done by a deploy.
@@ -1069,7 +1069,8 @@ Each step is something the owner approves first (spec, "Infrastructure the owner
   143, 110, 995 and 4190 stay closed, and Stalwart's web port is never published.
   Docker's published ports bypass ufw, so the security group is the real gate.
 - An A record (not a CNAME) for the mail host name, pointing at the Elastic IP.
-- About 768 MB of memory: the engine's limit in the compose file, inside the 2.4 GB free on a t3.medium.
+- About 900 MB of memory: 768 MB for the engine and 128 MB for its DNS resolver, the limits in the compose file, inside the 2.4 GB free on a t3.medium.
+- Outbound DNS (UDP and TCP 53) from the server to the internet, for the engine's own resolver below.
 
 #### The settings
 
@@ -1103,6 +1104,30 @@ MAIL_BLOB_URL=https://s3.ap-south-1.amazonaws.com
 `STALWART_WEBHOOK_SECRET` signs the events the engine posts to `/internal/mail/events`, which nginx refuses from outside.
 `.env` is in the nightly backup, so the secrets are too.
 
+#### The engine's DNS resolver
+
+The engine looks every sender up in DNS blocklists (Spamhaus, DNSWL, SenderScore and others), and those refuse questions that come through a public resolver such as 1.1.1.1, 8.8.8.8 or the cloud's own.
+Asked that way, each one answers "blocked" (`DBL_BLOCKED_OPENRESOLVER`, `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER`, `DNSWL_BLOCKED` in a message's `X-Spam-Result`) and does nothing.
+So the `unbound` service, in the same `mail` profile, is the engine's own recursive resolver: it asks the authoritative servers itself, from this server's address, and validates DNSSEC.
+Only the engine reaches it, on the small `mail-dns` network at `10.53.53.53`, and nothing publishes port 53.
+TeamUp points the engine at it with the rest of the engine's settings (`TEAMUP_MAIL_ENGINE_DNS`, set by the compose file).
+
+If `10.53.53.48/29` overlaps a network the server already has, `docker compose up` says the pool overlaps; pick another small subnet and an address inside it in `.env`:
+
+```
+MAIL_DNS_SUBNET=10.199.53.48/29
+MAIL_DNS_IP=10.199.53.53
+```
+
+To see it answer, ask Spamhaus for its test entry from inside the resolver; `127.0.0.2` is a working blocklist, `127.255.255.254` a refused one:
+
+```sh
+docker compose exec unbound drill @127.0.0.1 2.0.0.127.zen.spamhaus.org A
+```
+
+Spamhaus also refuses some cloud address ranges outright, whichever resolver asks.
+If it still answers `127.255.255.254` from this server, its free Data Query Service key is the next step, and no other blocklist is affected.
+
 #### The certificate
 
 certbot issues one for the mail host name next to the site's, and its renewal hook copies it to `certs/mail/`, which the engine reads:
@@ -1125,7 +1150,7 @@ docker compose logs -f teamup | grep -i mail
 
 `stalwart-db` makes the `stalwart` role and database on the same Postgres and exits; the role cannot connect to `teamup`.
 The engine's first start makes its tables, which takes a minute or more.
-TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate) at start and every 10 minutes, changing only what differs.
+TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate, the DNS resolver, and the spam filter's trust in the server's own domains) at start and every 10 minutes, changing only what differs.
 The 587 listener and the bucket are taken only when the engine starts again, so restart it once after the first start, when the log says so, and before anybody turns mailboxes on:
 
 ```sh

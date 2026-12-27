@@ -203,9 +203,11 @@ func TestApplyPointsTheEngineAtTheDeclaredResolver(t *testing.T) {
 			t.Fatal(err)
 		}
 		servers, _ := have["servers"].(map[string]any)
-		first, _ := servers["0"].(map[string]any)
-		if have["@type"] != "Custom" || len(servers) != 1 || first["address"] != "127.0.0.11" || first["protocol"] != "udp" || first["port"] != float64(53) {
-			t.Errorf("the engine asks the declared resolver alone: %v", have)
+		udp, _ := servers["0"].(map[string]any)
+		tcp, _ := servers["1"].(map[string]any)
+		if have["@type"] != "Custom" || len(servers) != 2 || udp["address"] != "127.0.0.11" || udp["protocol"] != "udp" || udp["port"] != float64(53) ||
+			tcp["address"] != "127.0.0.11" || tcp["protocol"] != "tcp" {
+			t.Errorf("the engine asks the declared resolver alone, over UDP and TCP (for DNSSEC): %v", have)
 		}
 		if again, err := c.Apply(ctx(t), d); err != nil || slices.Contains(again.Changed, "x:DnsResolver") {
 			t.Errorf("MD-16: a second run leaves it: %+v %v", again.Changed, err)

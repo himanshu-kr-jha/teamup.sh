@@ -286,6 +286,11 @@ services:
     configs:
       - source: stalwart-config
         target: /etc/stalwart/config.json
+    # The compose network for Postgres, the app and the bucket, and mail-dns,
+    # where the engine asks unbound (below) for every DNS answer.
+    networks:
+      default:
+      mail-dns:
     volumes:
       - stalwart-data:/var/lib/stalwart
       # The mail host's certificate, which certbot's renewal hook copies here
@@ -303,6 +308,8 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
+      unbound:
+        condition: service_started
     deploy:
       resources:
         limits:
@@ -313,6 +320,42 @@ services:
         reservations:
           cpus: '0.25'
           memory: 256M
+
+  # The mail engine's own recursive DNS resolver. DNS blocklists (Spamhaus,
+  # DNSWL, SenderScore) refuse questions from public resolvers such as
+  # 1.1.1.1, 8.8.8.8 or the cloud's, so through those every blocklist answers
+  # "blocked" and does nothing (found on the first real install, 27 December
+  # 2026). Unbound asks the authoritative servers itself, from this server's
+  # own address. Only the engine reaches it, on mail-dns at a fixed address,
+  # because the engine takes a resolver by address alone: TeamUp points the
+  # engine at it (TEAMUP_MAIL_ENGINE_DNS, internal/mailhost, Apply). Nothing
+  # publishes port 53.
+  unbound:
+    image: klutchell/unbound:1.26.3@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856
+    profiles: ["mail"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: unbound-teamup
+        target: /etc/unbound/custom.conf.d/teamup.conf
+    networks:
+      mail-dns:
+        ipv4_address: ${MAIL_DNS_IP:-10.53.53.53}
+    healthcheck:
+      test: ["CMD", "drill-hc", "@127.0.0.1", "dnssec.works"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          # The caches below, and room for the resolver itself.
+          memory: 128M
+          pids: 64
+        reservations:
+          memory: 32M
 
   # Applies pending migrations and exits. The server does not migrate on its
   # own, and on an empty database it exits at once, so it waits for this.
@@ -438,6 +481,8 @@ services:
       TEAMUP_PUBLIC_IP: ${TEAMUP_PUBLIC_IP:-}
       TEAMUP_MAIL_TLS_CERT: ${MAIL_TLS_CERT:-}
       TEAMUP_MAIL_TLS_KEY: ${MAIL_TLS_KEY:-}
+      # The engine's own resolver, the unbound service on mail-dns.
+      TEAMUP_MAIL_ENGINE_DNS: ${MAIL_DNS_IP:-10.53.53.53}
       # Where the engine keeps message bodies: the Drive bucket under mail/,
       # as the engine reaches it. With an outside bucket, set MAIL_BLOB_URL to
       # its endpoint with https:// (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
@@ -512,6 +557,16 @@ services:
           cpus: '0.1'
           memory: 64M
 
+# mail-dns joins the mail engine to its resolver at a fixed address. The
+# small subnet is taken only while the mail profile runs; if it overlaps a
+# network the server already has, set MAIL_DNS_SUBNET and MAIL_DNS_IP (an
+# address inside it) in .env.
+networks:
+  mail-dns:
+    ipam:
+      config:
+        - subnet: ${MAIL_DNS_SUBNET:-10.53.53.48/29}
+
 volumes:
   postgres-data:
   redis-data:
@@ -532,6 +587,13 @@ configs:
     content: |
       {"@type": "PostgreSql", "host": "postgres", "port": 5432, "database": "stalwart",
        "authUsername": "stalwart", "authSecret": {"@type": "Value", "secret": "${STALWART_DB_PASSWORD:-}"}}
+  # The mail engine's resolver, on top of the image's own settings (which
+  # answer private addresses only): smaller caches, for a 128 MB container.
+  unbound-teamup:
+    content: |
+      server:
+          msg-cache-size: 16m
+          rrset-cache-size: 32m
   # Makes the engine's role and database when missing, and keeps the role out
   # of TeamUp's own database. Safe to run on every start.
   stalwart-db:

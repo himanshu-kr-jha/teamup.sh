@@ -208,10 +208,21 @@ func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel 
 	}
 	patches := map[string]map[string]any{}
 	before := map[string]Previous{}
+	junk, inJunk := byRole["junk"]
+	outOfSpam := map[string]bool{}
 	for _, e := range emails {
 		p := map[string]any{}
 		for k, v := range keywords {
 			p[k] = v
+		}
+		wasSpam := e.Keywords["$junk"] || (inJunk && e.MailboxIDs[junk.ID])
+		if wasSpam && (to == ToInbox || to == ToNotJunk) {
+			// Moved out of Spam into the Inbox, a message is not spam: Move to
+			// Inbox there is Not spam, so the engine learns it and an
+			// invitation in it is read as a fresh arrival would be.
+			p["keywords/$notjunk"] = true
+			p["keywords/$junk"] = nil
+			outOfSpam[e.ID] = true
 		}
 		for _, r := range placeRoles {
 			if f, ok := byRole[r]; ok && f.ID != target.ID && e.MailboxIDs[f.ID] {
@@ -232,9 +243,14 @@ func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel 
 	done, err := s.engine.UpdateEach(ctx, o.EngineID, patches)
 	out := &MoveResult{Moved: len(done), Restore: make([]Previous, 0, len(done))}
 	sort.Strings(done)
+	var invitations []string
 	for _, id := range done {
 		out.Restore = append(out.Restore, before[id])
+		if outOfSpam[id] {
+			invitations = append(invitations, id)
+		}
 	}
+	s.outOfSpam(o, userID, invitations)
 	if err != nil {
 		return out, engineErr(err, errMessageNotFound)
 	}
