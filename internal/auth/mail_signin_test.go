@@ -12,10 +12,12 @@ import (
 	"net/http/cookiejar"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/testsupport"
 )
 
@@ -80,7 +82,7 @@ func (w *signInWorld) as(email string) *browser {
 }
 
 // signIn posts the login form and answers the status and the JSON body.
-func signIn(b *browser, email, password string) (int, map[string]any, string) {
+func postLogin(b *browser, email, password string) (int, map[string]any, string) {
 	b.t.Helper()
 	body, _ := json.Marshal(map[string]string{"email": email, "password": password})
 	code, raw := b.send(http.MethodPost, "/api/auth/login", string(body))
@@ -104,7 +106,7 @@ func TestWorkAddressSignsIn(t *testing.T) {
 	w := newSignInWorld(t)
 	work := w.work(w.owner, "olivia")
 
-	code, body, raw := signIn(w.browser, strings.ToUpper(work), logoutTestPassword)
+	code, body, raw := postLogin(w.browser, strings.ToUpper(work), logoutTestPassword)
 	if code != http.StatusOK {
 		t.Fatalf("sign in with the work address: %d %s", code, raw)
 	}
@@ -123,7 +125,7 @@ func TestPersonalAddressIsToldTheWorkAddress(t *testing.T) {
 	work := w.work(w.owner, "olivia")
 
 	for _, typed := range []string{w.email, strings.ToUpper(w.email)} {
-		code, body, raw := signIn(w.browser, typed, logoutTestPassword)
+		code, body, raw := postLogin(w.browser, typed, logoutTestPassword)
 		if code != http.StatusUnauthorized {
 			t.Fatalf("the personal email: %d %s", code, raw)
 		}
@@ -144,7 +146,7 @@ func TestSignInRefusalsSayNothingMore(t *testing.T) {
 
 	var answers []string
 	for _, typed := range []string{w.email, work, "nobody-" + uuid.NewString()[:6] + "@" + w.domain, "nobody@personal.test"} {
-		code, body, raw := signIn(w.browser, typed, "not-the-password-1")
+		code, body, raw := postLogin(w.browser, typed, "not-the-password-1")
 		if code != http.StatusUnauthorized || body["signInWith"] != nil {
 			t.Errorf("%s with a wrong password: %d %s", typed, code, raw)
 		}
@@ -166,9 +168,9 @@ func TestSignInRefusalsSayNothingMore(t *testing.T) {
 		if i%2 == 0 {
 			typed = work
 		}
-		signIn(w.browser, typed, "not-the-password-1")
+		postLogin(w.browser, typed, "not-the-password-1")
 	}
-	if code, _, raw := signIn(w.browser, work, logoutTestPassword); code != http.StatusTooManyRequests {
+	if code, _, raw := postLogin(w.browser, work, logoutTestPassword); code != http.StatusTooManyRequests {
 		t.Errorf("ten wrong guesses over two addresses lock the account: %d %s", code, raw)
 	}
 }
@@ -179,14 +181,14 @@ func TestOldWorkAddressIsToldTheNewOne(t *testing.T) {
 	old := w.work(w.owner, "olivia")
 	current := w.work(w.owner, "olivia.owner")
 
-	code, body, raw := signIn(w.browser, old, logoutTestPassword)
+	code, body, raw := postLogin(w.browser, old, logoutTestPassword)
 	if code != http.StatusUnauthorized || body["error"] != "Sign in with "+current+"." || body["signInWith"] != current {
 		t.Errorf("the old address names the new one: %d %s", code, raw)
 	}
-	if code, _, raw := signIn(w.browser, old, "not-the-password-1"); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
+	if code, _, raw := postLogin(w.browser, old, "not-the-password-1"); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
 		t.Errorf("a wrong password with the old address: %d %s", code, raw)
 	}
-	if code, _, raw := signIn(w.browser, current, logoutTestPassword); code != http.StatusOK {
+	if code, _, raw := postLogin(w.browser, current, logoutTestPassword); code != http.StatusOK {
 		t.Errorf("the new address signs in: %d %s", code, raw)
 	}
 }
@@ -197,7 +199,7 @@ func TestWithoutAMailboxSignInIsUnchanged(t *testing.T) {
 	w := newSignInWorld(t)
 
 	// An organization without mailboxes.
-	code, body, raw := signIn(w.browser, w.email, logoutTestPassword)
+	code, body, raw := postLogin(w.browser, w.email, logoutTestPassword)
 	if code != http.StatusOK || userOf(t, body)["signInEmail"] != w.email {
 		t.Fatalf("without mailboxes the email signs in: %d %s", code, raw)
 	}
@@ -206,7 +208,7 @@ func TestWithoutAMailboxSignInIsUnchanged(t *testing.T) {
 	sam, samEmail := w.member("Sam Staff")
 	w.work(sam, "sam")
 	ravi, raviEmail := w.member("Ravi Kumar")
-	code, body, raw = signIn(w.as(raviEmail), raviEmail, logoutTestPassword)
+	code, body, raw = postLogin(w.as(raviEmail), raviEmail, logoutTestPassword)
 	if code != http.StatusOK || userOf(t, body)["signInEmail"] != raviEmail {
 		t.Errorf("a person without a mailbox signs in with their email: %d %s", code, raw)
 	}
@@ -219,7 +221,7 @@ func TestWithoutAMailboxSignInIsUnchanged(t *testing.T) {
 
 	// A mailbox closed again: back to the email.
 	testsupport.CloseMailbox(t, w.pool, sam)
-	if code, _, raw := signIn(w.as(samEmail), samEmail, logoutTestPassword); code != http.StatusOK {
+	if code, _, raw := postLogin(w.as(samEmail), samEmail, logoutTestPassword); code != http.StatusOK {
 		t.Errorf("with the mailbox closed the email signs in again: %d %s", code, raw)
 	}
 
@@ -230,7 +232,7 @@ func TestWithoutAMailboxSignInIsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, typed := range []string{monaEmail, monaWork} {
-		if code, _, raw := signIn(w.as(monaEmail), typed, logoutTestPassword); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
+		if code, _, raw := postLogin(w.as(monaEmail), typed, logoutTestPassword); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
 			t.Errorf("a deactivated person with %s: %d %s", typed, code, raw)
 		}
 	}
@@ -284,6 +286,14 @@ func TestSessionsSurviveTheSwitch(t *testing.T) {
 	}
 }
 
+func (m *fakeMailer) RecoveryConfirmMessage(orgName, name, newEmail, token string, validFor time.Duration) mail.Message {
+	return m.real.RecoveryConfirmMessage(orgName, name, newEmail, token, validFor)
+}
+
+func (m *fakeMailer) RecoveryChangedMessage(orgName, name, oldEmail, newEmail string) mail.Message {
+	return m.real.RecoveryChangedMessage(orgName, name, oldEmail, newEmail)
+}
+
 // confirmToken is the token in the newest recovery link sent.
 func (m *fakeMailer) confirmToken(t *testing.T) string {
 	t.Helper()
@@ -317,7 +327,7 @@ func fieldOf(body map[string]any, name string) string {
 func TestRecoveryEmailChangeNeedsPasswordAndLink(t *testing.T) {
 	w := newSignInWorld(t)
 	work := w.work(w.owner, "olivia")
-	if code, _, raw := signIn(w.browser, work, logoutTestPassword); code != http.StatusOK {
+	if code, _, raw := postLogin(w.browser, work, logoutTestPassword); code != http.StatusOK {
 		t.Fatalf("sign in: %d %s", code, raw)
 	}
 	fresh := "olivia-" + uuid.NewString()[:6] + "@elsewhere.test"
@@ -367,7 +377,7 @@ func TestRecoveryEmailChangeNeedsPasswordAndLink(t *testing.T) {
 	}
 
 	// Signing in is unchanged, and reset links go to the new email.
-	if code, _, raw := signIn(w.as(work), work, logoutTestPassword); code != http.StatusOK {
+	if code, _, raw := postLogin(w.as(work), work, logoutTestPassword); code != http.StatusOK {
 		t.Errorf("the work address still signs in: %d %s", code, raw)
 	}
 	w.mailer.sent = nil
@@ -383,7 +393,7 @@ func TestRecoveryEmailMustNotBeOnTeamUpMail(t *testing.T) {
 	work := w.work(w.owner, "olivia")
 	sam, samEmail := w.member("Sam Staff")
 	samWork := w.work(sam, "sam")
-	if code, _, raw := signIn(w.browser, work, logoutTestPassword); code != http.StatusOK {
+	if code, _, raw := postLogin(w.browser, work, logoutTestPassword); code != http.StatusOK {
 		t.Fatalf("sign in: %d %s", code, raw)
 	}
 
@@ -410,7 +420,7 @@ func TestRecoveryEmailChangeOnlyForWorkAddressOrOwner(t *testing.T) {
 	w := newSignInWorld(t)
 	_, raviEmail := w.member("Ravi Kumar")
 	ravi := w.as(raviEmail)
-	signIn(ravi, raviEmail, logoutTestPassword)
+	postLogin(ravi, raviEmail, logoutTestPassword)
 	refused := "Only people who sign in with a work address can change their recovery email."
 
 	// No mail domain at all: neither a member nor the owner.
