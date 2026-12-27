@@ -1432,6 +1432,16 @@ TeamUp's own messages:
 - The meeting minutes, the one message TeamUp sends a member about their work, go to the work address of a person who has one, and to `users.email` for everybody else.
 - The welcome, reset links, the password-changed message, the sign-in notices and the recovery messages go to the personal email; the guest invitations of stage 7 already use the organizer's own address.
 
+Settled while building (27 December 2026):
+
+- A work address is never anybody's email in any organization on the server, not only the organization's own: otherwise the address would sign in as two people. Refusing one that belongs to another organization says "<address> is taken." without the name.
+- Somebody whose personal email equals the work address they get (it was on the domain already) is not switched, not told and not audited: nothing about their sign-in changes. They are the case the owner rule exists for, so for the owner turning on waits.
+- The welcome falls back to the welcome of before (with the password) when no set-password link can be made; the members screen still shows the temporary password once, and its CSV names the address they sign in with.
+- An API key can reach neither recovery route; both have rate limits (10 changes an hour per person, 60 link openings an hour per address).
+- The header and the sidebar show the sign-in address under the person's name.
+- Found while building: a failed sign-in showed "missing refresh token", because the page tried to refresh a session first and showed that refusal instead; it now shows "Wrong email or password.".
+- The browser tests sign in with the address the refusal names, as a person would, so every mail spec that turns mailboxes on keeps working.
+
 ### Acceptance criteria
 
 Backend (`internal/auth`, `internal/mailbox`, `internal/org`, `internal/notetaker`, `internal/apikeys`):
