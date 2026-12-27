@@ -7,6 +7,7 @@ package mailsetup
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/mailsetup/dnstest"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // goodLogo is a logo as BIMI's profile wants it: tiny-ps, 1.2, a title, square.
@@ -103,7 +105,11 @@ func TestBIMILogoRefused(t *testing.T) {
 			if err == nil {
 				t.Fatalf("BI-2: %s is refused", c.name)
 			}
-			sentence := err.Error()
+			var refused *apperrors.AppError
+			if !errors.As(err, &refused) || refused.Code != apperrors.CodeBadRequest {
+				t.Fatalf("BI-2: a refusal is a 400 with a sentence: %v", err)
+			}
+			sentence := refused.Message
 			if !strings.Contains(strings.ToLower(sentence), strings.ToLower(c.say)) {
 				t.Errorf("BI-2: the refusal of %s says %q: %q", c.name, c.say, sentence)
 			}
@@ -128,8 +134,10 @@ func bimiTargetOf(cert string) target {
 func TestBIMICheck(t *testing.T) {
 	logo := "https://" + ownHost + "/bimi/example.test.svg"
 	cert := "https://certs.example.net/example.pem"
-	record := func(d *dnstest.Server, value string) { d.SetTXT("default._bimi.example.test", value) }
-	strong := func(d *dnstest.Server) { d.SetTXT("_dmarc.example.test", "v=DMARC1; p=quarantine; rua=mailto:x@example.test") }
+	record := func(d *dnstest.Server, values ...string) { d.SetTXT("default._bimi.example.test", values...) }
+	strong := func(d *dnstest.Server) {
+		d.SetTXT("_dmarc.example.test", "v=DMARC1; p=quarantine; rua=mailto:x@example.test")
+	}
 	cases := []struct {
 		name    string
 		records func(d *dnstest.Server)
@@ -165,11 +173,14 @@ func TestBIMICheck(t *testing.T) {
 			d.SetTXT("_dmarc.example.test", "v=DMARC1; p=quarantine; pct=50")
 		}, bimiTargetOf(""), StateWrong, "pct=100"},
 		{"no DMARC", func(d *dnstest.Server) { record(d, "v=BIMI1; l="+logo+"; a=") }, bimiTargetOf(""), StateWrong, "DMARC"},
-		{"a TeamUp address without https", func(d *dnstest.Server) { record(d, "v=BIMI1; l=http://"+ownHost+"/bimi/example.test.svg; a="); strong(d) }, func() target {
+		{"a TeamUp address without https", func(d *dnstest.Server) {
+			record(d, "v=BIMI1; l=http://"+ownHost+"/bimi/example.test.svg; a=")
+			strong(d)
+		}, func() target {
 			tg := bimiTargetOf("")
 			tg.BIMI.LogoURL = "http://" + ownHost + "/bimi/example.test.svg"
 			return tg
-		}(), StateError, "https"},
+		}(), StateWrong, "https"},
 	}
 	// A subdomain: its organizational domain's policy counts too.
 	sub := func(cert string) target {
@@ -447,6 +458,8 @@ func TestBIMICheckRunsWithTheDomain(t *testing.T) {
 	logo := "https://" + ownHost + "/bimi/" + name + ".svg"
 	w.dns.SetTXT(BIMIName(name), "v=BIMI1; l="+logo+"; a=")
 	w.dns.SetTXT(DMARCName(name), "v=DMARC1; p=reject")
+	// The domain is a subdomain of example.test, whose own policy counts too.
+	w.dns.SetTXT(DMARCName("example.test"), "v=DMARC1; p=reject")
 	w.now = w.now.Add(time.Minute)
 	d = w.must(http.StatusOK, w.as(w.mia), http.MethodPost, "/domains/"+id.String()+"/check", nil)
 	if _, ok := checksOf(d)["bimi"]; ok {

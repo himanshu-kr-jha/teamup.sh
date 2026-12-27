@@ -24,7 +24,7 @@ import (
 // and answers its address.
 func (w *world) picture(user uuid.UUID) string {
 	w.t.Helper()
-	url := fmt.Sprintf("/api/users/%s/avatar?v=%s", user, uuid.NewString()[:12])
+	url := fmt.Sprintf("/api/users/%s/avatar?v=%s", user, strings.ReplaceAll(uuid.NewString(), "-", "")[:12])
 	if _, err := w.pool.Exec(w.ctx(), `UPDATE users SET avatar_url = $2 WHERE id = $1`, user, url); err != nil {
 		w.t.Fatal(err)
 	}
@@ -152,8 +152,6 @@ func TestSenderPicturesOfColleaguesAndTheOrganization(t *testing.T) {
 		t.Errorf("their own colleague's picture shows for them: %+v", asOther[1])
 	}
 }
-
-func ptr(id uuid.UUID) *uuid.UUID { return &id }
 
 // SP-5: a From line alone could be anybody's, so only a sender the engine
 // vouches for gets a picture or the logo.
