@@ -52,7 +52,7 @@ Read from `main` at `75ae443`.
 
 Copied from the proposal, plus what this spec leaves for later:
 
-- Importing mail from Google or Microsoft over IMAP (later; import is only adding messages to a mailbox, so the design stays ready for it).
+- Importing mail from Google, Microsoft, other IMAP servers and files, and exporting it: stage 10, specified after v1's first eight stages (section 10).
 - Hosting mail for many organizations on one server (later).
 - Restoring one person's deleted mailbox (later).
 - Signed or encrypted mail (S/MIME, PGP).
@@ -351,6 +351,8 @@ The mailbox counts against the person's one quota, shared with Drive (ADR 0004 l
 | 6 | | `webmail`, `tasks`, `chat`, `drive`, `leave` |
 | 7 | | `webmail`, `calendar`, `calls` |
 | 8 | | `mailbox`, `org`, `audit` |
+| 9 | | `auth`, `mailbox`, `org`, `mail`, `notetaker` |
+| 10 | `mailimport` | `mailhost` (receivedAt on import, the export reads), `mailbox` (`PurposeImport`, `PurposeExport`, Other folders), `webmail` (Other folders), `files` (the `mail_import` upload category), `cmd/teamup` (the import worker, the daily sweep) |
 
 ---
 
@@ -1348,6 +1350,498 @@ UI (`meetings.y-mail-access.spec.ts`):
 
 ---
 
+## 10. Bringing mail in and taking it out (stage 10)
+
+Owner's intent (27 December 2026): people coming from another workspace bring their mail into TeamUp, and people leaving take it out; nothing is locked in.
+Stage 10 copies old mail from Google (Gmail and Google Workspace), Microsoft 365, any other IMAP server, or a file (.mbox, .eml, a Google Takeout archive) into a TeamUp mailbox, and lets a person download their own mail and an administrator export chosen mailboxes as files.
+It is useful alone: an organization that moves its MX to TeamUp no longer leaves its history behind in the old provider, and one that leaves TeamUp takes every message with it.
+Status: spec, 27 December 2026; nothing built.
+
+### Facts this section relies on
+
+Read on 27 December 2026 from each vendor's own pages; `G:` stands for `https://support.google.com/`, `K:` for `https://knowledge.workspace.google.com/admin/`, `L:` for `https://learn.microsoft.com/en-us/`.
+The builder checks each again before relying on it, as for the Stalwart facts; a fact that turns out wrong changes this section before code is written.
+
+| # | Fact | Source |
+| --- | --- | --- |
+| E-1 | Since 14 March 2025 every Google Account (Workspace and personal) must use OAuth for IMAP, SMTP and POP; legacy passwords no longer work, "with the exception of app passwords". | K:sync/transition-from-less-secure-apps-to-oauth (updated 2026-12-17) |
+| E-2 | An app password needs 2-Step Verification; it is not offered when 2-Step Verification uses only security keys, with Advanced Protection, or on some work accounts (the organization's policy); it is revoked when the account's password changes. | G:accounts/answer/185833 |
+| E-3 | `https://mail.google.com/` (any use of IMAP, SMTP or POP) is a restricted scope; an app outside the user's own organization that asks for it needs verification and an annual third-party security assessment (CASA, a Letter of Validation every 12 months). | G:cloud/answer/13464325, G:cloud/answer/13465431, G:cloud/answer/13463816 |
+| E-4 | Verification is not needed for an app whose project is owned by the Workspace organization with its consent screen set to Internal, for personal use by the project's creator, or for fewer than 100 users who click through the "unverified app" screen (a lifetime cap of 100 new users that cannot be reset); in Testing status a user's authorization, refresh token included, expires 7 days after consent. | G:cloud/answer/13464323, G:cloud/answer/7454865, G:cloud/answer/15549945 |
+| E-5 | Domain-wide delegation lets a super administrator authorize a service account's client ID for chosen scopes, after which the app reaches every user's data "without requiring their consent"; changes can take up to 24 hours. For IMAP over domain-wide delegation Google names the scope `https://www.googleapis.com/auth/gmail.imap_admin`, usable only that way, which shows every label and message. The pages do not say whether delegation in the customer's own project needs verification; it uses no consent screen. | K:apps/control-api-access-with-domain-wide-delegation (updated 2026-12-17), https://developers.google.com/workspace/gmail/imap/xoauth2-protocol |
+| E-6 | XOAUTH2 is `base64("user=" USER "\x01auth=Bearer " TOKEN "\x01\x01")` sent as `AUTHENTICATE XOAUTH2 <base64>`; a refused token answers a base64 JSON challenge, then `NO`. Microsoft uses the same format. | https://developers.google.com/workspace/gmail/imap/xoauth2-protocol, L:exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth |
+| E-7 | Gmail over IMAP treats labels as folders; system folders carry RFC 6154 attributes (`\All` for "[Gmail]/All Mail", `\Sent`, `\Drafts`, `\Junk`, `\Trash`, `\Flagged`, `\Important`) under a `\Noselect` "[Gmail]" (or "[Google Mail]") parent; `X-GM-EXT-1` adds `X-GM-MSGID` (a message's 64-bit id), `X-GM-THRID` and `X-GM-LABELS` to FETCH. | https://developers.google.com/workspace/gmail/imap/imap-extensions |
+| E-8 | Gmail allows 2,500 MB of IMAP download and 500 MB of IMAP upload per account per day, across all of the account's IMAP clients, and the limits may change without notice. Stalwart's own migration docs give the same 2,500 MB a rolling 24 hours for the Gmail API route. | K:gmail/gmail-bandwidth-limits, https://stalw.art/docs/migration/sources/google-workspace/ |
+| E-9 | The Gmail API allows 6,000 quota units a minute per user per project; `messages.get` in `raw` format costs 60, so about 100 whole messages a minute per person. | https://developers.google.com/workspace/gmail/api/reference/quota |
+| E-10 | Takeout's Gmail download keeps each message's labels in an `X-Gmail-Labels` header; an archive expires in about 7 days and can be downloaded 5 times; archives over the chosen size are split; Workspace administrators can stop users downloading their data. | G:accounts/answer/3024190, G:mail/answer/10016932 |
+| E-11 | Basic authentication for IMAP and POP is disabled in every Exchange Online tenant and cannot be turned back on, which also ends app passwords there; SMTP AUTH Basic is still available with a retirement announced. Outlook.com personal accounts lost Basic authentication on 16 September 2024. | L:exchange/clients-and-mobile-in-exchange-online/deprecation-of-basic-authentication-exchange-online (updated 2026-07-16), https://support.microsoft.com/en-us/office/modern-authentication-methods-now-needed-to-continue-syncing-outlook-email-in-non-microsoft-email-apps-c5d65390-9676-4763-b41f-d7986499a90d |
+| E-12 | IMAP to Exchange Online with OAuth takes the delegated scope `https://outlook.office.com/IMAP.AccessAsUser.All`, or the application permission `IMAP.AccessAsApp` with tenant admin consent, a service principal registered in Exchange (`New-ServicePrincipal`) and `Add-MailboxPermission ... FullAccess` on every mailbox, with the token scope `https://outlook.office365.com/.default`. | L:exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth (updated 2025-10-17) |
+| E-13 | Microsoft Graph returns a message's whole MIME at `GET /users/{id}/messages/{id}/$value`. | L:graph/outlook-get-mime-message (updated 2025-08-06) |
+| E-14 | Graph's Outlook limits apply per app and mailbox: 10,000 requests in 10 minutes and 4 at once; a throttled request is answered 429 with `Retry-After`. | L:graph/throttling-limits |
+| E-15 | Exchange Online's default largest message is 35 MB sent and 36 MB received, raised by an administrator to at most 150 MB; a user mailbox holds 50 to 100 GB depending on the plan. | L:office365/servicedescriptions/exchange-online-service-description/exchange-online-limits (updated 2026-11-23) |
+| E-16 | A single-tenant app registration is used only in its own tenant; publisher verification is "primarily for developers who build multitenant apps"; by default users may consent to apps for permissions that do not need an administrator, and application permissions always need admin consent. | L:entra/identity-platform/publisher-verification-overview (updated 2026-12-05), L:entra/identity/enterprise-apps/configure-user-consent (updated 2026-12-07) |
+| E-17 | Stalwart's JMAP limits default to a 50 MB largest upload, 4 requests at once, 10 MB a request and 500 objects a `/set`; a stored message may be 75 MB (`maxMessageSize`) and one attachment 50 MB. From v1.3.2 an upload that declares more than `maxUploadSize` is refused before its body is read. | https://stalw.art/docs/email/jmap/limits/, https://stalw.art/docs/ref/object/jmap/, https://stalw.art/docs/email/mailboxes/limits/, https://github.com/stalwartlabs/stalwart/releases |
+| E-18 | User Sieve scripts "run when a message is delivered", once per recipient after the SMTP stages and the spam filter; the docs say nothing about JMAP `Email/import` or IMAP `APPEND` running Sieve, the spam filter or the vacation reply. | https://stalw.art/docs/sieve/ |
+| E-19 | Stalwart's migration tool is Vandelay, a separate program (`vandelay migrate`, `serve`, `tui`; AGPL-3.0 or the Enterprise licence; v2.0.3 of 18 December 2026), run by an operator: it discovers a source's accounts, provisions them on Stalwart, copies mail, calendars and contacts into a local archive and writes the archive to the target over JMAP. Its sources include IMAP, Google Workspace (service account with domain-wide delegation, Gmail API or IMAP), Microsoft 365 (Graph with application permissions such as `Mail.Read`), Google Takeout and Maildir. | https://stalw.art/docs/migration/, https://stalw.art/docs/migration/reference/cli/, https://github.com/stalwartlabs/vandelay |
+| E-20 | v1.3.0 and v1.3.1 were withdrawn ("Please upgrade to v1.3.2"); v1.3.2 came out on 21 December 2026. | https://github.com/stalwartlabs/stalwart/releases |
+| E-21 | RFC 4155's mbox is informational and prescribes no escaping of body lines starting "From "; implementations differ (mboxo, mboxrd). | https://www.rfc-editor.org/rfc/rfc4155 |
+| E-22 | imapsync's lessons: it identifies a message by its Message-ID and Received headers by default; rerunning is incremental and makes no duplicates; with Gmail one message with three labels lands in three folders unless cross-folder duplicates are skipped, and "[Gmail]/All Mail" is best read last or alone; Office 365 throttles ("Suggested Backoff Time") and drops the connection after 10 errors; about 340 KB/s per transfer is a fair average, and parallel runs are added one by one while the total rate still rises. | https://imapsync.lamiral.info/, https://imapsync.lamiral.info/FAQ.d/FAQ.Gmail.txt, FAQ.Duplicates.txt, FAQ.Office365.txt, FAQ.Massive.txt |
+
+Not confirmed, and each proven by a stage 10 fact test against the pinned engine (IE-1) before the code depending on it is written:
+
+- that JMAP `Email/import` runs no Sieve script (so no leaver forward, no out-of-office reply, no `teamup-retired` refusal), no spam filter and no webhook `message-ingest` event, and so sends no notification;
+- that `Email/import` keeps the `receivedAt` it is given and the keywords, and that one imported message can sit in several folders (`mailboxIds`) at once;
+- that `Email/import` answers `overQuota` when the account is full, and that the recovery administrator's uploads are bound by `maxUploadSize`;
+- that Google accepts `gmail.imap_admin` from a delegated service account over IMAP and lists "[Gmail]/All Mail" with `X-GM-LABELS` (tried at the first real install, since CI cannot reach Google).
+
+### What it does
+
+- **Bring my mail** (Settings, Mail): a person with a mailbox copies their own old mail in, from Gmail or Google Workspace with an app password, from any other IMAP server with its password, or from a file they upload.
+- **Bring mail from Google or Microsoft** (Organization, Mail, for `mail.manage`): an administrator connects the organization's old Google Workspace or Microsoft 365 once, matches people to their old addresses, and copies everybody's mail at once.
+- Every import runs in the background on the server, survives restarts and deploys, shows its progress, can be paused by the provider's limits and resumes by itself, can be cancelled, and ends with a report.
+- **Catch up** copies only what arrived since, for the days between the copy and the MX change.
+- **Download my mail** (Settings, Mail): a person downloads their own mailbox as a zip of one .mbox per folder.
+- **Export mailboxes** (Organization, Mail, for `mail.access`): an administrator exports chosen mailboxes, with a reason, recorded in the same permanent trail as audited access; the owner may export every mailbox when the organization leaves TeamUp.
+- Calendars and contacts are not copied in stage 10 (see "Not in stage 10").
+
+### Design
+
+#### Who builds the copy: TeamUp, not Vandelay
+
+Stalwart ships a migration tool, Vandelay (E-19), which already reads Google Workspace, Microsoft 365, Takeout and IMAP.
+**Decided here (owner can change):** TeamUp writes its own importer in Go and does not run Vandelay, for four reasons.
+
+- Vandelay is an operator's tool for moving a whole server: it discovers and provisions accounts itself, while in TeamUp the tables are the truth for who has which mailbox and Stalwart is told (see "Identity"); two provisioners would fight.
+- It is driven from a command line or its own web screen, not by an API an application calls per person, so a person's "Bring my mail" with progress and a report would mean scripting a CLI and parsing its output, across a tool that ships a release every week or two.
+- It copies into a local archive first and writes the archive afterwards, which needs as much disk as the mail; the production server has a small disk and keeps everything in the bucket.
+- A Go importer is tested in CI against a fake IMAP server and the real engine, like every other stage; Vandelay would be a second program nobody's tests cover.
+
+Vandelay stays the documented fallback for an operator moving a very large organization (hundreds of GB) by hand, outside TeamUp's screens, after making the mailboxes in TeamUp (`docs/DEPLOYMENT.md` gains a short "Very large migrations" note); it writes over JMAP as TeamUp does.
+
+#### Sources
+
+| Source | Who | How TeamUp reads it | What the old side must allow |
+| --- | --- | --- | --- |
+| Gmail or Google Workspace, app password | the person, for their own mailbox | IMAP to `imap.gmail.com:993` with the address and a 16-character app password | 2-Step Verification on, app passwords not blocked (E-2) |
+| Any other IMAP server (Zoho, Yahoo, a hosting company's cPanel mail, an old self-hosted server) | the person, or an administrator who knows the passwords | IMAP over TLS with the address and password (or an app password) | IMAP on, a password that works over IMAP |
+| Google Workspace, whole organization | an administrator (`mail.manage`) | IMAP to `imap.gmail.com:993` with XOAUTH2, a token minted for each person from the organization's own service account with domain-wide delegation (E-5, E-6) | a super administrator makes the service account in the organization's own Google Cloud project and authorizes it |
+| Microsoft 365, whole organization | an administrator (`mail.manage`) | Microsoft Graph with application permissions (E-13, E-14), a token from the organization's own single-tenant app registration | a Global or Privileged Role Administrator registers the app and grants admin consent |
+| A file | the person, for their own mailbox | an upload into the bucket, read from there | none: Google Takeout's archive (E-10), Thunderbird's or Apple Mail's .mbox, a folder of .eml files in a .zip |
+
+Why these and not others:
+
+- **IMAP, not the Gmail API, for Google.** The 2,500 MB a day applies on both routes (E-8), IMAP reads whole messages without the API's 60 units each (E-9), the same IMAP reader serves every other provider, and "[Gmail]/All Mail" with `X-GM-LABELS` gives each message once with all its labels (E-7).
+- **Graph, not IMAP, for Microsoft's whole-organization copy.** IMAP with an application permission needs Exchange PowerShell to register a service principal and grant it each mailbox (E-12), which a small organization's administrator rarely has; Graph needs only the Entra admin center, gives the MIME as it is (E-13), and its delta queries give a resumable cursor per folder.
+- **No "Sign in with Google" or "Sign in with Microsoft" to bring one's own mail in stage 10.** A Google OAuth client of Cognecto's own asking for `https://mail.google.com/` for anybody's Gmail needs Google's verification and a yearly paid security assessment (E-3); without it, it is limited to 100 people in its whole life and tokens die after 7 days in Testing (E-4).
+  A Microsoft equivalent is a multi-tenant app that each customer's administrator must still consent to (E-16).
+  The app password, the whole-organization connections and Takeout cover the cases without any of that; a verified sign-in can come later (owner decision 2).
+- **No app password for Microsoft 365 or Outlook.com**: they no longer exist for IMAP (E-11); a Microsoft person brings their mail through the organization's connection, or through a file.
+- **No PST.**
+  Outlook's own export is PST, a proprietary format; reading it means a third-party library (there is an Apache-2.0 Go reader, `github.com/mooijtech/go-pst`, of uncertain upkeep) on untrusted multi-GB files.
+  The Microsoft connection reads the same mail directly, so PST waits until somebody needs it (owner decision 13).
+
+The whole-organization connections are the customer's own: their Google Cloud project, their Entra tenant, their key.
+So Cognecto, the vendor, verifies nothing with Google or Microsoft for stage 10: an Internal or delegated app inside the customer's own organization is outside Google's verification (E-4, E-5), and a single-tenant app inside its own tenant is outside Microsoft's publisher verification (E-16).
+Whether Google demands anything of a delegated service account that asks for `gmail.imap_admin` is not stated on its pages (E-5); the first real install proves it, and the setup guide says what to do if Google refuses.
+
+#### How a message is written
+
+Every source ends in the same writer, in `internal/mailimport`, which calls `internal/mailhost`'s existing `Upload` and `ImportEmail` (stage 7) as the recovery administrator for the target account:
+
+1. Read one message from the source as a stream, refusing it once it passes 50,000,000 bytes (the engine's largest upload, E-17), without holding more than that one message in memory.
+2. Work out its key (see "Duplicates"); if the target mailbox already has that key, add any new folders to the existing message (`Email/set` patch of `mailboxIds`) and count it as a duplicate.
+3. Otherwise upload it and `Email/import` it with `receivedAt` from the source (IMAP `INTERNALDATE`, Graph `receivedDateTime`, the mbox "From " line, or the `Date` header when nothing else has one), the folders it maps to, and its keywords (`$seen`, `$flagged`, `$answered`, `$draft`).
+4. Record the key and the engine's email id in `mail_import_keys`, and advance the source cursor, in one transaction after the engine answered.
+
+A crash between 3 and 4 leaves a message written but not recorded.
+So the key is first recorded as pending (no email id) before the upload, and on the next pass a pending key is settled by looking among the account's messages with that exact `receivedAt` (an `Email/query` with `after` and `before` one second apart) for one whose `Message-ID` and size match; found, it is recorded, otherwise it is written.
+`FindByMessageID` of stage 3 is not used for it, because it reads only the newest messages and imported mail is old.
+Imported mail is never delivered: it does not pass the spam filter, Sieve, the leaver forward, the out-of-office reply or the notification path (IE-1 proves it); it threads with the mail already there by its headers, as the engine threads everything.
+
+#### Folders and labels
+
+- Gmail (app password or the organization's connection): TeamUp reads "[Gmail]/All Mail" (found by its `\All` attribute, never by name, since the name is translated) with `X-GM-LABELS` and the flags, so each message is read once.
+  - `\Inbox` goes to Inbox; `\Sent` to Sent; `\Draft` to Drafts; a message with none of those goes to Archive, which is how Gmail's "archived" looks.
+  - `\Starred` becomes `$flagged`; `\Important` and the category labels (Promotions, Social, Updates, Forums) are dropped.
+  - Every user label becomes a folder of the same name under a top folder "Imported from Gmail" (nested by "/"), and the message is in each of them as well, one message in several folders (`mailboxIds`), so labels cost no extra bytes.
+  - Spam ("[Gmail]/Spam", `\Junk`) is never imported; Trash (`\Trash`, not in All Mail) only when the person ticks "Also bring Trash" (owner decision 4).
+- Microsoft 365: the folders with well-known names map to their roles (inbox, sentitems, drafts, archive, deleteditems when ticked); junkemail is skipped; every other folder becomes a folder of the same name under "Imported from Microsoft".
+  `isRead` gives `$seen`, a flag gives `$flagged`.
+  Online archive mailboxes are not reachable through Graph's mail routes and are not copied; the report says so when the mailbox has one, and the checklist points at moving archive items back first.
+- Other IMAP: folders with RFC 6154 attributes, or the usual names (INBOX, Sent, Sent Items, Drafts, Archive, Trash, Junk, Spam), map to roles; everything else becomes a folder under "Imported from <host>"; IMAP flags map to keywords.
+  The same message in two folders (a provider that copies) becomes one message in both, through its key.
+- Files: a Takeout .mbox maps `X-Gmail-Labels` as Gmail's IMAP labels above (Inbox, Sent, Drafts, Archived, Starred, Opened and Unread for read state; Spam skipped; Trash when ticked), and the `X-Gmail-Labels` and `X-GM-THRID` headers are taken off before writing so the message matches what IMAP would have brought; any other .mbox becomes one folder named after the file under "Imported files", every message read (an mbox keeps no reliable flags); a .zip of .eml files becomes folders as its directories are named; a .zip made by TeamUp's own export (it carries `manifest.json`, see Export) is read with its manifest, so folders, flags and dates come back exactly.
+- Folders TeamUp makes are ordinary mailboxes of the account, so mail apps see them at once over IMAP.
+  TeamUp's own screens list only the six standard folders in v1 (stage 3); stage 10 adds an "Other folders" group under them, listing every other folder of the account by name with its counts, read and moved out of like Archive, and not made, renamed or deleted in TeamUp (owner decision 3).
+
+#### Duplicates
+
+- The key of a message is SHA-256 of its `Message-ID` (trimmed, without angle brackets, lower case), a zero byte and its `Date` header as written, when it has a `Message-ID`; otherwise SHA-256 of the whole message after the header block, with the `X-Gmail-*` and `X-GM-*` headers removed.
+  Message-ID alone is not enough (some senders reuse one, as imapsync found, E-22), and the bytes alone are not enough (Takeout adds headers IMAP does not, E-10).
+- Keys are kept per target mailbox in `mail_import_keys` for as long as the mailbox exists, so importing the same source twice, Takeout and then IMAP, or a catch-up, adds nothing twice.
+- Only the hash and the engine's id are kept, never the Message-ID itself, so TeamUp still keeps no copy of mail (ADR 0005): the key cannot be read back into an address or a subject.
+- Mail that reached TeamUp normally and is also in the old account (somebody copied, or mail arrived in both during the MX change) is caught too: before the copy starts, the writer adds the keys of the mailbox's existing messages, read from the engine (`messageId` and the `Date` header only).
+
+#### Running in the background
+
+- An import is a row in `mail_imports` with its state, its counts and a cursor per source folder in `mail_import_folders` (IMAP `UIDVALIDITY` and the highest UID written; Graph's delta link; a file's byte offset or zip entry).
+- A worker in the Go server, started next to the outbox worker, takes one import at a time with a lease (`lease_until`, renewed every 30 seconds), so a restart or a deploy stops it mid-message and the next start picks it up at its cursor; no message is lost and none is written twice (see the writer).
+- At most 2 imports run at once on the server, with one connection each, because the production server has 2 vCPUs and calls come first; the setting is the server's `TEAMUP_MAIL_IMPORT_WORKERS`.
+  A deploy during an import is safe (it resumes), so imports never hold up the deploy window.
+- An IMAP `UIDVALIDITY` that changes means the old cursor is worthless: that folder is read again from the start, and the keys keep it from duplicating.
+- Provider limits pause rather than fail:
+  - Gmail: an import stops reading from one Google account at 2,400 MB in a rolling 24 hours (under the 2,500 MB, E-8, leaving room for the person's own phone), shows "Paused by Google's daily limit, continues at 14:05", and resumes then; Gmail's own "bandwidth exceeded" answer also pauses it for 24 hours.
+  - Microsoft: 4 requests at once at most per mailbox (E-14); a 429 waits for `Retry-After`, and ten throttled answers in a row pause the import for an hour.
+  - Other IMAP: a dropped connection retries with backoff (30 seconds doubling to 30 minutes); 20 failures in a row with no message written in between fail the import with the last error, and Resume tries again.
+- A wrong password or a revoked token fails the import at once with "Google refused the app password; make a new one and Resume." and keeps its cursor; the person or administrator types a new one and presses Resume.
+- Cancel stops the worker at the next message; what was written stays, and the report says so (deleting imported mail is the person's to do, with the "Imported from" folders making it easy).
+- The person whose mailbox it is gets a TeamUp notification when an import into their mailbox finishes or needs them, whoever started it.
+
+#### Size, quota and the oversized
+
+- Before an IMAP or Graph import starts, TeamUp counts the messages, and over IMAP their sizes, in the folders it will read (IMAP `RFC822.SIZE`; Graph gives each folder's `totalItemCount` but no message sizes, so a Microsoft estimate is a count only), and shows "About 4,210 messages, 3.1 GB; Asha has 6.4 GB free." to whoever starts it.
+  A file shows its own size.
+- Imported mail counts against the person's quota like any mail (ADR 0004, "Mail and the quota"); when the estimate is larger than what is free, the start screen says so and offers to go on (it stops when full) or, to an administrator, a link to raise the quota.
+- When the engine refuses a message because the mailbox is full, the import pauses as "Stopped: Asha's storage is full" with what is left, and Resume carries on once there is room.
+- A message over 50,000,000 bytes is not written; the report lists it (folder, date, size and the first 80 characters of its subject) so the person can save its attachments from the old account by hand (owner decision 6).
+  The engine's largest upload is not raised for imports, because the same limit guards every upload of the composer too.
+- A message the engine refuses as malformed is listed the same way and the import goes on.
+
+#### The report
+
+- At the end: messages found, written, already there (duplicates), skipped as too large, skipped as unreadable, and per folder the same counts, with the time taken.
+- The list of problem messages (subject's first 80 characters, date, size, folder, reason) is shown only to the mailbox's own person, never to the administrator who started a bulk import, who sees counts only; it is deleted 30 days after the import ends.
+  That list is the one place stage 10 keeps words from people's mail, so it is short, theirs only, and dated.
+
+#### Catch up and the move
+
+- **Catch up** on a finished import reads each source folder again from its cursor, with the same credentials, and writes what is new; it is offered for 30 days after the import ends, after which the stored credentials are deleted (see Security).
+- The coming checklist on the admin screen (Organization, Mail, "Moving to TeamUp Mail"), each step with a live check where TeamUp can make one:
+  1. Make everybody's mailbox in TeamUp and check every DNS row but MX is green (stages 1 and 2).
+  2. Keep the old provider's subscription running for the whole move and a month after; nothing in the old account is deleted by TeamUp.
+  3. Connect the old Google Workspace or Microsoft 365 (or tell each person to use Bring my mail), match people to their old addresses, and start the copy; for a large Gmail mailbox, a Takeout file first and IMAP after is faster than IMAP alone (Takeout is not bound by the daily 2,500 MB).
+  4. When every copy says Done (or "Done with problems"), lower the MX record's TTL a day before the switch.
+  5. Switch MX to the mail host name; mail starts arriving in TeamUp within the old TTL.
+  6. Press **Catch up all** after the old TTL has passed (TeamUp suggests 24 hours after the switch), to bring what arrived at the old provider during the copy and the switch; the keys keep the overlap from doubling.
+  7. Ask people to change their phones and mail apps to TeamUp (app passwords, stage 2).
+  8. After a month, cancel the old subscription; the connection's secret is removed from TeamUp (Organization, Mail, "Remove connection"), and the setup guide says how to delete the service account or app registration on the old side.
+- The leaving checklist (Organization, Mail, "Leaving TeamUp Mail", shown to the owner):
+  1. Set up mailboxes at the new provider and make the move there as their guide says; keep TeamUp Mail on through it.
+  2. Export every mailbox (below), or let the new provider copy over IMAP: each person can make an app password for the new provider's importer, since TeamUp's IMAP is standard (stage 2).
+  3. Lower the TTL, switch MX away, wait the old TTL plus a day, then export again (or let the new provider catch up), so mail that arrived during the switch goes too.
+  4. Turn mailboxes off only after the new provider has everything; turning off is refused while mailboxes hold mail (stage 2), and the owner deletes mail deliberately.
+
+#### Export
+
+- **Format: a .zip holding one .mbox per folder, plus `manifest.json`.**
+  - .mbox is what Thunderbird, Apple Mail, Google Takeout and Stalwart's own Vandelay read and write, so a person can open their mail anywhere without TeamUp, and an administrator can hand one file per folder to a lawyer.
+  - A zip of .eml files (one per message) was weighed and not chosen: a mailbox of 50,000 messages becomes 50,000 files, which some tools import slowly or not at all, and folder structure survives only as directory names.
+  - Each message is written unchanged after its "From " line (mboxrd quoting, E-21: a body line that begins with any number of ">" and then "From " gets one more ">"), so its bytes, DKIM signatures included, are as received.
+  - Flags and dates, which .mbox cannot hold reliably, go into `manifest.json`: for each message its file, its offset, its `Message-ID`, `receivedAt` and keywords, and every folder it is in; a message in several folders is written in each folder's .mbox, and the manifest says they are one.
+  - Folder names keep their nesting as `Archive/2024.mbox`, with characters that are not safe in file names replaced.
+- **Download my mail** (Settings, Mail): the person's own mailbox, all folders but Spam, or chosen folders; never a shared inbox or a leaver's mailbox they read (those are the organization's, exported by an administrator).
+  Recorded as `mail.exported` (an ordinary audit row: it is their own mail).
+- **Export mailboxes** (Organization, Mail): needs `mail.access`, the most sensitive power in TeamUp, because an export is reading every message at once and carrying it away; `mail.manage` is not enough (owner decision 8).
+  - Pick the people (or shared inboxes, or leavers' mailboxes), type a reason of at least 10 characters, confirm "Exporting Asha Patel's mail is recorded permanently with your reason. Asha is not told." (the last sentence depends on owner decision 9).
+  - Spam is left out; Trash is included (a legal hold wants what was deleted and not yet emptied).
+  - Recorded in the stage 8 trail, which nobody can change or delete: `mail_access.exported` when asked (actor, mailboxes, reason), and `mail_access.export_downloaded` on every download, `resource_type` `mail_access`.
+  - The owner's mailbox is never exported by anybody else, as it is never opened through audited access (stage 8 owner decision).
+  - **Everything, to leave TeamUp**: the owner alone may export every mailbox of the organization in one go, with a reason, recorded as above for each mailbox.
+- **Delivery**: the export is built in the background by the same worker (one export at a time on the server), streamed straight into the bucket under `mail-exports/<org id>/<export id>.zip` with a multipart upload, never on the server's disk.
+  - When it is ready the requester gets a notification and a Download button on the screen they asked from; the download is a short-lived presigned link handed out per press after sign-in, only to the requester, and each press is recorded.
+  - It is not put in Drive, because a Drive file can be shared, moved and copied out of the record, and it would count against somebody's quota.
+  - The file is deleted 7 days after it is ready, or at once with Delete; the row stays with its size and dates (owner decision 10).
+  - The bucket key is under a prefix the generic `/api/files/*` routes refuse, as `mail/` is.
+
+#### What the organization's administrator sets up (not Cognecto)
+
+Shown as a step-by-step guide on the connection screen, with a Test button that tries one person's mailbox and says what is wrong in words.
+
+Google Workspace (a super administrator):
+
+1. In the Google Cloud console, make a project owned by the organization, and in it a service account; make a JSON key for it.
+   An organization made after 2024 may have the policy that refuses service account keys on by default; the guide says how to allow it for this one project.
+2. In the Google Admin console, Security, Access and data control, API controls, Manage domain-wide delegation: add the service account's client ID with the scope `https://www.googleapis.com/auth/gmail.imap_admin`; it can take up to 24 hours to take effect (E-5).
+3. Check IMAP is allowed for the users (Apps, Google Workspace, Gmail, End user access).
+4. Upload the JSON key to TeamUp and give the administrator's address the delegation should act through for the test.
+
+Microsoft 365 (a Global or Privileged Role Administrator):
+
+1. In the Entra admin center, App registrations, New registration, "Accounts in this organizational directory only", no redirect URI.
+2. API permissions: Microsoft Graph, Application permissions, `Mail.Read` only (TeamUp matches people by address, so it never lists the directory); remove `User.Read`; Grant admin consent.
+3. Certificates and secrets: a client secret (up to two years); copy the tenant id, the application id and the secret into TeamUp.
+4. Optional, recommended: limit the app to the mailboxes being moved with an application access policy or Exchange's RBAC for Applications, so the secret cannot read anybody else's mail; the guide gives the two commands.
+
+A person with an app password needs nothing from anybody: Google Account, Security, 2-Step Verification on, App passwords, make one named "TeamUp".
+
+### Data model
+
+Migration `0088_mail_import_export` (stage 9 takes 0087 on its branch; if stage 10 merges first it still takes 0088 and stage 9 keeps 0087):
+
+```sql
+CREATE TABLE mail_import_connections (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    provider      VARCHAR(20) NOT NULL CHECK (provider IN ('google_workspace', 'microsoft_365')),
+    label         VARCHAR(100) NOT NULL,
+    secret        BYTEA NOT NULL,           -- secretbox: the JSON key, or tenant, client id and secret
+    created_by    UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    checked_at    TIMESTAMPTZ,
+    check_error   TEXT
+);
+
+CREATE TABLE mail_imports (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id          UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    mailbox_id      UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    started_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+    source          VARCHAR(20) NOT NULL CHECK (source IN ('gmail_password', 'imap', 'google_workspace', 'microsoft_365', 'file')),
+    connection_id   UUID REFERENCES mail_import_connections(id) ON DELETE SET NULL,
+    source_address  VARCHAR(255),           -- the old address; never typed by the person for a connection
+    imap_host       VARCHAR(255),
+    imap_port       INT,
+    secret          BYTEA,                  -- secretbox: the password; NULL once deleted
+    upload_key      TEXT,                   -- the staged file in the bucket; NULL once deleted
+    options         JSONB NOT NULL DEFAULT '{}',   -- {"trash": false, "markRead": false}
+    state           VARCHAR(20) NOT NULL DEFAULT 'queued'
+                    CHECK (state IN ('queued', 'running', 'paused', 'needs_you', 'done', 'cancelled', 'failed')),
+    state_reason    TEXT,                   -- the sentence shown
+    resume_at       TIMESTAMPTZ,
+    lease_until     TIMESTAMPTZ,
+    estimate_count  INT,
+    estimate_bytes  BIGINT,
+    found           INT NOT NULL DEFAULT 0,
+    written         INT NOT NULL DEFAULT 0,
+    duplicates      INT NOT NULL DEFAULT 0,
+    too_large       INT NOT NULL DEFAULT 0,
+    unreadable      INT NOT NULL DEFAULT 0,
+    bytes_written   BIGINT NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    finished_at     TIMESTAMPTZ,
+    catch_up_until  TIMESTAMPTZ
+);
+CREATE INDEX mail_imports_work ON mail_imports (state, resume_at) WHERE state IN ('queued', 'running', 'paused');
+
+CREATE TABLE mail_import_folders (
+    import_id     UUID NOT NULL REFERENCES mail_imports(id) ON DELETE CASCADE,
+    source_name   TEXT NOT NULL,
+    target_ids    TEXT[] NOT NULL,          -- the engine's mailbox ids it maps to
+    validity      BIGINT,                   -- IMAP UIDVALIDITY
+    last_uid      BIGINT,
+    delta_link    TEXT,                     -- Graph
+    file_offset   BIGINT,                   -- an mbox, or the zip entry index
+    found         INT NOT NULL DEFAULT 0,
+    written       INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (import_id, source_name)
+);
+
+CREATE TABLE mail_import_keys (
+    mailbox_id    UUID NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE,
+    key           BYTEA NOT NULL,           -- SHA-256, see "Duplicates"
+    email_id      TEXT,                     -- NULL while pending, see "How a message is written"
+    PRIMARY KEY (mailbox_id, key)
+);
+
+CREATE TABLE mail_import_problems (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    import_id     UUID NOT NULL REFERENCES mail_imports(id) ON DELETE CASCADE,
+    reason        VARCHAR(20) NOT NULL CHECK (reason IN ('too_large', 'unreadable', 'refused')),
+    folder        TEXT NOT NULL,
+    received_at   TIMESTAMPTZ,
+    size          BIGINT,
+    subject       VARCHAR(80),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE mail_exports (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    requested_by  UUID NOT NULL REFERENCES users(id),
+    kind          VARCHAR(10) NOT NULL CHECK (kind IN ('own', 'admin', 'all')),
+    mailbox_ids   UUID[] NOT NULL,
+    folders       TEXT[],                   -- NULL is every folder but Spam
+    reason        TEXT CHECK (kind = 'own' OR length(reason) >= 10),
+    state         VARCHAR(10) NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'ready', 'failed', 'deleted')),
+    object_key    TEXT,
+    size          BIGINT,
+    messages      INT,
+    lease_until   TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ready_at      TIMESTAMPTZ,
+    expires_at    TIMESTAMPTZ
+);
+```
+
+- A file to import is staged with the existing resumable multipart upload of `internal/files` (PR #172), under a new category `mail_import` kept out of `allowedCategories`, at `mail-import/<org id>/<import id>/<name>`; it counts against nobody, and it is deleted when its import ends or 7 days after upload, whichever is first.
+- `mail_import_keys` and `mail_imports` rows go when the mailbox goes; the problems go 30 days after their import ends, by the daily sweep that also deletes expired exports and stored credentials.
+- No mail body, address, subject (except the 80 characters of a problem, as above) or Message-ID is stored by TeamUp, so ADR 0005 holds: the tables are facts about copies, not copies.
+
+### API
+
+All under `/api/mail`, in a new `internal/mailimport` package that uses `internal/mailbox.Open` for every mailbox it writes to or reads from, with a new purpose `PurposeImport` (write mail in: the mailbox's own person, or `mail.manage` for any personal mailbox of the organization; never a shared inbox or a leaver's mailbox in stage 10) and `PurposeExport` (the own person, or an active `mail.access` export).
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /import/connections` | `mail.manage` | the organization's connections, never their secrets |
+| `POST /import/connections` | `mail.manage` | `{provider, label, key}` (Google: the JSON key file; Microsoft: `{tenantId, clientId, clientSecret}`); stored encrypted; audited `mail.import_connection_added` |
+| `POST /import/connections/:id/test` | `mail.manage` | `{address}`: signs in as that old address and lists its folders and size, or answers the error in words |
+| `DELETE /import/connections/:id` | `mail.manage` | deletes the secret; running imports through it go to `needs_you`; audited |
+| `POST /imports` | the person, or `mail.manage` | `{mailboxId, source, ...}`: for `gmail_password` and `imap` the address, host, port and password; for a connection `connectionId` and `sourceAddress` (`mail.manage` only); for `file` the finished upload's id; `options`; answers the import with its estimate |
+| `POST /imports/bulk` | `mail.manage` | `{connectionId, people: [{userId, sourceAddress}], options}`: one import per person; the default match is the person's main address, then their old addresses, then their personal email, edited on the screen |
+| `GET /imports` | the person; `mail.manage` sees all | the imports into the caller's mailbox; for `mail.manage` every import of the organization, with counts and state only |
+| `GET /imports/:id` | as above | the import, its folders and counts |
+| `GET /imports/:id/problems` | the mailbox's own person only | the problem list |
+| `POST /imports/:id/cancel`, `/resume`, `/catch-up` | whoever may see it | as named; Resume takes `{password}` when the old one failed |
+| `POST /imports/uploads`, `.../parts`, `.../complete` | the person | the resumable upload of a file, as Drive's large uploads |
+| `POST /exports` | the person for `own`; `mail.access` for `admin`; the owner for `all` | `{kind, mailboxIds, folders, reason}`; answers the queued export |
+| `GET /exports` | the requester | their exports, newest first |
+| `GET /exports/:id/download` | the requester | 302 to a presigned link valid for 10 minutes; recorded |
+| `DELETE /exports/:id` | the requester, or `mail.access` for an admin export | deletes the file now |
+
+Live progress goes over the existing WebSocket as `mail.import {id, state, found, written}` to the mailbox's person and whoever started it, at most once every 2 seconds; `mail.export {id, state}` to the requester.
+
+### Screens
+
+- **Settings, Mail, "Bring my old mail"** (a person with a mailbox):
+  - Three tiles: "Gmail or Google Workspace", "Another mail service (IMAP)", "Upload a file".
+  - Gmail: the old address and the app password, with a two-line how-to and a link to Google's app password page; Other: address, server, port (993 filled in), password, with presets for Zoho, Yahoo, Outlook.com (which says "Outlook.com needs your organization's Microsoft connection or a file") and "Other"; File: drop a .mbox, .zip or .eml, with "From Gmail? Google Takeout gives a .zip; upload it as it is." and the upload's own progress bar.
+  - "Also bring Trash" and "Mark everything as read" checkboxes, both off.
+  - After the estimate: "About 4,210 messages, 3.1 GB. You have 6.4 GB free." and Start.
+  - Each import below as a card: source, a progress bar of written over found, the state sentence ("Copying, 1,204 of 4,210", "Paused by Google's daily limit, continues at 14:05", "Needs you: Google refused the app password"), Cancel, Resume, Catch up, and at the end the report with "Show 3 messages not copied".
+- **Organization, Mail, "Bring mail from Google or Microsoft"** (`mail.manage`):
+  - Connections: add one with the guide above and Test; each shows when it was last checked.
+  - "Copy mail for people": a table of the organization's people with mailboxes, each with an old address field filled by the default match and a tick; "Start for 12 people".
+  - The bulk progress: one row per person with their state and counts (never subjects), "Catch up all", "Cancel all".
+  - The coming checklist, as above, with each step's tick or live check.
+- **Settings, Mail, "Download my mail"**: folders to include (all but Spam ticked), "Prepare download", then the ready file with its size, Download and Delete, and "Deleted on 3 January".
+- **Organization, Mail, "Export mailboxes"** (`mail.access`): people and boxes picker, reason, confirm with the sentence; the list of exports with state, size, Download, Delete; the owner sees "Export every mailbox" and the leaving checklist.
+- The mailbox's folder column gains "Other folders" (owner decision 3), collapsed by default on the phone.
+- Phone first, as every mail screen; light and dark; nothing scrolls sideways at 375 pixels.
+
+### Security and privacy
+
+- **Credentials**: passwords, app passwords, JSON keys and client secrets are encrypted with `internal/secretbox` before they reach the database, never logged, never sent back to a browser (the screens show "Saved" and the last four characters of an app password only).
+  A person's password is deleted when its import is cancelled, or when the 30-day catch-up window after Done ends; a connection's secret stays until an administrator removes it, and the screen reminds them 30 days after the last import through it ended.
+- **Who may read what from the old side**: a connection can read every mailbox of the old organization, so only `mail.manage` uses it, only to write into the TeamUp mailbox it is matched to, and nobody sees the old mail through TeamUp other than in that mailbox (an administrator sees counts only).
+  A person can never choose the old address for a connection import; they type their own credentials instead.
+  Every bulk import names the old address in its audit row (`mail.import_started`, with `source`, `sourceAddress`, `mailboxId`), so matching Asha to Ravi's old mailbox by mistake is visible and can be cancelled.
+- **The person is told** by a TeamUp notification when an administrator starts copying into their mailbox and when it ends; copying in shows them nothing new about anybody.
+- **Outbound connections**: a typed IMAP host is dialled through `internal/safedial`, which refuses private and loopback addresses unless `TEAMUP_OUTBOUND_ALLOW` lists them (tests use that), only over TLS (993 implicit, or 143 with STARTTLS required), with the certificate checked against the host name; a self-signed server is refused with words, not trusted.
+  Google's and Microsoft's hosts are fixed in code.
+- **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1 (a zip bomb stops with "This file is not a mail archive TeamUp can read."); nothing in a file is executed or opened as anything but mail.
+- **Viruses**: as for arriving mail, ClamAV is not there yet (owner decision 3 of 20 December): imported attachments get the same download rules and warnings as every mail attachment; when ClamAV arrives, imports pass through it as delivery does.
+- **Imported mail never acts**: no forward, no automatic reply, no calendar intake (stage 7 reads only arrivals), no task or notification per message (IE-1, IE-5).
+- **Export of others** is audited access by another name: `mail.access`, a reason, the append-only trail, the owner's mailbox excluded, the file only to the requester, expiring; Make a task and the rest are not involved.
+- **Audit rows**: `mail.import_connection_added`, `mail.import_connection_removed`, `mail.import_started`, `mail.import_cancelled`, `mail.import_finished` (counts), `mail.exported` (own), and in the permanent trail `mail_access.exported` and `mail_access.export_downloaded`.
+
+### Limits
+
+| Limit | Default | Why |
+| --- | --- | --- |
+| Imports running at once on the server | 2 (`TEAMUP_MAIL_IMPORT_WORKERS`) | 2 vCPUs, calls first; more queue, in the order started |
+| Connections to one source per import | 1 | Gmail counts every client against one daily limit; Microsoft allows 4 requests at once (E-14), TeamUp uses up to 4 for Graph |
+| Gmail download per old account | 2,400 MB per rolling 24 hours | under Google's 2,500 MB (E-8), leaving the person's own devices room |
+| One message | 50,000,000 bytes | the engine's largest upload (E-17); over it is listed, not written |
+| One uploaded file | 50 GB, 1,000,000 messages | Takeout's largest archive part is 50 GB (E-10) |
+| Staged file kept | until its import ends, at most 7 days | it is a copy of mail outside the engine |
+| Catch up offered | 30 days after Done | then the stored password is deleted |
+| Problem list kept | 30 days after the import ends | |
+| Exports running at once on the server | 1 | building a zip reads every message |
+| One export | no size limit; the bucket's multipart upload takes up to 5 TB | |
+| Export file kept | 7 days after ready | owner decision 10 |
+| Export downloads | unlimited within the 7 days, each recorded | |
+
+What this means in time, stated on the start screen: Gmail through IMAP moves at most about 2.4 GB a day per person, so a 10 GB Gmail mailbox takes 4 to 5 days unless it comes as a Takeout file first; Microsoft through Graph and other IMAP servers are bound by their own throttles, usually a few GB an hour per mailbox (E-22 suggests about 1.2 GB an hour for one IMAP transfer).
+
+### Not in stage 10
+
+- Calendars and contacts: TeamUp's calendar and the mail contacts are TeamUp's own and have no CalDAV or CardDAV in v1, and copying Google Calendar or Outlook events into TeamUp's calendar is a calendar feature (recurrence, attendees, rooms) with its own spec; it comes later, after this stage, as "Bring your calendar" (owner decision 12).
+- Signing in with Google or Microsoft to bring one's own mail (needs Cognecto's verified apps; owner decision 2).
+- PST files (owner decision 13).
+- Importing into shared inboxes or leavers' mailboxes (a shared inbox's old mail is imported by making it and connecting its old address the same way in a later change, if asked).
+- Deleting imported mail as a batch ("undo this import"); the "Imported from" folders make it a few clicks in a mail app.
+- Microsoft online archive mailboxes and public folders.
+
+### Acceptance criteria
+
+Backend (`internal/mailimport`, `internal/mailhost`, `internal/mailbox`):
+
+- IE-1 Facts against the pinned engine: `Email/import` runs no Sieve script, no out-of-office reply, no spam filter and no webhook event, keeps `receivedAt` and keywords, and files one message in several folders.
+- IE-2 to IE-4 Facts: a full account refuses `Email/import`, an upload over 50,000,000 bytes is refused, and an `Email/query` on an exact `receivedAt` finds a message.
+- IE-5 Imported mail sends no notification, moves no unread badge and puts no invitation on a calendar.
+- IE-6 An import from another IMAP server copies every folder with roles mapped, flags as keywords and dates as `receivedAt`, the rest under "Imported from <host>".
+- IE-7 Gmail's All Mail is read once and its labels become folders holding the same message; archived mail goes to Archive; Starred is flagged; Spam never comes; Trash only when ticked.
+- IE-8 Running an import again writes nothing; the same message in two source folders is one message in two folders; mail already in the mailbox counts as a duplicate.
+- IE-9 An import stopped mid-way (a restart, a lost lease, a crash between writing and recording) finishes with exact counts and no message twice.
+- IE-10 A changed `UIDVALIDITY` reads the folder again without duplicates.
+- IE-11 Catch up writes only what is new; after 30 days it is refused and the stored password is gone.
+- IE-12 Gmail's daily limit pauses the import with the time it continues, and it continues then.
+- IE-13 A refused password stops the import with the sentence, and Resume with a new one continues from where it was.
+- IE-14 A message over 50,000,000 bytes, or one the engine refuses, is listed for the person and the rest is copied.
+- IE-15 The estimate is shown before the start; a full mailbox pauses the import and Resume continues after the quota is raised.
+- IE-16 Cancel stops at the next message, keeps what was written and deletes the password.
+- IE-17 A Takeout .mbox, a plain .mbox, a .zip of .eml files and TeamUp's own export are each read as the design says; a zip bomb and an oversized file are refused; the staged file is deleted afterwards.
+- IE-18 The Google Workspace connection mints a token for the old address with `gmail.imap_admin` and signs in with XOAUTH2; a refused token stops the import with the sentence.
+- IE-19 The Microsoft 365 connection reads folders by well-known name, pages with delta, takes each message's MIME, skips Junk and waits out a 429's `Retry-After`.
+- IE-20 A person imports only into their own mailbox; `mail.manage` into any personal mailbox and through a connection; a shared inbox is refused; the problem list is the person's only; secrets are stored encrypted and never answered; every start is audited with the old address.
+- IE-21 A typed IMAP host on a private address, one without TLS and one with a certificate that does not match are refused.
+- IE-22 Download my mail gives a zip of one .mbox per folder (Spam left out) with every message's bytes unchanged and `manifest.json` holding its folders, keywords and date; only the requester can download it; it is deleted after 7 days.
+- IE-23 Exporting another person's mail needs `mail.access` and a reason, writes `mail_access.exported` and `mail_access.export_downloaded` rows that cannot be changed, refuses the owner's mailbox, and only the owner may export every mailbox.
+- IE-24 A mailbox exported and imported into another mailbox has the same messages in the same folders with the same flags and dates.
+
+UI (`meetings.y-mail-import.spec.ts`, `meetings.y-mail-export.spec.ts`):
+
+- IE-25 Bring my old mail from another IMAP server shows the estimate, the progress and the report with the messages not copied; phone and dark screenshots.
+- IE-26 Uploading a Takeout .zip shows the upload's progress, then the import's, then Done, and the labels are in Other folders.
+- IE-27 An administrator adds a connection, tests it, matches people and starts a bulk copy, and sees counts only.
+- IE-28 A refused password shows "Needs you" with the sentence, and Resume with a new one carries on.
+- IE-29 Download my mail prepares the file, downloads it and deletes it.
+- IE-30 An administrator with `mail.access` exports a mailbox with a reason and sees it in the log; without it the card is not shown.
+- IE-31 The folder column shows "Other folders" with imported folders, which open and whose mail can be moved to Archive; phone and dark screenshots.
+
+### What the owner must approve or set up
+
+- Nothing with Google or Microsoft for Cognecto itself: stage 10 needs no OAuth app of Cognecto's, no verification and no security assessment.
+- For the owner's own move of cognecto.com from Google Workspace (Rollout, step 4): the Google Workspace steps under "What the organization's administrator sets up", done by the owner as cognecto.com's super administrator, or each volunteer's app password.
+- Stalwart moves to v1.3.2 before stage 10 is built, since v1.3.1 was withdrawn (E-20); that is the monthly bump of owner decision 4 and runs the whole mail suite.
+- The decisions below.
+
+### Owner decisions needed
+
+1. **Who builds the copy.** Recommended: TeamUp's own importer in Go, with Stalwart's Vandelay documented only as an operator's fallback for very large moves, for the reasons under "Who builds the copy".
+2. **Sources in stage 10.** Recommended: Gmail and Workspace by app password, any IMAP server by password, Google Workspace by the organization's own delegated service account, Microsoft 365 by the organization's own Graph app, and files (.mbox, Takeout .zip, .eml); "Sign in with Google or Microsoft" to bring one's own mail later, only if customers ask, because it needs Cognecto's verified apps and Google's yearly assessment.
+3. **Imported folders and labels in TeamUp's screens.** Recommended: yes, an "Other folders" group listing every non-standard folder for reading and moving out of, in this stage; without it imported labels are visible only in mail apps.
+4. **Spam and Trash.** Recommended: Spam is never imported; Trash only when ticked (off by default), since imported Trash is emptied 30 days later like any Trash.
+5. **Read and flagged state.** Recommended: kept exactly, with an optional "Mark everything as read" off by default, even though an old Gmail with thousands unread brings its unread count along.
+6. **Messages over 50 MB.** Recommended: not copied, listed in the person's report with subject, date and size; the engine's largest upload is not raised.
+7. **Quota.** Recommended: imported mail counts against the person's quota like all mail; the start screen warns with the estimate and the import stops when full, resumable after the quota is raised.
+8. **Permission to export somebody else's mail.** Recommended: `mail.access` with a reason, in the same permanent trail as audited access, the owner's mailbox never exported by others, and "Export every mailbox" for the owner alone; `mail.manage` is not enough.
+9. **Is the person told when their mail is exported by an administrator?** Recommended: no, as with audited reading (stage 8), because the main uses (legal hold, investigation) need it unannounced; the record is permanent instead.
+   The alternative is a notice after the export is ready, which the owner may prefer for exports that are not investigations.
+10. **Delivering an export.** Recommended: a download inside TeamUp, only to the requester, each download recorded, the file deleted 7 days after it is ready; not Drive.
+    For a legal hold that must keep the file longer, the requester downloads it and keeps it under their own hold.
+11. **Export format.** Recommended: a .zip of one .mbox per folder with `manifest.json` for flags and dates, rather than a zip of .eml files.
+12. **Calendars and contacts.** Recommended: not in stage 10; a later "Bring your calendar" spec.
+13. **PST.** Recommended: not accepted; Microsoft mail comes through the Microsoft connection, or as .mbox from Thunderbird.
+14. **Bulk import permission.** Recommended: `mail.manage` (no new permission key), with every bulk import audited with the old address, the person notified, and the administrator shown counts only.
+15. **Credentials kept.** Recommended: a person's password deleted at Cancel or 30 days after Done; a connection's secret kept until removed, with a reminder 30 days after its last import.
+
+### Size and order of work
+
+Size L (about 2,500 lines of production code, tests not counted), in six PRs into `mail`, each test-first and passing `make check`:
+
+1. **10a, the writer and the worker**: `internal/mailimport` with the writer, keys, cursors, leases, the report and problems, migration 0088, the fact tests (IE-1 to IE-4), and the "Other folders" group; source: other IMAP with a password, tried against the fake IMAP server (M).
+2. **10b, Gmail over IMAP**: All Mail with `X-GM-LABELS`, the label mapping, the daily limit and pauses; app password from the person (S).
+3. **10c, files**: the staged upload, mbox (mboxrd), Takeout's labels, .zip of .eml, the limits on files (M).
+4. **10d, the organization's connections**: Google Workspace (service account, JWT, XOAUTH2) and Microsoft 365 (client credentials, Graph folders, delta, `$value`, throttling), the bulk screen, the coming checklist (M).
+5. **10e, Download my mail**: the export worker, mbox writer, manifest, the bucket, the download (S).
+6. **10f, admin export**: `mail.access`, the permanent trail, "Export every mailbox", the leaving checklist (S).
+
+10a comes first because every source ends in it; 10b and 10c can then be built in parallel; 10d needs 10b's IMAP and 10a; 10e needs nothing but 10a's worker; 10f needs 10e and stage 8.
+
+---
+
 ## How the tests run Stalwart
 
 No Go test that needs Stalwart is ever skipped in CI, because CI fails any run with a skipped test; so Stalwart is a test service like Postgres, MinIO and LiveKit.
@@ -1383,6 +1877,8 @@ Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over
 | 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0084 | M | 3 |
 | 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0085 | M | 4 |
 | 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0086 | M | 3 (5 for read-only views) |
+| 9 | Signing in with the work address, the personal email as the recovery email, notices, the Add member work address | 0087 | M | 2 |
+| 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | 0088 | L | 2 (3 for Other folders, 8 for admin export) |
 
 Why this order:
 
@@ -1393,6 +1889,7 @@ Why this order:
 - Stage 5 after the screens, because a shared inbox is read only in TeamUp's screens.
 - Stages 6 and 7 are the reasons Mail is inside TeamUp rather than beside it, and need the screens; they can be built in parallel once 4 is merged.
 - Stage 8 last, because until it ships nobody can read another person's mail at all, which is the safe default, and leavers' mail is kept.
+- Stage 10 after the others, because bringing old mail in is only worth it once people can live in TeamUp Mail, and its admin export is stage 8's power carried further; it is needed before cognecto.com moves (Rollout, step 4).
 
 ## Rollout
 
@@ -1412,7 +1909,7 @@ Moving cognecto.com later, once the trial has proved itself:
 1. Add cognecto.com as a second mail domain in the same organization and prove it with its TXT record; set its SPF (keeping Google's include while Google still sends), DKIM and DMARC records until every check but MX is green.
 2. Make cognecto.com the primary domain and give people their cognecto.com addresses (their `test.cognecto.com` addresses stay, as old addresses, delivering).
 3. Lower the MX record's TTL a day before; switch cognecto.com's MX from Google to `mail.cognecto.com`; watch the DMARC reports.
-4. Keep the Google Workspace subscription for a month as the fallback; old mail stays in Google until importing exists (not in v1).
+4. Keep the Google Workspace subscription for a month as the fallback, and bring the old mail across with stage 10's coming checklist (copy, switch MX, then Catch up).
 
 ## Infrastructure the owner must approve
 
@@ -1482,6 +1979,7 @@ The first install on an internet-facing test server (Stalwart 1.3.1, a newly reg
 15. `mail.access` is given to no role by the migration.
 16. The receiver of a leaver's mailbox does not pay for its bytes.
 17. Joining by domain ships with single sign-on, not here.
+18. Stage 10's importer is TeamUp's own Go code, not Stalwart's Vandelay (see section 10, "Who builds the copy").
 
 ## Owner decisions (20 December 2026)
 
@@ -1499,3 +1997,5 @@ Decisions 6 and 7 were given with stage 2.
 ## Open questions for the owner
 
 None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
+
+Stage 10 (27 December 2026) brings fifteen, listed with a recommended answer each in section 10, "Owner decisions needed"; stage 10 is not ready-for-agent until they are answered.
