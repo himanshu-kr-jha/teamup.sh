@@ -2666,14 +2666,13 @@ const searchTrigramThreshold = 0.39
 var searchFuzzyPredicate = `(m.content %> $2 AND word_similarity($2, m.content) >= ` +
 	fmt.Sprint(searchSimilarityFloor) + `)`
 
-// searchMessagesSQL is the search itself.
-//
-// The conversations the caller may read are settled first, and only their
-// messages are matched. Matching the whole organization's messages and then
-// dropping what the caller cannot see read every message with a common word in
-// it: 16,000 rows to keep 400, measured under load at more than half of the
-// database's time while search was one request in twenty-five.
-var searchMessagesSQL = `
+// searchVisibleSQL settles the conversations the caller may read. Both search
+// queries start from it, and only their messages are matched: matching the
+// whole organization's messages and then dropping what the caller cannot see
+// read every message with a common word in it, 16,000 rows to keep 400,
+// measured under load at more than half of the database's time while search
+// was one request in twenty-five.
+const searchVisibleSQL = `
 		WITH visible AS (
 		  SELECT c.id, c.name
 		  FROM channels c
@@ -2688,24 +2687,74 @@ var searchMessagesSQL = `
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
 		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
-		FROM visible c
+		FROM visible c`
+
+// searchFiltersSQL narrows by author and date, the same in both queries.
+const searchFiltersSQL = `
+		    AND ($5::uuid IS NULL OR m.user_id = $5)
+		    AND ($9::timestamptz IS NULL OR m.created_at >= $9)
+		    AND ($10::timestamptz IS NULL OR m.created_at <= $10)`
+
+// searchExactSQL finds the whole-word and part-word matches, which is what
+// almost every search is answered by.
+//
+// Writing "the caller's conversations first" as a plain join was not enough,
+// because Postgres is free to reorder a join and did: whenever it refreshed
+// the statistics on messages, the plan it cached could flip back to matching
+// the whole organization first, 36,000 rows to keep 900 and about 4 s a
+// search under load. So the messages are matched inside a LATERAL subquery,
+// once per conversation, and OFFSET 0 keeps Postgres from folding it back into
+// a join it may reorder. Each lookup is answered by an index that leads with
+// the conversation (migration 0080), so it reads that conversation's matching
+// messages and little else, for a rare word and a common one alike.
+//
+// Whole-word matches rank first, by ts_rank_cd, then part-word ones by how
+// closely they match. Ties are broken by recency and then by id, so a page
+// boundary between messages written in the same instant never shows one twice
+// or skips one.
+var searchExactSQL = searchVisibleSQL + `
+		CROSS JOIN LATERAL (
+		  SELECT m.*
+		  FROM messages m
+		  WHERE m.channel_id = c.id
+		    AND m.org_id = $1
+		    AND m.deleted_at IS NULL
+		    AND (m.content_search @@ websearch_to_tsquery('english', $2)
+		         OR m.content ILIKE $8 ESCAPE '\')` + searchFiltersSQL + `
+		  OFFSET 0
+		) m
+		LEFT JOIN users u ON u.id = m.user_id
+		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
+		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
+		         CASE WHEN m.content_search @@ websearch_to_tsquery('english', $2) THEN 0
+		              ELSE word_similarity($2, m.content) END DESC,
+		         m.created_at DESC,
+		         m.id DESC
+		LIMIT $6 OFFSET $7`
+
+// searchTypoSQL finds the messages only an approximate match reaches: a typo,
+// a name spelled slightly differently. It runs only when searchExactSQL does
+// not fill the first page (owner decision, 27 Dec 2026). Testing every message
+// against the trigram similarity of the search word costs about 18 µs a
+// message, thirty times a whole-word check, and doing it on every search was
+// what made search slow for a rare word in a large history: 0.5 to 4.5 s
+// instead of 10 ms.
+//
+// It is the query search always was, narrowed to what the exact one cannot
+// find. The trigram index answers a lookup across the organization in a few
+// milliseconds where a lookup per conversation costs several each, so this one
+// is left as a join for Postgres to order.
+var searchTypoSQL = searchVisibleSQL + `
 		JOIN messages m ON m.channel_id = c.id
 		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.org_id = $1
 		  AND m.deleted_at IS NULL
-		  AND (
-		        m.content_search @@ websearch_to_tsquery('english', $2)
-		        OR m.content ILIKE $8 ESCAPE '\'
-		        OR ` + searchFuzzyPredicate + `
-		      )
-		  AND ($4::uuid IS NULL OR m.channel_id = $4)
-		  AND ($5::uuid IS NULL OR m.user_id = $5)
-		  AND ($9::timestamptz IS NULL OR m.created_at >= $9)
-		  AND ($10::timestamptz IS NULL OR m.created_at <= $10)
-		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
-		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
-		         word_similarity($2, m.content) DESC,
-		         m.created_at DESC
+		  AND ` + searchFuzzyPredicate + `
+		  AND NOT (m.content_search @@ websearch_to_tsquery('english', $2))
+		  AND m.content NOT ILIKE $8 ESCAPE '\'` + searchFiltersSQL + `
+		ORDER BY word_similarity($2, m.content) DESC,
+		         m.created_at DESC,
+		         m.id DESC
 		LIMIT $6 OFFSET $7`
 
 // SearchMessages runs a full-text search over the messages the caller may
@@ -2723,6 +2772,10 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 // exist past this page. It reads one row more than asked for to know, so it
 // needs no count of the whole result set. Past maxSearchOffset there is never
 // more: the paging stops there.
+//
+// The results are one list: the exact matches, then, only if those are fewer
+// than a page, the typo matches after them. A page is cut from that list by
+// offset, so a page may hold the last exact matches and the first typo ones.
 func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, bool, error) {
 	text := strings.TrimSpace(q.Text)
 	if text == "" {
@@ -2738,13 +2791,9 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		return []SearchResult{}, false, nil
 	}
 
-	// Whole-word matching first, then trigram similarity for everything it
-	// misses — a typo, a partial word, a name spelled slightly differently.
-	// Exact matches still sort above approximate ones.
-	//
 	// In a transaction because the trigram operator reads its threshold from a
 	// setting, and the setting has to be this query's rather than the
-	// connection's — a pooled connection is handed to whatever runs next.
+	// connection's: a pooled connection is handed to whatever runs next.
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("search messages: %w", err)
@@ -2755,11 +2804,51 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		return nil, false, fmt.Errorf("set search similarity threshold: %w", err)
 	}
 
-	rows, err := tx.Query(ctx, searchMessagesSQL,
-		orgID, text, userID, q.ChannelID, q.UserID, q.Limit+1, q.Offset, containsPattern(text),
+	search := func(sql string, limit, offset int) ([]SearchResult, error) {
+		return querySearch(ctx, tx, sql, orgID, text, userID, q, limit, offset)
+	}
+
+	results, err := search(searchExactSQL, q.Limit+1, q.Offset)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(results) <= q.Limit {
+		// The exact matches end on this page, or before it. How many there
+		// are decides whether typo matches follow them.
+		exactTotal := q.Offset + len(results)
+		if len(results) == 0 && q.Offset > 0 {
+			// This page starts past them; count them, a page at most.
+			firstPage, err := search(searchExactSQL, q.Limit, 0)
+			if err != nil {
+				return nil, false, err
+			}
+			exactTotal = len(firstPage)
+		}
+		if exactTotal < q.Limit {
+			typos, err := search(searchTypoSQL, q.Limit+1-len(results), max(0, q.Offset-exactTotal))
+			if err != nil {
+				return nil, false, err
+			}
+			results = append(results, typos...)
+		}
+	}
+
+	// The extra row only says there is a next page; it is not part of this one.
+	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
+	if len(results) > q.Limit {
+		results = results[:q.Limit]
+	}
+	return results, hasMore, nil
+}
+
+// querySearch runs one of the two search queries and reads its rows.
+func querySearch(ctx context.Context, tx pgx.Tx, sql string, orgID uuid.UUID, text string,
+	userID uuid.UUID, q SearchQuery, limit, offset int) ([]SearchResult, error) {
+	rows, err := tx.Query(ctx, sql,
+		orgID, text, userID, q.ChannelID, q.UserID, limit, offset, containsPattern(text),
 		q.DateFrom, q.DateTo)
 	if err != nil {
-		return nil, false, fmt.Errorf("search messages: %w", err)
+		return nil, fmt.Errorf("search messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -2770,7 +2859,7 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		var author uuid.NullUUID
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &author, &r.UserName,
 			&r.Content, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
-			return nil, false, fmt.Errorf("scan search result: %w", err)
+			return nil, fmt.Errorf("scan search result: %w", err)
 		}
 		r.UserID = author.UUID // uuid.Nil for a bot message
 		// ts_headline only marks up what the query actually matched, so an
@@ -2781,15 +2870,7 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		}
 		results = append(results, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	// The extra row only says there is a next page; it is not part of this one.
-	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
-	if len(results) > q.Limit {
-		results = results[:q.Limit]
-	}
-	return results, hasMore, nil
+	return results, rows.Err()
 }
 
 // NotifyLevels are what a member may choose to hear about from a conversation:

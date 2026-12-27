@@ -316,6 +316,15 @@ services:
       # of these still fit inside PostgreSQL's default max_connections of 100.
       TEAMUP_DB_MAX_CONNS: "25"
       TEAMUP_MAX_CALL_PARTICIPANTS: "200"
+      # How hard Go's garbage collector works. By default it runs whenever the
+      # heap has doubled; 200 lets it grow threefold first, which measured 16%
+      # less of the server's own CPU per request (11% counting Postgres) under
+      # load, for about 40 MB more at 500 people. GOMEMLIMIT is the backstop:
+      # nearing 768 MiB it collects as often as it must, whatever GOGC says, so
+      # the heap stays well inside the 2G limit below. 400 bought a few percent
+      # more and doubled the memory, too much for a 4 GB server.
+      GOGC: "200"
+      GOMEMLIMIT: 768MiB
       # Call recording (docs/DEPLOYMENT.md, "Recording"). Off until the
       # livekit-egress service above runs; then each organization still turns
       # it on for itself. One call at a time, for at most three hours.

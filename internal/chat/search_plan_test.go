@@ -101,7 +101,7 @@ func TestFuzzySearchCanUseTheTrigramIndex(t *testing.T) {
 	}
 	rows.Close()
 
-	if !strings.Contains(plan.String(), "idx_messages_content_trgm") {
+	if !strings.Contains(plan.String(), "idx_messages_channel_content_trgm") {
 		t.Errorf("the approximate branch cannot use the trigram index, so every"+
 			" message is examined — and one unindexable branch takes the whole OR"+
 			" chain down with it:\n%s", plan.String())
