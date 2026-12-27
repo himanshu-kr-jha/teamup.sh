@@ -182,6 +182,16 @@ export async function signIn(page: Page, who: PersonKey | { email: string; passw
   await page.getByLabel('Email').fill(person.email);
   await page.getByLabel('Password').fill(person.password);
   await page.getByRole('button', { name: /^sign in$/i }).click();
+  // With mailboxes on (mail stage 9) a person signs in with their work address:
+  // the page names it, with a button that puts it in, and they sign in again.
+  const useWork = page.getByRole('button', { name: /^Use \S+@\S+$/ });
+  await expect
+    .poll(async () => (await useWork.isVisible()) || !new URL(page.url()).pathname.startsWith('/login'), { timeout: 30_000 })
+    .toBe(true);
+  if (await useWork.isVisible()) {
+    await useWork.click();
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+  }
   // Signing in loads the whole app, which on a test machine busy with other runs
   // took more than the usual ten seconds.
   await expect(page).toHaveURL(/\/chat/, { timeout: 30_000 });

@@ -11,7 +11,13 @@ export class Api {
 
   static async signIn(email: string, password: string): Promise<Api> {
     const ctx = await request.newContext({ baseURL: BASE_URL });
-    const res = await ctx.post('/api/auth/login', { data: { email, password } });
+    let res = await ctx.post('/api/auth/login', { data: { email, password } });
+    // With mailboxes on (mail stage 9) a person signs in with their work
+    // address, and the refusal names it; sign in with it, as a person would.
+    if (res.status() === 401) {
+      const instead = (await res.json().catch(() => ({})))?.signInWith;
+      if (typeof instead === 'string' && instead) res = await ctx.post('/api/auth/login', { data: { email: instead, password } });
+    }
     if (!res.ok()) throw new Error(`sign-in as ${email} failed: ${res.status()} ${await res.text()}`);
     const body = await res.json();
     return new Api(ctx, body.user.id);
