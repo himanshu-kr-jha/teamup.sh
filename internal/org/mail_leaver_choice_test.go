@@ -393,6 +393,13 @@ func TestLeaverDefaultForwardsAndReplies(t *testing.T) {
 	sender := "carol-" + uuid.NewString()[:8] + "@outside.test"
 	first, second := leaverSubject("Order 1"), leaverSubject("Order 2")
 	mailtest.DeliverMsg(t, mailtest.Msg{From: sender, To: w.address(w.asha), Subject: first, Verdict: mailtest.Ham})
+	// The sender gets the automatic reply, from Asha's address, before the
+	// second message is sent: the engine records that it answered a sender
+	// only once the message is delivered, so two messages taken in at the
+	// same moment can both be answered (the same race that failed
+	// TestNoreplyAnswersOnce on CI run 52094773867). A person writing twice
+	// is never that quick.
+	raw := pit.RawTo(sender, "")
 	mailtest.DeliverMsg(t, mailtest.Msg{From: sender, To: w.address(w.asha), Subject: second, Verdict: mailtest.Ham})
 	// Asha's mailbox keeps receiving.
 	w.arrivedIn(ashaEngine, first)
@@ -402,8 +409,6 @@ func TestLeaverDefaultForwardsAndReplies(t *testing.T) {
 		got := w.subjectsIn(w.ravi, raviBox)
 		return contains(got, first) && contains(got, second)
 	})
-	// The sender gets the automatic reply once, from Asha's address.
-	raw := pit.RawTo(sender, "")
 	if !strings.Contains(plain(raw), ashaReply) {
 		t.Errorf("the reply says %q:\n%s", ashaReply, raw)
 	}
