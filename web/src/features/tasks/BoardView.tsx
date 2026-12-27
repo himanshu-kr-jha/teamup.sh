@@ -1,5 +1,5 @@
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Search, Funnel, EllipsisVertical, Calendar, Lock, UserRound, Eye } from 'lucide-react';
+import { Search, Funnel, EllipsisVertical, Calendar, Lock, UserRound, Eye, Loader2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/shared/components/ui/dropdown-menu';
@@ -22,9 +22,6 @@ import { liveTaskQuery } from './liveQuery';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   MINE_WORDS,
-  matchesDue,
-  matchesPriority,
-  matchesSearch,
   ownFirst,
   ownKinds,
   rememberBoardScope,
@@ -47,6 +44,8 @@ import { PresenceDot } from '@/features/presence/PresenceDot';
 import { usePresence } from '@/features/presence/usePresence';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { BOARD_PAGE, boardOrder, boardParams, columnOf, moveOnBoard, remainingIn, showMore, withMoved, type BoardPage } from './boardPage';
 
 interface Task {
   id: string;
@@ -65,6 +64,7 @@ interface Task {
   projectName?: string;
   createdAt: string;
   updatedAt: string;
+  position?: number;
   /** What this caller may do to it, worked out by the server. */
   can?: TaskAbilities;
   /** How it is the caller's: assigned to them, created by them, followed. */
@@ -160,7 +160,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
     if (searchRef.current?.offsetParent) searchRef.current.focus();
     else setSearchOpen(true);
   });
-  // One label, by name, or all: labels sort tasks into kinds across projects.
+  // One label, by id, or all: labels sort tasks into kinds across projects.
   const [labelFilter, setLabelFilter] = useState('all');
   const { data: labelsData } = useQuery({ queryKey: ['labels'], queryFn: () => tasksApi.listLabels() });
   const allLabels = ((labelsData?.data ?? []) as { id: string; name: string; color: string }[])
@@ -184,30 +184,58 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
   const personOptions = usePersonOptions(peopleInScope, { extra: [{ value: 'all', label: 'Everyone' }] });
   const teamOptions = useTeamOptions(managedTeams, [{ value: 'all', label: 'All teams' }]);
 
-  // The search term is applied in the browser, so it must not be part of the
-  // key: putting it there made every keystroke a brand-new query, which flipped
-  // isLoading back to true, replaced the page with the spinner and tore the
-  // search box out of the DOM, losing focus after each letter.
-  const { data: tasksResponse, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['tasks', { status: statusFilter, scope, teamId, assigneeId, mineAs }],
+  // The server searches, filters and counts, so the counts and the search
+  // cover every task and not only the cards loaded. The words typed go to it
+  // once typing pauses; until the answer comes the board keeps showing the last
+  // one (keepPreviousData), so the box never loses its focus to a spinner.
+  const search = useDebounced(searchQuery.trim(), 250);
+  const ask = { status: statusFilter, search, labelId: labelFilter, priority: priorityFilter, due: dueFilter };
+  // Showing more of a column, and keeping moved cards in view, last only as
+  // long as the board shows the same tasks: change what it shows and every
+  // column is back to one page.
+  const showing = JSON.stringify({ scope, teamId, assigneeId, mineAs, ...ask });
+  const [shownFor, setShownFor] = useState<{ showing: string; shown: Record<string, number> }>({ showing, shown: {} });
+  const shown = shownFor.showing === showing ? shownFor.shown : {};
+  // Which "Show more" was pressed for the page now on its way, so that one
+  // spins rather than the whole board dimming as it does for a new search.
+  const [moreOf, setMoreOf] = useState<{ status: string; asked: string } | null>(null);
+  const showMoreTo = (status: string, next: Record<string, number>) => {
+    setMoreOf({ status, asked: JSON.stringify([showing, next]) });
+    setShownFor({ showing, shown: next });
+  };
+  const more = (status: string) => showMoreTo(status, showMore(shown, status));
+  // Read when the board is fetched rather than kept in its key: remembering a
+  // moved card must not make a new query of its own, the refresh after the move
+  // carries it.
+  const moved = useRef<{ showing: string; ids: string[] }>({ showing, ids: [] });
+  const rememberMoved = (id: string) => {
+    const ids = moved.current.showing === showing ? moved.current.ids : [];
+    moved.current = { showing, ids: withMoved(ids, id) };
+  };
+
+  const { data: tasksResponse, isLoading, isError, error, refetch, isPlaceholderData: waiting } = useQuery({
+    queryKey: ['tasks', 'board', { scope, teamId, assigneeId, mineAs, ...ask, shown }],
     queryFn: () =>
-      tasksApi.list({
-        status: statusFilter !== 'all' ? statusFilter : undefined,
+      tasksApi.board<Task>({
         // 'all' is everything in the organization; the server takes no scope for it.
         scope: scope === 'all' ? undefined : scope,
         as: scope === 'mine' && mineAs !== 'assigned' ? mineAs : undefined,
         teamId: scope === 'team' && teamId !== 'all' ? teamId : undefined,
         assigneeId: scope === 'team' && assigneeId !== 'all' ? assigneeId : undefined,
+        ...boardParams({ ...ask, shown, include: moved.current.showing === showing ? moved.current.ids : [] }),
       }),
     placeholderData: keepPreviousData,
     ...liveTaskQuery,
   });
 
-  const tasks = tasksResponse?.data || [];
+  const board: BoardPage<Task> | undefined = tasksResponse?.data;
+  const loadingMore = waiting && moreOf?.asked === JSON.stringify([showing, shown]) ? moreOf.status : null;
+  const tasks = board?.tasks ?? [];
   // On All tasks and Team tasks your own come first and look like yours; on
   // "My tasks" every card is yours, so "All of mine" says how instead.
   const marks: CardMarks = scope !== 'mine' ? 'own' : mineAs === 'all' ? 'how' : 'none';
   const yoursFirst = (list: Task[]) => (marks === 'own' ? withEveryoneElse(ownFirst(list)) : list.map(card));
+  const order = boardOrder(marks === 'own');
 
   // A status change shows at once, before the server has answered: a card
   // dropped on a column has to land there, not jump back and then reappear a
@@ -218,12 +246,19 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
       if (!data?.status) return undefined;
       await queryClient.cancelQueries({ queryKey: ['tasks'] });
       const before = queryClient.getQueriesData({ queryKey: ['tasks'] });
-      queryClient.setQueriesData({ queryKey: ['tasks'] }, (old: any) =>
-        old && Array.isArray(old.data)
-          ? { ...old, data: old.data.map((t: Task) => (t.id === id ? { ...t, status: data.status } : t)) }
-          : old,
-      );
+      queryClient.setQueriesData({ queryKey: ['tasks'] }, (old: any) => {
+        if (!old) return old;
+        // A board: the card goes where the server will put it, with the counts.
+        if (Array.isArray(old.data?.tasks)) return { ...old, data: moveOnBoard<Task>(old.data, id, data.status, order) };
+        if (Array.isArray(old.data)) return { ...old, data: old.data.map((t: Task) => (t.id === id ? { ...t, status: data.status } : t)) };
+        return old;
+      });
       return { before };
+    },
+    onSuccess: (_task, { id, data }) => {
+      // Moved into a column not loaded to the end, it would sort below the
+      // page and vanish on the next refresh; the board asks to keep it.
+      if (data?.status) rememberMoved(id);
     },
     onError: (err, _vars, context) => {
       context?.before.forEach(([key, value]) => queryClient.setQueryData(key, value));
@@ -246,17 +281,26 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
   const titleOf = (status: string) => columns.find((c) => c.id === status)?.title ?? status;
   const dragData = (task: Task): DragData => ({ taskId: task.id, status: task.status, title: task.title });
 
-  const filteredTasks = tasks.filter((task) => {
-    if (searchQuery && !matchesSearch(task, searchQuery)) return false;
-    if (statusFilter !== 'all' && task.status !== statusFilter) return false;
-    if (labelFilter !== 'all' && !task.labels.some((l) => l.name === labelFilter)) return false;
-    if (!matchesPriority(task, priorityFilter)) return false;
-    if (!matchesDue(task, dueFilter)) return false;
-    return true;
-  });
-
-  const countIn = (status: string) => filteredTasks.filter((t) => t.status === status).length;
-  const onPhone = filteredTasks.filter((t) => t.status === phoneColumn);
+  // Every count is the server's, over every task that matches, loaded or not.
+  const countIn = (status: string) => board?.totals[status] ?? 0;
+  const onPhone = columnOf(board, phoneColumn);
+  // "Show more" under a column with cards not loaded yet; it spins while the
+  // longer page is on its way.
+  const showMoreIn = (status: string) => {
+    const left = remainingIn(board, status);
+    if (left === 0) return null;
+    const busy = loadingMore === status;
+    return <ShowMore left={left} busy={busy} onClick={() => more(status)} label={titleOf(status)} />;
+  };
+  // The list is one list across every column, newest first as it always was,
+  // and its "Show more" takes the next page of every column that has one.
+  const listed = [...tasks].sort(boardOrder(false));
+  const listLeft = columns.reduce((n, c) => n + remainingIn(board, c.id), 0);
+  const moreOfList = () =>
+    showMoreTo(
+      'list',
+      columns.reduce((next, c) => (remainingIn(board, c.id) > 0 ? showMore(next, c.id) : next), shown)
+    );
 
   const teamFilters = (phone: boolean) => (
     <>
@@ -293,7 +337,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
         <SelectContent>
           <SelectItem value="all">All labels</SelectItem>
           {allLabels.map((l) => (
-            <SelectItem key={l.id} value={l.name}>
+            <SelectItem key={l.id} value={l.id}>
               <span className="flex items-center gap-2">
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: l.color }} aria-hidden="true" />
                 {l.name}
@@ -459,6 +503,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
           taskTitle={blocking.title}
           onSave={async (blockedOn) => {
             await tasksApi.update(blocking.id, { status: 'blocked', blockedOn });
+            rememberMoved(blocking.id);
             await queryClient.invalidateQueries({ queryKey: ['tasks'] });
             toast.success('Moved to Blocked.');
           }}
@@ -526,7 +571,14 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
       </p>
 
       {/* Task Board */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-3 md:overflow-auto md:p-6">
+      <div
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto p-3 transition-opacity md:overflow-auto md:p-6',
+          // A new search or filter is on its way: the last answer stays, dimmed.
+          waiting && !loadingMore && 'opacity-60'
+        )}
+        aria-busy={waiting}
+      >
         {isLoading ? (
           <LoadingState label="Loading tasks" />
         ) : isError && !tasksResponse ? (
@@ -549,6 +601,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
                   </Fragment>
                 ))
               )}
+              {showMoreIn(phoneColumn)}
             </div>
 
             {/* Anything wider */}
@@ -568,7 +621,7 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
                       <span className="ml-2 text-xs tabular-nums opacity-70">{countIn(column.id)}</span>
                     </div>
                     <div className={cn('min-h-[6rem] flex-1 overflow-y-auto rounded-b-lg p-2 space-y-2', column.body)}>
-                      {yoursFirst(filteredTasks.filter((t) => t.status === column.id)).map(({ task, after }) => (
+                      {yoursFirst(columnOf(board, column.id)).map(({ task, after }) => (
                         <Fragment key={task.id}>
                           {after && <EveryoneElse />}
                           <DraggableTask surface="wide" data={dragData(task)} disabled={task.can?.edit === false}>
@@ -576,25 +629,29 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
                           </DraggableTask>
                         </Fragment>
                       ))}
-                      {countIn(column.id) === 0 && (
+                      {columnOf(board, column.id).length === 0 && (
                         <p className="py-6 text-center text-xs text-muted-foreground">
                           {dragging ? 'Drop here' : 'Nothing here'}
                         </p>
                       )}
+                      {showMoreIn(column.id)}
                     </div>
                   </DropColumn>
                 ))}
               </div>
-            ) : filteredTasks.length === 0 ? (
+            ) : listed.length === 0 ? (
               <p className="hidden py-12 text-center text-sm text-muted-foreground md:block">No tasks to show.</p>
             ) : (
               <div className="hidden space-y-4 md:block">
-                {yoursFirst(filteredTasks).map(({ task, after }) => (
+                {yoursFirst(listed).map(({ task, after }) => (
                   <Fragment key={task.id}>
                     {after && <EveryoneElse />}
                     <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} />
                   </Fragment>
                 ))}
+                {listLeft > 0 && (
+                  <ShowMore left={listLeft} busy={loadingMore === 'list'} onClick={moreOfList} />
+                )}
               </div>
             )}
           </>
@@ -611,6 +668,29 @@ export function BoardView({ managesSomebody }: { managesSomebody: boolean | unde
       </DragOverlay>
       </BoardDnd>
     </div>
+  );
+}
+
+/**
+ * Loads the next page of a column (or of the list): how many are left, so the
+ * column's count and what it shows never seem to disagree.
+ */
+function ShowMore({ left, busy, onClick, label }: { left: number; busy: boolean; onClick: () => void; label?: string }) {
+  const next = Math.min(left, BOARD_PAGE);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-8 w-full text-xs font-medium text-muted-foreground hover:bg-background/70 hover:text-foreground"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={label ? `Show ${next} more in ${label}` : `Show ${next} more`}
+      data-testid="show-more"
+    >
+      {busy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden />}
+      {busy ? 'Loading…' : `Show ${next} more`}
+      {!busy && left > next && <span className="ml-1 font-normal opacity-70">of {left}</span>}
+    </Button>
   );
 }
 
