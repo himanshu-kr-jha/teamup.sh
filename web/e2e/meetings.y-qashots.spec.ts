@@ -64,10 +64,10 @@ for (const v of VIEWS) {
 
         // header box dropdown (a phone has no box in the header, only the search page)
         await page.goto('/chat');
-        const box = page.getByRole('searchbox', { name: 'Search messages and files' });
+        const box = page.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' });
         if (await box.isVisible().catch(() => false)) {
           await box.fill(word);
-          await page.getByRole('button', { name: /See all results/ }).waitFor();
+          await page.getByRole('option', { name: /See all messages/ }).waitFor();
           await shot('search-dropdown');
         }
 
