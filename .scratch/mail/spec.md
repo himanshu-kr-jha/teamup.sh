@@ -1355,7 +1355,7 @@ UI (`meetings.y-mail-access.spec.ts`):
 Owner's intent (27 December 2026): people coming from another workspace bring their mail into TeamUp, and people leaving take it out; nothing is locked in.
 Stage 10 copies old mail from Google (Gmail and Google Workspace), Microsoft 365, any other IMAP server, or a file (.mbox, .eml, a Google Takeout archive) into a TeamUp mailbox, and lets a person download their own mail and an administrator export chosen mailboxes as files.
 It is useful alone: an organization that moves its MX to TeamUp no longer leaves its history behind in the old provider, and one that leaves TeamUp takes every message with it.
-Status: spec, 27 December 2026; nothing built.
+Status: approved by the owner on 27 December 2026, with all fifteen decisions below settled as recommended; ready-for-agent, with building to start after the open mail work is finished.
 
 ### Facts this section relies on
 
@@ -1409,7 +1409,7 @@ Not confirmed, and each proven by a stage 10 fact test against the pinned engine
 #### Who builds the copy: TeamUp, not Vandelay
 
 Stalwart ships a migration tool, Vandelay (E-19), which already reads Google Workspace, Microsoft 365, Takeout and IMAP.
-**Decided here (owner can change):** TeamUp writes its own importer in Go and does not run Vandelay, for four reasons.
+**Owner decision 1 (27 December 2026):** TeamUp writes its own importer in Go and does not run Vandelay, for four reasons.
 
 - Vandelay is an operator's tool for moving a whole server: it discovers and provisions accounts itself, while in TeamUp the tables are the truth for who has which mailbox and Stalwart is told (see "Identity"); two provisioners would fight.
 - It is driven from a command line or its own web screen, not by an API an application calls per person, so a person's "Bring my mail" with progress and a report would mean scripting a CLI and parsing its output, across a tool that ships a release every week or two.
@@ -1542,7 +1542,7 @@ Imported mail is never delivered: it does not pass the spam filter, Sieve, the l
 - **Download my mail** (Settings, Mail): the person's own mailbox, all folders but Spam, or chosen folders; never a shared inbox or a leaver's mailbox they read (those are the organization's, exported by an administrator).
   Recorded as `mail.exported` (an ordinary audit row: it is their own mail).
 - **Export mailboxes** (Organization, Mail): needs `mail.access`, the most sensitive power in TeamUp, because an export is reading every message at once and carrying it away; `mail.manage` is not enough (owner decision 8).
-  - Pick the people (or shared inboxes, or leavers' mailboxes), type a reason of at least 10 characters, confirm "Exporting Asha Patel's mail is recorded permanently with your reason. Asha is not told." (the last sentence depends on owner decision 9).
+  - Pick the people (or shared inboxes, or leavers' mailboxes), type a reason of at least 10 characters, confirm "Exporting Asha Patel's mail is recorded permanently with your reason. Asha is not told." (owner decision 9).
   - Spam is left out; Trash is included (a legal hold wants what was deleted and not yet emptied).
   - Recorded in the stage 8 trail, which nobody can change or delete: `mail_access.exported` when asked (actor, mailboxes, reason), and `mail_access.export_downloaded` on every download, `resource_type` `mail_access`.
   - The owner's mailbox is never exported by anybody else, as it is never opened through audited access (stage 8 owner decision).
@@ -1804,28 +1804,29 @@ UI (`meetings.y-mail-import.spec.ts`, `meetings.y-mail-export.spec.ts`):
 
 - Nothing with Google or Microsoft for Cognecto itself: stage 10 needs no OAuth app of Cognecto's, no verification and no security assessment.
 - For the owner's own move of cognecto.com from Google Workspace (Rollout, step 4): the Google Workspace steps under "What the organization's administrator sets up", done by the owner as cognecto.com's super administrator, or each volunteer's app password.
-- Stalwart moves to v1.3.2 before stage 10 is built, since v1.3.1 was withdrawn (E-20); that is the monthly bump of owner decision 4 and runs the whole mail suite.
-- The decisions below.
+- Stalwart moves to v1.3.2 before stage 10 is built, since v1.3.1 was withdrawn (E-20); that is the monthly bump of owner decision 4 of 20 December, runs the whole mail suite, and is its own PR, already in flight, not part of stage 10.
+- The decisions below, all settled on 27 December 2026.
 
-### Owner decisions needed
+### Owner decisions (27 December 2026)
 
-1. **Who builds the copy.** Recommended: TeamUp's own importer in Go, with Stalwart's Vandelay documented only as an operator's fallback for very large moves, for the reasons under "Who builds the copy".
-2. **Sources in stage 10.** Recommended: Gmail and Workspace by app password, any IMAP server by password, Google Workspace by the organization's own delegated service account, Microsoft 365 by the organization's own Graph app, and files (.mbox, Takeout .zip, .eml); "Sign in with Google or Microsoft" to bring one's own mail later, only if customers ask, because it needs Cognecto's verified apps and Google's yearly assessment.
-3. **Imported folders and labels in TeamUp's screens.** Recommended: yes, an "Other folders" group listing every non-standard folder for reading and moving out of, in this stage; without it imported labels are visible only in mail apps.
-4. **Spam and Trash.** Recommended: Spam is never imported; Trash only when ticked (off by default), since imported Trash is emptied 30 days later like any Trash.
-5. **Read and flagged state.** Recommended: kept exactly, with an optional "Mark everything as read" off by default, even though an old Gmail with thousands unread brings its unread count along.
-6. **Messages over 50 MB.** Recommended: not copied, listed in the person's report with subject, date and size; the engine's largest upload is not raised.
-7. **Quota.** Recommended: imported mail counts against the person's quota like all mail; the start screen warns with the estimate and the import stops when full, resumable after the quota is raised.
-8. **Permission to export somebody else's mail.** Recommended: `mail.access` with a reason, in the same permanent trail as audited access, the owner's mailbox never exported by others, and "Export every mailbox" for the owner alone; `mail.manage` is not enough.
-9. **Is the person told when their mail is exported by an administrator?** Recommended: no, as with audited reading (stage 8), because the main uses (legal hold, investigation) need it unannounced; the record is permanent instead.
-   The alternative is a notice after the export is ready, which the owner may prefer for exports that are not investigations.
-10. **Delivering an export.** Recommended: a download inside TeamUp, only to the requester, each download recorded, the file deleted 7 days after it is ready; not Drive.
+The owner accepted every recommendation as written; each is now a decision of the owner, numbered as the rest of this section cites it.
+
+1. **Who builds the copy.** Decided: TeamUp's own importer in Go, with Stalwart's Vandelay documented only as an operator's fallback for very large moves, for the reasons under "Who builds the copy".
+2. **Sources in stage 10.** Decided: Gmail and Workspace by app password, any IMAP server by password, Google Workspace by the organization's own delegated service account, Microsoft 365 by the organization's own Graph app, and files (.mbox, Takeout .zip, .eml); "Sign in with Google or Microsoft" to bring one's own mail later, only if customers ask, because it needs Cognecto's verified apps and Google's yearly assessment.
+3. **Imported folders and labels in TeamUp's screens.** Decided: yes, an "Other folders" group listing every non-standard folder for reading and moving out of, in this stage; without it imported labels are visible only in mail apps.
+4. **Spam and Trash.** Decided: Spam is never imported; Trash only when ticked (off by default), since imported Trash is emptied 30 days later like any Trash.
+5. **Read and flagged state.** Decided: kept exactly, with an optional "Mark everything as read" off by default, even though an old Gmail with thousands unread brings its unread count along.
+6. **Messages over 50 MB.** Decided: not copied, listed in the person's report with subject, date and size; the engine's largest upload is not raised.
+7. **Quota.** Decided: imported mail counts against the person's quota like all mail; the start screen warns with the estimate and the import stops when full, resumable after the quota is raised.
+8. **Permission to export somebody else's mail.** Decided: `mail.access` with a reason, in the same permanent trail as audited access, the owner's mailbox never exported by others, and "Export every mailbox" for the owner alone; `mail.manage` is not enough.
+9. **Is the person told when their mail is exported by an administrator?** Decided: no, as with audited reading (stage 8), because the main uses (legal hold, investigation) need it unannounced; the record is permanent instead.
+10. **Delivering an export.** Decided: a download inside TeamUp, only to the requester, each download recorded, the file deleted 7 days after it is ready; not Drive.
     For a legal hold that must keep the file longer, the requester downloads it and keeps it under their own hold.
-11. **Export format.** Recommended: a .zip of one .mbox per folder with `manifest.json` for flags and dates, rather than a zip of .eml files.
-12. **Calendars and contacts.** Recommended: not in stage 10; a later "Bring your calendar" spec.
-13. **PST.** Recommended: not accepted; Microsoft mail comes through the Microsoft connection, or as .mbox from Thunderbird.
-14. **Bulk import permission.** Recommended: `mail.manage` (no new permission key), with every bulk import audited with the old address, the person notified, and the administrator shown counts only.
-15. **Credentials kept.** Recommended: a person's password deleted at Cancel or 30 days after Done; a connection's secret kept until removed, with a reminder 30 days after its last import.
+11. **Export format.** Decided: a .zip of one .mbox per folder with `manifest.json` for flags and dates, rather than a zip of .eml files.
+12. **Calendars and contacts.** Decided: not in stage 10; a later "Bring your calendar" spec.
+13. **PST.** Decided: not accepted; Microsoft mail comes through the Microsoft connection, or as .mbox from Thunderbird.
+14. **Bulk import permission.** Decided: `mail.manage` (no new permission key), with every bulk import audited with the old address, the person notified, and the administrator shown counts only.
+15. **Credentials kept.** Decided: a person's password deleted at Cancel or 30 days after Done; a connection's secret kept until removed, with a reminder 30 days after its last import.
 
 ### Size and order of work
 
@@ -1979,7 +1980,7 @@ The first install on an internet-facing test server (Stalwart 1.3.1, a newly reg
 15. `mail.access` is given to no role by the migration.
 16. The receiver of a leaver's mailbox does not pay for its bytes.
 17. Joining by domain ships with single sign-on, not here.
-18. Stage 10's importer is TeamUp's own Go code, not Stalwart's Vandelay (see section 10, "Who builds the copy").
+18. Stage 10's importer is TeamUp's own Go code, not Stalwart's Vandelay; the owner made this decision 1 of stage 10 on 27 December 2026 (section 10, "Owner decisions (27 December 2026)").
 
 ## Owner decisions (20 December 2026)
 
@@ -1998,4 +1999,4 @@ Decisions 6 and 7 were given with stage 2.
 
 None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
 
-Stage 10 (27 December 2026) brings fifteen, listed with a recommended answer each in section 10, "Owner decisions needed"; stage 10 is not ready-for-agent until they are answered.
+Stage 10's fifteen decisions were settled by the owner on 27 December 2026, each as recommended (section 10, "Owner decisions (27 December 2026)"); none remain open.

@@ -1,12 +1,13 @@
 # Mail stage 10: the test contract
 
-Status: written with the spec (27 December 2026), before any test or code; waits for the owner's decisions in the spec's section 10.
+Status: approved by the owner with the spec on 27 December 2026 (all fifteen stage 10 decisions settled as recommended); ready to build, after the open mail work is finished, with no test or code written yet.
 Date: 2026-12-27
 Spec: `.scratch/mail/spec.md`, section "10. Bringing mail in and taking it out (stage 10)", criteria IE-1 to IE-31.
 
 Written first on branch `mail-stage-10`, on top of stages 8 and 9.
 The builder implements to this file; a change to anything here is a change to the tests too.
-A decision of the owner that differs from the spec's recommendation changes the items it names here before the tests are written.
+The items follow the owner's decisions of 27 December 2026 in the spec's section 10.
+The Stalwart v1.3.2 upgrade is its own PR, in flight; the fact tests IE-1 to IE-4 run against whatever version is pinned when building starts.
 
 ## Where the tests are
 
