@@ -197,11 +197,15 @@ func IMAP(t testing.TB, user, password, folder string) ([]string, error) {
 
 // Hook receives the engine's events on the hook port while a test runs. Only
 // one test may listen at a time, so it is used inside WithServerSettings,
-// whose lock it shares.
+// whose lock it shares: the port is the same for every test package, and
+// listening before the lock is taken lets one package's listener stand where
+// another package's webhook posts.
 type Hook struct {
-	URL string
-	mu  sync.Mutex
-	all []mailhost.Event
+	URL     string
+	mu      sync.Mutex
+	all     []mailhost.Event
+	posts   int // every post that reached the listener
+	refused int // of them, the ones answered with anything but 200
 }
 
 // ListenForEvents listens on the hook port for the engine's events signed
@@ -217,17 +221,37 @@ func ListenForEvents(t testing.TB, secret string, handle func(context.Context, [
 	if err != nil {
 		t.Fatalf("listen for the engine's events on %d: %v", e.HookPort, err)
 	}
-	srv := &http.Server{Handler: mailhost.EventHandler(secret, func(ctx context.Context, events []mailhost.Event) {
+	inner := mailhost.EventHandler(secret, func(ctx context.Context, events []mailhost.Event) {
 		h.mu.Lock()
 		h.all = append(h.all, events...)
 		h.mu.Unlock()
 		if handle != nil {
 			handle(ctx, events)
 		}
+	})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, code: http.StatusOK}
+		inner.ServeHTTP(rec, r)
+		h.mu.Lock()
+		h.posts++
+		if rec.code != http.StatusOK {
+			h.refused++
+		}
+		h.mu.Unlock()
 	}), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return h
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	code int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.code = code
+	r.ResponseWriter.WriteHeader(code)
 }
 
 // Events is every event received so far.
@@ -235,6 +259,37 @@ func (h *Hook) Events() []mailhost.Event {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]mailhost.Event(nil), h.all...)
+}
+
+// Await answers the first event that match accepts, waiting up to within.
+// The engine posts an event once, when it happens, and only to the webhooks
+// it has loaded by then; nudge (when not nil) is called every ten seconds
+// while nothing matches, so the test hands the engine another message
+// instead of waiting for one it may have taken before the webhook was live.
+// When nothing arrives it says how many posts reached the listener and how
+// many it refused, which tells an engine that never posted from one whose
+// posts were turned away.
+func (h *Hook) Await(t testing.TB, within time.Duration, match func(mailhost.Event) bool, nudge func()) mailhost.Event {
+	t.Helper()
+	const nudgeEvery = 10 * time.Second
+	start := time.Now()
+	nudged := start
+	for time.Since(start) < within {
+		for _, e := range h.Events() {
+			if match(e) {
+				return e
+			}
+		}
+		if nudge != nil && time.Since(nudged) >= nudgeEvery {
+			nudged = time.Now()
+			nudge()
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t.Fatalf("no matching event within %s; the engine posted %d times to the listener (%d refused), %d events: %+v", within, h.posts, h.refused, len(h.all), h.all)
+	return mailhost.Event{}
 }
 
 // Eventually waits up to within for fn to answer true, failing the test

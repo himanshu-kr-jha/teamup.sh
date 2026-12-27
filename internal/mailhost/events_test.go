@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
@@ -61,12 +62,14 @@ func TestEventWithWrongSignatureIsRefused(t *testing.T) {
 func TestStalwartPostsSignedEvents(t *testing.T) {
 	c := mailtest.Engine(t)
 	const secret = "events-test-secret"
-	// The listener checks every post's signature: an event reaches the test
-	// only if the engine signed it with the declared key.
-	h := listenForEvents(t, secret)
 	mailtest.WithServerSettings(t, c, func() {
+		// The listener checks every post's signature: an event reaches the
+		// test only if the engine signed it with the declared key. It listens
+		// under the settings lock, as the hook port is shared by every test
+		// package.
+		h := mailtest.ListenForEvents(t, secret, nil)
 		decl := mailhost.DefaultDeclaration()
-		decl.EventsURL, decl.EventsSecret = h.url, secret
+		decl.EventsURL, decl.EventsSecret = h.URL, secret
 		if _, err := c.Apply(ctx(t), decl); err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +79,10 @@ func TestStalwartPostsSignedEvents(t *testing.T) {
 		}
 		to := "eve@" + d.Name
 		mailtest.Deliver(t, to, "signed "+d.Name)
-		e := h.waitFor(t, func(e mailhost.Event) bool { return slices.Contains(e.Fields().Recipients(), to) })
+		// A message taken before the engine has the webhook loaded raises an
+		// event nobody hears; a later one is posted.
+		e := h.Await(t, time.Minute, func(e mailhost.Event) bool { return slices.Contains(e.Fields().Recipients(), to) },
+			func() { mailtest.Deliver(t, to, "signed again "+d.Name) })
 		if !strings.HasPrefix(e.Type, "message-ingest.") {
 			t.Errorf("a delivered message is an ingest event: %s", e.Type)
 		}
