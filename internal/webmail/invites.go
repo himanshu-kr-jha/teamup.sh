@@ -253,7 +253,14 @@ func (s *Service) invitationArrived(ctx context.Context, d *mailbox.Delivered, m
 		}
 		return
 	}
-	bodies, err := s.engine.EmailBodies(ctx, d.EngineID, []string{head.ID})
+	s.takeInvitation(ctx, d, head.ID)
+}
+
+// takeInvitation reads one message of d for an invitation and acts on it,
+// with every check of a fresh arrival: where it is, who vouches for its
+// sender, and that its From is the organizer.
+func (s *Service) takeInvitation(ctx context.Context, d *mailbox.Delivered, emailID string) {
+	bodies, err := s.engine.EmailBodies(ctx, d.EngineID, []string{emailID})
 	if err != nil || len(bodies) == 0 {
 		return
 	}
@@ -294,6 +301,39 @@ func (s *Service) invitationArrived(ctx context.Context, d *mailbox.Delivered, m
 	if err != nil {
 		s.logger.Warn().Err(err).Str("method", inv.Method).Msg("mail: could not act on an invitation")
 	}
+}
+
+// outOfSpam takes in the invitations among messages the mailbox's owner
+// just moved out of Spam (found on the first real install, 27 December
+// 2026): the engine announced them as spam, so they were never read for
+// one, and the owner's Not spam or Move to Inbox is what a fresh arrival
+// would have been. Each still passes every check of a fresh arrival. In the
+// background, as arrivals are, so a large move answers at once.
+func (s *Service) outOfSpam(o *mailbox.Opened, owner uuid.UUID, ids []string) {
+	if o.Kind != mailbox.KindPersonal || len(ids) == 0 {
+		return
+	}
+	d := &mailbox.Delivered{Opened: *o, Readers: []uuid.UUID{owner}, Watchers: []uuid.UUID{owner}}
+	s.pending.Add(1)
+	go func() {
+		defer s.pending.Done()
+		for _, id := range ids {
+			s.takeInvitationSafely(d, id)
+		}
+	}()
+}
+
+// takeInvitationSafely is takeInvitation with its own deadline, a panic in
+// it logged rather than taking the server down.
+func (s *Service) takeInvitationSafely(d *mailbox.Delivered, emailID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error().Interface("panic", r).Str("email_id", emailID).Msg("mail: reading a message moved out of Spam panicked")
+		}
+	}()
+	s.takeInvitation(ctx, d, emailID)
 }
 
 // boxAddresses is every address a mailbox receives at and sends as.

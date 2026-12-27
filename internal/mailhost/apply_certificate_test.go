@@ -85,6 +85,14 @@ func (f *fakeEngine) method(name string, args map[string]json.RawMessage) any {
 			}
 		}
 		return map[string]any{"list": list}
+	case strings.HasSuffix(name, "/query"):
+		// Every object of the type, whatever the filter: the callers read
+		// what they asked for back with /get and pick from it.
+		ids := []string{}
+		for id := range f.of(strings.TrimSuffix(name, "/query")) {
+			ids = append(ids, id)
+		}
+		return map[string]any{"ids": ids}
 	case strings.HasSuffix(name, "/set"):
 		typ := strings.TrimSuffix(name, "/set")
 		res := map[string]any{}

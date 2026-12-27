@@ -1559,6 +1559,30 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
    A 2048-bit RSA DKIM key is longer than 255 characters, so it is entered as one value Wix splits; the DKIM check reads it back, so a wrong split shows red rather than failing quietly.
 8. **`.env` and the profile**: `COMPOSE_PROFILES=mail` and the four new settings, added on the server when the owner turns the engine on.
 
+## Settled after the first real install (27 December 2026)
+
+The first install on an internet-facing test server (Stalwart 1.3.1, a newly registered domain) found five things the tests could not.
+
+1. A Google Calendar invitation from Gmail, DMARC passing, went to Junk at 6.7 points: 3 for `SEM_URIBL_FRESH15`, because its links named the recipient's own newly registered domain, and 3 for `RCPT_IN_SUBJECT`, because Google puts the guest's address in the subject.
+   The engine skips its link checks for its own domains and for its `trusted-domains` list, but it looks a link up by its registrable domain, which for a subdomain such as `test.example.com` is not one of its own.
+   Apply now adds the registrable domain of every domain in the engine, and of the mail host name, to `trusted-domains` (it never removes entries: the list is the engine's too), and sets `RCPT_IN_SUBJECT` to 1 point, a hint and never a verdict alone.
+   The engine reads its lookup lists only when told to reload them (`ReloadLookupStores`); `ReloadSettings` leaves them as they were.
+   So Apply reloads them after adding to the list, and once each time TeamUp starts, so that an entry added earlier counts too; no restart is needed.
+   This was the second retest's finding: the entry was listed, but the engine was still using the old list.
+2. Every DNS blocklist answered "blocked" because the engine asked them through a public resolver.
+   The engine now asks its own recursive resolver, the `unbound` service in the `mail` profile on a small network of its own; Apply points the engine at it over UDP and TCP, so the engine also validates DNSSEC (docs/DEPLOYMENT.md, "The engine's DNS resolver").
+   Once the blocklists answered, Google's own sending address scored `RBL_SENDERSCORE_REPUT_0` or `_1` (3.5 to 4 points).
+   SenderScore gives a reputation from 0 to 100, which the engine turns into points band by band, and the shared addresses of large providers get low scores, so that one list decided the fate of every Gmail message.
+   Apply switches that list (`STWT_RBL_SENDERSCORE_REPUT_IP`) off.
+   The engine already ships SenderScore's other list off.
+   Spamhaus, Barracuda, SpamCop, Mailspike, DNSWL, SURBL, URIBL and SEM stay on.
+3. An invitation that arrived as spam was never read for the calendar, so after Move to Inbox its card said "Invited" with no answer buttons.
+   When the mailbox's owner moves a message out of Spam into the Inbox, with Not spam or Move to Inbox, it is no longer spam (Move to Inbox there now also sets `$notjunk` and clears `$junk`), and an invitation in it goes through the same intake as a fresh arrival, with every check of stage 7; one the engine cannot vouch for still goes on nobody's calendar.
+4. "Turn on mailboxes" is disabled, with what it needs as its description, until the server would accept it.
+5. Right after records are added, some caches keep the earlier "not found" for the zone's negative TTL, so rows flipped between Working and Not found.
+   A record the first server lacks or has wrong is asked of each server alone; if any has it as expected, the row is OK with the note "Seen by some DNS servers, still spreading; check again in a few minutes.", and no failing run starts.
+   Ownership is proved the same way: a server that has the record is proof it exists.
+
 ## Decided here (owner can change)
 
 1. Stalwart's metadata lives in its own database, `stalwart`, on TeamUp's Postgres server, not in TeamUp's schema; TeamUp reads it only through the API.

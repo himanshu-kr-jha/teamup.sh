@@ -65,6 +65,9 @@ type Config struct {
 	// reaches it (TEAMUP_MAIL_BLOB_*); nil leaves the engine's store as it
 	// is, as in the tests, whose engine is set up by its own script.
 	Blobs *mailhost.BlobStore
+	// EngineDNS is the recursive resolver the engine asks, the server's own
+	// (TEAMUP_MAIL_ENGINE_DNS); empty leaves the engine's.
+	EngineDNS string
 }
 
 // Notifier tells people something; *notifications.Service satisfies it.
@@ -611,7 +614,7 @@ func (s *Service) Verify(ctx context.Context, orgID, actor, id uuid.UUID) (*Doma
 	if d.Verified {
 		return s.view(ctx, orgID, id)
 	}
-	c := checkVerify(ctx, s.resolver, s.target(d, "none"))
+	c := withSpreading(checkVerify)(ctx, s.resolver, s.target(d, "none"))
 	c.CheckedAt = s.Now()
 	if c.State != StateOK {
 		if err := s.storeChecks(ctx, s.db, d.ID, []Check{c}); err != nil {
