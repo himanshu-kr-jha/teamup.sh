@@ -107,7 +107,13 @@ test.describe('task list paging', () => {
   test('the blocked-on picker searches the server for the task it waits for', async ({ as }) => {
     const { page } = await as('owner');
     await searchBoard(page, `${word} card 02`);
-    const card = page.getByTestId('task-card').filter({ visible: true }).first();
+    // The search is debounced and the board redraws when its answer arrives.
+    // Card 02 is past the first page, so it is on the board only once the
+    // server has answered; acting on whatever card was first before then
+    // acted on one about to be replaced.
+    const card = page.getByTestId('task-card').filter({ visible: true, hasText: `${word} card 02` });
+    await expect(card).toHaveCount(1);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await card.getByRole('button', { name: 'Task actions' }).click();
     await page.getByRole('menuitem', { name: 'Mark Blocked' }).click();
     await page.locator('#blockedTask').click();
