@@ -34,6 +34,7 @@ export function SearchSelect({
   'aria-label': ariaLabel,
   className,
   disabled,
+  onQueryChange,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -47,9 +48,18 @@ export function SearchSelect({
   'aria-label'?: string;
   className?: string;
   disabled?: boolean;
+  /**
+   * Told what is typed, for a list too long to hold whole: the caller asks the
+   * server for what matches and passes it back as the options.
+   */
+  onQueryChange?: (query: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQueryState] = useState('');
+  const setQuery = (next: string) => {
+    setQueryState(next);
+    onQueryChange?.(next);
+  };
   const index = useMemo(() => indexBy(options, (o) => o.facts), [options]);
   const searching = query.trim() !== '';
   const shown = useMemo(() => {
