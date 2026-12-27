@@ -148,6 +148,7 @@ export function SettingsPage() {
                 email={user?.email || ''}
                 signInEmail={user?.signInEmail}
                 recoveryEditable={user?.recoveryEditable}
+                isOwner={!!user?.roles?.includes('owner')}
               />
             </CardContent>
           </Card>

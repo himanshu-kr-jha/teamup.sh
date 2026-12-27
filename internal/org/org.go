@@ -90,6 +90,9 @@ type User struct {
 	// mailbox of their own (mail stage 9); Email is then their personal,
 	// recovery, email. Nil otherwise.
 	WorkAddress *string `json:"workAddress,omitempty"`
+	// RecoveryOnMail says their email is on TeamUp Mail, so it is no way
+	// back in: turning mailboxes on waits for an outside one (mail stage 9).
+	RecoveryOnMail bool `json:"recoveryOnMail,omitempty"`
 }
 
 type Role struct {
@@ -235,7 +238,10 @@ var userColumns = `
 	       COALESCE(u.is_admin, false), COALESCE(u.is_active, true),
 	       u.created_at, u.updated_at, COALESCE(u.must_change_password, false),
 	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}'),
-	       ` + mail.WorkAddressSQL("u.id") + `
+	       ` + mail.WorkAddressSQL("u.id") + `,
+	       (EXISTS (SELECT 1 FROM mail_domains md WHERE md.org_id = u.org_id AND md.verified_at IS NOT NULL
+	                AND md.removed_at IS NULL AND md.name = LOWER(split_part(u.email, '@', 2)))
+	        OR EXISTS (SELECT 1 FROM mail_addresses ma WHERE ma.address = LOWER(u.email) AND ma.released_at IS NULL))
 	FROM users u
 	LEFT JOIN user_roles ur ON ur.user_id = u.id
 	LEFT JOIN roles r ON r.id = ur.role_id
@@ -245,7 +251,7 @@ var userColumns = `
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress)
+		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress, &u.RecoveryOnMail)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
@@ -290,7 +296,7 @@ func (s *Service) ListUsers(ctx context.Context, orgID uuid.UUID) ([]User, error
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress); err != nil {
+			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress, &u.RecoveryOnMail); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
 		users = append(users, u)
@@ -696,6 +702,10 @@ func (s *Service) DeleteRole(ctx context.Context, orgID, roleID uuid.UUID, held 
 // another.
 func (s *Service) AssignRole(ctx context.Context, orgID, userID, roleID, assignedBy uuid.UUID, held []string) error {
 	if err := s.roleWithin(ctx, orgID, roleID, held); err != nil {
+		return err
+	}
+	// The owner can never be locked out (mail stage 9).
+	if err := ownerNeedsOutsideEmail(ctx, s.db, orgID, userID, roleID); err != nil {
 		return err
 	}
 	var assigner any
@@ -1584,6 +1594,15 @@ func (s *Service) AddMemberAs(ctx context.Context, orgID uuid.UUID, name, email,
 			return nil, "", apperrors.New(apperrors.CodeBadRequest, "that role does not exist in this organization")
 		}
 		return nil, "", fmt.Errorf("look up role: %w", err)
+	}
+
+	// Their email is where their reset links go, and their sign-in address
+	// without a mailbox: never an address on TeamUp Mail, whatever this
+	// organization's mail setting (mail stage 9).
+	if on, err := isTeamUpMailAddress(ctx, tx, email); err != nil {
+		return nil, "", fmt.Errorf("check their email: %w", err)
+	} else if on {
+		return nil, "", apperrors.Field(apperrors.CodeValidation, "email", SentencePersonalOnMail)
 	}
 
 	password, err := generateTemporaryPassword()

@@ -120,7 +120,13 @@ export const authApi = {
   changeRecoveryEmail: (data: { email: string; password: string }) =>
     api.post<{ message: string }>('/auth/recovery-email', data),
   /** Opens that link: the new recovery email, or a 400 when it no longer works. */
-  confirmRecoveryEmail: (token: string) => api.post<{ email: string }>('/auth/recovery-email/confirm', { token }),
+  confirmRecoveryEmail: (token: string) =>
+    api.post<{ email: string; signInChanged: boolean }>('/auth/recovery-email/confirm', { token }),
+  /** The "this was not me" link the old recovery email is sent: stops the change. */
+  cancelRecoveryEmail: (token: string) => api.post<{ message: string }>('/auth/recovery-email/cancel', { token }),
+  /** An administrator asks for the link that makes email somebody's recovery email; they confirm it. */
+  setMemberRecoveryEmail: (userId: string, email: string) =>
+    api.post<{ message: string }>(`/users/${userId}/recovery-email`, { email }),
 };
 
 /** One permission a role can have (internal/auth/permissions.go). */

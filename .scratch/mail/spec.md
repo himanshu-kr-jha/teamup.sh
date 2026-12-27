@@ -1442,6 +1442,18 @@ Settled while building (27 December 2026):
 - Found while building: a failed sign-in showed "missing refresh token", because the page tried to refresh a session first and showed that refusal instead; it now shows "Wrong email or password.".
 - The browser tests sign in with the address the refusal names, as a person would, so every mail spec that turns mailboxes on keeps working.
 
+Changed after review (27 December 2026; the owner's decisions the same day, and the review's fixes):
+
+- **Owner's decision: everybody whose email is on TeamUp Mail gives an outside recovery email before turning on**, as the owner does: on one of the organization's proved mail domains, or any live or reserved address on the server. Turning on lists each such person ("a recovery email outside TeamUp Mail for <name>") and is refused until they have one; they change it themselves, or an administrator asks for it with Recovery email on their row under Members, and either way they confirm by the link. They still keep that local part as their work address. This replaces "their work address and personal email are then the same address" above.
+- **Owner's decision: a confirmed recovery change ends every other session of that person**; the one the link was opened in, when it is theirs, stays.
+- **Owner's decision: the administrator sees who could not be told** where they sign in now: the Mailboxes card lists everybody whose latest notice could not be sent, with the address to tell them.
+- No mail address of any kind (a shared inbox, an alias, a team address, a reserved address given away) is ever anybody's email, and nobody's email is ever a live TeamUp Mail address, whatever their organization's mail setting (adding a member, the CSV import, the setup wizard, a recovery change); otherwise one person's reset links would reach another's mailbox, or one address would sign in as two people.
+- Asking for a new recovery email tells the old one at once, with the new one masked and a link that stops the change; once it is made, the old one is told again, still masked. Reset links (the welcome's too) die when the recovery email changes, and recovery links die when the password changes or is reset.
+- Somebody without a mailbox signs in with their email, so changing it moves their sign-in address, and the screens and messages say so; for 30 days the old one, with the right password, names the new one, as an old work address does, and is nobody's work address meanwhile.
+- A locked account answers every sign-in as a wrong password does, in the same time and without counting: counting guesses at a work address against the personal email's own counter would have told a guesser which two belong together. The address typed keeps its own count, as an unknown address does.
+- Giving somebody the owner role while mailboxes are on is refused while their email is on TeamUp Mail.
+- TeamUp's own messages say "on TeamUp" in every subject and "sign in to TeamUp with" in every notice, and keep each paragraph on one line; the welcome without a link names the sign-in address.
+
 ### Acceptance criteria
 
 Backend (`internal/auth`, `internal/mailbox`, `internal/org`, `internal/notetaker`, `internal/apikeys`):

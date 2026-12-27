@@ -19,6 +19,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/teamup/teamup/internal/storagecreds"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 
 	livekitproto "github.com/livekit/protocol/livekit"
 	livekit "github.com/livekit/server-sdk-go/v2"
@@ -139,6 +140,11 @@ func (s *Service) IsSetupComplete(ctx context.Context) (bool, error) {
 // FinalizeSetup writes the organization, its admin, RBAC roles and service
 // configuration in one transaction. It validates first so a partially filled
 // wizard cannot create a blank organization, and every write is an upsert so
+
+// ErrAdminEmailOnMail refuses an owner's email that is an address on TeamUp
+// Mail (mail stage 9): it is where their password reset links go.
+var ErrAdminEmailOnMail = apperrors.New(apperrors.CodeValidation, "Enter a personal email, not an address on TeamUp Mail.")
+
 // setup stays re-runnable (spec 09 §7).
 func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 	if err := data.Validate(); err != nil {
@@ -195,6 +201,18 @@ func (s *Service) FinalizeSetup(ctx context.Context, data Data) error {
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(data.AdminPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash admin password: %w", err)
+	}
+
+	// The owner's email is where their reset links go, and their sign-in
+	// address: never an address on TeamUp Mail (mail stage 9).
+	var onMail bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM mail_addresses WHERE address = LOWER($1) AND released_at IS NULL)`,
+		data.AdminEmail).Scan(&onMail); err != nil {
+		return fmt.Errorf("check the admin email: %w", err)
+	}
+	if onMail {
+		return ErrAdminEmailOnMail
 	}
 
 	var userID uuid.UUID

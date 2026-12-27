@@ -24,7 +24,8 @@ import (
 // server amounts to.
 type Mailer interface {
 	Send(ctx context.Context, orgID uuid.UUID, msg mail.Message) error
-	WelcomeMessage(orgName, name, email, temporaryPassword string) mail.Message
+	// WelcomeMessage goes to email and names signIn, the address they sign in with.
+	WelcomeMessage(orgName, name, email, signIn, temporaryPassword string) mail.Message
 	Configured(ctx context.Context, orgID uuid.UUID) bool
 	SendTest(ctx context.Context, orgID uuid.UUID, to string) error
 }
@@ -441,10 +442,20 @@ func (h *Handler) sendWelcome(ctx context.Context, orgID uuid.UUID, member *User
 		h.logger.Warn().Err(err).Msg("could not load the organization to write a welcome email")
 		return "the organization could not be read"
 	}
-	msg := h.mailer.WelcomeMessage(organization.Name, member.Name, member.Email, temporaryPassword)
+	// The address they sign in with: their work address while mailboxes are
+	// on (mail stage 9). An imported member's outcome carries none: read it.
+	if member.WorkAddress == nil {
+		if fresh, err := h.service.GetUser(ctx, member.ID); err == nil {
+			member.WorkAddress = fresh.WorkAddress
+		}
+	}
+	signIn := member.Email
+	if member.WorkAddress != nil {
+		signIn = *member.WorkAddress
+	}
+	msg := h.mailer.WelcomeMessage(organization.Name, member.Name, member.Email, signIn, temporaryPassword)
 	// Somebody who signs in with a work address is told it at their personal
-	// email, with a link to choose their password rather than a password
-	// (mail stage 9).
+	// email, with a link to choose their password rather than a password.
 	if work, ok := h.workWelcome(ctx, organization.Name, member); ok {
 		msg = work
 	}
@@ -469,14 +480,6 @@ func (h *Handler) workWelcome(ctx context.Context, orgName string, member *User)
 		return mail.Message{}, false
 	}
 	work := member.WorkAddress
-	if work == nil {
-		// An imported member's outcome carries no work address: read it.
-		fresh, err := h.service.GetUser(ctx, member.ID)
-		if err != nil {
-			return mail.Message{}, false
-		}
-		work = fresh.WorkAddress
-	}
 	if work == nil || strings.EqualFold(*work, member.Email) {
 		return mail.Message{}, false
 	}

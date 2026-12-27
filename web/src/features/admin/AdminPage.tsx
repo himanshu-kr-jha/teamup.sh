@@ -49,6 +49,7 @@ import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
 import { MailTab } from '@/features/mail/admin/MailTab';
 import { useNewMemberAddress, WorkAddressField } from './WorkAddressField';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
@@ -76,7 +77,7 @@ import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { limitProblem } from '@/shared/utils/nameLimit';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
-import { leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
+import { authApi, leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -280,6 +281,8 @@ function MembersTab({
   // Deactivating somebody signs them out everywhere, so it is asked once first.
   const [deactivating, setDeactivating] = useState<any | null>(null);
   const [resetFor, setResetFor] = useState<any | null>(null);
+  // Asking for somebody's outside recovery email (mail stage 9).
+  const [recoveryFor, setRecoveryFor] = useState<any | null>(null);
   const [titleFor, setTitleFor] = useState<any | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   // The joining date, which leave is earned from, is kept by whoever manages
@@ -472,16 +475,32 @@ function MembersTab({
                 <UserAvatar name={u.name} src={u.avatarUrl} className="h-9 w-9" />
                 <PresenceDot status={statusOf(u.id)} className="absolute -bottom-0.5 -right-0.5" />
               </div>
-              <div className="min-w-[10rem] flex-1 basis-full sm:basis-auto">
+              <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-[14rem]">
                 <p className="truncate font-medium">{u.name}</p>
                 {u.jobTitle && <p className="truncate text-sm" data-testid="member-job-title">{u.jobTitle}</p>}
                 {(u.teams ?? []).length > 0 && (
                   <p className="truncate text-xs text-muted-foreground" data-testid="member-teams">{u.teams.join(', ')}</p>
                 )}
-                {u.workAddress && (
-                  <p className="truncate text-sm" data-testid="member-work-address">{u.workAddress}</p>
+                {u.workAddress ? (
+                  <>
+                    <p className="text-sm">
+                      <span className="text-muted-foreground">Signs in with </span>
+                      <EmailAddress value={u.workAddress} className="font-medium" testId="member-work-address" />
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Recovery email <EmailAddress value={u.email} />
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    <EmailAddress value={u.email} />
+                  </p>
                 )}
-                <p className="truncate text-sm text-muted-foreground">{u.email}</p>
+                {u.recoveryOnMail && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="member-recovery-on-mail">
+                    Their email is on TeamUp Mail, so password reset links would not reach them outside it.
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap gap-1">
                 {(u.roles ?? []).map((roleName: string) => {
@@ -542,6 +561,12 @@ function MembersTab({
                       Reset password
                     </Button>
                   )}
+                  {canMembers && u.id !== currentUserId && (u.workAddress || u.recoveryOnMail) &&
+                    (isOwner || !(u.roles ?? []).includes('owner')) && (
+                      <Button variant="outline" size="sm" onClick={() => setRecoveryFor(u)}>
+                        Recovery email
+                      </Button>
+                    )}
                   {canMembers && u.id !== currentUserId && (
                     <Button
                       variant="ghost"
@@ -561,6 +586,8 @@ function MembersTab({
           </div>
         </CardContent>
       </Card>
+
+      <MemberRecoveryDialog member={recoveryFor} onOpenChange={(o) => !o && setRecoveryFor(null)} />
 
       <FormDialog
         open={!!deactivating}
@@ -812,10 +839,14 @@ function AddMemberDialog({
   const [role, setRole] = useState('');
   // With mailboxes on, the person gets a work address, proposed from their
   // name until the administrator edits it (mail stage 9).
-  const proposal = useNewMemberAddress(name, open).data;
+  const proposalQuery = useNewMemberAddress(name, open);
+  const proposal = proposalQuery.data;
   const work = proposal?.on && proposal.domain ? proposal : null;
   const [workLocal, setWorkLocal] = useState('');
   const [workEdited, setWorkEdited] = useState(false);
+  // The address shown is the one for the name as typed, not one for a name
+  // half typed a moment ago.
+  const proposalPending = !!work && !workEdited && (proposalQuery.settled !== name.trim() || proposalQuery.isFetching);
   useEffect(() => {
     if (work && !workEdited) setWorkLocal(work.localPart ?? '');
   }, [work, workEdited]);
@@ -847,7 +878,9 @@ function AddMemberDialog({
           ? 'Enter a name and an email address.'
           : work && !workLocal.trim()
             ? 'Enter a work address.'
-            : undefined
+            : proposalPending
+              ? 'Working out their work address.'
+              : undefined
       }
       onSubmit={async () => {
         const res = await orgApi.addMember({
@@ -893,6 +926,7 @@ function AddMemberDialog({
       {work?.domain && (
         <WorkAddressField
           domain={work.domain.name}
+          named={!!name.trim()}
           value={workLocal}
           onChange={(v) => {
             setWorkEdited(true);
@@ -913,6 +947,65 @@ function AddMemberDialog({
           </SelectContent>
         </Select>
       </div>
+    </FormDialog>
+  );
+}
+
+/**
+ * What the member-added or password-reset dialog says: whose account it is,
+ * where any email went, and which address they sign in with (mail stage 9),
+ * said once.
+ */
+function credentialsSentence(
+  c: { name: string; email: string; emailed: boolean; reset?: boolean; workAddress?: string } | null
+): string {
+  if (!c) return '';
+  if (c.reset) {
+    return c.workAddress
+      ? `Give ${c.name} this temporary password. They sign in with ${c.workAddress} and choose their own password then.`
+      : `Give ${c.name} this temporary password. They will be asked to choose their own password the next time they sign in.`;
+  }
+  if (c.workAddress) {
+    return c.emailed
+      ? `${c.name} was emailed, at ${c.email}, a link to choose their password. They sign in with ${c.workAddress}.`
+      : `Give ${c.name} their work address and this temporary password. They sign in with ${c.workAddress}.`;
+  }
+  return c.emailed
+    ? `${c.name} was emailed, at ${c.email}, how to sign in. They will be asked to choose their own password the first time.`
+    : `Give ${c.name} this temporary password. They sign in with ${c.email} and will be asked to choose their own password the first time.`;
+}
+
+/**
+ * An administrator asks for somebody's outside recovery email (mail stage 9):
+ * a link goes to it, they confirm it, and their current email is told.
+ */
+function MemberRecoveryDialog({ member, onOpenChange }: { member: any | null; onOpenChange: (open: boolean) => void }) {
+  const toast = useToast();
+  const [email, setEmail] = useState('');
+  return (
+    <FormDialog
+      open={!!member}
+      onOpenChange={(o) => {
+        if (!o) setEmail('');
+        onOpenChange(o);
+      }}
+      title="Recovery email"
+      description={
+        member
+          ? `Password reset links for ${member.name} go to ${member.email}. Enter a personal email outside TeamUp Mail: we send a link there, and it changes once they open it. ${member.email} is told.`
+          : undefined
+      }
+      submitLabel="Send link"
+      disabledReason={!email.trim() ? 'Enter their personal email.' : undefined}
+      onSubmit={async () => {
+        const res = await authApi.setMemberRecoveryEmail(member.id, email.trim());
+        toast.success(res.data.message);
+        setEmail('');
+      }}
+    >
+      <FormField name="email" label="New recovery email">
+        <Input id="memberRecoveryEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      </FormField>
     </FormDialog>
   );
 }
@@ -951,7 +1044,7 @@ function TemporaryPasswordDialog({
     if (!credentials) return;
     const signIn = `${window.location.origin}/login`;
     const rows = [
-      ['Name', 'Email', 'Temporary password', 'Sign in at'],
+      ['Name', credentials.workAddress ? 'Work address' : 'Email', 'Temporary password', 'Sign in at'],
       // The address they sign in with: their work address while they have a mailbox.
       [credentials.name, credentials.workAddress ?? credentials.email, credentials.password, signIn],
     ];
@@ -974,45 +1067,66 @@ function TemporaryPasswordDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{credentials?.reset ? 'Password reset' : 'Member added'}</DialogTitle>
-          <DialogDescription>
-            {credentials?.workAddress
-              ? credentials.emailed
-                ? `Sent to ${credentials.email}. They sign in with ${credentials.workAddress}.`
-                : `Pass these on to ${credentials.email}. They sign in with ${credentials.workAddress}.`
-              : credentials?.emailed
-                ? `Sent to ${credentials?.email}. They will be asked to choose their own password the first time they sign in.`
-                : `Pass these on to ${credentials?.email}. They will be asked to choose their own password the next time they sign in.`}
-          </DialogDescription>
+          <DialogDescription>{credentialsSentence(credentials)}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-2">
-          <Label htmlFor="temporaryPassword">Temporary password</Label>
-          <div className="flex gap-2">
-            <Input id="temporaryPassword" readOnly value={credentials?.password ?? ''} className="font-mono" />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Copy password"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(credentials?.password ?? '');
-                  toast.success('Password copied.');
-                } catch {
-                  toast.error('Could not copy. Select it and copy it by hand.');
-                }
-              }}
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
-          </div>
-          <p className="text-sm text-destructive">
-            This will not be shown again. Copy it or download it before closing.
-          </p>
-          {!credentials?.emailed && !credentials?.reset && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {mailProblemText(credentials?.mailProblem)} Pass these on to them yourself.
-            </p>
+        <div className="space-y-4">
+          {credentials?.workAddress && (
+            <div className="space-y-2">
+              <Label htmlFor="credentialsWorkAddress">Work address</Label>
+              <div className="flex gap-2">
+                <Input id="credentialsWorkAddress" readOnly value={credentials.workAddress} className="font-mono" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Copy work address"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(credentials?.workAddress ?? '');
+                      toast.success('Work address copied.');
+                    } catch {
+                      toast.error('Could not copy. Select it and copy it by hand.');
+                    }
+                  }}
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
           )}
+          <div className="space-y-2">
+            <Label htmlFor="temporaryPassword">Temporary password</Label>
+            <div className="flex gap-2">
+              <Input id="temporaryPassword" readOnly value={credentials?.password ?? ''} className="font-mono" />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Copy password"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(credentials?.password ?? '');
+                    toast.success('Password copied.');
+                  } catch {
+                    toast.error('Could not copy. Select it and copy it by hand.');
+                  }
+                }}
+              >
+                <Copy className="h-4 w-4" />
+              </Button>
+            </div>
+            {credentials?.workAddress && credentials.emailed && !credentials.reset && (
+              <p className="text-sm text-muted-foreground">
+                Only if the link does not reach them: with it they sign in once and choose their own password.
+              </p>
+            )}
+            <p className="text-sm text-destructive">This will not be shown again. Copy it or download it before closing.</p>
+            {!credentials?.emailed && !credentials?.reset && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {mailProblemText(credentials?.mailProblem)}
+              </p>
+            )}
+          </div>
         </div>
         <DialogFooter className="gap-2 sm:justify-between">
           <Button variant="outline" onClick={downloadCredentials}>

@@ -1050,6 +1050,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 				h.SetLogger(logger)
 				h.SetWriteTimeout(serverWriteTimeout)
 			})
+			// An administrator asks for somebody's outside recovery email (mail stage 9).
+			auth.RegisterMemberRoutes(protected, authService)
 			chat.RegisterRoutes(protected, chatService)
 			calls.RegisterRoutes(protected, callsService)
 			files.RegisterRoutes(protected, filesService)

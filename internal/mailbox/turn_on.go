@@ -22,6 +22,9 @@ type Proposal struct {
 	Email     string    `json:"email"`
 	LocalPart string    `json:"localPart"`
 	Address   string    `json:"address"`
+	// NeedsRecovery says their email is on TeamUp Mail, so turning on waits
+	// for them to have a recovery email outside it (stage 9).
+	NeedsRecovery bool `json:"needsRecovery,omitempty"`
 }
 
 // Preview is POST /api/mail/admin/mailboxes/preview.
@@ -98,13 +101,23 @@ func propose(ctx context.Context, q mailsetup.Querier, orgID uuid.UUID, domain m
 	if err != nil {
 		return nil, nil, err
 	}
+	previous, err := previousOn(ctx, q, domain.Name)
+	if err != nil {
+		return nil, nil, err
+	}
 	// The earliest member keeps the plain address: asha.patel before asha.patel2.
 	used := map[string]bool{}
 	for i := range people {
 		uid := people[i].UserID
 		isTaken := func(l string) bool { return taken[l] || used[l] || IsRoleName(l) || someoneElse(emails[l], uid) }
-		// Somebody whose email is on the domain already keeps it.
-		if own := ownLocalPart(people[i].Email, domain.Name); own != "" && !isTaken(own) {
+		// Somebody whose email is on the domain already keeps it, and so does
+		// somebody who moved their email off it to give an outside recovery
+		// email before turning on.
+		own := ownLocalPart(people[i].Email, domain.Name)
+		if own == "" && previous[uid] != "" && CheckLocalPart(previous[uid]) == "" && !IsRoleName(previous[uid]) {
+			own = previous[uid]
+		}
+		if own != "" && !isTaken(own) {
 			used[own] = true
 			people[i].LocalPart = own
 			people[i].Address = own + "@" + domain.Name
@@ -165,26 +178,31 @@ func (s *Service) Preview(ctx context.Context, orgID uuid.UUID) (*Preview, error
 		if out.Needs, err = s.needs(ctx, orgID, false); err != nil {
 			return nil, err
 		}
+		_, who, err := recoveryNeeds(ctx, s.db, orgID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out.People {
+			out.People[i].NeedsRecovery = who[out.People[i].UserID]
+		}
 	}
 	return out, nil
 }
 
 // needs is what turning mailboxes on still waits for: the domain and the
-// engine (mail setup's), and the owner's recovery email outside TeamUp Mail,
-// so the owner can never be locked out (stage 9).
+// engine (mail setup's), and a recovery email outside TeamUp Mail for the
+// owner and for everybody whose email is on it, so nobody's way back in
+// depends on TeamUp Mail (stage 9).
 func (s *Service) needs(ctx context.Context, orgID uuid.UUID, fresh bool) ([]string, error) {
 	needs, err := s.setup.MailboxesNeeds(ctx, orgID, fresh)
 	if err != nil {
 		return nil, err
 	}
-	need, err := ownerNeed(ctx, s.db, orgID)
+	people, _, err := recoveryNeeds(ctx, s.db, orgID)
 	if err != nil {
 		return nil, err
 	}
-	if need != "" {
-		needs = append(needs, need)
-	}
-	return needs, nil
+	return append(needs, people...), nil
 }
 
 // Override is an address the administrator changed in the preview.
@@ -389,11 +407,13 @@ func (s *Service) ProvisionAsTx(ctx context.Context, tx pgx.Tx, orgID, userID uu
 	if !s.Installed() {
 		return nil, nil
 	}
-	settings, err := mailsetup.ReadSettings(ctx, tx, orgID)
-	if err != nil || !settings.MailboxesOn {
+	// Locked first, then read, so turning mailboxes on cannot pass between
+	// the two and leave this member without a mailbox.
+	if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
 		return nil, err
 	}
-	if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
+	settings, err := mailsetup.ReadSettings(ctx, tx, orgID)
+	if err != nil || !settings.MailboxesOn {
 		return nil, err
 	}
 	var name, email string
@@ -435,6 +455,11 @@ func (s *Service) ProvisionAsTx(ctx context.Context, tx pgx.Tx, orgID, userID uu
 		})
 	}
 	if err := s.makeMailbox(ctx, tx, orgID, uuid.Nil, userID, name, *primary, local); err != nil {
+		// The address went to somebody else in between: said against the
+		// field the dialog shows it under.
+		if apperrors.GetFields(err)[userID.String()] != "" {
+			return nil, apperrors.Field(apperrors.CodeConflict, "workLocalPart", SentenceTakenElsewhere(local+"@"+primary.Name))
+		}
 		return nil, err
 	}
 	if err := refreshPeopleTx(ctx, tx, orgID); err != nil {

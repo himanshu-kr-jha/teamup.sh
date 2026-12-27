@@ -12,7 +12,8 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { formatBytes } from '@/features/storage/storage';
 import { domainOf, localPartOf, mxSentence, turnOnLabel } from '../settings';
-import { needsText } from './checks';
+import { isRecoveryNeed, needsText } from './checks';
+import { RecoveryNeeds } from './RecoveryNeeds';
 import {
   MAIL_DOMAINS_KEY,
   MAILBOXES_KEY,
@@ -50,7 +51,8 @@ export function AddressField({
     <div className="min-w-0 space-y-1">
       <div
         className={cn(
-          'flex min-w-0 items-stretch overflow-hidden rounded-md border bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
+          // On a phone the domain goes under the box, so the box keeps its width.
+          'flex min-w-0 flex-col items-stretch overflow-hidden rounded-md border bg-background ring-offset-background focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 sm:flex-row',
           error ? 'border-destructive' : 'border-input'
         )}
       >
@@ -68,7 +70,7 @@ export function AddressField({
           placeholder={placeholder}
           className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
         />
-        <span className="flex max-w-[60%] shrink-0 items-center break-all border-l border-input bg-muted px-3 py-1 text-sm text-muted-foreground">
+        <span className="flex items-center border-t border-input bg-muted px-3 py-1 text-sm text-muted-foreground [overflow-wrap:anywhere] sm:max-w-[60%] sm:shrink-0 sm:border-l sm:border-t-0">
           {domain}
         </span>
       </div>
@@ -121,7 +123,12 @@ function TurnOn({ settings }: { settings: MailSettings }) {
   const [busy, setBusy] = useState<null | 'preview' | 'turn-on'>(null);
   const baseId = useId();
   const needsId = `${baseId}-needs`;
-  const needs = needsText(preview ? preview.needs : settings.mailboxesNeeds);
+  const allNeeds = (preview ? preview.needs : settings.mailboxesNeeds) ?? [];
+  const needs = needsText(allNeeds);
+  // People who need an outside recovery email (stage 9) are listed with how
+  // to fix it; the preview may still be opened to see whose rows they are.
+  const recoveryNeeds = allNeeds.filter(isRecoveryNeed);
+  const otherNeeds = allNeeds.filter((n) => !isRecoveryNeed(n));
 
   const load = async () => {
     setBusy('preview');
@@ -174,13 +181,14 @@ function TurnOn({ settings }: { settings: MailSettings }) {
           {needs}
         </p>
       )}
+      {recoveryNeeds.length > 0 && <RecoveryNeeds needs={recoveryNeeds} />}
       {!preview ? (
         // The server refuses to turn mailboxes on while anything is missing, so
         // the button says so by being disabled, with what it needs as its
         // description (found on the first real install, 27 December 2026).
         <Button
           size="sm"
-          disabled={busy !== null || needs !== ''}
+          disabled={busy !== null || otherNeeds.length > 0}
           aria-describedby={needs ? needsId : undefined}
           onClick={() => void load()}
         >
@@ -205,7 +213,12 @@ function TurnOn({ settings }: { settings: MailSettings }) {
                 >
                   <div className="min-w-0 sm:pt-1">
                     <p className="truncate font-medium">{p.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{p.email}</p>
+                    <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.email}</p>
+                    {p.needsRecovery && (
+                      <p data-testid="needs-recovery" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                        Needs a recovery email outside TeamUp Mail
+                      </p>
+                    )}
                   </div>
                   <AddressField
                     id={fieldId}
@@ -268,7 +281,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
   const domains = useQuery({ queryKey: MAIL_DOMAINS_KEY, queryFn: async () => (await mailAdminApi.domains()).data.domains });
   const list = useQuery({
     queryKey: [...MAILBOXES_KEY, q],
-    queryFn: async () => (await mailAdminApi.mailboxes(q)).data.mailboxes,
+    queryFn: async () => (await mailAdminApi.mailboxes(q)).data,
     placeholderData: keepPreviousData,
   });
   const primary = domains.data?.find((d) => d.primary);
@@ -298,12 +311,24 @@ function PeopleList({ settings }: { settings: MailSettings }) {
       </div>
       {list.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
       {list.isError && <p className="text-sm text-destructive">{apiErrorMessage(list.error, 'Could not load the mailboxes.')}</p>}
-      {list.data?.length === 0 && (
+      {(list.data?.notTold?.length ?? 0) > 0 && (
+        <div data-testid="not-told" role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
+          <p>These people could not be emailed where they sign in now. Tell them yourself:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {list.data!.notTold!.map((n) => (
+              <li key={n.userId} className="[overflow-wrap:anywhere]">
+                {n.name}: sign in with <span className="font-medium">{n.address}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {list.data?.mailboxes.length === 0 && (
         <p className="text-sm text-muted-foreground">{q ? `Nobody matches "${q}".` : 'No mailboxes yet.'}</p>
       )}
-      {list.data && list.data.length > 0 && (
+      {list.data && list.data.mailboxes.length > 0 && (
         <ul className="space-y-2" aria-label="Mailboxes">
-          {list.data.map((m) => (
+          {list.data.mailboxes.map((m) => (
             <li
               key={m.id}
               data-testid="mailbox-row"

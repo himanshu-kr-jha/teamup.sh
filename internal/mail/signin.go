@@ -54,26 +54,26 @@ func hours(d time.Duration) string {
 	return fmt.Sprintf("%d hours", n)
 }
 
+// The messages below keep each paragraph on one line, so every mail program
+// wraps it to its own width, and say "sign in to TeamUp with" the same way.
+
 // WorkWelcomeMessage is what a member added while mailboxes are on receives
 // at their personal email: their account is ready, the work address they
 // sign in with, and a link to choose their password. No password is in it.
 func (s *Service) WorkWelcomeMessage(orgName, name, personal, work, token string, validFor time.Duration) Message {
 	body := fmt.Sprintf(`Hello %s,
 
-Your account at %s on TeamUp is ready: a private workspace your organization
-runs itself for chat, calls, meetings, mail and work tracking.
+Your account at %s on TeamUp is ready: a private workspace your organization runs itself for chat, calls, meetings, mail and work tracking.
 
-Sign in with %s
+Sign in to TeamUp with %s
 
 That is your work address, and your mailbox too. Choose your password here:
 
-  %s
+%s
 
-The link works once, for the next %s. If it has run out, use "Forgot
-password?" on the sign-in page with your work address: the new link comes
-to this address, which stays your recovery email.
+The link works once, for the next %s. If it has run out, use "Forgot password?" on the sign-in page with your work address: the new link comes to this address, which stays your recovery email.
 
-Sign in here:  %s
+Sign in here: %s
 
 If you were not expecting this, tell whoever runs %s.
 `, name, orgName, work, s.link("/reset-password#token="+token), days(validFor), s.link("/login"), orgName)
@@ -100,15 +100,14 @@ func (s *Service) SignInChangedMessage(orgName, name, personal, work, old string
 From now on, sign in to TeamUp with %s
 Your password is the same.
 
-Password reset links still come to this address, %s, which is your
-recovery email.
+Password reset links still come to this address, %s, which is your recovery email.
 
-Sign in here:  %s
+Sign in here: %s
 `, name, why, work, personal, s.link("/login"))
 
 	return Message{
 		To:      personal,
-		Subject: fmt.Sprintf("Sign in to %s with %s", orgName, work),
+		Subject: fmt.Sprintf("Sign in to %s on TeamUp with %s", orgName, work),
 		Body:    body,
 	}
 }
@@ -118,60 +117,91 @@ Sign in here:  %s
 func (s *Service) SignInBackMessage(orgName, name, personal, work string) Message {
 	body := fmt.Sprintf(`Hello %s,
 
-%s has turned off TeamUp Mail's mailboxes, so %s is no longer
-your sign-in address.
+%s has turned off TeamUp Mail's mailboxes, so %s is no longer your sign-in address.
 
-From now on, sign in to TeamUp with this address, %s
+From now on, sign in to TeamUp with %s
 Your password is the same.
 
-Sign in here:  %s
+Sign in here: %s
 `, name, orgName, work, personal, s.link("/login"))
 
 	return Message{
 		To:      personal,
-		Subject: fmt.Sprintf("Sign in to %s with %s", orgName, personal),
+		Subject: fmt.Sprintf("Sign in to %s on TeamUp with %s", orgName, personal),
 		Body:    body,
 	}
 }
 
 // RecoveryConfirmMessage carries the link that makes newEmail somebody's
-// recovery email. The token is in the fragment, as a reset link's is.
-func (s *Service) RecoveryConfirmMessage(orgName, name, newEmail, token string, validFor time.Duration) Message {
+// recovery email; signInToo says it is their sign-in address as well. The
+// token is in the fragment, as a reset link's is.
+func (s *Service) RecoveryConfirmMessage(orgName, name, newEmail, token string, validFor time.Duration, signInToo bool) Message {
+	what := fmt.Sprintf("You asked to make this address the recovery email of your %s account on TeamUp, where password reset links go.", orgName)
+	if signInToo {
+		what = fmt.Sprintf("You asked to make this address the email of your %s account on TeamUp. Once you open the link, you sign in to TeamUp with %s, and password reset links come here.", orgName, newEmail)
+	}
 	body := fmt.Sprintf(`Hello %s,
 
-You asked to make this address the recovery email of your %s account
-on TeamUp, where password reset links go. To do that, open:
+%s To do that, open:
 
-  %s
+%s
 
-The link works once, for the next %s. Until it is opened, nothing changes.
+The link works once, for the next %s. Until it is opened, nothing changes. Opening it signs you out everywhere else.
 
 If you did not ask for this, ignore this message.
-`, name, orgName, s.link("/confirm-email#token="+token), hours(validFor))
+`, name, what, s.link("/confirm-email#token="+token), hours(validFor))
 
 	return Message{
 		To:      newEmail,
-		Subject: fmt.Sprintf("Confirm your recovery email for %s", orgName),
+		Subject: fmt.Sprintf("Confirm your recovery email for %s on TeamUp", orgName),
+		Body:    body,
+	}
+}
+
+// RecoveryRequestedMessage tells the old recovery email, as soon as a change
+// is asked for, where it would go (masked) and how to stop it.
+func (s *Service) RecoveryRequestedMessage(orgName, name, oldEmail, newMasked, cancelToken string, signInToo bool) Message {
+	what := "recovery email, where password reset links go"
+	if signInToo {
+		what = "email, which you sign in to TeamUp with and where password reset links go"
+	}
+	body := fmt.Sprintf(`Hello %s,
+
+Somebody asked to change the %s of your %s account on TeamUp to %s. Nothing changes until a link sent there is opened.
+
+If this was not you, stop it here:
+
+%s
+
+Then tell whoever runs %s.
+`, name, what, orgName, newMasked, s.link("/confirm-email#cancel="+cancelToken), orgName)
+
+	return Message{
+		To:      oldEmail,
+		Subject: fmt.Sprintf("Your recovery email for %s on TeamUp is being changed", orgName),
 		Body:    body,
 	}
 }
 
 // RecoveryChangedMessage tells the old recovery email that it is one no
-// longer, so a change somebody else made does not go unnoticed.
-func (s *Service) RecoveryChangedMessage(orgName, name, oldEmail, newEmail string) Message {
+// longer, naming the new one only masked.
+func (s *Service) RecoveryChangedMessage(orgName, name, oldEmail, newMasked string, signInToo bool) Message {
+	what := fmt.Sprintf("The recovery email of your %s account on TeamUp was just changed to %s. Password reset links go there from now on, not to this address.", orgName, newMasked)
+	if signInToo {
+		what = fmt.Sprintf("The email of your %s account on TeamUp was just changed to %s. You now sign in to TeamUp with it, and password reset links go there, not to this address.", orgName, newMasked)
+	}
 	body := fmt.Sprintf(`Hello %s,
 
-The recovery email of your %s account on TeamUp was just changed to
-%s. Password reset links go there from now on, not to this address.
+%s
 
 If that was you, there is nothing to do.
 
 If it was not you, tell whoever runs %s straight away.
-`, name, orgName, newEmail, orgName)
+`, name, what, orgName)
 
 	return Message{
 		To:      oldEmail,
-		Subject: fmt.Sprintf("Your %s recovery email was changed", orgName),
+		Subject: fmt.Sprintf("Your recovery email for %s on TeamUp was changed", orgName),
 		Body:    body,
 	}
 }

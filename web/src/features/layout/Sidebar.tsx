@@ -2,6 +2,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { CalendarDays, Mail, MessageSquare, Video, SquareCheckBig, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
 import { useUIStore } from '@/shared/store';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 import { readsNotes } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
 import { useOrganizationAccess } from './useOrganizationAccess';
@@ -149,7 +150,9 @@ export function Sidebar() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium truncate">{user.name}</p>
-                <p className="text-xs text-muted-foreground truncate">{user.signInEmail || user.email}</p>
+                <p className="text-xs text-muted-foreground">
+                  <EmailAddress value={user.signInEmail || user.email} />
+                </p>
               </div>
             </div>
           </div>

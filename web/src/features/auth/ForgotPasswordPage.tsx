@@ -54,8 +54,9 @@ export function ForgotPasswordPage() {
               </div>
               <CardTitle>Check your email</CardTitle>
               <CardDescription>
-                If there is an account at <span className="font-medium text-foreground">{sentTo}</span>, a link to
-                choose a new password is on its way. It works once, for 30 minutes.
+                If there is an account at <span className="font-medium text-foreground [overflow-wrap:anywhere]">{sentTo}</span>, a link
+                to choose a new password is on its way to the email on that account (with a work address, that is your recovery
+                email, not your work mailbox). It works once, for 30 minutes.
               </CardDescription>
             </>
           ) : (

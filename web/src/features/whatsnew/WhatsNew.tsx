@@ -9,6 +9,7 @@ import { useAuthStore } from '@/shared/store/authStore';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useActiveCall } from '@/features/calls/ActiveCallProvider';
 import { cn } from '@/shared/utils/cn';
+import { can, type PermissionKey } from '@/shared/permissions';
 import { LATEST, RELEASES, unseen, type Area, type Change, type Release } from './releases';
 
 const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
@@ -43,7 +44,10 @@ function useMarkSeen() {
 }
 
 function ChangeItem({ change, onGo }: { change: Change; onGo?: () => void }) {
+  const user = useAuthStore((s) => s.user);
   const area = AREAS[change.area];
+  // A change for administrators, with its link to their screen, is theirs only.
+  if (change.permission && !can(user, change.permission as PermissionKey)) return null;
   return (
     <li className="flex gap-3" data-testid="whats-new-change">
       <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', area.tone)} title={area.label}>

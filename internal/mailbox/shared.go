@@ -141,6 +141,12 @@ func (s *Service) MakeShared(ctx context.Context, orgID, actor uuid.UUID, in Sha
 			e.Details = map[string]any{"reserved": reserved}
 			return e
 		}
+		// Nor anybody's email (stage 9): their reset links would reach this inbox.
+		if sentence, err := emailClash(ctx, tx, orgID, uuid.Nil, address); err != nil {
+			return err
+		} else if sentence != "" {
+			return apperrors.Field(apperrors.CodeConflict, "localPart", sentence)
+		}
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO mailboxes (org_id, kind, name) VALUES ($1, 'shared', $2) RETURNING id`, orgID, name).Scan(&id); err != nil {
 			return err

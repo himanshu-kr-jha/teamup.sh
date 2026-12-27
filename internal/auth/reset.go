@@ -287,6 +287,12 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	// A change of recovery email asked for before is no longer wanted on
+	// trust: whoever reset the password asks again (mail stage 9).
+	if _, err := tx.Exec(ctx,
+		`UPDATE recovery_email_changes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("retire recovery links: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
@@ -294,6 +300,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 	s.sessionsEnded(userID.String())
 	// The wrong guesses before somebody remembered they had forgotten no longer count.
 	s.clearFailures(ctx, email)
+	s.clearAccountFailures(ctx, userID)
 	s.resetLog().Info().Str("user_id", userID.String()).Msg("password reset with an emailed link")
 
 	if s.resetMailer != nil {
@@ -308,8 +315,13 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 }
 
 // retireResetLinks makes somebody's outstanding links worthless, when their
-// password changes some other way.
+// password changes some other way: reset links, and links to change their
+// recovery email (mail stage 9).
 func (s *Service) retireResetLinks(ctx context.Context, userID uuid.UUID) error {
+	if _, err := s.db.Exec(ctx,
+		`UPDATE recovery_email_changes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(ctx,
 		`UPDATE password_resets SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID)
 	return err

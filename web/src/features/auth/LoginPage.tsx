@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { api } from '@/shared/api/client';
 import { useAuthStore } from '@/shared/store/authStore';
 import { safeNext } from './nextPath';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -99,23 +100,36 @@ export function LoginPage() {
             )}
             {error && (
               <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                  <CircleExclamationPoint className="h-4 w-4 shrink-0" />
-                  <span className="min-w-0 break-words">{error}</span>
+                <div className="flex items-start gap-2 text-sm text-destructive" role="alert">
+                  <CircleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" />
+                  {useInstead ? (
+                    // The address on a line of its own, broken only at its @
+                    // if it must be: it is what they are to type.
+                    <span className="min-w-0">
+                      <span>Sign in with </span>
+                      <span className="block font-medium">
+                        <EmailAddress value={useInstead} />.
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 break-words">{error}</span>
+                  )}
                 </div>
                 {useInstead && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-auto max-w-full whitespace-normal break-all py-1.5 text-left"
+                    className="h-auto w-full max-w-full justify-start whitespace-normal py-1.5 text-left"
                     onClick={() => {
                       setEmail(useInstead);
                       setError('');
                       setUseInstead('');
                     }}
                   >
-                    Use {useInstead}
+                    <span className="min-w-0">
+                      Use <EmailAddress value={useInstead} />
+                    </span>
                   </Button>
                 )}
               </div>

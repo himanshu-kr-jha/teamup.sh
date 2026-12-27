@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +46,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/password/reset", h.ResetPassword)
 	// The link that makes a new recovery email, opened on any device (mail stage 9).
 	rg.POST("/recovery-email/confirm", h.ConfirmRecoveryEmail)
+	rg.POST("/recovery-email/cancel", h.CancelRecoveryEmail)
 
 	// Protected routes (require auth)
 	protected := rg.Group("/")
@@ -87,20 +87,22 @@ func (h *Handler) LoginWithPassword(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
-	// Wrong passwords count against the account whichever of its addresses
-	// was typed, so moving between them does not double the guesses.
-	other := !strings.EqualFold(strings.TrimSpace(req.Email), user.Email)
-	if other && h.service.tooManyFailures(ctx, user.Email) {
-		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many wrong passwords for this account; try again in 15 minutes"})
+	// Wrong passwords count against the account, by its id, as well as
+	// against the address typed, so moving between its two addresses does
+	// not double the guesses. A locked account answers as a wrong password
+	// does, in the same time and without counting, so the lock says nothing
+	// about which addresses belong together (mail stage 9).
+	if h.service.tooManyAccountFailures(ctx, user.ID) {
+		spendCompareTime(req.Password)
+		h.logger.Info().Str("user_id", user.ID.String()).Msg("sign-in refused: too many wrong passwords for this account")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
 
 	// Verify password
 	if err := h.service.VerifyPassword(user, req.Password); err != nil {
 		h.service.recordFailure(ctx, req.Email)
-		if other {
-			h.service.recordFailure(ctx, user.Email)
-		}
+		h.service.recordAccountFailure(ctx, user.ID)
 		h.logger.Info().Str("user_id", user.ID.String()).Msg("sign-in refused: wrong password")
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
@@ -113,9 +115,7 @@ func (h *Handler) LoginWithPassword(c *gin.Context) {
 		return
 	}
 	h.service.clearFailures(ctx, req.Email)
-	if other {
-		h.service.clearFailures(ctx, user.Email)
-	}
+	h.service.clearAccountFailures(ctx, user.ID)
 
 	// Generate token pair
 	sessionID := uuid.New().String()

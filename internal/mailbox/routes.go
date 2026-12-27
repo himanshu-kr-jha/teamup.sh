@@ -159,7 +159,13 @@ func (h *handler) mailboxes(c *gin.Context) {
 		httpx.Error(c, err, "Could not load the mailboxes.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"mailboxes": out})
+	// Who could not be told where they sign in now (stage 9).
+	notTold, err := h.s.NotToldPeople(c.Request.Context(), org)
+	if err != nil {
+		httpx.Error(c, err, "Could not load the mailboxes.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"mailboxes": out, "notTold": notTold})
 }
 
 func (h *handler) addresses(c *gin.Context) {

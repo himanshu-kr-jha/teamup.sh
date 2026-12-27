@@ -117,6 +117,12 @@ func (s *Service) claim(ctx context.Context, tx pgx.Tx, orgID, actor uuid.UUID, 
 		e.Details = map[string]any{"reserved": reserved}
 		return uuid.Nil, "", domain, e
 	}
+	// Nor anybody's email (stage 9): their reset links would reach it.
+	if sentence, err := emailClash(ctx, tx, orgID, uuid.Nil, address); err != nil {
+		return uuid.Nil, "", domain, err
+	} else if sentence != "" {
+		return uuid.Nil, "", domain, apperrors.Field(apperrors.CodeConflict, "localPart", sentence)
+	}
 	var id uuid.UUID
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO mail_addresses (org_id, domain_id, local_part, address, kind, mailbox_id, created_by)

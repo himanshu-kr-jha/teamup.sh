@@ -25,13 +25,16 @@ export function useNewMemberAddress(name: string, enabled: boolean) {
     const t = window.setTimeout(() => setSettled(name.trim()), 250);
     return () => window.clearTimeout(t);
   }, [name]);
-  return useQuery({
+  const query = useQuery({
     queryKey: ['new-member-address', settled],
     queryFn: async () => (await api.post<NewMemberAddress>('/mail/new-member-address', { name: settled })).data,
     enabled,
     placeholderData: (previous) => previous,
     retry: false,
   });
+  // settled is the name the answer is for: until it is the name as typed,
+  // the address shown may be for a name half typed.
+  return { ...query, settled };
 }
 
 /**
@@ -40,10 +43,13 @@ export function useNewMemberAddress(name: string, enabled: boolean) {
  */
 export function WorkAddressField({
   domain,
+  named,
   value,
   onChange,
 }: {
   domain: string;
+  /** Whether a name is typed yet, from which the address is proposed. */
+  named: boolean;
   value: string;
   onChange: (value: string) => void;
 }) {
@@ -55,7 +61,8 @@ export function WorkAddressField({
   return (
     <div className="space-y-2">
       <Label htmlFor="memberWorkAddress">Work address</Label>
-      <div className="flex min-w-0 items-center gap-2">
+      {/* The domain goes under the box on a phone, so the box keeps its width. */}
+      <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
         <Input
           id="memberWorkAddress"
           className="min-w-0 flex-1"
@@ -70,12 +77,14 @@ export function WorkAddressField({
             onChange(e.target.value);
           }}
         />
-        <span data-testid="work-address-domain" className="min-w-0 shrink break-all text-sm text-muted-foreground">
+        <span data-testid="work-address-domain" className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
           @{domain}
         </span>
       </div>
       <p id="memberWorkAddress-hint" className="text-xs text-muted-foreground">
-        They sign in with this. Their welcome goes to their personal email.
+        {named
+          ? 'They sign in with this. Their welcome goes to their personal email.'
+          : 'A work address is proposed from the name.'}
       </p>
       {message && (
         <p id="memberWorkAddress-error" className="break-words text-sm text-destructive">

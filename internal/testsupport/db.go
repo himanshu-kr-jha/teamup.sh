@@ -42,7 +42,7 @@ const EnvDatabaseURL = "TEAMUP_TEST_DATABASE_URL"
 // CASCADE handles ordering itself, but naming them explicitly keeps schema
 // migrations honest: a new table holding state has to be added here.
 var tablesToClean = []string{
-	"attendance_reviews", "recovery_email_changes", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
+	"attendance_reviews", "recovery_email_changes", "previous_sign_in_emails", "sign_in_notices", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
 	"mail_access_sessions", "mail_calendar_invites", "mail_list_people", "mail_lists", "mail_inbox_watchers", "mail_handled", "mail_inbox_grants", "mail_out_of_office",
 	"mail_sends", "mail_usage", "mail_app_passwords", "mail_addresses", "mailboxes", "mail_trusted_senders", "mail_notify_prefs",
 	"mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",

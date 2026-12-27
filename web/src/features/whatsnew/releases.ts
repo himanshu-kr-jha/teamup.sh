@@ -14,6 +14,8 @@ export interface Change {
   body: string;
   /** Where to try it, if there is one place. */
   link?: string;
+  /** Shown only to people who may do it, such as members.manage for adding members. */
+  permission?: string;
 }
 
 export interface Release {
@@ -39,6 +41,7 @@ export const RELEASES: Release[] = [
       {
         area: 'mail',
         title: 'New members get their work address at once',
+        permission: 'members.manage',
         body: 'With mailboxes on, Add member asks for the person\'s personal email and proposes their work address from their name, which you can edit before saving. Their mailbox is made with their account, and their welcome goes to their personal email with the address to sign in with and a link to choose their password.',
         link: '/organization',
       },

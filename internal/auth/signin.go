@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // Signing in with the work address (mail stage 9, .scratch/mail/spec.md
@@ -54,6 +56,23 @@ func (s *Service) findSignIn(ctx context.Context, typed string) (*User, string, 
 		return nil, "", fmt.Errorf("find the work address: %w", err)
 	}
 	user, err := s.GetUserByEmail(ctx, address)
+	if errors.Is(err, apperrors.ErrNotFound) {
+		// An email somebody without a mailbox signed in with until they
+		// changed it, for 30 days: it names the new one.
+		var prev uuid.UUID
+		perr := s.db.QueryRow(ctx, `
+			SELECT user_id FROM previous_sign_in_emails WHERE email = $1 AND until > NOW()
+			ORDER BY created_at DESC LIMIT 1`, address).Scan(&prev)
+		if perr == nil {
+			if user, err = s.getUser(ctx, prev); err != nil {
+				return nil, "", err
+			}
+			return user, user.SignInEmail, nil
+		}
+		if !errors.Is(perr, pgx.ErrNoRows) {
+			return nil, "", fmt.Errorf("find an old sign-in email: %w", perr)
+		}
+	}
 	if err != nil {
 		return nil, "", err
 	}
