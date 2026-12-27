@@ -118,13 +118,28 @@ func (c *Client) Apply(ctx context.Context, d Declaration) (ApplyResult, error) 
 		{"x:DataRetention", map[string]any{"expungeTrashAfter": int64(d.JunkDays) * day}},
 		{"x:SpamSettings", map[string]any{"enable": true}},
 	}
-	// The engine takes a host name only together with a default domain, so
-	// both wait until the organization has a domain in the engine.
+	// The certificate object can be made at once, but the engine validates
+	// the whole x:SystemSettings singleton and takes a host name only together
+	// with a default domain. So the host name, the default domain and the
+	// default certificate are one patch, which waits until the organization
+	// has a domain in the engine.
+	certID := ""
+	if d.CertFile != "" && d.KeyFile != "" {
+		id, err := c.applyCertificate(ctx, d, changed)
+		if err != nil {
+			return res, err
+		}
+		certID = id
+	}
 	if d.Hostname != "" && d.DefaultDomainID != "" {
+		want := map[string]any{"defaultHostname": d.Hostname, "defaultDomainId": d.DefaultDomainID}
+		if certID != "" {
+			want["defaultCertificateId"] = certID
+		}
 		singletons = append(singletons, struct {
 			typ  string
 			want map[string]any
-		}{"x:SystemSettings", map[string]any{"defaultHostname": d.Hostname, "defaultDomainId": d.DefaultDomainID}})
+		}{"x:SystemSettings", want})
 	}
 	for _, s := range singletons {
 		have, err := c.Singleton(ctx, s.typ)
@@ -153,11 +168,6 @@ func (c *Client) Apply(ctx context.Context, d Declaration) (ApplyResult, error) 
 	}
 	if d.EventsURL != "" {
 		if err := c.applyWebhook(ctx, d, changed); err != nil {
-			return res, err
-		}
-	}
-	if d.CertFile != "" && d.KeyFile != "" {
-		if err := c.applyCertificate(ctx, d, changed); err != nil {
 			return res, err
 		}
 	}
@@ -335,13 +345,14 @@ func (c *Client) applyWebhook(ctx context.Context, d Declaration, changed func(s
 
 // applyCertificate points the engine at the mail host's certificate, read
 // from files the certificate's renewal copies to the engine (docs,
-// "Installing TeamUp Mail").
-func (c *Client) applyCertificate(ctx context.Context, d Declaration, changed func(string)) error {
+// "Installing TeamUp Mail"). It makes or updates the certificate object and
+// answers its id; Apply sets it as the default together with the host name.
+func (c *Client) applyCertificate(ctx context.Context, d Declaration, changed func(string)) (string, error) {
 	cert := map[string]any{"@type": "File", "filePath": d.CertFile}
 	key := map[string]any{"@type": "File", "filePath": d.KeyFile}
 	var list []map[string]any
 	if err := c.getInto(ctx, "x:Certificate", map[string]any{"ids": nil}, &list); err != nil {
-		return fmt.Errorf("read the certificates: %w", err)
+		return "", fmt.Errorf("read the certificates: %w", err)
 	}
 	id := ""
 	for _, have := range list {
@@ -350,7 +361,7 @@ func (c *Client) applyCertificate(ctx context.Context, d Declaration, changed fu
 			if !same(have["privateKey"], key) {
 				changed("x:Certificate")
 				if err := c.update(ctx, "x:Certificate", id, map[string]any{"privateKey": key}); err != nil {
-					return err
+					return "", err
 				}
 			}
 		}
@@ -359,19 +370,11 @@ func (c *Client) applyCertificate(ctx context.Context, d Declaration, changed fu
 		changed("x:Certificate")
 		made, _, err := c.create(ctx, "x:Certificate", map[string]any{"certificate": cert, "privateKey": key}, "")
 		if err != nil {
-			return fmt.Errorf("add the mail host's certificate: %w", err)
+			return "", fmt.Errorf("add the mail host's certificate: %w", err)
 		}
 		id = made
 	}
-	sys, err := c.Singleton(ctx, "x:SystemSettings")
-	if err != nil {
-		return err
-	}
-	if fmt.Sprint(sys["defaultCertificateId"]) != id {
-		changed("x:SystemSettings.defaultCertificateId")
-		return c.update(ctx, "x:SystemSettings", "singleton", map[string]any{"defaultCertificateId": id})
-	}
-	return nil
+	return id, nil
 }
 
 // applyBlobStore moves the engine's blobs to the declared bucket: from its
