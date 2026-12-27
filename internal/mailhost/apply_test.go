@@ -3,6 +3,7 @@ package mailhost_test
 // MD-16: Apply is idempotent and puts back a setting changed by hand.
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/teamup/teamup/internal/mailhost"
@@ -87,6 +88,131 @@ func TestApplyPutsBackAHandChange(t *testing.T) {
 		auth, _ := c.Singleton(ctx(t), "x:Authentication")
 		if got, _ := auth["maxAppPasswords"].(float64); got != 10 {
 			t.Errorf("MD-16: ten app passwords again: %v", auth["maxAppPasswords"])
+		}
+	})
+}
+
+// Found on the first real install (27 December 2026): a Google Calendar
+// invitation to test.aadyagreentech.com went to Junk because the engine's
+// URL checks counted the recipient's own, newly registered domain as fresh
+// (the engine looks at the registrable domain of each link), and the guest's
+// address in the subject scored 3. Apply trusts the registrable domain of
+// every domain of the server, and scores the address in the subject as a
+// hint only.
+func TestTrustedDomainIsTheRegistrableOne(t *testing.T) {
+	for in, want := range map[string]string{
+		"test.aadyagreentech.com": "aadyagreentech.com",
+		"Cognecto.com.":           "cognecto.com",
+		"mail.example.co.in":      "example.co.in",
+		"example.co.in":           "example.co.in",
+		"a.b.t1234abcd.test":      "t1234abcd.test",
+	} {
+		if got := mailhost.TrustedDomain(in); got != want {
+			t.Errorf("TrustedDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := mailhost.TrustedDomain("co.in"); got != "" {
+		t.Errorf("a public suffix alone is trusted as nothing, not %q", got)
+	}
+}
+
+func TestApplyTrustsOwnDomainsAndScoresTheSubjectAddressLow(t *testing.T) {
+	c := mailtest.Engine(t)
+	mailtest.WithServerSettings(t, c, func() {
+		own := mailtest.Name()
+		other := mailtest.Name()
+		d := declaration()
+		d.LocalDomains = []string{"mail." + own, other}
+		if _, err := c.Apply(ctx(t), d); err != nil {
+			t.Fatalf("Apply: %v", err)
+		}
+		trusted, err := c.TrustedDomains(ctx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{own, other} {
+			if _, ok := trusted[want]; !ok {
+				t.Errorf("the spam filter trusts %s, the registrable domain of a domain of the server", want)
+			}
+		}
+		if _, ok := trusted["mail."+own]; ok {
+			t.Error("only the registrable domain is listed: the engine looks links up by it")
+		}
+		score, ok, err := c.SpamScore(ctx(t), "RCPT_IN_SUBJECT")
+		if err != nil || !ok {
+			t.Fatalf("the engine has a score for RCPT_IN_SUBJECT: %v %v", ok, err)
+		}
+		if score != mailhost.DefaultSpamScores["RCPT_IN_SUBJECT"] || score > 1 {
+			t.Errorf("the recipient's address in the subject scores %v, a hint only", score)
+		}
+		again, err := c.Apply(ctx(t), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(again.Changed) != 0 {
+			t.Errorf("MD-16: a second run changes nothing: %+v", again.Changed)
+		}
+		// A score changed by hand is put back.
+		if err := c.SetSpamScore(ctx(t), "RCPT_IN_SUBJECT", 3); err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.Apply(ctx(t), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Changed) != 1 || res.Changed[0] != "x:SpamTag.RCPT_IN_SUBJECT" {
+			t.Errorf("MD-16: the hand change alone is put back: %+v", res.Changed)
+		}
+		if score, _, _ := c.SpamScore(ctx(t), "RCPT_IN_SUBJECT"); score != mailhost.DefaultSpamScores["RCPT_IN_SUBJECT"] {
+			t.Errorf("the score is back: %v", score)
+		}
+	})
+}
+
+// Found on the first real install: the engine asked DNS blocklists through
+// a public resolver, which they refuse (DBL_BLOCKED_OPENRESOLVER,
+// DNSWL_BLOCKED), so they did nothing. A declared resolver, the server's own
+// (docs/DEPLOYMENT.md, "Installing TeamUp Mail"), is what the engine asks;
+// none declared leaves the engine's own.
+func TestApplyPointsTheEngineAtTheDeclaredResolver(t *testing.T) {
+	c := mailtest.Engine(t)
+	mailtest.WithServerSettings(t, c, func() {
+		before, err := c.Singleton(ctx(t), "x:DnsResolver")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Apply(ctx(t), declaration()); err != nil {
+			t.Fatal(err)
+		}
+		if have, _ := c.Singleton(ctx(t), "x:DnsResolver"); have["@type"] != before["@type"] {
+			t.Errorf("no resolver declared leaves the engine's own: %v, was %v", have, before)
+		}
+		// Docker's own resolver inside the test engine's container, so the
+		// engine still finds Mailpit while the test runs.
+		d := declaration()
+		d.DNSResolver = "127.0.0.11"
+		res, err := c.Apply(ctx(t), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(res.Changed, "x:DnsResolver") {
+			t.Errorf("the resolver is a change: %+v", res.Changed)
+		}
+		have, err := c.Singleton(ctx(t), "x:DnsResolver")
+		if err != nil {
+			t.Fatal(err)
+		}
+		servers, _ := have["servers"].(map[string]any)
+		first, _ := servers["0"].(map[string]any)
+		if have["@type"] != "Custom" || len(servers) != 1 || first["address"] != "127.0.0.11" || first["protocol"] != "udp" || first["port"] != float64(53) {
+			t.Errorf("the engine asks the declared resolver alone: %v", have)
+		}
+		if again, err := c.Apply(ctx(t), d); err != nil || slices.Contains(again.Changed, "x:DnsResolver") {
+			t.Errorf("MD-16: a second run leaves it: %+v %v", again.Changed, err)
+		}
+		d.DNSResolver = "127.0.0.11:53"
+		if again, err := c.Apply(ctx(t), d); err != nil || slices.Contains(again.Changed, "x:DnsResolver") {
+			t.Errorf("an address with port 53 is the same resolver: %+v %v", again.Changed, err)
 		}
 	})
 }

@@ -143,7 +143,8 @@ var collections = []string{"x:WebHook", "x:MtaInboundThrottle", "x:MtaRoute", "x
 
 // WithServerSettings runs fn holding the lock on the engine's server-wide
 // settings, and puts them back afterwards: the singletons Apply and SetRelay
-// change, and any webhook, throttle, route or certificate fn made.
+// change, the engine's DNS resolver and the spam scores Apply declares, and
+// any webhook, throttle, route, certificate or trusted domain fn made.
 //
 // The lock is a Postgres advisory lock on the test server's maintenance
 // database, which every test package shares (each package's own database
@@ -165,6 +166,22 @@ func WithServerSettings(t testing.TB, c *mailhost.Client, fn func()) {
 			keep[f] = have[f]
 		}
 		saved[typ] = keep
+	}
+	resolver, err := c.Singleton(ctx, "x:DnsResolver")
+	if err != nil {
+		t.Fatalf("read the engine's resolver: %v", err)
+	}
+	scores := map[string]float64{}
+	for tag := range mailhost.DefaultSpamScores {
+		if score, ok, err := c.SpamScore(ctx, tag); err != nil {
+			t.Fatalf("read the score of %s: %v", tag, err)
+		} else if ok {
+			scores[tag] = score
+		}
+	}
+	trusted, err := c.TrustedDomains(ctx)
+	if err != nil {
+		t.Fatalf("read the trusted domains: %v", err)
 	}
 	before := map[string]map[string]bool{}
 	for _, typ := range collections {
@@ -200,6 +217,27 @@ func WithServerSettings(t testing.TB, c *mailhost.Client, fn func()) {
 			}
 			if err := c.Destroy(ctx, typ, made); err != nil {
 				t.Errorf("remove the %s a test made: %v", typ, err)
+			}
+		}
+		if err := c.SetSingleton(ctx, "x:DnsResolver", resolver); err != nil {
+			t.Errorf("put the engine's resolver back: %v", err)
+		}
+		for tag, score := range scores {
+			if err := c.SetSpamScore(ctx, tag, score); err != nil {
+				t.Errorf("put the score of %s back: %v", tag, err)
+			}
+		}
+		if now, err := c.TrustedDomains(ctx); err != nil {
+			t.Errorf("read the trusted domains: %v", err)
+		} else {
+			var made []string
+			for key, id := range now {
+				if _, ok := trusted[key]; !ok {
+					made = append(made, id)
+				}
+			}
+			if err := c.Destroy(ctx, "x:MemoryLookupKey", made); err != nil {
+				t.Errorf("remove the trusted domains a test made: %v", err)
 			}
 		}
 		if err := c.Reload(ctx); err != nil {
