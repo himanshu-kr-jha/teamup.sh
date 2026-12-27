@@ -7,12 +7,12 @@ import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
-import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useToast } from '@/shared/hooks/useToast';
 import { useOpenCompose } from './composeOpen';
 import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
 import { mailApi } from './api';
 import { InviteCard } from './InviteCard';
+import { SenderAvatar } from './SenderAvatar';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -64,10 +64,6 @@ function recipientsLine(m: MailMessage): string {
   const cc = addressList(m.cc);
   if (!to && !cc) return '';
   return [to && `to ${to}`, cc && `cc ${cc}`].filter(Boolean).join('; ');
-}
-
-function SenderAvatar({ person }: { person: Person | undefined }) {
-  return <UserAvatar name={personLabel(person) || '?'} className="h-8 w-8" fallbackClassName="text-xs" decorative />;
 }
 
 function AttachmentRow({ box, message, readOnly }: { box: string; message: MailMessage; readOnly?: boolean }) {

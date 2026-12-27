@@ -68,6 +68,9 @@ type Config struct {
 	// EngineDNS is the recursive resolver the engine asks, the server's own
 	// (TEAMUP_MAIL_ENGINE_DNS); empty leaves the engine's.
 	EngineDNS string
+	// SiteURL is TeamUp's own address (TEAMUP_BASE_URL), where the BIMI
+	// logos are served.
+	SiteURL string
 }
 
 // Notifier tells people something; *notifications.Service satisfies it.
@@ -407,6 +410,8 @@ type Domain struct {
 	// screen says "Waiting for the mail server".
 	InEngine bool    `json:"inEngine"`
 	Checks   []Check `json:"checks"`
+	// BIMI is the domain's logo for recipients' inboxes, nil for none.
+	BIMI *BIMIView `json:"bimi"`
 
 	orgID    uuid.UUID
 	token    string
@@ -493,7 +498,10 @@ func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 		c.Fix, c.Note = fixFor(c, t)
 		d.Checks = append(d.Checks, c)
 	}
-	return nil
+	if !d.Verified {
+		return nil
+	}
+	return s.withBIMI(ctx, d)
 }
 
 // fixFor rebuilds a stored check's advice, which is not stored.
@@ -730,6 +738,11 @@ func (s *Service) runDomainChecks(ctx context.Context, d *Domain) ([]Check, erro
 	}
 	t := s.target(d, r.RelayKind)
 	t.MailboxesOn = r.MailboxesOn
+	b, err := s.bimiOf(ctx, s.db, d.ID)
+	if err != nil {
+		return nil, err
+	}
+	t.BIMI = s.bimiTarget(d, b)
 	checks := runChecks(ctx, s.resolver, t, s.Now())
 	if err := s.storeChecks(ctx, s.db, d.ID, checks); err != nil {
 		return nil, err
@@ -758,12 +771,13 @@ func (s *Service) storeChecks(ctx context.Context, db execer, domainID uuid.UUID
 			continue
 		}
 		if _, err := db.Exec(ctx, `
-			INSERT INTO mail_dns_checks AS m (domain_id, record, state, expected, found, checked_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO mail_dns_checks AS m (domain_id, record, state, expected, found, checked_at, advice)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (domain_id, record) DO UPDATE SET
 			    state = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.state ELSE EXCLUDED.state END,
 			    expected = EXCLUDED.expected,
 			    found = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.found ELSE EXCLUDED.found END,
+			    advice = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.advice ELSE EXCLUDED.advice END,
 			    checked_at = EXCLUDED.checked_at,
 			    failing_since = CASE
 			        WHEN EXCLUDED.state = 'ok' THEN NULL
@@ -771,7 +785,7 @@ func (s *Service) storeChecks(ctx context.Context, db execer, domainID uuid.UUID
 			        WHEN m.failing_since IS NULL AND m.state = 'ok' THEN EXCLUDED.checked_at
 			        ELSE m.failing_since END,
 			    told_admins_at = CASE WHEN EXCLUDED.state = 'ok' THEN NULL ELSE m.told_admins_at END`,
-			domainID, c.Record, string(c.State), c.Expected, c.Found, c.CheckedAt); err != nil {
+			domainID, c.Record, string(c.State), c.Expected, c.Found, c.CheckedAt, c.Fix); err != nil {
 			return fmt.Errorf("store the %s check: %w", c.Record, err)
 		}
 	}

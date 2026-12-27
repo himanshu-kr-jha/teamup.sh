@@ -251,10 +251,20 @@ func (s *Service) inboxUnread(ctx context.Context, accountID string) (int, error
 	return 0, nil
 }
 
-// Person is a name and an address.
+// Person is a name and an address. A sender the engine vouches for also
+// carries how the screens show them: their TeamUp picture when they are a
+// member of the organization, or the organization's mark when the address is
+// the organization's own (withSenders); anybody else is shown by initials.
 type Person struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
+	// Picture is the member's picture, this server's own address for it.
+	Picture string `json:"picture,omitempty"`
+	// Organization says the address is the organization's: noreply@, a
+	// shared inbox, a team address, an alias to several people.
+	Organization bool `json:"organization,omitempty"`
+	// vouched says the engine vouches for this sender (senderVerified).
+	vouched bool
 }
 
 func people(list []mailhost.MailAddress) []Person {
@@ -420,6 +430,9 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		}
 		out.Next = &next
 	}
+	if err := s.withSenders(ctx, orgID, rowSenders(out.Threads)); err != nil {
+		return nil, err
+	}
 	if o.Recorded() {
 		// Every page listed or searched in a recorded mailbox is in the
 		// trail before it is shown: subjects, senders and snippets are read
@@ -481,7 +494,9 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 	for _, ids := range members {
 		all = append(all, ids...)
 	}
-	heads, err := s.engine.EmailHeads(ctx, accountID, all)
+	// With the headers that say how each message came, so a sender is shown
+	// with a picture only when the engine vouches for them.
+	heads, err := s.engine.EmailHeadsAuth(ctx, accountID, all)
 	if err != nil {
 		return nil, engineErr(err, errFolderNotFound)
 	}
@@ -510,7 +525,7 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 			ID: n.ThreadID, Subject: n.Subject, Snippet: snippet(n.Preview),
 			ReceivedAt: n.ReceivedAt, Count: len(shown), From: []Person{}, newestID: n.ID,
 		}, members: every}
-		seen := map[string]bool{}
+		seen := map[string]int{}
 		r.MessageIDs = make([]string, 0, len(shown))
 		for _, e := range shown {
 			r.MessageIDs = append(r.MessageIDs, e.ID)
@@ -520,11 +535,19 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 			if e.HasAttachment {
 				r.HasAttachments = true
 			}
+			vouched := senderVerified(e)
 			for _, p := range people(e.From) {
-				if !seen[p.Address] {
-					seen[p.Address] = true
+				i, ok := seen[p.Address]
+				if !ok {
+					seen[p.Address] = len(r.From)
+					p.vouched = vouched
 					r.From = append(r.From, p)
+					continue
 				}
+				// A sender is vouched for only when every message of theirs
+				// in the row is: one forged message among real ones does not
+				// borrow the real ones' picture.
+				r.From[i].vouched = r.From[i].vouched && vouched
 			}
 		}
 		out = append(out, r)
@@ -710,6 +733,9 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
+	if err := s.withSenders(ctx, orgID, messageSenders(out.Messages)); err != nil {
+		return nil, err
+	}
 	if opened.Recorded() {
 		// Recorded before anything is shown, with the pictures the messages
 		// carry (shown in place, not downloads).
@@ -752,6 +778,7 @@ func (s *Service) message(boxID uuid.UUID, e *mailhost.Email, pictures bool, tru
 	}
 	if from := people(e.From); len(from) > 0 {
 		m.From = from[0]
+		m.From.vouched = m.SenderVerified
 	}
 	byCid := map[string]mailhost.BodyPart{}
 	for _, p := range append(append([]mailhost.BodyPart{}, e.Attachments...), e.HTMLBody...) {

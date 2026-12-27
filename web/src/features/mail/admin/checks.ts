@@ -5,7 +5,7 @@
  */
 
 export type CheckState = 'ok' | 'missing' | 'wrong' | 'error' | 'not-yet';
-export type RecordKind = 'verify' | 'host' | 'ptr' | 'spf' | 'dkim' | 'dmarc' | 'mx';
+export type RecordKind = 'verify' | 'host' | 'ptr' | 'spf' | 'dkim' | 'dmarc' | 'mx' | 'bimi';
 
 export interface DnsCheck {
   record: RecordKind;
@@ -28,6 +28,7 @@ const LABELS: Record<RecordKind, string> = {
   dkim: 'DKIM',
   dmarc: 'DMARC',
   mx: 'MX',
+  bimi: 'BIMI',
 };
 
 /** What a record is called on the screen. */

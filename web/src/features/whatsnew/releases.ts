@@ -28,6 +28,26 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-27-senders',
+    date: '2026-12-27',
+    title: 'Faces in Mail, and your logo in other inboxes',
+    changes: [
+      {
+        area: 'mail',
+        title: 'See who wrote, at a glance',
+        body: "In Mail, a message from a colleague shows their TeamUp picture, in the list and in the conversation, and one from your organization itself (noreply@, a shared inbox, a team address) shows its logo. Everybody else is shown by their initials: TeamUp never fetches a picture from outside, and a message that only claims to be from a colleague keeps its initials.",
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Your logo in the inboxes your mail reaches',
+        permission: 'mail.manage',
+        body: 'Under Organization, Mail, Brand logo in inboxes (BIMI) takes your logo as an SVG Tiny PS file, serves it, and shows the TXT record to add, with a live check. Yahoo, AOL and Fastmail can show it with that alone; Gmail also needs a VMC or CMC certificate, and Apple Mail a VMC, which your organization buys.',
+        link: '/organization?tab=mail',
+      },
+    ],
+  },
+  {
     id: '2026-12-27-mailsignin',
     date: '2026-12-27',
     title: 'Sign in with your work address',
