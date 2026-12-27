@@ -306,6 +306,9 @@ type Config struct {
 	PublicIP     string `env:"TEAMUP_PUBLIC_IP"`
 	// The resolvers the DNS checks ask, not the container's.
 	MailDNSServers []string `env:"TEAMUP_MAIL_DNS_SERVERS" envSeparator:","`
+	// The recursive resolver the mail engine asks (an IP address), the
+	// server's own, so DNS blocklists answer it; empty leaves the engine's.
+	MailEngineDNS string `env:"TEAMUP_MAIL_ENGINE_DNS"`
 	// Where the port-25 test connects; empty is the first MX of gmail.com.
 	MailPort25Probe string `env:"TEAMUP_MAIL_PORT25_PROBE"`
 	// The engine's outbound route without a relay; tests route to Mailpit.
@@ -1576,6 +1579,7 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 		CertFile:     cfg.MailTLSCert,
 		KeyFile:      cfg.MailTLSKey,
 		Blobs:        mailBlobs(cfg),
+		EngineDNS:    cfg.MailEngineDNS,
 	}, cfg.AuthSecret)
 	if err != nil {
 		return nil, err

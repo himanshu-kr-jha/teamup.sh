@@ -25,6 +25,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -70,6 +71,9 @@ type Client struct {
 	url    string
 	secret string
 	http   *http.Client
+	// listsLoaded says the engine was told to read its lookup lists again
+	// since this client began (spam.go, applyTrustedDomains).
+	listsLoaded atomic.Bool
 }
 
 // New is a client for the engine at url (such as http://stalwart:8080),

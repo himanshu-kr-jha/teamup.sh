@@ -120,6 +120,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<null | 'preview' | 'turn-on'>(null);
   const baseId = useId();
+  const needsId = `${baseId}-needs`;
   const needs = needsText(preview ? preview.needs : settings.mailboxesNeeds);
 
   const load = async () => {
@@ -169,12 +170,20 @@ function TurnOn({ settings }: { settings: MailSettings }) {
   return (
     <div className="space-y-4">
       {needs && (
-        <p data-testid="mailboxes-needs" className="text-sm text-amber-700 dark:text-amber-300">
+        <p id={needsId} data-testid="mailboxes-needs" className="text-sm text-amber-700 dark:text-amber-300">
           {needs}
         </p>
       )}
       {!preview ? (
-        <Button size="sm" disabled={busy !== null} onClick={() => void load()}>
+        // The server refuses to turn mailboxes on while anything is missing, so
+        // the button says so by being disabled, with what it needs as its
+        // description (found on the first real install, 27 December 2026).
+        <Button
+          size="sm"
+          disabled={busy !== null || needs !== ''}
+          aria-describedby={needs ? needsId : undefined}
+          onClick={() => void load()}
+        >
           {busy === 'preview' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
           Turn on mailboxes
         </Button>
@@ -219,6 +228,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
             <Button
               size="sm"
               disabled={busy !== null || preview.needs.length > 0 || preview.people.length === 0}
+              aria-describedby={needs ? needsId : undefined}
               onClick={() => void turnOn()}
             >
               {busy === 'turn-on' && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}

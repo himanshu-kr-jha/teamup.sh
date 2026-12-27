@@ -486,3 +486,88 @@ func TestAPanicHandlingMailIsRecovered(t *testing.T) {
 	s := NewService(nil, nil, downEngine())
 	s.arriveSafely(arrival{to: []string{"nobody@example.test"}, messageID: "x"}) // boxes is nil: it panics inside
 }
+
+// inSpam is an invitation as it is once it arrived as spam: in Junk,
+// marked $junk, and announced by the engine as spam, so it was never read
+// for the calendar.
+func (w *world) inSpam(user uuid.UUID, subj string) mailhost.Email {
+	w.t.Helper()
+	e := w.arrived(user, subj)
+	w.move([]string{e.ID}, ToJunk)
+	w.event(e, w.address(user), true)
+	w.svc.settle()
+	return e
+}
+
+// Found on the first real install (27 December 2026): a Google Calendar
+// invitation that arrived in Spam and was moved to the Inbox showed
+// "Invited" with no answer buttons and was on nobody's calendar, because
+// only a fresh arrival was ever read for one. Moved out of Spam by the
+// mailbox's owner, with Not spam or Move to Inbox, it goes through the same
+// intake, with every check of a fresh arrival.
+func TestTrustedInvitationMovedOutOfSpamIsTakenIn(t *testing.T) {
+	for _, to := range []string{ToNotJunk, ToInbox} {
+		t.Run(to, func(t *testing.T) {
+			w := newWorld(t)
+			cal := calendar.NewService(w.pool)
+			ravi := w.address(w.ravi)
+			subj := subject("Spam invitation " + to)
+			raw := mailtest.InviteMessage(mailtest.Invite{From: "Ravi Kumar <" + ravi + ">", To: w.address(w.asha), Subject: subj,
+				Method: MethodRequest, Verdict: mailtest.Spam, ICS: w.invitation(w.asha, "google-request.ics", sent{uid: uuid.NewString(), organizer: ravi})})
+			mailtest.SubmitAs(t, w.engine, w.accountID(w.ravi), ravi, raw)
+			e := w.inSpam(w.asha, subj)
+			if items := w.mailItems(cal, w.asha); len(items) != 0 {
+				t.Fatalf("an invitation in Spam is on nobody's calendar: %+v", items)
+			}
+			if c := w.card(w.asha, e); c == nil || c.CanAnswer || c.ID != nil {
+				t.Fatalf("nor can it be answered there: %+v", c)
+			}
+
+			w.move([]string{e.ID}, to)
+			w.svc.settle()
+			items := w.mailItems(cal, w.asha)
+			if len(items) == 0 || items[0].Title != "Quarterly planning" || items[0].InviteState != "Invited" || items[0].Organizer != ravi {
+				t.Fatalf("moved out of Spam, it is on Asha's calendar: %+v", items)
+			}
+			c := w.card(w.asha, e)
+			if c == nil || c.ID == nil || *c.ID != *items[0].InviteID || !c.CanAnswer || c.Unverified || c.State != "invited" {
+				t.Errorf("and its card has Accept, Maybe and Decline: %+v", c)
+			}
+			if k := w.keywords(w.asha, e.ID); k["$junk"] {
+				t.Errorf("it is not marked spam any more: %v", k)
+			}
+			// Moving it about again keeps one invitation.
+			w.move([]string{e.ID}, ToArchive)
+			w.move([]string{e.ID}, ToInbox)
+			w.svc.settle()
+			var n int
+			if err := w.pool.QueryRow(w.ctx(), `SELECT count(*) FROM mail_calendar_invites WHERE user_id = $1`, w.asha).Scan(&n); err != nil || n != 1 {
+				t.Errorf("one invitation row: %d %v", n, err)
+			}
+		})
+	}
+}
+
+// One the engine cannot vouch for stays off the calendar when it is moved
+// out of Spam: the move is no reason to trust it.
+func TestUntrustedInvitationMovedOutOfSpamStaysOff(t *testing.T) {
+	w := newWorld(t)
+	cal := calendar.NewService(w.pool)
+	priya := outside("priya")
+	subj := subject("Outside spam invitation")
+	mailtest.DeliverInvite(t, mailtest.Invite{From: "Priya Sharma <" + priya + ">", Envelope: "bounces@outside.test", To: w.address(w.asha),
+		Subject: subj, Method: MethodRequest, Verdict: mailtest.Spam,
+		ICS: w.invitation(w.asha, "google-request.ics", sent{uid: uuid.NewString(), organizer: priya})})
+	e := w.inSpam(w.asha, subj)
+	for _, to := range []string{ToNotJunk, ToInbox} {
+		w.move([]string{e.ID}, to)
+		w.svc.settle()
+		if items := w.mailItems(cal, w.asha); len(items) != 0 {
+			t.Errorf("%s: an invitation nobody vouches for is on nobody's calendar: %+v", to, items)
+		}
+		if c := w.card(w.asha, e); c == nil || !c.Unverified || c.ID != nil || c.CanAnswer {
+			t.Errorf("%s: its card warns and offers no answer: %+v", to, c)
+		}
+		w.move([]string{e.ID}, ToJunk)
+	}
+}

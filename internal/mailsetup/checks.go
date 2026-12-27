@@ -56,6 +56,9 @@ const (
 	SentenceOneSPF    = "There must be only one SPF record."
 	SentenceMXNotYet  = "Not yet. Change MX only when mailboxes are ready."
 	SentenceDMARCNone = "Move p=none to p=quarantine after a clean month of reports."
+	// SentenceSpreading is the note on a record some DNS servers already
+	// answer and others do not yet.
+	SentenceSpreading = "Seen by some DNS servers, still spreading; check again in a few minutes."
 )
 
 // DKIMKey is a key the engine signs a domain's mail with.
@@ -526,13 +529,40 @@ func checkMXLive(ctx context.Context, r *Resolver, t target) Check {
 	return c
 }
 
+// checkFn is one record's check.
+type checkFn func(context.Context, *Resolver, target) Check
+
+// withSpreading asks every server alone about a record the first one to
+// answer says is missing or wrong. Right after a record is added, a cache
+// can keep the answer from before for the zone's negative TTL (found on the
+// first real install, 27 December 2026); when any server has the record as
+// expected, it is there and still spreading: OK, with a note, so the row
+// does not turn red and no failing run starts.
+func withSpreading(check checkFn) checkFn {
+	return func(ctx context.Context, r *Resolver, t target) Check {
+		c := check(ctx, r, t)
+		if (c.State != StateMissing && c.State != StateWrong) || len(r.Servers) < 2 {
+			return c
+		}
+		for _, server := range r.Servers {
+			one := &Resolver{Servers: []string{server}, Timeout: r.Timeout}
+			if seen := check(ctx, one, t); seen.State == StateOK {
+				seen.Note = strings.TrimSpace(SentenceSpreading + " " + seen.Note)
+				return seen
+			}
+		}
+		return c
+	}
+}
+
 // runChecks is every check of a verified domain, in the screen's order.
 func runChecks(ctx context.Context, r *Resolver, t target, now time.Time) []Check {
-	out := []Check{checkVerify(ctx, r, t), checkHost(ctx, r, t)}
+	out := []Check{withSpreading(checkVerify)(ctx, r, t), withSpreading(checkHost)(ctx, r, t)}
 	if t.Primary {
-		out = append(out, checkPTR(ctx, r, t))
+		out = append(out, withSpreading(checkPTR)(ctx, r, t))
 	}
-	out = append(out, checkSPF(ctx, r, t), checkDKIM(ctx, r, t), checkDMARC(ctx, r, t), checkMXLive(ctx, r, t))
+	out = append(out, withSpreading(checkSPF)(ctx, r, t), withSpreading(checkDKIM)(ctx, r, t), withSpreading(checkDMARC)(ctx, r, t),
+		withSpreading(checkMXLive)(ctx, r, t))
 	for i := range out {
 		out[i].CheckedAt = now
 	}
