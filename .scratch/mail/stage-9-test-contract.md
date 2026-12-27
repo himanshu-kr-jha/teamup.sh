@@ -64,6 +64,6 @@ The mailbox tests mount `auth.RegisterRoutes` under `/api/auth` and `org.Registe
 - Organization, Members, Add member, with mailboxes on: the email field is labelled "Personal email"; a textbox "Work address" filled from the name, with `data-testid="work-address-domain"` showing `@<domain>` beside it, and the hint "They sign in with this. Their welcome goes to their personal email."; a clash shows under the field.
 - The member-added dialog says "Sent to <personal email>. They sign in with <work address>." when it was emailed.
 - Each member row shows `data-testid="member-work-address"` with the work address.
-- Login: the refusal is the alert's text, with a button "Use <work address>" that puts it in the Email field.
+- Login: the refusal is the alert's text, with a button "Use <work address>" that puts it in the Email field; "invalid credentials" shows as "Wrong email or password." (found while building: a failed sign-in used to show "missing refresh token", because the page tried to refresh a session first).
 - Settings, Profile, for a person whose `signInEmail` differs from `email` (or with `recoveryEditable`): a read-only "Sign-in address", a "Recovery email" with the button "Change recovery email", whose dialog "Change recovery email" has textboxes "New recovery email" and "Current password" and the button "Send link".
 - `/confirm-email#token=...`: the heading "Recovery email changed" and "Password reset links now go to <email>.".

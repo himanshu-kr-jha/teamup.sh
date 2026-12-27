@@ -57,11 +57,14 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // A guest has no session to refresh: their 401 is a wrong passcode.
+    // A guest has no session to refresh: their 401 is a wrong passcode. Nor
+    // has somebody signing in, whose 401 is the answer to show them: refreshing
+    // first used to replace "invalid credentials" with "missing refresh token".
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/refresh') &&
+      !originalRequest.url?.startsWith('/auth/login') &&
       !originalRequest.url?.startsWith('/guest/')
     ) {
       if (isRefreshing) {

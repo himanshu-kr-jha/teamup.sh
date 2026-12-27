@@ -74,7 +74,7 @@ export function Header() {
           <DropdownMenuContent align="end" className="w-56">
             <div className="p-2 border-b border-border">
               <p className="font-medium">{user?.name}</p>
-              <p className="text-sm text-muted-foreground truncate">{user?.email}</p>
+              <p className="text-sm text-muted-foreground truncate">{user?.signInEmail || user?.email}</p>
             </div>
             <DropdownMenuSeparator />
             {/* These did nothing at all before. They are also the only way to

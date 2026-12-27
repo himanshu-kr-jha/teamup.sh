@@ -35,7 +35,9 @@ export function LoginPage() {
       setUser({ ...res.data.user, permissions: res.data.permissions ?? [] });
       navigate(safeNext(params.get('next')));
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Login failed');
+      // The server's word for every failed sign-in, in a sentence.
+      const said = err.response?.data?.error;
+      setError(said === 'invalid credentials' ? 'Wrong email or password.' : said || 'Could not sign in. Try again.');
       const instead = err.response?.data?.signInWith;
       if (typeof instead === 'string') setUseInstead(instead);
     } finally {

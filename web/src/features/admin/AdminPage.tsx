@@ -923,7 +923,7 @@ function AddMemberDialog({
  * administrator close the dialog and find out later.
  */
 function TemporaryPasswordDialog({
-  credentials,
+  credentials: given,
   onClose,
 }: {
   credentials: {
@@ -938,6 +938,11 @@ function TemporaryPasswordDialog({
   onClose: () => void;
 }) {
   const toast = useToast();
+  // While the dialog fades out it still shows what it showed, rather than
+  // "Pass these on to undefined" over an empty password.
+  const [last, setLast] = useState(given);
+  if (given && given !== last) setLast(given);
+  const credentials = given ?? last;
 
   // A file the administrator can pass on directly. Built in the browser
   // because this password exists nowhere else — it is hashed on the server and
@@ -965,7 +970,7 @@ function TemporaryPasswordDialog({
   };
 
   return (
-    <Dialog open={!!credentials} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={!!given} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{credentials?.reset ? 'Password reset' : 'Member added'}</DialogTitle>

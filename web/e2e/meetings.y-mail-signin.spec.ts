@@ -121,7 +121,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
     await page.getByLabel('Email').fill(ASHA.email);
     await page.getByLabel('Password').fill('not-the-password-1');
     await page.getByRole('button', { name: /^sign in$/i }).click();
-    await expect(page.getByRole('alert')).toHaveText('invalid credentials');
+    await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
     await expect(page.getByRole('button', { name: /^Use / })).toHaveCount(0);
   });
 
