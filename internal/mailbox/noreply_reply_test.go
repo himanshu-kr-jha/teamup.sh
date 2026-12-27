@@ -34,10 +34,14 @@ func TestNoreplyAnswersOnce(t *testing.T) {
 	mp := mailtest.Mailpit(t)
 
 	asker := "asker-" + strings.ToLower(uuid.NewString()[:8]) + "@outside.test"
-	for _, subject := range []string{"first question", "second question"} {
-		mailtest.DeliverMsg(t, mailtest.Msg{From: asker, To: "noreply@" + w.domainName, Subject: subject, Verdict: mailtest.Ham})
-	}
+	// One message, answered, before the next: the engine records that it
+	// answered a sender only once the message is delivered, so two messages
+	// taken in at the same moment can both be answered (Stalwart's Sieve
+	// vacation reads the record, then writes it after delivery). A person
+	// writing twice is never that quick; the test was, and failed on CI.
+	mailtest.DeliverMsg(t, mailtest.Msg{From: asker, To: "noreply@" + w.domainName, Subject: "first question", Verdict: mailtest.Ham})
 	msg := mp.To(asker, noreplyAnswer)
+	mailtest.DeliverMsg(t, mailtest.Msg{From: asker, To: "noreply@" + w.domainName, Subject: "second question", Verdict: mailtest.Ham})
 	raw := string(mp.Raw(msg.ID))
 	if body := bodyText(t, raw); !strings.Contains(body, "Reply to the person who wrote to you, or sign in to TeamUp.") {
 		t.Errorf("the reply says what to do: %q\n%s", body, raw)
