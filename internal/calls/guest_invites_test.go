@@ -173,14 +173,16 @@ func TestInvitingByEmailTurnsTheLinkOnAndSendsBothLinks(t *testing.T) {
 	}
 	body := got[0].Body
 	for _, want := range []string{"Olga Organizer from", "Pitch", "Monday 9 November 2026", "10:00 AM - 10:30 AM (IST, Asia/Kolkata), 30 minutes",
-		"Ivan Invited, you and 1 other guest", "no account needed",
+		"Invited:   You, Ivan Invited, lee@agency.test", "no account needed",
 		"https://teamup.example" + link.DirectPath, "https://teamup.example" + link.Path, "passcode " + link.Passcode} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the invitation lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "lee@agency.test") || strings.Contains(got[0].HTML, "lee@agency.test") {
-		t.Error("one guest's invitation names another guest's address")
+	// The guest list is shown unless the organizer hides it
+	// (guest_list_test.go): Pat's invitation names Lee too.
+	if !strings.Contains(got[0].HTML, "lee@agency.test") {
+		t.Error("the invitation does not name the other guest")
 	}
 	if want := "Invitation: Pitch @ Mon 9 Nov 2026, 10:00 AM - 10:30 AM (IST)"; got[0].Subject != want {
 		t.Errorf("subject: %q, want %q", got[0].Subject, want)
