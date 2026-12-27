@@ -8,6 +8,8 @@ package webmail
 // for a sender the engine vouches for; nothing is ever fetched from outside.
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/testsupport"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
@@ -131,9 +134,7 @@ func TestSenderPicturesOfColleaguesAndTheOrganization(t *testing.T) {
 	for i, c := range cases {
 		people[i] = vouched(c.address)
 	}
-	if err := w.svc.withSenders(w.ctx(), w.org.ID, people); err != nil {
-		t.Fatal(err)
-	}
+	w.svc.withSenders(w.ctx(), w.org.ID, people, false)
 	for i, c := range cases {
 		p := people[i]
 		if p.Picture != c.picture || p.Organization != c.organization {
@@ -142,9 +143,7 @@ func TestSenderPicturesOfColleaguesAndTheOrganization(t *testing.T) {
 	}
 	// What the other organization's people see of Asha: nothing either.
 	asOther := []*Person{vouched(asha), vouched(olgaAddress)}
-	if err := w.svc.withSenders(w.ctx(), other.ID, asOther); err != nil {
-		t.Fatal(err)
-	}
+	w.svc.withSenders(w.ctx(), other.ID, asOther, false)
 	if asOther[0].Picture != "" || asOther[0].Organization {
 		t.Errorf("another organization never learns a colleague's picture: %+v", asOther[0])
 	}
@@ -154,44 +153,135 @@ func TestSenderPicturesOfColleaguesAndTheOrganization(t *testing.T) {
 }
 
 // SP-5: a From line alone could be anybody's, so only a sender the engine
-// vouches for gets a picture or the logo.
+// vouches for gets a picture or the logo: by its own Authentication-Results,
+// the topmost and stamped with the mail host's name, or because an account
+// of this server handed the message in. A message that claims a colleague's
+// or the organization's address without that says so (SP-9).
 func TestSenderPicturesOnlyForSendersTheEngineVouchesFor(t *testing.T) {
 	w := newWorld(t)
 	ashaPicture := w.picture(w.asha)
 	asha := w.address(w.asha)
+	ravi := w.address(w.ravi)
 	box := w.box(w.ravi)
+	from := func(name, address string) []mailhost.MailAddress { return []mailhost.MailAddress{{Name: name, Email: address}} }
+	received := []string{"from mx.outside.test by " + mailHostname}
+	pass := mailHostname + "; spf=pass smtp.mailfrom=" + w.domainName + "; dmarc=pass header.from=" + w.domainName
+	cases := []struct {
+		name         string
+		email        mailhost.Email
+		picture      string
+		organization bool
+		unconfirmed  bool
+	}{
+		{"outside, claiming Asha, DMARC failed", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{mailHostname + "; spf=fail smtp.mailfrom=outside.test; dmarc=fail header.from=" + w.domainName}}, "", false, true},
+		{"outside, claiming noreply@, no DMARC verdict", mailhost.Email{From: from("TeamUp", "noreply@"+w.domainName), Received: received,
+			AuthResults: []string{mailHostname + "; dmarc=none header.from=" + w.domainName}}, "", false, true},
+		{"Asha's own, handed in by her account", mailhost.Email{From: from("Asha Patel", asha)}, ashaPicture, false, false},
+		{"outside, DMARC passed for Asha's domain", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{pass}}, ashaPicture, false, false},
+		{"outside, DKIM aligned with Asha's domain", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{mailHostname + "; dkim=pass header.d=" + w.domainName + " header.s=x; dmarc=none header.from=" + w.domainName}}, ashaPicture, false, false},
+		{"outside, noreply@ with DMARC passed", mailhost.Email{From: from("TeamUp", "noreply@"+w.domainName), Received: received,
+			AuthResults: []string{pass}}, "", true, false},
+		{"the engine's pass on top of an older fail", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{pass, mailHostname + "; dmarc=fail header.from=" + w.domainName}}, ashaPicture, false, false},
+		{"a forged pass below the engine's own fail", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{mailHostname + "; dmarc=fail header.from=" + w.domainName, pass}}, "", false, true},
+		{"a pass stamped by another server", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{"mx.forger.example; dmarc=pass header.from=" + w.domainName}}, "", false, true},
+		{"a pass stamped by a name that only starts like the mail host's", mailhost.Email{From: from("Asha Patel", asha), Received: received,
+			AuthResults: []string{mailHostname + ".forger.example; dmarc=pass header.from=" + w.domainName}}, "", false, true},
+		{"Received but no Authentication-Results", mailhost.Email{From: from("Asha Patel", asha), Received: received}, "", false, true},
+		{"Authentication-Results but no Received", mailhost.Email{From: from("Asha Patel", asha),
+			AuthResults: []string{"mx.forger.example; dmarc=pass header.from=" + w.domainName}}, "", false, true},
+		{"brought in from elsewhere, with no headers", mailhost.Email{From: from("Asha Patel", asha),
+			Keywords: map[string]bool{mailhost.KeywordImported: true}}, "", false, true},
+		{"two From addresses, handed in by an account", mailhost.Email{From: append(from("Asha Patel", asha), from("Ravi Kumar", ravi)...)}, "", false, true},
+		{"somebody outside, unknown to TeamUp", mailhost.Email{From: from("Priya Outside", "priya@outside.test"), Received: received,
+			AuthResults: []string{mailHostname + "; dmarc=fail header.from=outside.test"}}, "", false, false},
+	}
+	messages := make([]Message, len(cases))
+	for i := range cases {
+		e := cases[i].email
+		e.ID = fmt.Sprintf("m%d", i)
+		messages[i] = w.svc.message(box, &e, false, nil)
+	}
+	w.svc.withSenders(w.ctx(), w.org.ID, messageSenders(messages), true)
+	for i, c := range cases {
+		m := messages[i].From
+		if m.Picture != c.picture || m.Organization != c.organization || m.Unconfirmed != c.unconfirmed {
+			t.Errorf("SP-5 %s: picture %q organization %v unconfirmed %v, want %q %v %v", c.name, m.Picture, m.Organization, m.Unconfirmed, c.picture, c.organization, c.unconfirmed)
+		}
+	}
+	// In a list nothing is said either way: the row keeps its initials.
+	row := []*Person{{Name: "Asha Patel", Address: asha}}
+	w.svc.withSenders(w.ctx(), w.org.ID, row, false)
+	if row[0].Picture != "" || row[0].Unconfirmed {
+		t.Errorf("SP-9: a row's unvouched sender is only initials: %+v", row[0])
+	}
+}
 
-	forged := &mailhost.Email{
-		ID: "m1", From: []mailhost.MailAddress{{Name: "Asha Patel", Email: asha}},
-		Received:    []string{"from mx.outside.test by " + mailHostname},
-		AuthResults: []string{mailHostname + "; spf=fail smtp.mailfrom=outside.test; dmarc=fail header.from=" + w.domainName},
+// SP-7: a message with two From addresses vouches for neither, in the list
+// as in the conversation, though an account of this server handed it in.
+func TestSenderPicturesNotForTwoFromAddresses(t *testing.T) {
+	w := newWorld(t)
+	w.picture(w.asha)
+	w.picture(w.ravi)
+	asha, ravi, mia := w.address(w.asha), w.address(w.ravi), w.address(w.mia)
+	subj := subject("Two senders")
+	raw := fmt.Sprintf("From: Asha Patel <%s>, Ravi Kumar <%s>\r\nSender: Asha Patel <%s>\r\nTo: <%s>\r\nSubject: %s\r\nMessage-ID: <%s@%s>\r\n"+
+		"Date: Tue, 22 Dec 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nFrom both of us.\r\n",
+		asha, ravi, asha, mia, subj, uuid.NewString(), w.domainName)
+	mailtest.SubmitAs(t, w.engine, w.accountID(w.asha), asha, []byte(raw))
+	e := w.arrived(w.mia, subj)
+	r, ok := row(w.threads(w.mia, "folder=inbox"), subj)
+	if !ok {
+		t.Fatalf("the message is listed")
 	}
-	noreply := &mailhost.Email{
-		ID: "m2", From: []mailhost.MailAddress{{Name: "TeamUp", Email: "noreply@" + w.domainName}},
-		Received:    []string{"from mx.outside.test by " + mailHostname},
-		AuthResults: []string{mailHostname + "; dmarc=none header.from=" + w.domainName},
+	if len(r.From) != 2 {
+		t.Fatalf("both senders are named: %+v", r.From)
 	}
-	own := &mailhost.Email{ID: "m3", From: []mailhost.MailAddress{{Name: "Asha Patel", Email: asha}}}
+	for _, p := range r.From {
+		if p.Picture != "" || p.Organization {
+			t.Errorf("SP-7: neither sender of a two-sender message gets a picture in the list: %+v", p)
+		}
+	}
+	var conv Conversation
+	w.must(http.StatusOK, w.mia, http.MethodGet, "/api/mail/boxes/"+w.box(w.mia).String()+"/threads/"+e.ThreadID+"?peek=1", nil, &conv)
+	if len(conv.Messages) != 1 || conv.Messages[0].From.Picture != "" {
+		t.Errorf("SP-7: nor in the conversation: %+v", conv.Messages)
+	}
+}
 
-	var people []*Person
-	var messages []Message
-	for _, e := range []*mailhost.Email{forged, noreply, own} {
-		messages = append(messages, w.svc.message(box, e, false, nil))
+// failingSenders is a lookup of who senders are that always fails.
+type failingSenders struct{}
+
+func (failingSenders) Senders(context.Context, uuid.UUID, []string) (map[string]mailbox.Sender, error) {
+	return nil, errors.New("the database is away")
+}
+
+// SP-8: when TeamUp cannot tell who the senders are, the list and the
+// conversation still open, with initials.
+func TestSenderPicturesFallBackToInitials(t *testing.T) {
+	w := newWorld(t)
+	w.picture(w.asha)
+	asha, ravi := w.address(w.asha), w.address(w.ravi)
+	subj := subject("Lookup down")
+	raw := fmt.Sprintf("From: Asha Patel <%s>\r\nTo: <%s>\r\nSubject: %s\r\nMessage-ID: <%s@%s>\r\n"+
+		"Date: Tue, 22 Dec 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello.\r\n",
+		asha, ravi, subj, uuid.NewString(), w.domainName)
+	mailtest.SubmitAs(t, w.engine, w.accountID(w.asha), asha, []byte(raw))
+	e := w.arrived(w.ravi, subj)
+	w.svc.senders = failingSenders{}
+	r, ok := row(w.threads(w.ravi, "folder=inbox"), subj)
+	if !ok || len(r.From) != 1 || r.From[0].Picture != "" {
+		t.Errorf("SP-8: the list opens with initials: %v %+v", ok, r.From)
 	}
-	for i := range messages {
-		people = append(people, &messages[i].From)
-	}
-	if err := w.svc.withSenders(w.ctx(), w.org.ID, people); err != nil {
-		t.Fatal(err)
-	}
-	if m := messages[0].From; m.Picture != "" || m.Organization {
-		t.Errorf("a message from outside that only claims to be Asha shows her initials: %+v", m)
-	}
-	if m := messages[1].From; m.Picture != "" || m.Organization {
-		t.Errorf("a message from outside that only claims to be noreply@ shows no logo: %+v", m)
-	}
-	if m := messages[2].From; m.Picture != ashaPicture {
-		t.Errorf("Asha's own message, handed in by her account, shows her picture: %+v", m)
+	var conv Conversation
+	w.must(http.StatusOK, w.ravi, http.MethodGet, "/api/mail/boxes/"+w.box(w.ravi).String()+"/threads/"+e.ThreadID+"?peek=1", nil, &conv)
+	if len(conv.Messages) != 1 || conv.Messages[0].From.Picture != "" || conv.Messages[0].From.Unconfirmed {
+		t.Errorf("SP-8: the conversation opens with initials and no warning: %+v", conv.Messages)
 	}
 }
 

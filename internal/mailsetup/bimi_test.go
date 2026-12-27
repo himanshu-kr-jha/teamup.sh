@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/mailsetup/dnstest"
+	"github.com/teamup/teamup/internal/testsupport"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -44,6 +45,13 @@ func TestBIMILogoGood(t *testing.T) {
 		"without the declaration":                strings.SplitN(goodLogo, "\n", 2)[1],
 		"square by width and height": `<svg xmlns="http://www.w3.org/2000/svg" version="1.2" baseProfile="tiny-ps" width="512" height="512">` +
 			`<title>Example</title><rect width="512" height="512" fill="#fff"/><path d="M10 10h100v100z" fill="#000"/></svg>`,
+		// A byte order mark, as some editors save one, is not a reason to refuse.
+		"with a UTF-8 byte order mark": "\uFEFF" + goodLogo,
+		// Licence and authorship in RDF, Dublin Core and Creative Commons, as editors write them.
+		"with RDF metadata": strings.Replace(goodLogo, "<defs>", `<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" `+
+			`xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#"><cc:Work rdf:about="">`+
+			`<dc:title>Example Ltd</dc:title><cc:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/></cc:Work></rdf:RDF></metadata><defs>`, 1),
+		"with a plain style sheet": strings.Replace(goodLogo, "</defs>", `<style>.a{fill:#4f46e5}</style></defs>`, 1),
 	} {
 		if err := ValidateBIMILogo([]byte(svg)); err != nil {
 			t.Errorf("BI-1 %s: refused: %v", name, err)
@@ -98,6 +106,36 @@ func TestBIMILogoRefused(t *testing.T) {
 		{"another top element", `<html xmlns="http://www.w3.org/1999/xhtml"><title>X</title></html>`, "<svg>"},
 		{"svg outside the SVG namespace", `<svg version="1.2" baseProfile="tiny-ps" viewBox="0 0 10 10"><title>X</title></svg>`, "namespace"},
 		{"empty", "", "SVG"},
+
+		// Anything inside <metadata> but RDF, Dublin Core and Creative Commons
+		// (review of 28 December 2026: it used to pass unchecked).
+		{"an XHTML script in the metadata", swap("<defs>", `<metadata><h:script xmlns:h="http://www.w3.org/1999/xhtml">alert(1)</h:script></metadata><defs>`), "metadata"},
+		{"an XHTML picture with onerror in the metadata", swap("<defs>", `<metadata><h:img xmlns:h="http://www.w3.org/1999/xhtml" src="x" onerror="alert(1)"/></metadata><defs>`), "metadata"},
+		{"an XHTML style sheet in the metadata", swap("<defs>", `<metadata><h:style xmlns:h="http://www.w3.org/1999/xhtml">@import url(https://evil.example/s.css);</h:style></metadata><defs>`), "metadata"},
+		{"an XHTML link in the metadata", swap("<defs>", `<metadata><h:link xmlns:h="http://www.w3.org/1999/xhtml" rel="stylesheet" href="https://evil.example/s.css"/></metadata><defs>`), "metadata"},
+		{"an SVG script in the metadata", swap("<defs>", `<metadata><script>alert(1)</script></metadata><defs>`), "script"},
+		{"an event handler on RDF in the metadata", swap("<defs>", `<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" onload="alert(1)"/></metadata><defs>`), "onload"},
+		{"a script address in RDF", swap("<defs>", `<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="javascript:alert(1)"/></rdf:RDF></metadata><defs>`), "javascript"},
+		// Only the profile's elements and attributes.
+		{"an element outside the profile", swap("</defs>", `<filter id="f"/></defs>`), "filter"},
+		{"a clip path", swap("</defs>", `<clipPath id="c"><rect width="1" height="1"/></clipPath></defs>`), "clipPath"},
+		{"an editor's attribute", swap(`<rect width`, `<rect xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:label="bg" width`), "label"},
+		{"an attribute outside the profile", swap(`<rect width`, `<rect requiredExtensions="https://evil.example/ext" width`), "requiredExtensions"},
+		{"a reference from an element that takes none", swap(`<rect width`, `<rect href="#g" width`), "href"},
+		{"a script address in a use", swap(`xlink:href="#dot"`, `xlink:href="javascript:alert(1)"`), "javascript"},
+		// CSS that hides what it loads.
+		{"an escaped url in a style", swap(`style="stroke:#312e81;stroke-width:2"`, `style="fill:u\72l(https://evil.example/x.svg#a)"`), "backslash"},
+		{"an escaped import", swap("</defs>", `<style>@\69mport "https://evil.example/s.css";</style></defs>`), "backslash"},
+		{"an import by a plain string", swap("</defs>", `<style>@import "https://evil.example/s.css";</style></defs>`), "evil.example"},
+		{"another @ rule", swap("</defs>", `<style>@font-face{font-family:x;src:local(y)}</style></defs>`), "@"},
+		{"image-set in a style", swap(`style="stroke:#312e81;stroke-width:2"`, `style="fill:image-set('https://evil.example/a.png' 1x)"`), "image-set"},
+		{"src() in a fill", swap(`fill="#ffffff"`, `fill="src(https://evil.example/a.png)"`), "src("},
+		{"an escape in a presentation attribute", swap(`fill="#ffffff"`, `fill="u\72l(https://evil.example/a.svg#a)"`), "backslash"},
+		{"an import split by CDATA", swap("</defs>", `<style><![CDATA[@imp]]><![CDATA[ort url(https://evil.example/s.css);]]></style></defs>`), "evil.example"},
+		{"an import split by a comment", swap("</defs>", `<style>@imp<!-- x -->ort url(https://evil.example/s.css);</style></defs>`), "evil.example"},
+		{"a url split by a CSS comment", swap("</defs>", `<style>.a{fill:url(/**/https://evil.example/p.svg#g)}</style></defs>`), "evil.example"},
+		// UTF-16, which the profile's readers need not take.
+		{"UTF-16", string(utf16le("\uFEFF" + goodLogo)), "SVG"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -118,6 +156,15 @@ func TestBIMILogoRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// utf16le is s in UTF-16, little end first.
+func utf16le(s string) []byte {
+	var out []byte
+	for _, r := range s {
+		out = append(out, byte(r), byte(r>>8))
+	}
+	return out
 }
 
 // bimiTargetOf is the test target with a logo served at its address.
@@ -150,8 +197,13 @@ func TestBIMICheck(t *testing.T) {
 		{"ok with the certificate", func(d *dnstest.Server) { record(d, "v=BIMI1; l="+logo+"; a="+cert); strong(d) }, bimiTargetOf(cert), StateOK, ""},
 		{"ok with reject", func(d *dnstest.Server) {
 			record(d, "v=BIMI1; l="+logo+";")
-			d.SetTXT("_dmarc.example.test", "v=DMARC1; p=reject; pct=20")
+			d.SetTXT("_dmarc.example.test", "v=DMARC1; p=reject")
 		}, bimiTargetOf(""), StateOK, ""},
+		// Google asks for pct=100 whatever the policy (B-9).
+		{"reject at a fifth", func(d *dnstest.Server) {
+			record(d, "v=BIMI1; l="+logo+";")
+			d.SetTXT("_dmarc.example.test", "v=DMARC1; p=reject; pct=20")
+		}, bimiTargetOf(""), StateWrong, "pct=100"},
 		{"missing", strong, bimiTargetOf(""), StateMissing, ""},
 		{"not a BIMI record", func(d *dnstest.Server) { record(d, "l="+logo+"; v=BIMI1"); strong(d) }, bimiTargetOf(""), StateMissing, ""},
 		{"pointing elsewhere", func(d *dnstest.Server) { record(d, "v=BIMI1; l=https://cdn.example.net/logo.svg; a="); strong(d) }, bimiTargetOf(""), StateWrong, logo},
@@ -406,7 +458,26 @@ func TestBIMIServedPublicly(t *testing.T) {
 	for _, p := range []string{"/bimi/" + name, "/bimi/" + name + ".png", "/bimi/nobody.example.test.svg", "/bimi/..%2f..%2fetc.svg"} {
 		if rec := fetchLogo(w.svc, http.MethodGet, p); rec.Code != http.StatusNotFound {
 			t.Errorf("BI-5: %s is 404, got %d", p, rec.Code)
+		} else if !strings.Contains(p, "%2f") && !strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+			t.Errorf("BI-5: a 404 is not kept by anybody: %q", rec.Header().Get("Cache-Control"))
 		}
+	}
+	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg?v=anything"); rec.Code != http.StatusOK || rec.Body.String() != goodLogo {
+		t.Errorf("BI-5: a query string changes nothing, got %d", rec.Code)
+	}
+
+	// BI-13: the logo is kept in memory once read: a change made behind
+	// TeamUp's back is not seen, and a change through it is seen at once.
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_bimi SET svg = 'changed behind its back' WHERE domain_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg"); rec.Body.String() != goodLogo {
+		t.Errorf("BI-13: the logo is served from memory, not read again: %q", rec.Body.String())
+	}
+	replaced := strings.Replace(goodLogo, "Example Ltd</title>", "Example Group</title>", 1)
+	w.must(http.StatusOK, w.as(w.mia), http.MethodPut, "/domains/"+id.String()+"/bimi", bimiBody("\uFEFF"+replaced, ""))
+	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg"); rec.Body.String() != replaced {
+		t.Errorf("BI-13: a new logo is served at once, without its byte order mark: %q", rec.Body.String())
 	}
 
 	// Removed: gone from the address, and its check with it.
@@ -430,11 +501,12 @@ func TestBIMIServedPublicly(t *testing.T) {
 		t.Errorf("BI-5: removing the logo writes an audit row")
 	}
 
-	// A removed domain serves nothing, whatever it held.
+	// A removed domain serves nothing, whatever it held, from the moment it goes.
 	w.must(http.StatusOK, w.as(w.mia), http.MethodPut, "/domains/"+id.String()+"/bimi", bimiBody(goodLogo, ""))
-	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_domains SET removed_at = NOW() WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
+	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg"); rec.Code != http.StatusOK {
+		t.Fatalf("BI-5: served again, got %d", rec.Code)
 	}
+	w.must(http.StatusNoContent, w.as(w.mia), http.MethodDelete, "/domains/"+id.String(), nil)
 	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg"); rec.Code != http.StatusNotFound {
 		t.Errorf("BI-5: a removed domain's logo is 404, got %d", rec.Code)
 	}
@@ -490,6 +562,52 @@ func TestBIMICheckRunsWithTheDomain(t *testing.T) {
 	c = first["bimi"].(map[string]any)["check"].(map[string]any)
 	if c["state"] != "wrong" || c["fix"] == "" {
 		t.Errorf("BI-7: the stored row keeps its advice: %v", c)
+	}
+}
+
+// BI-14: another organization's administrator cannot touch this one's logo,
+// even with the domain's id: 404, as for any domain that is not theirs.
+func TestBIMICrossOrganization(t *testing.T) {
+	w := newWorld(t, false)
+	name := "cross-" + strings.ToLower(w.org.ID.String()[:8]) + ".example.test"
+	id := w.domainRow(name, true, nil)
+	w.must(http.StatusOK, w.as(w.mia), http.MethodPut, "/domains/"+id.String()+"/bimi", bimiBody(goodLogo, ""))
+
+	other := testsupport.SeedOrg(t, w.pool)
+	stranger := testsupport.SeedUser(t, w.pool, other, "stranger-"+uuid.NewString()[:8]+"@example.test", "admin")
+	as := session{org: other.ID, user: stranger, perms: []string{"mail.manage"}}
+	if code, _ := w.call(as, http.MethodPut, "/domains/"+id.String()+"/bimi", bimiBody(goodLogo, "")); code != http.StatusNotFound {
+		t.Errorf("BI-14: another organization's PUT answers 404, got %d", code)
+	}
+	if code, _ := w.call(as, http.MethodDelete, "/domains/"+id.String()+"/bimi", nil); code != http.StatusNotFound {
+		t.Errorf("BI-14: another organization's DELETE answers 404, got %d", code)
+	}
+	if rec := fetchLogo(w.svc, http.MethodGet, "/bimi/"+name+".svg"); rec.Code != http.StatusOK || rec.Body.String() != goodLogo {
+		t.Errorf("BI-14: the logo is untouched: %d", rec.Code)
+	}
+}
+
+// BI-15: a BIMI record some DNS servers already have and others not yet is
+// stored with its "still spreading" note, and the screen shows it later.
+func TestBIMIStoredCheckKeepsItsNote(t *testing.T) {
+	w := newWorld(t, false)
+	name := "spread-" + strings.ToLower(w.org.ID.String()[:8]) + ".example.test"
+	id := w.domainRow(name, true, nil)
+	w.must(http.StatusOK, w.as(w.mia), http.MethodPut, "/domains/"+id.String()+"/bimi", bimiBody(goodLogo, ""))
+	fresh, stale := dnstest.Start(t), dnstest.Start(t)
+	for _, d := range []*dnstest.Server{fresh, stale} {
+		d.SetTXT(DMARCName(name), "v=DMARC1; p=reject")
+		d.SetTXT(DMARCName("example.test"), "v=DMARC1; p=reject")
+	}
+	fresh.SetTXT(BIMIName(name), "v=BIMI1; l=https://"+ownHost+"/bimi/"+name+".svg; a=")
+	w.svc.resolver = NewResolver([]string{stale.Addr(), fresh.Addr()})
+	w.svc.resolver.Timeout = 2 * time.Second
+	w.now = w.now.Add(time.Minute)
+	w.must(http.StatusOK, w.as(w.mia), http.MethodPost, "/domains/"+id.String()+"/check", nil)
+	list := w.must(http.StatusOK, w.as(w.mia), http.MethodGet, "/domains", nil)
+	c := list["domains"].([]any)[0].(map[string]any)["bimi"].(map[string]any)["check"].(map[string]any)
+	if c["state"] != "ok" || !strings.Contains(c["note"].(string), SentenceSpreading) {
+		t.Errorf("BI-15: the stored row keeps its note: %v", c)
 	}
 }
 

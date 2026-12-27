@@ -107,7 +107,7 @@ func TestForgedInsideSenderDoesNotNotify(t *testing.T) {
 	}
 	// And the engine's own verdict on it is on the message.
 	heads, err := w.engine.EmailHeadsAuth(w.ctx(), w.accountID(w.asha), []string{e.ID})
-	if err != nil || len(heads) != 1 || len(heads[0].AuthResults) == 0 || senderVerified(&heads[0]) {
+	if err != nil || len(heads) != 1 || len(heads[0].AuthResults) == 0 || senderVerified(&heads[0], mailHostname) {
 		t.Errorf("the engine's Authentication-Results do not vouch for it: %+v %v", heads, err)
 	}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rowSender, senderLook } from './senders';
+import { logoBox, rowSender, senderLook, unconfirmedNote } from './senders';
 
 // Sender pictures (.scratch/mail/spec.md, "Sender pictures and BIMI"): the
 // server says who a sender is; the screen only draws it, and never draws a
@@ -43,5 +43,40 @@ describe('rowSender', () => {
   it('is nobody for a conversation with no sender', () => {
     expect(rowSender([])).toBeUndefined();
     expect(rowSender(undefined)).toBeUndefined();
+  });
+});
+
+describe('logoBox', () => {
+  it('fits a square logo inside the disc with room around it', () => {
+    const box = logoBox(1);
+    expect(box.width).toBeCloseTo(box.height, 5);
+    expect(box.width).toBeGreaterThan(60);
+    expect(box.width).toBeLessThan(70.8);
+  });
+  it('lets a wide logo use nearly the whole width, so it stays readable', () => {
+    const box = logoBox(4);
+    expect(box.width).toBeGreaterThan(85);
+    expect(box.width / box.height).toBeCloseTo(4, 5);
+  });
+  it('keeps every corner of the logo inside the circle', () => {
+    for (const aspect of [0.25, 0.5, 1, 1.5, 3, 4]) {
+      const { width, height } = logoBox(aspect);
+      expect(Math.hypot(width, height)).toBeLessThanOrEqual(100);
+    }
+  });
+  it('takes an unknown shape as square', () => {
+    expect(logoBox(NaN)).toEqual(logoBox(1));
+    expect(logoBox(0)).toEqual(logoBox(1));
+  });
+});
+
+describe('unconfirmedNote', () => {
+  it('says whose address could not be confirmed', () => {
+    expect(unconfirmedNote({ name: 'Asha Patel', address: 'asha@example.com', unconfirmed: true })).toBe('Could not confirm this came from Asha Patel.');
+    expect(unconfirmedNote({ address: 'noreply@example.com', unconfirmed: true })).toBe('Could not confirm this came from noreply@example.com.');
+  });
+  it('says nothing about a sender the server confirmed, or does not know', () => {
+    expect(unconfirmedNote({ name: 'Asha Patel', address: 'asha@example.com' })).toBe('');
+    expect(unconfirmedNote(undefined)).toBe('');
   });
 });

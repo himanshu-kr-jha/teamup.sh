@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BIMI_MAX_BYTES, certificateProblem, logoSizeWords, svgFileProblem } from './bimi';
+import { BIMI_MAX_BYTES, BIMI_WHO_SHOWS, certificateProblem, logoSizeWords, svgFileProblem } from './bimi';
 
 // The BIMI card's words (.scratch/mail/spec.md, "Sender pictures and BIMI").
 // The server checks the logo against SVG Tiny PS; the screen only stops what
@@ -36,5 +36,11 @@ describe('certificateProblem', () => {
     expect(certificateProblem('http://certs.example.net/a.pem')).toBe('The certificate address must start with https://.');
     expect(certificateProblem('certs.example.net/a.pem')).toBe('The certificate address must start with https://.');
     expect(certificateProblem('https://')).toBe('The certificate address must start with https://.');
+  });
+});
+
+describe('BIMI_WHO_SHOWS', () => {
+  it('says a new or replaced logo can take a while, since receivers keep their own copy', () => {
+    expect(BIMI_WHO_SHOWS.join(' ')).toContain('48 hours');
   });
 });
