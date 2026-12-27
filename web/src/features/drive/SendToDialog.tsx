@@ -173,7 +173,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
               option(
                 c.id,
                 channels.includes(c.id),
-                c.type === 'dm' ? (
+                c.type === 'dm' || c.type === 'self' ? (
                   <User className={iconCls} aria-hidden="true" />
                 ) : c.type === 'announcement' ? (
                   <Megaphone className={iconCls} aria-hidden="true" />

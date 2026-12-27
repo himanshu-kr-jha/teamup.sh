@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directChatWith, findConversations, findPeople, findTasks, unreadText } from './find';
+import { directChatWith, findConversations, findPeople, findsYou, findTasks, unreadText } from './find';
 
 const people = [
   { id: 'me', name: 'Olivia Owner', email: 'owner@x.test' },
@@ -28,6 +28,7 @@ describe('findConversations', () => {
     { id: '2', name: 'Ann Idle', type: 'dm', counterpartId: 'a' },
     { id: '3', name: 'design-review', type: 'group' },
     { id: '4', name: 'news', type: 'announcement' },
+    { id: '5', name: 'Olivia Owner (You)', type: 'self', counterpartId: 'me' },
   ];
 
   it('finds channels and groups by name, never a chat with one person', () => {
@@ -39,6 +40,24 @@ describe('findConversations', () => {
   it('knows the chat you have with somebody', () => {
     expect(directChatWith(conversations, 'a')?.id).toBe('2');
     expect(directChatWith(conversations, 'b')).toBeUndefined();
+  });
+
+  it('finds your own chat as you, never as a group', () => {
+    expect(findConversations(conversations, 'olivia')).toEqual([]);
+    expect(directChatWith(conversations, 'me')?.id).toBe('5');
+  });
+});
+
+describe('findsYou', () => {
+  const me = people[0];
+
+  it('finds you by your name or email, or by "you", "me" and "myself"', () => {
+    for (const term of ['oli', 'Owner', 'owner@', 'you', 'YO', 'me', 'myse']) expect(findsYou(me, term), term).toBe(true);
+  });
+
+  it('is not found by one stray letter, somebody else, or nothing', () => {
+    for (const term of ['y', 'ann', 'mia', '', '  ']) expect(findsYou(me, term), term).toBe(false);
+    expect(findsYou(undefined, 'you')).toBe(false);
   });
 });
 

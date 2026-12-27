@@ -3,7 +3,7 @@
 // one is found the same way, in the same order, in the other.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { tasksApi } from '@/shared/api/client';
-import { personFacts, rankBy, type PersonLike } from '@/shared/utils/peopleSearch';
+import { fold, matches, personFacts, rankBy, type PersonLike } from '@/shared/utils/peopleSearch';
 import { rank } from '@/features/shortcuts/rank';
 
 /** A person as the people list has them. */
@@ -38,10 +38,25 @@ export function findPeople<T extends FindablePerson>(people: T[], term: string, 
   return rankBy(others, term, (p) => personFacts(p));
 }
 
+/** Words that find your own chat besides your name, as WhatsApp's "You". */
+const YOU_WORDS = ['you', 'me', 'myself'];
+
+/**
+ * Whether what is typed finds your own chat: your name or email, or a start of
+ * "you", "me" or "myself" (one letter is not enough, or every "y" would).
+ */
+export function findsYou(me: FindablePerson | null | undefined, term: string): boolean {
+  if (!me) return false;
+  const t = fold(term.trim());
+  if (!t) return false;
+  if (YOU_WORDS.some((w) => w === t || (t.length >= 2 && w.startsWith(t)))) return true;
+  return matches(personFacts(me), term);
+}
+
 /** Channels and group conversations that match by name; a chat with one person is found as that person. */
 export function findConversations<T extends FindableConversation>(conversations: T[], term: string): T[] {
   return rank(
-    conversations.filter((c) => c.type !== 'dm'),
+    conversations.filter((c) => c.type !== 'dm' && c.type !== 'self'),
     term,
     (c) => [c.name]
   );
@@ -52,9 +67,10 @@ export function findTasks<T extends FindableTask>(tasks: T[], term: string): T[]
   return rank(tasks, term, (t) => [t.title, t.key]);
 }
 
-/** The chat you already have with somebody, if there is one. */
+/** The chat you already have with somebody, or with yourself, if there is one. */
 export function directChatWith<T extends FindableConversation>(conversations: T[], personId: string): T | undefined {
-  return conversations.find((c) => c.type === 'dm' && c.counterpartId === personId);
+  // Your own chat is "with" you: its counterpart is you.
+  return conversations.find((c) => (c.type === 'dm' || c.type === 'self') && c.counterpartId === personId);
 }
 
 /** An unread count as a badge shows it. */

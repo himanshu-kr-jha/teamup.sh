@@ -50,6 +50,10 @@ func (s *Service) AddRemovalListener(l RemovalListener) {
 	s.removalListeners = append(s.removalListeners, l)
 }
 
+// TellRemoved tells every removal listener that f was removed some other way
+// than RemoveSentFile: a file sent to yourself, deleted forever in Drive.
+func (s *Service) TellRemoved(ctx context.Context, f RemovedFile) { s.tellRemoved(ctx, f) }
+
 func (s *Service) tellRemoved(ctx context.Context, f RemovedFile) {
 	s.removalMu.Lock()
 	listeners := append([]RemovalListener(nil), s.removalListeners...)
@@ -67,23 +71,42 @@ func (s *Service) RemoveSentFile(ctx context.Context, orgID, userID, attachmentI
 		return apperrors.New(apperrors.CodeUnavailable, "the database is not configured")
 	}
 	var (
-		f   = RemovedFile{ID: attachmentID, OrgID: orgID, RemovedBy: userID}
-		key string
+		f         = RemovedFile{ID: attachmentID, OrgID: orgID, RemovedBy: userID}
+		key       string
+		driveItem *uuid.UUID
 	)
-	err := s.db.QueryRow(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("remove sent file: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	// A file sent to yourself is also a file in your Drive (internal/chat,
+	// self.go): it lets go of the Drive item, which goes too, and the bytes
+	// are deleted here as for any removed file.
+	err = tx.QueryRow(ctx, `
+		WITH old AS (SELECT id, drive_item_id FROM attachments WHERE id = $1 FOR UPDATE)
 		UPDATE attachments a
-		SET removed_at = NOW(), removed_by = $3
-		WHERE a.id = $1 AND a.org_id = $2 AND a.uploaded_by = $3
+		SET removed_at = NOW(), removed_by = $3, drive_item_id = NULL
+		FROM old
+		WHERE a.id = old.id AND a.org_id = $2 AND a.uploaded_by = $3
 		  AND a.category IN ('chat', 'tasks')
 		  AND (a.message_id IS NOT NULL OR a.comment_id IS NOT NULL)
 		  AND a.removed_at IS NULL AND a.deleted_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = a.message_id AND m.deleted_at IS NOT NULL)
-		RETURNING a.object_key, a.category, a.ref_id, a.message_id, a.comment_id
-	`, attachmentID, orgID, userID).Scan(&key, &f.Category, &f.RefID, &f.MessageID, &f.CommentID)
+		RETURNING a.object_key, a.category, a.ref_id, a.message_id, a.comment_id, old.drive_item_id
+	`, attachmentID, orgID, userID).Scan(&key, &f.Category, &f.RefID, &f.MessageID, &f.CommentID, &driveItem)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNoSentFile
 	}
 	if err != nil {
+		return fmt.Errorf("remove sent file: %w", err)
+	}
+	if driveItem != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM drive_items WHERE id = $1`, *driveItem); err != nil {
+			return fmt.Errorf("remove sent file from Drive: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("remove sent file: %w", err)
 	}
 

@@ -33,7 +33,8 @@ test.describe('the top-bar search finds people, groups, messages, files and task
     const sam = await as('sam');
     const page = sam.page;
     await page.goto('/calls');
-    await box(page).fill('Ann');
+    // More than "Ann": other specs leave many an Ann behind in a shared database.
+    await box(page).fill('Ann Id');
     const ann = option(section(page, 'People'), /Ann Idle/);
     await expect(ann).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/people-laptop.png` });
@@ -50,13 +51,15 @@ test.describe('the top-bar search finds people, groups, messages, files and task
     await expect(page).toHaveURL(first);
   });
 
-  test('the box says what it finds, and does not list yourself', async ({ as }) => {
+  test('the box says what it finds, and lists yourself only as your own chat', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/calls');
     await expect(page.getByRole('combobox', { name: LABEL })).toBeVisible();
     await box(page).fill('Alice');
     await expect(results(page)).toBeVisible();
-    await expect(option(section(page, 'People'), /Alice Archer/)).toHaveCount(0);
+    // Not as somebody to start a chat with; as "You", the chat with yourself.
+    await expect(option(section(page, 'People'), /^Alice Archer$/)).toHaveCount(0);
+    await expect(option(section(page, 'People'), /^Alice Archer \(You\)/)).toHaveCount(1);
   });
 
   test('a group is found by its name, with its unread count', async ({ as }) => {

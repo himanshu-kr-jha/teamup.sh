@@ -98,7 +98,7 @@ test('assigning a task: the assignee is a searchable list, by keyboard', async (
     await expect(page.getByRole('heading', { name: `Search assignee ${stamp}` })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Assign someone' }).click();
-    const box = page.getByRole('combobox', { name: 'Search people' });
+    const box = page.getByRole('combobox', { name: 'Search people', exact: true });
     await expect(box).toBeFocused();
 
     // Nothing: said so, Escape clears it and the list stays open.

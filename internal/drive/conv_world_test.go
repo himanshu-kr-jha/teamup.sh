@@ -44,6 +44,8 @@ func newConvWorld(t *testing.T) *convWorld {
 	// is given Drive; *chat.Service and *tasks.Service satisfy what they take.
 	w.svc.SetChat(c)
 	w.svc.SetTasks(tk)
+	// Files sent to yourself go to Drive, as cmd/teamup wires it.
+	c.SetSelfFiles(w.svc)
 	// Removing a sent file tells chat and tasks, as cmd/teamup wires it.
 	w.files.AddRemovalListener(c)
 	w.files.AddRemovalListener(tk)

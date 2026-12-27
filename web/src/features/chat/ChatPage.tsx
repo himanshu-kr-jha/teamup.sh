@@ -541,6 +541,8 @@ export function ChatPage() {
   // A person's feed conversation shows events a feed posted: it is read-only,
   // and has nobody to call, nobody to add and no settings of its own.
   const isFeedConversation = activeChannel?.type === 'feed';
+  // Your own chat: notes to yourself, and files that are kept in your Drive too.
+  const isOwnChat = activeChannel?.type === 'self';
   // Bot messages are deleted, at any time, by those who administer the
   // conversation. Who that is in a channel is found from its members, and only
   // when there is a bot message to delete, so other channels ask nothing.
@@ -1199,6 +1201,8 @@ export function ChatPage() {
         ]
           .filter(Boolean)
           .join(' · ')
+      : isOwnChat
+        ? 'Notes to yourself, files kept in Drive'
       : isFeedConversation
         ? 'Events from a feed. Read-only.'
       : activeChannel?.type === 'announcement'
@@ -1207,7 +1211,9 @@ export function ChatPage() {
 
   // Each section with the latest message on top, so whatever is new is the
   // first thing in it, and conversations nobody writes in sink.
-  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm' && c.type !== 'feed'));
+  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm' && c.type !== 'feed' && c.type !== 'self'));
+  // Your own chat is pinned above everything, as WhatsApp's "Message yourself".
+  const ownChats = channels.filter((c: any) => c.type === 'self');
   // A feed's conversation is listed with the direct messages: it is addressed to you.
   const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'));
 
@@ -1250,7 +1256,7 @@ export function ChatPage() {
   // the message box too, where Option+Shift+arrows would otherwise select text
   // on a Mac: moving between conversations is what somebody pressing them
   // here wants.
-  const listed = [...rooms, ...directMessages];
+  const listed = [...ownChats, ...rooms, ...directMessages];
   useShortcut('chat.previous', () => {
     const id = stepConversation(listed, channelId, -1);
     if (!id) return false;
@@ -1310,8 +1316,9 @@ export function ChatPage() {
       dropQueue.current = dropQueue.current.then(() => attachFiles(files));
     },
   });
-  const dropLabel =
-    activeChannel?.type === 'dm'
+  const dropLabel = isOwnChat
+    ? 'Drop to attach to a note to yourself'
+    : activeChannel?.type === 'dm'
       ? `Drop to attach to your message to ${activeChannel?.name ?? 'them'}`
       : activeChannel?.name
         ? `Drop to attach to your message in #${activeChannel.name}`
@@ -1361,14 +1368,18 @@ export function ChatPage() {
               )}
 
               {[
-                { label: 'Channels', items: rooms },
-                { label: 'Direct messages', items: directMessages },
+                // Pinned, with no heading: its name already says it is you.
+                { label: 'Your own chat', items: ownChats, heading: false },
+                { label: 'Channels', items: rooms, heading: true },
+                { label: 'Direct messages', items: directMessages, heading: true },
               ].map((group) =>
                 group.items.length === 0 ? null : (
-                  <div key={group.label} role="group" aria-label={group.label} className="mb-4">
-                    <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {group.label}
-                    </p>
+                  <div key={group.label} role="group" aria-label={group.label} className={group.heading ? 'mb-4' : 'mb-2'}>
+                    {group.heading && (
+                      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group.label}
+                      </p>
+                    )}
                     <div className="space-y-0.5">
                       {group.items.map((channel) => {
                         const active = channel.id === channelId;
@@ -1388,12 +1399,16 @@ export function ChatPage() {
                               // person is around, which is the thing you want to
                               // know before starting to type.
                               <span className="relative -my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px]" />
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
                                 <PresenceDot
                                   status={statusOf(channel.counterpartId)}
                                   note={personOf(channel.counterpartId)?.note}
                                   className="absolute -bottom-0.5 -right-0.5 h-2 w-2"
                                 />
+                              </span>
+                            ) : channel.type === 'self' ? (
+                              <span className="-my-1 flex shrink-0">
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
                               </span>
                             ) : channel.type === 'feed' ? (
                               <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
@@ -1470,7 +1485,7 @@ export function ChatPage() {
               >
                 <ChevronLeft className="h-5 w-5" />
               </Button>
-              {activeChannel?.type === 'dm' ? (
+              {activeChannel?.type === 'dm' || isOwnChat ? (
                 <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="h-9 w-9" />
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -1500,7 +1515,8 @@ export function ChatPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
-              {!isFeedConversation && (
+              {/* Nobody to call in your own chat. */}
+              {!isFeedConversation && !isOwnChat && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1520,8 +1536,9 @@ export function ChatPage() {
                   onWrite={() => composerRef.current?.focus()}
                 />
               )}
-              <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />
-              {!isFeedConversation && (
+              {/* Your own chat never notifies you, and has no settings. */}
+              {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
+              {!isFeedConversation && !isOwnChat && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1590,6 +1607,8 @@ export function ChatPage() {
                 <p className="text-sm">
                   {activeChannel?.type === 'dm'
                     ? `Say hello to ${activeChannel?.name ?? 'them'}.`
+                    : isOwnChat
+                      ? 'Keep notes, links and files here. Files are kept in your Drive too.'
                     : isFeedConversation
                       ? 'Events appear here as they arrive.'
                       : 'Be the first to say something.'}
@@ -1615,6 +1634,8 @@ export function ChatPage() {
                       This is the beginning of{' '}
                       {activeChannel?.type === 'dm'
                         ? `your conversation with ${activeChannel?.name ?? 'them'}`
+                        : isOwnChat
+                          ? 'your own chat'
                         : isFeedConversation
                           ? `the events of ${activeChannel?.name ?? 'this feed'}`
                           : activeChannel?.name
@@ -1661,6 +1682,7 @@ export function ChatPage() {
                         currentUserId={user?.id}
                         nameOf={nameOf}
                         canDeleteBot={canDeleteBot}
+                        ownChat={isOwnChat}
                         selection={{
                           active: selecting,
                           selected: !!selected?.some((x) => x.id === msg.id),
@@ -1903,6 +1925,8 @@ export function ChatPage() {
                     // end its placeholder with an ellipsis, so it was cut mid-name.
                     narrowComposer
                       ? 'Message'
+                      : isOwnChat
+                      ? 'Message yourself'
                       : activeChannel?.type === 'dm'
                       ? `Message ${activeChannel?.name ?? ''}`.trim()
                       : activeChannel?.name
@@ -2175,7 +2199,14 @@ export function MessageBubble({
   selection,
   found = false,
   canDeleteBot = false,
+  ownChat = false,
 }: {
+  /**
+   * In your own chat nobody else reads along, so a note stays yours to delete
+   * whenever, and its files leave your Drive with it. Editing keeps its three
+   * minutes, as the server does.
+   */
+  ownChat?: boolean;
   /** In a read-only conversation its thread opens to be read, and is not offered to reply in. */
   readOnlyThread?: boolean;
   /** Whether the viewer administers this conversation, and so may delete what a feed posted. */
@@ -2372,7 +2403,8 @@ export function MessageBubble({
             {isOwn && !deleted && (
               <MessageMenu
                 canEdit={withinEditWindow}
-                canDelete={withinEditWindow}
+                canDelete={withinEditWindow || ownChat}
+                deleteLabel={ownChat ? 'Delete' : undefined}
                 onEdit={() => {
                   setDraft(message.content);
                   setEditing(true);
@@ -2712,7 +2744,10 @@ function MessageMenu({
   onSelectMessages,
   content,
   from,
+  deleteLabel = 'Delete for everyone',
 }: {
+  /** What deleting is called: in your own chat there is nobody else. */
+  deleteLabel?: string;
   /** Who wrote it, named in the warning before a program of theirs downloads. */
   from?: string | false;
   /** Starts picking several messages, this one first. */
@@ -2833,7 +2868,7 @@ function MessageMenu({
                 disabled={!canDelete}
               >
                 <Trash className="mr-2 h-4 w-4" />
-                Delete for everyone
+                {deleteLabel}
               </DropdownMenuItem>
               {/* Saying why they are unavailable is more use than items that
                   simply do nothing. Written out, because a greyed item takes no

@@ -224,7 +224,7 @@ export function ForwardDialog({
                     full && 'opacity-50'
                   )}
                 >
-                  {c.type === 'dm' ? (
+                  {c.type === 'dm' || c.type === 'self' ? (
                     <User className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   ) : c.type === 'announcement' ? (
                     <Megaphone className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

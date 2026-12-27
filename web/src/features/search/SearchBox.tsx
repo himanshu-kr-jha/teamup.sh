@@ -9,7 +9,7 @@ import { channelsApi, messagesApi, orgApi, type SearchHit } from '@/shared/api/c
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { messageLink, renderHighlight } from './highlight';
-import { findConversations, findPeople, findTasks, taskSearch, unreadText } from './find';
+import { findConversations, findPeople, findsYou, findTasks, taskSearch, unreadText } from './find';
 import { useOpenChat } from './useOpenChat';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -164,6 +164,27 @@ export function SearchBox() {
     };
     const out: Result[] = [];
 
+    // Your own chat, first among the people, as WhatsApp's "You".
+    if (user && findsYou(user as any, typed)) {
+      const name = `${user.name || user.email} (You)`;
+      out.push({
+        key: 'person-you',
+        section: 'People',
+        label: `${name}, message yourself`,
+        content: (
+          <Row
+            picture={<PersonAvatar userId={user.id} name={user.name} className="h-8 w-8" fallbackClassName="text-xs" decorative />}
+            title={<span className="font-medium">{name}</span>}
+            detail="Message yourself"
+          />
+        ),
+        run: async () => {
+          const id = await openChat(user.id);
+          if (id) go(`/chat/${id}`)();
+        },
+      });
+    }
+
     for (const p of findPeople<any>(usersData?.data ?? [], typed, user?.id).slice(0, BOX.people)) {
       const name = p.name || p.email;
       out.push({
@@ -282,7 +303,7 @@ export function SearchBox() {
     return out;
     // finish, seeAll and go close over state setters and navigate only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed, debounced, asksServer, usersData, channelsData, data, fileData, taskData, isError, user?.id, openChat]);
+  }, [typed, debounced, asksServer, usersData, channelsData, data, fileData, taskData, isError, user, openChat]);
 
   // A new search starts with nothing chosen.
   useEffect(() => setActiveKey(null), [typed]);

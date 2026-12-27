@@ -26,6 +26,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-27-search',
+    date: '2026-12-27',
+    title: 'Search finds people, and a chat with yourself',
+    changes: [
+      {
+        area: 'app',
+        title: 'The search at the top finds people and groups',
+        body: 'Type a name in the search box at the top and it lists people, groups, messages, files and tasks, each in its own section. People and groups show from the first letter. Pick a person to open your chat with them, use the arrow keys and Enter to choose, or See all messages for the full search.',
+      },
+      {
+        area: 'chat',
+        title: 'Message yourself',
+        body: 'Your own chat, with your name and (You), is pinned at the top of your conversations. Keep notes, links and files there; search for your name or "you" to find it. Files you send yourself are also in your Drive, in Sent to myself, and count once against your storage. Delete it in the chat, or forever in Drive, and it goes from both.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-12-26-apikeys',
     date: '2026-12-26',
     title: 'API keys and AI agents on your tasks',

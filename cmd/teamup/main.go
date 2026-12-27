@@ -600,6 +600,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// as an ordinary copy, and a meeting's file is saved into Drive by whoever
 	// may read that meeting's chat. Chat, tasks and calls know nothing of Drive.
 	driveService.SetChat(chatService)
+	// A file sent in your own chat is also a file in your Drive.
+	chatService.SetSelfFiles(driveService)
 	driveService.SetTasks(tasksService)
 	driveService.SetMeetings(callsService)
 	// Deleting a team hands its Drive folder over, in the same transaction.
