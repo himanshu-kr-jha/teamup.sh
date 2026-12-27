@@ -32,6 +32,11 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 
 	h.accessRoutes(rg)
 
+	// The work address the Add member dialog proposes (stage 9): for whoever
+	// adds members, and {on: false} without the engine or with mailboxes off,
+	// so the dialog asks for nothing more there.
+	rg.POST("/mail/new-member-address", h.newMemberAddress)
+
 	me := rg.Group("/mail/me")
 	me.Use(h.installed)
 	me.GET("", h.me)
@@ -75,6 +80,29 @@ func idParam(c *gin.Context, notFound string) (uuid.UUID, bool) {
 		return uuid.Nil, false
 	}
 	return id, true
+}
+
+func (h *handler) newMemberAddress(c *gin.Context) {
+	if !auth.GetUserFromContext(c).Can(auth.PermMembers) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only people who add members can see the address a new member gets."})
+		return
+	}
+	org, _, ok := who(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name string `json:"name" binding:"max=255"`
+	}
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	out, err := h.s.NewMemberAddress(c.Request.Context(), org, body.Name)
+	if err != nil {
+		httpx.Error(c, err, "Could not work out the new member's address.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *handler) preview(c *gin.Context) {
@@ -131,7 +159,13 @@ func (h *handler) mailboxes(c *gin.Context) {
 		httpx.Error(c, err, "Could not load the mailboxes.")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"mailboxes": out})
+	// Who could not be told where they sign in now (stage 9).
+	notTold, err := h.s.NotToldPeople(c.Request.Context(), org)
+	if err != nil {
+		httpx.Error(c, err, "Could not load the mailboxes.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"mailboxes": out, "notTold": notTold})
 }
 
 func (h *handler) addresses(c *gin.Context) {

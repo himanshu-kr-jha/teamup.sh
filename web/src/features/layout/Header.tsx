@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { usePresence } from '@/features/presence/usePresence';
 import { AvailabilityButton } from '@/features/presence/AvailabilityPicker';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/shared/components/ui/dropdown-menu';
 import { UserAvatar } from '@/shared/components/UserAvatar';
@@ -74,7 +75,9 @@ export function Header() {
           <DropdownMenuContent align="end" className="w-56">
             <div className="p-2 border-b border-border">
               <p className="font-medium">{user?.name}</p>
-              <p className="text-sm text-muted-foreground truncate">{user?.email}</p>
+              <p className="text-sm text-muted-foreground">
+                <EmailAddress value={user?.signInEmail || user?.email || ''} />
+              </p>
             </div>
             <DropdownMenuSeparator />
             {/* These did nothing at all before. They are also the only way to

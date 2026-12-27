@@ -22,6 +22,9 @@ type Proposal struct {
 	Email     string    `json:"email"`
 	LocalPart string    `json:"localPart"`
 	Address   string    `json:"address"`
+	// NeedsRecovery says their email is on TeamUp Mail, so turning on waits
+	// for them to have a recovery email outside it (stage 9).
+	NeedsRecovery bool `json:"needsRecovery,omitempty"`
 }
 
 // Preview is POST /api/mail/admin/mailboxes/preview.
@@ -92,10 +95,34 @@ func propose(ctx context.Context, q mailsetup.Querier, orgID uuid.UUID, domain m
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
+	// A work address is never somebody else's email, anywhere on the server
+	// (stage 9): that address would sign in as two people.
+	emails, err := emailsOn(ctx, q, domain.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	previous, err := previousOn(ctx, q, domain.Name)
+	if err != nil {
+		return nil, nil, err
+	}
 	// The earliest member keeps the plain address: asha.patel before asha.patel2.
 	used := map[string]bool{}
-	isTaken := func(l string) bool { return taken[l] || used[l] || IsRoleName(l) }
 	for i := range people {
+		uid := people[i].UserID
+		isTaken := func(l string) bool { return taken[l] || used[l] || IsRoleName(l) || someoneElse(emails[l], uid) }
+		// Somebody whose email is on the domain already keeps it, and so does
+		// somebody who moved their email off it to give an outside recovery
+		// email before turning on.
+		own := ownLocalPart(people[i].Email, domain.Name)
+		if own == "" && previous[uid] != "" && CheckLocalPart(previous[uid]) == "" && !IsRoleName(previous[uid]) {
+			own = previous[uid]
+		}
+		if own != "" && !isTaken(own) {
+			used[own] = true
+			people[i].LocalPart = own
+			people[i].Address = own + "@" + domain.Name
+			continue
+		}
 		local := Numbered(LocalPartFor(pattern, people[i].Name, emailLocal(people[i].Email)), isTaken)
 		used[local] = true
 		people[i].LocalPart = local
@@ -148,11 +175,34 @@ func (s *Service) Preview(ctx context.Context, orgID uuid.UUID) (*Preview, error
 	}
 	out.Domain.ID, out.Domain.Name = primary.ID, primary.Name
 	if !settings.MailboxesOn {
-		if out.Needs, err = s.setup.MailboxesNeeds(ctx, orgID, false); err != nil {
+		if out.Needs, err = s.needs(ctx, orgID, false); err != nil {
 			return nil, err
+		}
+		_, who, err := recoveryNeeds(ctx, s.db, orgID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out.People {
+			out.People[i].NeedsRecovery = who[out.People[i].UserID]
 		}
 	}
 	return out, nil
+}
+
+// needs is what turning mailboxes on still waits for: the domain and the
+// engine (mail setup's), and a recovery email outside TeamUp Mail for the
+// owner and for everybody whose email is on it, so nobody's way back in
+// depends on TeamUp Mail (stage 9).
+func (s *Service) needs(ctx context.Context, orgID uuid.UUID, fresh bool) ([]string, error) {
+	needs, err := s.setup.MailboxesNeeds(ctx, orgID, fresh)
+	if err != nil {
+		return nil, err
+	}
+	people, _, err := recoveryNeeds(ctx, s.db, orgID)
+	if err != nil {
+		return nil, err
+	}
+	return append(needs, people...), nil
 }
 
 // Override is an address the administrator changed in the preview.
@@ -170,7 +220,7 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 	if !s.Installed() {
 		return 0, errNotInstalled
 	}
-	needs, err := s.setup.MailboxesNeeds(ctx, orgID, true)
+	needs, err := s.needs(ctx, orgID, true)
 	if err != nil {
 		return 0, err
 	}
@@ -178,6 +228,7 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 		return 0, refuse(mailsetup.NeedsSentence(needs))
 	}
 	count := 0
+	var moved []switched
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
 			return err
@@ -201,13 +252,21 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 		if err != nil {
 			return err
 		}
-		if err := applyOverrides(ctx, tx, people, overrides, taken, primary.Name); err != nil {
+		if err := applyOverrides(ctx, tx, orgID, people, overrides, taken, primary.Name); err != nil {
 			return err
 		}
 		for _, p := range people {
 			if err := s.makeMailbox(ctx, tx, orgID, actor, p.UserID, p.Name, *primary, p.LocalPart); err != nil {
 				return err
 			}
+			// Everybody given a mailbox signs in with it from now on (stage 9).
+			if strings.EqualFold(p.Email, p.Address) {
+				continue
+			}
+			if err := writeSwitch(ctx, tx, orgID, actor, p.UserID, p.Email, p.Address, reasonOn); err != nil {
+				return err
+			}
+			moved = append(moved, switched{userID: p.UserID, name: p.Name, personal: p.Email, work: p.Address})
 		}
 		if _, err := tx.Exec(ctx, `UPDATE org_mail_settings SET mailboxes_on = TRUE, updated_at = NOW(), updated_by = $2 WHERE org_id = $1`, orgID, actor); err != nil {
 			return err
@@ -223,6 +282,7 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 		return 0, err
 	}
 	s.runSoon(ctx)
+	s.tell(orgID, moved, false)
 	// The MX row goes live at once: checked now, with mailboxes on.
 	if _, err := s.setup.MailboxesNeeds(ctx, orgID, true); err != nil {
 		s.logger.Warn().Err(err).Msg("mail: the checks after turning mailboxes on failed")
@@ -234,7 +294,7 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 // pattern's, refusing, against that person, one that is not an address, a
 // role name, or held by somebody else (live, reserved, or another person in
 // this list).
-func applyOverrides(ctx context.Context, tx pgx.Tx, people []Proposal, overrides []Override, taken map[string]bool, domain string) error {
+func applyOverrides(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, people []Proposal, overrides []Override, taken map[string]bool, domain string) error {
 	at := map[uuid.UUID]int{}
 	for i, p := range people {
 		at[p.UserID] = i
@@ -266,6 +326,17 @@ func applyOverrides(ctx context.Context, tx pgx.Tx, people []Proposal, overrides
 				code = apperrors.CodeConflict
 				continue
 			}
+		}
+		// Nor somebody else's email (stage 9), whose reset links would
+		// otherwise reach this person's mailbox.
+		sentence, err := emailClash(ctx, tx, orgID, o.UserID, address)
+		if err != nil {
+			return err
+		}
+		if sentence != "" {
+			fields[o.UserID.String()] = sentence
+			code = apperrors.CodeConflict
+			continue
 		}
 		people[i].LocalPart, people[i].Address = local, address
 	}
@@ -319,18 +390,42 @@ func (s *Service) makeMailbox(ctx context.Context, tx pgx.Tx, orgID, actor, user
 }
 
 // ProvisionTx gives a member added while mailboxes are on their mailbox,
-// inside the transaction that makes their account. The answered function
-// (nil allowed) runs once that has committed: it applies the outbox.
+// inside the transaction that makes their account, with the address the
+// pattern gives them. The answered function (nil allowed) runs once that
+// has committed: it applies the outbox.
 func (s *Service) ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error) {
+	return s.ProvisionAsTx(ctx, tx, orgID, userID, "")
+}
+
+// ProvisionAsTx is ProvisionTx with the local part the administrator chose
+// on the Add member dialog ("" for the pattern's), refused, against the
+// field workLocalPart, when it is not an address or is somebody else's.
+// The member's own email is their personal, recovery, email from now on,
+// so it is refused, against email, when it is an address on TeamUp Mail
+// (stage 9).
+func (s *Service) ProvisionAsTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID, localPart string) (func(context.Context), error) {
 	if !s.Installed() {
 		return nil, nil
+	}
+	// Locked first, then read, so turning mailboxes on cannot pass between
+	// the two and leave this member without a mailbox.
+	if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
+		return nil, err
 	}
 	settings, err := mailsetup.ReadSettings(ctx, tx, orgID)
 	if err != nil || !settings.MailboxesOn {
 		return nil, err
 	}
-	if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
+	var name, email string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1`, userID).Scan(&name, &email); err != nil {
 		return nil, err
+	}
+	onMail, err := onTeamUpMail(ctx, tx, orgID, email)
+	if err != nil {
+		return nil, err
+	}
+	if onMail {
+		return nil, apperrors.Field(apperrors.CodeValidation, "email", SentencePersonalOnMail)
 	}
 	domains, err := mailsetup.ProvedDomains(ctx, tx, orgID)
 	if err != nil {
@@ -341,16 +436,30 @@ func (s *Service) ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid
 		s.logger.Warn().Str("org", orgID.String()).Msg("mail: a new member gets no mailbox: the organization has no primary domain")
 		return nil, nil
 	}
-	var name, email string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(name, ''), COALESCE(email, '') FROM users WHERE id = $1`, userID).Scan(&name, &email); err != nil {
-		return nil, err
+	var local string
+	if strings.TrimSpace(localPart) != "" {
+		if local, err = explicitAddress(ctx, tx, orgID, userID, localPart, *primary); err != nil {
+			return nil, err
+		}
+	} else {
+		taken, err := takenOn(ctx, tx, primary.ID)
+		if err != nil {
+			return nil, err
+		}
+		emails, err := emailsOn(ctx, tx, primary.Name)
+		if err != nil {
+			return nil, err
+		}
+		local = Numbered(LocalPartFor(settings.AddressPattern, name, emailLocal(email)), func(l string) bool {
+			return taken[l] || IsRoleName(l) || someoneElse(emails[l], userID)
+		})
 	}
-	taken, err := takenOn(ctx, tx, primary.ID)
-	if err != nil {
-		return nil, err
-	}
-	local := Numbered(LocalPartFor(settings.AddressPattern, name, emailLocal(email)), func(l string) bool { return taken[l] || IsRoleName(l) })
 	if err := s.makeMailbox(ctx, tx, orgID, uuid.Nil, userID, name, *primary, local); err != nil {
+		// The address went to somebody else in between: said against the
+		// field the dialog shows it under.
+		if apperrors.GetFields(err)[userID.String()] != "" {
+			return nil, apperrors.Field(apperrors.CodeConflict, "workLocalPart", SentenceTakenElsewhere(local+"@"+primary.Name))
+		}
 		return nil, err
 	}
 	if err := refreshPeopleTx(ctx, tx, orgID); err != nil {
@@ -399,9 +508,25 @@ func (s *Service) TurnOff(ctx context.Context, orgID, actor uuid.UUID) error {
 			return conflict(SentenceHoldMail)
 		}
 	}
+	var moved []switched
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
 			return err
+		}
+		// Everybody signing in with a work address signs in with their
+		// personal email again (stage 9).
+		working, err := signedInWithWork(ctx, tx, orgID)
+		if err != nil {
+			return err
+		}
+		for _, p := range working {
+			if strings.EqualFold(p.personal, p.work) {
+				continue
+			}
+			if err := writeSwitch(ctx, tx, orgID, actor, p.userID, p.work, p.personal, reasonOff); err != nil {
+				return err
+			}
+			moved = append(moved, p)
 		}
 		// The engine was just asked what each mailbox holds, and is the
 		// truth; the hourly figures in mail_usage may be older than a
@@ -454,6 +579,7 @@ func (s *Service) TurnOff(ctx context.Context, orgID, actor uuid.UUID) error {
 		return err
 	}
 	s.runSoon(ctx)
+	s.tell(orgID, moved, true)
 	return nil
 }
 

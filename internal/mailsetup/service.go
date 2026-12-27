@@ -87,6 +87,9 @@ type Service struct {
 	// Now is the clock; the recheck tests set it.
 	Now func() time.Time
 
+	// moreNeeds is what the mailboxes add to what turning on needs.
+	moreNeeds func(ctx context.Context, orgID uuid.UUID) ([]string, error)
+
 	mu sync.Mutex
 	// lastCheck is when each domain's checks last ran, for "at most once
 	// every 10 seconds".
@@ -306,8 +309,23 @@ func (s *Service) GetSettings(ctx context.Context, orgID uuid.UUID) (*Settings, 
 		} else if out.MailboxesNeeds, err = s.MailboxesNeeds(ctx, orgID, false); err != nil {
 			return nil, err
 		}
+		// What the mailboxes add (stage 9: people's recovery emails outside
+		// TeamUp Mail), so the card lists them before the preview opens.
+		if s.moreNeeds != nil {
+			more, err := s.moreNeeds(ctx, orgID)
+			if err != nil {
+				return nil, err
+			}
+			out.MailboxesNeeds = append(out.MailboxesNeeds, more...)
+		}
 	}
 	return out, nil
+}
+
+// SetMoreNeeds adds what the mailboxes themselves wait for to the settings'
+// list of what turning mailboxes on needs.
+func (s *Service) SetMoreNeeds(fn func(ctx context.Context, orgID uuid.UUID) ([]string, error)) {
+	s.moreNeeds = fn
 }
 
 // Limits is PUT /api/mail/admin/settings.

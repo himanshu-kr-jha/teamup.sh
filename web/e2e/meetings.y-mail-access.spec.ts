@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import type { Api } from './support/api';
-import { expect, test } from './support/fixtures';
+import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember, sql } from './support/meetings';
@@ -92,6 +92,7 @@ async function startReading(page: Page, who: string, reason: string, howLong: '1
 }
 
 test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
+  followWorkAddresses();
   test.describe.configure({ mode: 'serial' });
 
   let mia: Api;
@@ -144,7 +145,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     // Leave the server as other specs expect it: no access sessions, no mail, no mailboxes, no domain, no team, no role.
     // The audit rows stay: the database refuses to delete them.
     sql('DELETE FROM mail_access_sessions');
-    if (mailboxesOn) await turnMailboxesOff(mia).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    if (mailboxesOn) await turnMailboxesOff(mia);
     await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);

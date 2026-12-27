@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { MailboxesCard } from './MailboxesCard';
 import { byText, cleanup, click, render } from '../../feeds/testing';
 import type { MailSettings } from './api';
@@ -58,5 +59,39 @@ describe('Turn on mailboxes', () => {
     expect(button!.getAttribute('aria-describedby')).toBeNull();
     await click(button);
     expect(mailAdminApi.previewMailboxes).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Stage 9: a person whose email is on TeamUp Mail needs an outside recovery
+// email first. The card says who and where to fix it, and the preview may
+// still be opened to see whose rows they are.
+describe('Recovery emails outside TeamUp Mail', () => {
+  it('lists each person who needs one with where to fix it, and lets the preview open', async () => {
+    mailAdminApi.previewMailboxes.mockReturnValue(new Promise(() => undefined));
+    await render(
+      <MemoryRouter>
+        <MailboxesCard
+          settings={settings({
+            mailboxesNeeds: ['a personal email for the owner outside example.com', 'a recovery email outside TeamUp Mail for Ravi Kumar'],
+          })}
+        />
+      </MemoryRouter>
+    );
+    const list = document.querySelector('[data-testid="recovery-needs"]');
+    expect(list?.textContent).toContain('The owner: ask them to use Change email under Settings, Profile.');
+    expect(list?.textContent).toContain('Ravi Kumar: use Recovery email on their row under Members');
+    const button = turnOn();
+    expect(button!.disabled).toBe(false);
+    await click(button);
+    expect(mailAdminApi.previewMailboxes).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the preview shut while anything else is missing', async () => {
+    await render(
+      <MemoryRouter>
+        <MailboxesCard settings={settings({ mailboxesNeeds: ['DKIM', 'a recovery email outside TeamUp Mail for Ravi Kumar'] })} />
+      </MemoryRouter>
+    );
+    expect(turnOn()!.disabled).toBe(true);
   });
 });

@@ -22,7 +22,7 @@ function readToken(): string {
   return new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '';
 }
 
-const DEAD_LINK = 'It has expired, was already used, or a newer one was sent. Each link works once, for 30 minutes.';
+const DEAD_LINK = 'It has expired, was already used, or a newer one was sent. Each link works once, for as long as its email says.';
 
 /** The server says a link is dead with a 400; anything else is not about the link. */
 function isDeadLink(err: unknown): boolean {

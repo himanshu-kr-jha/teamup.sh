@@ -24,6 +24,7 @@ import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
+import { SignInFields } from './SignInFields';
 import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
@@ -143,13 +144,12 @@ export function SettingsPage() {
                   onChange={(e) => setJobTitle(e.target.value)}
                 />
               </FormField>
-              <div className="space-y-2">
-                <Label htmlFor="profileEmail">Email</Label>
-                <Input id="profileEmail" value={user?.email || ''} disabled />
-                <p className="text-xs text-muted-foreground">
-                  Your email comes from your sign-in account and cannot be changed here.
-                </p>
-              </div>
+              <SignInFields
+                email={user?.email || ''}
+                signInEmail={user?.signInEmail}
+                recoveryEditable={user?.recoveryEditable}
+                isOwner={!!user?.roles?.includes('owner')}
+              />
             </CardContent>
           </Card>
 

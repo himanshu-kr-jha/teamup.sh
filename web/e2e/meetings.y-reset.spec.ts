@@ -102,7 +102,7 @@ test.describe('forgotten password', () => {
     await expect(page).not.toHaveURL(/\/login/);
 
     // She is told by email, and the link works only once.
-    await mailTo(RITA.email, /password was changed$/);
+    await mailTo(RITA.email, /password on TeamUp was changed$/);
     await page.goto(path);
     await expect(page.getByRole('heading', { name: 'This link does not work' })).toBeVisible();
     await expect(page.getByText('It has expired, was already used, or a newer one was sent.', { exact: false })).toBeVisible();

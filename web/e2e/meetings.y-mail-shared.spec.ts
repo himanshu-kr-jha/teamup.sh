@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Locator, Page } from '@playwright/test';
 import type { Api } from './support/api';
-import { expect, test } from './support/fixtures';
+import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { MAIL_ADMIN, clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
@@ -134,6 +134,7 @@ function rowsOf(answer: unknown): Array<{ id: string; address?: string }> {
 }
 
 test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses', () => {
+  followWorkAddresses();
   test.describe.configure({ mode: 'serial' });
 
   let mia: Api;
@@ -174,7 +175,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
       const rows = await mia.get(path).then(rowsOf, () => []);
       for (const r of rows) if (r.address?.endsWith(`@${DOMAIN}`)) await mia.del(`${path}/${r.id}`).catch(() => undefined);
     }
-    if (mailboxesOn) await turnMailboxesOff(mia).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    if (mailboxesOn) await turnMailboxesOff(mia);
     await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);

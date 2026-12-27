@@ -57,11 +57,14 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // A guest has no session to refresh: their 401 is a wrong passcode.
+    // A guest has no session to refresh: their 401 is a wrong passcode. Nor
+    // has somebody signing in, whose 401 is the answer to show them: refreshing
+    // first used to replace "invalid credentials" with "missing refresh token".
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/refresh') &&
+      !originalRequest.url?.startsWith('/auth/login') &&
       !originalRequest.url?.startsWith('/guest/')
     ) {
       if (isRefreshing) {
@@ -113,6 +116,17 @@ export const authApi = {
     api.post<{ email: string }>('/auth/password/reset/check', { token }),
   resetPassword: (data: { token: string; newPassword: string }) =>
     api.post('/auth/password/reset', data),
+  /** Sends the link that makes email the recovery email (mail stage 9); nothing changes until it is opened. */
+  changeRecoveryEmail: (data: { email: string; password: string }) =>
+    api.post<{ message: string }>('/auth/recovery-email', data),
+  /** Opens that link: the new recovery email, or a 400 when it no longer works. */
+  confirmRecoveryEmail: (token: string) =>
+    api.post<{ email: string; signInChanged: boolean }>('/auth/recovery-email/confirm', { token }),
+  /** The "this was not me" link the old recovery email is sent: stops the change. */
+  cancelRecoveryEmail: (token: string) => api.post<{ message: string }>('/auth/recovery-email/cancel', { token }),
+  /** An administrator asks for the link that makes email somebody's recovery email; they confirm it. */
+  setMemberRecoveryEmail: (userId: string, email: string) =>
+    api.post<{ message: string }>(`/users/${userId}/recovery-email`, { email }),
 };
 
 /** One permission a role can have (internal/auth/permissions.go). */
@@ -348,10 +362,12 @@ export const orgApi = {
   get: () => api.get('/org'),
   update: (data: { name?: string; logoUrl?: string }) => api.patch('/org', data),
   listUsers: () => getList('/users', 'users'),
-  addMember: (data: { name: string; email: string; role?: string }) =>
+  addMember: (data: { name: string; email: string; role?: string; workLocalPart?: string }) =>
     api.post<{
       user: { id: string; name: string; email: string };
       temporaryPassword: string;
+      /** The address they sign in with, while mailboxes are on (mail stage 9). */
+      workAddress?: string | null;
       /** Whether the credentials were posted to them, or need passing on by hand. */
       emailed: boolean;
       /** Why not: "not_configured", or what the mail server said. */

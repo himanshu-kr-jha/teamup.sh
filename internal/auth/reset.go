@@ -100,17 +100,24 @@ func (s *Service) resetLog() *zerolog.Logger {
 
 func (s *Service) requestPasswordReset(ctx context.Context, email, ip, userAgent string) error {
 	log := s.resetLog()
-	if !s.allowResetRequest(ctx, email) {
+	// Either address of somebody who signs in with a work address finds
+	// them (mail stage 9); the link goes to their personal email either way.
+	user, _, err := s.findSignIn(ctx, email)
+	if err != nil && !errors.Is(err, apperrors.ErrNotFound) && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("find account: %w", err)
+	}
+	// Counted per account, whichever of its addresses asked.
+	counted := email
+	if user != nil {
+		counted = user.Email
+	}
+	if !s.allowResetRequest(ctx, counted) {
 		log.Info().Msg("password reset not sent: too many asked for this account in the last hour")
 		return nil
 	}
-	user, err := s.GetUserByEmail(ctx, email)
-	if err != nil {
-		if errors.Is(err, apperrors.ErrNotFound) || errors.Is(err, pgx.ErrNoRows) {
-			log.Info().Msg("password reset not sent: no such account")
-			return nil
-		}
-		return fmt.Errorf("find account: %w", err)
+	if user == nil {
+		log.Info().Msg("password reset not sent: no such account")
+		return nil
 	}
 	if !user.IsActive || user.PasswordHash == "" {
 		log.Info().Str("user_id", user.ID.String()).Msg("password reset not sent: the account is disabled or has no password")
@@ -138,9 +145,21 @@ func (s *Service) requestPasswordReset(ctx context.Context, email, ip, userAgent
 	return s.askAdminsToReset(ctx, user)
 }
 
+// SetPasswordLink makes the link a welcome carries for somebody to choose
+// their first password with (mail stage 9): a reset link that works once,
+// for validFor, retiring any link they had.
+func (s *Service) SetPasswordLink(ctx context.Context, userID uuid.UUID, validFor time.Duration) (string, error) {
+	token, _, err := s.issueLink(ctx, userID, "", "", validFor)
+	return token, err
+}
+
 // issueResetLink makes a new link for somebody, retiring any they had: only the
 // latest link works.
 func (s *Service) issueResetLink(ctx context.Context, userID uuid.UUID, ip, userAgent string) (string, uuid.UUID, error) {
+	return s.issueLink(ctx, userID, ip, userAgent, ResetLinkValidFor)
+}
+
+func (s *Service) issueLink(ctx context.Context, userID uuid.UUID, ip, userAgent string, validFor time.Duration) (string, uuid.UUID, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", uuid.Nil, fmt.Errorf("make reset token: %w", err)
@@ -165,7 +184,7 @@ func (s *Service) issueResetLink(ctx context.Context, userID uuid.UUID, ip, user
 		INSERT INTO password_resets (user_id, token_hash, expires_at, requested_ip, requested_ua)
 		VALUES ($1, $2, NOW() + $3::interval, $4::inet, NULLIF($5, ''))
 		RETURNING id`,
-		userID, tokenHash(token), fmt.Sprintf("%d seconds", int(ResetLinkValidFor.Seconds())), addr, userAgent,
+		userID, tokenHash(token), fmt.Sprintf("%d seconds", int(validFor.Seconds())), addr, userAgent,
 	).Scan(&id); err != nil {
 		return "", uuid.Nil, fmt.Errorf("store reset link: %w", err)
 	}
@@ -207,11 +226,12 @@ func (s *Service) askAdminsToReset(ctx context.Context, user *User) error {
 }
 
 // CheckPasswordReset says whose a working link is, so the page can say so, or
-// that it has expired, before anybody types a new password.
+// that it has expired, before anybody types a new password. It names the
+// address they sign in with, their work address when they have one.
 func (s *Service) CheckPasswordReset(ctx context.Context, token string) (string, error) {
 	var email string
 	err := s.db.QueryRow(ctx, `
-		SELECT u.email FROM password_resets pr JOIN users u ON u.id = pr.user_id
+		SELECT COALESCE(`+mail.WorkAddressSQL("u.id")+`, u.email) FROM password_resets pr JOIN users u ON u.id = pr.user_id
 		WHERE pr.token_hash = $1 AND pr.used_at IS NULL AND pr.expires_at > NOW()
 		  AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)`, tokenHash(token)).Scan(&email)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -267,6 +287,12 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	// A change of recovery email asked for before is no longer wanted on
+	// trust: whoever reset the password asks again (mail stage 9).
+	if _, err := tx.Exec(ctx,
+		`UPDATE recovery_email_changes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return fmt.Errorf("retire recovery links: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
@@ -274,6 +300,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 	s.sessionsEnded(userID.String())
 	// The wrong guesses before somebody remembered they had forgotten no longer count.
 	s.clearFailures(ctx, email)
+	s.clearAccountFailures(ctx, userID)
 	s.resetLog().Info().Str("user_id", userID.String()).Msg("password reset with an emailed link")
 
 	if s.resetMailer != nil {
@@ -288,8 +315,13 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 }
 
 // retireResetLinks makes somebody's outstanding links worthless, when their
-// password changes some other way.
+// password changes some other way: reset links, and links to change their
+// recovery email (mail stage 9).
 func (s *Service) retireResetLinks(ctx context.Context, userID uuid.UUID) error {
+	if _, err := s.db.Exec(ctx,
+		`UPDATE recovery_email_changes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(ctx,
 		`UPDATE password_resets SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, userID)
 	return err

@@ -67,6 +67,14 @@ export function stateWords(check: Pick<DnsCheck, 'state' | 'note'>): string {
 }
 
 /** "Needs: SPF, DKIM", or nothing when nothing is missing. */
+/**
+ * Whether a need is a person's recovery email outside TeamUp Mail (stage 9),
+ * which is fixed by that person or under Members, not on this screen.
+ */
+export function isRecoveryNeed(need: string): boolean {
+  return need.startsWith('a recovery email outside TeamUp Mail for ') || need.startsWith('a personal email for the owner outside ');
+}
+
 export function needsText(needs: string[] | undefined): string {
   if (!needs || needs.length === 0) return '';
   return `Needs: ${needs.join(', ')}`;

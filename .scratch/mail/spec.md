@@ -1350,6 +1350,136 @@ UI (`meetings.y-mail-access.spec.ts`):
 
 ---
 
+## 9. Signing in with the work address (stage 9)
+
+Owner decisions of 27 December 2026: with mailboxes on, a person who has a mailbox of their own signs in with their work address, and their personal email is only where password reset links go.
+
+### Design
+
+Who signs in with what:
+
+- A person's **sign-in address** is the main address of their own active personal mailbox while their organization has mailboxes on, and their `users.email` otherwise.
+  It is worked out on every read from TeamUp's mail tables (one SQL expression, `mail.WorkAddressSQL`), never copied, so turning mailboxes on or off, a new main address and a closed mailbox move it at once with nothing to keep in step.
+- `users.email` does not change: it is the person's **personal email**, from stage 9 also called their **recovery email**, and it is where the welcome, password reset links, the password-changed message and the notices below go.
+  Reset links never go to the work mailbox, so getting back in never depends on TeamUp's own mail server.
+- Organizations without mailboxes, people with no personal mailbox of their own (a shared inbox they read is not one), and guests (who have no account) sign in exactly as before.
+- Deactivated people cannot sign in with either address; stage 8's leaver behaviour is unchanged.
+
+Signing in:
+
+- The address typed is looked up first as a live main or old address of an active personal mailbox (addresses are kept lower case and unique on the server), then as somebody's `users.email`.
+- A person who types their personal email, or an old work address of theirs, with the right password, is refused with 401 "Sign in with asha.patel@example.com." and the address in `signInWith`.
+- Every other failure (no such address, a wrong password with either address) answers 401 "invalid credentials" in the same time, as today, so the sentence names the work address only to somebody who already proved they know the password, and an address alone still says nothing about whether an account exists.
+- Wrong passwords are counted against the account, whichever of its addresses was typed, as well as against the address typed, so switching addresses does not double the guesses.
+- The login and `/api/auth/me` user object gains `signInEmail` and `recoveryEditable`; `email` stays the personal email.
+- Forgot password takes either address; the link goes to the personal email, and the reset page names the sign-in address.
+
+Adding a member with mailboxes on:
+
+- The Add member dialog asks for a name and a **personal email**, and shows a **Work address** that `POST /api/mail/new-member-address` proposes from the name with the organization's pattern on the primary domain, numbered past every live or reserved address and past every other person's sign-in email, as the turn-on preview does; the administrator can edit it before saving.
+- `POST /api/users` with `workLocalPart` makes the account, the mailbox and the main address in one transaction; a clash answers 409 with "<address> is taken by <name>." under the field, and no account is made.
+- The personal email may not be an address on TeamUp Mail (on one of the organization's proved mail domains, or any live or reserved address on the server), because it is the way back in: "Enter their personal email, not an address on TeamUp Mail.".
+- The welcome goes to the personal email: the account is ready, sign in with <work address>, and a set-password link (a password reset link that works once for 7 days) instead of the password; the temporary password is still shown once to the administrator, as today, to pass on if the link is missed.
+
+Turning mailboxes on and off, and new addresses:
+
+- Turning mailboxes on switches everybody who gets a mailbox, the owner included, to their work address at once.
+  Each is sent a notice at their personal email, "Sign in to <organization> with <work address>", saying the password is the same and reset links still go to the personal email.
+- Turning mailboxes off moves everybody back to their personal email, with the notice "Sign in to <organization> with <personal email>".
+- A new main address (the administrator's Edit on the people list) moves sign-in to it at once, with the same notice as turning on; the old address keeps delivering, and signing in with it names the new one.
+- Each switch writes `user.sign_in_changed` for the person, with the old and new address and the reason (`mailboxes_on`, `mailboxes_off`, `address_changed`), in the transaction of the change.
+- Notices are sent after the change has committed, one by one in the background, through TeamUp's own mail as every other message; a notice that fails is logged and changes nothing.
+
+**Decided here (owner can change):** sessions in progress carry on.
+A session is bound to the person's id, not to an address, and their password does not change, so nothing a session proves has changed; signing everybody out at once would drop people out of calls and lose unsent work for no security gain, and the notice says what to type next time.
+API keys and the MCP server sign in by key, bound to the person, and carry on too; sign-in with Google, Microsoft or another provider is not registered in v1 (see `internal/auth/routes.go`), so there is nothing to move there.
+
+Uniqueness:
+
+- A work address is never another person's sign-in email: the proposal and the turn-on preview number past one, and an edited one is refused as taken by that person.
+- A person whose personal email is on the primary domain keeps its local part as their work address when it is free, so an organization that already used the domain elsewhere keeps people's addresses.
+  Their work address and personal email are then the same address, and they sign in with it as before.
+- A personal email cannot become a work address afterwards: new members' personal emails, and recovery emails, are refused when they are on TeamUp Mail.
+
+The owner can never be locked out:
+
+- Turning mailboxes on is refused, in the preview's list of what is missing, while the owner's personal email is on one of the organization's proved mail domains: "a personal email for the owner outside example.com".
+  Their recovery email is then outside TeamUp Mail before anybody depends on it.
+- Settings, Profile offers "Change recovery email" to everybody who signs in with a work address, and to the owner while the organization has a proved mail domain (so the owner can meet the rule above before turning on).
+
+Changing the recovery email (there was no way to change an email before stage 9):
+
+- It needs the current password, counted against the same wrong-password limit as signing in.
+- The new email may not be on TeamUp Mail, nor another person's email in the organization.
+- It takes effect only when the link sent to the new email is opened (`/confirm-email#token=...`, once, for 24 hours, only the newest link works), and the old email is told it changed; nothing else (password, sessions) changes.
+- `user.recovery_email_changed` records the old and new email.
+
+Migration `0087_recovery_email_changes`:
+
+```sql
+CREATE TABLE recovery_email_changes (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    new_email   VARCHAR(255) NOT NULL,
+    token_hash  BYTEA NOT NULL UNIQUE,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used_at     TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+```
+
+TeamUp's own messages:
+
+- The meeting minutes, the one message TeamUp sends a member about their work, go to the work address of a person who has one, and to `users.email` for everybody else.
+- The welcome, reset links, the password-changed message, the sign-in notices and the recovery messages go to the personal email; the guest invitations of stage 7 already use the organizer's own address.
+
+Settled while building (27 December 2026):
+
+- A work address is never anybody's email in any organization on the server, not only the organization's own: otherwise the address would sign in as two people. Refusing one that belongs to another organization says "<address> is taken." without the name.
+- Somebody whose personal email equals the work address they get (it was on the domain already) is not switched, not told and not audited: nothing about their sign-in changes. They are the case the owner rule exists for, so for the owner turning on waits.
+- The welcome falls back to the welcome of before (with the password) when no set-password link can be made; the members screen still shows the temporary password once, and its CSV names the address they sign in with.
+- An API key can reach neither recovery route; both have rate limits (10 changes an hour per person, 60 link openings an hour per address).
+- The header and the sidebar show the sign-in address under the person's name.
+- Found while building: a failed sign-in showed "missing refresh token", because the page tried to refresh a session first and showed that refusal instead; it now shows "Wrong email or password.".
+- The browser tests sign in with the address the refusal names, as a person would, so every mail spec that turns mailboxes on keeps working.
+
+Changed after review (27 December 2026; the owner's decisions the same day, and the review's fixes):
+
+- **Owner's decision: everybody whose email is on TeamUp Mail gives an outside recovery email before turning on**, as the owner does: on one of the organization's proved mail domains, or any live or reserved address on the server. Turning on lists each such person ("a recovery email outside TeamUp Mail for <name>") and is refused until they have one; they change it themselves, or an administrator asks for it with Recovery email on their row under Members, and either way they confirm by the link. They still keep that local part as their work address. This replaces "their work address and personal email are then the same address" above.
+- **Owner's decision: a confirmed recovery change ends every other session of that person**; the one the link was opened in, when it is theirs, stays.
+- **Owner's decision: the administrator sees who could not be told** where they sign in now: the Mailboxes card lists everybody whose latest notice could not be sent, with the address to tell them.
+- No mail address of any kind (a shared inbox, an alias, a team address, a reserved address given away) is ever anybody's email, and nobody's email is ever a live TeamUp Mail address, whatever their organization's mail setting (adding a member, the CSV import, the setup wizard, a recovery change); otherwise one person's reset links would reach another's mailbox, or one address would sign in as two people.
+- Asking for a new recovery email tells the old one at once, with the new one masked and a link that stops the change; once it is made, the old one is told again, still masked. Reset links (the welcome's too) die when the recovery email changes, and recovery links die when the password changes or is reset.
+- Somebody without a mailbox signs in with their email, so changing it moves their sign-in address, and the screens and messages say so; for 30 days the old one, with the right password, names the new one, as an old work address does, and is nobody's work address meanwhile.
+- A locked account answers every sign-in as a wrong password does, in the same time and without counting: counting guesses at a work address against the personal email's own counter would have told a guesser which two belong together. The address typed keeps its own count, as an unknown address does. This changes what a locked person sees: even with the right password, the sign-in page says "Wrong email or password." (the server's "invalid credentials") until the 15 minutes are over, rather than "too many wrong passwords".
+- Giving somebody the owner role while mailboxes are on is refused while their email is on TeamUp Mail.
+- TeamUp's own messages say "on TeamUp" in every subject and "sign in to TeamUp with" in every notice, and keep each paragraph on one line; the welcome without a link names the sign-in address.
+
+### Acceptance criteria
+
+Backend (`internal/auth`, `internal/mailbox`, `internal/org`, `internal/notetaker`, `internal/apikeys`):
+
+- MI-1 With mailboxes on, the proposal for a new member gives the pattern's address on the primary domain; adding them with an edited local part makes their mailbox with that address; an address taken answers 409 "... is taken by ..." and makes no account.
+- MI-2 The welcome of a member added with mailboxes on goes to their personal email, names the work address and carries a set-password link that works once.
+- MI-3 A person with a mailbox signs in with their work address; their personal email with the right password answers "Sign in with <work address>."; a wrong password with either, and an unknown address, all answer the same "invalid credentials".
+- MI-4 Forgot password with the work address or the personal email sends the link to the personal email only, and the link's check names the work address.
+- MI-5 The minutes go to the work address of a person with a mailbox and to the email of a person without one.
+- MI-6 Turning on switches everybody given a mailbox, the owner included, to the work address, sends each a notice at the personal email, writes `user.sign_in_changed` for each, and a session from before keeps working.
+- MI-7 Turning off moves sign-in back to the personal email with a notice; a new main address moves it to the new one with a notice, and the old address with the right password names the new one.
+- MI-8 Without mailboxes, and for a person without a personal mailbox, sign-in and reset are as before; a deactivated person cannot sign in with either address.
+- MI-9 A personal email on TeamUp Mail is refused for a new member; a work address equal to another person's email is never proposed and is refused when typed; turning on is refused while the owner's personal email is on a proved mail domain.
+- MI-10 Changing the recovery email needs the current password, takes effect only from the link sent to the new email, tells the old email, refuses an address on TeamUp Mail and another person's email, and is audited.
+- MI-11 Only a person who signs in with a work address, or the owner of an organization with a proved mail domain, may change their recovery email.
+- MI-12 An API key made before turning on keeps working after it.
+
+UI (`meetings.y-mail-signin.spec.ts`):
+
+- MI-13 With mailboxes on, Add member shows "Personal email" and a "Work address" filled from the name; the member added shows their work address in the list, and the dialog after says where the welcome went and which address they sign in with.
+- MI-14 Signing in with the personal email shows "Sign in with <work address>." and "Use <work address>" fills it in, and signing in then works; phone and dark screenshots.
+- MI-15 Settings, Profile shows the sign-in address and the recovery email, and "Change recovery email" sends the link; opening the link shows "Recovery email changed".
+
+---
+
 ## 10. Bringing mail in and taking it out (stage 10)
 
 Owner's intent (27 December 2026): people coming from another workspace bring their mail into TeamUp, and people leaving take it out; nothing is locked in.

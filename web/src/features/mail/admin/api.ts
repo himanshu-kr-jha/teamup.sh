@@ -71,7 +71,12 @@ export const mailAdminApi = {
   turnOnMailboxes: (overrides: Array<{ userId: string; localPart: string }>) =>
     api.post<{ mailboxes: number }>('/mail/admin/mailboxes/turn-on', { overrides }),
   turnOffMailboxes: () => api.post('/mail/admin/mailboxes/turn-off'),
-  mailboxes: (q: string) => api.get<{ mailboxes: MailboxRow[] }>('/mail/admin/mailboxes', { params: q ? { q } : {} }),
+  /** Everybody's mailbox, and who could not be emailed where they sign in now (stage 9). */
+  mailboxes: (q: string) =>
+    api.get<{ mailboxes: MailboxRow[]; notTold?: Array<{ userId: string; name: string; email: string; address: string }> }>(
+      '/mail/admin/mailboxes',
+      { params: q ? { q } : {} }
+    ),
   addresses: (q: string) => api.get<{ addresses: AddressRow[] }>('/mail/admin/addresses', { params: q ? { q } : {} }),
   setAddress: (userId: string, data: { localPart: string; domainId: string; confirm?: boolean }) =>
     api.put<{ address: string; old: string }>(`/mail/admin/people/${userId}/address`, data),
@@ -166,7 +171,8 @@ export const MAILBOXES_KEY = ['mail', 'mailboxes'] as const;
 /** POST /mail/admin/mailboxes/preview: every active member with the address they would get. */
 export interface MailboxPreview {
   domain: { id: string; name: string };
-  people: Array<{ userId: string; name: string; email: string; localPart: string; address: string }>;
+  /** needsRecovery: their email is on TeamUp Mail, so turning on waits for an outside one (stage 9). */
+  people: Array<{ userId: string; name: string; email: string; localPart: string; address: string; needsRecovery?: boolean }>;
   needs: string[];
 }
 

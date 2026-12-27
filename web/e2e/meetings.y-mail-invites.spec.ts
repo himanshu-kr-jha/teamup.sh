@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
-import { expect, test } from './support/fixtures';
+import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import {
   calendarIn,
@@ -102,6 +102,7 @@ function request(o: { uid: string; title: string; start: Date; organizer: { name
 const line = (ics: string, name: string) => ics.split(/\r?\n/).find((l) => l.startsWith(`${name}:`) || l.startsWith(`${name};`)) ?? '';
 
 test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
+  followWorkAddresses();
   test.describe.configure({ mode: 'serial' });
 
   let mia: Api;
@@ -139,7 +140,7 @@ test.describe('TeamUp Mail stage 7: calendar invitations by mail', () => {
   test.afterAll(async () => {
     test.setTimeout(120_000);
     // Leave the server as other specs expect it: no mail, no mailboxes, no domain.
-    if (mailboxesOn) await turnMailboxesOff(mia).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    if (mailboxesOn) await turnMailboxesOff(mia);
     await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);

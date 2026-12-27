@@ -1,5 +1,5 @@
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { BASE_URL } from './api';
+import { BASE_URL, setFollowWorkAddresses } from './api';
 import { PEOPLE, type Person, type PersonKey } from './people';
 
 export interface Session {
@@ -8,6 +8,13 @@ export interface Session {
   page: Page;
   /** console.error output and uncaught exceptions seen on any page of this session. */
   problems: string[];
+  /**
+   * How many sign-ins in this session were refused on purpose with the work
+   * address to use (mail stage 9): the browser logs each 401 as an error, and
+   * that many of them are expected. A test that signs in with a personal
+   * email by hand adds its own.
+   */
+  expectedRefusals: number;
 }
 
 export interface SessionOptions {
@@ -103,6 +110,27 @@ const EXPECTED_NOISE = [
 ];
 // Asking "who am I?" before signing in is answered 401 by design, and the browser logs every 401.
 const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh)\b/;
+// A sign-in refused, which the browser logs too; expected only as often as Session.expectedRefusals says.
+const REFUSED_SIGN_IN = /status of 401 .*\/api\/auth\/login\b/;
+
+/**
+ * With mailboxes on (mail stage 9) a person signs in with their work address,
+ * and signing in with their personal email is refused with the address to
+ * use. Specs that turn mailboxes on call this in their describe block, so
+ * that the sign-in helpers follow that refusal, as a person would; every
+ * other spec keeps failing on it, so it can never hide a sign-in that broke.
+ */
+let followWork = false;
+export function followWorkAddresses() {
+  test.beforeAll(() => {
+    followWork = true;
+    setFollowWorkAddresses(true);
+  });
+  test.afterAll(() => {
+    followWork = false;
+    setFollowWorkAddresses(false);
+  });
+}
 
 /**
  * Signs in through the real login form, in a fresh browser context, so two
@@ -147,8 +175,9 @@ export async function openSession(browser: Browser, who: PersonKey | Person, opt
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU_THROTTLE) });
   }
 
-  if (!options.signedOut) await signIn(page, who);
-  return { who: typeof who === 'string' ? who : who.name, context, page, problems };
+  const session: Session = { who: typeof who === 'string' ? who : who.name, context, page, problems, expectedRefusals: 0 };
+  if (!options.signedOut) await signIn(page, who, () => session.expectedRefusals++);
+  return session;
 }
 
 /**
@@ -176,12 +205,31 @@ export async function hideIntroductions(context: BrowserContext, hide: { tour: b
 }
 
 /** The real login form: type an email and a password, press the button. */
-export async function signIn(page: Page, who: PersonKey | { email: string; password: string }) {
+export async function signIn(page: Page, who: PersonKey | { email: string; password: string }, onRefusal?: () => void) {
   const person = typeof who === 'string' ? PEOPLE[who] : who;
   await page.goto('/login');
   await page.getByLabel('Email').fill(person.email);
   await page.getByLabel('Password').fill(person.password);
   await page.getByRole('button', { name: /^sign in$/i }).click();
+  // Signed in, refused with the work address to use (mail stage 9), or refused.
+  const useWork = page.getByRole('button', { name: /^Use \S+@\S+$/ });
+  const refused = page.getByRole('alert');
+  await expect
+    .poll(
+      async () =>
+        !new URL(page.url()).pathname.startsWith('/login') || (await useWork.isVisible()) || (await refused.isVisible()),
+      { message: `sign-in as ${person.email} answers`, timeout: 30_000 }
+    )
+    .toBe(true);
+  if (new URL(page.url()).pathname.startsWith('/login')) {
+    if (followWork && (await useWork.isVisible())) {
+      onRefusal?.();
+      await useWork.click();
+      await page.getByRole('button', { name: /^sign in$/i }).click();
+    } else if (await refused.isVisible()) {
+      throw new Error(`sign-in as ${person.email} was refused: ${(await refused.innerText()).trim()}`);
+    }
+  }
   // Signing in loads the whole app, which on a test machine busy with other runs
   // took more than the usual ten seconds.
   await expect(page).toHaveURL(/\/chat/, { timeout: 30_000 });
@@ -226,7 +274,13 @@ export const test = base.extend<{
       sessions.push(session);
       return session;
     });
-    const all = sessions.flatMap((s) => s.problems.map((p) => `${s.who}: ${p}`));
+    const all = sessions.flatMap((s) => {
+      // Each refusal followed on purpose logged one 401 for the login.
+      let refusals = s.expectedRefusals;
+      return s.problems
+        .filter((p) => !(REFUSED_SIGN_IN.test(p) && refusals-- > 0))
+        .map((p) => `${s.who}: ${p}`);
+    });
     await Promise.all(sessions.map(closeLikeATab));
     // A page that logs errors to the console is broken in a way no assertion
     // above necessarily noticed.

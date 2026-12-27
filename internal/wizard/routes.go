@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -213,6 +214,10 @@ func (h *Handler) Step5Complete(c *gin.Context) {
 	}
 
 	if err := h.service.FinalizeSetup(c.Request.Context(), state.Data); err != nil {
+		if errors.Is(err, ErrAdminEmailOnMail) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": ErrAdminEmailOnMail.Error(), "fields": gin.H{"adminEmail": ErrAdminEmailOnMail.Error()}})
+			return
+		}
 		// These endpoints are reachable unauthenticated before setup, so the
 		// raw error (a wrapped pgx failure naming constraints and SQL) stays in
 		// the log rather than going back over the wire.

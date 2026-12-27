@@ -40,6 +40,8 @@ type Service struct {
 	setup  *mailsetup.Service
 	quota  Quota
 	logger zerolog.Logger
+	// notices tells people where they sign in now (stage 9); nil tells nobody.
+	notices Notices
 	// Now is the clock.
 	Now func() time.Time
 }
@@ -50,6 +52,12 @@ func NewService(db *pgxpool.Pool, setup *mailsetup.Service, quota Quota) *Servic
 	s := &Service{db: db, setup: setup, quota: quota, logger: zerolog.Nop(), Now: time.Now}
 	setup.HandleJobs("mailbox.", s.applyJob)
 	setup.OnEvents(s.handleEvents)
+	// Everybody whose email is on TeamUp Mail is listed before the preview
+	// opens (stage 9).
+	setup.SetMoreNeeds(func(ctx context.Context, orgID uuid.UUID) ([]string, error) {
+		needs, _, err := recoveryNeeds(ctx, s.db, orgID)
+		return needs, err
+	})
 	return s
 }
 
