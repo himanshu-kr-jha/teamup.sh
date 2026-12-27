@@ -476,6 +476,7 @@ func TestBIMICheckRunsWithTheDomain(t *testing.T) {
 	}
 
 	// Then DMARC is weakened: the row says why the logo will not show.
+	w.dns.Remove(DMARCName(name)) // SetTXT adds a record; this one replaces the strong one
 	w.dns.SetTXT(DMARCName(name), "v=DMARC1; p=none")
 	w.now = w.now.Add(time.Minute)
 	d = w.must(http.StatusOK, w.as(w.mia), http.MethodPost, "/domains/"+id.String()+"/check", nil)

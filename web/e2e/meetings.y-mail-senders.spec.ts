@@ -5,7 +5,7 @@ import { BASE_URL } from './support/api';
 import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { MAIL_ADMIN, clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, submitAs, turnMailboxesOff, turnMailboxesOn } from './support/mail';
-import { apiAs, ensureMember } from './support/meetings';
+import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
 
 // TeamUp Mail: sender pictures and BIMI (.scratch/mail/spec.md, "Sender pictures
@@ -96,9 +96,9 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
 
   test.afterAll(async () => {
     test.setTimeout(120_000);
-    const asha = await apiAs(ASHA);
-    await asha.del(`/users/${ashaId}/avatar`).catch(() => undefined);
-    await asha.dispose();
+    // Straight in the database: followWorkAddresses' own afterAll has already
+    // stopped the sign-in helpers following the work address by now.
+    sql(`UPDATE users SET avatar_url = NULL WHERE id = '${ashaId}'; DELETE FROM user_avatars WHERE user_id = '${ashaId}'`);
     if (mailboxesOn) await turnMailboxesOff(mia);
     await ours(mia, DOMAIN)
       .then(async (d) => {
@@ -221,7 +221,9 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
     // Removed: the address answers 404 again.
     await card.getByRole('button', { name: 'Remove logo' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
-    await expect(card.getByLabel('Choose an SVG logo')).toBeAttached();
+    // Gone from the card once the server has removed it.
+    await expect(card.getByRole('img', { name: `BIMI logo for ${DOMAIN}` })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Upload logo' })).toBeVisible();
     expect((await fetch(`${BASE_URL}/bimi/${DOMAIN}.svg`)).status).toBe(404);
   });
 });
