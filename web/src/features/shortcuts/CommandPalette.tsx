@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   CalendarDays,
   SquareCheckBig,
@@ -30,6 +30,7 @@ import { cn } from '@/shared/utils/cn';
 import { Kbd } from './CheatSheet';
 import { usePlaces } from './places';
 import { rank } from './rank';
+import { useDebounced } from '@/shared/hooks/useDebounced';
 import { personFacts, rankBy } from '@/shared/utils/peopleSearch';
 
 interface Item {
@@ -44,6 +45,8 @@ interface Item {
 const icon = (Icon: LucideIcon) => <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
 
 const PER_GROUP = 6;
+/** How many matching tasks of each status the palette asks for, to rank here. */
+const TASKS_ASKED = 10;
 
 /**
  * Ctrl+K: one box to get to a person, a conversation, a task or a page,
@@ -87,8 +90,16 @@ function Palette({ onDone }: { onDone: () => void }) {
 
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
   const { data: channelsData } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list() });
-  // Everything the caller may see; the server takes no scope for that.
-  const { data: tasksData } = useQuery({ queryKey: ['tasks', 'palette'], queryFn: () => tasksApi.list(), staleTime: 30_000 });
+  // The server finds the tasks that match, among everything the caller may
+  // see (it takes no scope for that), once typing pauses.
+  const taskTerm = useDebounced(query.trim(), 200);
+  const { data: tasksData } = useQuery({
+    queryKey: ['tasks', 'palette', taskTerm],
+    queryFn: () => tasksApi.list({ search: taskTerm, limit: TASKS_ASKED }),
+    enabled: taskTerm !== '',
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
 
   const go = (path: string) => () => {
     onDone();

@@ -15,6 +15,7 @@ import type { CalendarGroup } from '@/features/calendar/people';
 import type { DayMark } from '@/features/calendar/dayMarks';
 import type { Repeat, SeriesScope } from '@/features/calendar/recurrence';
 import type { CallLog } from '@/features/calls/callLog';
+import type { BoardPage } from '@/features/tasks/boardPage';
 import type { AttendanceDay, AudienceForm, AudienceOptions, ReviewDecision, StandingForm, StandingMeeting } from '@/features/calls/standing/standing';
 
 export const api = axios.create({
@@ -628,7 +629,14 @@ export const tasksApi = {
     projectId?: string;
     assigneeId?: string;
     status?: string;
-    labelIds?: string[];
+    labelId?: string;
+    /** Every word, in any order, in the title or the key. */
+    search?: string;
+    /**
+     * Up to this many of each status, the board's order. A picker searching
+     * the server passes it; without it every matching task comes back.
+     */
+    limit?: number;
     /** 'mine' is the caller's own work; 'team' is their reports'. */
     scope?: 'mine' | 'team';
     /**
@@ -639,6 +647,12 @@ export const tasksApi = {
     as?: 'assigned' | 'created' | 'added' | 'all';
     teamId?: string;
   }) => getList('/tasks', 'tasks', params),
+  /**
+   * One page of each column of the board, with how many tasks each column
+   * holds in all. The params are those of list plus what boardParams makes.
+   */
+  board: <T extends { id: string; status: string }>(params: Record<string, string | number | undefined>) =>
+    api.get<BoardPage<T>>('/tasks', { params }),
   /** The people this caller may actually assign work to, per the org chart. */
   assignableUsers: () =>
     getList<{ userId: string; name: string; email: string }>('/tasks/assignable-users', 'users'),

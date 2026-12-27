@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions, type SelectOption } from '@/shared/components/SearchSelect';
 import { Label } from '@/shared/components/ui/label';
@@ -8,6 +8,10 @@ import { orgApi, tasksApi } from '@/shared/api/client';
 import type { BlockedOn, BlockedOnInput } from '@/shared/types/dashboard';
 import { cn } from '@/shared/utils/cn';
 import { DANGER_TEXT } from './dueDate';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+
+/** How many tasks of each status the picker asks the server for. */
+const TASK_CHOICES = 20;
 
 /** The server keeps up to this many characters of a note. */
 export const BLOCKED_NOTE_MAX = 1000;
@@ -55,11 +59,16 @@ export function BlockedOnDialog({
   );
   const personOptions = usePersonOptions(people, { extra: [{ value: NOBODY, label: 'Nobody in particular' }] });
 
+  // The server finds the tasks that match what is typed, rather than the
+  // whole organization's being fetched to be searched here.
+  const [taskQuery, setTaskQuery] = useState('');
+  const taskSearch = useDebounced(taskQuery.trim(), 250);
   const { data: tasks } = useQuery({
-    queryKey: ['tasks', 'blocked-on-choices'],
-    queryFn: () => tasksApi.list(),
+    queryKey: ['tasks', 'blocked-on-choices', taskSearch],
+    queryFn: () => tasksApi.list({ search: taskSearch || undefined, limit: TASK_CHOICES }),
     enabled: open,
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
   const taskOptions: SelectOption[] = useMemo(() => {
     const open = ((tasks?.data ?? []) as Array<{ id: string; title: string; key?: string; status: string }>).filter(
@@ -135,6 +144,7 @@ export function BlockedOnDialog({
             onChange={setWaitTaskId}
             options={taskOptions}
             display={waitTaskLabel}
+            onQueryChange={setTaskQuery}
             searchPlaceholder="Search tasks"
             nobody="No task"
             className="h-9 w-full"
