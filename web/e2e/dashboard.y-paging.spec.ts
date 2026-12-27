@@ -12,7 +12,9 @@ import { apiAs } from './support/meetings';
 // Other specs share the seeded organization, so every check here narrows the
 // board with this run's own word first.
 
-const stamp = Date.now();
+// Letters only: searches below look for card numbers such as "01", which the
+// digits of a timestamp would contain about one run in seven.
+const stamp = String(Date.now()).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
 const word = `pangolin${stamp}`;
 const MANY = 55;
 const made: string[] = [];
