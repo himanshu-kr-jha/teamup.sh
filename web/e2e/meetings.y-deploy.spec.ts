@@ -129,6 +129,36 @@ test.describe('a deploy while people have TeamUp open', () => {
     await api.dispose();
   });
 
+  test('Reload lands on the new version even while another tab keeps the old worker busy', async ({ browser }) => {
+    // The race behind a CI flake: Chrome stops the old worker so the new one can take
+    // over, a request from another tab starts the old one again at that moment, and
+    // Chrome then waits for it to go idle, which it never did here, rather than retry.
+    // Here the other tab asks for something without pause while Reload is pressed, as
+    // the tab in a call did when it reconnected after the deploy.
+    const alice = await openBrowser(browser, swap, 'alice');
+    context = alice.context;
+    const busy = alice.page;
+    const other = await alice.context.newPage();
+    await other.goto('/tasks');
+
+    swap.deploy();
+    await checkForUpdate(other);
+    await expect(offer(other)).toBeVisible();
+
+    await markDocument(other);
+    await busy.evaluate(() => {
+      const until = Date.now() + 1500;
+      for (let i = 0; i < 6; i++) {
+        void (async () => {
+          while (Date.now() < until) await fetch('/api/branding').catch(() => undefined);
+        })();
+      }
+    });
+    await offer(other).getByRole('button', { name: 'Reload' }).click();
+    await expectReloaded(other);
+    await expect.poll(() => onNewBuild(other)).toBe(true);
+  });
+
   test('one tab in a call hears of a new version itself, says nothing until the call ends, and "not now" leaves the page alone', async ({ browser }) => {
     const alice = await openBrowser(browser, swap, 'alice');
     context = alice.context;
