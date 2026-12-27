@@ -48,6 +48,7 @@ type Service struct {
 	notifier    Notifier
 	copier      ObjectCopier
 	quota       QuotaChecker
+	selfFiles   SelfFiles
 }
 
 // QuotaChecker is the storage quota's check (internal/quota): it refuses, with
@@ -605,6 +606,10 @@ func (s *Service) deleteMessage(ctx context.Context, id uuid.UUID, deletedAt *ti
 		`UPDATE attachments SET deleted_at = COALESCE($2, NOW()) WHERE message_id = $1 AND deleted_at IS NULL`, id, deletedAt); err != nil {
 		return fmt.Errorf("delete message files: %w", err)
 	}
+	// A file sent to yourself goes out of your Drive with its message.
+	if err := dropDriveCopies(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -661,8 +666,9 @@ func (s *Service) IsChannelAdmin(ctx context.Context, channelID, userID uuid.UUI
 			SELECT 1 FROM channel_members cm JOIN channels c ON c.id = cm.channel_id
 			WHERE cm.channel_id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin')
 			  -- Both people in a direct message are stored as its owners; that
-			  -- makes neither the other's moderator.
-			  AND c.type <> 'dm')
+			  -- makes neither the other's moderator. Your own chat has nothing
+			  -- to administer.
+			  AND c.type NOT IN ('dm', 'self'))
 	`, channelID, userID).Scan(&ok)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("channel admin check failed")
@@ -680,7 +686,7 @@ func (s *Service) isChannelAdmin(ctx context.Context, messageID, userID uuid.UUI
 			SELECT 1 FROM messages m
 			JOIN channel_members cm ON cm.channel_id = m.channel_id
 			JOIN channels c ON c.id = m.channel_id
-			WHERE m.id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin') AND c.type <> 'dm')
+			WHERE m.id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin') AND c.type NOT IN ('dm', 'self'))
 	`, messageID, userID).Scan(&ok)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("channel admin check failed")
@@ -842,6 +848,10 @@ func (s *Service) attachmentsToProtocol(atts []Attachment) []protocol.Attachment
 // ListChannels returns the channels the user can actually see: the ones they
 // belong to, plus the organization's public channels.
 func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]Channel, error) {
+	// Everybody has their own chat, from the first time they look.
+	if _, err := s.ensureSelfChat(ctx, orgID, userID); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT c.id, c.org_id, c.team_id, c.name, c.type, c.description, c.created_by,
 		       COALESCE(c.is_archived, false), COALESCE(c.is_private, true),
@@ -861,13 +871,16 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		            AND msg.created_at > COALESCE(cm.last_read_at, 'epoch'::timestamptz)),
 		       -- A direct message has no name of its own; each side sees the
 		       -- other person, and needs their id to show their availability.
-		       (SELECT u.name FROM channel_members other
+		       -- Your own chat is you.
+		       CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = $2)
+		       ELSE (SELECT u.name FROM channel_members other
 		          JOIN users u ON u.id = other.user_id
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
-		          LIMIT 1),
-		       (SELECT other.user_id FROM channel_members other
+		          LIMIT 1) END,
+		       CASE WHEN c.type = 'self' THEN $2::uuid
+		       ELSE (SELECT other.user_id FROM channel_members other
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
-		          LIMIT 1),
+		          LIMIT 1) END,
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
 		       -- The timeline only, as with the unread count: a thread reply
 		       -- does not take the conversation to the top of the list.
@@ -881,9 +894,9 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		        c.type IN ('public', 'announcement')
 		        AND NOT EXISTS (SELECT 1 FROM channel_departures d
 		                        WHERE d.channel_id = c.id AND d.user_id = $2)))
-		-- The conversations in use first; one never written in counts from
-		-- when it was made.
-		ORDER BY COALESCE((SELECT MAX(last.created_at) FROM messages last
+		-- Your own chat is pinned at the top. Then the conversations in use
+		-- first; one never written in counts from when it was made.
+		ORDER BY (c.type = 'self') DESC, COALESCE((SELECT MAX(last.created_at) FROM messages last
 		                     WHERE last.channel_id = c.id AND last.deleted_at IS NULL
 		                       AND last.reply_to IS NULL), c.created_at) DESC, c.id
 	`, orgID, userID)
@@ -903,7 +916,7 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
-		if c.Type == "dm" {
+		if c.Type == "dm" || c.Type == SelfChannelType {
 			if counterpart != nil {
 				c.Name = counterpart
 			}
@@ -1010,7 +1023,9 @@ func (s *Service) announceAdded(channelID uuid.UUID, userIDs ...string) {
 func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel, error) {
 	var c Channel
 	err := s.db.QueryRow(ctx, `
-		SELECT c.id, c.org_id, c.team_id, c.name, c.type, c.description, c.created_by,
+		SELECT c.id, c.org_id, c.team_id,
+		       CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = c.created_by) ELSE c.name END,
+		       c.type, c.description, c.created_by,
 		       COALESCE(c.is_archived, false), COALESCE(c.is_private, true),
 		       COALESCE(c.max_members, 1000), c.created_at, c.updated_at,
 		       (SELECT COUNT(*) FROM channel_members m WHERE m.channel_id = c.id)
@@ -1025,10 +1040,18 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 		}
 		return nil, fmt.Errorf("get channel: %w", err)
 	}
+	if c.Type == SelfChannelType {
+		c.CounterpartID = &c.CreatedBy
+	}
 	return &c, nil
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
+	if kind, err := s.channelType(ctx, channelID); err != nil {
+		return nil, err
+	} else if kind == SelfChannelType {
+		return nil, errSelfChat
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -1115,6 +1138,11 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 }
 
 func (s *Service) ArchiveChannel(ctx context.Context, orgID, channelID uuid.UUID) error {
+	if kind, err := s.channelType(ctx, channelID); err != nil {
+		return err
+	} else if kind == SelfChannelType {
+		return errSelfChat
+	}
 	tag, err := s.db.Exec(ctx, `
 		UPDATE channels SET is_archived = TRUE, deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -1175,7 +1203,8 @@ func (s *Service) EnsureMember(ctx context.Context, orgID, channelID, userID uui
 // in per viewer.
 func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID uuid.UUID) (*Channel, error) {
 	if userID == otherID {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "you cannot start a conversation with yourself")
+		// Your own chat, as WhatsApp's "Message yourself".
+		return s.openSelfChat(ctx, orgID, userID)
 	}
 
 	var otherExists bool
@@ -1358,6 +1387,9 @@ func (s *Service) AddMember(ctx context.Context, orgID, channelID, userID uuid.U
 		return apperrors.New(apperrors.CodeBadRequest,
 			"a direct message is between two people; start a group channel to include somebody else")
 	}
+	if channelType == SelfChannelType {
+		return errSelfChat
+	}
 	if channelType == FeedChannelType {
 		return apperrors.New(apperrors.CodeBadRequest,
 			"this conversation is one person's view of a feed; send the feed to a channel to share it")
@@ -1530,6 +1562,9 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, channelID, userID uui
 	}
 	if channelType == FeedChannelType {
 		return apperrors.New(apperrors.CodeBadRequest, "this conversation follows its feed; mute it instead")
+	}
+	if channelType == SelfChannelType {
+		return errSelfChat
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM channel_members cm USING channels c
@@ -2237,6 +2272,7 @@ func (s *Service) SendMessage(ctx context.Context, orgID, channelID, userID uuid
 	if err := s.bindAttachments(ctx, msg, attachmentIDs); err != nil {
 		return nil, err
 	}
+	s.filesToDrive(ctx, orgID, channelID, userID, msg.Attachments)
 	s.deliver(ctx, msg)
 	return msg, nil
 }
@@ -2433,7 +2469,18 @@ func (s *Service) DeleteMessageAs(ctx context.Context, messageID, userID uuid.UU
 			return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
 		}
 		if time.Since(createdAt) > ChangeWindow {
-			return ErrPastDeleteWindow
+			// Nobody else reads your own chat, so there is no history to
+			// keep from changing under them: a note to yourself is yours to
+			// delete whenever, as is a file in it, which leaves your Drive too.
+			channelID, err := s.messageChannel(ctx, messageID)
+			if err != nil {
+				return err
+			}
+			if kind, err := s.channelType(ctx, channelID); err != nil {
+				return err
+			} else if kind != SelfChannelType {
+				return ErrPastDeleteWindow
+			}
 		}
 	}
 	now := time.Now()
@@ -2559,7 +2606,7 @@ func (s *Service) SearchFiles(ctx context.Context, orgID, userID uuid.UUID, q Se
 
 	rows, err := s.db.Query(ctx, `
 		SELECT a.id, a.filename, a.content_type, a.size_bytes, a.object_key,
-		       c.id, COALESCE(c.name, ''), a.message_id,
+		       c.id, COALESCE(CASE WHEN c.type = 'self' THEN (SELECT su.name || ' (You)' FROM users su WHERE su.id = c.created_by) ELSE c.name END, ''), a.message_id,
 		       a.uploaded_by, COALESCE(u.name, ''), a.created_at
 		FROM attachments a
 		JOIN channels c ON c.id = a.ref_id::uuid
@@ -2674,7 +2721,8 @@ var searchFuzzyPredicate = `(m.content %> $2 AND word_similarity($2, m.content) 
 // was one request in twenty-five.
 const searchVisibleSQL = `
 		WITH visible AS (
-		  SELECT c.id, c.name
+		  -- Your own chat has no name of its own; it is you.
+		  SELECT c.id, CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = c.created_by) ELSE c.name END AS name
 		  FROM channels c
 		  WHERE c.org_id = $1
 		    AND c.deleted_at IS NULL

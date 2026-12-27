@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/files"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -470,12 +471,18 @@ func (s *Service) purge(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, it *row
 	if err := parts.Err(); err != nil {
 		return nil, fmt.Errorf("drive: delete forever: %w", err)
 	}
+	// Files sent to yourself go out of your chat with it (the trigger on
+	// drive_items marks them removed); their conversations are told after.
+	chatFiles, err := chatFilesOf(ctx, tx, orgID, it.ID)
+	if err != nil {
+		return nil, err
+	}
 	// Everything trashed with it goes with it (trash_root_id and parent_id
 	// both cascade).
 	if _, err := tx.Exec(ctx, `DELETE FROM drive_items WHERE id = $1`, it.ID); err != nil {
 		return nil, fmt.Errorf("drive: delete forever: %w", err)
 	}
-	return &leftovers{orgID: orgID, keys: keys, multiparts: multiparts}, nil
+	return &leftovers{orgID: orgID, keys: keys, multiparts: multiparts, chatFiles: chatFiles}, nil
 }
 
 // leftovers are what storage holds for things deleted forever, removed once
@@ -484,6 +491,8 @@ type leftovers struct {
 	orgID      uuid.UUID
 	keys       []string
 	multiparts []uuid.UUID
+	// chatFiles are files sent to yourself that went with them.
+	chatFiles []files.RemovedFile
 }
 
 func (s *Service) removeLeftovers(ctx context.Context, l *leftovers) {
@@ -495,5 +504,8 @@ func (s *Service) removeLeftovers(ctx context.Context, l *leftovers) {
 	}
 	for _, k := range l.keys {
 		s.removeBytes(ctx, k)
+	}
+	for _, f := range l.chatFiles {
+		s.store.TellRemoved(ctx, f)
 	}
 }

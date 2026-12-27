@@ -5,9 +5,13 @@ import { useAuthStore } from '@/shared/store/authStore';
 import { Avatar, AvatarFallback, AvatarImage } from '@/shared/components/ui/avatar';
 import { cn } from '@/shared/utils/cn';
 
-/** Up to two initials: "Ada Lovelace" is AL, "ada" is A. */
+/**
+ * Up to two initials: "Ada Lovelace" is AL, "ada" is A. Words that start with
+ * no letter or digit are passed over, so your own chat, "Ada Lovelace (You)",
+ * is AL too.
+ */
 export function initialsOf(name: string | undefined): string {
-  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = (name ?? '').trim().split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w));
   if (words.length === 0) return '?';
   const first = words[0][0] ?? '';
   const last = words.length > 1 ? words[words.length - 1][0] ?? '' : '';

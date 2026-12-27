@@ -77,6 +77,7 @@ func TestListChannelsShowsOnlyWhatTheUserCanSee(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list for owner: %v", err)
 	}
+	owner = othersThanSelf(owner)
 	if len(owner) != 2 {
 		t.Errorf("owner should see both channels, got %d", len(owner))
 	}
@@ -85,12 +86,25 @@ func TestListChannelsShowsOnlyWhatTheUserCanSee(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list for outsider: %v", err)
 	}
+	seen = othersThanSelf(seen)
 	if len(seen) != 1 || seen[0].Type != "public" {
 		t.Errorf("a non-member should see only the public channel, got %+v", seen)
 	}
 }
 
-func TestListChannelsIsEmptyForAFreshOrganization(t *testing.T) {
+// othersThanSelf is a list of conversations without the caller's own chat,
+// which everybody has (selfchat_test.go).
+func othersThanSelf(list []Channel) []Channel {
+	out := []Channel{}
+	for _, c := range list {
+		if c.Type != SelfChannelType {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestListChannelsIsOnlyYourOwnChatForAFreshOrganization(t *testing.T) {
 	svc, pool := newService(t)
 	org := testsupport.SeedOrg(t, pool)
 
@@ -98,8 +112,8 @@ func TestListChannelsIsEmptyForAFreshOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(channels) != 0 {
-		t.Errorf("a new organization should have no channels, got %d", len(channels))
+	if len(channels) != 1 || channels[0].Type != SelfChannelType {
+		t.Errorf("a new organization should have only your own chat, got %+v", channels)
 	}
 }
 
@@ -236,6 +250,7 @@ func TestAddMemberIsIdempotentAndScoped(t *testing.T) {
 
 	// The newly added member now sees the channel.
 	channels, _ := svc.ListChannels(ctx, org.ID, mate)
+	channels = othersThanSelf(channels)
 	if len(channels) != 1 {
 		t.Errorf("added member should see the channel, got %d", len(channels))
 	}
@@ -464,6 +479,7 @@ func TestUnreadCountReflectsReadState(t *testing.T) {
 	}
 
 	channels, _ := svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if len(channels) != 1 || channels[0].UnreadCount != 2 {
 		t.Fatalf("expected 2 unread, got %+v", channels)
 	}
@@ -472,12 +488,14 @@ func TestUnreadCountReflectsReadState(t *testing.T) {
 		t.Fatalf("mark read: %v", err)
 	}
 	channels, _ = svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Errorf("unread should clear after reading, got %d", channels[0].UnreadCount)
 	}
 
 	// The author's own messages never count as unread for them.
 	authorView, _ := svc.ListChannels(ctx, org.ID, org.OwnerID)
+	authorView = othersThanSelf(authorView)
 	if authorView[0].UnreadCount != 0 {
 		t.Errorf("your own messages should not be unread, got %d", authorView[0].UnreadCount)
 	}
@@ -504,6 +522,7 @@ func TestMarkReadNeverMovesBackwards(t *testing.T) {
 	}
 
 	channels, _ := svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Errorf("an older acknowledgement must not resurrect unread, got %d", channels[0].UnreadCount)
 	}
@@ -1115,13 +1134,19 @@ func TestADirectMessageIsNamedAfterTheOtherPerson(t *testing.T) {
 	}
 }
 
-func TestYouCannotStartAConversationWithYourself(t *testing.T) {
+// A conversation with yourself was refused; since 27 Dec 2026 it is your own
+// chat (selfchat_test.go), and never a direct message.
+func TestAConversationWithYourselfIsYourOwnChatNotADirectMessage(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
 
-	if _, err := svc.OpenDirectMessage(ctx, org.ID, org.OwnerID, org.OwnerID); err == nil {
-		t.Error("opened a conversation with yourself")
+	c, err := svc.OpenDirectMessage(ctx, org.ID, org.OwnerID, org.OwnerID)
+	if err != nil {
+		t.Fatalf("open your own chat: %v", err)
+	}
+	if c.Type == "dm" {
+		t.Error("a conversation with yourself was made a direct message")
 	}
 }
 

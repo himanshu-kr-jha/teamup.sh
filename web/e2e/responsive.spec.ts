@@ -263,9 +263,9 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      const opener = p.getByRole('button', { name: 'Search messages and files' });
+      const opener = p.getByRole('button', { name: 'Search people, groups, messages, files and tasks' });
       if (await opener.isVisible()) await opener.click();
-      await p.getByRole('searchbox', { name: 'Search messages and files' }).fill('line');
+      await p.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' }).fill('line');
       await p.waitForTimeout(800);
       await idle(p);
     },

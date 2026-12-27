@@ -251,7 +251,7 @@ export function SharePage() {
                     full={!isChosen(t) && chosen.length >= MAX_FORWARD_TARGETS}
                     onToggle={() => toggle(t)}
                     icon={
-                      c.type === 'dm' ? (
+                      c.type === 'dm' || c.type === 'self' ? (
                         <PersonAvatar userId={c.counterpartId} name={c.name} className="h-8 w-8" decorative />
                       ) : (
                         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">

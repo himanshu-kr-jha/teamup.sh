@@ -125,7 +125,9 @@ type querier interface {
 // source (Drive, Mail) is added.
 //
 //   - chat files they uploaded, sent or waiting to be sent, while neither the
-//     file nor its message is deleted and it was not removed by its sender;
+//     file nor its message is deleted and it was not removed by its sender,
+//     apart from a file sent to themselves, which is a Drive file of theirs
+//     (attachments.drive_item_id) and counts once, as that;
 //   - task comment files they uploaded, while neither the file nor its task is
 //     deleted and it was not removed;
 //   - files they shared in a meeting's chat, until removed. A meeting file
@@ -142,7 +144,7 @@ const personSources = `
 	SELECT a.uploaded_by AS user_id, 'chat' AS kind, a.size_bytes AS bytes
 	FROM attachments a
 	LEFT JOIN messages m ON m.id = a.message_id
-	WHERE a.org_id = $1 AND a.category = 'chat'
+	WHERE a.org_id = $1 AND a.category = 'chat' AND a.drive_item_id IS NULL
 	  AND a.deleted_at IS NULL AND a.removed_at IS NULL AND m.deleted_at IS NULL
 	UNION ALL
 	SELECT a.uploaded_by, 'tasks', a.size_bytes
@@ -164,7 +166,7 @@ const personSourcesFor = `
 	SELECT 'chat', a.size_bytes
 	FROM attachments a
 	LEFT JOIN messages m ON m.id = a.message_id
-	WHERE a.org_id = $1 AND a.uploaded_by = $2 AND a.category = 'chat'
+	WHERE a.org_id = $1 AND a.uploaded_by = $2 AND a.category = 'chat' AND a.drive_item_id IS NULL
 	  AND a.deleted_at IS NULL AND a.removed_at IS NULL AND m.deleted_at IS NULL
 	UNION ALL
 	SELECT 'tasks', a.size_bytes

@@ -275,7 +275,7 @@ test.describe('Drive stage 1: storage', () => {
     await expect(owner.page.getByTestId('storage-guests')).toContainText('Guests in meetings');
     await expect(owner.page.getByTestId('storage-former-members').getByRole('button', { name: /^Edit/ })).toHaveCount(0);
 
-    await owner.page.getByLabel('Search people').fill('Quinn');
+    await owner.page.getByLabel('Search people', { exact: true }).fill('Quinn');
     const row = owner.page.locator(`[data-testid="storage-person"][data-user-id="${quinnId}"]`);
     await expect(row).toContainText('Quinn Quota');
     await expect(row).toContainText('5 GB (default)');
@@ -309,7 +309,7 @@ test.describe('Drive stage 1: storage', () => {
     const before = (await admin.get('/storage/people')).people.find((p: { userId: string }) => p.userId === quinnId);
     const owner = await as('owner');
     await owner.page.goto('/organization?tab=storage');
-    await owner.page.getByLabel('Search people').fill('Quinn');
+    await owner.page.getByLabel('Search people', { exact: true }).fill('Quinn');
     await owner.page.getByRole('button', { name: 'Edit quota for Quinn Quota' }).click();
     const dialog = owner.page.getByRole('dialog', { name: 'Quota for Quinn Quota' });
     await dialog.getByRole('radio', { name: 'Custom' }).check();

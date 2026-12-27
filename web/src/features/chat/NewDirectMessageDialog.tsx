@@ -16,6 +16,7 @@ import { usePeopleDirectory } from '@/shared/components/search/directory';
 import { NoMatch, SearchInput, useListKeys } from '@/shared/components/search/listKeys';
 import { byName, indexBy, personFacts, search } from '@/shared/utils/peopleSearch';
 import { cn } from '@/shared/utils/cn';
+import { findsYou } from '@/features/search/find';
 
 interface Person {
   id: string;
@@ -24,6 +25,8 @@ interface Person {
   jobTitle?: string;
   avatarUrl?: string;
   isActive?: boolean;
+  /** You, for your own chat. */
+  self?: boolean;
 }
 
 /**
@@ -60,7 +63,13 @@ export function NewDirectMessageDialog({
       ),
     [data, user?.id, directory]
   );
-  const people = useMemo(() => search(index, query), [index, query]);
+  // You are first, as "<name> (You)": a chat with yourself, for notes and files.
+  const people = useMemo(() => {
+    const others = search(index, query);
+    if (!user || (query.trim() && !findsYou(user as Person, query))) return others;
+    const me = (data?.data as Person[] | undefined)?.find((u) => u.id === user.id);
+    return [{ id: user.id, name: `${user.name || user.email} (You)`, email: user.email, jobTitle: 'Message yourself', avatarUrl: me?.avatarUrl, self: true }, ...others];
+  }, [index, query, user, data]);
 
   const keys = useListKeys({ shown: people, query, setQuery, onPick: (p: Person) => !opening && start(p.id) });
 
@@ -89,7 +98,7 @@ export function NewDirectMessageDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New chat</DialogTitle>
-          <DialogDescription>Pick somebody to talk to one to one.</DialogDescription>
+          <DialogDescription>Pick somebody to talk to one to one, or yourself for notes.</DialogDescription>
         </DialogHeader>
 
         <SearchInput
@@ -130,7 +139,7 @@ export function NewDirectMessageDialog({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{person.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {[person.jobTitle, person.email].filter(Boolean).join(' · ')}
+                  {person.self ? person.jobTitle : [person.jobTitle, person.email].filter(Boolean).join(' · ')}
                 </p>
               </div>
               {opening === person.id && <span className="text-xs text-muted-foreground">Opening…</span>}

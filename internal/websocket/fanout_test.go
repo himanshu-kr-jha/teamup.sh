@@ -465,23 +465,26 @@ func TestASlowSubscriberDropsRatherThanGrowing(t *testing.T) {
 
 	before := testutil.ToFloat64(wsFanoutDropped.WithLabelValues("inbound_full"))
 
-	// Well past the depth of the queue, so that a bounded one has to say so.
+	// Sent in rounds, until well past the depth of the queue has reached the
+	// subscriber, so that a bounded one has to say so. One burst was not
+	// enough on a loaded machine: the sending process's own outbound queue,
+	// bounded the same way, dropped most of it before it left (outbound_full),
+	// and too little arrived to fill the subscriber's. Rounds give the sender
+	// time to drain; an unbounded inbound queue never drops however many come.
 	msg := protocol.NewMessage(protocol.TypeChatMessage, map[string]string{"content": "hello"})
-	for i := 0; i < 8*fanoutQueue; i++ {
-		publisher.BroadcastToChannel("channel-1", msg, "")
-	}
-
-	// Asserted after the burst rather than during it: the receiving process is
-	// several hops behind the sending one, and an unbounded queue would still
-	// be filling quietly at the moment the last one went out.
+	sent := 0
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if testutil.ToFloat64(wsFanoutDropped.WithLabelValues("inbound_full")) > before {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d envelopes went into a subscriber that is delivering none and nothing was dropped: the queue is unbounded", 8*fanoutQueue)
+			t.Fatalf("%d envelopes went into a subscriber that is delivering none and nothing was dropped: the queue is unbounded", sent)
 		}
+		for i := 0; i < fanoutQueue/4; i++ {
+			publisher.BroadcastToChannel("channel-1", msg, "")
+		}
+		sent += fanoutQueue / 4
 		time.Sleep(20 * time.Millisecond)
 	}
 }

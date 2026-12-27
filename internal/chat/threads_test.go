@@ -538,6 +538,7 @@ func TestARepliedThreadDoesNotLeaveAnUnclearableBadge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
+	channels = othersThanSelf(channels)
 	if len(channels) != 1 || channels[0].UnreadCount != 1 {
 		t.Fatalf("a top-level message should count as unread: %+v", channels)
 	}
@@ -547,6 +548,7 @@ func TestARepliedThreadDoesNotLeaveAnUnclearableBadge(t *testing.T) {
 		t.Fatalf("mark read: %v", err)
 	}
 	channels, _ = svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Fatalf("reading the timeline should clear the badge, got %d", channels[0].UnreadCount)
 	}
@@ -562,6 +564,7 @@ func TestARepliedThreadDoesNotLeaveAnUnclearableBadge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list again: %v", err)
 	}
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Errorf("a thread reply must not raise a badge the channel cannot clear, got %d",
 			channels[0].UnreadCount)

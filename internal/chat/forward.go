@@ -188,6 +188,7 @@ func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUI
 		}
 		msg.Attachments = append(msg.Attachments, c)
 	}
+	s.filesToDrive(ctx, orgID, target, userID, msg.Attachments)
 	s.deliver(ctx, msg)
 	return msg, nil
 }

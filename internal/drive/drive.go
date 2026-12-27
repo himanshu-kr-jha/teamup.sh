@@ -72,6 +72,9 @@ type Storage interface {
 	AttachmentObjectKey(orgID uuid.UUID, category, refID, filename string) string
 	RecordAttachment(ctx context.Context, rec files.AttachmentRecord) (*files.Attachment, error)
 	RequireParentAccess(ctx context.Context, orgID uuid.UUID, userID, category, refID string) error
+	// TellRemoved tells the conversation a file of it was removed: a file
+	// sent to yourself, deleted forever in Drive.
+	TellRemoved(ctx context.Context, f files.RemovedFile)
 }
 
 // QuotaChecker is the storage quota's check (internal/quota), the same as
