@@ -100,6 +100,26 @@ func TestARefreshNeverRaisesAHand(t *testing.T) {
 	}
 }
 
+// A browser still open after its person left the call (waiting for the
+// minutes, say) may send its minute's refresh after the room has dropped
+// them: their hand is down, which is an answer, not a refusal the page logs
+// as a failed request (meetings.z-together.spec.ts caught it, 27 December).
+func TestARefreshFromSomebodyWhoHasLeftSaysTheHandIsDown(t *testing.T) {
+	h := newHandEnv(t)
+	if code, _ := h.put(t, h.asha, "member", `{"raised":true}`); code != http.StatusOK {
+		t.Fatalf("raise: %d", code)
+	}
+	h.leave(h.asha)
+	code, state := h.put(t, h.asha, "member", `{"raised":true,"refresh":true}`)
+	if code != http.StatusOK || state.Raised || state.Proof != "" || state.RaisedAt != "" {
+		t.Fatalf("a refresh after leaving: %d %+v", code, state)
+	}
+	// Raising a hand from outside the room is still refused.
+	if code, _ := h.put(t, h.asha, "member", `{"raised":true}`); code != http.StatusForbidden {
+		t.Fatalf("raising from outside the room: %d", code)
+	}
+}
+
 func TestHandOnACallThatCannotBeReadIsAServerError(t *testing.T) {
 	h := newHandEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
