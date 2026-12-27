@@ -5,6 +5,11 @@ package calls
 // HTML and a calendar event (internal/mail), each written for the one person
 // it goes to.
 //
+// Each names everybody taking part (.scratch/mail/spec.md, "Invitations
+// list everyone"): the organizer, the members invited and the other guests,
+// with what is known of their answers, unless the organizer hides the guest
+// list, when it names only the organizer and the reader.
+//
 // The HTML is built for mail programs rather than browsers: tables for layout,
 // every style inline, nothing fetched but the organization's logo, and a width
 // that reads on a phone. Everything a member typed (the title, names) goes
@@ -41,10 +46,17 @@ type meetingFacts struct {
 	// join is the link that needs nothing more; fallback and passcode are the
 	// other one, for when that cannot be used. Empty when the link is off.
 	join, fallback, passcode string
-	// members is who from the organization is invited, by name, organizer left out.
-	members []string
-	// guests is how many people from outside are invited by email, counting the reader.
-	guests int
+	// members is who from the organization is invited, organizer left out:
+	// each by name and by the address TeamUp's messages about their work go
+	// to (their work address when they have one, never then their personal
+	// email; mail.ContactSQL).
+	members []mail.Person
+	// guestList is everybody from outside invited by email, the reader
+	// among them, in the order they were invited, with their answers.
+	guestList []invitedGuest
+	// hideGuests is the organizer's Hide guest list: each guest's emails
+	// then name only the organizer and that guest.
+	hideGuests bool
 	// notes says the note-taker will transcribe the meeting; recording, that it is being recorded.
 	notes, recording bool
 	logoURL          string
@@ -53,6 +65,12 @@ type meetingFacts struct {
 	// series (or one occurrence of it), with the event's UID its id, uidOf.
 	series *seriesFacts
 	uidOf  uuid.UUID
+}
+
+// invitedGuest is one guest from outside as the emails list them: their
+// address, and their answer as stored ("" while none came).
+type invitedGuest struct {
+	email, response string
 }
 
 // guestMailKind is which of the three emails.
@@ -119,20 +137,35 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 		f.notes = st.Available && st.On
 	}
 
+	// Members by the address TeamUp writes to them at: the work address
+	// of whoever has one, so a personal (recovery) email is never passed on.
 	rows, err := s.db.Query(ctx, `
-		SELECT u.name FROM call_participants p JOIN users u ON u.id = p.user_id
+		SELECT u.name, `+mail.ContactSQL("u")+` FROM call_participants p JOIN users u ON u.id = p.user_id
 		JOIN calls c ON c.id = p.call_id
 		WHERE p.call_id = $1 AND p.user_id <> c.created_by
-		ORDER BY u.name`, callID)
+		ORDER BY u.name, u.id`, callID)
 	if err != nil {
 		return nil, fmt.Errorf("read who is invited: %w", err)
 	}
-	if f.members, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+	if f.members, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (mail.Person, error) {
+		var p mail.Person
+		return p, r.Scan(&p.Name, &p.Email)
+	}); err != nil {
 		return nil, fmt.Errorf("read who is invited: %w", err)
 	}
 	table, column, key := home.invites()
-	if err := s.db.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = $1`, table, column), key).Scan(&f.guests); err != nil {
-		return nil, fmt.Errorf("count the guests: %w", err)
+	rows, err = s.db.Query(ctx, fmt.Sprintf(`SELECT email, COALESCE(response, '') FROM %s WHERE %s = $1 ORDER BY created_at, email`, table, column), key)
+	if err != nil {
+		return nil, fmt.Errorf("read the guests: %w", err)
+	}
+	if f.guestList, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (invitedGuest, error) {
+		var g invitedGuest
+		return g, r.Scan(&g.email, &g.response)
+	}); err != nil {
+		return nil, fmt.Errorf("read the guests: %w", err)
+	}
+	if f.hideGuests, err = s.guestListHidden(ctx, home); err != nil {
+		return nil, err
 	}
 
 	var hasLogo bool
@@ -169,7 +202,7 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 		Join: f.join, Fallback: f.fallback, Passcode: f.passcode,
 		LogoURL: f.logoURL, Button: f.colour, ButtonText: textOn(f.colour),
 		Date: w.date, Time: w.time, Zone: w.zone, Duration: w.duration, WhenLabel: "When",
-		People: people(f.members, f.guests),
+		People: people(f, to),
 		Notice: consent(f.notes, f.recording),
 	}
 	whole := f.series != nil && occ == nil
@@ -250,7 +283,7 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 			Stamp: s.clock(), Start: *f.start, End: end,
 			Summary: f.title, Description: desc,
 			URL:       f.join,
-			Organizer: f.organizer, Attendee: mail.Person{Email: to},
+			Organizer: f.organizer, Attendees: attendeesFor(f, to),
 		}
 		events := []mail.Event{ev}
 		if f.series != nil {
@@ -385,25 +418,76 @@ func duration(d time.Duration) string {
 	return plural(h, "hour") + " " + plural(m, "minute")
 }
 
-// maxNamed is as many people from the organization as an email names.
-const maxNamed = 8
+// maxNamed is as many people besides the reader as an email's words name;
+// the calendar part names everybody.
+const maxNamed = 20
 
-// people is who else is invited: members by name, guests from outside only
-// counted, so nobody's address is passed on. The reader is one of the guests.
-func people(members []string, guests int) []string {
-	out := members
-	if len(out) > maxNamed {
-		out = append(append([]string{}, members[:maxNamed]...), fmt.Sprintf("%d more from the organization", len(members)-maxNamed))
+// people is who is invited, as the email's words list them: the reader as
+// "You", then the members by name and the other guests by address, the
+// organizer left out (named on a line of their own). With the guest list
+// hidden, the reader alone.
+func people(f *meetingFacts, to string) []string {
+	out := []string{"You"}
+	if f.hideGuests {
+		return out
 	}
-	switch others := guests - 1; {
-	case others <= 0:
-		out = append(out, "You")
-	case others == 1:
-		out = append(out, "You and 1 other guest")
-	default:
-		out = append(out, fmt.Sprintf("You and %d other guests", others))
+	var others []string
+	for _, m := range f.members {
+		name := m.Name
+		if name == "" {
+			name = m.Email
+		}
+		others = append(others, name)
 	}
-	return out
+	for _, g := range f.guestList {
+		if !strings.EqualFold(g.email, to) {
+			others = append(others, g.email)
+		}
+	}
+	if len(others) > maxNamed {
+		others = append(others[:maxNamed:maxNamed], fmt.Sprintf("%d more", len(others)-maxNamed))
+	}
+	return append(out, others...)
+}
+
+// attendeesFor is everybody one guest's calendar event names (RFC 5545
+// ATTENDEE), each with what is known of their answer: the organizer, as
+// accepted, as Google Calendar lists the organizer; the members invited, by
+// their work address when they have one, as invited (they answer in TeamUp,
+// not by mail); and the guests, each as they answered and asked to answer by
+// mail. With the guest list hidden, the organizer and the reader alone.
+func attendeesFor(f *meetingFacts, to string) []mail.Attendee {
+	var list []mail.Attendee
+	at := map[string]int{}
+	add := func(a mail.Attendee) {
+		key := strings.ToLower(strings.TrimSpace(a.Email))
+		if key == "" {
+			return
+		}
+		if i, seen := at[key]; seen {
+			// A guest who is also listed as somebody else is still asked.
+			if a.RSVP && !list[i].RSVP {
+				list[i].RSVP, list[i].PartStat = true, a.PartStat
+			}
+			return
+		}
+		at[key] = len(list)
+		list = append(list, a)
+	}
+	add(mail.Attendee{Person: f.organizer, PartStat: mail.PartStatAccepted})
+	if !f.hideGuests {
+		for _, m := range f.members {
+			add(mail.Attendee{Person: m, PartStat: mail.PartStatNeedsAction})
+		}
+	}
+	for _, g := range f.guestList {
+		if f.hideGuests && !strings.EqualFold(g.email, to) {
+			continue
+		}
+		add(mail.Attendee{Person: mail.Person{Email: g.email}, PartStat: mail.PartStatOf(g.response), RSVP: true})
+	}
+	add(mail.Attendee{Person: mail.Person{Email: to}, PartStat: mail.PartStatNeedsAction, RSVP: true})
+	return list
 }
 
 // consent is what the guest should know before joining about what is kept of
@@ -476,14 +560,8 @@ func (v emailView) text() string {
 		row("", t)
 	}
 	row("Organizer:", v.Organizer)
-	invited := append([]string{}, v.People...)
-	if n := len(invited); n > 1 {
-		// "Alice Adams, Bob Brown, you and 2 other guests".
-		invited[n-1] = strings.ToLower(invited[n-1][:1]) + invited[n-1][1:]
-		row("Invited:", strings.Join(invited, ", "))
-	} else {
-		row("Invited:", strings.Join(invited, ""))
-	}
+	// "You, Alice Adams, Bob Brown, pat@client.example".
+	row("Invited:", strings.Join(v.People, ", "))
 	b.WriteString("\n")
 	if v.Kind == string(mailCancelled) {
 		b.WriteString("You do not need to do anything. If you added the meeting to your calendar, it is taken off.\n\n")

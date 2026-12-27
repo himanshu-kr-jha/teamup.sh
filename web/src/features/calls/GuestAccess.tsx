@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { Switch } from '@/shared/components/ui/switch';
 import { callsApi, type GuestLink } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -48,6 +49,41 @@ function SeriesNote({ repeats }: { repeats: string }) {
         guest&apos;s calendar.
       </span>
     </p>
+  );
+}
+
+/**
+ * Hide guest list: off, each guest's invitation names everybody taking part;
+ * on, only the organizer and that guest, and the guest page names nobody else
+ * invited. The organizer and administrators choose; members are told.
+ */
+function GuestListChoice({ link, busy, onChange }: { link: GuestLink; busy: boolean; onChange: (hidden: boolean) => void }) {
+  const id = useId();
+  if (!link.canManage) {
+    return link.hideGuestList ? <p className="text-xs text-muted-foreground">The guest list is hidden from guests.</p> : null;
+  }
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium">
+          Hide guest list
+        </label>
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {link.hideGuestList
+            ? 'Each guest sees only you and themselves, in their invitation and on the guest page.'
+            : 'Every guest sees who else is invited, in their invitation and on their calendar.'}
+        </p>
+      </div>
+      <Switch
+        id={id}
+        aria-label="Hide guest list"
+        aria-describedby={`${id}-hint`}
+        checked={link.hideGuestList}
+        disabled={busy}
+        onCheckedChange={onChange}
+        className="mt-0.5"
+      />
+    </div>
   );
 }
 
@@ -105,6 +141,19 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
     );
     if (ok) setEmails('');
   };
+
+  const guestList = (
+    <GuestListChoice
+      link={link}
+      busy={busy}
+      onChange={(hidden) =>
+        void apply(
+          () => callsApi.setGuestListHidden(callId, hidden),
+          hidden ? 'Guest list hidden: each guest sees only you and themselves.' : 'Guest list shown: every guest sees who else is invited.'
+        )
+      }
+    />
+  );
 
   const inviteForm = link.canManage && (
     <form
@@ -196,6 +245,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
               {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <LinkHorizontal className="mr-2 h-4 w-4" />}
               Make guest links
             </Button>
+            {guestList}
             {inviteForm}
           </>
         ) : (
@@ -292,6 +342,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
           </div>
         </form>
       )}
+      {guestList}
       {inviteForm}
       {invited}
     </section>

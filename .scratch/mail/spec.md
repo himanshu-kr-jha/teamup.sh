@@ -1237,6 +1237,43 @@ UI (`meetings.y-mail-invites.spec.ts`):
 - MC-6 An invitation in the Inbox shows Accept, Maybe and Decline; Accept puts it on the calendar; phone and dark screenshots.
 - MC-7 A meeting's guest list shows a guest's answer after their reply arrives.
 
+### Invitations list everyone
+
+Owner decisions of 27 December 2026, built on branch `mail-invite-guest-list`.
+
+- Invitations still go from the organizer's own address, as above, and the fallback through noreply@ or the setup wizard's mail server is unchanged.
+- Every guest's invitation, its changes and its cancellation name everybody taking part as `ATTENDEE` lines with `CN` names, in this order: the organizer, the members of the organization invited, then the guests in the order they were invited.
+- The organizer is `ORGANIZER` and also an `ATTENDEE` with `PARTSTAT=ACCEPTED`, `RSVP=FALSE`, as Google Calendar writes its own invitations (`ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED` on the organizer's address, seen in a Google-generated `invite.ics`, https://codeberg.org/Benjamin_Loison/Thunderbird/issues/140); RFC 5546 section 2.1.3 allows it.
+- A member is listed by their work address when they have a mailbox of their own (`mail.ContactSQL`), otherwise by their TeamUp email, never by the personal (recovery) email of somebody who has a work address; `PARTSTAT=NEEDS-ACTION`, `RSVP=FALSE`, as members answer in TeamUp and not by mail.
+- A guest is listed by their address (TeamUp keeps no name for them) with `PARTSTAT` from their recorded answer (`ACCEPTED`, `DECLINED`, `TENTATIVE`, else `NEEDS-ACTION`) and `RSVP=TRUE`, the reader's own line included.
+- Every line is `CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT`, and an address appears once.
+- The words of the email (text and HTML) list the same people on the "Invited" line: "You", then the members by name and the other guests by address, at most 20 besides the reader and then "N more"; the calendar part always names everybody.
+- A recurring meeting's invitation carries the same list on the series' event and on every moved occurrence, and so do one occurrence's change or cancellation and the whole series' cancellation; the members are those invited to the occurrence the email is about.
+
+**Hide guest list**, one choice per meeting, off by default (migration `0089_hide_guest_list`: `hide_guest_list` on `calls`, and on `meeting_series` for a recurring meeting, whose guests belong to the series):
+
+- On, each guest's invitation names only the organizer and that guest, in the calendar part and in the words ("Invited: You"), as every invitation did before.
+- On, the guest page (`GET /api/guest/:token`) names and counts nobody invited; it still lists who is in while the meeting is on, as joining shows them anyway.
+- The organizer and the members of the meeting always see every guest and their answers in TeamUp (`GET /api/calls/:id/guest-link`, which only they can read).
+- Only the organizer or an administrator changes it, from the Guests section of the meeting (`PUT /api/calls/:id/guest-list`) or with the guests in the Schedule dialog, where it is saved before anybody is emailed.
+- A recurring meeting's choice is the series', set from any occurrence, and carried on when "this and the following" make a new series.
+- Changing it sends nothing: the next invitation, change or cancellation follows it.
+
+**A guest's answer is sent to nobody else** (item 3 of the owner's decisions):
+
+- When a guest's `REPLY` is recorded, TeamUp does not send an updated `REQUEST` to the other participants; the answer rides on the next message that goes anyway (an invitation to somebody new, a change, a cancellation), whose `ATTENDEE` lines carry every answer known then.
+- Reasons: RFC 5546 section 2.1.4 increments `SEQUENCE` only for significant changes (`DTSTART`, `DTEND`, `DURATION`, `DUE`, `RRULE`, `RDATE`, `EXDATE`, `STATUS`), never on a `REPLY`, and section 3.2.2.2 makes an `ATTENDEE`-status update from the organizer optional; https://www.rfc-editor.org/rfc/rfc5546.
+- Every such update is a new email in every other guest's inbox, so one per answer would mail everybody once for each guest; real organizers do not: Google Calendar emails only the organizer when a guest responds (https://support.google.com/calendar/answer/16713792), and Microsoft 365 shows responses only to attendees in the same tenant, never to external ones (https://support.microsoft.com/office/attendees-can-see-others-responses-to-a-meeting-invitation-f51437e5-352c-4223-b7d8-7020cd71f3c8).
+- So outside guests see the others' answers as of the last message they were sent, which is what Google and Outlook guests from outside see too.
+
+Decisions for the owner (made here, the owner can change them):
+
+1. Members are listed as `NEEDS-ACTION` (awaiting), because TeamUp has no accept or decline for members; `ACCEPTED` would read better on a guest's calendar but would claim an answer nobody gave.
+2. Hide guest list hides the members' names from guests too, in the email's words and on the guest page, not only the other guests, as Google's "See guest list" does (https://support.google.com/calendar/answer/13839531) and Outlook's "Hide attendee list".
+3. With the list shown, the guest page is as before (members by name, guests counted); it does not list the other guests' addresses.
+4. A guest's answer is not cleared when the meeting moves; the next update carries it, and the guest's own calendar decides whether to ask again (Google does for a new time).
+5. Changing Hide guest list sends no update by itself, and inviting a new guest does not send the others an update naming them: both reach the others with the next change.
+
 ---
 
 ## 8. Audited access and leavers (stage 8)

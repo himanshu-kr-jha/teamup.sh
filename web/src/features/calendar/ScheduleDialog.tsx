@@ -6,6 +6,7 @@ import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { PeoplePicker } from '@/shared/components/PeoplePicker';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
+import { Switch } from '@/shared/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { calendarApi, callsApi, meetingsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -90,6 +91,8 @@ export function ScheduleDialog({
   // People from outside, by email: emailed an invitation with the guest links.
   const [guests, setGuests] = useState<string[]>([]);
   const [guestDraft, setGuestDraft] = useState('');
+  // Hide guest list: each guest's invitation then names only the organizer and them.
+  const [hideGuestList, setHideGuestList] = useState(false);
   // Notes in the meeting: the organization's default until changed here.
   const notesDefault = useNotesDefault(open && !item);
   const [takeNotes, setTakeNotes] = useState<boolean | null>(null);
@@ -117,6 +120,7 @@ export function ScheduleDialog({
     setInvited((item?.inviteeIds ?? startWith).filter((id) => id !== (item?.organizerId ?? user?.id)));
     setGuestDraft('');
     setGuests([]);
+    setHideGuestList(false);
     setTakeNotes(null);
     const was = choiceOf(item?.repeat);
     setRepeat({
@@ -133,6 +137,9 @@ export function ScheduleDialog({
   useEffect(() => {
     if (open && editingId) setGuests(alreadyInvited);
   }, [open, editingId, alreadyInvited]);
+  useEffect(() => {
+    if (open && editingId && guestLink) setHideGuestList(guestLink.hideGuestList);
+  }, [open, editingId, guestLink]);
 
   const addGuests = () => {
     const list = splitEmails(guestDraft).map((e) => e.toLowerCase());
@@ -244,6 +251,10 @@ export function ScheduleDialog({
         let guestNote = '';
         try {
           let after = guestLink;
+          // Chosen before anybody is emailed, so the first invitation follows it.
+          if (hideGuestList !== (guestLink?.hideGuestList ?? false)) {
+            after = (await callsApi.setGuestListHidden(meetingId, hideGuestList)).data;
+          }
           for (const e of dropped) after = (await callsApi.removeGuestInvite(meetingId, e)).data;
           if (added.length > 0) after = (await callsApi.inviteGuests(meetingId, added)).data;
           if (added.length > 0) {
@@ -379,6 +390,26 @@ export function ScheduleDialog({
           <p className="text-xs text-muted-foreground">
             They are emailed a link to join from their browser, no account needed. You can also share the invitation from the meeting at any time.
           </p>
+        )}
+        {(guests.length > 0 || hideGuestList) && (
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <Label htmlFor="meetingHideGuestList">Hide guest list</Label>
+              <p id="meetingHideGuestListHint" className="text-xs text-muted-foreground">
+                {hideGuestList
+                  ? 'Each guest sees only you and themselves, in their invitation and on the guest page.'
+                  : 'Every guest sees who else is invited, in their invitation and on their calendar.'}
+              </p>
+            </div>
+            <Switch
+              id="meetingHideGuestList"
+              aria-label="Hide guest list"
+              aria-describedby="meetingHideGuestListHint"
+              checked={hideGuestList}
+              onCheckedChange={setHideGuestList}
+              className="mt-0.5"
+            />
+          </div>
         )}
       </div>
 

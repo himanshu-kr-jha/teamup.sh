@@ -82,3 +82,10 @@ Everything here is behind the session, under `/api`.
 
 `GET /api/calls/:id/guest-link` gives each of `invites` a `response` (`accepted`, `declined` or `tentative`, left out while there is none) and `respondedAt`.
 They are recorded when the guest's `REPLY` arrives in the organizer's mailbox: its `UID` is the one TeamUp gave the meeting (`<meeting id>@<TeamUp's host>`, the series' id for a recurring meeting), its `ORGANIZER` is the mailbox's own address, and the address it came from is the `ATTENDEE` it answers for and one invited to the meeting.
+
+## Hide guest list
+
+`GET /api/calls/:id/guest-link` also gives `hideGuestList`, false unless the organizer hid the list.
+`PUT /api/calls/:id/guest-list` with `{"hidden": true}` hides it, `{"hidden": false}` shows it again, and answers the guest link; only the organizer or an administrator may (403 for another member of the meeting, 404 for anybody else).
+For an occurrence of a recurring meeting it is the series' choice, carried on to the series that continues it.
+Every guest's invitation names everybody taking part while it is false, and only the organizer and that guest while it is true; `GET /api/guest/:token` then leaves out `invited`, `invitedMore` and `guestsInvited`.

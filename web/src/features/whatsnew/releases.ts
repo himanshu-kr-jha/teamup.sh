@@ -28,6 +28,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-28-guestlist',
+    date: '2026-12-28',
+    title: 'Invitations name everybody',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'Guests see who else is invited',
+        body: "A guest's invitation now lists everybody taking part, by name: you, the people from your organization (by their work address when they have a TeamUp Mail mailbox) and the other guests, with the answers already in, so their calendar shows the whole meeting. To keep guests from seeing each other, turn on Hide guest list under the meeting's Guests: each invitation then names only you and that guest, and the guest page names nobody else.",
+        link: '/calendar',
+      },
+    ],
+  },
+  {
     id: '2026-12-27-mailsignin',
     date: '2026-12-27',
     title: 'Sign in with your work address',

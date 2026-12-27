@@ -223,8 +223,15 @@ func (s *Service) GuestsSeriesChanged(ctx context.Context, orgID, seriesID uuid.
 }
 
 // GuestsSeriesSplit invites a series' guests to the series that carries it on,
-// and sends them the old one ending.
+// with its guest list hidden or shown as it was, and sends them the old one
+// ending.
 func (s *Service) GuestsSeriesSplit(ctx context.Context, orgID, from, to uuid.UUID) {
+	if _, err := s.db.Exec(ctx, `
+		UPDATE meeting_series SET hide_guest_list = (SELECT hide_guest_list FROM meeting_series WHERE id = $1)
+		WHERE id = $2`, from, to); err != nil {
+		s.logger.Warn().Err(err).Msg("could not carry a series' guest list choice on")
+		return
+	}
 	if _, err := s.db.Exec(ctx, `
 		INSERT INTO meeting_series_guest_invites (series_id, email, time_zone, invited_by, created_at)
 		SELECT $2, email, time_zone, invited_by, created_at FROM meeting_series_guest_invites WHERE series_id = $1

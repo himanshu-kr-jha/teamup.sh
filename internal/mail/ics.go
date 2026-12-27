@@ -42,9 +42,12 @@ type Event struct {
 	// calendars show and link.
 	URL       string
 	Organizer Person
-	// Attendee is the one person this copy is for. Nobody else invited is
-	// named, so a guest never learns another guest's address.
+	// Attendee is the one person this copy is for, named alone as invited
+	// and asked to answer, when Attendees is empty.
 	Attendee Person
+	// Attendees, when set, is everybody the event names, in order, each with
+	// what is known of their answer; Attendee is then not written.
+	Attendees []Attendee
 
 	// Zone, when set, writes the times as local times in that zone, with the
 	// zone itself (VTIMEZONE) in the calendar. A repeating event needs it, so
@@ -59,6 +62,39 @@ type Event struct {
 	// same UID, the one the rule starts at this instant: moved, renamed or,
 	// with Cancelled, called off on its own.
 	RecurrenceID *time.Time
+}
+
+// Attendee is one person an event names: who they are, what is known of
+// their answer, and whether they are asked to answer by mail.
+type Attendee struct {
+	Person
+	// PartStat is PARTSTAT: NEEDS-ACTION (also when empty), ACCEPTED,
+	// DECLINED or TENTATIVE.
+	PartStat string
+	// RSVP asks them to answer with an iMIP REPLY.
+	RSVP bool
+}
+
+// The answers an attendee's PARTSTAT can say (RFC 5545 section 3.2.12).
+const (
+	PartStatNeedsAction = "NEEDS-ACTION"
+	PartStatAccepted    = "ACCEPTED"
+	PartStatDeclined    = "DECLINED"
+	PartStatTentative   = "TENTATIVE"
+)
+
+// PartStatOf is the PARTSTAT for an answer as TeamUp stores it (accepted,
+// declined, tentative); anything else, no answer included, is NEEDS-ACTION.
+func PartStatOf(response string) string {
+	switch response {
+	case "accepted":
+		return PartStatAccepted
+	case "declined":
+		return PartStatDeclined
+	case "tentative":
+		return PartStatTentative
+	}
+	return PartStatNeedsAction
 }
 
 // Method is the iTIP method this event is sent with.
@@ -146,13 +182,30 @@ func (e Event) write(line func(string)) {
 	if e.Organizer.Email != "" {
 		line("ORGANIZER" + cn(e.Organizer.Name) + ":mailto:" + uri(e.Organizer.Email))
 	}
-	if e.Attendee.Email != "" {
-		name := e.Attendee.Name
-		if name == "" {
-			name = e.Attendee.Email
+	list := e.Attendees
+	if len(list) == 0 && e.Attendee.Email != "" {
+		list = []Attendee{{Person: e.Attendee, RSVP: true}}
+	}
+	for _, a := range list {
+		if a.Email == "" {
+			continue
 		}
-		line("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE" +
-			cn(name) + ":mailto:" + uri(e.Attendee.Email))
+		name := a.Name
+		if name == "" {
+			name = a.Email
+		}
+		partstat := a.PartStat
+		switch partstat {
+		case PartStatAccepted, PartStatDeclined, PartStatTentative:
+		default:
+			partstat = PartStatNeedsAction
+		}
+		rsvp := "FALSE"
+		if a.RSVP {
+			rsvp = "TRUE"
+		}
+		line("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=" + partstat + ";RSVP=" + rsvp +
+			cn(name) + ":mailto:" + uri(a.Email))
 	}
 	if e.Cancelled {
 		line("STATUS:CANCELLED")

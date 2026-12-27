@@ -84,6 +84,10 @@ type GuestLink struct {
 	// Repeats is set for a recurring meeting, whose link and invitations are
 	// for every occurrence: "Every Tuesday".
 	Repeats string `json:"repeats,omitempty"`
+	// HideGuestList is the organizer's choice that each guest's invitation
+	// names only the organizer and that guest, and that guests see nobody
+	// else invited on the guest page. Off, everybody is listed.
+	HideGuestList bool `json:"hideGuestList"`
 }
 
 // GuestLinkChange is what the organizer changes.
@@ -190,6 +194,9 @@ func (s *Service) GuestLinkFor(ctx context.Context, orgID, callID, userID uuid.U
 		return nil, err
 	}
 	if link.Invites, err = s.guestInvites(ctx, home); err != nil {
+		return nil, err
+	}
+	if link.HideGuestList, err = s.guestListHidden(ctx, home); err != nil {
 		return nil, err
 	}
 	row, found, err := s.readLink(ctx, home)
@@ -404,8 +411,18 @@ func (s *Service) GuestMeeting(ctx context.Context, token string) (*GuestMeeting
 	return m, nil
 }
 
-// guestPeople fills in who is invited and, while the meeting is on, who is in.
+// guestPeople fills in who is invited and, while the meeting is on, who is
+// in. With the guest list hidden, nobody invited is named or counted: only
+// who is in, whom joining shows anyway.
 func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeeting) error {
+	home, err := s.guestHomeOf(ctx, call)
+	if err != nil {
+		return err
+	}
+	hidden, err := s.guestListHidden(ctx, home)
+	if err != nil {
+		return err
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT p.user_id, u.name, p.joined_at IS NOT NULL AND p.left_at IS NULL
 		FROM call_participants p JOIN users u ON u.id = p.user_id
@@ -425,7 +442,7 @@ func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeet
 		if in && m.State == "open" {
 			m.Present = append(m.Present, GuestPerson{Name: name})
 		}
-		if id == call.CreatedBy {
+		if id == call.CreatedBy || hidden {
 			continue
 		}
 		if len(m.Invited) < maxGuestPeople {
@@ -440,9 +457,8 @@ func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeet
 	if len(m.Present) > maxGuestPeople {
 		m.Present = m.Present[:maxGuestPeople]
 	}
-	home, err := s.guestHomeOf(ctx, call)
-	if err != nil {
-		return err
+	if hidden {
+		return nil
 	}
 	table, column, key := home.invites()
 	return s.db.QueryRow(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = $1`, table, column), key).Scan(&m.GuestsInvited)
