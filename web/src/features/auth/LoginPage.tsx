@@ -121,6 +121,8 @@ export function LoginPage() {
                     variant="outline"
                     size="sm"
                     className="h-auto w-full max-w-full justify-start whitespace-normal py-1.5 text-left"
+                    // Named as one string: the address's two halves are boxes of their own.
+                    aria-label={`Use ${useInstead}`}
                     onClick={() => {
                       setEmail(useInstead);
                       setError('');

@@ -321,7 +321,7 @@ func TestWelcomeGoesToThePersonalEmailWithALink(t *testing.T) {
 		t.Errorf("nothing goes to the new mailbox: %+v", got)
 	}
 	msg := w.mailer.waitFor(t, personal, "Your "+orgName+" account on TeamUp")
-	if !strings.Contains(msg.Body, "Sign in with "+work) {
+	if !strings.Contains(msg.Body, "Sign in to TeamUp with "+work) {
 		t.Errorf("the welcome names the work address:\n%s", msg.Body)
 	}
 	if strings.Contains(msg.Body, temporary) {

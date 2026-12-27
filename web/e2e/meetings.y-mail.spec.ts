@@ -94,8 +94,8 @@ test.describe('welcome email', () => {
     const [welcome] = await inbox(email);
     const text = await bodyOf(welcome.ID);
     expect(text).toContain('Hello Nell Newbie');
-    expect(text).toContain(`Email     ${email}`);
-    expect(text).toContain(`Password  ${shown}`);
+    expect(text).toContain(`Sign in to TeamUp with ${email}`);
+    expect(text).toContain(`Password: ${shown}`);
     expect(text).toMatch(/http:\/\/localhost:\d+\/login/);
     expect(text).not.toContain('—');
 

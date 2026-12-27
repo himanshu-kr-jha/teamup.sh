@@ -236,8 +236,11 @@ func TestWrongCurrentPasswordsLockTheAccount(t *testing.T) {
 	if code, _ := b.send(http.MethodPost, "/api/auth/password", right); code != http.StatusTooManyRequests {
 		t.Errorf("after %d wrong guesses even the right one must wait: got %d, want 429", loginFailuresAllowed, code)
 	}
-	if code, _ := b.send(http.MethodPost, "/api/auth/login",
-		`{"email":"`+b.email+`","password":"`+logoutTestPassword+`"}`); code != http.StatusTooManyRequests {
-		t.Errorf("signing in to the locked account: got %d, want 429", code)
+	// Signing in to the locked account is refused too, as a wrong password
+	// is (mail stage 9): a lock that answered differently would tell a
+	// guesser which addresses belong to one account.
+	if code, raw := b.send(http.MethodPost, "/api/auth/login",
+		`{"email":"`+b.email+`","password":"`+logoutTestPassword+`"}`); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
+		t.Errorf("signing in to the locked account: got %d %s, want 401", code, raw)
 	}
 }
