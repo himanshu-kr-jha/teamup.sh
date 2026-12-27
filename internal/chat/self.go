@@ -23,9 +23,6 @@ import (
 // SelfChannelType is channels.type for a person's chat with themselves.
 const SelfChannelType = "self"
 
-// selfSuffix follows a person's name where their own chat is named.
-const selfSuffix = " (You)"
-
 // SelfFiles puts files sent in somebody's own chat into their Drive: each
 // becomes a Drive file of theirs over the same stored object, and the
 // attachment points at it. *drive.Service satisfies it; chat knows nothing
