@@ -87,6 +87,8 @@ func newWorld(t *testing.T, real bool) *world {
 	w := &world{t: t, pool: testsupport.DB(t), dns: dnstest.Start(t), notes: &fakeNotifier{}}
 	cfg := Config{
 		OwnHost: ownHost, MailHostname: mailHostname, PublicIP: publicIP,
+		// TeamUp's own address, where the BIMI logo is served.
+		SiteURL:    "https://" + ownHost,
 		DNSServers: []string{w.dns.Addr()},
 		// Nothing greets here: "blocked" until a test points it elsewhere.
 		Port25Probe: closedPort(t),
