@@ -161,7 +161,13 @@ type Filters struct {
 	AssigneeID *uuid.UUID
 	ProjectID  *uuid.UUID
 	LabelID    *uuid.UUID
-	Search     string
+	// Search finds every word of it, in any order, in the title or the key.
+	Search string
+	// Priority is one of the priorities, or empty for any.
+	Priority string
+	// Due is DueOverdue, DueWeek (up to DueBy) or DueNone, or empty for any.
+	Due   string
+	DueBy time.Time
 	// ManagedBy narrows the list to work assigned to somebody on a team this
 	// user manages, so a manager can see what their people are doing.
 	ManagedBy *uuid.UUID
@@ -186,6 +192,15 @@ type Filters struct {
 	Viewer           *uuid.UUID
 	ViewerIsOrgAdmin bool
 }
+
+// What Filters.Due may say. Overdue and due this week leave out finished
+// work; DueWeek runs from now to Filters.DueBy, the end of the caller's week,
+// which only their browser knows.
+const (
+	DueOverdue = "overdue"
+	DueWeek    = "week"
+	DueNone    = "none"
+)
 
 // What Filters.MineAs may say, besides the default of assigned.
 const (
@@ -215,13 +230,19 @@ func (s *Service) SetLogger(l zerolog.Logger) {
 
 // taskColumns keeps the reporter and assignee names alongside the row so a
 // board can render without a lookup per card.
-const taskColumns = `
+const taskColumns = taskFields + taskJoins
+
+// taskFields is what scanTask reads, so a query can add columns after it.
+const taskFields = `
 	SELECT t.id, t.org_id, t.project_id, COALESCE(prj.name, ''), COALESCE(t.task_key, ''), t.reporter_id, rep.name,
 	       t.assignee_id, COALESCE(asg.name, ''), t.title, COALESCE(t.description, ''),
 	       t.status, t.priority, t.task_type, t.story_points,
 	       t.due_date, t.start_date, t.completed_at, t.parent_task_id,
 	       COALESCE(t.position, 0), t.created_at, t.updated_at,
-	       ` + blockedColumns + `
+	       ` + blockedColumns
+
+// taskJoins is where taskFields come from.
+const taskJoins = `
 	FROM tasks t
 	JOIN users rep ON rep.id = t.reporter_id
 	LEFT JOIN users asg ON asg.id = t.assignee_id
@@ -246,12 +267,9 @@ func scanTask(row pgx.Row) (*Task, error) {
 	return &t, nil
 }
 
-// maxListedTasks bounds one list response. The board refetches on focus and on
-// a timer, so an organization's whole history must not come back every time.
-// Far more than a team of 50 has open at once.
-const maxListedTasks = 1000
-
-func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]Task, error) {
+// filterWhere turns the filters into the conditions every list of tasks
+// shares, numbering its arguments from the first.
+func filterWhere(orgID uuid.UUID, f Filters) ([]string, []any) {
 	where := []string{"t.org_id = $1", "t.deleted_at IS NULL"}
 	args := []any{orgID}
 
@@ -268,8 +286,25 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 	if f.ProjectID != nil {
 		add("t.project_id = $%d", *f.ProjectID)
 	}
-	if f.Search != "" {
-		add(`t.title ILIKE '%%' || $%d || '%%' ESCAPE '\'`, escapeLike(f.Search))
+	// Every word typed, in any order, in the title or the key: the board's
+	// rule, so what it finds does not depend on what it happened to load.
+	for _, word := range strings.Fields(f.Search) {
+		args = append(args, escapeLike(word))
+		n := len(args)
+		where = append(where, fmt.Sprintf(
+			`(t.title ILIKE '%%' || $%d || '%%' ESCAPE '\' OR t.task_key ILIKE '%%' || $%d || '%%' ESCAPE '\')`, n, n))
+	}
+	if f.Priority != "" {
+		add("t.priority = $%d", f.Priority)
+	}
+	// Overdue and due soon are about work still to do; no due date is any task.
+	switch f.Due {
+	case DueOverdue:
+		where = append(where, "t.status <> 'done' AND t.due_date < now()")
+	case DueWeek:
+		add("t.status <> 'done' AND t.due_date >= now() AND t.due_date <= $%d", f.DueBy)
+	case DueNone:
+		where = append(where, "t.due_date IS NULL")
 	}
 	if f.LabelID != nil {
 		add("EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $%d)", *f.LabelID)
@@ -347,6 +382,16 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 		}
 		where = append(where, clause)
 	}
+	return where, args
+}
+
+// maxListedTasks bounds one list response. The board refetches on focus and on
+// a timer, so an organization's whole history must not come back every time.
+// Far more than a team of 50 has open at once.
+const maxListedTasks = 1000
+
+func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]Task, error) {
+	where, args := filterWhere(orgID, f)
 
 	// Choose which rows survive the cap first and order them for the board
 	// afterwards: open work outranks finished work whatever its age, and within
@@ -384,7 +429,13 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	tasks, err = s.attachLabels(ctx, tasks)
+	return s.describe(ctx, orgID, f, tasks)
+}
+
+// describe fills in what a listed task says beyond its own row: its labels,
+// what the viewer may do to it and how it is theirs.
+func (s *Service) describe(ctx context.Context, orgID uuid.UUID, f Filters, tasks []Task) ([]Task, error) {
+	tasks, err := s.attachLabels(ctx, tasks)
 	if err != nil {
 		return nil, err
 	}
