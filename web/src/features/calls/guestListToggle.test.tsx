@@ -31,6 +31,15 @@ const base: GuestLink = {
 
 let root: Root | null = null;
 
+/** Lets the query and the save resolve inside act, so React applies every update before the test looks. */
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
@@ -51,7 +60,8 @@ async function render(link: GuestLink) {
       </QueryClientProvider>
     )
   );
-  await vi.waitFor(() => expect(el.querySelector('section[aria-label="Guests"]')).not.toBeNull());
+  await settle();
+  expect(el.querySelector('section[aria-label="Guests"]')).not.toBeNull();
   return el;
 }
 
@@ -67,8 +77,9 @@ describe('Hide guest list in the meeting dialog', () => {
 
     setGuestListHidden.mockResolvedValue({ data: { ...base, hideGuestList: true } });
     await act(async () => sw!.click());
+    await settle();
     expect(setGuestListHidden).toHaveBeenCalledWith('c1', true);
-    await vi.waitFor(() => expect(toggle(el)!.getAttribute('aria-checked')).toBe('true'));
+    expect(toggle(el)!.getAttribute('aria-checked')).toBe('true');
     expect(el.textContent).toContain('Each guest sees only you and themselves');
   });
 
@@ -76,8 +87,9 @@ describe('Hide guest list in the meeting dialog', () => {
     const el = await render({ ...base, hideGuestList: true });
     setGuestListHidden.mockResolvedValue({ data: base });
     await act(async () => toggle(el)!.click());
+    await settle();
     expect(setGuestListHidden).toHaveBeenCalledWith('c1', false);
-    await vi.waitFor(() => expect(toggle(el)!.getAttribute('aria-checked')).toBe('false'));
+    expect(toggle(el)!.getAttribute('aria-checked')).toBe('false');
   });
 
   it('is there before the guest links are made, so a list can be hidden before anybody is invited', async () => {
