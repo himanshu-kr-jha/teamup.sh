@@ -13,7 +13,7 @@ import { apiAs } from './support/meetings';
 // board with this run's own word first.
 
 // Letters only: searches below look for card numbers such as "01", which the
-// digits of a timestamp would contain about one run in seven.
+// digits of a timestamp would contain about one run in ten.
 const stamp = String(Date.now()).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
 const word = `pangolin${stamp}`;
 const MANY = 55;
