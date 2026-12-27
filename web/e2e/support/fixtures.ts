@@ -102,7 +102,9 @@ const EXPECTED_NOISE = [
   /status of (503|409) .*\/api\/calls\/[^/]+\/record/,
 ];
 // Asking "who am I?" before signing in is answered 401 by design, and the browser logs every 401.
-const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh)\b/;
+// So is a sign-in refused: with mailboxes on (mail stage 9), the first try with somebody's personal
+// email is refused with the work address to use, and they sign in again with it.
+const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh|login)\b/;
 
 /**
  * Signs in through the real login form, in a fresh browser context, so two
