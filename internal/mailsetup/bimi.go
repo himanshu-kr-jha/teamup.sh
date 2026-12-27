@@ -284,8 +284,9 @@ func checkBIMI(ctx context.Context, r *Resolver, t target) Check {
 	c.Fix = fmt.Sprintf("Add a TXT record named %s with the value %s at your DNS provider.", name, want)
 	if !strings.HasPrefix(t.BIMI.LogoURL, "https://") {
 		c.State = StateWrong
-		c.Found = "TeamUp's own address does not start with https://, and receivers fetch a BIMI logo only over HTTPS."
-		c.Fix = "Ask whoever runs this server to serve TeamUp over https:// (TEAMUP_BASE_URL)."
+		// What was found is where the logo is served: not over HTTPS.
+		c.Found = t.BIMI.LogoURL
+		c.Fix = "TeamUp's own address does not start with https://, and receivers fetch a BIMI logo only over HTTPS. Ask whoever runs this server to serve TeamUp over https:// (TEAMUP_BASE_URL)."
 		return c
 	}
 	values, err := r.TXT(ctx, name)
