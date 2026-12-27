@@ -172,6 +172,11 @@ func (s *Service) SetHand(ctx context.Context, orgID, callID, actor uuid.UUID, a
 		return nil, err
 	}
 	if len(devicesOf(conns, actor)) == 0 {
+		// A refresh only asks about a hand that is up; out of the room,
+		// your hand is down. A page left open after leaving sends one.
+		if change.Refresh && self {
+			return &HandState{UserID: target}, nil
+		}
 		return nil, errNotInCall
 	}
 	theirs := devicesOf(conns, target)
