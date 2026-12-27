@@ -43,6 +43,8 @@ var publicLimits = []ratelimit.Rule{
 	{Name: "password-forgot", Method: http.MethodPost, Route: "/api/auth/password/forgot", Limit: per(20, hour), Who: ratelimit.ByAddress},
 	{Name: "password-reset", Method: http.MethodPost, Route: "/api/auth/password/reset/check", Limit: per(60, hour), Who: ratelimit.ByAddress},
 	{Name: "password-reset", Method: http.MethodPost, Route: "/api/auth/password/reset", Limit: per(60, hour), Who: ratelimit.ByAddress},
+	// The link that makes a new recovery email (mail stage 9), guessed at.
+	{Name: "recovery-confirm", Method: http.MethodPost, Route: "/api/auth/recovery-email/confirm", Limit: per(60, hour), Who: ratelimit.ByAddress},
 
 	// Guests: the link is all they have, so a link guessed or shared too widely
 	// is the thing to slow.
@@ -101,6 +103,7 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "import-members", Method: http.MethodPost, Route: "/api/users/import", Limit: per(10, hour), Who: ratelimit.ByUser},
 	{Name: "reset-password", Method: http.MethodPost, Route: "/api/users/:id/reset-password", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "change-password", Method: http.MethodPost, Route: "/api/auth/password", Limit: per(10, hour), Who: ratelimit.ByUser},
+	{Name: "recovery-email", Method: http.MethodPost, Route: "/api/auth/recovery-email", Limit: per(10, hour), Who: ratelimit.ByUser},
 	{Name: "integration-sync", Method: http.MethodPost, Route: "/api/integrations/:provider/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "calendar-sync", Method: http.MethodPost, Route: "/api/calendar/google/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "access-request", Method: http.MethodPost, Route: "/api/projects/:id/access/requests", Limit: per(30, hour), Who: ratelimit.ByUser},
