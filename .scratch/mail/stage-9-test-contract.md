@@ -1,6 +1,6 @@
 # Mail stage 9: the test contract
 
-Status: written first (27 December 2026), before the tests and the code.
+Status: tests written first and the code built to them (27 December 2026); the Go tests and the e2e spec run on CI. MI-1 to MI-12 also tried by hand on test slot 4 against the built server, the real engine and Mailpit, and the screens looked at on laptop and phone, light and dark.
 Date: 2026-12-27
 Spec: `.scratch/mail/spec.md`, section "9. Signing in with the work address (stage 9)", criteria MI-1 to MI-15.
 
