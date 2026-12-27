@@ -20,8 +20,8 @@ import (
 	"github.com/teamup/teamup/internal/mail"
 )
 
-// attendees is every ATTENDEE line of a calendar object, unfolded, in order.
-func attendees(t *testing.T, ics string) []string {
+// icsAttendees is every ATTENDEE line of a calendar object, unfolded, in order.
+func icsAttendees(t *testing.T, ics string) []string {
 	t.Helper()
 	var out []string
 	for _, l := range strings.Split(unfoldICS(ics), "\r\n") {
@@ -32,10 +32,10 @@ func attendees(t *testing.T, ics string) []string {
 	return out
 }
 
-// attendee is the ATTENDEE line for one address, "" when there is none.
-func attendee(t *testing.T, ics, address string) string {
+// icsAttendee is the ATTENDEE line for one address, "" when there is none.
+func icsAttendee(t *testing.T, ics, address string) string {
 	t.Helper()
-	for _, l := range attendees(t, ics) {
+	for _, l := range icsAttendees(t, ics) {
 		if strings.HasSuffix(strings.ToLower(l), ":mailto:"+strings.ToLower(address)) {
 			return l
 		}
@@ -43,8 +43,8 @@ func attendee(t *testing.T, ics, address string) string {
 	return ""
 }
 
-// line is how the ics package writes one attendee.
-func line(partstat string, rsvp bool, cn, address string) string {
+// wantAttendee is how the ics package writes one attendee.
+func wantAttendee(partstat string, rsvp bool, cn, address string) string {
 	r := "FALSE"
 	if rsvp {
 		r = "TRUE"
@@ -60,14 +60,14 @@ func TestTheInvitationListsEveryParticipant(t *testing.T) {
 	if !ok {
 		t.Fatal("nothing to send")
 	}
-	got := attendees(t, msg.Calendar.ICS)
+	got := icsAttendees(t, msg.Calendar.ICS)
 	want := []string{
-		line("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
-		line("NEEDS-ACTION", false, "Alice Adams", "alice@acme.example.test"),
-		line("NEEDS-ACTION", false, "Bob Brown", "bob@acme.example.test"),
-		line("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
-		line("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
-		line("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"),
+		wantAttendee("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", false, "Alice Adams", "alice@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", false, "Bob Brown", "bob@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
+		wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
+		wantAttendee("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"),
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("attendees:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -85,7 +85,7 @@ func TestTheInvitationListsEveryParticipant(t *testing.T) {
 
 	// A guest's own answer is theirs in their own copy too.
 	msg, _ = emailService().guestEmail(sampleFacts(), mailUpdated, "quinn@northwind.example.test", "UTC", 1, nil)
-	if l := attendee(t, msg.Calendar.ICS, "quinn@northwind.example.test"); l != line("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test") {
+	if l := icsAttendee(t, msg.Calendar.ICS, "quinn@northwind.example.test"); l != wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test") {
 		t.Errorf("Quinn's own line: %q", l)
 	}
 	if !strings.Contains(msg.Body, "Invited:   You, Alice Adams, Bob Brown, pat@northwind.example.test, rae@fabrikam.example.test\n") {
@@ -103,10 +103,10 @@ func TestHideGuestListNamesOnlyTheOrganizerAndTheGuest(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: nothing to send", kind)
 		}
-		got := attendees(t, msg.Calendar.ICS)
+		got := icsAttendees(t, msg.Calendar.ICS)
 		want := []string{
-			line("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
-			line("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
+			wantAttendee("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
+			wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
 		}
 		if strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%s attendees:\n%s", kind, strings.Join(got, "\n"))
@@ -127,12 +127,12 @@ func TestHideGuestListNamesOnlyTheOrganizerAndTheGuest(t *testing.T) {
 func TestRecurringMeetingsAndCancelsCarryTheSameList(t *testing.T) {
 	f, _ := sampleSeries(t)
 	want := []string{
-		line("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
-		line("NEEDS-ACTION", false, "Alice Adams", "alice@acme.example.test"),
-		line("NEEDS-ACTION", false, "Bob Brown", "bob@acme.example.test"),
-		line("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
-		line("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
-		line("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"),
+		wantAttendee("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", false, "Alice Adams", "alice@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", false, "Bob Brown", "bob@acme.example.test"),
+		wantAttendee("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
+		wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
+		wantAttendee("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"),
 	}
 	occ := &occurrenceNews{recurrenceID: f.series.moved[0].recurrenceID}
 	for _, c := range []struct {
@@ -150,7 +150,7 @@ func TestRecurringMeetingsAndCancelsCarryTheSameList(t *testing.T) {
 		}
 		// Every VEVENT of the object, the moved occurrences too, names everybody.
 		for _, block := range strings.Split(unfoldICS(msg.Calendar.ICS), "BEGIN:VEVENT")[1:] {
-			if got := attendees(t, block); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			if got := icsAttendees(t, block); strings.Join(got, "\n") != strings.Join(want, "\n") {
 				t.Errorf("%s:\n%s", c.name, strings.Join(got, "\n"))
 			}
 		}
@@ -194,12 +194,12 @@ func TestAnInvitationListsTheMeetingAsItIs(t *testing.T) {
 	if _, err := e.svc.InviteGuests(ctx, e.org.ID, call.ID, olga, false, []string{"lee@agency.test"}, "UTC"); err != nil {
 		t.Fatal(err)
 	}
-	got := attendees(t, mailer.last(t, "lee@agency.test").Calendar.ICS)
+	got := icsAttendees(t, mailer.last(t, "lee@agency.test").Calendar.ICS)
 	want := []string{
-		line("ACCEPTED", false, "Olga Organizer", "olga.organizer@example.test"),
-		line("NEEDS-ACTION", false, "Ivan Invited", "ivan.invited@example.test"),
-		line("ACCEPTED", true, "pat@client.test", "pat@client.test"),
-		line("NEEDS-ACTION", true, "lee@agency.test", "lee@agency.test"),
+		wantAttendee("ACCEPTED", false, "Olga Organizer", "olga.organizer@example.test"),
+		wantAttendee("NEEDS-ACTION", false, "Ivan Invited", "ivan.invited@example.test"),
+		wantAttendee("ACCEPTED", true, "pat@client.test", "pat@client.test"),
+		wantAttendee("NEEDS-ACTION", true, "lee@agency.test", "lee@agency.test"),
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("attendees:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -235,7 +235,7 @@ func TestAGuestsAnswerRidesOnTheNextMessageAndSendsNothingItself(t *testing.T) {
 	e.svc.GuestsMeetingChanged(ctx, e.org.ID, call.ID, false)
 	for _, to := range []string{"lee@agency.test", "pat@client.test"} {
 		ics := mailer.last(t, to).Calendar.ICS
-		if l := attendee(t, ics, "pat@client.test"); !strings.Contains(l, ";PARTSTAT=DECLINED;") {
+		if l := icsAttendee(t, ics, "pat@client.test"); !strings.Contains(l, ";PARTSTAT=DECLINED;") {
 			t.Errorf("%s's update: Pat %q", to, l)
 		}
 		if !strings.Contains(ics, "SEQUENCE:1") {
@@ -243,7 +243,7 @@ func TestAGuestsAnswerRidesOnTheNextMessageAndSendsNothingItself(t *testing.T) {
 		}
 	}
 	e.svc.GuestsMeetingChanged(ctx, e.org.ID, call.ID, true)
-	if l := attendee(t, mailer.last(t, "lee@agency.test").Calendar.ICS, "pat@client.test"); !strings.Contains(l, ";PARTSTAT=DECLINED;") {
+	if l := icsAttendee(t, mailer.last(t, "lee@agency.test").Calendar.ICS, "pat@client.test"); !strings.Contains(l, ";PARTSTAT=DECLINED;") {
 		t.Errorf("the cancellation: Pat %q", l)
 	}
 }
@@ -278,9 +278,9 @@ func TestHidingTheGuestList(t *testing.T) {
 	}
 	for _, to := range []string{"pat@client.test", "lee@agency.test"} {
 		msg := mailer.last(t, to)
-		got := attendees(t, msg.Calendar.ICS)
-		if len(got) != 2 || got[0] != line("ACCEPTED", false, "Olga Organizer", "olga.organizer@example.test") ||
-			got[1] != line("NEEDS-ACTION", true, to, to) {
+		got := icsAttendees(t, msg.Calendar.ICS)
+		if len(got) != 2 || got[0] != wantAttendee("ACCEPTED", false, "Olga Organizer", "olga.organizer@example.test") ||
+			got[1] != wantAttendee("NEEDS-ACTION", true, to, to) {
 			t.Errorf("%s's invitation:\n%s", to, strings.Join(got, "\n"))
 		}
 		for _, other := range []string{"Ivan Invited", "ivan.invited@", "pat@client.test", "lee@agency.test"} {
@@ -301,11 +301,11 @@ func TestHidingTheGuestList(t *testing.T) {
 		}
 	}
 	// A guest sees nobody invited.
-	link, err := e.svc.GuestLinkFor(ctx, e.org.ID, call.ID, olga, false)
+	current, err := e.svc.GuestLinkFor(ctx, e.org.ID, call.ID, olga, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := e.svc.GuestMeeting(ctx, token(link.DirectPath))
+	m, err := e.svc.GuestMeeting(ctx, token(current.DirectPath))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,12 +318,12 @@ func TestHidingTheGuestList(t *testing.T) {
 	if _, err := e.svc.SetGuestListHidden(ctx, e.org.ID, call.ID, olga, false, false); err != nil {
 		t.Fatal(err)
 	}
-	m, _ = e.svc.GuestMeeting(ctx, token(link.DirectPath))
+	m, _ = e.svc.GuestMeeting(ctx, token(current.DirectPath))
 	if len(m.Invited) != 1 || m.Invited[0].Name != "Ivan Invited" || m.GuestsInvited != 2 {
 		t.Errorf("the guest page with the list shown: %+v", m)
 	}
 	e.svc.GuestsMeetingChanged(ctx, e.org.ID, call.ID, false)
-	if got := attendees(t, mailer.last(t, "pat@client.test").Calendar.ICS); len(got) != 4 {
+	if got := icsAttendees(t, mailer.last(t, "pat@client.test").Calendar.ICS); len(got) != 4 {
 		t.Errorf("shown again, everybody:\n%s", strings.Join(got, "\n"))
 	}
 	// An administrator may hide it too.
@@ -361,7 +361,7 @@ func TestARecurringMeetingsGuestListIsTheSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	ics := mailer.last(t, "pat@client.test").Calendar.ICS
-	if got := attendees(t, ics); len(got) != 4 || attendee(t, ics, "ivan.invitee@example.test") == "" || attendee(t, ics, "lee@agency.test") == "" {
+	if got := icsAttendees(t, ics); len(got) != 4 || icsAttendee(t, ics, "ivan.invitee@example.test") == "" || icsAttendee(t, ics, "lee@agency.test") == "" {
 		t.Errorf("the series' invitation names everybody:\n%s", strings.Join(got, "\n"))
 	}
 
@@ -374,7 +374,7 @@ func TestARecurringMeetingsGuestListIsTheSeries(t *testing.T) {
 		}
 	}
 	e.svc.GuestsSeriesChanged(ctx, e.org.ID, *m.SeriesID, false)
-	if got := attendees(t, mailer.last(t, "lee@agency.test").Calendar.ICS); len(got) != 2 {
+	if got := icsAttendees(t, mailer.last(t, "lee@agency.test").Calendar.ICS); len(got) != 2 {
 		t.Errorf("the series hidden:\n%s", strings.Join(got, "\n"))
 	}
 
@@ -390,7 +390,7 @@ func TestARecurringMeetingsGuestListIsTheSeries(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `SELECT hide_guest_list FROM meeting_series WHERE id = $1`, *res.SeriesID).Scan(&hidden); err != nil || !hidden {
 		t.Errorf("the series carrying it on hides the list too: %v %v", hidden, err)
 	}
-	if got := attendees(t, mailer.last(t, "pat@client.test").Calendar.ICS); len(got) != 2 {
+	if got := icsAttendees(t, mailer.last(t, "pat@client.test").Calendar.ICS); len(got) != 2 {
 		t.Errorf("the new series' invitation:\n%s", strings.Join(got, "\n"))
 	}
 }

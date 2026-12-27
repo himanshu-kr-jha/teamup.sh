@@ -95,10 +95,10 @@ func TestAMemberWithAMailboxIsListedByTheirWorkAddress(t *testing.T) {
 	ics = mailtest.Unfold(ics)
 	olgaWork, miaWork := w.address(t, olga), w.address(t, mia)
 	for _, want := range []string{
-		line("ACCEPTED", false, "Olga Organizer", olgaWork),
-		line("NEEDS-ACTION", false, "Mia Member", miaWork),
-		line("NEEDS-ACTION", true, pat, pat),
-		line("NEEDS-ACTION", true, lee, lee),
+		wantAttendee("ACCEPTED", false, "Olga Organizer", olgaWork),
+		wantAttendee("NEEDS-ACTION", false, "Mia Member", miaWork),
+		wantAttendee("NEEDS-ACTION", true, pat, pat),
+		wantAttendee("NEEDS-ACTION", true, lee, lee),
 	} {
 		if !strings.Contains(strings.ToLower(ics), strings.ToLower(want)+"\r\n") {
 			t.Errorf("the invitation lacks %q:\n%s", want, ics)
