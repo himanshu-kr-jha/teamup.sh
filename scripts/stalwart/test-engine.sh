@@ -27,7 +27,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-IMAGE=stalwartlabs/stalwart:v1.3.1@sha256:da0483a0799aee8ceba5233e85c89ca7aff26ad07c4b14aeab4c56a2e37d402a
+IMAGE=stalwartlabs/stalwart:v1.3.2@sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a
 NAME="${STALWART_CONTAINER:?set STALWART_CONTAINER}"
 SECRET="${STALWART_SECRET:-stalwart-test}"
 read -r HTTP SMTP SUB SUBS IMAPS <<<"${STALWART_PORTS:?set STALWART_PORTS}"
