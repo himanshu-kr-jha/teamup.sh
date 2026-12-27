@@ -224,7 +224,7 @@ func TestSenderPicturesOnlyForSendersTheEngineVouchesFor(t *testing.T) {
 	}
 }
 
-// SP-7: a message with two From addresses vouches for neither, in the list
+// SP-10: a message with two From addresses vouches for neither, in the list
 // as in the conversation, though an account of this server handed it in.
 func TestSenderPicturesNotForTwoFromAddresses(t *testing.T) {
 	w := newWorld(t)
@@ -246,13 +246,13 @@ func TestSenderPicturesNotForTwoFromAddresses(t *testing.T) {
 	}
 	for _, p := range r.From {
 		if p.Picture != "" || p.Organization {
-			t.Errorf("SP-7: neither sender of a two-sender message gets a picture in the list: %+v", p)
+			t.Errorf("SP-10: neither sender of a two-sender message gets a picture in the list: %+v", p)
 		}
 	}
 	var conv Conversation
 	w.must(http.StatusOK, w.mia, http.MethodGet, "/api/mail/boxes/"+w.box(w.mia).String()+"/threads/"+e.ThreadID+"?peek=1", nil, &conv)
 	if len(conv.Messages) != 1 || conv.Messages[0].From.Picture != "" {
-		t.Errorf("SP-7: nor in the conversation: %+v", conv.Messages)
+		t.Errorf("SP-10: nor in the conversation: %+v", conv.Messages)
 	}
 }
 
@@ -263,7 +263,7 @@ func (failingSenders) Senders(context.Context, uuid.UUID, []string) (map[string]
 	return nil, errors.New("the database is away")
 }
 
-// SP-8: when TeamUp cannot tell who the senders are, the list and the
+// SP-11: when TeamUp cannot tell who the senders are, the list and the
 // conversation still open, with initials.
 func TestSenderPicturesFallBackToInitials(t *testing.T) {
 	w := newWorld(t)
@@ -278,12 +278,12 @@ func TestSenderPicturesFallBackToInitials(t *testing.T) {
 	w.svc.senders = failingSenders{}
 	r, ok := row(w.threads(w.ravi, "folder=inbox"), subj)
 	if !ok || len(r.From) != 1 || r.From[0].Picture != "" {
-		t.Errorf("SP-8: the list opens with initials: %v %+v", ok, r.From)
+		t.Errorf("SP-11: the list opens with initials: %v %+v", ok, r.From)
 	}
 	var conv Conversation
 	w.must(http.StatusOK, w.ravi, http.MethodGet, "/api/mail/boxes/"+w.box(w.ravi).String()+"/threads/"+e.ThreadID+"?peek=1", nil, &conv)
 	if len(conv.Messages) != 1 || conv.Messages[0].From.Picture != "" || conv.Messages[0].From.Unconfirmed {
-		t.Errorf("SP-8: the conversation opens with initials and no warning: %+v", conv.Messages)
+		t.Errorf("SP-11: the conversation opens with initials and no warning: %+v", conv.Messages)
 	}
 }
 

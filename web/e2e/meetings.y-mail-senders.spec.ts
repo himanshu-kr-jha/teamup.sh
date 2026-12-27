@@ -169,11 +169,14 @@ test.describe('TeamUp Mail: sender pictures and BIMI', () => {
     const d = await ours(mia, DOMAIN);
     const page = (await as(MAIL_ADMIN)).page;
     await page.goto('/organization?tab=mail');
-    const card = bimiCard(page);
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('heading', { name: 'Brand logo in inboxes (BIMI)' })).toBeVisible();
-    await expect(card).toContainText('Yahoo, AOL and Fastmail');
-    await expect(card).toContainText('VMC');
+    const whole = bimiCard(page);
+    await expect(whole).toBeVisible();
+    await expect(whole.getByRole('heading', { name: 'Brand logo in inboxes (BIMI)' })).toBeVisible();
+    await expect(whole).toContainText('Yahoo, AOL and Fastmail');
+    await expect(whole).toContainText('VMC');
+    await expect(whole).toContainText('48 hours');
+    // Every proved domain has its own part of the card; this spec's is the one it works in.
+    const card = whole.locator(`[data-testid="mail-bimi-domain"][data-domain="${DOMAIN}"]`);
     await shot(page, 'bimi-empty-laptop-light');
 
     // BI-11: a file the profile does not allow is refused with what is wrong.
