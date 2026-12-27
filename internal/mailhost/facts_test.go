@@ -6,13 +6,8 @@ package mailhost_test
 // facts table, so later stages lean on what was proved here.
 
 import (
-	"context"
-	"fmt"
-	"net"
-	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -93,56 +88,6 @@ func TestFactLoginByAddress(t *testing.T) {
 	}
 }
 
-// hook listens where the engine's webhook can reach this test, and collects
-// what it posts.
-type hook struct {
-	mu     sync.Mutex
-	events []mailhost.Event
-	url    string
-}
-
-func listenForEvents(t *testing.T, secret string) *hook {
-	t.Helper()
-	e := mailtest.Environment(t)
-	if e.HookPort == 0 {
-		t.Skipf("set %s to receive the engine's events", mailtest.EnvHookPort)
-	}
-	h := &hook{url: fmt.Sprintf("http://%s:%d/events", e.HookHost, e.HookPort)}
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", e.HookPort))
-	if err != nil {
-		t.Fatalf("listen for the engine's events on %d: %v", e.HookPort, err)
-	}
-	srv := &http.Server{Handler: mailhost.EventHandler(secret, func(_ context.Context, events []mailhost.Event) {
-		h.mu.Lock()
-		h.events = append(h.events, events...)
-		h.mu.Unlock()
-	}), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
-	return h
-}
-
-// waitFor answers the first event that matches, waiting up to a minute.
-func (h *hook) waitFor(t *testing.T, match func(mailhost.Event) bool) mailhost.Event {
-	t.Helper()
-	deadline := time.Now().Add(time.Minute)
-	for time.Now().Before(deadline) {
-		h.mu.Lock()
-		for _, e := range h.events {
-			if match(e) {
-				h.mu.Unlock()
-				return e
-			}
-		}
-		h.mu.Unlock()
-		time.Sleep(300 * time.Millisecond)
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	t.Fatalf("no matching event within a minute; got %d: %+v", len(h.events), h.events)
-	return mailhost.Event{}
-}
-
 // S-11: a message-ingest event names the account that received the message.
 // Found on 20 December 2026 against v1.3.1: it carries the account as the
 // engine's internal number (accountId) and the addresses it was delivered to
@@ -150,10 +95,10 @@ func (h *hook) waitFor(t *testing.T, match func(mailhost.Event) bool) mailhost.E
 func TestFactIngestEventNamesTheAccount(t *testing.T) {
 	c := mailtest.Engine(t)
 	const secret = "facts-ingest-secret"
-	h := listenForEvents(t, secret)
 	mailtest.WithServerSettings(t, c, func() {
+		h := mailtest.ListenForEvents(t, secret, nil)
 		decl := mailhost.DefaultDeclaration()
-		decl.EventsURL, decl.EventsSecret = h.url, secret
+		decl.EventsURL, decl.EventsSecret = h.URL, secret
 		if _, err := c.Apply(ctx(t), decl); err != nil {
 			t.Fatal(err)
 		}
@@ -162,16 +107,16 @@ func TestFactIngestEventNamesTheAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		to := "ina@" + d.Name
-		id := mailtest.Deliver(t, to, "ingest "+d.Name)
-		e := h.waitFor(t, func(e mailhost.Event) bool {
+		sent := []string{mailtest.Deliver(t, to, "ingest "+d.Name)}
+		e := h.Await(t, time.Minute, func(e mailhost.Event) bool {
 			return strings.HasPrefix(e.Type, "message-ingest.") && slices.Contains(e.Fields().Recipients(), to)
-		})
+		}, func() { sent = append(sent, mailtest.Deliver(t, to, "ingest again "+d.Name)) })
 		f := e.Fields()
 		if f.AccountID == nil {
 			t.Errorf("the event names the receiving account by the engine's number: %s", e.Data)
 		}
-		if "<"+f.MessageID+">" != id {
-			t.Errorf("and the message: %q, sent %q", f.MessageID, id)
+		if !slices.Contains(sent, "<"+f.MessageID+">") {
+			t.Errorf("and the message: %q, sent %q", f.MessageID, sent)
 		}
 	})
 }
