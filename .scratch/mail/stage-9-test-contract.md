@@ -62,7 +62,7 @@ The mailbox tests mount `auth.RegisterRoutes` under `/api/auth` and `org.Registe
 
 ## Changed after review (27 December 2026)
 
-- A locked account (ten wrong passwords, by its id, whichever address was typed) answers every sign-in as "invalid credentials", in the same time and without counting; the address typed keeps its own count, which answers 429 as before.
+- A locked account (ten wrong passwords, by its id, whichever address was typed) answers every sign-in as "invalid credentials", in the same time and without counting; the address typed keeps its own count, which answers 429 as before. So a locked person who types the right password sees "Wrong email or password." on the sign-in page until the 15 minutes are over (a change from the 429 "too many wrong passwords" of before stage 9).
 - The recovery change: the current password's refusal is "Your current password is not correct."; another person's email in any organization is "Somebody else already uses that email."; a fourth link in an hour says "Try again in N minutes."; `new_email` is kept in lower case.
 - Asking tells the old email at once (subject "Your recovery email for <organization> on TeamUp is being changed", the new one masked as `o***@domain`) with `/confirm-email#cancel=...`; `POST /api/auth/recovery-email/cancel` with `{token}` stops it ("The change was stopped. Your recovery email stays as it was."), audited as `user.recovery_email_change_stopped`. The notice once it is made masks the new one too.
 - Confirming retires every reset link (the welcome's too) and ends every other session (the one the link was opened in stays); a password change or reset retires every recovery link. The answer gains `signInChanged`.
