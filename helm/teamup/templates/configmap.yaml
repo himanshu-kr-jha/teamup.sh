@@ -29,6 +29,8 @@ data:
   {{- end }}
   TEAMUP_DB_MAX_CONNS: {{ .Values.config.dbMaxConns | quote }}
   TEAMUP_MAX_CALL_PARTICIPANTS: {{ .Values.config.maxCallParticipants | quote }}
+  GOGC: {{ .Values.config.goGC | quote }}
+  GOMEMLIMIT: {{ .Values.config.goMemLimit | quote }}
   {{- with .Values.config.geocoderUrl }}
   TEAMUP_GEOCODER_URL: {{ . | quote }}
   {{- end }}

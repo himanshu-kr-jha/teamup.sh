@@ -376,6 +376,147 @@ func TestSearchMatchesPartOfAWord(t *testing.T) {
 	}
 }
 
+// Typo matches fill in when the exact ones are few; they do not crowd them.
+// Matching every message against every misspelling of the word was the
+// expensive part of search, so it now runs only when the exact and part-word
+// matches do not fill the first page (owner decision, 27 Dec 2026).
+func TestSearchShowsTypoMatchesOnlyWhenExactOnesDoNotFillAPage(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
+	send := func(text string) uuid.UUID {
+		t.Helper()
+		m, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, text, nil, nil, false)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		return m.ID
+	}
+
+	typo := send("the vestibulm shard is back")
+	for i := 0; i < 3; i++ {
+		send("vestibulum migration ran clean")
+	}
+
+	few, err := svc.SearchMessages(ctx, org.ID, org.OwnerID, SearchQuery{Text: "vestibulum"})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(few) != 4 {
+		t.Fatalf("three exact matches and one typo: got %d results", len(few))
+	}
+	if few[3].ID != typo {
+		t.Errorf("the typo match should come after the exact ones, got order %v", resultIDs(few))
+	}
+
+	for i := 0; i < 30; i++ {
+		send("vestibulum migration ran clean")
+	}
+	for offset := 0; offset < 50; offset += 25 {
+		page, _, err := svc.SearchMessagesPage(ctx, org.ID, org.OwnerID,
+			SearchQuery{Text: "vestibulum", Limit: 25, Offset: offset})
+		if err != nil {
+			t.Fatalf("search at %d: %v", offset, err)
+		}
+		for _, r := range page {
+			if r.ID == typo {
+				t.Errorf("33 exact matches fill a page, but the typo match is shown at offset %d", offset)
+			}
+		}
+	}
+}
+
+// Exact matches and the typo matches after them page as one list.
+func TestSearchPagesAcrossExactAndTypoMatches(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
+
+	exact := map[uuid.UUID]bool{}
+	for i := 0; i < 20; i++ {
+		m, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "vestibulum migration ran clean", nil, nil, false)
+		if err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+		exact[m.ID] = true
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "the vestibulm shard is back", nil, nil, false); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+
+	first, more, err := svc.SearchMessagesPage(ctx, org.ID, org.OwnerID, SearchQuery{Text: "vestibulum", Limit: 25})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if len(first) != 25 || !more {
+		t.Fatalf("first page: got %d results, more=%v; want 25 and more", len(first), more)
+	}
+	for i, r := range first {
+		if (i < 20) != exact[r.ID] {
+			t.Fatalf("the 20 exact matches should come first, then typo ones; got %v", resultIDs(first))
+		}
+	}
+	rest, more, err := svc.SearchMessagesPage(ctx, org.ID, org.OwnerID, SearchQuery{Text: "vestibulum", Limit: 25, Offset: 25})
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if len(rest) != 5 || more {
+		t.Fatalf("second page: got %d results, more=%v; want 5 and no more", len(rest), more)
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, r := range append(first, rest...) {
+		if seen[r.ID] {
+			t.Errorf("message %s is shown twice", r.ID)
+		}
+		seen[r.ID] = true
+	}
+}
+
+// Messages written in the same instant still page without repeats or gaps:
+// the order falls back to the id when everything else ties.
+func TestSearchPagesThroughTiesWithoutRepeats(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO messages (org_id, channel_id, user_id, content, created_at, kind)
+		SELECT $1, $2, $3, 'identical keyword message', TIMESTAMPTZ '2026-12-01 10:00:00+00', 'user'
+		FROM generate_series(1, 60)
+	`, org.ID, ch, org.OwnerID); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	seen := map[uuid.UUID]bool{}
+	for offset := 0; offset < 60; offset += 7 {
+		page, _, err := svc.SearchMessagesPage(ctx, org.ID, org.OwnerID,
+			SearchQuery{Text: "keyword", Limit: 7, Offset: offset})
+		if err != nil {
+			t.Fatalf("search at %d: %v", offset, err)
+		}
+		for _, r := range page {
+			if seen[r.ID] {
+				t.Errorf("message %s is on two pages", r.ID)
+			}
+			seen[r.ID] = true
+		}
+	}
+	if len(seen) != 60 {
+		t.Errorf("paging through 60 tied matches showed %d of them", len(seen))
+	}
+}
+
+func resultIDs(rs []SearchResult) []uuid.UUID {
+	ids := make([]uuid.UUID, len(rs))
+	for i, r := range rs {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
 // Being forgiving must not mean matching everything.
 func TestSearchStillMissesSomethingUnrelated(t *testing.T) {
 	svc, pool := newService(t)
