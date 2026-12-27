@@ -1109,6 +1109,7 @@ MAIL_BLOB_URL=https://s3.ap-south-1.amazonaws.com
 The engine looks every sender up in DNS blocklists (Spamhaus, DNSWL, SenderScore and others), and those refuse questions that come through a public resolver such as 1.1.1.1, 8.8.8.8 or the cloud's own.
 Asked that way, each one answers "blocked" (`DBL_BLOCKED_OPENRESOLVER`, `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER`, `DNSWL_BLOCKED` in a message's `X-Spam-Result`) and does nothing.
 So the `unbound` service, in the same `mail` profile, is the engine's own recursive resolver: it asks the authoritative servers itself, from this server's address, and validates DNSSEC.
+TeamUp switches off one list, SenderScore's reputation (`STWT_RBL_SENDERSCORE_REPUT_IP`), because it scores the shared addresses of large providers such as Gmail low; every other list stays on.
 Only the engine reaches it, on the small `mail-dns` network at `10.53.53.53`, and nothing publishes port 53.
 TeamUp points the engine at it with the rest of the engine's settings (`TEAMUP_MAIL_ENGINE_DNS`, set by the compose file).
 
@@ -1150,7 +1151,7 @@ docker compose logs -f teamup | grep -i mail
 
 `stalwart-db` makes the `stalwart` role and database on the same Postgres and exits; the role cannot connect to `teamup`.
 The engine's first start makes its tables, which takes a minute or more.
-TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate, the DNS resolver, and the spam filter's trust in the server's own domains) at start and every 10 minutes, changing only what differs.
+TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate, the DNS resolver, and the spam filter's trust in the server's own domains, which takes effect at once without a restart) at start and every 10 minutes, changing only what differs.
 The 587 listener and the bucket are taken only when the engine starts again, so restart it once after the first start, when the log says so, and before anybody turns mailboxes on:
 
 ```sh

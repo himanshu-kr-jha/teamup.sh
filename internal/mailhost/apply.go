@@ -51,6 +51,9 @@ type Declaration struct {
 	// SpamScores are the spam filter's scores TeamUp sets, by tag
 	// (DefaultSpamScores).
 	SpamScores map[string]float64
+	// SpamListsOff are the spam filter's DNS lists TeamUp switches off, by
+	// name (DefaultSpamListsOff).
+	SpamListsOff []string
 	// DNSResolver is the recursive resolver the engine asks, an IP address
 	// with an optional port (TEAMUP_MAIL_ENGINE_DNS), so DNS blocklists,
 	// which refuse public resolvers, answer it; empty leaves the engine's own.
@@ -59,13 +62,15 @@ type Declaration struct {
 
 // DefaultDeclaration is the spec's: 36 MB messages (25 MB of attachments
 // after base64, with room for the text), 500 messages a day, 10 app
-// passwords, 30 days in Junk, and the spam scores of DefaultSpamScores.
+// passwords, 30 days in Junk, the spam scores of DefaultSpamScores and the
+// lists of DefaultSpamListsOff switched off.
 func DefaultDeclaration() Declaration {
 	scores := make(map[string]float64, len(DefaultSpamScores))
 	for tag, score := range DefaultSpamScores {
 		scores[tag] = score
 	}
-	return Declaration{MaxMessageBytes: 36 << 20, DailySendLimit: 500, MaxAppPasswords: 10, JunkDays: 30, SpamScores: scores}
+	return Declaration{MaxMessageBytes: 36 << 20, DailySendLimit: 500, MaxAppPasswords: 10, JunkDays: 30, SpamScores: scores,
+		SpamListsOff: append([]string(nil), DefaultSpamListsOff...)}
 }
 
 // ApplyResult says what Apply changed.
@@ -165,6 +170,9 @@ func (c *Client) Apply(ctx context.Context, d Declaration) (ApplyResult, error) 
 		return res, err
 	}
 	if err := c.applySpamScores(ctx, d.SpamScores, changed); err != nil {
+		return res, err
+	}
+	if err := c.applySpamLists(ctx, d.SpamListsOff, changed); err != nil {
 		return res, err
 	}
 	if d.DNSResolver != "" {
