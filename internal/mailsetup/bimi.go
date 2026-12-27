@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -116,8 +117,8 @@ func (s *Service) withBIMI(ctx context.Context, d *Domain) error {
 	}
 	var c Check
 	err = s.db.QueryRow(ctx, `
-		SELECT record, state, expected, found, advice, checked_at FROM mail_dns_checks WHERE domain_id = $1 AND record = 'bimi'`, d.ID).
-		Scan(&c.Record, &c.State, &c.Expected, &c.Found, &c.Fix, &c.CheckedAt)
+		SELECT record, state, expected, found, advice, note, checked_at FROM mail_dns_checks WHERE domain_id = $1 AND record = 'bimi'`, d.ID).
+		Scan(&c.Record, &c.State, &c.Expected, &c.Found, &c.Fix, &c.Note, &c.CheckedAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -171,8 +172,8 @@ func (s *Service) SetBIMI(ctx context.Context, orgID, actor, id uuid.UUID, in BI
 	}
 	var svg []byte
 	if in.SVG != nil {
-		svg = []byte(*in.SVG)
-		if err := ValidateBIMILogo(svg); err != nil {
+		// Kept without the byte order mark some editors put first.
+		if svg, err = CleanBIMILogo([]byte(*in.SVG)); err != nil {
 			return nil, err
 		}
 	}
@@ -211,6 +212,7 @@ func (s *Service) SetBIMI(ctx context.Context, orgID, actor, id uuid.UUID, in BI
 	if err != nil {
 		return nil, err
 	}
+	s.logos.forget(d.Name)
 	// The record's check at once, so the screen shows where it stands.
 	if b, err := s.bimiOf(ctx, s.db, d.ID); err == nil && b != nil {
 		t := s.target(d, "none")
@@ -229,11 +231,13 @@ func (s *Service) RemoveBIMI(ctx context.Context, orgID, actor, id uuid.UUID) er
 	if !s.Installed() {
 		return errNotInstalled
 	}
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+	var name string
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		d, err := s.domain(ctx, tx, orgID, id)
 		if err != nil {
 			return err
 		}
+		name = d.Name
 		tag, err := tx.Exec(ctx, `DELETE FROM mail_bimi WHERE domain_id = $1`, d.ID)
 		if err != nil {
 			return err
@@ -247,6 +251,10 @@ func (s *Service) RemoveBIMI(ctx context.Context, orgID, actor, id uuid.UUID) er
 		return audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actor, Action: "mail.bimi_removed", ResourceType: "mail", ResourceID: &d.ID,
 			Old: map[string]string{"domain": d.Name}})
 	})
+	if err == nil {
+		s.logos.forget(name)
+	}
+	return err
 }
 
 // ── the check ──────────────────────────────────────────────────────────────
@@ -355,15 +363,16 @@ func dmarcOf(ctx context.Context, r *Resolver, domain string) (map[string]string
 }
 
 // weakPolicy says what is too weak for BIMI in a DMARC policy tag (p or sp)
-// of the record at where, or "" when it is strong enough.
+// of the record at where, or "" when it is strong enough: quarantine or
+// reject, at pct=100 when a pct is given. The draft asks pct=100 of
+// quarantine only (section 2); Google asks it of every policy ("The percent
+// option (pct) must be set to 100", B-9), so TeamUp asks the stricter.
 func weakPolicy(tags map[string]string, tag, where string) string {
 	policy := strings.ToLower(tags[tag])
 	switch policy {
-	case "reject":
-		return ""
-	case "quarantine":
-		if pct, ok := tags["pct"]; ok && pct != "100" {
-			return fmt.Sprintf("%s has %s=quarantine at pct=%s, and quarantine needs pct=100.", where, tag, pct)
+	case "reject", "quarantine":
+		if pct, ok := tags["pct"]; ok && strings.TrimSpace(pct) != "100" {
+			return fmt.Sprintf("%s has %s=%s at pct=%s, and BIMI needs pct=100.", where, tag, policy, pct)
 		}
 		return ""
 	case "":
@@ -440,20 +449,95 @@ func RegisterPublic(r *gin.Engine, s *Service) {
 	r.HEAD("/bimi/:file", s.serveLogo)
 }
 
+// logoCache keeps the logos receivers fetch in memory, by domain, so a
+// public address that anybody may ask for as often as they like does not
+// read the database each time. One server holds TeamUp, so forgetting a
+// domain when its logo or the domain itself changes is enough; entries
+// also age out, and what was not found is kept only briefly.
+type logoCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedLogo
+}
+
+type cachedLogo struct {
+	svg   []byte // nil: no logo
+	until time.Time
+}
+
+const (
+	logoKeep    = 10 * time.Minute
+	logoMissing = 30 * time.Second
+	logoMost    = 2048
+)
+
+func (c *logoCache) get(domain string, now time.Time) (cachedLogo, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[domain]
+	if !ok || now.After(e.until) {
+		return cachedLogo{}, false
+	}
+	return e, true
+}
+
+func (c *logoCache) put(domain string, svg []byte, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil || len(c.entries) >= logoMost {
+		// Made-up names cannot grow it without end.
+		c.entries = map[string]cachedLogo{}
+	}
+	keep := logoKeep
+	if svg == nil {
+		keep = logoMissing
+	}
+	c.entries[domain] = cachedLogo{svg: svg, until: now.Add(keep)}
+}
+
+func (c *logoCache) forget(domain string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, strings.ToLower(domain))
+}
+
+// logo is a domain's logo, from memory or the database; nil for none.
+func (s *Service) logo(ctx context.Context, domain string) ([]byte, error) {
+	now := time.Now()
+	if e, ok := s.logos.get(domain, now); ok {
+		return e.svg, nil
+	}
+	var svg []byte
+	err := s.db.QueryRow(ctx, `
+		SELECT b.svg FROM mail_bimi b JOIN mail_domains d ON d.id = b.domain_id
+		WHERE d.name = $1 AND d.verified_at IS NOT NULL AND d.removed_at IS NULL`, domain).Scan(&svg)
+	if errors.Is(err, pgx.ErrNoRows) {
+		svg, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.logos.put(domain, svg, now)
+	return svg, nil
+}
+
+// notFoundLogo answers 404 that nobody keeps: a logo added a moment later
+// must not be hidden by a cached miss.
+func notFoundLogo(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusNotFound)
+}
+
 // serveLogo answers one domain's logo, as SVG anybody may cache for an hour.
 func (s *Service) serveLogo(c *gin.Context) {
 	file := c.Param("file")
 	domain, ok := strings.CutSuffix(strings.ToLower(file), ".svg")
 	if !s.Installed() || !ok || domain == "" || strings.ContainsAny(domain, "/\\ ") {
-		c.Status(http.StatusNotFound)
+		notFoundLogo(c)
 		return
 	}
-	var svg []byte
-	err := s.db.QueryRow(c.Request.Context(), `
-		SELECT b.svg FROM mail_bimi b JOIN mail_domains d ON d.id = b.domain_id
-		WHERE d.name = $1 AND d.verified_at IS NOT NULL AND d.removed_at IS NULL`, domain).Scan(&svg)
-	if errors.Is(err, pgx.ErrNoRows) {
-		c.Status(http.StatusNotFound)
+	svg, err := s.logo(c.Request.Context(), domain)
+	if err == nil && svg == nil {
+		notFoundLogo(c)
 		return
 	}
 	if err != nil {

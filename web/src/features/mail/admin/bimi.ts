@@ -40,5 +40,6 @@ export function certificateProblem(text: string): string {
 export const BIMI_WHO_SHOWS = [
   'Yahoo, AOL and Fastmail can show the logo with this record alone, once DMARC is at quarantine or reject.',
   'Gmail also needs a Verified Mark Certificate (VMC, for a registered trademark) or a Common Mark Certificate (CMC), and Apple Mail a VMC. Your organization buys one from a certificate authority; TeamUp does not make them.',
+  'Receivers fetch the logo and keep their own copy, so a new or replaced logo can take a while to show: Google says up to 48 hours.',
   "No standard shows each person's own photo in other people's inboxes. Inside TeamUp Mail, colleagues see each other's pictures.",
 ];

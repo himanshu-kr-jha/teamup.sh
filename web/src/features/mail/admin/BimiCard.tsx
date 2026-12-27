@@ -22,13 +22,13 @@ import { CheckRow, DnsValueBox } from './dnsParts';
  */
 export function BimiCard() {
   const domains = useQuery({ queryKey: MAIL_DOMAINS_KEY, queryFn: async () => (await mailAdminApi.domains()).data.domains });
-  // The primary domain, and any other that still has a logo of its own (it was primary once).
-  const shown = (domains.data ?? []).filter((d) => d.verified && (d.primary || d.bimi));
+  // Every proved domain: an organization with several brands gives each its own logo.
+  const shown = (domains.data ?? []).filter((d) => d.verified);
   return (
     <Card data-testid="mail-bimi">
       <CardHeader className="space-y-3 p-4 sm:p-6">
-        <CardTitle className="flex items-center gap-2 text-xl">
-          <BadgeCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <CardTitle className="flex items-start gap-2 text-xl leading-snug">
+          <BadgeCheck className="mt-[0.2em] h-5 w-5 shrink-0" aria-hidden="true" />
           Brand logo in inboxes (BIMI)
         </CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -42,7 +42,7 @@ export function BimiCard() {
         </ul>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
-        {domains.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {domains.isPending && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {domains.isError && <p className="text-sm text-destructive">{apiErrorMessage(domains.error, 'Could not load the mail domains.')}</p>}
         {domains.data && shown.length === 0 && <p className="text-sm text-muted-foreground">Prove a domain above first; its logo goes here.</p>}
         {shown.map((d) => (
@@ -135,7 +135,7 @@ function BimiDomain({ domain }: { domain: MailDomain }) {
           <h4 className="break-all text-base font-semibold">{domain.name}</h4>
           <p className="text-sm text-muted-foreground">{bimi ? `SVG Tiny PS, ${logoSizeWords(bimi.bytes)}` : 'No logo yet.'}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full gap-2 sm:w-auto">
           <input
             ref={file}
             id={ids.file}
@@ -148,14 +148,35 @@ function BimiDomain({ domain }: { domain: MailDomain }) {
               if (chosen) void upload(chosen);
             }}
           />
-          <Button size="sm" variant={bimi ? 'outline' : 'default'} disabled={busy !== null} onClick={() => file.current?.click()}>
+          <Button
+            size="sm"
+            variant={bimi ? 'outline' : 'default'}
+            className="flex-1 sm:flex-none"
+            aria-label={bimi ? 'Replace logo' : 'Upload logo'}
+            disabled={busy !== null}
+            onClick={() => file.current?.click()}
+          >
             {busy === 'upload' ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="mr-2 h-4 w-4" aria-hidden="true" />}
-            {bimi ? 'Replace logo' : 'Upload logo'}
+            {bimi ? (
+              <>
+                Replace<span className="hidden sm:inline">&nbsp;logo</span>
+              </>
+            ) : (
+              'Upload logo'
+            )}
           </Button>
           {bimi && (
-            <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setRemoving(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="flex-1 sm:flex-none"
+              aria-label="Remove logo"
+              disabled={busy !== null}
+              onClick={() => setRemoving(true)}
+            >
               <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
-              Remove logo
+              {/* On a phone the two buttons share one line: the words are short, the name stays whole. */}
+              Remove<span className="hidden sm:inline">&nbsp;logo</span>
             </Button>
           )}
         </div>
@@ -252,7 +273,7 @@ function RemoveLogoDialog({ domain, onClose }: { domain: MailDomain; onClose: ()
         <DialogHeader>
           <DialogTitle>Remove the logo for {domain.name}?</DialogTitle>
           <DialogDescription>
-            Its address stops answering, so inboxes stop showing it. Remove the default._bimi TXT record at your DNS provider too.
+            Its address stops answering, so inboxes stop showing it, and the certificate address goes with it. Remove the default._bimi TXT record at your DNS provider too.
           </DialogDescription>
         </DialogHeader>
         {error && (

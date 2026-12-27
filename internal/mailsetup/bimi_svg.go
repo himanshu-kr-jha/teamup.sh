@@ -11,39 +11,98 @@ import (
 )
 
 // BIMI's logo is an SVG of the SVG Tiny Portable/Secure profile
-// (draft-svg-tiny-ps-abrotman-13, 31 October 2026, and the BIMI Group's
-// "Creating BIMI SVG Logo Files"; see the spec's facts table): the root
-// <svg> says baseProfile="tiny-ps" and version="1.2", has no x or y, holds
-// one non-empty <title>, and is square; nothing in it runs, moves, links or
-// reaches outside the file; and it is at most 32 KB. ValidateBIMILogo checks
-// exactly that and says, in one sentence, the first thing that is wrong.
+// (draft-svg-tiny-ps-abrotman-13, 31 October 2026, its schema in section 7,
+// and the BIMI Group's "Creating BIMI SVG Logo Files"; see the spec's facts
+// table): the root <svg> says baseProfile="tiny-ps" and version="1.2", has no
+// x or y, holds one non-empty <title>, and is square; nothing in it runs,
+// moves, links or reaches outside the file; and it is at most 32 KB.
 //
-// The file is served from TeamUp's own origin, so what this refuses is also
-// what keeps it from carrying script there; the route serves it sandboxed
-// besides.
+// ValidateBIMILogo checks it against an allowlist: only the profile's
+// elements, each with only the profile's attributes, and inside <metadata>
+// only RDF, Dublin Core and Creative Commons. Anything else is refused, with
+// one sentence saying the first thing that is wrong. Two things outside the
+// schema are taken because design programs write them and they load
+// nothing when checked as here: a style sheet (<style>, style=) with no @
+// rules, escapes, image-set(), src() or url() other than url(#id), and an
+// href (or xlink:href) to #id on <use> and gradients.
+//
+// The allowlist is what keeps the file from carrying script; the route
+// serves it with a sandboxing Content-Security-Policy besides, which a
+// browser honours when the logo is opened on its own, but a mail client
+// that draws it inline never sees.
 
 // MaxBIMILogoBytes is the largest logo taken: the profile's 32 kilobytes.
 const MaxBIMILogoBytes = 32 * 1024
 
 const (
-	svgNamespace   = "http://www.w3.org/2000/svg"
-	xlinkNamespace = "http://www.w3.org/1999/xlink"
+	svgNamespace     = "http://www.w3.org/2000/svg"
+	xlinkNamespace   = "http://www.w3.org/1999/xlink"
+	xmlNamespace     = "http://www.w3.org/XML/1998/namespace"
+	rdfNamespace     = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+	xmlnsNamespace   = "xmlns"
+	utf8ByteOrderMrk = "\xef\xbb\xbf"
 )
 
 // SentenceBIMIUnreadable is the refusal of a file that is not SVG at all.
 const SentenceBIMIUnreadable = "This is not an SVG file TeamUp can read. Save the logo as SVG Tiny PS (UTF-8) and choose it again."
 
-// Elements the profile leaves out (draft-svg-tiny-ps-abrotman section 2.3:
-// pictures, switch, multimedia, interactivity, linking, scripting and
-// animation), each with what to say about it.
+// bimiElements are the elements a logo may have: the profile's schema, and
+// <style> (see above).
+var bimiElements = map[string]bool{
+	"svg": true, "g": true, "defs": true, "desc": true, "title": true, "metadata": true,
+	"path": true, "rect": true, "circle": true, "ellipse": true, "line": true, "polyline": true, "polygon": true,
+	"solidColor": true, "linearGradient": true, "radialGradient": true, "stop": true, "use": true,
+	"text": true, "tspan": true, "textArea": true, "tbreak": true, "style": true,
+}
+
+// bimiHrefElements may point at another element of the file, by #id only.
+var bimiHrefElements = map[string]bool{"use": true, "linearGradient": true, "radialGradient": true}
+
+// bimiAttributes are the attributes without a namespace an element may have:
+// the profile's core, presentation, geometry and root attributes.
+var bimiAttributes = map[string]bool{}
+
+func init() {
+	for _, a := range strings.Fields(`
+		id class role rel rev typeof content datatype resource about property
+		fill fill-opacity fill-rule stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin
+		stroke-miterlimit stroke-opacity stroke-width color color-rendering opacity solid-color solid-opacity
+		stop-color stop-opacity vector-effect direction unicode-bidi font-family font-size font-style font-variant
+		font-weight text-anchor text-align display-align line-increment visibility display shape-rendering
+		text-rendering buffered-rendering viewport-fill viewport-fill-opacity
+		d pathLength x y width height rx ry cx cy r fx fy x1 y1 x2 y2 points rotate transform offset
+		gradientUnits gradientTransform spreadMethod requiredFonts requiredFeatures systemLanguage editable focusable
+		viewBox baseProfile version preserveAspectRatio externalResourcesRequired playbackOrder snapshotTime
+		timelineBegin zoomAndPan contentScriptType style`) {
+		bimiAttributes[a] = true
+	}
+}
+
+// bimiFixed are attributes the profile allows with one value only.
+var bimiFixed = map[string]string{
+	"externalResourcesRequired": "false", "zoomAndPan": "disable", "editable": "none", "focusable": "false",
+	"snapshotTime": "none", "playbackOrder": "all", "timelineBegin": "onLoad",
+}
+
+// bimiMetadataNamespaces are what <metadata> may hold: RDF, Dublin Core and
+// Creative Commons, as editors write a logo's licence and authorship.
+var bimiMetadataNamespaces = map[string]bool{
+	rdfNamespace:                       true,
+	"http://purl.org/dc/elements/1.1/": true,
+	"http://purl.org/dc/terms/":        true,
+	"http://creativecommons.org/ns#":   true,
+	"http://web.resource.org/cc/":      true,
+}
+
+// bimiRDFAttributes are the RDF attributes metadata may carry.
+var bimiRDFAttributes = map[string]bool{"about": true, "resource": true, "parseType": true, "datatype": true, "nodeID": true}
+
+// Elements the profile leaves out that have a sentence of their own
+// (draft-svg-tiny-ps-abrotman section 2.3: pictures, switch, multimedia,
+// interactivity, linking, scripting and animation).
 var bimiAnimation = map[string]bool{
 	"animate": true, "animateColor": true, "animateMotion": true, "animateTransform": true,
 	"set": true, "discard": true, "mpath": true,
-}
-
-var bimiForbidden = map[string]bool{
-	"foreignObject": true, "switch": true, "audio": true, "video": true, "handler": true,
-	"listener": true, "prefetch": true, "iframe": true, "canvas": true, "cursor": true,
 }
 
 func bimiRefuse(format string, args ...any) error { return refuse(fmt.Sprintf(format, args...)) }
@@ -88,8 +147,41 @@ func refusedOutside(ref string) error {
 	return bimiRefuse("The logo refers to something outside itself (%s), which BIMI does not allow. Keep everything inside the file.", shorten(ref))
 }
 
-// checkStyleSheet refuses a style sheet that imports or refers outside.
+// scriptAddress says whether a value names a script or an inline document.
+func scriptAddress(value string) bool {
+	v := strings.ToLower(strings.Join(strings.Fields(value), ""))
+	return strings.Contains(v, "javascript:") || strings.Contains(v, "vbscript:")
+}
+
+// checkCSS refuses a style or presentation value that could load something,
+// or hide what it loads: an escape, image-set(), src(), expression(), and a
+// url() other than url(#id).
+func checkCSS(value string) error {
+	lower := strings.ToLower(value)
+	switch {
+	case strings.Contains(value, `\`):
+		return refuse("The logo's styles contain a backslash, which can hide what they load. Write them plainly, without escapes.")
+	case scriptAddress(value):
+		return bimiRefuse("The logo has a script address (%s), which BIMI does not allow. Remove it.", shorten(value))
+	case strings.Contains(lower, "image-set"):
+		return refuse("The logo's styles load a picture with image-set(), which BIMI does not allow. Use a plain colour.")
+	case strings.Contains(lower, "src("):
+		return refuse("The logo's styles load something with src(), which BIMI does not allow. Remove it.")
+	case strings.Contains(lower, "expression("):
+		return refuse("The logo's styles run an expression(), a kind of script, which BIMI does not allow. Remove it.")
+	}
+	if refs := outsideRefs(value); len(refs) > 0 {
+		return refusedOutside(refs[0])
+	}
+	return nil
+}
+
+// checkStyleSheet refuses a style sheet with an @ rule, or anything
+// checkCSS refuses.
 func checkStyleSheet(css string) error {
+	if strings.Contains(css, `\`) {
+		return checkCSS(css)
+	}
 	lower := strings.ToLower(css)
 	if i := strings.Index(lower, "@import"); i >= 0 {
 		ref := strings.TrimSpace(css[i+len("@import"):])
@@ -100,10 +192,10 @@ func checkStyleSheet(css string) error {
 		}
 		return bimiRefuse("The logo's style sheet imports something from outside (%s), which BIMI does not allow. Put the styles in the file.", shorten(ref))
 	}
-	if refs := outsideRefs(css); len(refs) > 0 {
-		return refusedOutside(refs[0])
+	if strings.Contains(css, "@") {
+		return refuse("The logo's style sheet has an @ rule, which a BIMI logo does not need. Keep only plain rules such as .a{fill:#000}.")
 	}
-	return nil
+	return checkCSS(css)
 }
 
 // numbers reads a viewBox's four numbers.
@@ -186,13 +278,45 @@ func checkRoot(el xml.StartElement) error {
 	return checkSquare(attrs)
 }
 
-// checkElement is any element's name and attributes.
-func checkElement(el xml.StartElement, inMetadata bool) error {
+// isDeclaration says whether an attribute declares a namespace.
+func isDeclaration(a xml.Attr) bool {
+	return a.Name.Space == xmlnsNamespace || (a.Name.Space == "" && a.Name.Local == "xmlns")
+}
+
+func refusedHandler(name string) error {
+	return bimiRefuse("The logo has an event handler (%s), a kind of script, which BIMI does not allow. Remove it.", name)
+}
+
+// checkMetadata is an element inside <metadata>: RDF, Dublin Core or
+// Creative Commons, with RDF's own attributes and nothing that names a
+// script.
+func checkMetadata(el xml.StartElement) error {
+	if !bimiMetadataNamespaces[el.Name.Space] {
+		return bimiRefuse("The logo's metadata contains <%s>, which is not RDF, Dublin Core or Creative Commons. Remove it.", el.Name.Local)
+	}
+	for _, a := range el.Attr {
+		if isDeclaration(a) {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(a.Name.Local), "on") {
+			return refusedHandler(a.Name.Local)
+		}
+		allowed := (a.Name.Space == rdfNamespace && bimiRDFAttributes[a.Name.Local]) || (a.Name.Space == xmlNamespace && a.Name.Local == "lang")
+		if !allowed {
+			return bimiRefuse("The logo's metadata has %s on <%s>, which RDF metadata does not need. Remove it.", a.Name.Local, el.Name.Local)
+		}
+		if scriptAddress(a.Value) {
+			return bimiRefuse("The logo has a script address (%s), which BIMI does not allow. Remove it.", shorten(a.Value))
+		}
+	}
+	return nil
+}
+
+// checkElement is any element outside <metadata>: one of the profile's,
+// with only the profile's attributes, each checked for what it could load.
+func checkElement(el xml.StartElement) error {
 	name := el.Name.Local
 	if el.Name.Space != svgNamespace {
-		if inMetadata {
-			return nil
-		}
 		return bimiRefuse("The logo contains <%s>, which belongs to the program that made it, not to SVG. Save it as plain SVG.", name)
 	}
 	switch {
@@ -204,37 +328,64 @@ func checkElement(el xml.StartElement, inMetadata bool) error {
 		return refuse("The logo contains a link (<a>), which BIMI does not allow. Remove it.")
 	case bimiAnimation[name]:
 		return bimiRefuse("The logo is animated (<%s>), which BIMI does not allow. Save a still version.", name)
-	case bimiForbidden[name]:
+	case !bimiElements[name]:
 		return bimiRefuse("The logo contains <%s>, which SVG Tiny PS does not allow. Remove it.", name)
 	}
 	for _, a := range el.Attr {
-		local := a.Name.Local
-		if a.Name.Space == "xmlns" || (a.Name.Space == "" && local == "xmlns") {
+		if isDeclaration(a) {
 			continue
 		}
+		local := a.Name.Local
 		if strings.HasPrefix(strings.ToLower(local), "on") {
-			return bimiRefuse("The logo has an event handler (%s), a kind of script, which BIMI does not allow. Remove it.", local)
+			return refusedHandler(local)
 		}
-		if local == "href" && (a.Name.Space == "" || a.Name.Space == xlinkNamespace) && !strings.HasPrefix(strings.TrimSpace(a.Value), "#") {
-			return refusedOutside(a.Value)
-		}
-		if local == "externalResourcesRequired" && strings.TrimSpace(a.Value) != "false" {
-			return refuse("The logo asks for outside resources (externalResourcesRequired), which BIMI does not allow. Remove the attribute.")
-		}
-		if local == "style" {
-			if err := checkStyleSheet(a.Value); err != nil {
-				return err
+		href := local == "href" && (a.Name.Space == "" || a.Name.Space == xlinkNamespace)
+		switch {
+		case href:
+			if !bimiHrefElements[name] {
+				return bimiRefuse("The logo's <%s> has href, which SVG Tiny PS does not allow there. Remove it.", name)
 			}
-		} else if refs := outsideRefs(a.Value); len(refs) > 0 {
-			return refusedOutside(refs[0])
+			if v := strings.TrimSpace(a.Value); !strings.HasPrefix(v, "#") || strings.ContainsAny(v, `\ `) {
+				return refusedOutside(a.Value)
+			}
+			continue
+		case a.Name.Space == xmlNamespace && (local == "id" || local == "lang" || local == "space" || local == "base"):
+			if local == "base" {
+				return refuse("The logo sets xml:base, which can point outside the file. Remove it.")
+			}
+			continue
+		case a.Name.Space != "" || !bimiAttributes[local] || (local == "contentScriptType" && name != "svg"):
+			return bimiRefuse("The logo's <%s> has %s, an attribute SVG Tiny PS does not allow. Remove it.", name, local)
+		}
+		if want, fixed := bimiFixed[local]; fixed && strings.TrimSpace(a.Value) != want {
+			return bimiRefuse("The logo's %s must be %q, or left out.", local, want)
+		}
+		var err error
+		if local == "style" {
+			err = checkStyleSheet(a.Value)
+		} else {
+			err = checkCSS(a.Value)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+// CleanBIMILogo is a logo as it is kept: without the byte order mark some
+// editors put first, and checked against BIMI's SVG profile. A refusal is a
+// 400 that says in one sentence what is wrong.
+func CleanBIMILogo(svg []byte) ([]byte, error) {
+	svg = bytes.TrimPrefix(svg, []byte(utf8ByteOrderMrk))
+	return svg, ValidateBIMILogo(svg)
+}
+
 // ValidateBIMILogo checks a logo against BIMI's SVG profile, answering a
-// refusal (400) that says in one sentence what is wrong.
+// refusal (400) that says in one sentence what is wrong. A leading UTF-8
+// byte order mark is ignored.
 func ValidateBIMILogo(svg []byte) error {
+	svg = bytes.TrimPrefix(svg, []byte(utf8ByteOrderMrk))
 	if len(svg) > MaxBIMILogoBytes {
 		return bimiRefuse("The logo is %d KB, and BIMI allows at most 32 KB. Simplify it or save it smaller.", (len(svg)+1023)/1024)
 	}
@@ -275,16 +426,21 @@ func ValidateBIMILogo(svg []byte) error {
 					return err
 				}
 			}
-			if err := checkElement(t, metadataDepth > 0); err != nil {
+			if metadataDepth > 0 {
+				if err := checkMetadata(t); err != nil {
+					return err
+				}
+			} else if err := checkElement(t); err != nil {
 				return err
 			}
+			if inStyle {
+				return refuse("The logo's style sheet contains an element, which a style sheet cannot hold. Keep only plain rules.")
+			}
 			depth++
-			if t.Name.Space == svgNamespace {
+			if t.Name.Space == svgNamespace && metadataDepth == 0 {
 				switch t.Name.Local {
 				case "metadata":
-					if metadataDepth == 0 {
-						metadataDepth = depth
-					}
+					metadataDepth = depth
 				case "title":
 					if depth == 2 {
 						titles++
@@ -307,7 +463,7 @@ func ValidateBIMILogo(svg []byte) error {
 				style.Write(t)
 			}
 		case xml.EndElement:
-			if t.Name.Space == svgNamespace {
+			if t.Name.Space == svgNamespace && metadataDepth == 0 {
 				switch {
 				case t.Name.Local == "title" && inTitle && depth == 2:
 					inTitle = false

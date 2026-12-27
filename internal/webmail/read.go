@@ -263,6 +263,10 @@ type Person struct {
 	// Organization says the address is the organization's: noreply@, a
 	// shared inbox, a team address, an alias to several people.
 	Organization bool `json:"organization,omitempty"`
+	// Unconfirmed says the message claims an address TeamUp knows (a
+	// colleague's or the organization's) but the engine does not vouch for
+	// it: the conversation says so beside it.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 	// vouched says the engine vouches for this sender (senderVerified).
 	vouched bool
 }
@@ -430,9 +434,7 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 		}
 		out.Next = &next
 	}
-	if err := s.withSenders(ctx, orgID, rowSenders(out.Threads)); err != nil {
-		return nil, err
-	}
+	s.withSenders(ctx, orgID, rowSenders(out.Threads), false)
 	if o.Recorded() {
 		// Every page listed or searched in a recorded mailbox is in the
 		// trail before it is shown: subjects, senders and snippets are read
@@ -494,9 +496,7 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 	for _, ids := range members {
 		all = append(all, ids...)
 	}
-	// With the headers that say how each message came, so a sender is shown
-	// with a picture only when the engine vouches for them.
-	heads, err := s.engine.EmailHeadsAuth(ctx, accountID, all)
+	heads, err := s.engine.EmailHeads(ctx, accountID, all)
 	if err != nil {
 		return nil, engineErr(err, errFolderNotFound)
 	}
@@ -525,7 +525,7 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 			ID: n.ThreadID, Subject: n.Subject, Snippet: snippet(n.Preview),
 			ReceivedAt: n.ReceivedAt, Count: len(shown), From: []Person{}, newestID: n.ID,
 		}, members: every}
-		seen := map[string]int{}
+		seen := map[string]bool{}
 		r.MessageIDs = make([]string, 0, len(shown))
 		for _, e := range shown {
 			r.MessageIDs = append(r.MessageIDs, e.ID)
@@ -535,24 +535,72 @@ func (s *Service) rows(ctx context.Context, accountID string, byRole map[string]
 			if e.HasAttachment {
 				r.HasAttachments = true
 			}
-			vouched := senderVerified(e)
 			for _, p := range people(e.From) {
-				i, ok := seen[p.Address]
-				if !ok {
-					seen[p.Address] = len(r.From)
-					p.vouched = vouched
+				if !seen[p.Address] {
+					seen[p.Address] = true
 					r.From = append(r.From, p)
-					continue
 				}
-				// A sender is vouched for only when every message of theirs
-				// in the row is: one forged message among real ones does not
-				// borrow the real ones' picture.
-				r.From[i].vouched = r.From[i].vouched && vouched
 			}
 		}
 		out = append(out, r)
 	}
+	s.vouchFirstSenders(ctx, accountID, out, byID)
 	return out, nil
+}
+
+// vouchFirstSenders marks each row's first sender, the one whose picture the
+// row shows, as vouched for when the engine vouches for every message of
+// theirs in the row: one forged message among real ones does not borrow the
+// real ones' picture. Only those messages' headers are read. When the engine
+// cannot say, the rows keep their initials.
+func (s *Service) vouchFirstSenders(ctx context.Context, accountID string, rows []listRow, byID map[string]*mailhost.Email) {
+	var ask []string
+	for i := range rows {
+		if len(rows[i].From) == 0 {
+			continue
+		}
+		first := rows[i].From[0].Address
+		for _, id := range rows[i].MessageIDs {
+			if e, ok := byID[id]; ok && sentBy(e, first) {
+				ask = append(ask, id)
+			}
+		}
+	}
+	if len(ask) == 0 {
+		return
+	}
+	heads, err := s.engine.EmailVouching(ctx, accountID, ask)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("mail: whether the engine vouches for senders could not be read, so the list shows initials")
+		return
+	}
+	vouched := map[string]bool{}
+	for i := range heads {
+		vouched[heads[i].ID] = senderVerified(&heads[i], s.mailHost)
+	}
+	for i := range rows {
+		if len(rows[i].From) == 0 {
+			continue
+		}
+		first, all, some := rows[i].From[0].Address, true, false
+		for _, id := range rows[i].MessageIDs {
+			if e, ok := byID[id]; ok && sentBy(e, first) {
+				some = true
+				all = all && vouched[id]
+			}
+		}
+		rows[i].From[0].vouched = some && all
+	}
+}
+
+// sentBy says whether address is among a message's From addresses.
+func sentBy(e *mailhost.Email, address string) bool {
+	for _, a := range e.From {
+		if strings.EqualFold(strings.TrimSpace(a.Email), address) {
+			return true
+		}
+	}
+	return false
 }
 
 // visible says whether a message of a conversation shows where the person
@@ -733,9 +781,7 @@ func (s *Service) Thread(ctx context.Context, orgID, userID, boxID uuid.UUID, th
 		out.Messages = append(out.Messages, m)
 	}
 	out.Subject = out.Messages[0].Subject
-	if err := s.withSenders(ctx, orgID, messageSenders(out.Messages)); err != nil {
-		return nil, err
-	}
+	s.withSenders(ctx, orgID, messageSenders(out.Messages), true)
 	if opened.Recorded() {
 		// Recorded before anything is shown, with the pictures the messages
 		// carry (shown in place, not downloads).
@@ -770,7 +816,7 @@ func (s *Service) message(boxID uuid.UUID, e *mailhost.Email, pictures bool, tru
 	m := Message{
 		ID: e.ID, To: people(e.To), Cc: people(e.Cc), Subject: e.Subject,
 		Date: e.ReceivedAt, Unread: !e.Seen(), Attachments: []Attachment{},
-		SenderVerified: senderVerified(e),
+		SenderVerified: senderVerified(e, s.mailHost),
 	}
 	if e.SentAt != nil && !e.SentAt.IsZero() {
 		sent := *e.SentAt

@@ -13,6 +13,7 @@ import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailAct
 import { mailApi } from './api';
 import { InviteCard } from './InviteCard';
 import { SenderAvatar } from './SenderAvatar';
+import { unconfirmedNote } from './senders';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
   FOLDER_LABEL,
@@ -183,10 +184,20 @@ function MessageView({
             {[sender?.name ? sender.address : '', recipientsLine(message)].filter(Boolean).join(' \u00b7 ')}
           </span>
         </span>
-        <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{fullTime(message.date)}</span>
+        {/* On a phone the short time leaves the sender's name room; the full date is its title. */}
+        <span className="shrink-0 pt-0.5 text-xs text-muted-foreground" title={fullTime(message.date)}>
+          <span className="sm:hidden">{rowTime(message.date)}</span>
+          <span className="hidden sm:inline">{fullTime(message.date)}</span>
+        </span>
         <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
       <div className="px-3 pb-3">
+        {unconfirmedNote(sender) && (
+          <p data-testid="mail-unconfirmed" className="mb-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+            <ShieldExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0">{unconfirmedNote(sender)}</span>
+          </p>
+        )}
         {message.hasOutsidePictures && !pictures && !readOnly && (
           <PicturesBar
             sender={who}

@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/teamup/teamup/internal/mailbox"
 )
 
 // Sender pictures (.scratch/mail/spec.md, "Sender pictures and BIMI"): the
@@ -15,39 +17,58 @@ import (
 // alone could be anybody's, and a forged one must not borrow a colleague's
 // face. Nothing is ever fetched from outside.
 
+// senderLookup says who addresses are in an organization;
+// *mailbox.Service satisfies it.
+type senderLookup interface {
+	Senders(ctx context.Context, orgID uuid.UUID, addresses []string) (map[string]mailbox.Sender, error)
+}
+
 // withSenders fills in the picture or the organization's mark of every
-// vouched-for person in people, as orgID knows them.
-func (s *Service) withSenders(ctx context.Context, orgID uuid.UUID, people []*Person) error {
+// vouched-for person in people, as orgID knows them. With confirm, a person
+// the engine does not vouch for whose address TeamUp knows (a colleague's,
+// the organization's) is marked Unconfirmed, which the conversation says.
+// When the lookup fails, everybody keeps their initials and the screens
+// still open.
+func (s *Service) withSenders(ctx context.Context, orgID uuid.UUID, people []*Person, confirm bool) {
+	if s.senders == nil {
+		return
+	}
 	var addresses []string
 	for _, p := range people {
-		if p != nil && p.vouched {
+		if p != nil && (p.vouched || confirm) {
 			addresses = append(addresses, p.Address)
 		}
 	}
 	if len(addresses) == 0 {
-		return nil
+		return
 	}
-	known, err := s.boxes.Senders(ctx, orgID, addresses)
+	known, err := s.senders.Senders(ctx, orgID, addresses)
 	if err != nil {
-		return err
+		s.logger.Warn().Err(err).Msg("mail: who the senders are could not be read, so they show their initials")
+		return
 	}
 	for _, p := range people {
-		if p == nil || !p.vouched {
+		if p == nil {
 			continue
 		}
-		if who, ok := known[strings.ToLower(strings.TrimSpace(p.Address))]; ok {
+		who, ok := known[strings.ToLower(strings.TrimSpace(p.Address))]
+		switch {
+		case !ok:
+		case p.vouched:
 			p.Picture, p.Organization = who.Picture, who.Organization
+		case confirm:
+			p.Unconfirmed = true
 		}
 	}
-	return nil
 }
 
-// rowSenders is every sender of a page's rows.
+// rowSenders is the first sender of each row of a page: the one whose
+// picture the row shows.
 func rowSenders(rows []ThreadRow) []*Person {
 	var out []*Person
 	for i := range rows {
-		for j := range rows[i].From {
-			out = append(out, &rows[i].From[j])
+		if len(rows[i].From) > 0 {
+			out = append(out, &rows[i].From[0])
 		}
 	}
 	return out

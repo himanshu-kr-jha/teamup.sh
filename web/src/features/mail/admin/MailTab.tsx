@@ -61,7 +61,7 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
   });
 
   if (settings.isPending) {
-    return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+    return <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
   }
   if (settings.isError) {
     if (notInstalled(settings.error)) {
@@ -148,7 +148,7 @@ function DomainsCard() {
         </p>
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
-        {domains.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {domains.isPending && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {domains.isError && <p className="text-sm text-destructive">{apiErrorMessage(domains.error, 'Could not load the mail domains.')}</p>}
         {domains.data?.length === 0 && <p className="text-sm text-muted-foreground">No domains yet.</p>}
         {domains.data?.map((d) => <DomainCard key={d.id} domain={d} />)}

@@ -114,6 +114,9 @@ type Email struct {
 	// headers, top first, read only by EmailHeadsAuth and EmailBodies.
 	AuthResults []string `json:"header:Authentication-Results:asText:all"`
 	Received    []string `json:"header:Received:all"`
+	// LastReceived is one Received header, when there is any: whether the
+	// message came over SMTP at all, read by EmailVouching.
+	LastReceived *string `json:"header:Received"`
 
 	HTMLBody    []BodyPart `json:"htmlBody"`
 	TextBody    []BodyPart `json:"textBody"`
@@ -123,6 +126,11 @@ type Email struct {
 		IsTruncated bool   `json:"isTruncated"`
 	} `json:"bodyValues"`
 }
+
+// KeywordImported marks a message brought into a mailbox from elsewhere
+// (stage 10): whatever its headers say, the engine took it from nobody, so
+// it never vouches for its sender.
+const KeywordImported = "$teamup-imported"
 
 // Seen says whether the message has been read.
 func (e *Email) Seen() bool { return e.Keywords["$seen"] }
@@ -144,6 +152,19 @@ func (c *Client) EmailHeadsAuth(ctx context.Context, accountID string, ids []str
 	props := append(append([]string{}, headProperties...), authProperties...)
 	var list []Email
 	err := c.getInto(ctx, "Email", map[string]any{"accountId": accountID, "ids": ids, "properties": props}, &list)
+	return list, err
+}
+
+// EmailVouching reads only what says whether the engine vouches for each
+// message's sender: its From, its keywords, its Authentication-Results and
+// whether it has a Received header at all.
+func (c *Client) EmailVouching(ctx context.Context, accountID string, ids []string) ([]Email, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var list []Email
+	err := c.getInto(ctx, "Email", map[string]any{"accountId": accountID, "ids": ids,
+		"properties": []string{"id", "from", "keywords", "header:Authentication-Results:asText:all", "header:Received"}}, &list)
 	return list, err
 }
 

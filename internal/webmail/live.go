@@ -149,7 +149,7 @@ func (s *Service) notify(ctx context.Context, d *mailbox.Delivered, messageID st
 		s.logger.Warn().Err(err).Msg("mail: could not read the organization's domains")
 		return
 	}
-	inside = inside && senderVerified(e)
+	inside = inside && senderVerified(e, s.mailHost)
 	name := strings.TrimSpace(from.Name)
 	if name == "" {
 		name = from.Email

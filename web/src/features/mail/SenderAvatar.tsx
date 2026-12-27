@@ -1,9 +1,12 @@
-import { Hash } from 'lucide-react';
+import { useState } from 'react';
 import { useBranding } from '@/features/branding/useBranding';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
 import { personLabel, type Person } from './list';
-import { senderLook } from './senders';
+import { logoBox, senderLook } from './senders';
+
+/** TeamUp's own mark, the app's icon, for an organization that has no logo yet. */
+const TEAMUP_MARK = '/favicon.svg';
 
 /**
  * A sender's picture beside their name (.scratch/mail/spec.md, "Sender
@@ -18,18 +21,8 @@ export function SenderAvatar({ person, className, fallbackClassName }: { person:
   const size = cn('h-8 w-8', className);
   if (look.kind === 'logo') {
     return (
-      <span
-        data-testid="mail-sender-avatar"
-        data-look="logo"
-        aria-hidden="true"
-        className={cn(
-          'flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border',
-          // A logo is drawn for a light page; on a dark one it keeps its own white disc.
-          look.src ? 'bg-white' : 'bg-primary/10',
-          size
-        )}
-      >
-        {look.src ? <img src={look.src} alt="" className="h-[70%] w-[70%] object-contain" /> : <Hash className="h-1/2 w-1/2 text-primary" />}
+      <span data-testid="mail-sender-avatar" data-look="logo" aria-hidden="true" className={cn('flex shrink-0', size)}>
+        {look.src ? <LogoDisc src={look.src} /> : <img src={TEAMUP_MARK} alt="" className="h-full w-full rounded-full" />}
       </span>
     );
   }
@@ -41,6 +34,30 @@ export function SenderAvatar({ person, className, fallbackClassName }: { person:
         className="h-full w-full"
         fallbackClassName={cn('text-xs', fallbackClassName)}
         decorative
+      />
+    </span>
+  );
+}
+
+/**
+ * The organization's logo in a white disc (logos are drawn for a light page),
+ * as large as its shape allows inside the circle: a wide wordmark gets nearly
+ * the whole width rather than shrinking to a speck.
+ */
+function LogoDisc({ src }: { src: string }) {
+  const [aspect, setAspect] = useState(1);
+  const box = logoBox(aspect);
+  return (
+    <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-border bg-white">
+      <img
+        src={src}
+        alt=""
+        className="object-contain"
+        style={{ width: `${box.width}%`, height: `${box.height}%` }}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) setAspect(img.naturalWidth / img.naturalHeight);
+        }}
       />
     </span>
   );

@@ -112,6 +112,8 @@ type Service struct {
 	handlers map[string]JobHandler
 	// listeners are told the engine's events (OnEvents).
 	listeners []func(context.Context, []mailhost.Event)
+	// logos are the BIMI logos receivers fetched, kept in memory.
+	logos logoCache
 }
 
 // NewService is mail setup with engine (nil when TeamUp Mail is not
@@ -454,7 +456,7 @@ func (s *Service) primary(ctx context.Context, q querier, orgID uuid.UUID) (*Dom
 // verified, every record after.
 func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 	rows, err := s.db.Query(ctx, `
-		SELECT record, state, expected, found, checked_at FROM mail_dns_checks WHERE domain_id = $1`, d.ID)
+		SELECT record, state, expected, found, note, checked_at FROM mail_dns_checks WHERE domain_id = $1`, d.ID)
 	if err != nil {
 		return err
 	}
@@ -462,7 +464,7 @@ func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 	stored := map[string]Check{}
 	for rows.Next() {
 		var c Check
-		if err := rows.Scan(&c.Record, &c.State, &c.Expected, &c.Found, &c.CheckedAt); err != nil {
+		if err := rows.Scan(&c.Record, &c.State, &c.Expected, &c.Found, &c.Note, &c.CheckedAt); err != nil {
 			return err
 		}
 		stored[c.Record] = c
@@ -495,7 +497,13 @@ func (s *Service) withChecks(ctx context.Context, d *Domain) error {
 				c = Check{Record: rec, State: StateMissing, Expected: fmt.Sprintf("TXT %s = %s", d.VerifyName, d.VerifyValue)}
 			}
 		}
+		// The advice is worked out again; the note, which depends on the DNS
+		// servers that answered ("still spreading"), is the one stored.
+		stored := c.Note
 		c.Fix, c.Note = fixFor(c, t)
+		if stored != "" && c.State != StateError {
+			c.Note = stored
+		}
 		d.Checks = append(d.Checks, c)
 	}
 	if !d.Verified {
@@ -771,13 +779,14 @@ func (s *Service) storeChecks(ctx context.Context, db execer, domainID uuid.UUID
 			continue
 		}
 		if _, err := db.Exec(ctx, `
-			INSERT INTO mail_dns_checks AS m (domain_id, record, state, expected, found, checked_at, advice)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO mail_dns_checks AS m (domain_id, record, state, expected, found, checked_at, advice, note)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (domain_id, record) DO UPDATE SET
 			    state = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.state ELSE EXCLUDED.state END,
 			    expected = EXCLUDED.expected,
 			    found = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.found ELSE EXCLUDED.found END,
 			    advice = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.advice ELSE EXCLUDED.advice END,
+			    note = CASE WHEN EXCLUDED.state = 'error' AND m.state <> 'error' THEN m.note ELSE EXCLUDED.note END,
 			    checked_at = EXCLUDED.checked_at,
 			    failing_since = CASE
 			        WHEN EXCLUDED.state = 'ok' THEN NULL
@@ -785,7 +794,7 @@ func (s *Service) storeChecks(ctx context.Context, db execer, domainID uuid.UUID
 			        WHEN m.failing_since IS NULL AND m.state = 'ok' THEN EXCLUDED.checked_at
 			        ELSE m.failing_since END,
 			    told_admins_at = CASE WHEN EXCLUDED.state = 'ok' THEN NULL ELSE m.told_admins_at END`,
-			domainID, c.Record, string(c.State), c.Expected, c.Found, c.CheckedAt, c.Fix); err != nil {
+			domainID, c.Record, string(c.State), c.Expected, c.Found, c.CheckedAt, c.Fix, c.Note); err != nil {
 			return fmt.Errorf("store the %s check: %w", c.Record, err)
 		}
 	}
@@ -843,11 +852,13 @@ func (s *Service) RemoveDomain(ctx context.Context, orgID, actor, id uuid.UUID) 
 	if !s.Installed() {
 		return errNotInstalled
 	}
+	removedName := ""
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		d, err := s.domain(ctx, tx, orgID, id)
 		if err != nil {
 			return err
 		}
+		removedName = d.Name
 		// An address on it, live or reserved, keeps it (stage 2).
 		var used bool
 		if err := tx.QueryRow(ctx, `
@@ -890,6 +901,7 @@ func (s *Service) RemoveDomain(ctx context.Context, orgID, actor, id uuid.UUID) 
 	if err != nil {
 		return err
 	}
+	s.logos.forget(removedName)
 	s.runSoon(ctx)
 	return nil
 }

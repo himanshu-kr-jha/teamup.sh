@@ -35,14 +35,14 @@ export const RELEASES: Release[] = [
       {
         area: 'mail',
         title: 'See who wrote, at a glance',
-        body: "In Mail, a message from a colleague shows their TeamUp picture, in the list and in the conversation, and one from your organization itself (noreply@, a shared inbox, a team address) shows its logo. Everybody else is shown by their initials: TeamUp never fetches a picture from outside, and a message that only claims to be from a colleague keeps its initials.",
+        body: "In Mail, a message from a colleague shows their TeamUp picture, in the list and in the conversation, and one from your organization itself (noreply@, a shared inbox, a team address) shows its logo. Everybody else is shown by their initials: TeamUp never fetches a picture from outside, so a colleague whose picture lives on another site shows initials until they upload one in Settings, and a message that only claims to be from a colleague keeps its initials and says it could not be confirmed.",
         link: '/mail',
       },
       {
         area: 'mail',
         title: 'Your logo in the inboxes your mail reaches',
         permission: 'mail.manage',
-        body: 'Under Organization, Mail, Brand logo in inboxes (BIMI) takes your logo as an SVG Tiny PS file, serves it, and shows the TXT record to add, with a live check. Yahoo, AOL and Fastmail can show it with that alone; Gmail also needs a VMC or CMC certificate, and Apple Mail a VMC, which your organization buys.',
+        body: 'Under Organization, Mail, Brand logo in inboxes (BIMI) takes a logo for each of your domains as an SVG Tiny PS file, serves it, and shows the TXT record to add, with a live check. Yahoo, AOL and Fastmail can show it with that alone; Gmail also needs a VMC or CMC certificate, and Apple Mail a VMC, which your organization buys. Inboxes keep their own copy, so a new logo can take up to two days to show.',
         link: '/organization?tab=mail',
       },
     ],
