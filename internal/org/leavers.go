@@ -37,8 +37,10 @@ type StorageUsage interface {
 // the transaction that adds or deactivates them; *mailbox.Service satisfies
 // it. Each answered function (nil allowed) runs once that has committed.
 type MemberMail interface {
-	// ProvisionTx gives a new member a mailbox while mailboxes are on.
-	ProvisionTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) (func(context.Context), error)
+	// ProvisionAsTx gives a new member a mailbox while mailboxes are on,
+	// with the local part the administrator chose ("" for the pattern's),
+	// refusing a personal email on TeamUp Mail (mail stage 9).
+	ProvisionAsTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID, localPart string) (func(context.Context), error)
 	// LeaverTx revokes a leaver's app passwords and does with their mailbox
 	// what mode says ("forward", "keep" or "close"; "" for forward to the
 	// receiver when they have a mailbox, else keep), read-only for

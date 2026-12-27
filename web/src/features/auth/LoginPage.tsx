@@ -19,11 +19,15 @@ export function LoginPage() {
   const [email, setEmail] = useState(arrived?.email ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  // With mailboxes on, somebody who typed their personal email is told the
+  // work address they sign in with (mail stage 9), and offered to use it.
+  const [useInstead, setUseInstead] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setUseInstead('');
     setLoading(true);
 
     try {
@@ -32,6 +36,8 @@ export function LoginPage() {
       navigate(safeNext(params.get('next')));
     } catch (err: any) {
       setError(err.response?.data?.error || 'Login failed');
+      const instead = err.response?.data?.signInWith;
+      if (typeof instead === 'string') setUseInstead(instead);
     } finally {
       setLoading(false);
     }
@@ -90,9 +96,26 @@ export function LoginPage() {
               </div>
             )}
             {error && (
-              <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                <CircleExclamationPoint className="h-4 w-4" />
-                <span>{error}</span>
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
+                  <CircleExclamationPoint className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 break-words">{error}</span>
+                </div>
+                {useInstead && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto max-w-full whitespace-normal break-all py-1.5 text-left"
+                    onClick={() => {
+                      setEmail(useInstead);
+                      setError('');
+                      setUseInstead('');
+                    }}
+                  >
+                    Use {useInstead}
+                  </Button>
+                )}
               </div>
             )}
             <Button type="submit" className="w-full" disabled={loading}>

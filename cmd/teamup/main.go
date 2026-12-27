@@ -789,6 +789,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// closed to them in the same transaction.
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
 	mailboxService.SetLogger(logger)
+	// Stage 9: people are told at their personal email when they sign in
+	// with a work address from now on, or with their personal email again.
+	mailboxService.SetNotices(mailService)
 	orgService.SetMemberMail(mailboxService)
 	// Team addresses (stage 5) follow their team's members and manager.
 	orgService.SetTeamMail(mailboxService)
@@ -1038,6 +1041,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 		{
 			org.RegisterRoutes(protected, orgService, func(h *org.Handler) {
 				h.SetMailer(mailService)
+				// A member who signs in with a work address is welcomed with a
+				// link to choose their password (mail stage 9).
+				h.SetPasswordLinks(authService)
 				h.SetLogger(logger)
 				h.SetWriteTimeout(serverWriteTimeout)
 			})

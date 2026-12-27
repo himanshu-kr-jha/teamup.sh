@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/secretbox"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -84,6 +85,11 @@ type User struct {
 	// True while the member is still on the password an administrator
 	// generated for them.
 	MustChangePassword bool `json:"mustChangePassword"`
+
+	// WorkAddress is the address they sign in with while they have a
+	// mailbox of their own (mail stage 9); Email is then their personal,
+	// recovery, email. Nil otherwise.
+	WorkAddress *string `json:"workAddress,omitempty"`
 }
 
 type Role struct {
@@ -222,11 +228,14 @@ func (s *Service) UpdateOrganization(ctx context.Context, id uuid.UUID, name, lo
 
 // userColumns aggregates RBAC role names alongside the row, so callers see the
 // roles a user actually holds rather than only the legacy single-role column.
-const userColumns = `
+// The work address is the one they sign in with while they have a mailbox
+// of their own (mail stage 9); email stays their personal email.
+var userColumns = `
 	SELECT u.id, u.org_id, u.name, u.email, u.avatar_url, u.job_title, u.role,
 	       COALESCE(u.is_admin, false), COALESCE(u.is_active, true),
 	       u.created_at, u.updated_at, COALESCE(u.must_change_password, false),
-	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}')
+	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}'),
+	       ` + mail.WorkAddressSQL("u.id") + `
 	FROM users u
 	LEFT JOIN user_roles ur ON ur.user_id = u.id
 	LEFT JOIN roles r ON r.id = ur.role_id
@@ -236,7 +245,7 @@ const userColumns = `
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles)
+		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
@@ -281,7 +290,7 @@ func (s *Service) ListUsers(ctx context.Context, orgID uuid.UUID) ([]User, error
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles); err != nil {
+			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
 		users = append(users, u)
@@ -1544,6 +1553,13 @@ const temporaryPasswordLength = 16
 // emailed invitation would fail silently on most installs. The administrator
 // passes the password on however they already communicate.
 func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, roleName string) (*User, string, error) {
+	return s.AddMemberAs(ctx, orgID, name, email, roleName, "")
+}
+
+// AddMemberAs is AddMember with the local part of the work address the
+// administrator chose for them while mailboxes are on ("" for the address
+// pattern's; mail stage 9). Their email is then their personal email.
+func (s *Service) AddMemberAs(ctx context.Context, orgID uuid.UUID, name, email, roleName, workLocalPart string) (*User, string, error) {
 	name = strings.TrimSpace(name)
 	email = strings.TrimSpace(email)
 	if name == "" || email == "" {
@@ -1605,8 +1621,12 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	// With TeamUp Mail's mailboxes on, their mailbox is made with them.
 	var afterMail func(context.Context)
 	if s.memberMail != nil {
-		fn, err := s.memberMail.ProvisionTx(ctx, tx, orgID, userID)
+		fn, err := s.memberMail.ProvisionAsTx(ctx, tx, orgID, userID, workLocalPart)
 		if err != nil {
+			// The field it is about (the address, or their email) says why.
+			if len(apperrors.GetFields(err)) > 0 {
+				return nil, "", err
+			}
 			return nil, "", fmt.Errorf("make their mailbox: %w", err)
 		}
 		afterMail = fn

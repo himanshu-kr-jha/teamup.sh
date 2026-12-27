@@ -113,6 +113,11 @@ export const authApi = {
     api.post<{ email: string }>('/auth/password/reset/check', { token }),
   resetPassword: (data: { token: string; newPassword: string }) =>
     api.post('/auth/password/reset', data),
+  /** Sends the link that makes email the recovery email (mail stage 9); nothing changes until it is opened. */
+  changeRecoveryEmail: (data: { email: string; password: string }) =>
+    api.post<{ message: string }>('/auth/recovery-email', data),
+  /** Opens that link: the new recovery email, or a 400 when it no longer works. */
+  confirmRecoveryEmail: (token: string) => api.post<{ email: string }>('/auth/recovery-email/confirm', { token }),
 };
 
 /** One permission a role can have (internal/auth/permissions.go). */
@@ -348,10 +353,12 @@ export const orgApi = {
   get: () => api.get('/org'),
   update: (data: { name?: string; logoUrl?: string }) => api.patch('/org', data),
   listUsers: () => getList('/users', 'users'),
-  addMember: (data: { name: string; email: string; role?: string }) =>
+  addMember: (data: { name: string; email: string; role?: string; workLocalPart?: string }) =>
     api.post<{
       user: { id: string; name: string; email: string };
       temporaryPassword: string;
+      /** The address they sign in with, while mailboxes are on (mail stage 9). */
+      workAddress?: string | null;
       /** Whether the credentials were posted to them, or need passing on by hand. */
       emailed: boolean;
       /** Why not: "not_configured", or what the mail server said. */

@@ -40,6 +40,8 @@ type Service struct {
 	setup  *mailsetup.Service
 	quota  Quota
 	logger zerolog.Logger
+	// notices tells people where they sign in now (stage 9); nil tells nobody.
+	notices Notices
 	// Now is the clock.
 	Now func() time.Time
 }

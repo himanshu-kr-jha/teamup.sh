@@ -26,6 +26,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-27-mailsignin',
+    date: '2026-12-27',
+    title: 'Sign in with your work address',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Your work address is how you sign in',
+        body: 'Once your organization turns on TeamUp Mail mailboxes, you sign in with your work address instead of your personal email; your password stays the same, and an email at your personal address tells you when it changes. Your personal email becomes your recovery email: password reset links still go there, so you can always get back in. You can change it under Settings, Profile, by a link sent to the new one.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'New members get their work address at once',
+        body: 'With mailboxes on, Add member asks for the person\'s personal email and proposes their work address from their name, which you can edit before saving. Their mailbox is made with their account, and their welcome goes to their personal email with the address to sign in with and a link to choose their password.',
+        link: '/organization',
+      },
+    ],
+  },
+  {
     id: '2026-12-26-mailaudit',
     date: '2026-12-26',
     title: 'Mail when somebody leaves, and audited access',

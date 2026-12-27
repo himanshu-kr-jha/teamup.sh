@@ -19,6 +19,10 @@ interface User {
   whatsNewSeen?: string | null;
   /** What the person's roles let them do; see shared/permissions.ts. */
   permissions?: string[];
+  /** The address they sign in with: their work address while they have a mailbox, else email (mail stage 9). */
+  signInEmail?: string;
+  /** Whether they may change their recovery email, which is email. */
+  recoveryEditable?: boolean;
 }
 
 interface AuthContextType {

@@ -110,6 +110,7 @@ func (s *Service) ChangeAddress(ctx context.Context, orgID, actor, userID uuid.U
 		return nil, apperrors.Field(apperrors.CodeValidation, "localPart", why)
 	}
 	out := &ChangeResult{}
+	var moved switched
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := mailsetup.EnsureSettingsRow(ctx, tx, orgID); err != nil {
 			return err
@@ -155,6 +156,14 @@ func (s *Service) ChangeAddress(ctx context.Context, orgID, actor, userID uuid.U
 		out.Address = address
 		if address == out.Old {
 			return nil
+		}
+		// A work address is never somebody else's email (stage 9).
+		sentence, err := emailClash(ctx, tx, orgID, userID, address)
+		if err != nil {
+			return err
+		}
+		if sentence != "" {
+			return apperrors.Field(apperrors.CodeConflict, "localPart", sentence)
 		}
 		h, err := holderOf(ctx, tx, address)
 		if err != nil {
@@ -204,13 +213,29 @@ func (s *Service) ChangeAddress(ctx context.Context, orgID, actor, userID uuid.U
 		if err := refreshPeopleTx(ctx, tx, orgID); err != nil {
 			return err
 		}
-		return audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actor, Action: "mail.address_changed", ResourceType: "mail",
-			ResourceID: &mailboxID, Old: map[string]string{"address": out.Old}, New: map[string]string{"address": address, "user": userID.String()}})
+		if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: actor, Action: "mail.address_changed", ResourceType: "mail",
+			ResourceID: &mailboxID, Old: map[string]string{"address": out.Old}, New: map[string]string{"address": address, "user": userID.String()}}); err != nil {
+			return err
+		}
+		// They sign in with the new address from now on (stage 9).
+		var active bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(name, ''), email, COALESCE(is_active, TRUE) FROM users WHERE id = $1`, userID).
+			Scan(&moved.name, &moved.personal, &active); err != nil {
+			return err
+		}
+		if !active {
+			return nil
+		}
+		moved.userID, moved.work, moved.old = userID, address, out.Old
+		return writeSwitch(ctx, tx, orgID, actor, userID, out.Old, address, reasonAddress)
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.runSoon(ctx)
+	if moved.work != "" {
+		s.tell(orgID, []switched{moved}, false)
+	}
 	return out, nil
 }
 

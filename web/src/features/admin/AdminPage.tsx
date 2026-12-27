@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { OrganizationLeave } from './OrganizationLeave';
 import { JoiningField } from './LeaveSettings';
@@ -48,6 +48,7 @@ import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
 import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
 import { MailTab } from '@/features/mail/admin/MailTab';
+import { useNewMemberAddress, WorkAddressField } from './WorkAddressField';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
@@ -289,7 +290,15 @@ function MembersTab({
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{ outcomes: ImportOutcome[]; mailProblem?: string } | null>(null);
   const [newCredentials, setNewCredentials] = useState<
-    { name: string; email: string; password: string; emailed: boolean; mailProblem?: string; reset?: boolean } | null
+    {
+      name: string;
+      email: string;
+      password: string;
+      emailed: boolean;
+      mailProblem?: string;
+      reset?: boolean;
+      workAddress?: string;
+    } | null
   >(null);
   const { statusOf } = usePresence();
 
@@ -468,6 +477,9 @@ function MembersTab({
                 {u.jobTitle && <p className="truncate text-sm" data-testid="member-job-title">{u.jobTitle}</p>}
                 {(u.teams ?? []).length > 0 && (
                   <p className="truncate text-xs text-muted-foreground" data-testid="member-teams">{u.teams.join(', ')}</p>
+                )}
+                {u.workAddress && (
+                  <p className="truncate text-sm" data-testid="member-work-address">{u.workAddress}</p>
                 )}
                 <p className="truncate text-sm text-muted-foreground">{u.email}</p>
               </div>
@@ -732,6 +744,7 @@ function MembersTab({
             password: res.data.temporaryPassword,
             emailed: false,
             reset: true,
+            workAddress: resetFor.workAddress ?? undefined,
           });
         }}
       >
@@ -783,18 +796,36 @@ function AddMemberDialog({
   open: boolean;
   roles: any[];
   onOpenChange: (open: boolean) => void;
-  onAdded: (credentials: { name: string; email: string; password: string; emailed: boolean; mailProblem?: string }) => void;
+  onAdded: (credentials: {
+    name: string;
+    email: string;
+    password: string;
+    emailed: boolean;
+    mailProblem?: string;
+    workAddress?: string;
+  }) => void;
 }) {
   const { data: mailData } = useQuery({ queryKey: ['mail-settings'], queryFn: () => orgApi.getMail(), enabled: open });
   const mailReady = mailData?.data.configured;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('');
+  // With mailboxes on, the person gets a work address, proposed from their
+  // name until the administrator edits it (mail stage 9).
+  const proposal = useNewMemberAddress(name, open).data;
+  const work = proposal?.on && proposal.domain ? proposal : null;
+  const [workLocal, setWorkLocal] = useState('');
+  const [workEdited, setWorkEdited] = useState(false);
+  useEffect(() => {
+    if (work && !workEdited) setWorkLocal(work.localPart ?? '');
+  }, [work, workEdited]);
 
   const reset = () => {
     setName('');
     setEmail('');
     setRole('');
+    setWorkLocal('');
+    setWorkEdited(false);
   };
 
   return (
@@ -811,12 +842,19 @@ function AddMemberDialog({
           : 'Creates an account they can sign in with straight away. No mail server is set up, so you will pass the password on yourself.'
       }
       submitLabel="Add member"
-      disabledReason={!name.trim() || !email.trim() ? 'Enter a name and an email address.' : undefined}
+      disabledReason={
+        !name.trim() || !email.trim()
+          ? 'Enter a name and an email address.'
+          : work && !workLocal.trim()
+            ? 'Enter a work address.'
+            : undefined
+      }
       onSubmit={async () => {
         const res = await orgApi.addMember({
           name: name.trim(),
           email: email.trim(),
           role: role || undefined,
+          workLocalPart: work ? workLocal.trim() : undefined,
         });
         const created = {
           name: name.trim(),
@@ -824,6 +862,7 @@ function AddMemberDialog({
           password: res.data.temporaryPassword,
           emailed: !!res.data.emailed,
           mailProblem: res.data.mailProblem,
+          workAddress: res.data.workAddress ?? undefined,
         };
         reset();
         onAdded(created);
@@ -838,16 +877,29 @@ function AddMemberDialog({
           placeholder="Ada Lovelace"
         />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="memberEmail">Email</Label>
+      <FormField
+        name="email"
+        label={work ? 'Personal email' : 'Email'}
+        hint={work ? 'Where their welcome and password reset links go. Not an address on TeamUp Mail.' : undefined}
+      >
         <Input
           id="memberEmail"
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="ada@example.com"
+          placeholder={work ? 'ada@gmail.com' : 'ada@example.com'}
         />
-      </div>
+      </FormField>
+      {work?.domain && (
+        <WorkAddressField
+          domain={work.domain.name}
+          value={workLocal}
+          onChange={(v) => {
+            setWorkEdited(true);
+            setWorkLocal(v);
+          }}
+        />
+      )}
       <div className="space-y-2">
         <Label htmlFor="memberRole">Role</Label>
         <Select value={role} onValueChange={setRole}>
@@ -874,7 +926,15 @@ function TemporaryPasswordDialog({
   credentials,
   onClose,
 }: {
-  credentials: { name: string; email: string; password: string; emailed: boolean; mailProblem?: string; reset?: boolean } | null;
+  credentials: {
+    name: string;
+    email: string;
+    password: string;
+    emailed: boolean;
+    mailProblem?: string;
+    reset?: boolean;
+    workAddress?: string;
+  } | null;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -887,7 +947,8 @@ function TemporaryPasswordDialog({
     const signIn = `${window.location.origin}/login`;
     const rows = [
       ['Name', 'Email', 'Temporary password', 'Sign in at'],
-      [credentials.name, credentials.email, credentials.password, signIn],
+      // The address they sign in with: their work address while they have a mailbox.
+      [credentials.name, credentials.workAddress ?? credentials.email, credentials.password, signIn],
     ];
     const csv = rows
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -909,9 +970,13 @@ function TemporaryPasswordDialog({
         <DialogHeader>
           <DialogTitle>{credentials?.reset ? 'Password reset' : 'Member added'}</DialogTitle>
           <DialogDescription>
-            {credentials?.emailed
-              ? `Sent to ${credentials?.email}. They will be asked to choose their own password the first time they sign in.`
-              : `Pass these on to ${credentials?.email}. They will be asked to choose their own password the next time they sign in.`}
+            {credentials?.workAddress
+              ? credentials.emailed
+                ? `Sent to ${credentials.email}. They sign in with ${credentials.workAddress}.`
+                : `Pass these on to ${credentials.email}. They sign in with ${credentials.workAddress}.`
+              : credentials?.emailed
+                ? `Sent to ${credentials?.email}. They will be asked to choose their own password the first time they sign in.`
+                : `Pass these on to ${credentials?.email}. They will be asked to choose their own password the next time they sign in.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">

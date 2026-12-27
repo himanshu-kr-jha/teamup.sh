@@ -5,6 +5,7 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
+import { ConfirmEmailPage } from '@/features/auth/ConfirmEmailPage';
 import { WizardPage } from '@/features/wizard/WizardPage';
 import { ChatPage } from '@/features/chat/ChatPage';
 import { CallsPage } from '@/features/calls/CallsPage';
@@ -89,6 +90,12 @@ export const router = createBrowserRouter([
   {
     path: '/reset-password',
     element: <ResetPasswordPage />,
+    errorElement: <ErrorPage />,
+  },
+  // The link that makes a new recovery email (mail stage 9), opened on any device.
+  {
+    path: '/confirm-email',
+    element: <ConfirmEmailPage />,
     errorElement: <ErrorPage />,
   },
   // Open to anybody: whether something is down matters most when signing in is

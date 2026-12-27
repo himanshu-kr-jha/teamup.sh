@@ -29,9 +29,23 @@ type Mailer interface {
 	SendTest(ctx context.Context, orgID uuid.UUID, to string) error
 }
 
+// WorkWelcomer writes the welcome of a member who signs in with a work
+// address (mail stage 9); *mail.Service is one. A Mailer without it sends
+// the welcome of before.
+type WorkWelcomer interface {
+	WorkWelcomeMessage(orgName, name, personal, work, token string, validFor time.Duration) mail.Message
+}
+
+// PasswordLinks makes the link a welcome carries to choose a first
+// password with; *auth.Service is one.
+type PasswordLinks interface {
+	SetPasswordLink(ctx context.Context, userID uuid.UUID, validFor time.Duration) (string, error)
+}
+
 type Handler struct {
 	service *Service
 	mailer  Mailer
+	links   PasswordLinks
 	logger  zerolog.Logger
 	// writeTimeout is how long the server lets a handler take to answer.
 	writeTimeout time.Duration
@@ -57,6 +71,10 @@ func (h *Handler) SetWriteTimeout(d time.Duration) {
 // SetMailer wires outgoing mail. Without it nothing is posted and the
 // administrator passes credentials on themselves.
 func (h *Handler) SetMailer(m Mailer) { h.mailer = m }
+
+// SetPasswordLinks lets the welcome of somebody who signs in with a work
+// address carry a link to choose their password instead of a password.
+func (h *Handler) SetPasswordLinks(l PasswordLinks) { h.links = l }
 
 // SetLogger wires real logging for the paths that only warn.
 func (h *Handler) SetLogger(l zerolog.Logger) { h.logger = l }
@@ -274,6 +292,9 @@ func (h *Handler) AddMember(c *gin.Context) {
 		Name  string `json:"name" binding:"required"`
 		Email string `json:"email" binding:"required,email"`
 		Role  string `json:"role" binding:"omitempty"`
+		// WorkLocalPart is the work address the Add member dialog proposed,
+		// perhaps edited, while mailboxes are on (mail stage 9).
+		WorkLocalPart string `json:"workLocalPart" binding:"omitempty,max=64"`
 	}
 	if !httpx.Bind(c, &req) {
 		return
@@ -285,7 +306,7 @@ func (h *Handler) AddMember(c *gin.Context) {
 		httpx.Error(c, err, "failed to add member")
 		return
 	}
-	member, temporaryPassword, err := h.service.AddMember(ctx, orgID, req.Name, req.Email, req.Role)
+	member, temporaryPassword, err := h.service.AddMemberAs(ctx, orgID, req.Name, req.Email, req.Role, req.WorkLocalPart)
 	if err != nil {
 		httpx.Error(c, err, "failed to add member")
 		return
@@ -303,6 +324,7 @@ func (h *Handler) AddMember(c *gin.Context) {
 		"temporaryPassword": temporaryPassword,
 		"emailed":           problem == "",
 		"mailProblem":       problem,
+		"workAddress":       member.WorkAddress,
 	})
 }
 
@@ -420,6 +442,12 @@ func (h *Handler) sendWelcome(ctx context.Context, orgID uuid.UUID, member *User
 		return "the organization could not be read"
 	}
 	msg := h.mailer.WelcomeMessage(organization.Name, member.Name, member.Email, temporaryPassword)
+	// Somebody who signs in with a work address is told it at their personal
+	// email, with a link to choose their password rather than a password
+	// (mail stage 9).
+	if work, ok := h.workWelcome(ctx, organization.Name, member); ok {
+		msg = work
+	}
 	if err := h.mailer.Send(ctx, orgID, msg); err != nil {
 		if errors.Is(err, mail.ErrNotConfigured) {
 			h.logger.Info().Msg("no mail server configured; the new member's password was not posted")
@@ -431,6 +459,33 @@ func (h *Handler) sendWelcome(ctx context.Context, orgID uuid.UUID, member *User
 		return mail.Problem(err)
 	}
 	return ""
+}
+
+// workWelcome is the welcome of a member who signs in with a work address,
+// and false for anybody else or when it cannot be written.
+func (h *Handler) workWelcome(ctx context.Context, orgName string, member *User) (mail.Message, bool) {
+	writer, ok := h.mailer.(WorkWelcomer)
+	if !ok || h.links == nil {
+		return mail.Message{}, false
+	}
+	work := member.WorkAddress
+	if work == nil {
+		// An imported member's outcome carries no work address: read it.
+		fresh, err := h.service.GetUser(ctx, member.ID)
+		if err != nil {
+			return mail.Message{}, false
+		}
+		work = fresh.WorkAddress
+	}
+	if work == nil || strings.EqualFold(*work, member.Email) {
+		return mail.Message{}, false
+	}
+	token, err := h.links.SetPasswordLink(ctx, member.ID, mail.SetPasswordLinkValidFor)
+	if err != nil {
+		h.logger.Warn().Err(err).Msg("could not make the new member's set-password link; their welcome carries the password")
+		return mail.Message{}, false
+	}
+	return writer.WorkWelcomeMessage(orgName, member.Name, member.Email, *work, token, mail.SetPasswordLinkValidFor), true
 }
 
 // mailSettingsView is the mail server as an administrator sees it. The password
