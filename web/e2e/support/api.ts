@@ -2,6 +2,12 @@ import { request, type APIRequestContext } from '@playwright/test';
 
 export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
 
+/** Whether sign-in follows the work address a refusal names (mail stage 9); see followWorkAddresses. */
+let followWork = false;
+export function setFollowWorkAddresses(on: boolean) {
+  followWork = on;
+}
+
 /** A signed-in API client. Cookies are kept, exactly as a browser keeps them. */
 export class Api {
   private constructor(
@@ -16,7 +22,10 @@ export class Api {
     // address, and the refusal names it; sign in with it, as a person would.
     if (res.status() === 401) {
       const instead = (await res.json().catch(() => ({})))?.signInWith;
-      if (typeof instead === 'string' && instead) res = await ctx.post('/api/auth/login', { data: { email: instead, password } });
+      if (typeof instead === 'string' && instead) {
+        if (!followWork) throw new Error(`sign-in as ${email} is told to sign in with ${instead}: call followWorkAddresses() in this spec`);
+        res = await ctx.post('/api/auth/login', { data: { email: instead, password } });
+      }
     }
     if (!res.ok()) throw new Error(`sign-in as ${email} failed: ${res.status()} ${await res.text()}`);
     const body = await res.json();

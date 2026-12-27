@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
-import { expect, test } from './support/fixtures';
+import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember, sql } from './support/meetings';
@@ -36,6 +36,7 @@ async function newestTo(address: string): Promise<{ subject: string; text: strin
 }
 
 test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
+  followWorkAddresses();
   test.describe.configure({ mode: 'serial' });
 
   let owner: Api;
@@ -60,7 +61,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
   });
 
   test.afterAll(async () => {
-    await turnMailboxesOff(owner).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    await turnMailboxesOff(owner);
     // Later specs add members too, and must find no mail server set up, as before.
     sql(`DELETE FROM org_configs WHERE key = 'smtp'`);
     await ours(owner, DOMAIN)
@@ -94,7 +95,7 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
     // The welcome went to the personal email, with the work address and a link.
     await expect.poll(async () => (await newestTo(NEW_PERSONAL))?.subject ?? '', { timeout: 30_000 }).toMatch(/account on TeamUp$/);
     const welcome = await newestTo(NEW_PERSONAL);
-    expect(welcome?.text).toContain(`Sign in with ${NEW_WORK}`);
+    expect(welcome?.text).toContain(`Sign in to TeamUp with ${NEW_WORK}`);
     expect(welcome?.text).toContain('/reset-password#token=');
     expect(await newestTo(NEW_WORK)).toBeNull();
   });
@@ -106,12 +107,15 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
       { name: 'phone-dark', options: { phone: 'android' as const, width: 375, height: 812, theme: 'dark' as const } },
       { name: 'laptop-dark', options: { theme: 'dark' as const } },
     ]) {
-      const { page } = await as(ASHA, { ...look.options, signedOut: true });
+      const session = await as(ASHA, { ...look.options, signedOut: true });
+      const { page } = session;
       await page.goto('/login');
       await page.getByLabel('Email').fill(ASHA.email);
       await page.getByLabel('Password').fill(ASHA.password);
       await page.getByRole('button', { name: /^sign in$/i }).click();
       await expect(page.getByRole('alert')).toHaveText(`Sign in with ${ashaWork}.`);
+      // The browser logs the refusal's 401, on purpose here.
+      session.expectedRefusals++;
       const use = page.getByRole('button', { name: `Use ${ashaWork}` });
       await expect(use).toBeVisible();
       expect((await layoutProblems(page, { phone: 'phone' in look.options })).problems).toEqual([]);
@@ -123,20 +127,22 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
     }
 
     // A wrong password says no more than it ever did.
-    const { page } = await as(ASHA, { signedOut: true });
+    const wrong = await as(ASHA, { signedOut: true });
+    const { page } = wrong;
     await page.goto('/login');
     await page.getByLabel('Email').fill(ASHA.email);
     await page.getByLabel('Password').fill('not-the-password-1');
     await page.getByRole('button', { name: /^sign in$/i }).click();
     await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
+    wrong.expectedRefusals++;
     await expect(page.getByRole('button', { name: /^Use / })).toHaveCount(0);
   });
 
   test('MI-15: Settings shows the sign-in address and changes the recovery email by link', async ({ as }) => {
     const { page } = await as(RHEA);
     await page.goto('/settings');
-    await expect(page.getByLabel('Sign-in address')).toHaveValue(rheaWork);
-    await expect(page.getByLabel('Recovery email')).toHaveValue(RHEA.email);
+    await expect(page.getByTestId('sign-in-address')).toHaveText(rheaWork);
+    await expect(page.getByTestId('recovery-email')).toHaveText(RHEA.email);
     await shot(page, 'settings');
 
     const fresh = `rhea.home-${STAMP}@personal.test`;
@@ -151,13 +157,16 @@ test.describe('TeamUp Mail stage 9: signing in with the work address', () => {
     const link = /\/confirm-email#token=\S+/.exec((await newestTo(fresh))?.text ?? '')?.[0] ?? '';
     expect(link).not.toBe('');
     await page.goto(link);
+    // Nothing happens until it is confirmed: mail scanners open links too.
+    await expect(page.getByRole('heading', { name: 'Confirm your new email' })).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm' }).click();
     await expect(page.getByRole('heading', { name: 'Recovery email changed' })).toBeVisible();
     await expect(page.getByText(`Password reset links now go to ${fresh}.`)).toBeVisible();
     await shot(page, 'confirmed');
 
     // The old email is told.
-    await expect.poll(async () => (await newestTo(RHEA.email))?.subject ?? '', { timeout: 30_000 }).toMatch(/recovery email was changed$/);
+    await expect.poll(async () => (await newestTo(RHEA.email))?.subject ?? '', { timeout: 30_000 }).toMatch(/^Your recovery email for .* was changed$/);
     await page.goto('/settings');
-    await expect(page.getByLabel('Recovery email')).toHaveValue(fresh);
+    await expect(page.getByTestId('recovery-email')).toHaveText(fresh);
   });
 });

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import type { Api } from './support/api';
-import { expect, test } from './support/fixtures';
+import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember, sql } from './support/meetings';
@@ -72,6 +72,7 @@ const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.ge
 const written = (d: Date) => `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 
 test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
+  followWorkAddresses();
   test.describe.configure({ mode: 'serial' });
 
   let mia: Api;
@@ -106,7 +107,7 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     test.setTimeout(120_000);
     cleanLeave();
     // Leave the server as other specs expect it: no mail, no mailboxes, no domain.
-    if (mailboxesOn) await turnMailboxesOff(mia).catch((e) => console.error(`could not turn mailboxes off: ${e}`));
+    if (mailboxesOn) await turnMailboxesOff(mia);
     await ours(mia, DOMAIN)
       .then((d) => mia.del(`/mail/admin/domains/${d.id}`))
       .catch(() => undefined);

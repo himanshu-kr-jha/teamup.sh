@@ -179,7 +179,7 @@ func TestAForgottenPasswordIsResetWithTheEmailedLinkOnce(t *testing.T) {
 	}
 	// And they are told it happened.
 	sent = mailer.all()
-	if len(sent) != 2 || !strings.Contains(sent[1].Subject, "password was changed") || sent[1].To != b.email {
+	if len(sent) != 2 || !strings.Contains(sent[1].Subject, "password on TeamUp was changed") || sent[1].To != b.email {
 		t.Errorf("a notice that the password changed, got %+v", sent)
 	}
 }

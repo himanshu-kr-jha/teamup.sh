@@ -1,6 +1,6 @@
 # Mail stage 9: the test contract
 
-Status: tests written first and the code built to them (27 December 2026); the Go tests and the e2e spec run on CI. MI-1 to MI-12 also tried by hand on test slot 4 against the built server, the real engine and Mailpit, and the screens looked at on laptop and phone, light and dark.
+Status: tests written first and the code built to them (27 December 2026), then the review's 30 fixes, tests first again (27 December 2026); the Go tests, the vitest files and the e2e spec run on CI. MI-1 to MI-4 and MI-6 to MI-11 also tried by hand on test slot 4 against the built server, the real engine and Mailpit, and the screens looked at on laptop and phone, light and dark; MI-5 (the minutes) and MI-12 (API keys) are proven by their Go tests only.
 Date: 2026-12-27
 Spec: `.scratch/mail/spec.md`, section "9. Signing in with the work address (stage 9)", criteria MI-1 to MI-15.
 
@@ -33,6 +33,7 @@ The mailbox tests mount `auth.RegisterRoutes` under `/api/auth` and `org.Registe
 - `TestNewMemberGetsTheProposedAddress`, `TestNewMemberAddressClashRefusesTheAccount`, `TestWelcomeGoesToThePersonalEmailWithALink`, `TestTurningOnSwitchesEverybody`, `TestTurningOffMovesSignInBack`, `TestRenamingMovesSignIn`, `TestPersonalEmailMayNotBeATeamUpMailAddress`, `TestWorkAddressNeverAnotherPersonsEmail`, `TestOwnerRecoveryOnTheMailDomainBlocksTurningOn`.
 - `TestMinutesGoToTheWorkMailbox`.
 - `TestAKeyKeepsWorkingAcrossTheSwitch`.
+- After review: `TestRecoveryChangeRetiresResetLinks`, `TestPasswordChangeRetiresRecoveryLinks`, `TestOldEmailCanStopTheChange`, `TestRecoveryLinksOutOfDate`, `TestRecoveryLinksAreLimited`, `TestRecoveryEmailNotAnotherOrganizationsEmail`, `TestChangingTheSignInEmailKeepsTheOldOneFor30Days`, `TestTheLockLinksNoAddresses`, `TestConfirmEndsOtherSessions`, `TestAnAdministratorAsksForAnOutsideRecoveryEmail`, `TestReadingASharedInboxChangesNothing` (`internal/auth/mail_signin_review_test.go`); `TestNoMailAddressIsAPersonsEmail`, `TestAReservedAddressGoesToNobodysEmail`, `TestTurningOnWaitsForEveryOutsideRecoveryEmail`, `TestTurningOnShowsWhoCouldNotBeTold`, `TestNewMemberUsedAddressSaysChooseAnother` (`internal/mailbox/signin_review_test.go`); `TestAddMemberRefusesATeamUpMailAddressAnywhere`, `TestOwnerRoleNeedsAnOutsideEmail` (`internal/org/mail_signin_test.go`); `TestTheWelcomeNamesTheSignInAddress`, `TestSignInMessagesShareTheirWords` (`internal/mail/signin_test.go`); and the vitest `Recovery emails outside TeamUp Mail` in `MailboxesCard.test.tsx`.
 
 ## Fixed here
 
@@ -59,11 +60,30 @@ The mailbox tests mount `auth.RegisterRoutes` under `/api/auth` and `org.Registe
 - Audit rows: `user.sign_in_changed` (`resource_type` `user`, `resource_id` the person, old `{"address"}`, new `{"address", "reason"}` with reason `mailboxes_on`, `mailboxes_off` or `address_changed`), one per person, in the transaction of the change; `user.recovery_email_changed` (old `{"email"}`, new `{"email"}`).
 - Migration `0087_recovery_email_changes`.
 
+## Changed after review (27 December 2026)
+
+- A locked account (ten wrong passwords, by its id, whichever address was typed) answers every sign-in as "invalid credentials", in the same time and without counting; the address typed keeps its own count, which answers 429 as before.
+- The recovery change: the current password's refusal is "Your current password is not correct."; another person's email in any organization is "Somebody else already uses that email."; a fourth link in an hour says "Try again in N minutes."; `new_email` is kept in lower case.
+- Asking tells the old email at once (subject "Your recovery email for <organization> on TeamUp is being changed", the new one masked as `o***@domain`) with `/confirm-email#cancel=...`; `POST /api/auth/recovery-email/cancel` with `{token}` stops it ("The change was stopped. Your recovery email stays as it was."), audited as `user.recovery_email_change_stopped`. The notice once it is made masks the new one too.
+- Confirming retires every reset link (the welcome's too) and ends every other session (the one the link was opened in stays); a password change or reset retires every recovery link. The answer gains `signInChanged`.
+- For somebody without a mailbox the email is their sign-in address: the link's message and the confirm page say they now sign in with it, and for 30 days the old one, with the right password, is told the new one (`previous_sign_in_emails`); it is no work address for anybody meanwhile.
+- `POST /api/users/:id/recovery-email` with `{email}`, for `members.manage` (the owner only for an owner): sends the link for them; they confirm it.
+- No mail address of any kind (shared inbox, alias, team address, a reserved address given away) is anybody's email.
+- `POST /api/users` (and the CSV import, and the setup wizard) refuses an email that is a live TeamUp Mail address anywhere on the server, whatever the organization's mail setting.
+- Turning on waits for "a recovery email outside TeamUp Mail for <name>" for everybody whose email is on TeamUp Mail, besides the owner's sentence; the preview's row carries `needsRecovery`. Somebody who moved their email off the domain still keeps its local part.
+- Giving the owner role while mailboxes are on refuses an email on TeamUp Mail: 409 "Give them a personal email outside TeamUp Mail first: the owner's password reset links go there."
+- `GET /api/mail/admin/mailboxes` gains `notTold`: everybody whose latest notice of where they sign in could not be sent.
+- An address used before, on the Add member dialog: "<address> was used before; choose another."
+- Subjects all say "on TeamUp": "Sign in to <organization> on TeamUp with <address>", "Confirm your recovery email for <organization> on TeamUp", "Your recovery email for <organization> on TeamUp was changed", "Your <organization> password on TeamUp was changed". Paragraphs are one line each. The welcome without a link names the sign-in address.
+
 ## UI: test ids, labels and words
 
 - Organization, Members, Add member, with mailboxes on: the email field is labelled "Personal email"; a textbox "Work address" filled from the name, with `data-testid="work-address-domain"` showing `@<domain>` beside it, and the hint "They sign in with this. Their welcome goes to their personal email."; a clash shows under the field.
 - The member-added dialog says "Sent to <personal email>. They sign in with <work address>." when it was emailed.
 - Each member row shows `data-testid="member-work-address"` with the work address.
 - Login: the refusal is the alert's text, with a button "Use <work address>" that puts it in the Email field; "invalid credentials" shows as "Wrong email or password." (found while building: a failed sign-in used to show "missing refresh token", because the page tried to refresh a session first).
-- Settings, Profile, for a person whose `signInEmail` differs from `email` (or with `recoveryEditable`): a read-only "Sign-in address", a "Recovery email" with the button "Change recovery email", whose dialog "Change recovery email" has textboxes "New recovery email" and "Current password" and the button "Send link".
-- `/confirm-email#token=...`: the heading "Recovery email changed" and "Password reset links now go to <email>.".
+- Settings, Profile, for a person whose `signInEmail` differs from `email` (or with `recoveryEditable`): the sign-in address as text, `data-testid="sign-in-address"`, and the recovery email, `data-testid="recovery-email"`, with the button "Change recovery email" ("Change email" when it is the sign-in address too), whose dialog of that name has textboxes "New recovery email" ("New email") and "Current password" and the button "Send link".
+- `/confirm-email#token=...`: the heading "Confirm your new email" and the button "Confirm"; then "Recovery email changed" and "Password reset links now go to <email>." ("Email changed" and "You now sign in with <email>, and password reset links go there."). `#cancel=...`: "Stop the change?" and "Stop the change".
+- Organization, Mail: `data-testid="recovery-needs"` lists who needs an outside recovery email and where to fix it; a preview row carries `data-testid="needs-recovery"`; `data-testid="not-told"` lists who could not be told.
+- Members: "Signs in with <work address>" and "Recovery email <email>", and the button "Recovery email" with its dialog.
+- The e2e helpers follow the work-address refusal only in specs that call `followWorkAddresses()`, count each followed refusal's 401 as expected (`Session.expectedRefusals`), fail with the alert's words on any other refusal, and `turnMailboxesOff` turns mailboxes off in the test database when the route never answers 200.

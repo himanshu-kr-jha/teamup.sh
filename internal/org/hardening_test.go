@@ -509,7 +509,7 @@ func (hungMailer) Send(ctx context.Context, _ uuid.UUID, _ mail.Message) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
-func (hungMailer) WelcomeMessage(orgName, name, email, password string) mail.Message {
+func (hungMailer) WelcomeMessage(orgName, name, email, signIn, password string) mail.Message {
 	return mail.Message{}
 }
 func (hungMailer) Configured(context.Context, uuid.UUID) bool { return true }

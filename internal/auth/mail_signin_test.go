@@ -170,7 +170,9 @@ func TestSignInRefusalsSayNothingMore(t *testing.T) {
 		}
 		postLogin(w.browser, typed, "not-the-password-1")
 	}
-	if code, _, raw := postLogin(w.browser, work, logoutTestPassword); code != http.StatusTooManyRequests {
+	// Locked, the account answers even the right password as a wrong one,
+	// so the lock says nothing about which addresses belong together.
+	if code, _, raw := postLogin(w.browser, work, logoutTestPassword); code != http.StatusUnauthorized || raw != `{"error":"invalid credentials"}` {
 		t.Errorf("ten wrong guesses over two addresses lock the account: %d %s", code, raw)
 	}
 }
@@ -286,12 +288,27 @@ func TestSessionsSurviveTheSwitch(t *testing.T) {
 	}
 }
 
-func (m *fakeMailer) RecoveryConfirmMessage(orgName, name, newEmail, token string, validFor time.Duration) mail.Message {
-	return m.real.RecoveryConfirmMessage(orgName, name, newEmail, token, validFor)
+func (m *fakeMailer) RecoveryConfirmMessage(orgName, name, newEmail, token string, validFor time.Duration, signInToo bool) mail.Message {
+	return m.real.RecoveryConfirmMessage(orgName, name, newEmail, token, validFor, signInToo)
 }
 
-func (m *fakeMailer) RecoveryChangedMessage(orgName, name, oldEmail, newEmail string) mail.Message {
-	return m.real.RecoveryChangedMessage(orgName, name, oldEmail, newEmail)
+func (m *fakeMailer) RecoveryRequestedMessage(orgName, name, oldEmail, newMasked, cancel string, signInToo bool) mail.Message {
+	return m.real.RecoveryRequestedMessage(orgName, name, oldEmail, newMasked, cancel, signInToo)
+}
+
+func (m *fakeMailer) RecoveryChangedMessage(orgName, name, oldEmail, newMasked string, signInToo bool) mail.Message {
+	return m.real.RecoveryChangedMessage(orgName, name, oldEmail, newMasked, signInToo)
+}
+
+// to is every message sent to address.
+func (m *fakeMailer) to(address string) []mail.Message {
+	var out []mail.Message
+	for _, msg := range m.all() {
+		if strings.EqualFold(msg.To, address) {
+			out = append(out, msg)
+		}
+	}
+	return out
 }
 
 // confirmToken is the token in the newest recovery link sent.
@@ -332,7 +349,7 @@ func TestRecoveryEmailChangeNeedsPasswordAndLink(t *testing.T) {
 	}
 	fresh := "olivia-" + uuid.NewString()[:6] + "@elsewhere.test"
 
-	if code, _, raw := changeRecovery(w.browser, fresh, "not-the-password-1"); code != http.StatusUnauthorized || !strings.Contains(raw, "your current password is not correct") {
+	if code, _, raw := changeRecovery(w.browser, fresh, "not-the-password-1"); code != http.StatusUnauthorized || !strings.Contains(raw, "Your current password is not correct.") {
 		t.Errorf("a wrong password: %d %s", code, raw)
 	}
 	w.mailer.sent = nil
@@ -340,9 +357,16 @@ func TestRecoveryEmailChangeNeedsPasswordAndLink(t *testing.T) {
 	if code != http.StatusAccepted || body["message"] != "Open the link we sent to "+fresh+" to finish." {
 		t.Fatalf("asking for the change: %d %s", code, raw)
 	}
-	sent := w.mailer.all()
-	if len(sent) != 1 || sent[0].To != fresh || !strings.HasPrefix(sent[0].Subject, "Confirm your recovery email for ") {
-		t.Fatalf("one link, to the new email: %+v", sent)
+	sent := w.mailer.to(fresh)
+	if len(sent) != 1 || !strings.HasPrefix(sent[0].Subject, "Confirm your recovery email for ") {
+		t.Fatalf("one link, to the new email: %+v", w.mailer.all())
+	}
+	// The old email hears of it at once, with the new one masked and a way to stop it.
+	asked := w.mailer.to(w.email)
+	if len(asked) != 1 || !strings.Contains(asked[0].Subject, "is being changed") ||
+		!strings.Contains(asked[0].Body, "o***@elsewhere.test") || strings.Contains(asked[0].Body, fresh) ||
+		!strings.Contains(asked[0].Body, "/confirm-email#cancel=") {
+		t.Errorf("the old email is told the change was asked for: %+v", asked)
 	}
 	var email string
 	if err := w.pool.QueryRow(context.Background(), `SELECT email FROM users WHERE id = $1`, w.owner).Scan(&email); err != nil || email != w.email {
@@ -361,7 +385,8 @@ func TestRecoveryEmailChangeNeedsPasswordAndLink(t *testing.T) {
 		t.Errorf("the recovery email is the new one: %q %v", email, err)
 	}
 	told := w.mailer.all()
-	if len(told) != 1 || told[0].To != w.email || !strings.Contains(told[0].Subject, "recovery email was changed") || !strings.Contains(told[0].Body, fresh) {
+	if len(told) != 1 || told[0].To != w.email || !strings.HasSuffix(told[0].Subject, "was changed") ||
+		!strings.Contains(told[0].Body, "o***@elsewhere.test") || strings.Contains(told[0].Body, fresh) {
 		t.Errorf("the old email is told: %+v", told)
 	}
 	code, raw = other.send(http.MethodPost, "/api/auth/recovery-email/confirm", `{"token":"`+token+`"}`)
@@ -404,7 +429,7 @@ func TestRecoveryEmailMustNotBeOnTeamUpMail(t *testing.T) {
 			t.Errorf("%s: %d %s", typed, code, raw)
 		}
 	}
-	if code, body, raw := changeRecovery(w.browser, samEmail, logoutTestPassword); code != http.StatusConflict || fieldOf(body, "email") != "Somebody in this organization already uses that email." {
+	if code, body, raw := changeRecovery(w.browser, samEmail, logoutTestPassword); code != http.StatusConflict || fieldOf(body, "email") != "Somebody else already uses that email." {
 		t.Errorf("another person's email: %d %s", code, raw)
 	}
 	if code, body, raw := changeRecovery(w.browser, strings.ToUpper(w.email), logoutTestPassword); code != http.StatusBadRequest || fieldOf(body, "email") != "That is your recovery email already." {

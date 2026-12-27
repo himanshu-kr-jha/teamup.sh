@@ -40,7 +40,7 @@ func (f *fakeMailer) Send(_ context.Context, _ uuid.UUID, msg mail.Message) erro
 	return nil
 }
 
-func (f *fakeMailer) WelcomeMessage(orgName, name, email, temporaryPassword string) mail.Message {
+func (f *fakeMailer) WelcomeMessage(orgName, name, email, signIn, temporaryPassword string) mail.Message {
 	return mail.Message{To: email, Subject: "Welcome to " + orgName, Body: name + " " + temporaryPassword}
 }
 

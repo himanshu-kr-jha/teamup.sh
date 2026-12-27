@@ -360,7 +360,7 @@ func TestTurningOnSwitchesEverybody(t *testing.T) {
 		personal, work := w.email(p), w.address(p)
 		w.mustBeToldToUse(personal, work)
 		w.mustSignIn(work)
-		msg := w.mailer.waitFor(t, personal, "Sign in to "+orgName+" with "+work)
+		msg := w.mailer.waitFor(t, personal, "Sign in to "+orgName+" on TeamUp with "+work)
 		if !strings.Contains(msg.Body, work) || !strings.Contains(msg.Body, personal) {
 			t.Errorf("the notice says which address to use and where reset links go:\n%s", msg.Body)
 		}
@@ -389,7 +389,7 @@ func TestTurningOffMovesSignInBack(t *testing.T) {
 		if code, out := w.signIn(was, testsupport.SeedPassword); code != http.StatusUnauthorized || out["signInWith"] != nil {
 			t.Errorf("the work address no longer signs in: %d %v", code, out)
 		}
-		w.mailer.waitFor(t, personal, "Sign in to "+orgName+" with "+personal)
+		w.mailer.waitFor(t, personal, "Sign in to "+orgName+" on TeamUp with "+personal)
 		if n := w.switches(p, "mailboxes_off", was, personal); n != 1 {
 			t.Errorf("one audit row for %s: %d", personal, n)
 		}
@@ -408,7 +408,7 @@ func TestRenamingMovesSignIn(t *testing.T) {
 	w.mustSignIn(fresh)
 	w.mustBeToldToUse(old, fresh)
 	w.mustBeToldToUse(w.email(w.sam), fresh)
-	msg := w.mailer.waitFor(t, w.email(w.sam), "Sign in to "+orgName+" with "+fresh)
+	msg := w.mailer.waitFor(t, w.email(w.sam), "Sign in to "+orgName+" on TeamUp with "+fresh)
 	if !strings.Contains(msg.Body, old) {
 		t.Errorf("the notice says the old address still delivers:\n%s", msg.Body)
 	}
@@ -448,23 +448,51 @@ func TestWorkAddressNeverAnotherPersonsEmail(t *testing.T) {
 	far := testsupport.SeedOrg(t, w.pool)
 	testsupport.SeedUser(t, w.pool, far, "zed.zero@"+w.domainName, "member")
 
-	preview := w.must(http.StatusOK, w.mia, http.MethodPost, "/api/mail/admin/mailboxes/preview", nil)
-	got := map[string]string{}
-	for _, raw := range preview["people"].([]any) {
-		p := raw.(map[string]any)
-		got[p["userId"].(string)] = p["localPart"].(string)
+	proposed := func() (map[string]string, map[string]bool, []any) {
+		preview := w.must(http.StatusOK, w.mia, http.MethodPost, "/api/mail/admin/mailboxes/preview", nil)
+		got, needs := map[string]string{}, map[string]bool{}
+		for _, raw := range preview["people"].([]any) {
+			p := raw.(map[string]any)
+			got[p["userId"].(string)] = p["localPart"].(string)
+			needs[p["userId"].(string)] = p["needsRecovery"] == true
+		}
+		list, _ := preview["needs"].([]any)
+		return got, needs, list
 	}
+	got, needs, list := proposed()
 	if got[w.sam.String()] != "nina.nash" || got[nina.String()] != "nina.nash2" {
 		t.Fatalf("Sam keeps his own address, Nina is numbered past it: %v", got)
+	}
+	// His email is on TeamUp Mail, so it is no way back in: turning on waits
+	// for an outside one (owner decision, 27 December 2026).
+	found := false
+	for _, n := range list {
+		found = found || n == NeedRecovery("Sam Staff")
+	}
+	if !needs[w.sam.String()] || needs[nina.String()] || !found {
+		t.Errorf("Sam needs an outside recovery email, and only he: %v %v", needs, list)
+	}
+	code, out := w.call(w.mia, http.MethodPost, "/api/mail/admin/mailboxes/turn-on", map[string]any{"overrides": []any{}})
+	if code != http.StatusBadRequest || !strings.Contains(out["error"].(string), NeedRecovery("Sam Staff")) {
+		t.Fatalf("turning on waits for Sam: %d %v", code, out)
+	}
+	// Sam gives an outside one, as confirming its link leaves it: his old
+	// email is kept, naming the new one, and he still keeps nina.nash.
+	w.setEmail(w.sam, "sam-"+uuid.NewString()[:6]+"@personal.test")
+	if _, err := w.pool.Exec(w.ctx(), `INSERT INTO previous_sign_in_emails (user_id, email, until) VALUES ($1, $2, NOW() + INTERVAL '30 days')`,
+		w.sam, "nina.nash@"+w.domainName); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ = proposed(); got[w.sam.String()] != "nina.nash" || got[nina.String()] != "nina.nash2" {
+		t.Fatalf("Sam still keeps it once his email is outside: %v", got)
 	}
 	w.turnOn()
 	if a := w.address(w.sam); a != "nina.nash@"+w.domainName {
 		t.Errorf("Sam's work address: %s", a)
 	}
-	// Sam's work address and personal email are one address, which signs in.
 	w.mustSignIn("nina.nash@" + w.domainName)
 
-	code, out := w.as(w.org.OwnerID, http.MethodPost, "/api/mail/new-member-address", map[string]string{"name": "Zed Zero"})
+	code, out = w.as(w.org.OwnerID, http.MethodPost, "/api/mail/new-member-address", map[string]string{"name": "Zed Zero"})
 	if code != http.StatusOK || out["localPart"] != "zed.zero2" {
 		t.Errorf("the other organization's person's email is never proposed: %d %v", code, out)
 	}

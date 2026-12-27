@@ -86,7 +86,7 @@ test.describe('welcome email', () => {
 
     const email = `newbie-${Date.now()}@e2e.test`;
     await addMember(olivia.page, 'Nell Newbie', email);
-    await expect(olivia.page.getByRole('dialog').getByText(`Sent to ${email}`)).toBeVisible();
+    await expect(olivia.page.getByRole('dialog').getByText(`was emailed, at ${email}`)).toBeVisible();
     const shown = await olivia.page.getByLabel('Temporary password').inputValue();
     await olivia.page.getByRole('button', { name: 'Done' }).click();
 
@@ -119,7 +119,7 @@ test.describe('welcome email', () => {
     const email = `unlucky-${Date.now()}@e2e.test`;
     await addMember(olivia.page, 'Una Unlucky', email);
     const dialog = olivia.page.getByRole('dialog');
-    await expect(dialog.getByText(`Pass these on to ${email}`)).toBeVisible();
+    await expect(dialog.getByText(`They sign in with ${email}`)).toBeVisible();
     await expect(dialog.getByRole('status')).toContainText('The email could not be sent: could not connect to the mail server');
     expect((await dialog.getByLabel('Temporary password').inputValue()).length).toBeGreaterThanOrEqual(16);
     expect(await inbox(email)).toHaveLength(0);
