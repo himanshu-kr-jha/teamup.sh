@@ -30,6 +30,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	h := NewHandler(service)
 
 	rg.GET("/tasks", h.ListTasks)
+	rg.GET("/tasks/find", h.FindTasks)
 	rg.GET("/tasks/managed-teams", h.ManagedTeams)
 	rg.GET("/tasks/assignable-users", h.AssignableUsers)
 	rg.GET("/tasks/dashboard", h.Dashboard)
