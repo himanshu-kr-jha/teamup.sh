@@ -8,6 +8,8 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: teamup-postgres
+    # As in production (docker-compose.prod.yml): no JIT compilation.
+    command: ["postgres", "-c", "jit=off"]
     environment:
       POSTGRES_USER: teamup
       POSTGRES_PASSWORD: teamup

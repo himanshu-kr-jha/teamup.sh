@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RichText } from '@/shared/richText/RichText';
 import { PERMS, can } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
@@ -138,7 +139,7 @@ export function EventDialog({
               </p>
             )}
             {item.details && (
-              <p className="whitespace-pre-wrap break-anywhere rounded-md bg-muted/50 p-2 text-foreground">{item.details}</p>
+              <RichText text={item.details} flavor="markdown" className="rounded-md bg-muted/50 p-2 text-foreground" />
             )}
             {extendedText(item) && (
               <p className="flex items-center gap-2 font-medium text-foreground">

@@ -1,4 +1,5 @@
 import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { previewText } from '@/shared/richText/format';
 import { Search, Funnel, EllipsisVertical, Calendar, Lock, UserRound, Eye, Loader2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
@@ -858,7 +859,7 @@ function TaskCard({
         </p>
       )}
 
-      {task.description && <p className="mb-2 line-clamp-2 break-anywhere text-sm text-muted-foreground md:mb-3">{task.description}</p>}
+      {task.description && <p className="mb-2 line-clamp-2 break-anywhere text-sm text-muted-foreground md:mb-3">{previewText(task.description)}</p>}
 
       <div className={cn('flex flex-wrap items-center gap-2', hasFooter ? 'mb-2 md:mb-3' : '')}>
         {/* Why it is yours comes first, before anything about the task itself. */}

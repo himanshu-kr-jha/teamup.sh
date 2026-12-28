@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MARKDOWN_HINT, MarkdownPreview } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -94,7 +95,17 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
 
       <div className="space-y-2">
         <Label htmlFor="taskDescription">Description (optional)</Label>
-        <Textarea id="taskDescription" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
+        <Textarea
+          id="taskDescription"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={3}
+          aria-describedby="taskDescriptionHint"
+        />
+        <p id="taskDescriptionHint" className="text-xs text-muted-foreground">
+          {MARKDOWN_HINT}
+        </p>
+        <MarkdownPreview text={description} />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

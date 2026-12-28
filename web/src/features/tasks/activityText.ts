@@ -62,6 +62,7 @@ export function activityLine(a: ActivityFacts, nameOf: (userId: string) => strin
         return raw;
     }
   };
+  if (a.field === 'created') return { verb: 'created it' };
   if (a.field === 'comment') return { verb: 'commented', to: a.newValue || undefined };
   if (a.field === 'position') return { verb: 'moved it on the board' };
   // Stored as the old key and "Photon as PHO-31".

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RichText } from '@/shared/richText/RichText';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, X } from 'lucide-react';
@@ -128,7 +129,7 @@ function RequestSummary({ request: r, today, decided = false }: { request: Leave
           </span>
         )}
       </div>
-      {r.note && <p className="break-anywhere text-sm text-muted-foreground">{r.note}</p>}
+      {r.note && <RichText text={r.note} flavor="markdown" className="text-sm text-muted-foreground" />}
       {decision && (
         <p className={cn('break-anywhere text-xs', r.status === 'rejected' ? 'text-red-700 dark:text-red-400' : 'text-muted-foreground')}>
           {decision}

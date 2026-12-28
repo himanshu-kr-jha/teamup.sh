@@ -155,6 +155,9 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	poolCfg.MaxConns = 6
 	// Tests send values exactly as the server does.
 	poolCfg.AfterConnect = pgtypes.AfterConnect(poolCfg.AfterConnect)
+	// And plan queries as the server does, which turns JIT off on every
+	// connection (cmd/teamup/pool.go).
+	poolCfg.ConnConfig.RuntimeParams["jit"] = "off"
 
 	p, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {

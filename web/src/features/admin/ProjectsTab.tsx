@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { MarkdownPreview, RichText } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Check, FolderGit2, KeyRound, Pencil, Plus } from 'lucide-react';
 import { AccessLogCard, MyProjectAccess, PendingAccessRequests, ProjectAccessDialog } from './ProjectAccess';
@@ -86,7 +87,7 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                       <span className="break-anywhere">{p.name}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{p.key}</span>
                     </h3>
-                    {p.description && <p className="break-anywhere text-sm text-muted-foreground">{p.description}</p>}
+                    {p.description && <RichText text={p.description} flavor="markdown" className="text-sm text-muted-foreground" />}
                     <p className="text-xs text-muted-foreground">
                       {p.openTasks === 1 ? '1 open task' : `${p.openTasks} open tasks`}
                     </p>
@@ -214,6 +215,7 @@ function ProjectDialog({
       <div className="space-y-2">
         <Label htmlFor="projectDescription">Description (optional)</Label>
         <Textarea id="projectDescription" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <MarkdownPreview text={description} />
       </div>
     </FormDialog>
   );

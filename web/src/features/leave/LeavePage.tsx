@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { RichText } from '@/shared/richText/RichText';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, RotateCcwClock, Inbox, Pencil, Plus, Trash, Undo2 } from 'lucide-react';
@@ -338,7 +339,7 @@ function LeaveSection({
                     )}
                     {details && <span className="text-xs text-muted-foreground">{details}</span>}
                   </div>
-                  {l.note && <p className="break-anywhere text-sm text-muted-foreground">{l.note}</p>}
+                  {l.note && <RichText text={l.note} flavor="markdown" className="text-sm text-muted-foreground" />}
                   {decision && (
                     <p
                       className={cn(

@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { LinkedText } from '@/shared/components/LinkedText';
+import { RichText, MarkdownPreview, MARKDOWN_HINT } from '@/shared/richText/RichText';
+import { previewText } from '@/shared/richText/format';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Calendar, MessageSquare, EllipsisVertical, UserPlus, RotateCcwClock, Paperclip, Plus, HardDrive, Upload } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
@@ -188,7 +189,6 @@ function TaskDetailView() {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['task-activities', taskId] });
-      setEditing(false);
     },
     onError: (err) => toast.error(apiErrorMessage(err, 'Could not update that task.')),
   });
@@ -372,10 +372,15 @@ function TaskDetailView() {
                         autoFocus
                         // Commit on blur or Enter: firing per keystroke saved
                         // the first character and closed the editor mid-word.
+                        data-task-edit
+                        aria-label="Title"
                         onBlur={(e) => {
                           const value = e.target.value.trim();
-                          if (value && value !== task.title) updateTaskMutation.mutate({ title: value });
-                          else setEditing(false);
+                          // Moving on to the description is still editing.
+                          const leaving = !stillEditing(e.relatedTarget);
+                          if (value && value !== task.title) {
+                            updateTaskMutation.mutate({ title: value }, { onSuccess: () => leaving && setEditing(false) });
+                          } else if (leaving) setEditing(false);
                         }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') e.currentTarget.blur();
@@ -429,21 +434,18 @@ function TaskDetailView() {
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Description</label>
                   {editing ? (
-                    <Textarea
-                      defaultValue={task.description}
-                      rows={6}
-                      onBlur={(e) => {
-                        if (e.target.value !== task.description) {
-                          updateTaskMutation.mutate({ description: e.target.value });
-                        } else {
-                          setEditing(false);
-                        }
+                    <DescriptionEditor
+                      initial={task.description ?? ''}
+                      onDone={(value, leaving) => {
+                        if (value !== (task.description ?? '')) {
+                          updateTaskMutation.mutate({ description: value }, { onSuccess: () => leaving && setEditing(false) });
+                        } else if (leaving) setEditing(false);
                       }}
                     />
+                  ) : task.description ? (
+                    <RichText text={task.description} flavor="markdown" className="text-sm leading-relaxed" data-testid="task-description" />
                   ) : (
-                    <div className="prose prose-sm max-w-none whitespace-pre-wrap break-anywhere">
-                      {task.description ? <LinkedText text={task.description} /> : <span className="text-muted-foreground">No description</span>}
-                    </div>
+                    <p className="text-sm text-muted-foreground">No description</p>
                   )}
                 </div>
 
@@ -945,7 +947,7 @@ function CommentList({ taskId }: { taskId: string }) {
             </p>
             {comment.content && (
               <div className="text-sm">
-                <MessageText content={comment.content} isOwn={false} />
+                <MessageText content={comment.content} isOwn={false} flavor="markdown" />
               </div>
             )}
             {comment.attachments?.length > 0 && (
@@ -1023,15 +1025,15 @@ function ActivityList({ taskId }: { taskId: string }) {
                     return (
                       <>
                         {line.verb}
-                        {line.to ? <span className="text-muted-foreground">: {shorten(line.to)}</span> : null}
+                        {line.to ? <span className="text-muted-foreground">: {shorten(previewText(line.to))}</span> : null}
                       </>
                     );
                   }
                   return (
                     <>
                       {line.verb}
-                      {line.from ? <> from <span className="text-muted-foreground">{shorten(line.from)}</span></> : null}
-                      {line.to ? <> to <span className="text-muted-foreground">{shorten(line.to)}</span></> : null}
+                      {line.from ? <> from <span className="text-muted-foreground">{shorten(written(a.field, line.from))}</span></> : null}
+                      {line.to ? <> to <span className="text-muted-foreground">{shorten(written(a.field, line.to))}</span></> : null}
                     </>
                   );
                 })()
@@ -1197,9 +1199,11 @@ function BlockedOnPanel({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 className={cn('text-sm font-semibold', DANGER_TEXT)}>Blocked on</h2>
-          <p className={cn('whitespace-pre-wrap break-anywhere text-sm', !note && 'text-muted-foreground')}>
-            {note || 'No reason given'}
-          </p>
+          {note ? (
+            <RichText text={note} flavor="markdown" className="text-sm" />
+          ) : (
+            <p className="text-sm text-muted-foreground">No reason given</p>
+          )}
           {blockedOn?.user && <p className="text-sm text-muted-foreground">Waiting on {blockedOn.user.name}</p>}
           {blockedOn?.task && (
             <p className="break-anywhere text-sm text-muted-foreground">
@@ -1277,4 +1281,36 @@ function DueDateField({
       )}
     </div>
   );
+}
+
+/** Whether focus is going to another of the task's fields being edited, so editing goes on. */
+function stillEditing(next: EventTarget | null): boolean {
+  return next instanceof HTMLElement && !!next.closest('[data-task-edit]');
+}
+
+/** A task's description being written: its Markdown as written, and below it how it will look. */
+function DescriptionEditor({ initial, onDone }: { initial: string; onDone: (value: string, leaving: boolean) => void }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <div className="space-y-2">
+      <Textarea
+        data-task-edit
+        aria-label="Description"
+        aria-describedby="task-description-hint"
+        value={value}
+        rows={6}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={(e) => onDone(value, !stillEditing(e.relatedTarget))}
+      />
+      <p id="task-description-hint" className="text-xs text-muted-foreground">
+        {MARKDOWN_HINT}
+      </p>
+      <MarkdownPreview text={value} />
+    </div>
+  );
+}
+
+/** A value from a task's history as words: what people write in Markdown without its marks. */
+function written(field: string, value: string): string {
+  return field === 'description' || field === 'blockedOn' ? previewText(value) : value;
 }

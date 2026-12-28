@@ -1,3 +1,4 @@
+import { plainText } from '@/shared/richText/format';
 import type { MeetingChatFile, MeetingChatMessage } from '@/shared/api/client';
 import { humanSize } from '@/features/files/size';
 
@@ -109,7 +110,7 @@ const isPicture = (f: MeetingChatFile) => f.contentType.startsWith('image/');
  * the chat is closed: its words, or what it sent when it is only files.
  */
 export function previewText(m: MeetingChatMessage): string {
-  if (m.content) return m.content;
+  if (m.content) return plainText(m.content);
   const all = m.files ?? [];
   if (all.length === 0) return '';
   const files = all.filter((f) => !f.removed);
