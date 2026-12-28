@@ -146,3 +146,66 @@ func TestServerConnectionsEncodeIDsNatively(t *testing.T) {
 		t.Fatalf("PostgreSQL saw %d ids, want %d", n, len(list))
 	}
 }
+
+// PostgreSQL compiles a query to machine code once its estimated cost passes
+// jit_above_cost, and JIT is on by default in the image production runs. The
+// conversation list and the message search cross that line once an
+// organization has about 800 conversations, and every call then paid 20 ms of
+// compiling when idle and about 200 ms under load (load test, 28 Dec 2026).
+// TeamUp runs no query that JIT helps, so every server connection turns it
+// off, whatever the server's own default is. The test server keeps the
+// default (on), so this proves the connection does it.
+func TestServerConnectionsRunWithoutJIT(t *testing.T) {
+	dsn := os.Getenv(testsupport.EnvDatabaseURL)
+	if dsn == "" {
+		t.Skipf("%s not set", testsupport.EnvDatabaseURL)
+	}
+	cfg, err := databasePoolConfig(dsn, 2)
+	if err != nil {
+		t.Fatalf("build pool config: %v", err)
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+
+	// Every connection, not just the first: hold both at once.
+	var conns []*pgxpool.Conn
+	for range 2 {
+		c, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
+		}
+		conns = append(conns, c)
+	}
+	for i, c := range conns {
+		var jit string
+		if err := c.QueryRow(ctx, `SHOW jit`).Scan(&jit); err != nil {
+			t.Fatalf("show jit: %v", err)
+		}
+		if jit != "off" {
+			t.Errorf("connection %d runs with jit=%s; want off", i, jit)
+		}
+		c.Release()
+	}
+}
+
+// Somebody who writes jit into the DSN has decided, as with pool_max_conns.
+func TestJITInTheDSNWins(t *testing.T) {
+	cfg, err := databasePoolConfig(testDSN+"&jit=on", 0)
+	if err != nil {
+		t.Fatalf("build pool config: %v", err)
+	}
+	if got := cfg.ConnConfig.RuntimeParams["jit"]; got != "on" {
+		t.Errorf("jit runtime parameter: got %q want the on the DSN asked for", got)
+	}
+	cfg, err = databasePoolConfig(testDSN, 0)
+	if err != nil {
+		t.Fatalf("build pool config: %v", err)
+	}
+	if got := cfg.ConnConfig.RuntimeParams["jit"]; got != "off" {
+		t.Errorf("jit runtime parameter: got %q want off by default", got)
+	}
+}

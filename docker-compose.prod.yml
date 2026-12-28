@@ -22,6 +22,13 @@ services:
     image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    # JIT compilation off. It is on by default and compiles any query whose
+    # estimated cost passes jit_above_cost; the conversation list and the
+    # message search pass it once an organization has about 800 conversations,
+    # and each call then spent 20 to 200 ms compiling for a 1 ms query (load
+    # test, 28 Dec 2026). The server also turns it off on its own connections
+    # (cmd/teamup/pool.go); this covers psql sessions and anything else.
+    command: ["postgres", "-c", "jit=off"]
     environment:
       POSTGRES_USER: teamup
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

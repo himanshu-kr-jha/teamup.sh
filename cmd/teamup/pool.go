@@ -122,6 +122,19 @@ func databasePoolConfig(dsn string, maxConns int) (*pgxpool.Config, error) {
 	if cfg.MaxConnIdleTime == 0 {
 		cfg.MaxConnIdleTime = 30 * time.Minute
 	}
+	// JIT compilation off, on every connection, unless the DSN says otherwise.
+	// PostgreSQL turns it on by default and compiles any query whose estimated
+	// cost passes jit_above_cost. The conversation list and the message search
+	// cross that line once an organization has about 800 conversations, and
+	// each call then spent 20 ms compiling when idle and about 200 ms under
+	// load (load test, 28 Dec 2026), for queries that run in a millisecond.
+	// Set here rather than only on the server, so it holds for any PostgreSQL
+	// the server is pointed at (a managed one, the Helm chart's external one)
+	// without needing to own the database. docker-compose.prod.yml also starts
+	// PostgreSQL with jit=off, for psql sessions and anything else connecting.
+	if _, set := cfg.ConnConfig.RuntimeParams["jit"]; !set {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
 	// Ids are sent to PostgreSQL as bytes, not formatted as text and parsed
 	// back, which made lists of ids the largest single cost of the server.
 	cfg.AfterConnect = pgtypes.AfterConnect(cfg.AfterConnect)
