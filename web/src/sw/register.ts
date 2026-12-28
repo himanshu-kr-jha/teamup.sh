@@ -30,20 +30,67 @@ export function subscribeToUpdate(listener: () => void) {
 
 export const isUpdateReady = () => updateReady;
 
+/**
+ * Has the browser look again at whether the waiting worker may take over.
+ *
+ * A waiting worker that has called skipWaiting() takes over once the old worker
+ * has nothing to do: Chrome stops the old one as soon as it is idle, then
+ * activates the new one. If another tab sends a request just as the old worker
+ * stops, Chrome starts the old worker again to answer it, and does not try
+ * again: the new worker stays waiting until the old one has sat idle long
+ * enough to be stopped. A tab that keeps asking the server things puts that
+ * off, and in a browser driven by tests it never came (CI, 26 and 27 December
+ * 2026; reproduced by hand with one tab fetching while another pressed Reload,
+ * still waiting after 70 seconds). Asking the worker to skip waiting again
+ * changes nothing, as Chrome only acts on the first ask of a worker.
+ *
+ * Chrome looks again whenever a page in the worker's scope is opened, including
+ * in a frame. So this opens one, out of sight: an address the worker passes to
+ * the network (it never answers /api/ with the app), small and public, so that
+ * nothing loads in it but a few bytes.
+ */
+function nudgeActivation() {
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  const done = () => frame.remove();
+  frame.addEventListener('load', done, { once: true });
+  frame.addEventListener('error', done, { once: true });
+  window.setTimeout(done, 10_000);
+  frame.src = '/api/branding';
+  document.body.appendChild(frame);
+}
+
 /** Moves this tab to the new version. Other tabs stay as they are until they reload for themselves. */
 export function applyUpdate() {
-  const waiting = registration?.waiting;
-  if (!waiting) {
-    // Another tab has already let it take over, so all this one needs is to reload.
-    window.location.reload();
-    return;
-  }
-  // Not controllerchange: a page opened before the first worker installed has no
-  // controller, and never hears it.
-  waiting.addEventListener('statechange', () => {
-    if (waiting.state === 'activated') window.location.reload();
-  });
-  waiting.postMessage({ type: 'SKIP_WAITING' });
+  // Checked again each second for a while, against whichever worker is waiting
+  // then: one can be replaced by a newer one between the offer and the press.
+  let tries = 0;
+  let watched: ServiceWorker | undefined;
+  const ask = async () => {
+    const current = (await navigator.serviceWorker.getRegistration().catch(() => undefined)) ?? registration;
+    const waiting = current?.waiting;
+    if (!waiting) {
+      // Another tab, or the last ask, has already let it take over: all this one needs is to reload.
+      window.location.reload();
+      return;
+    }
+    if (waiting !== watched) {
+      watched = waiting;
+      // Not controllerchange: a page opened before the first worker installed has no
+      // controller, and never hears it.
+      waiting.addEventListener('statechange', () => {
+        if (waiting.state === 'activated') window.location.reload();
+      });
+    }
+    waiting.postMessage({ type: 'SKIP_WAITING' });
+    // Still waiting a second after it was asked: the race above, most likely.
+    if (tries > 0) nudgeActivation();
+    tries += 1;
+    if (tries < 10) window.setTimeout(() => void ask(), 1000);
+  };
+  void ask();
 }
 
 async function register() {
