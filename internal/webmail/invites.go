@@ -496,9 +496,11 @@ func (s *Service) takeCancel(ctx context.Context, user uuid.UUID, inv *Invitatio
 
 // takeReply hands a guest's answer, arrived in the organizer's own mailbox,
 // to the calls service: only from a sender the engine vouches for, who is
-// the attendee answering.
+// the attendee answering. An answer to one occurrence (a RECURRENCE-ID) is
+// not taken: TeamUp keeps one answer for a whole series, and one occurrence's
+// is not it.
 func (s *Service) takeReply(ctx context.Context, d *mailbox.Delivered, user uuid.UUID, addresses []string, e *mailhost.Email, inv *Invitation) error {
-	if s.guestReplies == nil || len(e.From) == 0 || !isOneOf(inv.Organizer.Address, addresses) || !senderVerified(e, s.mailHost) {
+	if s.guestReplies == nil || len(e.From) == 0 || !isOneOf(inv.Organizer.Address, addresses) || !senderVerified(e, s.mailHost) || inv.RecurrenceID != nil {
 		return nil
 	}
 	from := strings.ToLower(strings.TrimSpace(e.From[0].Email))

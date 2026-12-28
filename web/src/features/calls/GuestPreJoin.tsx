@@ -24,7 +24,7 @@ import {
 } from './PreJoinScreen';
 import { rememberName, rememberedName, saveJoin, savedJoin } from './guestSession';
 import { RecordingConsent } from './Recording';
-import { consentLine, countdown, invitedLine, zoneName, type Countdown } from './guestWaiting';
+import { consentLine, countdown, invitedItems, zoneName, type Countdown } from './guestWaiting';
 
 /** What a guest goes into the meeting with. */
 export type JoinedGuest = {
@@ -357,7 +357,7 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
     meeting.state === 'open' ? { text: 'In progress', tone: 'open' } : countdown(meeting.startsAt, now);
   const invited = meeting.invited ?? [];
   const present = meeting.present ?? [];
-  const line = invitedLine(
+  const items = invitedItems(
     invited.map((p) => p.name),
     meeting.invitedMore ?? 0,
     meeting.guestsInvited ?? 0
@@ -430,28 +430,20 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
             </span>
           </Row>
         )}
-        {line && (
+        {items.length > 0 && (
           <Row icon={Users} label="Invited" faces>
-            <span className="flex items-center gap-2">
+            <div className="flex items-start gap-2">
               <Faces names={invited.map((p) => p.name)} />
-              <span className="min-w-0" data-testid="guest-invited">
-                {line}
-              </span>
-            </span>
+              <PeopleList items={items} testId="guest-invited" />
+            </div>
           </Row>
         )}
         {meeting.state === 'open' && present.length > 0 && (
           <Row icon={Users} label="In the meeting now" faces>
-            <span className="flex items-center gap-2">
+            <div className="flex items-start gap-2">
               <Faces names={present.map((p) => p.name)} />
-              <span className="min-w-0" data-testid="guest-present">
-                {invitedLine(
-                  present.map((p) => p.name),
-                  0,
-                  0
-                )}
-              </span>
-            </span>
+              <PeopleList items={invitedItems(present.map((p) => p.name), 0, 0)} testId="guest-present" />
+            </div>
           </Row>
         )}
       </dl>
@@ -483,6 +475,17 @@ export function GuestConsent({ notes, recording, className }: { notes: boolean; 
       <FileText className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span>{consent}</span>
     </p>
+  );
+}
+
+/** People one to a line, so a name with a comma in it reads as one person. */
+function PeopleList({ items, testId }: { items: string[]; testId: string }) {
+  return (
+    <ul className="min-w-0 break-anywhere pt-1" data-testid={testId}>
+      {items.map((item, i) => (
+        <li key={`${i}-${item}`}>{item}</li>
+      ))}
+    </ul>
   );
 }
 

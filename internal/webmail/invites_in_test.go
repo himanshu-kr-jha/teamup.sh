@@ -296,6 +296,48 @@ func TestAcceptSendsReplyFromOwnAddress(t *testing.T) {
 	}
 }
 
+// A TeamUp meeting's invitation lists everybody taking part, with their
+// answers (.scratch/mail/spec.md, "Invitations list everyone"): the reader's
+// own line is the one taken, whatever its place, so the organizer's ACCEPTED
+// and another guest's DECLINED are nobody's answer here, and answering names
+// the reader alone.
+func TestATeamUpInvitationListingEveryoneIsTakenForItsReader(t *testing.T) {
+	w := newWorld(t)
+	cal := calendar.NewService(w.pool)
+	uid := uuid.NewString() + "@teamup.example"
+	e := w.fromRavi(w.asha, "teamup-request.ics", sent{uid: uid})
+	items := w.mailItems(cal, w.asha)
+	if len(items) != 1 || items[0].InviteState != "Invited" || items[0].Title != "Quarterly review with Northwind" {
+		t.Fatalf("one invitation, not yet answered: %+v", items)
+	}
+	var attendee string
+	if err := w.pool.QueryRow(w.ctx(), `SELECT attendee FROM mail_calendar_invites WHERE user_id = $1 AND ical_uid = $2`, w.asha, uid).Scan(&attendee); err != nil ||
+		!strings.EqualFold(attendee, w.address(w.asha)) {
+		t.Errorf("the invitation is Asha's: %q %v", attendee, err)
+	}
+	card := w.card(w.asha, e)
+	if card == nil || card.State != "invited" || !card.CanAnswer || card.Organizer.Address != w.address(w.ravi) {
+		t.Errorf("the card: %+v", card)
+	}
+
+	var answered InviteCard
+	w.must(http.StatusOK, w.asha, http.MethodPost, "/api/mail/invites/"+items[0].InviteID.String()+"/answer",
+		map[string]string{"response": "tentative"}, &answered)
+	if answered.State != "tentative" {
+		t.Errorf("the answer: %+v", answered)
+	}
+	reply := w.arrived(w.ravi, "Tentative: Quarterly review with Northwind")
+	_, ics := mailtest.CalendarPart(t, w.rawOf(w.ravi, reply))
+	parsed, err := ical.NewDecoder(strings.NewReader(ics)).Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	atts := parsed.Events()[0].Props.Values(ical.PropAttendee)
+	if len(atts) != 1 || !strings.EqualFold(atts[0].Value, "mailto:"+w.address(w.asha)) || atts[0].Params.Get(ical.ParamParticipationStatus) != "TENTATIVE" {
+		t.Errorf("the reply names Asha alone: %+v", atts)
+	}
+}
+
 // MC-2: a REQUEST with a higher SEQUENCE moves the event; the card of the
 // older message says a newer version came, the newer one that it changed
 // the invitation and cleared the answer given to the old time.

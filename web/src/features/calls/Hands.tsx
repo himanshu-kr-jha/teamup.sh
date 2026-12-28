@@ -311,6 +311,8 @@ export function HandsProvider({ callId, asGuest = false, children }: { callId: s
   useEffect(() => {
     if (upAt === undefined || asGuest) return;
     const timer = setInterval(() => {
+      // Out of the room (left, or between connections), there is no hand to refresh.
+      if (room.state !== ConnectionState.Connected) return;
       void callsApi
         .setHand(callId, true, { refresh: true })
         .then((res) => {
@@ -323,7 +325,7 @@ export function HandsProvider({ callId, asGuest = false, children }: { callId: s
         });
     }, PROOF_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [upAt, asGuest, callId, keep]);
+  }, [upAt, asGuest, callId, keep, room]);
 
   const value = useMemo<HandsValue>(
     () => ({

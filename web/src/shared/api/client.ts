@@ -735,6 +735,11 @@ export interface GuestLink {
   mailConfigured: boolean;
   /** For a recurring meeting, whose link and invitations are for every meeting in it: "Every Tuesday". */
   repeats?: string;
+  /**
+   * Hide guest list: each guest's invitation names only the organizer and that
+   * guest, and guests see nobody else invited. Off, everybody is listed.
+   */
+  hideGuestList: boolean;
 }
 
 export interface GuestMeeting {
@@ -931,6 +936,8 @@ export const callsApi = {
   inviteGuests: (id: string, emails: string[]) =>
     api.post<GuestLink>(`/calls/${id}/guest-invites`, { emails, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   removeGuestInvite: (id: string, email: string) => api.delete<GuestLink>(`/calls/${id}/guest-invites`, { params: { email } }),
+  /** Hides the guest list from the guests, or shows it again; a recurring meeting's is the series'. */
+  setGuestListHidden: (id: string, hidden: boolean) => api.put<GuestLink>(`/calls/${id}/guest-list`, { hidden }),
   list: (params?: { status?: string; channelId?: string }) => getList('/calls', 'calls', params),
   create: (data: { title?: string; channelId?: string; callType: 'video' | 'audio'; invitees?: string[]; takeNotes?: boolean }) =>
     api.post<{ id: string; roomName: string }>('/calls', data),
@@ -1052,6 +1059,11 @@ export interface MeetingBody {
   timeZone?: string;
   /** For an occurrence of a recurring meeting: which of them the edit is for. */
   scope?: SeriesScope;
+  /**
+   * An edit's Hide guest list, saved before the guests are told of the rest of
+   * it; for an occurrence of a series, the series' choice whatever the scope.
+   */
+  hideGuestList?: boolean;
 }
 
 export interface MeetingConflict {

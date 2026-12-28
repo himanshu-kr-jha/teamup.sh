@@ -261,7 +261,7 @@ test.describe('guests', () => {
         await expect(look.page.getByTestId('guest-zone')).toHaveText(zone);
         await expect(look.page.getByTestId('guest-consent')).toHaveText(/^By joining you agree that this meeting is transcribed\./);
         await expect(look.page.getByText('Olivia Owner', { exact: true })).toBeVisible();
-        await expect(look.page.getByTestId('guest-invited')).toHaveText('Alice Archer, Pat Platform and 2 guests');
+        await expect(look.page.getByTestId('guest-invited').locator('li')).toHaveText(['Alice Archer', 'Pat Platform', '2 guests']);
         await expect(look.page.getByText(/northwind\.test/)).toHaveCount(0);
         await expect(look.page.getByRole('button', { name: 'Join when it starts' })).toBeDisabled();
         // Nothing runs off the side of a phone.

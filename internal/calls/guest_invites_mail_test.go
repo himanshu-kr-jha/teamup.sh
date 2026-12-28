@@ -188,6 +188,13 @@ func (w *mailWorld) reply(t *testing.T, organizer uuid.UUID, from, uid, partstat
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.replyWith(t, organizer, from, ics)
+}
+
+// replyWith delivers a REPLY whose calendar is ics, as reply does.
+func (w *mailWorld) replyWith(t *testing.T, organizer uuid.UUID, from, ics string) {
+	t.Helper()
+	to := w.address(t, organizer)
 	subject := "Declined: meeting " + mailtest.Name()
 	var id string
 	if guest := w.mailboxOf(t, from); guest != "" {

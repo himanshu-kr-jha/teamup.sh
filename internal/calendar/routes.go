@@ -330,6 +330,9 @@ func (h *Handler) UpdateMeeting(c *gin.Context) {
 		// Repeat its new rule for following or all.
 		Scope  string  `json:"scope"`
 		Repeat *Repeat `json:"repeat"`
+		// HideGuestList hides the guest list from the guests, or shows it
+		// again, saved before they are told of the rest of the edit.
+		HideGuestList *bool `json:"hideGuestList"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		refuse(c, "invalid request")
@@ -341,7 +344,7 @@ func (h *Handler) UpdateMeeting(c *gin.Context) {
 		refuse(c, "startsAt and endsAt must be RFC 3339 times")
 		return
 	}
-	patch := MeetingPatch{Title: req.Title, StartsAt: start, EndsAt: end, Scope: req.Scope, Repeat: req.Repeat}
+	patch := MeetingPatch{Title: req.Title, StartsAt: start, EndsAt: end, Scope: req.Scope, Repeat: req.Repeat, HideGuestList: req.HideGuestList}
 	if req.InviteeIDs != nil {
 		invitees, ok := parseIDs(*req.InviteeIDs)
 		if !ok {
