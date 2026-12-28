@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AxiosError } from 'axios';
+import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GuestLink } from '@/shared/api/client';
 import { useToastStore } from '@/shared/hooks/useToast';
@@ -122,7 +122,10 @@ describe('Hide guest list in the meeting dialog', () => {
 
   it('says what went wrong when the change fails, and stays as it was', async () => {
     const el = await render(base);
-    setGuestListHidden.mockRejectedValue(new AxiosError('boom'));
+    const config = { headers: {} } as InternalAxiosRequestConfig;
+    setGuestListHidden.mockRejectedValue(
+      new AxiosError('boom', 'ERR_BAD_RESPONSE', config, undefined, { status: 500, statusText: '', data: {}, headers: {}, config })
+    );
     await act(async () => toggle(el)!.click());
     await settle();
     expect(toggle(el)!.getAttribute('aria-checked')).toBe('false');
