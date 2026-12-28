@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { Api } from './support/api';
 import { expect, test } from './support/fixtures';
-import { ensureMember } from './support/meetings';
+import { ensureMember, sql } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
 
 // Your own chat (owner, 27 Dec 2026): everybody has a chat with themselves,
@@ -129,5 +129,44 @@ test.describe('your own chat', () => {
     const subtitle = phone.page.getByText('Notes to yourself, files kept in Drive');
     expect(await subtitle.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await phone.page.screenshot({ path: `${SHOTS}/chat-phone.png` });
+  });
+  test('a reply in a thread of your own chat can be deleted after three minutes, as the chat itself can', async ({ as }) => {
+    const { person, id } = await newPerson();
+    const api = await Api.signIn(person.email, person.password);
+    const own = await api.post('/channels/direct', { userId: id });
+    const root = await api.post(`/channels/${own.id}/messages`, { content: 'packing list for the trip' });
+    const reply = await api.post(`/channels/${own.id}/messages`, { content: 'passport and charger', replyTo: root.id });
+    await api.dispose();
+    // Both written an hour ago: well past the three minutes.
+    sql(`UPDATE messages SET created_at = NOW() - interval '1 hour' WHERE id IN ('${root.id}', '${reply.id}')`);
+
+    const { page } = await as(person);
+    await page.goto(`/chat/${own.id}`);
+    const rootBubble = page.locator('[data-message-id]').filter({ hasText: 'packing list for the trip' }).first();
+    await expect(rootBubble).toBeVisible();
+
+    // In the chat itself: deleting is offered, rewriting is not.
+    await rootBubble.hover();
+    await rootBubble.getByRole('button', { name: 'Message actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+
+    // And the same in its thread.
+    await rootBubble.getByRole('button', { name: /^1 reply/ }).click();
+    const thread = page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: 'Thread', exact: true }) });
+    const replyBubble = thread.locator('[data-message-id]').filter({ hasText: 'passport and charger' });
+    await expect(replyBubble).toBeVisible();
+    await replyBubble.hover();
+    await replyBubble.getByRole('button', { name: 'Message actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
+    const del = page.getByRole('menuitem', { name: 'Delete', exact: true });
+    await expect(del).toBeEnabled();
+    await page.getByRole('menu').screenshot({ path: `${SHOTS}/thread-reply-menu.png` });
+    await del.click();
+    const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    if (await confirm.count()) await confirm.getByRole('button', { name: /^Delete/ }).click();
+    await expect(thread.getByText('passport and charger')).toHaveCount(0);
+    expect(sql(`SELECT deleted_at IS NOT NULL FROM messages WHERE id = '${reply.id}'`)).toBe('t');
   });
 });
