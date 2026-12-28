@@ -210,8 +210,8 @@ func dmarcFailed(e *mailhost.Email) bool {
 // fromOrganizer says the message comes from the invitation's organizer:
 // its From, or its Sender for a delegate, is the ORGANIZER, and the engine
 // vouches for the sender.
-func fromOrganizer(e *mailhost.Email, inv *Invitation) bool {
-	if inv.Organizer.Address == "" || !senderVerified(e) || dmarcFailed(e) {
+func fromOrganizer(e *mailhost.Email, inv *Invitation, host string) bool {
+	if inv.Organizer.Address == "" || !senderVerified(e, host) || dmarcFailed(e) {
 		return false
 	}
 	for _, list := range [][]mailhost.MailAddress{e.From, e.Sender} {
@@ -288,11 +288,11 @@ func (s *Service) takeInvitation(ctx context.Context, d *mailbox.Delivered, emai
 	}
 	switch inv.Method {
 	case MethodRequest:
-		if fromOrganizer(e, inv) {
+		if fromOrganizer(e, inv, s.mailHost) {
 			err = s.takeRequest(ctx, d, user, addresses, inv)
 		}
 	case MethodCancel:
-		if fromOrganizer(e, inv) {
+		if fromOrganizer(e, inv, s.mailHost) {
 			err = s.takeCancel(ctx, user, inv)
 		}
 	case MethodReply:
@@ -500,7 +500,7 @@ func (s *Service) takeCancel(ctx context.Context, user uuid.UUID, inv *Invitatio
 // not taken: TeamUp keeps one answer for a whole series, and one occurrence's
 // is not it.
 func (s *Service) takeReply(ctx context.Context, d *mailbox.Delivered, user uuid.UUID, addresses []string, e *mailhost.Email, inv *Invitation) error {
-	if s.guestReplies == nil || len(e.From) == 0 || !isOneOf(inv.Organizer.Address, addresses) || !senderVerified(e) || inv.RecurrenceID != nil {
+	if s.guestReplies == nil || len(e.From) == 0 || !isOneOf(inv.Organizer.Address, addresses) || !senderVerified(e, s.mailHost) || inv.RecurrenceID != nil {
 		return nil
 	}
 	from := strings.ToLower(strings.TrimSpace(e.From[0].Email))
@@ -558,7 +558,7 @@ func (s *Service) inviteCard(ctx context.Context, opened *mailbox.Opened, userID
 	if untrustedPlace(e, byRole) {
 		return card
 	}
-	if !fromOrganizer(e, inv) {
+	if !fromOrganizer(e, inv, s.mailHost) {
 		card.Unverified = true
 		card.Warning = SentenceUnverifiedInvite(inv.Organizer.Address)
 		return card

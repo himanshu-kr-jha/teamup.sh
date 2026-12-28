@@ -38,7 +38,8 @@ export function Header() {
       <div className="flex min-w-0 flex-1 items-center gap-4">
         {/* Below a large screen there is no sidebar to carry the name, and with
             the menu button gone this corner was simply empty. */}
-        <Link to="/chat" className="flex shrink-0 items-center lg:hidden" aria-label="Home">
+        {/* It gives up width before the controls do: a long name is cut short rather than running under them. */}
+        <Link to="/chat" className="flex min-w-0 shrink items-center lg:hidden" aria-label="Home">
           <BrandMark size="sm" />
         </Link>
         <SearchBox />

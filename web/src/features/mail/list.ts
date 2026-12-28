@@ -11,6 +11,12 @@ import type { MailInvite } from './invites';
 export interface Person {
   name?: string;
   address: string;
+  /** A sender the server knows as a colleague: their TeamUp picture, this server's own address for it. */
+  picture?: string;
+  /** A sender the server knows as the organization itself (noreply@, a shared inbox, a team address): shown with its logo. */
+  organization?: boolean;
+  /** The message claims an address the server knows (a colleague's, the organization's), but the mail server could not confirm it. */
+  unconfirmed?: boolean;
 }
 
 export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'archive' | 'junk' | 'trash';

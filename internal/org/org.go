@@ -339,6 +339,12 @@ func (s *Service) addTeams(ctx context.Context, orgID uuid.UUID, users []User) e
 // MaxJobTitle is how long a company role may be, in characters.
 const MaxJobTitle = 80
 
+// passwordCost is how hard a temporary password's hash is to work out:
+// bcrypt's default. The package's tests lower it (main_test.go), since they
+// make hundreds of people under the race detector, where each default hash
+// takes most of a second and the package ran into go test's ten minutes.
+var passwordCost = bcrypt.DefaultCost
+
 func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name, avatarURL, jobTitle *string) (*User, error) {
 	if name != nil {
 		tidy, err := tidyName(*name, MaxUserName)
@@ -1609,7 +1615,7 @@ func (s *Service) AddMemberAs(ctx context.Context, orgID uuid.UUID, name, email,
 	if err != nil {
 		return nil, "", fmt.Errorf("generate temporary password: %w", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, "", fmt.Errorf("hash temporary password: %w", err)
 	}
@@ -1696,7 +1702,7 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 	if err != nil {
 		return "", fmt.Errorf("generate temporary password: %w", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return "", fmt.Errorf("hash temporary password: %w", err)
 	}

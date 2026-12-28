@@ -17,6 +17,8 @@ import {
 } from './list';
 import { openDraft } from './composeOpen';
 import { mailError } from './readApi';
+import { SenderAvatar } from './SenderAvatar';
+import { rowSender } from './senders';
 
 /** How far a row is pulled before letting go archives it, as a share of its width, and at least this many pixels. */
 const SWIPE_SHARE = 0.35;
@@ -159,6 +161,7 @@ function Row({
             {dot.shown && <span className="h-2.5 w-2.5 rounded-full bg-primary" data-testid="mail-unread-dot" />}
           </span>
           {dot.shown && <span className="sr-only">{dot.spoken}. </span>}
+          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-9 w-9" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
               <span className={cn('min-w-0 flex-1 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-foreground/90')}>
@@ -192,6 +195,7 @@ function RowSkeleton() {
   return (
     <li className="flex gap-2.5 border-b border-border px-3 py-3" aria-hidden="true">
       <span className="mt-1.5 h-2.5 w-2.5 shrink-0" />
+      <span className="mt-0.5 h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
       <span className="min-w-0 flex-1 space-y-2">
         <span className="block h-3.5 w-2/5 animate-pulse rounded bg-muted" />
         <span className="block h-3.5 w-4/5 animate-pulse rounded bg-muted" />

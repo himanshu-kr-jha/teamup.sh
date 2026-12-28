@@ -232,7 +232,7 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '1012'
+      MIN_EXPECTED_TESTS: '1027'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -352,7 +352,10 @@ jobs:
           if [ "${{ steps.covdata.outputs.available }}" = "true" ]; then
             cover=(-coverprofile=coverage.out -covermode=atomic)
           fi
-          go test -race -v -tags=integration "${cover[@]}" \
+          # Each package gets 20 minutes rather than go test's 10: the mail
+          # packages and internal/org, against the real engine and Postgres
+          # under the race detector, took 8 to 10 minutes on a slow runner.
+          go test -race -v -timeout 20m -tags=integration "${cover[@]}" \
             ./internal/... ./pkg/... ./cmd/... 2>&1 | tee test.log
 
       # The trap this repository already fell into once: internal/testsupport

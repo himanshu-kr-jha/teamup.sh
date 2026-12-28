@@ -153,6 +153,8 @@ func (w *world) service(engine *mailhost.Client) *Service {
 	s.SetNotifier(w.notes)
 	w.now = time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { return w.now }
+	// The engine's Authentication-Results carry the mail host's name.
+	s.mailHost = mailHostname
 	return s
 }
 

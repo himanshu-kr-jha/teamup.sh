@@ -97,7 +97,7 @@ func fixtureEmail(t *testing.T, name string) *mailhost.Email {
 // shown is the dangerous fixture as the screens get it.
 func shown(t *testing.T, pictures bool, trusted map[string]bool) Message {
 	t.Helper()
-	return (&Service{}).message(uuid.MustParse("11111111-2222-3333-4444-555555555555"), fixtureEmail(t, "html-dangerous.eml"), pictures, trusted)
+	return (&Service{mailHost: mailHostname}).message(uuid.MustParse("11111111-2222-3333-4444-555555555555"), fixtureEmail(t, "html-dangerous.eml"), pictures, trusted)
 }
 
 func TestCleanRemovesScripts(t *testing.T) {
@@ -174,11 +174,11 @@ func TestTrustedSenderPicturesShown(t *testing.T) {
 	e := fixtureEmail(t, "html-dangerous.eml")
 	e.Received = []string{"from mx.outside.test by mail.example.test"}
 	e.AuthResults = []string{"mail.example.test; spf=pass smtp.mailfrom=outside.test; dmarc=pass header.from=outside.test policy.dmarc=reject"}
-	m := (&Service{}).message(box, e, false, trusted)
+	m := (&Service{mailHost: mailHostname}).message(box, e, false, trusted)
 	if !m.SenderVerified || !strings.Contains(m.HTML, `src="https://images.example.com/x.png"`) || m.HasOutsidePictures {
 		t.Errorf("a trusted, vouched-for sender's pictures show at once: %v %s", m.SenderVerified, m.HTML)
 	}
-	m = (&Service{}).message(box, e, false, map[string]bool{"someone@else.test": true})
+	m = (&Service{mailHost: mailHostname}).message(box, e, false, map[string]bool{"someone@else.test": true})
 	if strings.Contains(m.HTML, "images.example.com") {
 		t.Errorf("another sender's trust does not count: %s", m.HTML)
 	}
@@ -190,14 +190,14 @@ func TestTrustedSenderPicturesShown(t *testing.T) {
 		"mail.example.test; dmarc=pass header.from=other.test",
 	} {
 		e.AuthResults = []string{ar, "forged.example; dmarc=pass header.from=outside.test"}
-		m = (&Service{}).message(box, e, false, trusted)
+		m = (&Service{mailHost: mailHostname}).message(box, e, false, trusted)
 		if m.SenderVerified || strings.Contains(m.HTML, "images.example.com") || !m.HasOutsidePictures {
 			t.Errorf("not vouched for by %q: %v %s", ar, m.SenderVerified, m.HTML)
 		}
 	}
 	// A message that never came over SMTP from outside is the server's own.
 	e.AuthResults, e.Received = nil, nil
-	if !senderVerified(e) {
+	if !senderVerified(e, mailHostname) {
 		t.Error("mail handed in by an account of the server is vouched for")
 	}
 }
@@ -245,7 +245,7 @@ func TestCidPicturesPointAtAttachments(t *testing.T) {
 	if logo.PartID == "" {
 		t.Fatalf("the fixture has an attached logo: %+v", e.Attachments)
 	}
-	m := (&Service{}).message(box, e, false, nil)
+	m := (&Service{mailHost: mailHostname}).message(box, e, false, nil)
 	want := `src="` + AttachmentPath(box, e.ID, logo.PartID) + `"`
 	if !strings.Contains(m.HTML, want) {
 		t.Errorf("the cid: picture points at %s: %s", want, m.HTML)
