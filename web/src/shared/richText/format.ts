@@ -475,7 +475,13 @@ export function plainText(text: string, flavor: Flavor = 'chat'): string {
  * cut short: no marks, and lists and paragraphs run on.
  */
 export function previewText(text: string, flavor: Flavor = 'markdown'): string {
-  return plainText(text, flavor).replace(/\s+/g, ' ').trim();
+  return parseBlocks(text, flavor)
+    .map((b) =>
+      b.t === 'list' ? b.items.map((it) => [`${it.marker} ${inlinePlain(it.content)}`, ...(it.more ?? []).map(inlinePlain)].join(' ')).join(' ') : blockPlain(b)
+    )
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Whether the text has any formatting in it at all, so that a preview of it would show something the text does not. */

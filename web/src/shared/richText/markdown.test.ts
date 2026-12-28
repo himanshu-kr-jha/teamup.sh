@@ -135,7 +135,7 @@ describe('Markdown as plain words', () => {
 
   it('gives a one-line preview', () => {
     expect(previewText(TASK)).toBe(
-      'Wave 1 · Plan: .scratch/pramiti-rewrite/PLAN.md, step 5 · Critical path Needs: nothing, ready to start. Unlocks: step 7. - Port contracts.wire, closed_sets, write_link to pramiti.contracts. - Add byte size as a signed Artifact field (Q-0090 B). Done when: the vectors test passes.'
+      'Wave 1 · Plan: .scratch/pramiti-rewrite/PLAN.md, step 5 · Critical path Needs: nothing, ready to start. Unlocks: step 7. • Port contracts.wire, closed_sets, write_link to pramiti.contracts. • Add byte size as a signed Artifact field (Q-0090 B). Done when: the vectors test passes.'
     );
     expect(previewText('5 * 3 and **')).toBe('5 * 3 and **');
   });

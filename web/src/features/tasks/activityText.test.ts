@@ -6,6 +6,8 @@ const names = (id: string) => (id === 'u1' ? 'Asha' : undefined);
 describe('a line of task history', () => {
   it('says a comment was written, not that a field called comment changed', () => {
     expect(activityLine({ field: 'comment', newValue: 'Looks good' }, names)).toEqual({ verb: 'commented', to: 'Looks good' });
+    // Recorded with the title, which the page shows above anyway.
+    expect(activityLine({ field: 'created', newValue: 'Port the contracts' }, names)).toEqual({ verb: 'created it' });
   });
   it('says where a task moved, and the key it had', () => {
     expect(activityLine({ field: 'project', oldValue: 'TASK-7', newValue: 'Photon as PHO-31' }, names)).toEqual({

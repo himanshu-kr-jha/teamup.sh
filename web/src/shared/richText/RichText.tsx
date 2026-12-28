@@ -99,7 +99,7 @@ export function RichText({
         );
       }
       case 'rule':
-        return <hr key={i} className={cn('my-2 border-t', rule)} />;
+        return <hr key={i} className={cn('!my-3 border-t', rule)} />;
       case 'table':
         return (
           <div key={i} className="overflow-x-auto">
