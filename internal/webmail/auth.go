@@ -16,22 +16,35 @@ import (
 //
 // Stalwart v1.3.1 puts an Authentication-Results header on top of every
 // message it takes over SMTP from outside, with its SPF, DKIM, DMARC and
-// reverse-DNS verdicts; a message one of its own accounts handed in
+// reverse-DNS verdicts, stamped with its host name (the authserv-id, which
+// is MAIL_HOSTNAME); a message one of its own accounts handed in
 // (submission, or TeamUp itself) is delivered with no Received and no
 // Authentication-Results header at all, and nobody outside can deliver
-// without the engine adding both. So a sender is vouched for when:
-//   - the message never came over SMTP from outside (neither header), or
-//   - the engine's own verdict, the topmost Authentication-Results, says
-//     dmarc=pass for the From address's domain, or
+// without the engine adding both. So a sender is vouched for only when the
+// message has one From address and:
+//   - it never came over SMTP from outside (neither header) and was not
+//     brought in from elsewhere (mailhost.KeywordImported, stage 10), or
+//   - the engine's own verdict, the topmost Authentication-Results and
+//     stamped with the mail host's name, says dmarc=pass for the From
+//     address's domain, or
 //   - it says dkim=pass for a signing domain aligned with the From
 //     address's (the same domain, or one it is a subdomain of).
+//
+// A header below the topmost, or stamped by any other name, is whatever the
+// sender wrote. A person can still put a message with no headers into their
+// own mailbox with a mail app (IMAP APPEND); it fools nobody but them.
 
-// senderVerified says whether the engine vouches for the message's sender.
-func senderVerified(e *mailhost.Email) bool {
-	if len(e.Received) == 0 && len(e.AuthResults) == 0 {
+// senderVerified says whether the engine vouches for the message's sender;
+// host is the mail host's name, which the engine stamps its verdicts with.
+func senderVerified(e *mailhost.Email, host string) bool {
+	if len(e.From) != 1 || e.Keywords[mailhost.KeywordImported] {
+		return false
+	}
+	received := len(e.Received) > 0 || e.LastReceived != nil
+	if !received && len(e.AuthResults) == 0 {
 		return true
 	}
-	if len(e.AuthResults) == 0 || len(e.From) == 0 {
+	if len(e.AuthResults) == 0 || !received || !stampedBy(e.AuthResults[0], host) {
 		return false
 	}
 	from := strings.ToLower(strings.TrimSpace(e.From[0].Email))
@@ -40,6 +53,19 @@ func senderVerified(e *mailhost.Email) bool {
 		return false
 	}
 	return dmarcPass(e.AuthResults[0], from[at+1:]) || dkimAligned(e.AuthResults[0], from[at+1:])
+}
+
+// stampedBy says whether an Authentication-Results header was written by
+// host: its authserv-id, before the first ";" and any version number
+// (RFC 8601 section 2.2), is host, compared without case.
+func stampedBy(header, host string) bool {
+	host = strings.TrimSuffix(strings.TrimSpace(host), ".")
+	if host == "" {
+		return false
+	}
+	id, _, _ := strings.Cut(header, ";")
+	fields := strings.Fields(id)
+	return len(fields) > 0 && strings.EqualFold(strings.TrimSuffix(fields[0], "."), host)
 }
 
 // dmarcPass says whether an Authentication-Results header gives DMARC pass

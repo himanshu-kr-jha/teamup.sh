@@ -1580,13 +1580,14 @@ Every source ends in the same writer, in `internal/mailimport`, which calls `int
 
 1. Read one message from the source as a stream, refusing it once it passes 50,000,000 bytes (the engine's largest upload, E-17), without holding more than that one message in memory.
 2. Work out its key (see "Duplicates"); if the target mailbox already has that key, add any new folders to the existing message (`Email/set` patch of `mailboxIds`) and count it as a duplicate.
-3. Otherwise upload it and `Email/import` it with `receivedAt` from the source (IMAP `INTERNALDATE`, Graph `receivedDateTime`, the mbox "From " line, or the `Date` header when nothing else has one), the folders it maps to, and its keywords (`$seen`, `$flagged`, `$answered`, `$draft`).
+3. Otherwise upload it and `Email/import` it with `receivedAt` from the source (IMAP `INTERNALDATE`, Graph `receivedDateTime`, the mbox "From " line, or the `Date` header when nothing else has one), the folders it maps to, and its keywords (`$seen`, `$flagged`, `$answered`, `$draft`), always with `$teamup-imported` (`mailhost.KeywordImported`) besides.
 4. Record the key and the engine's email id in `mail_import_keys`, and advance the source cursor, in one transaction after the engine answered.
 
 A crash between 3 and 4 leaves a message written but not recorded.
 So the key is first recorded as pending (no email id) before the upload, and on the next pass a pending key is settled by looking among the account's messages with that exact `receivedAt` (an `Email/query` with `after` and `before` one second apart) for one whose `Message-ID` and size match; found, it is recorded, otherwise it is written.
 `FindByMessageID` of stage 3 is not used for it, because it reads only the newest messages and imported mail is old.
 Imported mail is never delivered: it does not pass the spam filter, Sieve, the leaver forward, the out-of-office reply or the notification path (IE-1 proves it); it threads with the mail already there by its headers, as the engine threads everything.
+Imported mail is never vouched for, whatever headers it carries: the engine took it from nobody, so a file could carry a message with no Received header that would otherwise pass as handed in by an account of this server; `$teamup-imported` makes `senderVerified` refuse it, so it never shows a colleague's picture, never counts as inside for notifications and never moves anything on the calendar ("Sender pictures and BIMI").
 
 #### Folders and labels
 
@@ -1706,7 +1707,7 @@ A person with an app password needs nothing from anybody: Google Account, Securi
 
 ### Data model
 
-Migration `0088_mail_import_export` (stage 9 takes 0087 on its branch; if stage 10 merges first it still takes 0088 and stage 9 keeps 0087):
+Migration `00NN_mail_import_export`, the next free number when stage 10 merges (0087 went to stage 9 and 0088 to sender pictures and BIMI):
 
 ```sql
 CREATE TABLE mail_import_connections (
@@ -1962,7 +1963,7 @@ The owner accepted every recommendation as written; each is now a decision of th
 
 Size L (about 2,500 lines of production code, tests not counted), in six PRs into `mail`, each test-first and passing `make check`:
 
-1. **10a, the writer and the worker**: `internal/mailimport` with the writer, keys, cursors, leases, the report and problems, migration 0088, the fact tests (IE-1 to IE-4), and the "Other folders" group; source: other IMAP with a password, tried against the fake IMAP server (M).
+1. **10a, the writer and the worker**: `internal/mailimport` with the writer, keys, cursors, leases, the report and problems, its migration, the fact tests (IE-1 to IE-4), and the "Other folders" group; source: other IMAP with a password, tried against the fake IMAP server (M); its migration takes the next free number.
 2. **10b, Gmail over IMAP**: All Mail with `X-GM-LABELS`, the label mapping, the daily limit and pauses; app password from the person (S).
 3. **10c, files**: the staged upload, mbox (mboxrd), Takeout's labels, .zip of .eml, the limits on files (M).
 4. **10d, the organization's connections**: Google Workspace (service account, JWT, XOAUTH2) and Microsoft 365 (client credentials, Graph folders, delta, `$value`, throttling), the bulk screen, the coming checklist (M).
@@ -1970,6 +1971,133 @@ Size L (about 2,500 lines of production code, tests not counted), in six PRs int
 6. **10f, admin export**: `mail.access`, the permanent trail, "Export every mailbox", the leaving checklist (S).
 
 10a comes first because every source ends in it; 10b and 10c can then be built in parallel; 10d needs 10b's IMAP and 10a; 10e needs nothing but 10a's worker; 10f needs 10e and stage 8.
+
+---
+
+## Sender pictures and BIMI
+
+The owner asked on 27 December 2026 that mail from the organization show its logo, and mail from a person their own picture.
+Inside TeamUp's own Mail screens TeamUp can do both, for everybody who reads there.
+In other people's inboxes the only standard is BIMI, and it shows one logo per sending domain, never a person's photo.
+So this section has two parts: sender pictures in TeamUp Mail, and an optional BIMI logo for the primary domain.
+
+### Facts this section relies on
+
+Read on 27 December 2026.
+
+| # | Fact | Source |
+| --- | --- | --- |
+| B-1 | BIMI's assertion record is a TXT record at `<selector>._bimi.<domain>`, the selector `default` unless the mail names another; `v=BIMI1` must be its first tag, written exactly so (receivers fix no spelling or capitals); `l=` is the logo's address, HTTPS only; `a=` is optional, empty or one HTTPS address of the evidence document (the certificate); an empty `l=` and `a=` together is an explicit "no". | draft-brand-indicators-for-message-identification-15 (31 October 2026), sections 4.3 and 4.4, https://datatracker.ietf.org/doc/html/draft-brand-indicators-for-message-identification-15 |
+| B-2 | The domain owner must have a DMARC policy of quarantine or reject on both the organizational domain and the From domain; quarantine must not have a pct below 100; a subdomain policy, if published, must not be none; a receiver does no BIMI when DMARC did not pass, when the policy is none, when sp is none, or when quarantine has pct below 100. | the same draft, sections 1, 2 and 7.1 |
+| B-3 | The indicator must be SVG or SVGZ; the draft defers the SVG's own rules to the SVG Tiny PS document, and evidence documents (VMC, CMC) to separate documents. | the same draft, sections 3.4, 3.5, 4.3.2 and 7.6 |
+| B-4 | SVG Tiny Portable/Secure: the root `<svg>` has `xmlns="http://www.w3.org/2000/svg"`, `version="1.2"` and `baseProfile="tiny-ps"`; one non-empty `<title>` as a child of `<svg>` (64 characters or fewer, "should"); `<desc>` optional but not empty; no `<image>`, `<switch>`, multimedia, interactivity, linking, scripting or animation; at most 32 kilobytes uncompressed ("should not exceed"); at least two colours; x and y on the root "are not permitted" (section 6.2, and the schema has none). | draft-svg-tiny-ps-abrotman-13 (31 October 2026), sections 2.1 to 2.4, 6.2 and 7, https://datatracker.ietf.org/doc/draft-svg-tiny-ps-abrotman/ ; -12 (1 May 2026) read in full at https://datatracker.ietf.org/doc/html/draft-svg-tiny-ps-abrotman-12 |
+| B-5 | The BIMI Group's guide asks for a square aspect ratio, a centred image on a solid background, at most 32 KB, `baseProfile="tiny-ps"` and `version="1.2"`, a `<title>` reflecting the company name, no x or y on the root, no external links or references other than the XML namespaces, and no scripts, animation or interactive elements. | BIMI Group, "Creating BIMI SVG Logo Files" (10 August 2020), https://bimigroup.org/creating-bimi-svg-logo-files/ |
+| B-6 | Apple, Google, Yahoo Inc. (Yahoo and AOL), Fastmail, Comcast, Zoho and others support BIMI; Microsoft does not. | BIMI Group, "Where is my BIMI logo displayed?" (last updated May 2025), https://bimigroup.org/bimi-infographic/ |
+| B-7 | Gmail shows a logo only with a certificate: a VMC (with the checkmark) or a CMC (without it); Apple Mail documents only a VMC (macOS 13, iOS 16 and later), and whether it takes a CMC is not confirmed; Yahoo and AOL show a logo without a certificate for senders with a good reputation; Fastmail shows it conditionally, with DMARC at enforcement. | Red Sift, "VMC vs CMC" (modified 30 September 2026, providers reviewed 30 July 2026), https://redsift.com/pulse-platform/ondmarc/vmc-vs-cmc |
+| B-9 | Google asks for DMARC with p=quarantine or p=reject and "The percent option (pct) must be set to 100", for either policy, and says a logo can take up to 48 hours to show after the record is added; it does not mention sp=. | Google Workspace Admin Help, "Set up BIMI" (last updated 17 December 2026), https://knowledge.workspace.google.com/admin/security/set-up-bimi |
+| B-10 | Found on the test engine (Stalwart v1.3.2, slot 4, 28 December 2026): the authserv-id the engine stamps on its Authentication-Results is its `x:SystemSettings.defaultHostname`, which Apply sets to MAIL_HOSTNAME once the primary domain is in the engine; before that it is the container's own host name, so for those few minutes no message from outside is vouched for, which fails safe. | tried by hand: `mail.e2e.test; spf=none ...` after setting it, `31bfa1f0f48a; spf=none ...` before |
+| B-8 | A VMC is for a registered trademark or government mark; a CMC is for a mark in prior use (a year of use) or a modified registered mark; both are bought from a certificate authority. | draft-brand-indicators-for-message-identification-15, sections 3.5.1 and 3.5.2 |
+
+### Sender pictures in TeamUp Mail
+
+- The server decides who a sender is, from TeamUp's own tables, in `mailbox.Senders`; the list and the conversation get it on each sender in the answers they already have (`from` on a row, `from` on a message), as `picture` (a URL of this server) and `organization` (true or absent).
+  There is no second source: the screens draw what the server says and look nothing up themselves.
+- A colleague is an address of the caller's own organization in `mail_addresses` (main, old, removed, or an alias to their one mailbox) whose mailbox is a person's; their `picture` is their stored TeamUp picture, and only when it is this server's own address for it (`/api/users/<their id>/avatar?v=...`), never a URL somebody typed.
+- The organization is: `noreply@` on any of its proved domains (whether TeamUp's own messages come from it yet or not), a shared inbox's address, a team address, an alias to several people, and the noreply mailbox.
+- Everybody else, including a person of another organization on the same server, gets neither, and shows initials; the lookup only ever reads the caller's own organization, so nothing about another organization's people can leak.
+- Only a sender the engine vouches for (`senderVerified`) gets a picture or the logo; a message from outside that only claims a colleague's or noreply@'s address keeps its initials, so a forged From cannot borrow a familiar face.
+  The engine vouches only for a message with exactly one From address, and then only by its own verdict, the topmost Authentication-Results whose authserv-id is the mail host's name (MAIL_HOSTNAME), saying dmarc=pass or aligned dkim=pass for the From domain; or because the message has neither a Received nor an Authentication-Results header, as when an account of this server handed it in, and was not brought in from elsewhere (stage 10's `$teamup-imported`).
+  A header below the topmost, or stamped with any other name, is whatever the sender wrote; this changed stage 3's rule, which read the topmost header whatever its name, for notifications, trusted pictures and invitations too.
+  A person can still put a headerless message into their own mailbox with a mail app (IMAP APPEND); it fools only them.
+  In a list row, only the first sender is looked at, the one whose picture the row shows, and only when every message of theirs in the row is vouched for; only those messages' headers are read.
+- In a conversation, a message that claims an address TeamUp knows (a colleague's or the organization's) without the engine vouching for it says so above its text: "Could not confirm this came from Asha Patel."; the list says nothing either way and keeps the initials.
+- When TeamUp cannot read who the senders are, the list and the conversation still open, with initials, and the log says why.
+- Nothing is fetched from outside: no Gravatar, no favicons, no remote pictures, in line with stage 3's rule on outside pictures.
+- The same rules apply in a shared inbox, a leaver's mailbox and during audited access; a picture is only ever this server's, so showing one tells nobody outside that the mail was read, and audited access records no more than before.
+- The list shows the picture of the row's first sender, the one the row names first, at 36 pixels; the conversation shows each message's sender at 32 pixels, as before.
+  The organization's logo sits in a white disc with a border, since logos are drawn for a light background, drawn as large as its shape allows inside the circle, so a wide wordmark keeps nearly the whole width; while the organization has no logo, TeamUp's own mark (the app's icon) stands in.
+- A colleague whose stored picture is an address elsewhere (one typed in, or brought from another service) shows initials in Mail, though other screens show that picture: fetching it would be fetching from outside, and TeamUp's picture route serves only pictures it stores; uploading the picture in Settings makes it show in Mail too.
+- **Decided here (owner can change):** TeamUp's own messages count as the organization's when they come from `noreply@` (stage 1); while they still go through the setup wizard's SMTP account, its From address is not looked at, because that address can be anybody's (even an administrator's own Gmail) and reading it means opening the stored SMTP secret on every list.
+
+### BIMI: the logo in recipients' inboxes
+
+- Organization, Mail gains an optional card, "Brand logo in inboxes (BIMI)", for holders of `mail.manage`, under Sending.
+  It shows every proved domain, each with its own logo, so an organization with several brands gives each its own.
+- The administrator uploads an SVG file; the server checks it against B-4 and B-5 and refuses, with one sentence saying what is wrong, a file that: is over 32 KB; is not SVG it can read; has a DOCTYPE or entities; has a top element other than `<svg>` in the SVG namespace; lacks `baseProfile="tiny-ps"` or `version="1.2"`; has x or y on the root; is not square by its viewBox (or, without one, its width and height); lacks exactly one non-empty `<title>` right inside `<svg>`; contains a script, an event handler (`on...`), a picture (`<image>`), a link (`<a>`), animation, `<foreignObject>` or another element the profile leaves out; refers to anything outside the file (an `href` not starting with `#`, a `url(...)` that is not `#...`, a style sheet's `@import`, an `<?xml-stylesheet?>`); or contains an editor's own elements outside `<metadata>`.
+  The check is an allowlist: only the profile's elements, each with only the profile's attributes, and inside `<metadata>` only RDF, Dublin Core and Creative Commons, with no attribute but RDF's own; every attribute value is checked for what it could load, and an escape (a backslash), `image-set()`, `src()`, `expression()`, a script address, or a `url()` other than `url(#id)` is refused.
+  Two things outside the schema are taken because design programs write them: a style sheet (`<style>` or `style=`) with none of those and no `@` rule at all, read whole however CDATA or comments split it, and an `href` (or `xlink:href`) to `#id` on `<use>` and gradients.
+  A UTF-8 byte order mark first is dropped; UTF-16 is refused.
+  TeamUp does not check "at least two colours", a "should" of the draft that only a renderer can judge.
+- The logo is kept in the database, in `mail_bimi` beside its domain (migration `0088_mail_bimi`), since it is at most 32 KB, tied to the pair of the domain and its organization so it can belong to no other; the same migration lets `mail_dns_checks` hold a `bimi` row and `advice` and `note` columns, because the BIMI row's advice depends on DMARC as well as on its own record, and a "still spreading" note on which DNS servers answered, so neither can be worked out again from what was found.
+- It is served at `<TeamUp's address>/bimi/<domain>.svg` (TEAMUP_BASE_URL), to anybody with no session, as `image/svg+xml` with `Cache-Control: public, max-age=3600`, an ETag, `nosniff` and a sandboxing Content-Security-Policy, as it is a document of TeamUp's own origin; a domain with no logo, removed or not proved answers 404 with `Cache-Control: no-store`, and a query string changes nothing.
+  The server keeps each logo it served in memory for ten minutes (a miss for thirty seconds, and at most 2,048 names), forgotten at once when the logo or the domain changes, so the public address does not read the database on every fetch.
+- The card shows the record to add, `default._bimi.<domain>` TXT `v=BIMI1; l=<that address>; a=<certificate address or nothing>`, with Copy buttons, and takes the HTTPS address of a VMC or CMC certificate (PEM) the organization bought; TeamUp does not buy or make certificates.
+- The BIMI row is checked with the domain's other records (Check again, the daily recheck, "still spreading" from the first real install) once a logo is set, and shown on the card rather than among the records every domain needs: it is OK when there is one BIMI record, its `l=` is exactly the served address and its `a=` exactly the certificate entered (or empty with none), and DMARC is as B-2 asks, on the domain and on its organizational domain (found with the public suffix list); otherwise it says which of these is wrong and what to change.
+  A TeamUp address that is not HTTPS turns the row red with that reason, since receivers fetch the logo only over HTTPS.
+- The daily recheck's notice for it reads "The BIMI record for example.com has stopped working, so your logo may no longer show in recipients' inboxes."
+- The card says plainly: Yahoo, AOL and Fastmail can show the logo with this record alone, once DMARC is at quarantine or reject; Gmail also needs a VMC or a CMC, and Apple Mail a VMC, which the organization buys from a certificate authority; receivers keep their own copy, so a new or replaced logo can take a while to show (Google says up to 48 hours, B-9); no standard shows each person's own photo in other people's inboxes.
+- DMARC is asked for at pct=100 (when a pct is given) for reject as for quarantine: the draft asks it of quarantine only, Google of both (B-9), and TeamUp asks the stricter.
+- Removing a logo removes its certificate address with it, and the dialog says so.
+- Routes, under `/api/mail/admin`, needing `mail.manage`: `PUT /domains/:id/bimi` `{svg?, certificateUrl}` (svg left out keeps the logo there; the first save needs one) and `DELETE /domains/:id/bimi`; each domain in `GET /domains` carries `bimi: {logoUrl, previewUrl, certificateUrl, recordName, recordValue, bytes, updatedAt, check}` or null.
+  `GET /bimi/:domain.svg` and `HEAD` are outside `/api`.
+- Audit rows: `mail.bimi_changed` (the domain, the logo's hash and size, the certificate address) and `mail.bimi_removed`.
+
+### Acceptance criteria
+
+Backend (`internal/webmail`, `internal/mailsetup`):
+
+- SP-1 A message from a colleague's main or old address shows their TeamUp picture; a colleague with no picture, or whose stored picture is not this server's own address, shows none.
+- SP-2 `noreply@` any proved domain of the organization, a shared inbox, a team address and an alias to several people show as the organization.
+- SP-3 A person of another organization on the same server, and `noreply@` another organization's domain, show as nobody, and the other organization learns nothing of this one's people.
+- SP-4 An outside sender, and an unknown address on the organization's own domain, show as nobody.
+- SP-5 A message from outside that only claims a colleague's or noreply@'s address shows as nobody; the colleague's own message, handed in by their account, shows their picture.
+- SP-6 The list's row and the conversation both carry the picture; recipients carry none.
+- SP-9 Only the topmost Authentication-Results stamped with the mail host's name vouches: a pass below the engine's own fail, or stamped by another name, or a name that only starts like it, does not; one header without the other does not; mail brought in from elsewhere does not; DMARC pass and aligned DKIM for a colleague's domain do; a message claiming a known address unvouched is marked so in the conversation, and a row says nothing.
+- SP-10 A message with two From addresses vouches for neither, in the list and the conversation.
+- SP-11 When the lookup of who senders are fails, the list and the conversation still open, with initials and no warning.
+- BI-1 A logo made as the profile says is taken, with or without the XML declaration, and square by width and height alone.
+- BI-2 A script, an event handler, a picture, an outside reference (in `href`, `url()`, a style or a style sheet), a link, animation, `<foreignObject>`, a wrong or missing profile, a version other than 1.2, a logo that is not square or has no size, x or y on the root, a missing, empty, nested or doubled title, a file over 32 KB, a DOCTYPE, a style sheet instruction, an editor's element, and anything that is not SVG are each refused with 400 and one sentence naming what is wrong.
+- BI-3 Uploading needs `mail.manage` and a proved domain, and the first save a logo; the domain then shows the logo's address and the record to add; each change writes one audit row.
+- BI-4 A certificate address that is not HTTPS is refused; one that is goes into the record's `a=`.
+- BI-5 The logo is served with no session as `image/svg+xml`, cacheable, sandboxed, with an ETag that answers 304; a domain in capitals finds it; a domain with no logo, or removed, answers 404; removing the logo removes its check and writes an audit row.
+- BI-6 Against fake DNS, the BIMI check is OK, missing or wrong for: a record pointing elsewhere, without the certificate or naming an old one, two records, a record whose first tag is not `v=BIMI1`, and a TeamUp address without HTTPS; a timeout is `error`; a record some servers have is still spreading.
+- BI-7 The check needs DMARC at quarantine (pct=100) or reject: p=none, quarantine at pct=50, no DMARC, a subdomain whose organization says sp=none, and a strong subdomain under a weak organizational domain each turn it red and say why; the stored row keeps its advice.
+- BI-8 Without a logo there is no BIMI row; with one, Check again runs and stores it, and the screen finds it with the logo, not among the records every domain needs.
+- BI-9 The recheck's notice for a BIMI record speaks of the logo, not of spam.
+- BI-13 The served logo is kept in memory (a change behind TeamUp's back is not seen) and a change through TeamUp is served at once, without its byte order mark; a 404 is never kept; a query string changes nothing.
+- BI-14 Another organization's administrator gets 404 for PUT and DELETE of this organization's logo, by the domain's id.
+- BI-15 A BIMI record still spreading is stored with its note, and the screen shows it later.
+- BI-16 Behind the security headers every answer gets, the logo keeps its own sandboxing policy.
+- BI-17 Inside `<metadata>` an XHTML script, a picture with onerror, a style sheet, a link, an SVG script, an event handler and a script address are refused; outside it, an element or attribute outside the profile, an editor's attribute, an href on an element that takes none, an escaped url or import, an import by a string, any other @ rule, image-set(), src(), an import split by CDATA or a comment, and a url split by a CSS comment are refused; RDF metadata and a plain style sheet are taken.
+
+UI (`meetings.y-mail-senders.spec.ts`, vitest in `senders.test.ts` and `admin/bimi.test.ts`):
+
+- SP-7 A colleague's message shows their picture in the list and the conversation, and mail from outside its initials, on a laptop and on a phone, light and dark, with no layout problem at 360 pixels.
+- SP-8 The screens never draw a picture that is not this server's, whatever they are told, and draw the organization with its logo or TeamUp's mark.
+- BI-10 The administrator uploads a good logo, sees it previewed, the record with Copy buttons and its check, and enters a certificate address that goes into `a=`.
+- BI-11 A logo with x and y on its root is refused with the server's sentence.
+- BI-12 The logo is served to anybody with no session; removing it, after asking, makes its address answer 404; laptop, phone, light and dark screenshots.
+
+### Decided here (owner can change)
+
+1. Pictures are decided on the server, from TeamUp's own tables, and carried on the senders the read routes already answer, rather than worked out in the browser from the directory, which knows no mail addresses and would have to learn everybody's.
+2. Only senders the engine vouches for get a picture or the logo, so a forged From never borrows a colleague's face.
+3. TeamUp's own messages count as the organization's only from `noreply@`, not from the setup wizard's SMTP From address (see above).
+4. An alias to several people counts as the organization; an alias to one person is that person.
+5. A list row shows its first sender's picture, as the row names them first.
+6. The logo is kept in the database, not in the files bucket: it is at most 32 KB and is served on every receiver's fetch.
+7. The logo is served for an hour of caching at a fixed address (`/bimi/<domain>.svg`), so changing it never needs a DNS change; receivers may keep the old one a while.
+8. The BIMI card shows every proved domain (the coordinator's change of 28 December 2026).
+9. A TeamUp address that is not HTTPS shows the BIMI row red ("Not right") rather than amber, as nothing but serving TeamUp over HTTPS fixes it.
+10. The BIMI row's notice in the daily recheck is sent like the other records', since a logo that stops showing is worth knowing about.
+11. "At least two colours" (B-4) is not checked.
+12. The card's words say Apple Mail needs a VMC (not "a VMC or CMC"), following B-7.
+13. The migration takes 0088, the next free number on `mail`; stage 10 takes the next free number when it merges, as "Stages" says.
+14. The SVG allowlist also takes `<style>`, `style=` and `xlink:href` to `#id`, which the profile's schema leaves out, because design programs write them; each is checked so it can load nothing.
+15. DMARC's pct=100 is asked of reject as well as quarantine, as Google asks.
+16. Stage 3's rule changes with this section: only the topmost Authentication-Results stamped with the mail host's name vouches for a sender, for notifications, trusted pictures and invitations as for pictures.
+17. A colleague whose stored picture lives elsewhere shows initials in Mail rather than TeamUp fetching it.
+18. A wide organization logo is a wordmark: the header and the sidebar show it without writing the name again beside it.
 
 ---
 
@@ -2009,7 +2137,7 @@ Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over
 | 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0085 | M | 4 |
 | 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0086 | M | 3 (5 for read-only views) |
 | 9 | Signing in with the work address, the personal email as the recovery email, notices, the Add member work address | 0087 | M | 2 |
-| 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | 0088 | L | 2 (3 for Other folders, 8 for admin export) |
+| 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | next free (after 0088) | L | 2 (3 for Other folders, 8 for admin export) |
 
 Why this order:
 

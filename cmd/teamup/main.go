@@ -1082,6 +1082,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 	// The mail engine's events, signed; nginx keeps /internal/ to the compose network.
 	mailsetup.RegisterEvents(router, mailSetup, cfg.MailEventsSecret)
+	// BIMI logos, fetched by receivers from anywhere with no session.
+	mailsetup.RegisterPublic(router, mailSetup)
 
 	// WebSocket endpoint. Sessions are tracked so shutdown can close them; see
 	// wsSessions for why http.Server cannot do it.
@@ -1588,6 +1590,7 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 		KeyFile:      cfg.MailTLSKey,
 		Blobs:        mailBlobs(cfg),
 		EngineDNS:    cfg.MailEngineDNS,
+		SiteURL:      cfg.BaseURL,
 	}, cfg.AuthSecret)
 	if err != nil {
 		return nil, err

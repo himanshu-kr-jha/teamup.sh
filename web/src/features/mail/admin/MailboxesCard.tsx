@@ -309,7 +309,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
           autoComplete="off"
         />
       </div>
-      {list.isPending && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+      {list.isPending && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
       {list.isError && <p className="text-sm text-destructive">{apiErrorMessage(list.error, 'Could not load the mailboxes.')}</p>}
       {(list.data?.notTold?.length ?? 0) > 0 && (
         <div data-testid="not-told" role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">

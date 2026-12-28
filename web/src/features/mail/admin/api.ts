@@ -51,6 +51,23 @@ export interface MailDomain {
   verifyValue: string;
   inEngine: boolean;
   checks: DnsCheck[];
+  /** The domain's logo for recipients' inboxes (BIMI), null for none. */
+  bimi?: BimiView | null;
+}
+
+/** A domain's BIMI logo, its public address and the record that names it. */
+export interface BimiView {
+  /** The public address receivers fetch, which the record's l= names. */
+  logoUrl: string;
+  /** The same file by this site's own path, with its version, for the preview. */
+  previewUrl: string;
+  certificateUrl: string;
+  recordName: string;
+  recordValue: string;
+  bytes: number;
+  updatedAt: string;
+  /** The record's last check, null before it has been checked. */
+  check: DnsCheck | null;
 }
 
 export const mailAdminApi = {
@@ -67,6 +84,9 @@ export const mailAdminApi = {
   makePrimary: (id: string) => api.put<MailDomain>(`/mail/admin/domains/${id}/primary`),
   remove: (id: string) => api.delete(`/mail/admin/domains/${id}`),
   setNoreply: (on: boolean) => api.put<MailSettings>('/mail/admin/noreply', { on }),
+  /** Saves a domain's BIMI logo (svg left out keeps the one there) and the certificate's address ('' for none). */
+  setBimi: (id: string, data: { svg?: string; certificateUrl: string }) => api.put<MailDomain>(`/mail/admin/domains/${id}/bimi`, data),
+  removeBimi: (id: string) => api.delete(`/mail/admin/domains/${id}/bimi`),
   previewMailboxes: () => api.post<MailboxPreview>('/mail/admin/mailboxes/preview'),
   turnOnMailboxes: (overrides: Array<{ userId: string; localPart: string }>) =>
     api.post<{ mailboxes: number }>('/mail/admin/mailboxes/turn-on', { overrides }),

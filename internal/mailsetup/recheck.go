@@ -27,6 +27,11 @@ const NotificationKind = "mail_dns"
 // title and body: "The DKIM record for example.com has stopped working, so
 // mail from it may go to spam. Open Mail settings to see what changed."
 func RecheckMessage(record, domain string) (title, body string) {
+	if record == "bimi" {
+		// The logo is extra: without it mail still arrives as before.
+		return fmt.Sprintf("The BIMI record for %s has stopped working, so your logo may no longer show in recipients' inboxes.", domain),
+			"Open Mail settings to see what changed."
+	}
 	return fmt.Sprintf("The %s record for %s has stopped working, so mail from it may go to spam.", RecordName(record), domain),
 		"Open Mail settings to see what changed."
 }

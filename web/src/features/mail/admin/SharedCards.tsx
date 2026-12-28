@@ -92,7 +92,7 @@ function ListCard({
         <p className="text-sm text-muted-foreground">{words}</p>
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
-        {loading && <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {loading && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {empty && <p className="text-sm text-muted-foreground">{empty}</p>}
         {children}

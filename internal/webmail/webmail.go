@@ -75,6 +75,12 @@ type Service struct {
 	// Now is the clock; the notifications' 5 minutes count by it.
 	Now func() time.Time
 
+	// senders says who addresses are, for sender pictures (the mailboxes).
+	senders senderLookup
+	// mailHost is the mail host's name, which the engine stamps its
+	// Authentication-Results with: the only ones that vouch for a sender.
+	mailHost string
+
 	mu       sync.Mutex
 	notified map[string]time.Time // reader and conversation -> last notification
 	pending  sync.WaitGroup       // event batches still being handled
@@ -83,7 +89,11 @@ type Service struct {
 // NewService is the mail screens over the engine (nil on a server without
 // TeamUp Mail, where every route answers 404).
 func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Client) *Service {
-	return &Service{db: db, boxes: boxes, engine: engine, logger: zerolog.Nop(), Now: time.Now, notified: map[string]time.Time{}}
+	s := &Service{db: db, boxes: boxes, engine: engine, logger: zerolog.Nop(), Now: time.Now, notified: map[string]time.Time{}}
+	if boxes != nil {
+		s.senders = boxes
+	}
+	return s
 }
 
 // SetLogger sets the logger.
@@ -113,7 +123,10 @@ func (s *Service) SetDrive(d Drive, baseURL string) {
 
 // Listen hands the engine's events to the service, for live updates and
 // notifications.
-func (s *Service) Listen(setup *mailsetup.Service) { setup.OnEvents(s.HandleEvents) }
+func (s *Service) Listen(setup *mailsetup.Service) {
+	s.mailHost = setup.MailHostname()
+	setup.OnEvents(s.HandleEvents)
+}
 
 // Installed says whether this server has a mail engine.
 func (s *Service) Installed() bool { return s.engine != nil }

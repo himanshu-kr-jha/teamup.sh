@@ -24,7 +24,7 @@ const (
 
 // Check is one row of a domain's checks.
 type Check struct {
-	Record    string     `json:"record"` // verify | host | ptr | spf | dkim | dmarc | mx
+	Record    string     `json:"record"` // verify | host | ptr | spf | dkim | dmarc | mx | bimi
 	State     CheckState `json:"state"`
 	Expected  string     `json:"expected"`
 	Found     string     `json:"found"`
@@ -79,6 +79,8 @@ type target struct {
 	RelayKind    string // none | ses | postmark | other
 	// MailboxesOn makes the MX row live: from then mail is to come here.
 	MailboxesOn bool
+	// BIMI is the domain's logo, when it has one: its record is checked too.
+	BIMI *bimiTarget
 }
 
 // relayIncludes is the SPF include each relay's mail is sent under.
@@ -563,6 +565,9 @@ func runChecks(ctx context.Context, r *Resolver, t target, now time.Time) []Chec
 	}
 	out = append(out, withSpreading(checkSPF)(ctx, r, t), withSpreading(checkDKIM)(ctx, r, t), withSpreading(checkDMARC)(ctx, r, t),
 		withSpreading(checkMXLive)(ctx, r, t))
+	if t.BIMI != nil {
+		out = append(out, withSpreading(checkBIMI)(ctx, r, t))
+	}
 	for i := range out {
 		out[i].CheckedAt = now
 	}

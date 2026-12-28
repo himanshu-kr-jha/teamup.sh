@@ -29,6 +29,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/domains/:id/check", h.check)
 	g.PUT("/domains/:id/primary", h.makePrimary)
 	g.DELETE("/domains/:id", h.removeDomain)
+	g.PUT("/domains/:id/bimi", h.setBIMI)
+	g.DELETE("/domains/:id/bimi", h.removeBIMI)
 	g.PUT("/noreply", h.noreply)
 }
 
@@ -273,4 +275,41 @@ func (h *handler) noreply(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) setBIMI(c *gin.Context) {
+	org, user, ok := who(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var body BIMIInput
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	out, err := h.s.SetBIMI(c.Request.Context(), org, user, id, body)
+	if err != nil {
+		httpx.Error(c, err, "Could not save the logo.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (h *handler) removeBIMI(c *gin.Context) {
+	org, user, ok := who(c)
+	if !ok {
+		return
+	}
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	if err := h.s.RemoveBIMI(c.Request.Context(), org, user, id); err != nil {
+		httpx.Error(c, err, "Could not remove the logo.")
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
