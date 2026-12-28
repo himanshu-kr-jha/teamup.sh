@@ -1,26 +1,32 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { cn } from '@/shared/utils/cn';
 import { TextLink } from '@/shared/components/LinkedText';
-import { hiddenHost, parseBlocks, runsText, type Block, type Inline } from './format';
+import { hasFormatting, hiddenHost, listTree, parseBlocks, runsText, type Block, type Flavor, type Inline, type ListGroup } from './format';
 
 /**
- * A message's text shown with its formatting: bold, italic, struck, code,
- * lists, quotes and links. renderText draws the plain runs, for example with
- * the people it mentions.
+ * Text shown with its formatting: bold, italic, struck, code, lists, quotes
+ * and links, and in Markdown headings, tables, rules and task boxes. Never
+ * HTML: everything is drawn as text. renderText draws the plain runs, for
+ * example with the people it mentions.
  */
 export function RichText({
   text,
+  flavor = 'chat',
   onPrimary = false,
   renderText = (t) => t,
   className,
+  'data-testid': testId,
 }: {
   text: string;
+  /** 'chat' for messages, where *this* is bold; 'markdown' for longer writing, where it is italic. */
+  flavor?: Flavor;
   /** On a primary-coloured background, such as your own chat message. */
   onPrimary?: boolean;
   renderText?: (text: string) => ReactNode;
   className?: string;
+  'data-testid'?: string;
 }) {
-  const blocks = useMemo(() => parseBlocks(text), [text]);
+  const blocks = useMemo(() => parseBlocks(text, flavor), [text, flavor]);
   const tint = onPrimary ? 'bg-primary-foreground/15' : 'bg-foreground/[0.07]';
   const rule = onPrimary ? 'border-primary-foreground/50' : 'border-foreground/25';
 
@@ -82,25 +88,100 @@ export function RichText({
             {b.blocks.map(block)}
           </blockquote>
         );
-      case 'list': {
-        const List = b.ordered ? 'ol' : 'ul';
+      case 'list':
+        return <Fragment key={i}>{listTree(b.items, b.ordered).map((g, k) => list(g, k, 0))}</Fragment>;
+      case 'heading': {
+        const H = `h${Math.min(6, b.level + 1)}` as 'h2';
         return (
-          <List key={i} className={cn('space-y-0.5 pl-5', b.ordered ? 'list-decimal' : 'list-disc')}>
-            {b.items.map((it, j) => (
-              <li
-                key={j}
-                value={b.ordered ? parseInt(it.marker, 10) || undefined : undefined}
-                className={cn('pl-0.5', !b.ordered && it.level % 2 === 1 && 'list-[circle]')}
-                style={it.level ? { marginLeft: `${it.level * 1.1}rem` } : undefined}
-              >
-                {inline(it.content)}
-              </li>
-            ))}
-          </List>
+          <H key={i} className={cn('font-semibold leading-snug', b.level === 1 ? 'text-[1.15em]' : b.level === 2 ? 'text-[1.07em]' : 'text-[1em]', i > 0 && 'pt-1')}>
+            {inline(b.content)}
+          </H>
         );
       }
+      case 'rule':
+        return <hr key={i} className={cn('my-2 border-t', rule)} />;
+      case 'table':
+        return (
+          <div key={i} className="overflow-x-auto">
+            <table className="border-collapse text-[0.95em]">
+              <thead>
+                <tr>
+                  {b.head.map((c, k) => (
+                    <th key={k} className={cn('border px-2 py-1 text-left font-semibold', rule, tint)} style={b.align[k] ? { textAlign: b.align[k]! } : undefined}>
+                      {inline(c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, j) => (
+                  <tr key={j}>
+                    {r.map((c, k) => (
+                      <td key={k} className={cn('border px-2 py-1 align-top', rule)} style={b.align[k] ? { textAlign: b.align[k]! } : undefined}>
+                        {inline(c)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
     }
   };
 
-  return <div className={cn('space-y-1.5 whitespace-pre-wrap break-anywhere', className)}>{blocks.map(block)}</div>;
+  const list = (g: ListGroup, key: number, depth: number): ReactNode => {
+    const List = g.ordered ? 'ol' : 'ul';
+    return (
+      <List
+        key={key}
+        start={g.ordered && g.start !== 1 ? g.start : undefined}
+        className={cn('space-y-0.5 pl-5', g.ordered ? 'list-decimal' : depth % 2 === 1 ? 'list-[circle]' : 'list-disc', depth > 0 && 'mt-0.5')}
+      >
+        {g.nodes.map((n, j) => (
+          <li key={j} className={cn('pl-0.5', n.item.checked !== undefined && 'list-none')}>
+            {n.item.checked !== undefined && (
+              <input
+                type="checkbox"
+                checked={n.item.checked}
+                disabled
+                readOnly
+                aria-label={n.item.checked ? 'Done' : 'Not done'}
+                className="-ml-5 mr-1.5 h-3.5 w-3.5 translate-y-[0.1em] accent-primary"
+              />
+            )}
+            {inline(n.item.content)}
+            {n.item.more?.map((l, k) => (
+              <Fragment key={k}>
+                <br />
+                {inline(l)}
+              </Fragment>
+            ))}
+            {n.groups.map((sg, k) => list(sg, k, depth + 1))}
+          </li>
+        ))}
+      </List>
+    );
+  };
+
+  return (
+    <div className={cn('space-y-1.5 whitespace-pre-wrap break-anywhere', className)} data-testid={testId}>
+      {blocks.map(block)}
+    </div>
+  );
+}
+
+
+/** Said under a box where Markdown can be written. */
+export const MARKDOWN_HINT = 'Markdown works here: **bold**, *italic*, `code`, - lists, # headings, [links](https://…).';
+
+/** How Markdown being written will look, under the box it is written in. Nothing while it has no formatting. */
+export function MarkdownPreview({ text, className }: { text: string; className?: string }) {
+  if (!hasFormatting(text)) return null;
+  return (
+    <section aria-label="Preview" data-testid="markdown-preview" className={cn('rounded-md border border-dashed border-border px-3 py-2', className)}>
+      <h3 className="mb-1 text-xs font-medium text-muted-foreground">Preview</h3>
+      <RichText text={text} flavor="markdown" className="text-sm leading-relaxed" />
+    </section>
+  );
 }
