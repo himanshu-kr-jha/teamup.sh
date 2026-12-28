@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { previewText } from '@/shared/richText/format';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck, LoaderCircle, X, BellRing } from 'lucide-react';
@@ -219,7 +220,7 @@ export function NotificationBell() {
             >
               <button onClick={() => open(n)} className="min-w-0 flex-1 text-left">
                 <p className="truncate text-sm font-medium">{n.title}</p>
-                <p className="truncate text-xs text-muted-foreground">{n.body}</p>
+                <p className="truncate text-xs text-muted-foreground">{previewText(n.body)}</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
               </button>
               <button

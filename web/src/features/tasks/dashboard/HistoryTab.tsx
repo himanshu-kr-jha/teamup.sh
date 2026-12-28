@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { RichText } from '@/shared/richText/RichText';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, LoaderCircle } from 'lucide-react';
 import { Badge } from '@/shared/components/ui/badge';
@@ -129,7 +130,7 @@ function SavedScrum({ id }: { id: string }) {
           {data.notes && (
             <div className="rounded-lg border border-border bg-muted/40 p-3">
               <h3 className="mb-1 text-xs font-medium text-muted-foreground">Notes</h3>
-              <p className="whitespace-pre-wrap break-anywhere text-sm">{data.notes}</p>
+              <RichText text={data.notes} flavor="markdown" className="text-sm" />
             </div>
           )}
           {data.participants.length === 0 ? (
