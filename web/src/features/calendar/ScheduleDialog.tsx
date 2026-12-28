@@ -10,7 +10,7 @@ import { Switch } from '@/shared/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
 import { calendarApi, callsApi, meetingsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { splitEmails } from '@/features/calls/GuestAccess';
+import { GUEST_LIST_HIDDEN_HINT, GUEST_LIST_ON_SENDS, GUEST_LIST_SHOWN_HINT, splitEmails } from '@/features/calls/GuestAccess';
 import { TakeNotesSwitch, useNotesDefault } from '@/features/calls/notetaker';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn, formatDate } from '@/shared/utils/cn';
@@ -137,8 +137,18 @@ export function ScheduleDialog({
   useEffect(() => {
     if (open && editingId) setGuests(alreadyInvited);
   }, [open, editingId, alreadyInvited]);
+  // Seeded once from the meeting when the dialog opens, so a refetch of its
+  // guest link while it is open does not undo what was chosen here.
+  const seededHide = useRef<string | null>(null);
   useEffect(() => {
-    if (open && editingId && guestLink) setHideGuestList(guestLink.hideGuestList);
+    if (!open) {
+      seededHide.current = null;
+      return;
+    }
+    if (editingId && guestLink && seededHide.current !== editingId) {
+      seededHide.current = editingId;
+      setHideGuestList(guestLink.hideGuestList);
+    }
   }, [open, editingId, guestLink]);
 
   const addGuests = () => {
@@ -228,10 +238,14 @@ export function ScheduleDialog({
           if (!chosen) throw new KeepOpen();
           scope = chosen;
         }
+        // An edit saves Hide guest list with the rest, before any guest is told
+        // of the change, so a list hidden in the same Save never goes out.
+        const hideChanged = !!item?.callId && !!guestLink && hideGuestList !== guestLink.hideGuestList;
         const { data: result } = item?.callId
           ? await meetingsApi.update(item.callId, {
               ...body,
               ...(scope ? { scope } : {}),
+              ...(hideChanged ? { hideGuestList } : {}),
               // The rule goes only when it changed: an unchanged one is left to
               // the server, which knows how many meetings a series has left.
               ...(scope && scope !== 'one' && ruleChanged && rule ? { repeat: rule } : {}),
@@ -249,12 +263,19 @@ export function ScheduleDialog({
         const added = wanted.filter((e) => !alreadyInvited.includes(e));
         const dropped = alreadyInvited.filter((e) => !wanted.includes(e));
         let guestNote = '';
-        try {
-          let after = guestLink;
-          // Chosen before anybody is emailed, so the first invitation follows it.
-          if (hideGuestList !== (guestLink?.hideGuestList ?? false)) {
-            after = (await callsApi.setGuestListHidden(meetingId, hideGuestList)).data;
+        let after = guestLink;
+        // A new meeting has nobody emailed yet: its choice is saved before the
+        // first invitation, which follows it.
+        if (!item?.callId && hideGuestList) {
+          try {
+            after = (await callsApi.setGuestListHidden(meetingId, true)).data;
+          } catch (err) {
+            toast.error(apiErrorMessage(err, 'The meeting is saved, but its guest list could not be hidden, so nobody was invited.'));
+            await queryClient.invalidateQueries({ queryKey: ['calendar'] });
+            return;
           }
+        }
+        try {
           for (const e of dropped) after = (await callsApi.removeGuestInvite(meetingId, e)).data;
           if (added.length > 0) after = (await callsApi.inviteGuests(meetingId, added)).data;
           if (added.length > 0) {
@@ -391,26 +412,27 @@ export function ScheduleDialog({
             They are emailed a link to join from their browser, no account needed. You can also share the invitation from the meeting at any time.
           </p>
         )}
-        {(guests.length > 0 || hideGuestList) && (
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <Label htmlFor="meetingHideGuestList">Hide guest list</Label>
-              <p id="meetingHideGuestListHint" className="text-xs text-muted-foreground">
-                {hideGuestList
-                  ? 'Each guest sees only you and themselves, in their invitation and on the guest page.'
-                  : 'Every guest sees who else is invited, in their invitation and on their calendar.'}
-              </p>
-            </div>
-            <Switch
-              id="meetingHideGuestList"
-              aria-label="Hide guest list"
-              aria-describedby="meetingHideGuestListHint"
-              checked={hideGuestList}
-              onCheckedChange={setHideGuestList}
-              className="mt-0.5"
-            />
-          </div>
-        )}
+      </div>
+
+      {/* Its own row in the dialog's rhythm, there from the start, so it does
+          not jump in when the first guest is added. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <Label htmlFor="meetingHideGuestList">Hide guest list</Label>
+          <p id="meetingHideGuestListHint" className="text-xs text-muted-foreground">
+            {hideGuestList ? GUEST_LIST_HIDDEN_HINT : GUEST_LIST_SHOWN_HINT}
+            {!hideGuestList && alreadyInvited.length > 0 && ` ${GUEST_LIST_ON_SENDS}`}
+            {series && ' It is the same for every meeting in the series, whichever of them you change.'}
+          </p>
+        </div>
+        <Switch
+          id="meetingHideGuestList"
+          aria-label="Hide guest list"
+          aria-describedby="meetingHideGuestListHint"
+          checked={hideGuestList}
+          onCheckedChange={setHideGuestList}
+          className="mt-0.5"
+        />
       </div>
 
       <div className="space-y-1" aria-label="Who can make it">

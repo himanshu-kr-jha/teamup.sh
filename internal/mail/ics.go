@@ -305,9 +305,20 @@ func uri(s string) string {
 }
 
 // cn is ";CN=name" as a parameter. A parameter value cannot hold a double
-// quote at all, and is quoted when it holds ; : or ,.
+// quote at all, nor a control character (RFC 5545 section 3.1: a tab, a line
+// break or any other below space, and DEL), which become spaces; it is quoted
+// when it holds ; : or ,.
 func cn(name string) string {
-	name = strings.TrimSpace(strings.NewReplacer(`"`, "'", "\r", "", "\n", " ").Replace(name))
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case r == '"':
+			return '\''
+		case r < 0x20 || r == 0x7f:
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(name, "\r\n", " "))
+	name = strings.TrimSpace(name)
 	if name == "" {
 		return ""
 	}

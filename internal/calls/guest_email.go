@@ -73,13 +73,16 @@ type invitedGuest struct {
 	email, response string
 }
 
-// guestMailKind is which of the three emails.
+// guestMailKind is which of the emails.
 type guestMailKind string
 
 const (
 	mailInvited   guestMailKind = "invited"
 	mailUpdated   guestMailKind = "moved"
 	mailCancelled guestMailKind = "cancelled"
+	// mailPrivate is the quiet update sent when the organizer hides the
+	// guest list after invitations went out: nothing else changed.
+	mailPrivate guestMailKind = "private"
 )
 
 // defaultButton is TeamUp's own indigo, a shade darker than on screen so white
@@ -94,7 +97,7 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 	var recording bool
 	var seriesID *uuid.UUID
 	if err := s.db.QueryRow(ctx, `
-		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.id, u.name, u.email, c.scheduled_start, c.scheduled_end,
+		SELECT COALESCE(NULLIF(c.title, ''), 'Meeting'), o.name, u.id, u.name, COALESCE(`+mail.ShareableAddressSQL("u")+`, u.email), c.scheduled_start, c.scheduled_end,
 		       EXISTS (SELECT 1 FROM call_recordings r WHERE r.call_id = c.id AND r.status IN ('starting', 'recording')),
 		       c.series_id
 		FROM calls c JOIN organizations o ON o.id = c.org_id JOIN users u ON u.id = c.created_by
@@ -137,12 +140,14 @@ func (s *Service) meetingFactsFor(ctx context.Context, orgID, callID uuid.UUID) 
 		f.notes = st.Available && st.On
 	}
 
-	// Members by the address TeamUp writes to them at: the work address
-	// of whoever has one, so a personal (recovery) email is never passed on.
+	// Members by an address safe to show to somebody outside: their work
+	// address, or the TeamUp email of somebody who never had a mailbox; a
+	// member with neither is named without one, so a personal (recovery)
+	// email is never passed on. Nobody deactivated or deleted is listed.
 	rows, err := s.db.Query(ctx, `
-		SELECT u.name, `+mail.ContactSQL("u")+` FROM call_participants p JOIN users u ON u.id = p.user_id
+		SELECT u.name, COALESCE(`+mail.ShareableAddressSQL("u")+`, '') FROM call_participants p JOIN users u ON u.id = p.user_id
 		JOIN calls c ON c.id = p.call_id
-		WHERE p.call_id = $1 AND p.user_id <> c.created_by
+		WHERE p.call_id = $1 AND p.user_id <> c.created_by AND u.deleted_at IS NULL AND COALESCE(u.is_active, TRUE)
 		ORDER BY u.name, u.id`, callID)
 	if err != nil {
 		return nil, fmt.Errorf("read who is invited: %w", err)
@@ -197,13 +202,20 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 		return mail.Message{}, false
 	}
 	w := whenIn(f.start, f.end, zone)
+	names, more := people(f, to)
 	v := emailView{
 		Kind: string(kind), Title: f.title, Org: f.org, Organizer: f.organizer.Name, To: to,
 		Join: f.join, Fallback: f.fallback, Passcode: f.passcode,
 		LogoURL: f.logoURL, Button: f.colour, ButtonText: textOn(f.colour),
 		Date: w.date, Time: w.time, Zone: w.zone, Duration: w.duration, WhenLabel: "When",
-		People: people(f, to),
 		Notice: consent(f.notes, f.recording),
+	}
+	// The reader alone is no list: "Invited: You" would read like a status.
+	if len(names) > 1 || more > 0 {
+		v.People = names
+		if more > 0 {
+			v.More = fmt.Sprintf("and %d more", more)
+		}
 	}
 	whole := f.series != nil && occ == nil
 	if f.series != nil {
@@ -212,7 +224,13 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 	if whole {
 		v.Title = f.series.stored.Title
 		v.WhenLabel = "Next"
+		if kind == mailCancelled {
+			// The first meeting that is not to happen.
+			v.WhenLabel = "From"
+		}
 	}
+	// One opening line says what happened; only a cancellation has a banner
+	// besides, in red, as it is the one email nobody should miss.
 	switch {
 	case kind == mailCancelled && whole:
 		v.Lead = fmt.Sprintf("%s from %s has cancelled this recurring meeting.", f.organizer.Name, f.org)
@@ -223,21 +241,20 @@ func (s *Service) guestEmail(f *meetingFacts, kind guestMailKind, to, zone strin
 	case kind == mailCancelled:
 		v.Lead = fmt.Sprintf("%s from %s has cancelled this meeting.", f.organizer.Name, f.org)
 		v.Banner = "This meeting has been cancelled"
+	case kind == mailPrivate:
+		v.Lead = fmt.Sprintf("%s from %s has made the guest list private. Nothing else has changed.", f.organizer.Name, f.org)
 	case kind == mailUpdated && whole:
-		v.Lead = fmt.Sprintf("%s from %s has changed this recurring meeting.", f.organizer.Name, f.org)
-		v.Banner = "This recurring meeting has changed. The new details are below."
+		v.Lead = fmt.Sprintf("%s from %s has changed this recurring meeting. The new details are below.", f.organizer.Name, f.org)
 	case kind == mailUpdated && occ != nil:
-		v.Lead = fmt.Sprintf("%s from %s has changed one meeting in this series.", f.organizer.Name, f.org)
-		v.Banner = "This meeting has changed. The others in the series are as they were."
+		v.Lead = fmt.Sprintf("%s from %s has changed one meeting in this series. The others in the series are as they were.", f.organizer.Name, f.org)
 	case kind == mailUpdated:
-		v.Lead = fmt.Sprintf("%s from %s has changed this meeting.", f.organizer.Name, f.org)
-		v.Banner = "This meeting has changed. The new details are below."
+		v.Lead = fmt.Sprintf("%s from %s has changed this meeting. The new details are below.", f.organizer.Name, f.org)
 	case whole:
 		v.Lead = fmt.Sprintf("%s from %s invites you to a recurring meeting", f.organizer.Name, f.org)
 	default:
 		v.Lead = fmt.Sprintf("%s from %s invites you to a meeting", f.organizer.Name, f.org)
 	}
-	prefix := map[guestMailKind]string{mailInvited: "Invitation", mailUpdated: "Updated", mailCancelled: "Cancelled"}[kind]
+	prefix := map[guestMailKind]string{mailInvited: "Invitation", mailUpdated: "Updated", mailPrivate: "Updated", mailCancelled: "Cancelled"}[kind]
 	subject := prefix + ": " + v.Title
 	switch {
 	case whole:
@@ -312,6 +329,9 @@ func seriesEvents(base mail.Event, sf *seriesFacts, occ *occurrenceNews) []mail.
 	if occ != nil {
 		rid := occ.recurrenceID
 		base.RecurrenceID = &rid
+		if !base.Cancelled && retimed(rid, base.Start, base.End, st.Duration) {
+			base.Attendees = askAgain(base.Attendees)
+		}
 		return []mail.Event{base}
 	}
 	master := base
@@ -331,9 +351,33 @@ func seriesEvents(base mail.Event, sf *seriesFacts, occ *occurrenceNews) []mail.
 		if m.title != "" {
 			o.Summary = m.title
 		}
+		if retimed(rid, m.start, m.end, st.Duration) {
+			o.Attendees = askAgain(base.Attendees)
+		}
 		events = append(events, o)
 	}
 	return events
+}
+
+// retimed says whether an occurrence is no longer at the time its series'
+// rule gives it (start at the RECURRENCE-ID, the series' length).
+func retimed(recurrenceID, start, end time.Time, length time.Duration) bool {
+	return !start.Equal(recurrenceID) || end.Sub(start) != length
+}
+
+// askAgain is the list for a new time: every guest's answer was to the old
+// one (RFC 5546 section 2.1.4), so each is asked again, as Google Calendar,
+// Outlook and TeamUp's own intake of invitations do. TeamUp keeps answers for
+// a whole series, not for one occurrence, so it has none for this one.
+func askAgain(list []mail.Attendee) []mail.Attendee {
+	out := make([]mail.Attendee, len(list))
+	for i, a := range list {
+		if a.RSVP {
+			a.PartStat = mail.PartStatNeedsAction
+		}
+		out[i] = a
+	}
+	return out
 }
 
 // when is a meeting's time as one guest reads it.
@@ -424,12 +468,13 @@ const maxNamed = 20
 
 // people is who is invited, as the email's words list them: the reader as
 // "You", then the members by name and the other guests by address, the
-// organizer left out (named on a line of their own). With the guest list
+// organizer left out (named on a line of their own), at most maxNamed
+// besides the reader; more is how many are left out. With the guest list
 // hidden, the reader alone.
-func people(f *meetingFacts, to string) []string {
-	out := []string{"You"}
+func people(f *meetingFacts, to string) (names []string, more int) {
+	names = []string{"You"}
 	if f.hideGuests {
-		return out
+		return names, 0
 	}
 	var others []string
 	for _, m := range f.members {
@@ -437,17 +482,20 @@ func people(f *meetingFacts, to string) []string {
 		if name == "" {
 			name = m.Email
 		}
-		others = append(others, name)
+		if name != "" {
+			others = append(others, name)
+		}
 	}
 	for _, g := range f.guestList {
-		if !strings.EqualFold(g.email, to) {
+		if !strings.EqualFold(g.email, to) && !strings.EqualFold(g.email, f.organizer.Email) {
 			others = append(others, g.email)
 		}
 	}
 	if len(others) > maxNamed {
-		others = append(others[:maxNamed:maxNamed], fmt.Sprintf("%d more", len(others)-maxNamed))
+		more = len(others) - maxNamed
+		others = others[:maxNamed]
 	}
-	return append(out, others...)
+	return append(names, others...), more
 }
 
 // attendeesFor is everybody one guest's calendar event names (RFC 5545
@@ -465,8 +513,9 @@ func attendeesFor(f *meetingFacts, to string) []mail.Attendee {
 			return
 		}
 		if i, seen := at[key]; seen {
-			// A guest who is also listed as somebody else is still asked.
-			if a.RSVP && !list[i].RSVP {
+			// A guest who is also a member invited is still asked; a guest at
+			// the organizer's own address leaves the organizer's line alone.
+			if i > 0 && a.RSVP && !list[i].RSVP {
 				list[i].RSVP, list[i].PartStat = true, a.PartStat
 			}
 			return
@@ -532,7 +581,9 @@ type emailView struct {
 	LogoURL, Button, ButtonText                                       string
 	Date, Time, Zone, Duration                                        string
 	People                                                            []string
-	Notice                                                            string
+	// More is "and 7 more" when the list was cut short.
+	More   string
+	Notice string
 	// Repeats is how a recurring meeting repeats; WhenLabel names the date
 	// shown, "When", or "Next" for a whole series.
 	Repeats, WhenLabel string
@@ -560,8 +611,18 @@ func (v emailView) text() string {
 		row("", t)
 	}
 	row("Organizer:", v.Organizer)
-	// "You, Alice Adams, Bob Brown, pat@client.example".
-	row("Invited:", strings.Join(v.People, ", "))
+	// One person a line, under one another, so a name with a comma in it
+	// reads as one person.
+	for i, p := range v.People {
+		label := ""
+		if i == 0 {
+			label = "Invited:"
+		}
+		row(label, p)
+	}
+	if len(v.People) > 0 {
+		row("", v.More)
+	}
 	b.WriteString("\n")
 	if v.Kind == string(mailCancelled) {
 		b.WriteString("You do not need to do anything. If you added the meeting to your calendar, it is taken off.\n\n")
@@ -656,10 +717,10 @@ const guestEmailTemplate = `<!DOCTYPE html>
       <td class="label soft rule" valign="top" style="width:104px;padding:14px 12px 14px 0;border-top:1px solid #e5e7eb;font-size:13px;line-height:20px;color:#6b7280;">Organizer</td>
       <td class="ink rule" style="padding:14px 0;border-top:1px solid #e5e7eb;font-size:15px;line-height:22px;color:#111827;">{{.Organizer}}</td>
     </tr>
-    <tr>
+    {{if .People}}<tr>
       <td class="label soft rule" valign="top" style="width:104px;padding:14px 12px 14px 0;border-top:1px solid #e5e7eb;font-size:13px;line-height:20px;color:#6b7280;">Invited</td>
-      <td class="ink rule" style="padding:14px 0;border-top:1px solid #e5e7eb;font-size:15px;line-height:22px;color:#111827;">{{range $i, $p := .People}}{{if $i}}<br>{{end}}{{$p}}{{end}}</td>
-    </tr>
+      <td class="ink rule" style="padding:14px 0;border-top:1px solid #e5e7eb;font-size:15px;line-height:22px;color:#111827;word-break:break-word;overflow-wrap:anywhere;">{{range $i, $p := .People}}{{if $i}}<br>{{end}}{{$p}}{{end}}{{if .More}}<br><span class="soft" style="color:#6b7280;">{{.More}}</span>{{end}}</td>
+    </tr>{{end}}
   </table>
 
   {{if eq .Kind "cancelled"}}
@@ -690,7 +751,7 @@ const guestEmailTemplate = `<!DOCTYPE html>
 </td></tr>
 
 <tr><td style="padding:20px 8px 0;">
-  <p class="soft" style="margin:0;font-size:12px;line-height:18px;color:#9ca3af;text-align:center;">Sent by TeamUp on behalf of {{.Org}}. You received this because {{.Organizer}} invited {{.To}}.</p>
+  <p class="soft" style="margin:0;font-size:12px;line-height:18px;color:#9ca3af;text-align:center;word-break:break-word;overflow-wrap:anywhere;">Sent by TeamUp on behalf of {{.Org}}. You received this because {{.Organizer}} invited {{.To}}.</p>
 </td></tr>
 
 </table>

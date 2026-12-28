@@ -35,7 +35,13 @@ export const RELEASES: Release[] = [
       {
         area: 'meetings',
         title: 'Guests see who else is invited',
-        body: "A guest's invitation now lists everybody taking part, by name: you, the people from your organization (by their work address when they have a TeamUp Mail mailbox) and the other guests, with the answers already in, so their calendar shows the whole meeting. To keep guests from seeing each other, turn on Hide guest list under the meeting's Guests: each invitation then names only you and that guest, and the guest page names nobody else.",
+        body: "A guest's invitation and calendar now list everybody taking part, with the answers already in. People from your organization are listed by name, with their work address when they have a TeamUp Mail mailbox. Other guests are listed by email address. The guest page still names the people from your organization and only counts the guests.",
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'Hide guest list',
+        body: "Turn on Hide guest list under a meeting's Guests to keep guests from seeing each other. Each invitation then names only the organizer and that guest, and the guest page names nobody else. Guests already invited get a short update, so their calendars drop the others. Your organization still sees every guest.",
         link: '/calendar',
       },
     ],

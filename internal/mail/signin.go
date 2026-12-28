@@ -27,6 +27,18 @@ func WorkAddressSQL(userID string) string {
 		LIMIT 1)`
 }
 
+// ShareableAddressSQL is an SQL expression for the address of a person
+// that may be shown to somebody outside the organization, as in a meeting's
+// invitation: their work address; else their users.email when they never had
+// a personal mailbox, as it is then their TeamUp email and never a recovery
+// email (stage 9); NULL otherwise (a closed or a leaver's mailbox, or
+// mailboxes turned off), when only their name may be shown. userAlias is
+// the users row's alias in the query, such as "u".
+func ShareableAddressSQL(userAlias string) string {
+	return `COALESCE(` + WorkAddressSQL(userAlias+".id") + `, CASE WHEN NOT EXISTS (
+		SELECT 1 FROM mailboxes smb WHERE smb.user_id = ` + userAlias + `.id AND smb.kind = 'personal') THEN ` + userAlias + `.email END)`
+}
+
 // ContactSQL is where TeamUp's own messages about somebody's work go: their
 // work address when they have one, their email otherwise.
 func ContactSQL(userAlias string) string {

@@ -1059,6 +1059,11 @@ export interface MeetingBody {
   timeZone?: string;
   /** For an occurrence of a recurring meeting: which of them the edit is for. */
   scope?: SeriesScope;
+  /**
+   * An edit's Hide guest list, saved before the guests are told of the rest of
+   * it; for an occurrence of a series, the series' choice whatever the scope.
+   */
+  hideGuestList?: boolean;
 }
 
 export interface MeetingConflict {

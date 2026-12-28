@@ -99,6 +99,10 @@ type GuestNotifier interface {
 	// changing this and the following meetings, carries on: its guests are
 	// invited to the new one.
 	GuestsSeriesSplit(ctx context.Context, orgID, from, to uuid.UUID)
+	// GuestListMadePrivate is an edit that hid the guest list of the meeting
+	// (or of its series) and changed nothing the guests are told of
+	// otherwise: they get a quiet update naming only the organizer and them.
+	GuestListMadePrivate(ctx context.Context, orgID, callID uuid.UUID)
 }
 
 func (s *Service) SetGuestNotifier(g GuestNotifier) { s.guests = g }
@@ -1155,6 +1159,29 @@ type MeetingPatch struct {
 	// last two.
 	Scope  string
 	Repeat *Repeat
+	// HideGuestList, when set, hides the guest list from the guests (or shows
+	// it again), saved with the rest of the edit, before any guest is told of
+	// it. For an occurrence of a series it is the series' choice, whatever the
+	// scope.
+	HideGuestList *bool
+}
+
+// saveGuestListChoice saves an edit's Hide guest list on the meeting or its
+// series, in the edit's transaction, and says whether it hid a list that was
+// shown.
+func saveGuestListChoice(ctx context.Context, tx pgx.Tx, callID uuid.UUID, seriesID *uuid.UUID, hide *bool) (bool, error) {
+	if hide == nil {
+		return false, nil
+	}
+	q, key := `UPDATE calls x SET hide_guest_list = $2 FROM calls old WHERE old.id = x.id AND x.id = $1 RETURNING old.hide_guest_list`, callID
+	if seriesID != nil {
+		q, key = `UPDATE meeting_series x SET hide_guest_list = $2 FROM meeting_series old WHERE old.id = x.id AND x.id = $1 RETURNING old.hide_guest_list`, *seriesID
+	}
+	var was bool
+	if err := tx.QueryRow(ctx, q, key, *hide).Scan(&was); err != nil {
+		return false, fmt.Errorf("save whether the guest list is hidden: %w", err)
+	}
+	return *hide && !was, nil
 }
 
 // errStarted is changing a meeting that is already under way or over.
@@ -1218,6 +1245,18 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	if tag.RowsAffected() == 0 {
 		return nil, nil, errStarted
 	}
+	// The guest list as the guests will be told of it, before they are.
+	madePrivate, err := saveGuestListChoice(ctx, tx, id, m.SeriesID, p.HideGuestList)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A new time asks the guests again: an answer was to the old one. (An
+	// occurrence of a series keeps the series' answers; its email asks again.)
+	if moved && m.SeriesID == nil {
+		if _, err := tx.Exec(ctx, `UPDATE call_guest_invites SET response = NULL, responded_at = NULL WHERE call_id = $1`, id); err != nil {
+			return nil, nil, fmt.Errorf("clear the guests' answers: %w", err)
+		}
+	}
 	if p.InviteeIDs != nil {
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM call_participants WHERE call_id = $1 AND user_id <> $2 AND NOT (user_id = ANY($3))`,
@@ -1253,8 +1292,13 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	}
 	// Guests from outside were sent the meeting as a calendar event, which a
 	// new name changes as much as a new time.
-	if (moved || title != oldTitle) && s.guests != nil {
-		s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
+	if s.guests != nil {
+		switch {
+		case moved || title != oldTitle:
+			s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
+		case madePrivate:
+			s.guests.GuestListMadePrivate(ctx, orgID, id)
+		}
 	}
 	return m, conflicts, nil
 }

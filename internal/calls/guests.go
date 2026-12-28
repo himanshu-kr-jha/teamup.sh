@@ -426,7 +426,7 @@ func (s *Service) guestPeople(ctx context.Context, call *CallModel, m *GuestMeet
 	rows, err := s.db.Query(ctx, `
 		SELECT p.user_id, u.name, p.joined_at IS NOT NULL AND p.left_at IS NULL
 		FROM call_participants p JOIN users u ON u.id = p.user_id
-		WHERE p.call_id = $1
+		WHERE p.call_id = $1 AND u.deleted_at IS NULL AND COALESCE(u.is_active, TRUE)
 		ORDER BY u.name, u.id`, call.ID)
 	if err != nil {
 		return fmt.Errorf("read who is invited: %w", err)

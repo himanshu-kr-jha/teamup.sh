@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
+import { Copy, EyeOff, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -52,16 +52,31 @@ function SeriesNote({ repeats }: { repeats: string }) {
   );
 }
 
+/** What the switch's hint says, the same in the meeting and in the Schedule dialog. */
+export const GUEST_LIST_SHOWN_HINT = 'Guests see who else is invited, in the invitation, on their calendar and on the guest page.';
+export const GUEST_LIST_HIDDEN_HINT =
+  'Each guest sees only the organizer and themselves, in the invitation, on their calendar and on the guest page.';
+export const GUEST_LIST_ON_SENDS = 'Turning it on sends the guests already invited an update that names only the organizer and them.';
+
+/** A note for somebody who cannot change it: the list is hidden from guests. */
+function GuestListHiddenNote() {
+  return (
+    <p className="flex items-start gap-2 rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground" data-testid="guest-list-hidden-note">
+      <EyeOff className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0">The guest list is hidden from guests.</span>
+    </p>
+  );
+}
+
 /**
  * Hide guest list: off, each guest's invitation names everybody taking part;
  * on, only the organizer and that guest, and the guest page names nobody else
- * invited. The organizer and administrators choose; members are told.
+ * invited. The organizer and administrators choose; members are told, in a
+ * note under the section's heading.
  */
 function GuestListChoice({ link, busy, onChange }: { link: GuestLink; busy: boolean; onChange: (hidden: boolean) => void }) {
   const id = useId();
-  if (!link.canManage) {
-    return link.hideGuestList ? <p className="text-xs text-muted-foreground">The guest list is hidden from guests.</p> : null;
-  }
+  if (!link.canManage) return null;
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
@@ -69,9 +84,7 @@ function GuestListChoice({ link, busy, onChange }: { link: GuestLink; busy: bool
           Hide guest list
         </label>
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          {link.hideGuestList
-            ? 'Each guest sees only you and themselves, in their invitation and on the guest page.'
-            : 'Every guest sees who else is invited, in their invitation and on their calendar.'}
+          {link.hideGuestList ? GUEST_LIST_HIDDEN_HINT : `${GUEST_LIST_SHOWN_HINT} ${GUEST_LIST_ON_SENDS}`}
         </p>
       </div>
       <Switch
@@ -106,16 +119,26 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
   const [passcode, setPasscode] = useState('');
   const [emails, setEmails] = useState('');
 
-  const apply = async (work: () => Promise<{ data: GuestLink }>, done: string) => {
+  /**
+   * Makes one change and shows the link as the server has it after. failed is
+   * what to say when the server gives no reason; a passcode being edited is
+   * closed only by a change of the links themselves.
+   */
+  const apply = async (
+    work: () => Promise<{ data: GuestLink }>,
+    done: string,
+    { failed = 'Could not change the guest link.', closesEditor = true }: { failed?: string; closesEditor?: boolean } = {}
+  ) => {
+    if (busy) return false;
     setBusy(true);
     try {
       const res = await work();
       queryClient.setQueryData(['guest-link', callId], res.data);
-      setEditing(false);
+      if (closesEditor) setEditing(false);
       toast.success(done);
       return true;
     } catch (err) {
-      toast.error(apiErrorMessage(err, 'Could not change the guest link.'));
+      toast.error(apiErrorMessage(err, failed));
       return false;
     } finally {
       setBusy(false);
@@ -137,7 +160,8 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
     if (list.length === 0) return;
     const ok = await apply(
       () => callsApi.inviteGuests(callId, list),
-      link.mailConfigured ? `Invitation emailed to ${list.length === 1 ? list[0] : `${list.length} people`}.` : 'Added. Email is not set up, so send them the invitation yourself.'
+      link.mailConfigured ? `Invitation emailed to ${list.length === 1 ? list[0] : `${list.length} people`}.` : 'Added. Email is not set up, so send them the invitation yourself.',
+      { failed: 'Could not invite them.', closesEditor: false }
     );
     if (ok) setEmails('');
   };
@@ -149,7 +173,10 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
       onChange={(hidden) =>
         void apply(
           () => callsApi.setGuestListHidden(callId, hidden),
-          hidden ? 'Guest list hidden: each guest sees only you and themselves.' : 'Guest list shown: every guest sees who else is invited.'
+          hidden
+            ? 'Guest list hidden. Guests already invited get an update that names only the organizer and them.'
+            : 'Guest list shown. Guests see everybody on the guest page now, and in the next email about the meeting.',
+          { failed: 'Could not change who guests see.', closesEditor: false }
         )
       }
     />
@@ -182,6 +209,11 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
       </div>
       {!link.mailConfigured && (
         <p className="text-xs text-muted-foreground">Email is not set up for this organization, so copy the invitation and send it yourself.</p>
+      )}
+      {link.mailConfigured && !link.hideGuestList && link.invites.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Inviting somebody new does not send the guests already invited an update; they see the new guest in the next one.
+        </p>
       )}
     </form>
   );
@@ -218,7 +250,12 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
               className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label={`Take ${i.email} off the invitations`}
               disabled={busy}
-              onClick={() => apply(() => callsApi.removeGuestInvite(callId, i.email), `${i.email} taken off.`)}
+              onClick={() =>
+                apply(() => callsApi.removeGuestInvite(callId, i.email), `${i.email} taken off.`, {
+                  failed: `Could not take ${i.email} off.`,
+                  closesEditor: false,
+                })
+              }
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -235,6 +272,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
           <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
           Guests
         </p>
+        {!link.canManage && link.hideGuestList && <GuestListHiddenNote />}
         {link.canManage ? (
           <>
             <p className="text-muted-foreground">
@@ -261,6 +299,7 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
         <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
         Guests can join with these links
       </p>
+      {!link.canManage && link.hideGuestList && <GuestListHiddenNote />}
       {link.repeats && <SeriesNote repeats={link.repeats} />}
       <LinkRow label="Direct link" hint="No passcode needed" url={full(link.directPath)} onCopy={() => copy(full(link.directPath), 'Direct link')} />
       <LinkRow

@@ -191,13 +191,16 @@ func (s *Service) seriesLink(ctx context.Context, token string) (*guestLinkRow, 
 }
 
 // seriesOccurrenceFor is the occurrence a series-wide email is about: the next
-// one still in its time, else the last.
+// one still in its time; else, for a series cancelled from now on, the first
+// one that was to come; else the last.
 func (s *Service) seriesOccurrenceFor(ctx context.Context, seriesID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := s.db.QueryRow(ctx, `
 		SELECT id FROM calls WHERE series_id = $1
 		ORDER BY (status <> 'cancelled' AND scheduled_end > $2) DESC,
 		         CASE WHEN status <> 'cancelled' AND scheduled_end > $2 THEN scheduled_start END ASC NULLS LAST,
+		         (scheduled_end > $2) DESC,
+		         CASE WHEN scheduled_end > $2 THEN scheduled_start END ASC NULLS LAST,
 		         scheduled_start DESC
 		LIMIT 1`, seriesID, s.clock()).Scan(&id)
 	if err != nil {
