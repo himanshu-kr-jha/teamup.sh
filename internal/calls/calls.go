@@ -428,6 +428,18 @@ func (s *Service) ChannelMembersFor(ctx context.Context, orgID, channelID, excep
 	return ids, total, rows.Err()
 }
 
+// isOwnChat says whether a channel is somebody's chat with themselves
+// (chat.SelfChannelType), which has nobody else in it to call.
+func (s *Service) isOwnChat(ctx context.Context, orgID, channelID uuid.UUID) (bool, error) {
+	var own bool
+	if err := s.db.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM channels WHERE id = $1 AND org_id = $2 AND type = 'self')
+	`, channelID, orgID).Scan(&own); err != nil {
+		return false, fmt.Errorf("check for your own chat: %w", err)
+	}
+	return own, nil
+}
+
 // IsChannelMember gates starting a call on a channel: a private channel's call
 // belongs to its members, and a public channel's to the organization, which is
 // the same test now that everybody is a member of an open channel.
@@ -776,6 +788,21 @@ func (s *Service) HandleCallInvite(ctx context.Context, conn websocket.WSConnect
 		if !seen[id] {
 			seen[id] = true
 			requested = append(requested, id)
+		}
+	}
+	// Nobody calls themselves: naming only yourself is refused like any other
+	// invite that would ring nobody, and named among others you are left out.
+	if seen[userID] {
+		others := requested[:0]
+		for _, id := range requested {
+			if id != userID {
+				others = append(others, id)
+			}
+		}
+		requested = others
+		if len(requested) == 0 {
+			s.refuseInvite(conn)
+			return
 		}
 	}
 	invitees, err := s.inviteesInOrg(ctx, orgID, requested)

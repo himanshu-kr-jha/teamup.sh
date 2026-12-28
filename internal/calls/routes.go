@@ -188,6 +188,15 @@ func (h *Handler) CreateCall(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "you are not a member of this channel"})
 			return
 		}
+		// Your own chat has nobody else in it: the web app shows no call
+		// buttons there, and a request that asks anyway is refused here.
+		if own, err := h.service.isOwnChat(ctx, orgID, id); err != nil {
+			httpx.Error(c, err, "failed to start call")
+			return
+		} else if own {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errCallYourself})
+			return
+		}
 
 		// Everybody in the channel is called, so a caller does not have to
 		// name them one at a time — up to what a room can hold.
@@ -200,6 +209,18 @@ func (h *Handler) CreateCall(c *gin.Context) {
 		invitees = make([]string, 0, len(members))
 		for _, m := range members {
 			invitees = append(invitees, m.String())
+		}
+	}
+
+	// Nobody rings themselves into their own call. Naming only yourself is
+	// refused, so the caller hears why rather than starting a call that rings
+	// nobody; named among others, they are left out and the others rung.
+	if channelID == nil {
+		named := len(invitees)
+		invitees = withoutCaller(invitees, userID)
+		if named > 0 && len(invitees) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errCallYourself})
+			return
 		}
 	}
 
@@ -235,6 +256,22 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	call.NotInvited = notInvited
 
 	c.JSON(http.StatusCreated, call)
+}
+
+// errCallYourself is what a call with nobody but its caller in it is told.
+const errCallYourself = "You cannot call yourself. Choose somebody else to call."
+
+// withoutCaller is the invitees with the caller left out, however often they
+// are named.
+func withoutCaller(invitees []string, callerID uuid.UUID) []string {
+	out := make([]string, 0, len(invitees))
+	for _, raw := range invitees {
+		if id, err := uuid.Parse(raw); err == nil && id == callerID {
+			continue
+		}
+		out = append(out, raw)
+	}
+	return out
 }
 
 // DeclineCall turns a call down and says so, so the caller finds out rather
