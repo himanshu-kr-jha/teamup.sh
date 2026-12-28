@@ -26,9 +26,9 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-27-search',
-    date: '2026-12-27',
-    title: 'Search finds people, and a chat with yourself',
+    id: '2026-12-28-search',
+    date: '2026-12-28',
+    title: 'Search finds people, a chat with yourself, and formatted tasks',
     changes: [
       {
         area: 'app',
@@ -40,6 +40,17 @@ export const RELEASES: Release[] = [
         title: 'Message yourself',
         body: 'Your own chat, with your name and (You), is pinned at the top of your conversations. Keep notes, links and files there; search for your name or "you" to find it. Files you send yourself are also in your Drive, in Sent to myself, and count once against your storage. Delete it in the chat, or forever in Drive, and it goes from both.',
         link: '/chat',
+      },
+      {
+        area: 'tasks',
+        title: 'Formatted task descriptions and comments',
+        body: 'Write **bold**, *italic*, `code`, # headings, - bullets, 1. numbered lists, - [ ] task boxes, > quotes, links and tables in a task description or comment, and it shows formatted instead of with the marks. So do blocked-on notes, meeting minutes, calendar event details, stand-up notes, project descriptions, and leave and attendance notes. While you write, a preview shows how it will look. Previews, search results and notifications show the words without the marks.',
+        link: '/tasks',
+      },
+      {
+        area: 'app',
+        title: 'Faster for big teams',
+        body: 'Your conversations, the search at the top and the task list now answer faster, most of all in organizations with many channels and people.',
       },
     ],
   },
