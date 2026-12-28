@@ -845,14 +845,25 @@ func (s *Service) attachmentsToProtocol(atts []Attachment) []protocol.Attachment
 
 // ── Channel and message API ──────────────────────────────────────────────
 
-// ListChannels returns the channels the user can actually see: the ones they
-// belong to, plus the organization's public channels.
-func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]Channel, error) {
-	// Everybody has their own chat, from the first time they look.
-	if _, err := s.ensureSelfChat(ctx, orgID, userID); err != nil {
-		return nil, err
-	}
-	rows, err := s.db.Query(ctx, `
+// listChannelsSQL lists the conversations a user can see ($1 the
+// organization, $2 the user), for ListChannels.
+//
+// It starts from what the caller can see, not from the organization's
+// conversations: their memberships, and the open channels they have not left.
+// Reading every conversation in the organization and keeping the caller's made
+// its cost grow with the whole company (one own chat per person, every direct
+// message between other people), and past about 800 conversations PostgreSQL
+// priced it high enough to JIT-compile it on every call (load test, 28 Dec
+// 2026).
+const listChannelsSQL = `
+		WITH visible AS (
+		  SELECT m.channel_id AS id FROM channel_members m WHERE m.user_id = $2
+		  UNION
+		  SELECT o.id FROM channels o
+		  WHERE o.org_id = $1 AND o.type IN ('public', 'announcement') AND o.deleted_at IS NULL
+		    AND NOT EXISTS (SELECT 1 FROM channel_departures d
+		                    WHERE d.channel_id = o.id AND d.user_id = $2)
+		)
 		SELECT c.id, c.org_id, c.team_id, c.name, c.type, c.description, c.created_by,
 		       COALESCE(c.is_archived, false), COALESCE(c.is_private, true),
 		       COALESCE(c.max_members, 1000), c.created_at, c.updated_at,
@@ -882,24 +893,36 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
 		          LIMIT 1) END,
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
-		       -- The timeline only, as with the unread count: a thread reply
-		       -- does not take the conversation to the top of the list.
-		       (SELECT MAX(last.created_at) FROM messages last
-		          WHERE last.channel_id = c.id AND last.deleted_at IS NULL
-		            AND last.reply_to IS NULL)
-		FROM channels c
+		       latest.at
+		FROM visible v
+		-- One lookup by id per visible conversation. The LIMIT changes nothing
+		-- (ids are unique) but keeps the planner from turning this into a scan
+		-- of the organization's conversations when its estimate of how many
+		-- the caller sees is off, as it is in an organization with many open
+		-- channels or beside one.
+		CROSS JOIN LATERAL (SELECT * FROM channels c0
+		                    WHERE c0.id = v.id AND c0.org_id = $1 AND c0.deleted_at IS NULL
+		                      AND COALESCE(c0.is_archived, false) = false
+		                    LIMIT 1) c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
-		WHERE c.org_id = $1 AND c.deleted_at IS NULL AND COALESCE(c.is_archived, false) = false
-		  AND (cm.user_id IS NOT NULL OR (
-		        c.type IN ('public', 'announcement')
-		        AND NOT EXISTS (SELECT 1 FROM channel_departures d
-		                        WHERE d.channel_id = c.id AND d.user_id = $2)))
+		-- The timeline only, as with the unread count: a thread reply does not
+		-- take the conversation to the top of the list.
+		CROSS JOIN LATERAL (SELECT MAX(last.created_at) AS at FROM messages last
+		                     WHERE last.channel_id = c.id AND last.deleted_at IS NULL
+		                       AND last.reply_to IS NULL) latest
 		-- Your own chat is pinned at the top. Then the conversations in use
 		-- first; one never written in counts from when it was made.
-		ORDER BY (c.type = 'self') DESC, COALESCE((SELECT MAX(last.created_at) FROM messages last
-		                     WHERE last.channel_id = c.id AND last.deleted_at IS NULL
-		                       AND last.reply_to IS NULL), c.created_at) DESC, c.id
-	`, orgID, userID)
+		ORDER BY (c.type = 'self') DESC, COALESCE(latest.at, c.created_at) DESC, c.id
+	`
+
+// ListChannels returns the channels the user can actually see: the ones they
+// belong to, plus the organization's public channels.
+func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]Channel, error) {
+	// Everybody has their own chat, from the first time they look.
+	if _, err := s.ensureSelfChat(ctx, orgID, userID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, listChannelsSQL, orgID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
 	}

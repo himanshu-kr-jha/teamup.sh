@@ -196,3 +196,25 @@ func (n planNode) messagesRead() int {
 	}
 	return int(total + 0.5)
 }
+
+// rowsRead adds up every scan of the given tables in the plan, and the entries
+// read by bitmap index scans (which name no table) on indexes with one of the
+// given prefixes, each multiplied back by its loops.
+func (n planNode) rowsRead(tables map[string]bool, indexPrefixes ...string) int {
+	total := 0.0
+	switch {
+	case tables[n.Relation]:
+		total += (n.Rows + n.RemovedByFilter + n.RemovedByRecheck) * n.Loops
+	case n.Relation == "" && n.Index != "":
+		for _, p := range indexPrefixes {
+			if strings.HasPrefix(n.Index, p) {
+				total += n.Rows * n.Loops
+				break
+			}
+		}
+	}
+	for _, child := range n.Plans {
+		total += float64(child.rowsRead(tables, indexPrefixes...))
+	}
+	return int(total + 0.5)
+}
