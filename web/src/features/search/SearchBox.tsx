@@ -9,6 +9,7 @@ import { channelsApi, messagesApi, orgApi, type SearchHit } from '@/shared/api/c
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { messageLink, renderHighlight } from './highlight';
+import { previewText } from '@/shared/richText/format';
 import { asksServer as worthAsking, findConversations, findPeople, findsYou, findTasks, SEARCH_FRESH_MS, SERVER_MIN_LETTERS, SERVER_PAUSE_MS, taskSearch, unreadText } from './find';
 import { useOpenChat } from './useOpenChat';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
@@ -240,7 +241,7 @@ export function SearchBox() {
         out.push({
           key: `message-${r.id}`,
           section: 'Messages',
-          label: `${r.userName} in ${r.channelName || 'channel'}: ${r.content}`,
+          label: `${r.userName} in ${r.channelName || 'channel'}: ${previewText(r.content, 'chat')}`,
           content: (
             <span className="block min-w-0">
               <span className="block truncate text-xs text-muted-foreground">
