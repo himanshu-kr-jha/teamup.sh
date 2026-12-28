@@ -18,6 +18,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/richtext"
 	"github.com/teamup/teamup/internal/websocket"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
@@ -2363,7 +2364,7 @@ func (s *Service) pushToChannel(ctx context.Context, channelID, senderID uuid.UU
 
 	// A file on its own is a message with nothing to quote. A notification
 	// shows only text, so formatting marks are taken off.
-	body := plainText(msg.Content)
+	body := richtext.Plain(msg.Content)
 	if body == "" {
 		body = "Sent a file"
 	}

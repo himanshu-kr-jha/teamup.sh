@@ -16,17 +16,20 @@ import (
 )
 
 type kindNotifier struct {
-	mu   sync.Mutex
-	sent map[uuid.UUID][]string
+	mu     sync.Mutex
+	sent   map[uuid.UUID][]string
+	bodies map[uuid.UUID][]string
 }
 
-func (k *kindNotifier) Notify(_ context.Context, _, userID uuid.UUID, kind, _, _ string, _ map[string]any) error {
+func (k *kindNotifier) Notify(_ context.Context, _, userID uuid.UUID, kind, _, body string, _ map[string]any) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.sent == nil {
 		k.sent = map[uuid.UUID][]string{}
+		k.bodies = map[uuid.UUID][]string{}
 	}
 	k.sent[userID] = append(k.sent[userID], kind)
+	k.bodies[userID] = append(k.bodies[userID], body)
 	return nil
 }
 
@@ -40,6 +43,7 @@ func (k *kindNotifier) reset() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.sent = nil
+	k.bodies = nil
 }
 
 func sameKinds(t *testing.T, who string, got []string, want ...string) {
@@ -131,6 +135,20 @@ func TestACommentIsToldToEverybodyOnTheTaskAndAMentionOnlyOnce(t *testing.T) {
 	sameKinds(t, "who was named in it", s.notes.kinds(s.added), "task.mention")
 	sameKinds(t, "the author", s.notes.kinds(s.assignee))
 	sameKinds(t, "somebody not on it", s.notes.kinds(s.other))
+}
+
+func TestACommentWrittenInMarkdownIsToldWithoutItsMarks(t *testing.T) {
+	s := setupInvolved(t)
+	ctx := context.Background()
+	if _, err := s.svc.AddComment(ctx, s.org.ID, s.task, s.assignee, "## Done\n**Wave 1** shipped, see `PLAN.md`", nil); err != nil {
+		t.Fatalf("comment: %v", err)
+	}
+	s.notes.mu.Lock()
+	defer s.notes.mu.Unlock()
+	got := s.notes.bodies[s.owner]
+	if len(got) != 1 || got[0] != "Done\nWave 1 shipped, see PLAN.md" {
+		t.Fatalf("the creator was told %q, want the words without their marks", got)
+	}
 }
 
 func TestSomebodyOnATaskTwiceOverHearsOnce(t *testing.T) {

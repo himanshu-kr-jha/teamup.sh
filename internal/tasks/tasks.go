@@ -17,6 +17,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/richtext"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
@@ -1667,7 +1668,7 @@ func (s *Service) notifyCommentMentions(ctx context.Context, orgID, taskID uuid.
 	for _, p := range people {
 		told = append(told, p.id)
 		if err := s.notifier.Notify(ctx, orgID, p.id, "task.mention",
-			p.author+" mentioned you on "+p.task, c.Content,
+			p.author+" mentioned you on "+p.task, richtext.PlainMarkdown(c.Content),
 			map[string]any{"taskId": taskID.String(), "commentId": c.ID.String()}); err != nil {
 			s.logger.Warn().Err(err).Msg("comment mention notification failed")
 		}

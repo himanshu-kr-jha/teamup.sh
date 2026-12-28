@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/teamup/teamup/internal/richtext"
 )
 
 // Everybody a task concerns hears what happens to it: whoever holds it,
@@ -144,7 +145,7 @@ func (s *Service) notifyComment(ctx context.Context, orgID, taskID uuid.UUID, c 
 		s.logger.Warn().Err(err).Msg("comment notification lookup failed")
 		return
 	}
-	body := strings.TrimSpace(c.Content)
+	body := richtext.PlainMarkdown(c.Content)
 	if body == "" {
 		body = "Attached a file"
 	}
