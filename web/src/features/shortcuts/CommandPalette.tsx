@@ -29,7 +29,7 @@ import { Kbd } from './CheatSheet';
 import { usePlaces } from './places';
 import { rank } from './rank';
 import { useDebounced } from '@/shared/hooks/useDebounced';
-import { findConversations, findPeople, findTasks, taskSearch, unreadText } from '@/features/search/find';
+import { findConversations, findPeople, findTasks, SERVER_PAUSE_MS, taskSearch, unreadText } from '@/features/search/find';
 import { useOpenChat } from '@/features/search/useOpenChat';
 
 interface Item {
@@ -88,8 +88,8 @@ function Palette({ onDone }: { onDone: () => void }) {
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
   const { data: channelsData } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list() });
   // The server finds the tasks that match, among everything the caller may
-  // see (it takes no scope for that), once typing pauses.
-  const taskTerm = useDebounced(query.trim(), 200);
+  // see (it takes no scope for that), once typing pauses, from three letters.
+  const taskTerm = useDebounced(query.trim(), SERVER_PAUSE_MS);
   const { data: tasksData } = useQuery(taskSearch(taskTerm));
 
   const go = (path: string) => () => {

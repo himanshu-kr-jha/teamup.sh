@@ -80,15 +80,42 @@ export const unreadText = (n: number) => (n > 9 ? '9+' : String(n));
 export const TASKS_ASKED = 10;
 
 /**
- * The server finds the tasks that match, among everything the caller may see.
- * One query for both the palette and the box, so what one has fetched the
- * other shows at once.
+ * Fewest letters the server is asked about. People and groups are found from
+ * the first letter, from lists the app holds; messages, files and tasks only
+ * from three. A one- or two-letter piece of a word matches almost everything
+ * and is the most expensive search there is: no trigram index can answer it,
+ * and at 1,000 users the box's prefix searches were what saturated PostgreSQL
+ * (load test, 28 Dec 2026).
+ */
+export const SERVER_MIN_LETTERS = 3;
+
+/**
+ * How long typing must pause before the server is asked. Long enough that a
+ * word typed at an ordinary pace (150 to 250 ms a letter) is asked about once,
+ * when it is finished, rather than at each pause for breath inside it.
+ */
+export const SERVER_PAUSE_MS = 400;
+
+/** Whether what is typed is worth asking the server about. */
+export const asksServer = (term: string) => term.trim().length >= SERVER_MIN_LETTERS;
+
+/**
+ * How long an answer is good for: going back to words just searched, or
+ * opening the box again, shows it without asking again.
+ */
+export const SEARCH_FRESH_MS = 30_000;
+
+/**
+ * The server finds the tasks that match, among everything the caller may see,
+ * with a query made for it rather than the board's. One query for both the
+ * palette and the box, so what one has fetched the other shows at once. A
+ * request for words since replaced is cancelled.
  */
 export const taskSearch = (term: string) =>
   queryOptions({
     queryKey: ['tasks', 'find', term],
-    queryFn: () => tasksApi.list({ search: term, limit: TASKS_ASKED }),
-    enabled: term !== '',
-    staleTime: 30_000,
+    queryFn: ({ signal }) => tasksApi.find({ q: term, limit: TASKS_ASKED }, { signal }),
+    enabled: asksServer(term),
+    staleTime: SEARCH_FRESH_MS,
     placeholderData: keepPreviousData,
   });

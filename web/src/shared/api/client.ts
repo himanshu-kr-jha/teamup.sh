@@ -462,8 +462,13 @@ export const orgApi = {
 // pages expect response.data to be the array itself, so an unwrapped response
 // made every list render crash with "x.map is not a function". getList
 // normalises that in one place and tolerates a null collection.
-async function getList<T = any>(url: string, key: string, params?: unknown) {
-  const res = await api.get(url, { params: params as any });
+/** What a request may be cancelled with, as React Query hands a query its signal. */
+export interface Cancellable {
+  signal?: AbortSignal;
+}
+
+async function getList<T = any>(url: string, key: string, params?: unknown, opts?: Cancellable) {
+  const res = await api.get(url, { params: params as any, signal: opts?.signal });
   const value = res.data?.[key];
   return { ...res, data: (Array.isArray(value) ? value : []) as T[] };
 }
@@ -564,14 +569,14 @@ export const messagesApi = {
   /** Passes several messages on together, arriving in the order they were written. */
   forwardMany: (messageIds: string[], channelIds: string[]) =>
     api.post<{ messages: unknown[] }>('/messages/forward', { messageIds, channelIds }),
-  search: (params: SearchParams) => getList<SearchHit>('/search/messages', 'results', params),
+  search: (params: SearchParams, opts?: Cancellable) => getList<SearchHit>('/search/messages', 'results', params, opts),
   /** A page of results, and whether more come after it. */
   searchPage: async (params: SearchParams) => {
     const res = await api.get<{ results: SearchHit[] | null; hasMore: boolean }>('/search/messages', { params });
     return { results: res.data?.results ?? [], hasMore: !!res.data?.hasMore };
   },
   /** Files shared in channels the caller can read, matched on name. */
-  searchFiles: (params: { q: string; channelId?: string; limit?: number; offset?: number }) =>
+  searchFiles: (params: { q: string; channelId?: string; limit?: number; offset?: number }, opts?: Cancellable) =>
     getList<{
       id: string;
       filename: string;
@@ -582,7 +587,7 @@ export const messagesApi = {
       channelName: string;
       uploaderName: string;
       createdAt: string;
-    }>('/search/files', 'results', params),
+    }>('/search/files', 'results', params, opts),
 };
 
 /** Today where you are, as YYYY-MM-DD: what "on leave today" means. */
@@ -622,6 +627,16 @@ export interface DueTask {
   dueDate: string;
 }
 
+/** A task as a search result shows it (GET /tasks/find). */
+export interface TaskHit {
+  id: string;
+  key?: string;
+  title: string;
+  status: string;
+  assigneeName?: string;
+  projectName?: string;
+}
+
 export const tasksApi = {
   /** Your work due in a range: what you hold, made for nobody yet, or were added to. */
   due: (from: string, to: string) => api.get<{ tasks: DueTask[] }>('/tasks/due', { params: { from, to } }),
@@ -647,6 +662,11 @@ export const tasksApi = {
     as?: 'assigned' | 'created' | 'added' | 'all';
     teamId?: string;
   }) => getList('/tasks', 'tasks', params),
+  /**
+   * Tasks whose title or key has every word, open work first: what a search
+   * box shows, and nothing a board card needs.
+   */
+  find: (params: { q: string; limit?: number }, opts?: Cancellable) => getList<TaskHit>('/tasks/find', 'tasks', params, opts),
   /**
    * One page of each column of the board, with how many tasks each column
    * holds in all. The params are those of list plus what boardParams makes.

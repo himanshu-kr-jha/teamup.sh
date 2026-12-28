@@ -9,7 +9,7 @@ import { channelsApi, messagesApi, orgApi, type SearchHit } from '@/shared/api/c
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { messageLink, renderHighlight } from './highlight';
-import { findConversations, findPeople, findsYou, findTasks, taskSearch, unreadText } from './find';
+import { asksServer as worthAsking, findConversations, findPeople, findsYou, findTasks, SEARCH_FRESH_MS, SERVER_MIN_LETTERS, SERVER_PAUSE_MS, taskSearch, unreadText } from './find';
 import { useOpenChat } from './useOpenChat';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -114,9 +114,9 @@ export function SearchBox() {
   };
 
   const typed = term.trim();
-  // Debounced so typing does not fire a query per keystroke.
-  const debounced = useDebounced(typed, 250);
-  const asksServer = debounced.length > 1;
+  // Asked once typing pauses, and only from three letters (see find.ts).
+  const debounced = useDebounced(typed, SERVER_PAUSE_MS);
+  const asksServer = worthAsking(debounced);
 
   useEffect(() => {
     const onClickAway = (e: MouseEvent) => {
@@ -131,24 +131,29 @@ export function SearchBox() {
   const { data: channelsData } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list() });
 
   // A quick look: the best few. The whole list, with filters and paging, is the search page.
+  // Each takes the signal React Query cancels when the words change, so a
+  // search for words already replaced stops on the server too.
   const { data, isFetching, isError, refetch } = useQuery({
     queryKey: ['search', debounced],
-    queryFn: () => messagesApi.search({ q: debounced, limit: BOX.messages }),
+    queryFn: ({ signal }) => messagesApi.search({ q: debounced, limit: BOX.messages }, { signal }),
     enabled: asksServer,
+    staleTime: SEARCH_FRESH_MS,
     retry: false,
   });
   // Files are matched by name from the same box: looking for something
   // somebody shared is the same act as looking for what they said about it.
   const { data: fileData, isFetching: fetchingFiles } = useQuery({
     queryKey: ['search-files', debounced],
-    queryFn: () => messagesApi.searchFiles({ q: debounced, limit: BOX.files }),
+    queryFn: ({ signal }) => messagesApi.searchFiles({ q: debounced, limit: BOX.files }, { signal }),
     enabled: asksServer,
+    staleTime: SEARCH_FRESH_MS,
+    retry: false,
   });
   const { data: taskData, isFetching: fetchingTasks } = useQuery({ ...taskSearch(debounced), enabled: asksServer });
 
   const searching = asksServer && (isFetching || fetchingFiles || fetchingTasks);
   // Typed more than the server has been asked about yet.
-  const waiting = typed.length > 1 && debounced !== typed;
+  const waiting = worthAsking(typed) && debounced !== typed;
 
   const seeAll = () => {
     if (typed.length < 2) return;
@@ -436,7 +441,7 @@ export function SearchBox() {
           })}
           {!found && !searching && !waiting && !(asksServer && isError) && (
             <p className="px-3 py-3 text-sm text-muted-foreground">
-              {typed.length > 1 ? (
+              {typed.length >= SERVER_MIN_LETTERS ? (
                 <>Nothing matches “{typed}”.</>
               ) : (
                 <>No people or groups match “{typed}”. Type more to search messages, files and tasks.</>
