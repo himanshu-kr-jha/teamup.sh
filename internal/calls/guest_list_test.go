@@ -76,7 +76,7 @@ func TestTheInvitationListsEveryParticipant(t *testing.T) {
 		t.Errorf("ORGANIZER:\n%s", msg.Calendar.ICS)
 	}
 	// The body names them too: the text in one row, the HTML one a line.
-	if !strings.Contains(msg.Body, "Invited:   You, Alice Adams, Bob Brown, quinn@northwind.example.test, rae@fabrikam.example.test\n") {
+	if !strings.Contains(msg.Body, "Invited:   You\n           Alice Adams\n           Bob Brown\n           quinn@northwind.example.test\n           rae@fabrikam.example.test\n") {
 		t.Errorf("the text does not list everybody:\n%s", msg.Body)
 	}
 	if !strings.Contains(msg.HTML, "You<br>Alice Adams<br>Bob Brown<br>quinn@northwind.example.test<br>rae@fabrikam.example.test") {
@@ -88,7 +88,7 @@ func TestTheInvitationListsEveryParticipant(t *testing.T) {
 	if l := icsAttendee(t, msg.Calendar.ICS, "quinn@northwind.example.test"); l != wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test") {
 		t.Errorf("Quinn's own line: %q", l)
 	}
-	if !strings.Contains(msg.Body, "Invited:   You, Alice Adams, Bob Brown, pat@northwind.example.test, rae@fabrikam.example.test\n") {
+	if !strings.Contains(msg.Body, "Invited:   You\n           Alice Adams\n           Bob Brown\n           pat@northwind.example.test\n           rae@fabrikam.example.test\n") {
 		t.Errorf("Quinn's copy:\n%s", msg.Body)
 	}
 }
@@ -116,44 +116,97 @@ func TestHideGuestListNamesOnlyTheOrganizerAndTheGuest(t *testing.T) {
 				t.Errorf("%s: a hidden list names %q", kind, other)
 			}
 		}
-		if !strings.Contains(msg.Body, "Invited:   You\n") || !strings.Contains(msg.Body, "Organizer: Olivia Owner") {
+		if strings.Contains(msg.Body, "Invited:") || !strings.Contains(msg.Body, "Organizer: Olivia Owner") {
 			t.Errorf("%s text:\n%s", kind, msg.Body)
 		}
 	}
 }
 
 // A recurring meeting's invitation, each of its occurrences, and every
-// cancellation carry the same list.
+// cancellation carry the same list. An occurrence moved to another time asks
+// every guest again (NEEDS-ACTION), as an answer to the old time does not
+// hold for the new one (RFC 5546 section 2.1.4); the series' own event keeps
+// the answers.
 func TestRecurringMeetingsAndCancelsCarryTheSameList(t *testing.T) {
 	f, _ := sampleSeries(t)
-	want := []string{
+	members := []string{
 		wantAttendee("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test"),
 		wantAttendee("NEEDS-ACTION", false, "Alice Adams", "alice@acme.example.test"),
 		wantAttendee("NEEDS-ACTION", false, "Bob Brown", "bob@acme.example.test"),
+	}
+	answered := append(append([]string{}, members...),
 		wantAttendee("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
 		wantAttendee("ACCEPTED", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
-		wantAttendee("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"),
-	}
-	occ := &occurrenceNews{recurrenceID: f.series.moved[0].recurrenceID}
+		wantAttendee("DECLINED", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"))
+	askedAgain := append(append([]string{}, members...),
+		wantAttendee("NEEDS-ACTION", true, "pat@northwind.example.test", "pat@northwind.example.test"),
+		wantAttendee("NEEDS-ACTION", true, "quinn@northwind.example.test", "quinn@northwind.example.test"),
+		wantAttendee("NEEDS-ACTION", true, "rae@fabrikam.example.test", "rae@fabrikam.example.test"))
+	moved := f.series.moved[0]
+	occ := &occurrenceNews{recurrenceID: moved.recurrenceID}
 	for _, c := range []struct {
 		name string
 		kind guestMailKind
 		occ  *occurrenceNews
-	}{{"series", mailInvited, nil}, {"one occurrence", mailUpdated, occ}, {"one cancelled", mailCancelled, occ}, {"series cancelled", mailCancelled, nil}} {
-		msg, ok := emailService().guestEmail(f, c.kind, "pat@northwind.example.test", "UTC", 2, c.occ)
+		// want is each VEVENT's list, in order.
+		want [][]string
+	}{
+		// The series, and its occurrence moved from 16:00 to 17:00.
+		{"series", mailInvited, nil, [][]string{answered, askedAgain}},
+		{"one occurrence moved", mailUpdated, occ, [][]string{askedAgain}},
+		{"one cancelled", mailCancelled, occ, [][]string{answered}},
+		{"series cancelled", mailCancelled, nil, [][]string{answered}},
+	} {
+		g := *f
+		if c.occ != nil {
+			// The email about one occurrence is read from that occurrence.
+			g.start, g.end = timePtr(moved.start), timePtr(moved.end)
+		}
+		msg, ok := emailService().guestEmail(&g, c.kind, "pat@northwind.example.test", "UTC", 2, c.occ)
 		if !ok {
 			t.Fatalf("%s: nothing to send", c.name)
 		}
-		_, events := vevents(t, msg.Calendar.ICS)
-		if len(events) == 0 {
-			t.Fatalf("%s: no events", c.name)
+		blocks := strings.Split(unfoldICS(msg.Calendar.ICS), "BEGIN:VEVENT")[1:]
+		if len(blocks) != len(c.want) {
+			t.Fatalf("%s: %d events, want %d", c.name, len(blocks), len(c.want))
 		}
-		// Every VEVENT of the object, the moved occurrences too, names everybody.
-		for _, block := range strings.Split(unfoldICS(msg.Calendar.ICS), "BEGIN:VEVENT")[1:] {
-			if got := icsAttendees(t, block); strings.Join(got, "\n") != strings.Join(want, "\n") {
-				t.Errorf("%s:\n%s", c.name, strings.Join(got, "\n"))
+		for i, block := range blocks {
+			if got := icsAttendees(t, block); strings.Join(got, "\n") != strings.Join(c.want[i], "\n") {
+				t.Errorf("%s, event %d:\n%s", c.name, i, strings.Join(got, "\n"))
 			}
 		}
+	}
+
+	// Renamed only, an occurrence keeps the answers.
+	g := *f
+	g.series = &seriesFacts{stored: f.series.stored, start: f.series.start, end: f.series.end,
+		moved: []movedOccurrence{{recurrenceID: moved.recurrenceID, start: moved.recurrenceID, end: moved.recurrenceID.Add(30 * time.Minute), title: "Design sync, renamed"}}}
+	msg, _ := emailService().guestEmail(&g, mailUpdated, "pat@northwind.example.test", "UTC", 2, nil)
+	blocks := strings.Split(unfoldICS(msg.Calendar.ICS), "BEGIN:VEVENT")[1:]
+	if len(blocks) != 2 || strings.Join(icsAttendees(t, blocks[1]), "\n") != strings.Join(answered, "\n") {
+		t.Errorf("a renamed occurrence:\n%s", msg.Calendar.ICS)
+	}
+}
+
+// A guest invited at the organizer's own address leaves the organizer's
+// line as it is (accepted, not asked to answer), and the address is listed
+// once.
+func TestAGuestAtTheOrganizersAddressLeavesTheOrganizerLine(t *testing.T) {
+	f := sampleFacts()
+	f.guestList = append(f.guestList, invitedGuest{email: "Olivia@Acme.Example.Test", response: "declined"})
+	msg, _ := emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
+	got := icsAttendees(t, msg.Calendar.ICS)
+	if got[0] != wantAttendee("ACCEPTED", false, "Olivia Owner", "olivia@acme.example.test") {
+		t.Errorf("the organizer's line: %q", got[0])
+	}
+	n := 0
+	for _, l := range got {
+		if strings.Contains(strings.ToLower(l), "mailto:olivia@acme.example.test") {
+			n++
+		}
+	}
+	if n != 1 || len(got) != 6 {
+		t.Errorf("the organizer's address is listed once:\n%s", strings.Join(got, "\n"))
 	}
 }
 
@@ -372,6 +425,15 @@ func TestARecurringMeetingsGuestListIsTheSeries(t *testing.T) {
 		if l, err := e.svc.GuestLinkFor(ctx, e.org.ID, id, olga, false); err != nil || !l.HideGuestList {
 			t.Errorf("every occurrence's list is hidden: %+v %v", l, err)
 		}
+	}
+	// The series' guest link opens a page that names nobody invited.
+	seriesLink, err := e.svc.GuestLinkFor(ctx, e.org.ID, occ[0], olga, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := e.svc.GuestMeeting(ctx, token(seriesLink.DirectPath))
+	if err != nil || page.Repeats == "" || len(page.Invited) != 0 || page.InvitedMore != 0 || page.GuestsInvited != 0 {
+		t.Errorf("the series' guest page with the list hidden: %+v %v", page, err)
 	}
 	e.svc.GuestsSeriesChanged(ctx, e.org.ID, *m.SeriesID, false)
 	if got := icsAttendees(t, mailer.last(t, "lee@agency.test").Calendar.ICS); len(got) != 2 {

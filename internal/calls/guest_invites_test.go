@@ -173,7 +173,7 @@ func TestInvitingByEmailTurnsTheLinkOnAndSendsBothLinks(t *testing.T) {
 	}
 	body := got[0].Body
 	for _, want := range []string{"Olga Organizer from", "Pitch", "Monday 9 November 2026", "10:00 AM - 10:30 AM (IST, Asia/Kolkata), 30 minutes",
-		"Invited:   You, Ivan Invited, lee@agency.test", "no account needed",
+		"Invited:   You\n           Ivan Invited\n           lee@agency.test\n", "no account needed",
 		"https://teamup.example" + link.DirectPath, "https://teamup.example" + link.Path, "passcode " + link.Passcode} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the invitation lacks %q:\n%s", want, body)
@@ -213,7 +213,7 @@ func TestInvitingByEmailTurnsTheLinkOnAndSendsBothLinks(t *testing.T) {
 		t.Fatalf("invited, moved, cancelled: %+v", got)
 	}
 	moved, cancelled := unfoldICS(got[1].Calendar.ICS), unfoldICS(got[2].Calendar.ICS)
-	if !strings.Contains(moved, "METHOD:REQUEST") || !strings.Contains(moved, "SEQUENCE:1") || !strings.Contains(got[1].HTML, "This meeting has changed") {
+	if !strings.Contains(moved, "METHOD:REQUEST") || !strings.Contains(moved, "SEQUENCE:1") || !strings.Contains(got[1].HTML, "has changed this meeting. The new details are below.") {
 		t.Errorf("the change is not a newer version:\n%s", moved)
 	}
 	if got[2].Calendar.Method != "CANCEL" || !strings.Contains(cancelled, "STATUS:CANCELLED") || !strings.Contains(cancelled, "SEQUENCE:2") ||

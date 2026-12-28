@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consentLine, countdown, invitedLine, span, zoneName } from './guestWaiting';
+import { consentLine, countdown, invitedItems, span, zoneName } from './guestWaiting';
 
 const start = '2026-12-02T10:30:00Z';
 const at = (iso: string) => new Date(iso);
@@ -45,11 +45,11 @@ describe('the rest of the waiting screen', () => {
     expect(zoneName(at(start), 'UTC')).toBe('Coordinated Universal Time');
   });
 
-  it('lists who is invited, guests only counted', () => {
-    expect(invitedLine(['Alice Adams', 'Bob Brown'], 0, 2)).toBe('Alice Adams, Bob Brown and 2 guests');
-    expect(invitedLine(['Alice Adams'], 3, 1)).toBe('Alice Adams, 3 more and 1 guest');
-    expect(invitedLine([], 0, 1)).toBe('1 guest');
-    expect(invitedLine([], 0, 0)).toBe('');
+  it('lists who is invited one to an item, guests only counted, so a name with a comma reads as one person', () => {
+    expect(invitedItems(['Alice Adams', 'Bob Brown'], 0, 2)).toEqual(['Alice Adams', 'Bob Brown', '2 guests']);
+    expect(invitedItems(["Zoë O'Brien, Jr."], 3, 1)).toEqual(["Zoë O'Brien, Jr.", '3 more', '1 guest']);
+    expect(invitedItems([], 0, 1)).toEqual(['1 guest']);
+    expect(invitedItems([], 0, 0)).toEqual([]);
   });
 
   it('says what joining agrees to only when there is something', () => {

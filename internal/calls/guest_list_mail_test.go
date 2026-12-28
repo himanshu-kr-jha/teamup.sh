@@ -19,7 +19,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/calendar"
+	tumail "github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/testsupport/mailtest"
+	"github.com/teamup/teamup/internal/webmail"
 )
 
 // readable is every part of a raw message as text, decoded, the headers
@@ -116,5 +119,99 @@ func TestAMemberWithAMailboxIsListedByTheirWorkAddress(t *testing.T) {
 	}
 	if !strings.Contains(text, "mia member") {
 		t.Error("the words name Mia")
+	}
+}
+
+// noOwnAddress is an organizer's mail that cannot say their address (the
+// engine not wired, or their mailbox not openable): the invitation goes the
+// old way.
+type noOwnAddress struct{}
+
+func (noOwnAddress) MailAddress(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "", nil
+}
+func (noOwnAddress) SendAs(context.Context, uuid.UUID, uuid.UUID, tumail.Message) error {
+	return tumail.ErrNotSent
+}
+
+// Review item 3: an organizer who has a work address is the invitation's
+// ORGANIZER by it, and it is the address replies go to, whichever way the
+// invitation goes; their personal (recovery) email is never in it, so one
+// meeting's UID never names two addresses for its organizer.
+func TestTheOrganizerIsTheirWorkAddressWhicheverWayItGoes(t *testing.T) {
+	w, people := newMailWorld(t, []string{"Olga Organizer"}, true)
+	olga := people[0]
+	w.svc.SetOrganizerMail(noOwnAddress{})
+	call := w.meeting(t, olga, "Pitch")
+	guest := guestAddress()
+	if _, err := w.svc.InviteGuests(context.Background(), w.org.ID, call.ID, olga, false, []string{guest}, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	raw := mailtest.Mailpit(t).RawTo(guest, "Invitation: Pitch")
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := w.address(t, olga)
+	if from, err := mail.ParseAddress(msg.Header.Get("From")); err != nil || from.Address != "wizard@example.test" {
+		t.Errorf("sent by the wizard's mail server: %q", msg.Header.Get("From"))
+	}
+	if rt, err := mail.ParseAddress(msg.Header.Get("Reply-To")); err != nil || !strings.EqualFold(rt.Address, work) {
+		t.Errorf("answers go to Olga's work address %s: %q", work, msg.Header.Get("Reply-To"))
+	}
+	_, ics := mailtest.CalendarPart(t, raw)
+	ics = strings.ToLower(mailtest.Unfold(ics))
+	if !strings.Contains(ics, "organizer;cn=olga organizer:mailto:"+strings.ToLower(work)+"\r\n") ||
+		!strings.Contains(ics, strings.ToLower(wantAttendee("ACCEPTED", false, "Olga Organizer", work))+"\r\n") {
+		t.Errorf("ORGANIZER is Olga's work address:\n%s", ics)
+	}
+	var personal string
+	if err := w.pool.QueryRow(context.Background(), `SELECT email FROM users WHERE id = $1`, olga).Scan(&personal); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(readable(t, raw)), strings.ToLower(personal)) {
+		t.Errorf("the invitation carries Olga's personal email %s", personal)
+	}
+}
+
+// Review item 4: a guest's answer to one occurrence of a recurring meeting
+// (a REPLY with RECURRENCE-ID) is not taken as their answer to the whole
+// series; an answer to the series is.
+func TestAReplyForOneOccurrenceIsNotTheSeriesAnswer(t *testing.T) {
+	w, people := newMailWorld(t, []string{"Olga Organizer", "Gita Guest"}, true)
+	olga := people[0]
+	ctx := context.Background()
+	cal := calendar.NewService(w.pool)
+	start := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Hour)
+	iso := int(start.Weekday())
+	if iso == 0 {
+		iso = 7
+	}
+	m, _, err := cal.ScheduleSeries(ctx, w.org.ID, olga, "Design sync", start, start.Add(30*time.Minute), nil,
+		calendar.Repeat{Freq: "weekly", Weekdays: []int{iso}}, "UTC", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	occ := w.seriesOccurrences(t, *m.SeriesID)
+	guest := w.address(t, people[1])
+	if _, err := w.svc.InviteGuests(ctx, w.org.ID, occ[0], olga, false, []string{guest}, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	uid := m.SeriesID.String() + "@teamup.example"
+	inv := &webmail.Invitation{UID: uid, Organizer: webmail.Party{Address: w.address(t, olga)}, Start: start.AddDate(0, 0, 7), End: start.AddDate(0, 0, 7).Add(30 * time.Minute)}
+	ics, err := webmail.WriteReply(inv, webmail.Party{Name: "Gita Guest", Address: guest}, "DECLINED", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := strings.Index(ics, "\r\nUID:")
+	end := at + 2 + strings.Index(ics[at+2:], "\r\n")
+	ics = ics[:end] + "\r\nRECURRENCE-ID:" + start.AddDate(0, 0, 7).Format("20060102T150405Z") + ics[end:]
+	w.replyWith(t, olga, guest, ics)
+	if g := w.guestResponse(t, olga, &Call{ID: occ[0]}, guest); g.Response != "" {
+		t.Errorf("an answer to one occurrence became the series' answer: %+v", g)
+	}
+	w.reply(t, olga, guest, uid, "ACCEPTED", 0)
+	if g := w.guestResponse(t, olga, &Call{ID: occ[0]}, guest); g.Response != "accepted" {
+		t.Errorf("the answer to the series is recorded: %+v", g)
 	}
 }

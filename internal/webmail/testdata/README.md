@@ -13,3 +13,4 @@ Messages from outside for the reading tests; deliver them with `mailtest.Deliver
 - `with-attachment.eml` serves MR-8: a message with a real PDF attachment, found by `has:attachment`.
 - `reply-source.eml` serves the stage 4 reply and forward tests (MW-2, MW-3): a message from outside with a fixed Message-ID and one small valid PDF attachment, `survey.pdf`.
 - `long-body.eml` serves the stage 6 share test (MI-3): a plain message of about 500 characters, so the card's excerpt has to be cut.
+- `teamup-request.ics` serves the invitations-list-everyone test: a TeamUp meeting's invitation as TeamUp writes it, naming the organizer (accepted), a member, three guests with answers of their own, and the reader (`asha@teamup.test`) as the fourth attendee.

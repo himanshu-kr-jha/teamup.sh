@@ -100,8 +100,13 @@ func TestChangedAndCancelledUseTheSameDesignWithABanner(t *testing.T) {
 	if !strings.HasPrefix(moved.Subject, "Updated: Quarterly review with Northwind @ Wed 2 Dec 2026, 11:30 AM - 12:00 PM (CET)") {
 		t.Errorf("subject %q", moved.Subject)
 	}
-	if !strings.Contains(moved.HTML, "This meeting has changed. The new details are below.") || !strings.Contains(moved.HTML, ">Join meeting</a>") {
-		t.Error("the change has no banner or no way in")
+	// One opening line says it changed, not a banner and a lead saying it twice.
+	const lead = "Olivia Owner from Acme Studio has changed this meeting. The new details are below."
+	if strings.Count(moved.HTML, lead) != 1 || strings.Count(moved.Body, lead) != 1 || !strings.Contains(moved.HTML, ">Join meeting</a>") {
+		t.Errorf("the change says so once, with a way in:\n%s", moved.Body)
+	}
+	if strings.Contains(moved.Body, "This meeting has changed") || strings.Contains(moved.HTML, "This meeting has changed") {
+		t.Errorf("a banner repeats the lead:\n%s", moved.Body)
 	}
 	if moved.Calendar.Method != "REQUEST" || !strings.Contains(moved.Calendar.ICS, "SEQUENCE:1") {
 		t.Errorf("the change is not a newer version of the event")
@@ -158,29 +163,92 @@ func TestTimesReadWellInAnyZone(t *testing.T) {
 }
 
 // Everybody is named, the reader as "You" first, and a long list cut short;
-// with the guest list hidden, only the reader.
+// with the guest list hidden, only the reader. A member with no address safe
+// to show is still named.
 func TestWhoIsInvited(t *testing.T) {
 	f := sampleFacts()
-	if got := strings.Join(people(f, "pat@northwind.example.test"), ","); got != "You,Alice Adams,Bob Brown,quinn@northwind.example.test,rae@fabrikam.example.test" {
-		t.Errorf("everybody: %q", got)
+	f.members = append(f.members, mail.Person{Name: "Cara Closed"})
+	names, more := people(f, "pat@northwind.example.test")
+	if got := strings.Join(names, "|"); got != "You|Alice Adams|Bob Brown|Cara Closed|quinn@northwind.example.test|rae@fabrikam.example.test" || more != 0 {
+		t.Errorf("everybody: %q %d", got, more)
 	}
 	f.members = nil
 	f.guestList = []invitedGuest{{email: "pat@northwind.example.test"}}
-	if got := strings.Join(people(f, "pat@northwind.example.test"), ","); got != "You" {
-		t.Errorf("alone: %q", got)
+	if names, more := people(f, "pat@northwind.example.test"); strings.Join(names, "|") != "You" || more != 0 {
+		t.Errorf("alone: %q %d", names, more)
 	}
 	f.members = make([]mail.Person, 30)
 	for i := range f.members {
 		f.members[i] = mail.Person{Name: fmt.Sprintf("Member %02d", i), Email: fmt.Sprintf("m%02d@acme.example.test", i)}
 	}
-	got := people(f, "pat@northwind.example.test")
-	if len(got) != maxNamed+2 || got[0] != "You" || got[maxNamed] != "Member 19" || got[maxNamed+1] != "10 more" {
-		t.Errorf("many: %q", got)
+	names, more = people(f, "pat@northwind.example.test")
+	if len(names) != maxNamed+1 || names[0] != "You" || names[maxNamed] != "Member 19" || more != 10 {
+		t.Errorf("many: %q %d", names, more)
 	}
 	f = sampleFacts()
 	f.hideGuests = true
-	if got := strings.Join(people(f, "pat@northwind.example.test"), ","); got != "You" {
-		t.Errorf("hidden: %q", got)
+	if names, more := people(f, "pat@northwind.example.test"); strings.Join(names, "|") != "You" || more != 0 {
+		t.Errorf("hidden: %q %d", names, more)
+	}
+}
+
+// The words list one person a line, as the HTML does, so a name with a
+// comma in it reads as one person; a long list ends "and N more", dimmed in
+// the HTML; and a list with nobody but the reader is left out, as it would
+// read like a status ("Invited: You").
+func TestTheInvitedListReadsOnePersonALine(t *testing.T) {
+	f := sampleFacts()
+	f.members = []mail.Person{{Name: "Zoë O'Brien, Jr.", Email: "zoe@acme.example.test"}, {Name: "Alice Adams", Email: "alice@acme.example.test"}}
+	msg, _ := emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
+	want := "Invited:   You\n" +
+		"           Zoë O'Brien, Jr.\n" +
+		"           Alice Adams\n" +
+		"           quinn@northwind.example.test\n" +
+		"           rae@fabrikam.example.test\n"
+	if !strings.Contains(msg.Body, want) {
+		t.Errorf("the text's Invited rows:\n%s", msg.Body)
+	}
+
+	f.members = make([]mail.Person, 25)
+	for i := range f.members {
+		f.members[i] = mail.Person{Name: fmt.Sprintf("Member %02d", i), Email: fmt.Sprintf("m%02d@acme.example.test", i)}
+	}
+	msg, _ = emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
+	if !strings.Contains(msg.Body, "           Member 19\n           and 7 more\n") {
+		t.Errorf("the text ends the long list:\n%s", msg.Body)
+	}
+	if !strings.Contains(msg.HTML, `<span class="soft" style="color:#6b7280;">and 7 more</span>`) {
+		t.Errorf("the html dims the rest:\n%s", msg.HTML)
+	}
+
+	f = sampleFacts()
+	f.hideGuests = true
+	msg, _ = emailService().guestEmail(f, mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
+	if strings.Contains(msg.Body, "Invited:") || strings.Contains(msg.HTML, ">Invited<") {
+		t.Errorf("a hidden list still has an Invited row:\n%s", msg.Body)
+	}
+}
+
+// A long address in the list or the footer wraps on a phone instead of
+// stretching the email wider than the screen.
+func TestLongAddressesWrapInTheHTML(t *testing.T) {
+	msg, _ := emailService().guestEmail(sampleFacts(), mailInvited, "pat@northwind.example.test", "UTC", 0, nil)
+	for _, cell := range []string{"Invited", "Sent by TeamUp on behalf of"} {
+		at := strings.Index(msg.HTML, cell)
+		if at < 0 {
+			t.Fatalf("no %q in the html", cell)
+		}
+		// The element holding it: from the tag that opens it to the text.
+		open := strings.LastIndex(msg.HTML[:at], "<")
+		if cell == "Invited" {
+			// The list is the cell after the label.
+			next := strings.Index(msg.HTML[at:], "<td")
+			open = at + next
+		}
+		tag := msg.HTML[open : open+strings.Index(msg.HTML[open:], ">")]
+		if !strings.Contains(tag, "word-break:break-word") || !strings.Contains(tag, "overflow-wrap:anywhere") {
+			t.Errorf("%s does not wrap: %s", cell, tag)
+		}
 	}
 }
 
