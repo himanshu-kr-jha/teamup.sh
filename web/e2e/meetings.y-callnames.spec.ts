@@ -263,13 +263,16 @@ test.describe('a guest in the call sees it renamed', () => {
       // Coming back online, LiveKit's client can also be handed the answer to an offer
       // it made before the drop, after it has already settled the connection again; it
       // logs "unable to set answer" and its own promise throws "Called in wrong state:
-      // stable", and the call carries on (CI, 25 December). Only these exact notices go.
+      // stable", and the call carries on (CI, 25 December). And a reconnect it tries while
+      // the guest is still offline fails with "Websocket closed before the connection
+      // opened" before the one that works (1 run in 5 locally, 28 December). Only these
+      // exact notices go.
       guest.problems.splice(
         0,
         guest.problems.length,
         ...guest.problems.filter(
           (p) =>
-            !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected|\[console\] unable to set answer |Failed to set remote answer sdp: Called in wrong state: stable/.test(p)
+            !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected|\[console\] unable to set answer |Failed to set remote answer sdp: Called in wrong state: stable|\[console\] Websocket closed before the connection opened /.test(p)
         )
       );
     } finally {
