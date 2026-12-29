@@ -16,6 +16,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,7 +44,13 @@ type Server struct {
 	password string
 	folders  map[string]*folder
 	logins   int
+	hanging  atomic.Bool
+	release  chan struct{}
 }
+
+// HangFetch makes every later FETCH wait until the test ends, as an old
+// server that stops answering in the middle of a copy.
+func (s *Server) HangFetch() { s.hanging.Store(true) }
 
 type folder struct {
 	attrs    []imap.MailboxAttr
@@ -71,7 +78,7 @@ func Start(t testing.TB) *Server { return StartWith(t, Options{}) }
 // StartWith runs a fake shaped by o until the test ends.
 func StartWith(t testing.TB, o Options) *Server {
 	t.Helper()
-	s := &Server{Host: "127.0.0.1", password: Password, folders: map[string]*folder{}}
+	s := &Server{Host: "127.0.0.1", password: Password, folders: map[string]*folder{}, release: make(chan struct{})}
 	s.user = imapmemserver.NewUser(User, "unused")
 	if err := s.user.Create("INBOX", nil); err != nil {
 		t.Fatal(err)
@@ -105,7 +112,7 @@ func StartWith(t testing.TB, o Options) *Server {
 	}
 	s.Port = ln.Addr().(*net.TCPAddr).Port
 	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	t.Cleanup(func() { close(s.release); _ = srv.Close() })
 	return s
 }
 
@@ -190,6 +197,15 @@ func (l literal) Size() int64 { return l.size }
 type session struct {
 	*imapmemserver.UserSession
 	s *Server
+}
+
+// Fetch holds the answer back, for as long as the test runs, once HangFetch
+// was called: an old server that stops answering mid-copy.
+func (x *session) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions) error {
+	if x.s.hanging.Load() {
+		<-x.s.release
+	}
+	return x.UserSession.Fetch(w, numSet, options)
 }
 
 func (x *session) Login(username, password string) error {
