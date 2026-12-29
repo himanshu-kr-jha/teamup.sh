@@ -141,11 +141,20 @@ func (w *world) put(user uuid.UUID, s seeded) {
 	}
 }
 
-// archive2024 makes Archive/2024 in the person's account.
+// archive2024 makes Archive (a person's account has none until something
+// is archived) and Archive/2024 in the person's account.
 func (w *world) archive2024(user uuid.UUID) {
 	w.t.Helper()
+	acct := w.accountID(user)
 	f := w.folders(user)
-	if _, err := w.engine.MakeFolderUnder(w.ctx(), w.accountID(user), "2024", f["archive"]); err != nil {
+	if f["archive"] == "" {
+		id, err := w.engine.MakeFolder(w.ctx(), acct, "Archive", "archive")
+		if err != nil {
+			w.t.Fatalf("make Archive: %v", err)
+		}
+		f["archive"] = id
+	}
+	if _, err := w.engine.MakeFolderUnder(w.ctx(), acct, "2024", f["archive"]); err != nil {
 		w.t.Fatalf("make Archive/2024: %v", err)
 	}
 }
