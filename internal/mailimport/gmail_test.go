@@ -236,6 +236,31 @@ func TestGmailEstimate(t *testing.T) {
 	}
 }
 
+// The start screen shows the estimate before anything is queued: a dry run
+// signs in, counts, and writes no import.
+func TestGmailDryRunEstimatesWithoutStarting(t *testing.T) {
+	w, g := gmailWorld(t, false)
+	for i := range 3 {
+		gmailAdd(t, g, "Counted", i, []string{`\Inbox`})
+	}
+	req := w.gmailRequest(w.box(w.asha), Options{})
+	req.DryRun = true
+	var im Import
+	w.must(http.StatusOK, w.asha, false, http.MethodPost, "/api/mail/imports", req, &im)
+	if im.EstimateCount != 3 || im.EstimateBytes == 0 {
+		t.Errorf("the dry run answers the estimate: %+v", im)
+	}
+	if n := w.count(`SELECT count(*) FROM mail_imports WHERE mailbox_id = $1`, w.box(w.asha)); n != 0 {
+		t.Errorf("a dry run queues nothing: %d imports", n)
+	}
+	// A wrong password is refused the same way, so the screen can say so.
+	req.Password = "wrongwrongwrong1"
+	rec := w.raw(w.asha, false, http.MethodPost, "/api/mail/imports", req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), SentenceGmailRefused) {
+		t.Errorf("a wrong app password in a dry run answers 400 with the sentence: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // The whole of a Gmail's source goes through the same writer: a second
 // import of the same account adds nothing, and a catch up writes the new.
 func TestGmailCatchUp(t *testing.T) {
