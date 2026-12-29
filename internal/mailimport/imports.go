@@ -90,37 +90,19 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	if err != nil {
 		return nil, err
 	}
-	if req.Source != SourceIMAP {
+	req.Address = strings.TrimSpace(req.Address)
+	var count int
+	var size int64
+	switch req.Source {
+	case SourceIMAP:
+		count, size, err = s.startIMAP(ctx, &req)
+	case SourceGmailPassword:
+		count, size, err = s.startGmail(ctx, &req)
+	default:
 		return nil, bad(SentenceSourceLater)
 	}
-	req.Address = strings.TrimSpace(req.Address)
-	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
-	if req.Port == 0 {
-		req.Port = 993
-	}
-	switch {
-	case req.Address == "" || len(req.Address) > 255:
-		return nil, bad("Type the old address.")
-	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
-		return nil, bad("Type the old mail server's name, such as imap.example.com.")
-	case req.Port < 1 || req.Port > 65535:
-		return nil, bad("Type the old mail server's port, usually 993.")
-	case req.Password == "":
-		return nil, bad("Type the password of the old address.")
-	}
-	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
 	if err != nil {
-		return nil, refusal(err)
-	}
-	folders, err := c.plan(ctx, req.Options)
-	if err != nil {
-		c.close()
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
-	}
-	count, size, err := c.estimate(ctx, folders)
-	c.close()
-	if err != nil {
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+		return nil, err
 	}
 	sealed, err := s.secrets.Seal(secret{Password: req.Password})
 	if err != nil {
@@ -319,10 +301,14 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 // Resume carries on an import that is paused, needs somebody or failed,
 // with a new password when one is given.
 func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, password string) (*Import, error) {
-	if _, err := s.get(ctx, orgID, callerID, manage, id, false); err != nil {
+	im, err := s.get(ctx, orgID, callerID, manage, id, false)
+	if err != nil {
 		return nil, err
 	}
 	var sealed []byte
+	if im.Source == SourceGmailPassword {
+		password = gmailPassword(password)
+	}
 	if password != "" {
 		var err error
 		if sealed, err = s.secrets.Seal(secret{Password: password}); err != nil {
@@ -359,4 +345,71 @@ func (s *Service) CatchUp(ctx context.Context, orgID, callerID uuid.UUID, manage
 	}
 	s.nudge()
 	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// startIMAP checks the old IMAP server (signing in and counting what it
+// holds) and answers its estimate.
+func (s *Service) startIMAP(ctx context.Context, req *StartRequest) (int, int64, error) {
+	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
+	if req.Port == 0 {
+		req.Port = 993
+	}
+	switch {
+	case req.Address == "" || len(req.Address) > 255:
+		return 0, 0, bad("Type the old address.")
+	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
+		return 0, 0, bad("Type the old mail server's name, such as imap.example.com.")
+	case req.Port < 1 || req.Port > 65535:
+		return 0, 0, bad("Type the old mail server's port, usually 993.")
+	case req.Password == "":
+		return 0, 0, bad("Type the password of the old address.")
+	}
+	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	folders, err := c.plan(ctx, req.Options)
+	if err != nil {
+		c.close()
+		return 0, 0, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	count, size, err := c.estimate(ctx, folders)
+	c.close()
+	if err != nil {
+		return 0, 0, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	return count, size, nil
+}
+
+// startGmail checks the app password against Gmail and answers its estimate.
+// Gmail is always imap.gmail.com, so the request's server and port are
+// ignored.
+func (s *Service) startGmail(ctx context.Context, req *StartRequest) (int, int64, error) {
+	req.Host, req.Port = GmailHost, GmailPort
+	req.Password = gmailPassword(req.Password)
+	switch {
+	case !strings.Contains(req.Address, "@") || len(req.Address) > 255:
+		return 0, 0, bad("Type the old Gmail address, such as name@gmail.com.")
+	case req.Password == "":
+		return 0, 0, bad("Type the app password Google made for you.")
+	}
+	c, err := s.dialGmail(ctx, req.Address, req.Password)
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	defer c.close()
+	src, err := c.plan(req.Options)
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	count, size, err := c.estimate(src)
+	if err != nil {
+		return 0, 0, bad(SentenceUnreachable(GmailHost, GmailPort))
+	}
+	return count, size, nil
+}
+
+// gmailPassword is an app password without the spaces Google shows it with.
+func gmailPassword(p string) string {
+	return strings.Join(strings.Fields(p), "")
 }

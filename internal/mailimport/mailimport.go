@@ -138,6 +138,10 @@ type Endpoints struct {
 	RootCAs *x509.CertPool
 	// StartTLSPort is the port that takes STARTTLS (143 when zero).
 	StartTLSPort int
+	// GmailAddr is where the Gmail source connects instead of
+	// imap.gmail.com:993; its certificate is still checked for
+	// imap.gmail.com.
+	GmailAddr string
 }
 
 // Service is stage 10's importer: its routes, its worker and its sweep.
@@ -156,6 +160,9 @@ type Service struct {
 	Endpoints Endpoints
 	// Workers is how many imports run at once (TEAMUP_MAIL_IMPORT_WORKERS).
 	Workers int
+	// GmailDailyBytes is how much one Google account is read from in 24
+	// hours; zero is DefaultGmailDailyBytes. Tests lower it.
+	GmailDailyBytes int64
 	// afterEngine, when set, runs after the engine answered for a message
 	// and before it is recorded; an error abandons the run there, as a crash
 	// would (IE-9). n counts the messages written in this run.

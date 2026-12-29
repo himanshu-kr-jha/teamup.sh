@@ -212,7 +212,7 @@ func (g *Gmail) trashName() string {
 
 // serve answers one connection.
 func (g *Gmail) serve(c net.Conn, done <-chan struct{}) {
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	go func() { <-done; _ = c.Close() }()
 	br := bufio.NewReader(c)
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(c, format+"\r\n", a...) }
