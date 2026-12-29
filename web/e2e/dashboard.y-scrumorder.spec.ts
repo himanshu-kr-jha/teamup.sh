@@ -82,6 +82,8 @@ test.describe('the scrum table', () => {
   test('reads like the sheet: name, lead, tasks across with dates and status, and done', async ({ as }) => {
     const { page } = await as('mia');
     await openTasks(page, '?tab=scrum');
+    // Read once the table is drawn: read at once, it could still be loading.
+    await expect(table(page).locator('thead th').first()).toHaveText('Move');
     const headers = await table(page).locator('thead th').allTextContents();
     expect(headers.slice(0, 4)).toEqual(['Move', 'Name', 'My Lead', 'Task 1']);
     expect(headers.slice(-3)).toEqual(['Done', 'Blocked on', '']);
