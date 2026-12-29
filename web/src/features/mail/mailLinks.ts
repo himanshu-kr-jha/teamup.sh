@@ -4,7 +4,7 @@
  * where a task's source opens. Pure: no React, no requests.
  */
 import { format, parseISO } from 'date-fns';
-import { mailHref, stripTags, subjectLine, type FolderRole, type MailMessage, type Person } from './list';
+import { mailHref, stripTags, subjectLine, type FolderKey, type MailMessage, type Person } from './list';
 
 /** The most characters of text a chat card keeps before its "..."; the server holds the same number. */
 export const CARD_EXCERPT_MAX = 300;
@@ -91,7 +91,7 @@ export interface TaskMailSource {
   mailboxId?: string;
   threadId?: string;
   /** Where the mail is now; the Inbox when the server does not say. */
-  folder?: FolderRole;
+  folder?: FolderKey;
 }
 
 /** The line on a task's page, and where it opens; nothing for a task made some other way. */

@@ -47,6 +47,38 @@ export function isFolderRole(value: string | undefined): value is FolderRole {
   return !!value && (FOLDER_ROLES as string[]).includes(value);
 }
 
+/**
+ * A folder besides the six, such as one an import of old mail made ("Other folders"): in the address bar as
+ * `folder-<the engine's id>`.
+ */
+export type OtherFolderKey = `folder-${string}`;
+
+/** A folder in the address bar: one of the six by its role, or another by its id. */
+export type FolderKey = FolderRole | OtherFolderKey;
+
+export function isOtherFolder(value: string | undefined): value is OtherFolderKey {
+  return !!value && value.startsWith('folder-') && value.length > 'folder-'.length;
+}
+
+export function isFolderKey(value: string | undefined): value is FolderKey {
+  return isFolderRole(value) || isOtherFolder(value);
+}
+
+export function otherFolderKey(id: string): OtherFolderKey {
+  return `folder-${id}`;
+}
+
+/** What the server is told for a folder: its role, or another folder's id. */
+export function apiFolder(key: FolderKey): string {
+  return isOtherFolder(key) ? key.slice('folder-'.length) : key;
+}
+
+/** What a folder is called: one of the six by its label, another by its name (its path, when nested). */
+export function folderLabel(key: FolderKey, others?: { id: string; name: string }[]): string {
+  if (!isOtherFolder(key)) return FOLDER_LABEL[key];
+  return others?.find((f) => f.id === apiFolder(key))?.name ?? 'Folder';
+}
+
 /** A row of the list: one conversation. */
 export interface ThreadItem {
   id: string;
@@ -165,8 +197,9 @@ export function attachmentNote(item: Pick<ThreadItem, 'hasAttachments'>): string
  * The words of an empty list. A search says it found nothing; each folder says
  * what it is for. The first four are the spec's; the rest follow their manner.
  */
-export function emptyWords(role: FolderRole, searching: boolean): string {
+export function emptyWords(role: FolderKey, searching: boolean): string {
   if (searching) return 'Nothing matches.';
+  if (isOtherFolder(role)) return 'Nothing in this folder.';
   switch (role) {
     case 'inbox':
       return 'No mail yet.';
@@ -184,7 +217,7 @@ export function emptyWords(role: FolderRole, searching: boolean): string {
 }
 
 /** Where a folder, or a conversation in it, lives in the address bar. */
-export function mailHref(box: string, folder: FolderRole, thread?: string, q?: string): string {
+export function mailHref(box: string, folder: FolderKey, thread?: string, q?: string): string {
   const base = `/mail/${box}/${folder}${thread ? `/${thread}` : ''}`;
   return q?.trim() ? `${base}?q=${encodeURIComponent(q.trim())}` : base;
 }
@@ -252,14 +285,14 @@ export function movedWords(to: MoveTo): string {
 }
 
 /** Whether a folder offers Archive; mail already archived, in the trash or in spam has other ways out. */
-export function offersArchive(role: FolderRole): boolean {
-  return role === 'inbox';
+export function offersArchive(role: FolderKey): boolean {
+  return role === 'inbox' || isOtherFolder(role);
 }
 
 /**
  * Whether a folder's mail can be moved at all: a move never touches the
  * person's own mail in Sent or Drafts (the server leaves it where it is).
  */
-export function offersMoves(role: FolderRole): boolean {
+export function offersMoves(role: FolderKey): boolean {
   return role !== 'sent' && role !== 'drafts';
 }

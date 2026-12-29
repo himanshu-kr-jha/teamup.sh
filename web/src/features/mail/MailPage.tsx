@@ -14,7 +14,7 @@ import { openDraft, useOpenCompose } from './composeOpen';
 import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
-import { MAIL_REFRESH_MS, isFolderRole, mailHref, stepCursor, type FolderRole } from './list';
+import { MAIL_REFRESH_MS, isFolderKey, isOtherFolder, mailHref, stepCursor, type FolderKey } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
 import { AccessBand } from './AccessBand';
 import { accessOver, bareName, endedAccessName, endedSentence, rememberOpened } from './access';
@@ -220,13 +220,17 @@ export function MailPage() {
   rememberOpened(boxes.data);
   const own = boxes.data.find(isOwn) ?? boxes.data[0];
   if (!own) return <Navigate to="/chat" replace />;
-  if (!boxParam || !isFolderRole(folderParam)) {
+  if (!boxParam || !isFolderKey(folderParam)) {
     return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
   }
   const box = boxes.data.find((b) => b.id === boxParam);
   // A mailbox opened for reading whose opening has ended says so, rather than the page moving on without a word.
   if (!box && endedAccessName(boxParam)) return <AccessEnded name={endedAccessName(boxParam)} ownId={own.id} />;
   if (!box) return <Navigate to={mailHref(own.id, 'inbox')} replace />;
+  // A folder besides the six that the mailbox no longer has goes back to the Inbox.
+  if (isOtherFolder(folderParam) && !box.otherFolders?.some((f) => `folder-${f.id}` === folderParam)) {
+    return <Navigate to={mailHref(box.id, 'inbox', undefined, q)} replace />;
+  }
 
   return (
     <MailScreen
@@ -283,7 +287,7 @@ function MailScreen({
 }: {
   box: string;
   boxes: NonNullable<ReturnType<typeof useMailBoxes>['data']>;
-  folder: FolderRole;
+  folder: FolderKey;
   threadId?: string;
   q: string;
   onSearch: (q: string) => void;

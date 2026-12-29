@@ -16,7 +16,7 @@ import { SenderAvatar } from './SenderAvatar';
 import { unconfirmedNote } from './senders';
 import { MessageFrame, textAsHtml } from './MessageFrame';
 import {
-  FOLDER_LABEL,
+  folderLabel,
   collapsedLine,
   frameTitle,
   fullTime,
@@ -27,7 +27,7 @@ import {
   rowTime,
   personLabel,
   subjectLine,
-  type FolderRole,
+  type FolderKey,
   type MailMessage,
   type Person,
 } from './list';
@@ -224,7 +224,7 @@ function MessageView({
 }
 
 /** A conversation's actions: Archive, Move to trash, Report spam (or Not spam) and More. */
-export function ActionBar({ folder, actions }: { folder: FolderRole; actions: ConversationActions }) {
+export function ActionBar({ folder, actions }: { folder: FolderKey; actions: ConversationActions }) {
   const btn =
     'flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-9 lg:flex-none lg:flex-row lg:gap-2 lg:px-3 lg:text-sm';
   // Beside the list on a laptop the pane is narrow: the words show only
@@ -320,7 +320,7 @@ export function Conversation({
   q,
 }: {
   box: string;
-  folder: FolderRole;
+  folder: FolderKey;
   threadId: string;
   q: string;
 }) {
@@ -487,7 +487,7 @@ export function Conversation({
         <Link
           to={mailHref(box, folder, undefined, q)}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground lg:hidden"
-          aria-label={`Back to ${FOLDER_LABEL[folder]}`}
+          aria-label={`Back to ${folderLabel(folder)}`}
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </Link>

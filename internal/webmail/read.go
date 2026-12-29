@@ -61,6 +61,10 @@ type Box struct {
 	SessionID *uuid.UUID `json:"sessionId,omitempty"`
 	Unread    int        `json:"unread"`
 	Folders   []Folder   `json:"folders"`
+	// OtherFolders are the mailbox's folders besides the six, such as the
+	// ones an import of old mail made, read and moved out of like Archive
+	// but not made, renamed or deleted in TeamUp (stage 10, owner decision 3).
+	OtherFolders []Folder `json:"otherFolders"`
 }
 
 // folders is an account's six folders by role. The engine makes every one
@@ -131,14 +135,51 @@ func inJunk(e *mailhost.Email, byRole map[string]mailhost.Folder) bool {
 	return ok && e.MailboxIDs[f.ID]
 }
 
+// otherPrefix keys the folders that are not one of the six (stage 10's
+// "Other folders", such as the ones an import made) in a byRole map, by id.
+const otherPrefix = "folder:"
+
+// byRoleOf is an account's folders by role, and every folder without a role
+// under otherPrefix and its id, named by its whole path ("Imported from
+// Gmail/Work").
 func byRoleOf(list []mailhost.Folder) map[string]mailhost.Folder {
 	byRole := map[string]mailhost.Folder{}
+	byID := map[string]mailhost.Folder{}
+	for _, f := range list {
+		byID[f.ID] = f
+	}
 	for _, f := range list {
 		if f.Role != "" {
 			byRole[f.Role] = f
+			continue
 		}
+		f.Name = folderPath(f, byID)
+		byRole[otherPrefix+f.ID] = f
 	}
 	return byRole
+}
+
+// folderPath is a folder's name after its parents', joined by "/".
+func folderPath(f mailhost.Folder, byID map[string]mailhost.Folder) string {
+	name := f.Name
+	seen := map[string]bool{f.ID: true}
+	for p, ok := byID[f.ParentID]; ok && !seen[p.ID]; p, ok = byID[p.ParentID] {
+		seen[p.ID] = true
+		name = p.Name + "/" + name
+	}
+	return name
+}
+
+// otherFolders are the folders that are not one of the six, by path.
+func otherFolders(byRole map[string]mailhost.Folder) []Folder {
+	out := []Folder{}
+	for k, f := range byRole {
+		if strings.HasPrefix(k, otherPrefix) {
+			out = append(out, Folder{ID: f.ID, Name: f.Name, Unread: f.UnreadThreads, Total: f.TotalThreads})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
 }
 
 func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
@@ -163,6 +204,7 @@ func box(o *mailbox.Opened, byRole map[string]mailhost.Folder) Box {
 		}
 		b.Folders = append(b.Folders, Folder{ID: f.ID, Role: r.role, Name: r.name, Unread: f.UnreadThreads, Total: f.TotalThreads})
 	}
+	b.OtherFolders = otherFolders(byRole)
 	return b
 }
 
@@ -343,6 +385,10 @@ func (s *Service) Threads(ctx context.Context, orgID, userID, boxID uuid.UUID, f
 			return nil, errFolderNotFound
 		}
 		inFolder = f.Role
+		if inFolder == "" {
+			// One of the other folders pages by time as the six do.
+			inFolder = otherPrefix + f.ID
+		}
 		conds = append(conds, map[string]any{"inMailbox": f.ID})
 	}
 	conds = append(conds, SearchFilter(q)...)

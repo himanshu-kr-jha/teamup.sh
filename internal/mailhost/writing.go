@@ -281,8 +281,11 @@ func (c *Client) ImportEmail(ctx context.Context, accountID, blobID string, mail
 	return c.ImportEmailAt(ctx, accountID, blobID, mailboxIDs, keywords, time.Time{})
 }
 
-// MaxUploadBytes is the engine's largest upload (its default maxUploadSize,
-// IE-3), which bounds every message TeamUp writes, imported ones included.
+// MaxUploadBytes is the largest message TeamUp writes, imported ones
+// included: the engine's largest upload (its default maxUploadSize) and
+// largest attachment, which every person's own upload meets. The engine does
+// not apply it to its recovery administrator, who holds unlimitedUploads
+// (IE-3), so TeamUp applies it itself before it uploads.
 const MaxUploadBytes = 50_000_000
 
 // ImportEmailAt is ImportEmail with the time the message was received, as
