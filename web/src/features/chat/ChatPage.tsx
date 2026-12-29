@@ -61,7 +61,7 @@ import { usePresence, type PresenceStatus } from '@/features/presence/usePresenc
 import { PresenceDot, presenceLabel } from '@/features/presence/PresenceDot';
 import { OnLeaveBanner, OnLeaveCallDialog } from '@/features/presence/OnLeaveNotice';
 import { backOnText, onLeave } from '@/features/presence/leaveNotice';
-import { mergeOlder, olderPosition } from './history';
+import { mergeOlder, olderPosition, upsertSent } from './history';
 import {
   bumpReplyCount,
   mergeReplies,
@@ -621,15 +621,15 @@ export function ChatPage() {
   const [recordingVideo, setRecordingVideo] = useState(false);
   // The paperclip's From Drive: a copy of Drive files sent as a message here.
   const [fromDrive, setFromDrive] = useState(false);
-  /** Uploads one file after another, so several chosen at once each go up with their own progress. */
-  const attachFiles = async (files: File[]) => {
-    for (const file of files) {
-      const uploaded = await upload(file);
-      if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
-    }
-  };
+  /**
+   * Uploads one file after another, after any already going up, so several
+   * chosen at once each go up with their own progress.
+   */
+  const attachFiles = (files: File[]) =>
+    uploadInTurn(files, (uploaded, local) => setStaged((all) => [...all, { ...uploaded, local }]));
   const {
-    upload,
+    uploadInTurn,
+    uploading,
     progress,
     error: uploadError,
     refusal: uploadRefusal,
@@ -659,6 +659,30 @@ export function ChatPage() {
     queryClient.setQueryData(['messages', channel], (old: any) =>
       old ? { ...old, data: update(old.data ?? []) } : old
     );
+
+  /**
+   * writeMessages, for a message that may come while the conversation's first
+   * read is still on its way: sent by somebody quick, or arriving over the
+   * socket. That read may have been answered before the message existed, and
+   * until it lands there is no list to put the message in, so the write waits
+   * for it. Asking for the read again would not help: a query with nothing in
+   * it yet shares the read in flight rather than starting another.
+   */
+  const writeMessagesWhenLoaded = (channel: string, update: (messages: Message[]) => Message[]) => {
+    const key = ['messages', channel];
+    const state = queryClient.getQueryState(key);
+    if (state?.data === undefined && state?.fetchStatus === 'fetching') {
+      void queryClient
+        .fetchQuery({ queryKey: key, queryFn: () => channelsApi.getMessageDay(channel) })
+        .then(
+          () => writeMessages(channel, update),
+          () => undefined
+        );
+      return;
+    }
+    // Not being read and not held: whoever opens it next reads it fresh, message and all.
+    writeMessages(channel, update);
+  };
 
   /**
    * Changes one message wherever it happens to be held.
@@ -840,8 +864,15 @@ export function ChatPage() {
       const key = variables.replyTo
         ? ['thread', variables.replyTo]
         : ['messages', variables.channelId];
-      await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData(key);
+      // Somebody quick can send before the conversation has loaded. Cancelling
+      // that first read then left nothing to cancel back to: the query went
+      // idle with no data, the history and the message just sent were never
+      // drawn, and the page said "No messages yet" until a reload. So only a
+      // read that would overwrite the optimistic copy is cancelled; a first
+      // read is left to finish, and onSuccess puts the message into whatever
+      // it brings.
+      if (previous) await queryClient.cancelQueries({ queryKey: key });
       const tempMessage: Message = {
         id: variables.tempId,
         channelId: variables.channelId,
@@ -876,9 +907,7 @@ export function ChatPage() {
       if (user?.id) learnFrom(user.id, variables.content);
       const sent = { ...(data.data as Message), pending: false, clientKey: variables.tempId };
       if (variables.replyTo) {
-        writeThread(variables.replyTo, (replies) =>
-          replies.map((m) => (m.id === variables.tempId ? sent : m))
-        );
+        writeThread(variables.replyTo, (replies) => upsertSent(replies, variables.tempId, sent));
         // Your own reply does not come back over the socket, so the count on
         // the parent is this side's to move — and only once, which is what the
         // ledger of counted replies is for.
@@ -892,9 +921,9 @@ export function ChatPage() {
         }
         return;
       }
-      writeMessages(variables.channelId, (messages) =>
-        messages.map((m) => (m.id === variables.tempId ? sent : m))
-      );
+      // Replaces the optimistic copy, or adds the message when there was none
+      // because the conversation was still loading when it was sent.
+      writeMessagesWhenLoaded(variables.channelId, (messages) => upsertSent(messages, variables.tempId, sent));
       // Your own message does not come back over the socket either, and
       // writing in a conversation is using it: it goes to the top.
       touchConversation(queryClient, variables.channelId, sent.createdAt);
@@ -947,7 +976,7 @@ export function ChatPage() {
         return;
       }
 
-      writeMessages(incoming.channelId, (messages) =>
+      writeMessagesWhenLoaded(incoming.channelId, (messages) =>
         messages.some((m) => m.id === incoming.id) ? messages : [...messages, incoming]
       );
 
@@ -1120,6 +1149,9 @@ export function ChatPage() {
     // A file on its own is a message, so an empty box is fine if something is
     // attached.
     if (!message.trim() && staged.length === 0) return;
+    // Sent while a file chosen for it was still going up, the message went
+    // without it, and the file turned up afterwards on its own.
+    if (uploading) return;
     const tempId = `temp-${Date.now()}`;
     // What you say goes to the end of the conversation, so you go there too: a
     // message sent while reading a stretch of the past would otherwise not show.
@@ -1309,12 +1341,9 @@ export function ChatPage() {
   // Files dragged anywhere over an open conversation are attached to the message
   // being written, as the paperclip would: staged, and sent with Send. One drop
   // waits for the one before it, so each file goes up with its own progress.
-  const dropQueue = useRef<Promise<void>>(Promise.resolve());
   const fileDrop = useFileDrop({
     enabled: !!channelId && !selecting && !isFeedConversation,
-    onFiles: (files) => {
-      dropQueue.current = dropQueue.current.then(() => attachFiles(files));
-    },
+    onFiles: (files) => void attachFiles(files),
   });
   const dropLabel = isOwnChat
     ? 'Drop to attach to a note to yourself'
@@ -2047,7 +2076,7 @@ export function ChatPage() {
               <Button
                 type="submit"
                 size="icon"
-                disabled={!message.trim() && staged.length === 0}
+                disabled={(!message.trim() && staged.length === 0) || uploading}
                 className="shrink-0"
                 aria-label="Send"
               >

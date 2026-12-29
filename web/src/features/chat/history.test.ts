@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { HISTORY_PAGE_SIZE, olderCursor, mergeOlder, reachedStart } from './history';
+import { HISTORY_PAGE_SIZE, olderCursor, mergeOlder, reachedStart, upsertSent } from './history';
 
 const at = (id: string, createdAt: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -91,5 +91,25 @@ describe('reachedStart', () => {
 
   it('pages fifty at a time, matching the server default', () => {
     expect(HISTORY_PAGE_SIZE).toBe(50);
+  });
+});
+
+describe('upsertSent', () => {
+  const sent = at('m-1', '2026-08-01T12:00:00.000Z');
+
+  it('replaces the optimistic copy where it stands', () => {
+    const list = [at('a', '2026-08-01T10:00:00.000Z'), at('temp-1', '2026-08-01T12:00:00.000Z', { pending: true }), at('b', '2026-08-01T12:00:01.000Z')];
+    expect(upsertSent(list, 'temp-1', sent).map((m) => m.id)).toEqual(['a', 'm-1', 'b']);
+  });
+
+  // Sent while the conversation was still loading: there was no copy to replace.
+  it('adds the message at the end when there was no optimistic copy', () => {
+    const list = [at('a', '2026-08-01T10:00:00.000Z')];
+    expect(upsertSent(list, 'temp-1', sent).map((m) => m.id)).toEqual(['a', 'm-1']);
+  });
+
+  it('does not add it twice when a read already brought it', () => {
+    const list = [at('a', '2026-08-01T10:00:00.000Z'), at('m-1', '2026-08-01T12:00:00.000Z')];
+    expect(upsertSent(list, 'temp-1', sent).map((m) => m.id)).toEqual(['a', 'm-1']);
   });
 });

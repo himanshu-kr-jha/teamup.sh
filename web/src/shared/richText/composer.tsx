@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { LetterB, Code, Italic, List, ListOrdered, Quote, Strikethrough } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
+import { IS_MAC, comboText, parseCombo } from '@/shared/shortcuts/keys';
 import { htmlToChatText, toggleLinePrefix, toggleMark, type Edit } from './format';
 
 export type FormatKind = 'bold' | 'italic' | 'strike' | 'code' | 'bullet' | 'numbered' | 'quote';
@@ -113,11 +114,14 @@ export function useFormatting(
   return { apply, onPaste, onFormatKey };
 }
 
+/** "Ctrl+B", or "Cmd+B" on a Mac, where Cmd is the key people press for it (Ctrl works too). */
+const keysFor = (combo: string) => comboText(parseCombo(combo), IS_MAC);
+
 const BUTTONS: Array<{ kind: FormatKind; label: string; keys?: string; Icon: typeof LetterB }> = [
-  { kind: 'bold', label: 'Bold', keys: 'Ctrl+B', Icon: LetterB },
-  { kind: 'italic', label: 'Italic', keys: 'Ctrl+I', Icon: Italic },
-  { kind: 'strike', label: 'Strikethrough', keys: 'Ctrl+Shift+X', Icon: Strikethrough },
-  { kind: 'code', label: 'Code', keys: 'Ctrl+E', Icon: Code },
+  { kind: 'bold', label: 'Bold', keys: keysFor('mod+b'), Icon: LetterB },
+  { kind: 'italic', label: 'Italic', keys: keysFor('mod+i'), Icon: Italic },
+  { kind: 'strike', label: 'Strikethrough', keys: keysFor('mod+shift+x'), Icon: Strikethrough },
+  { kind: 'code', label: 'Code', keys: keysFor('mod+e'), Icon: Code },
   { kind: 'bullet', label: 'Bulleted list', Icon: List },
   { kind: 'numbered', label: 'Numbered list', Icon: ListOrdered },
   { kind: 'quote', label: 'Quote', Icon: Quote },

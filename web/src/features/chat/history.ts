@@ -75,3 +75,15 @@ export function mergeOlder<T extends HistoryEntry>(older: T[], recent: T[]): T[]
 export function reachedStart(pageLength: number, limit: number = HISTORY_PAGE_SIZE): boolean {
   return pageLength < limit;
 }
+
+/**
+ * A list with the message the server accepted in it: in place of its
+ * optimistic copy, or at the end when it had none (sent while the list was
+ * still loading). A list that already holds the server's row, because a read
+ * finished after the send, is left as it is.
+ */
+export function upsertSent<T extends HistoryEntry>(messages: T[], tempId: string, sent: T): T[] {
+  if (messages.some((m) => m.id === tempId)) return messages.map((m) => (m.id === tempId ? sent : m));
+  if (messages.some((m) => m.id === sent.id)) return messages.map((m) => (m.id === sent.id ? sent : m));
+  return [...messages, sent];
+}
