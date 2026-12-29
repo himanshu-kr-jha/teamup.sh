@@ -330,7 +330,8 @@ func (s *Service) CreateCall(ctx context.Context, orgID, createdBy uuid.UUID, ti
 		}
 		if _, err := s.db.Exec(ctx, `
 			INSERT INTO call_participants (call_id, user_id, role)
-			SELECT $1, u.id, $3 FROM users u WHERE u.id = $2 AND u.org_id = $4
+			SELECT $1, u.id, $3 FROM users u
+			WHERE u.id = $2 AND u.org_id = $4 AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)
 			ON CONFLICT (call_id, user_id) DO NOTHING
 		`, call.ID, userID, role, orgID); err != nil {
 			return nil, fmt.Errorf("add call participant: %w", err)
@@ -391,7 +392,8 @@ func (s *Service) MaxChannelCallInvites() int {
 }
 
 // ChannelMembersFor lists everybody in a channel apart from one person, which
-// is who a channel call has to reach. Capped: it reports whether there were
+// is who a channel call has to reach. Somebody deactivated keeps their
+// membership rows but can answer nothing, so they are not counted. Capped: it reports whether there were
 // more so the caller can say so rather than silently reaching a subset.
 func (s *Service) ChannelMembersFor(ctx context.Context, orgID, channelID, except uuid.UUID) ([]uuid.UUID, int, error) {
 	var total int
@@ -399,7 +401,9 @@ func (s *Service) ChannelMembersFor(ctx context.Context, orgID, channelID, excep
 		SELECT COUNT(*)
 		FROM channel_members cm
 		JOIN channels c ON c.id = cm.channel_id
+		JOIN users u ON u.id = cm.user_id AND u.org_id = c.org_id
 		WHERE cm.channel_id = $1 AND c.org_id = $2 AND cm.user_id <> $3
+		  AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)
 	`, channelID, orgID, except).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count channel members for call: %w", err)
 	}
@@ -408,7 +412,9 @@ func (s *Service) ChannelMembersFor(ctx context.Context, orgID, channelID, excep
 		SELECT cm.user_id
 		FROM channel_members cm
 		JOIN channels c ON c.id = cm.channel_id
+		JOIN users u ON u.id = cm.user_id AND u.org_id = c.org_id
 		WHERE cm.channel_id = $1 AND c.org_id = $2 AND cm.user_id <> $3
+		  AND u.deleted_at IS NULL AND COALESCE(u.is_active, true)
 		ORDER BY cm.joined_at
 		LIMIT $4
 	`, channelID, orgID, except, s.MaxChannelCallInvites())
@@ -564,7 +570,8 @@ func (s *Service) ring(ctx context.Context, call *Call, callerID, callerName str
 	}
 }
 
-// inviteesInOrg keeps only the people who really are in the organization.
+// inviteesInOrg keeps only the people who really are in the organization:
+// active members of it, since somebody deactivated can answer nothing.
 //
 // Nothing in an invitee list is trustworthy: the ids come off the wire, from a
 // socket frame or a request body, and reaching one of them mints a LiveKit
@@ -584,7 +591,8 @@ func (s *Service) inviteesInOrg(ctx context.Context, orgID uuid.UUID, invitees [
 		named = append(named, id.String())
 	}
 	rows, err := s.db.Query(ctx,
-		`SELECT id FROM users WHERE org_id = $1 AND id = ANY($2::uuid[])`, orgID, named)
+		`SELECT id FROM users WHERE org_id = $1 AND id = ANY($2::uuid[])
+		   AND deleted_at IS NULL AND COALESCE(is_active, true)`, orgID, named)
 	if err != nil {
 		return nil, fmt.Errorf("resolve call invitees: %w", err)
 	}
@@ -789,6 +797,12 @@ func (s *Service) HandleCallInvite(ctx context.Context, conn websocket.WSConnect
 			seen[id] = true
 			requested = append(requested, id)
 		}
+	}
+	// A call needs somebody besides the caller in it: an invite naming nobody
+	// is refused like any other that would ring nobody.
+	if len(requested) == 0 {
+		s.refuseInvite(conn)
+		return
 	}
 	// Nobody calls themselves: naming only yourself is refused like any other
 	// invite that would ring nobody, and named among others you are left out.

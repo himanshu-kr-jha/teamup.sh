@@ -55,6 +55,9 @@ export function CreateCallDialog({ open, onOpenChange, onCreated }: Props) {
       title="Start a call"
       description="Everyone you invite is notified and can join from their call list."
       submitLabel="Start call"
+      // A call with nobody invited would hold only its caller; the server
+      // refuses it, so the button waits for somebody to be chosen.
+      disabledReason={invitees.length === 0 ? 'Choose somebody to call.' : undefined}
       onSubmit={async () => {
         const res = await callsApi.create({
           title: title.trim() || undefined,

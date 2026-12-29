@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Session, type SessionOptions } from './support/fixtures';
 import { PEOPLE } from './support/people';
-import { apiAs, idOf, joinCall } from './support/meetings';
+import { apiAs, idOf, joinCall, standbyId } from './support/meetings';
 
 // Calls are named for whoever looks at them (decision 66). A call from a direct
 // message used to be saved with the conversation's name as the caller saw it, so
@@ -215,7 +215,7 @@ test.describe('a guest in the call sees it renamed', () => {
     guestOptions: SessionOptions = {}
   ) {
     const owner = await apiAs('owner');
-    const call = await owner.post('/calls', { title: `Guest rename ${Date.now() % 100_000}`, callType: 'video', invitees: [] });
+    const call = await owner.post('/calls', { title: `Guest rename ${Date.now() % 100_000}`, callType: 'video', invitees: [await standbyId()] });
     const olivia = await as('owner');
     await joinCall(olivia.page, call.id);
     const link = await owner.put(`/calls/${call.id}/guest-link`, { enabled: true });
