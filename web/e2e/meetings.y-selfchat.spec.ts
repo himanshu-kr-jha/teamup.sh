@@ -167,6 +167,7 @@ test.describe('your own chat', () => {
     const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
     if (await confirm.count()) await confirm.getByRole('button', { name: /^Delete/ }).click();
     await expect(thread.getByText('passport and charger')).toHaveCount(0);
-    expect(sql(`SELECT deleted_at IS NOT NULL FROM messages WHERE id = '${reply.id}'`)).toBe('t');
+    // The thread takes the reply away before the server has answered: wait for it.
+    await expect.poll(() => sql(`SELECT deleted_at IS NOT NULL FROM messages WHERE id = '${reply.id}'`)).toBe('t');
   });
 });

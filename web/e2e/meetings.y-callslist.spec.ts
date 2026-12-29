@@ -119,8 +119,11 @@ test.describe('the calls list', () => {
       await expect(card(page, title).getByTestId('call-status')).toHaveText(/active/i);
 
       await joinCall(page, call.id);
-      await page.waitForTimeout(2_000);
+      const patTile = page.locator(`[data-testid="participant-tile"][data-person="${idOf('pat')}"]`);
+      await expect(patTile.first()).toBeVisible({ timeout: 30_000 });
       await leaveCall(pat.page);
+      // Olivia is the last out once she sees Pat go, and so ends the call.
+      await expect(patTile).toHaveCount(0, { timeout: 30_000 });
       await leaveCall(page);
       await expect(page).toHaveURL(/\/calls$/);
       await expect(card(page, title).getByTestId('call-status')).toHaveText(/ended/i, { timeout: 2_000 });
