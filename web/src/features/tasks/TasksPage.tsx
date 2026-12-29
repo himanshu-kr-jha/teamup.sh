@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsTrigger } from '@/shared/components/ui/tabs';
 import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
 import { BoardView } from './BoardView';
 import { CreateTaskDialog } from './CreateTaskDialog';
+import { QuickLook } from './detail/QuickLook';
 import { ByPersonTab } from './dashboard/ByPersonTab';
 import { ContributionTab } from './dashboard/ContributionTab';
 import { HistoryTab } from './dashboard/HistoryTab';
@@ -74,6 +75,7 @@ export function TasksPage() {
       </TabsContent>
 
       <CreateTaskDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <QuickLook />
     </Tabs>
   );
 }

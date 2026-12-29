@@ -40,6 +40,7 @@ import { ErrorState, LoadingState } from './dashboard/parts';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type DragData } from './boardDrag';
 import { BlockedOnDialog, blockedOnWords } from './BlockedOnDialog';
+import { QuickLookMenuItem } from './detail/QuickLook';
 import type { BlockedOn } from '@/shared/types/dashboard';
 import { PresenceDot } from '@/features/presence/PresenceDot';
 import { usePresence } from '@/features/presence/usePresence';
@@ -838,6 +839,7 @@ function TaskCard({
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
+            <QuickLookMenuItem task={task} />
             <DropdownMenuItem asChild>
               <Link to={`/tasks/${task.id}`}>Open</Link>
             </DropdownMenuItem>
