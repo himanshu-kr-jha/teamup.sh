@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -25,6 +26,28 @@ import (
 // dialTimeout bounds connecting and signing in.
 const dialTimeout = 30 * time.Second
 
+// idleTimeout is how long the old server may stay silent, in either
+// direction, before the run gives up on it with a retryable error. It counts
+// from the last byte moved, so a slow but moving copy is not cut short.
+const idleTimeout = 5 * time.Minute
+
+// idleConn moves the connection's deadline forward on every read and write,
+// so a server that stops answering ends the call instead of hanging it.
+type idleConn struct {
+	net.Conn
+	idle atomic.Int64 // a time.Duration; the reader goroutine reads it
+}
+
+func (c *idleConn) Read(b []byte) (int, error) {
+	_ = c.Conn.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
+	return c.Conn.Read(b)
+}
+
+func (c *idleConn) Write(b []byte) (int, error) {
+	_ = c.Conn.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
+	return c.Conn.Write(b)
+}
+
 // fetchBatch is how many messages' sizes and flags are read at once.
 const fetchBatch = 200
 
@@ -39,20 +62,27 @@ type imapConn struct {
 func (s *Service) dialIMAP(ctx context.Context, host string, port int, user, password string) (*imapConn, error) {
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	raw, err := (&safedial.Dialer{Timeout: dialTimeout}).DialContext(dctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	dialed, err := (&safedial.Dialer{Timeout: dialTimeout}).DialContext(dctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		if errors.Is(err, safedial.ErrBlocked) {
 			return nil, &sourceError{state: StateFailed, sentence: SentenceBlocked(host)}
 		}
 		return nil, &dialError{sentence: SentenceUnreachable(host, port), err: err}
 	}
+	idle := idleTimeout
+	if s.Endpoints.IdleTimeout > 0 {
+		idle = s.Endpoints.IdleTimeout
+	}
+	// Every read and write, signing in and copying alike, has a deadline.
+	ic := &idleConn{Conn: dialed}
+	ic.idle.Store(int64(min(idle, dialTimeout)))
+	var raw net.Conn = ic
 	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: s.Endpoints.RootCAs}
 	opts := &imapclient.Options{TLSConfig: cfg}
 	startTLS := s.Endpoints.StartTLSPort
 	if startTLS == 0 {
 		startTLS = 143
 	}
-	_ = raw.SetDeadline(time.Now().Add(dialTimeout))
 	var c *imapclient.Client
 	if port == startTLS {
 		c, err = imapclient.NewStartTLS(raw, opts)
@@ -80,7 +110,8 @@ func (s *Service) dialIMAP(ctx context.Context, host string, port int, user, pas
 		}
 		return nil, &dialError{sentence: SentenceUnreachable(host, port), err: err}
 	}
-	_ = raw.SetDeadline(time.Time{})
+	// Signed in: from here the idle deadline is the long one.
+	ic.idle.Store(int64(idle))
 	return &imapConn{c: c, host: host}, nil
 }
 
