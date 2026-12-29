@@ -90,7 +90,7 @@ func (s *Service) ListBoard(ctx context.Context, orgID uuid.UUID, f Filters, p B
 	query := `WITH matching AS (
 		SELECT t.id, t.status,
 		       ROW_NUMBER() OVER (PARTITION BY t.status
-		                          ORDER BY ` + rank + `COALESCE(t.position, 0), t.created_at DESC, t.id) AS rn,
+		                          ORDER BY ` + rank + sortOrder(f.Sort) + `COALESCE(t.position, 0), t.created_at DESC, t.id) AS rn,
 		       COUNT(*) OVER (PARTITION BY t.status) AS total
 		FROM tasks t WHERE ` + strings.Join(where, " AND ") + `
 	)` + taskFields + `, m.total` + taskJoins + `
