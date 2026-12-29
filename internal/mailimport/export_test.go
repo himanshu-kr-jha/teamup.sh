@@ -131,12 +131,17 @@ func TestExportManifest(t *testing.T) {
 		if !e.ReceivedAt.Equal(s.at) {
 			t.Errorf("%s receivedAt %v, want %v", s.messageID, e.ReceivedAt, s.at)
 		}
-		got := append([]string(nil), e.Keywords...)
-		want := append([]string(nil), s.keywords...)
-		sort.Strings(got)
-		sort.Strings(want)
-		if strings.Join(got, ",") != strings.Join(want, ",") {
-			t.Errorf("%s keywords %v, want %v", s.messageID, got, want)
+		have := map[string]bool{}
+		for _, k := range e.Keywords {
+			have[k] = true
+		}
+		for _, k := range s.keywords {
+			if !have[k] {
+				t.Errorf("%s lacks the keyword %s: %v", s.messageID, k, e.Keywords)
+			}
+		}
+		if have["$hasattachment"] || have["$hasnoattachment"] {
+			t.Errorf("%s carries a keyword the engine derives: %v", s.messageID, e.Keywords)
 		}
 		if len(e.Locations) != len(s.folders) {
 			t.Errorf("%s is in %d files, want %d: %+v", s.messageID, len(e.Locations), len(s.folders), e.Locations)

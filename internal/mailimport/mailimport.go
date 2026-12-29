@@ -149,6 +149,7 @@ type Service struct {
 	logger  zerolog.Logger
 	hub     Broadcaster
 	notes   Notifier
+	exports ExportStore
 
 	// Now is the clock; tests move it.
 	Now func() time.Time
@@ -161,8 +162,9 @@ type Service struct {
 	// would (IE-9). n counts the messages written in this run.
 	afterEngine func(importID uuid.UUID, n int) error
 
-	wake     chan struct{}
-	progress sync.Map // import id -> time of the last progress event
+	wake       chan struct{}
+	exportWake chan struct{}
+	progress   sync.Map // import id -> time of the last progress event
 }
 
 // NewService is the importer over the database, the mailboxes and the
@@ -180,7 +182,7 @@ func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Clien
 	return &Service{
 		db: db, boxes: boxes, engine: engine, secrets: box,
 		logger: zerolog.Nop(), Now: time.Now, Workers: DefaultWorkers,
-		wake: make(chan struct{}, 1),
+		wake: make(chan struct{}, 1), exportWake: make(chan struct{}, 1),
 	}, nil
 }
 

@@ -23,6 +23,14 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/:id/cancel", h.cancel)
 	g.POST("/:id/resume", h.resume)
 	g.POST("/:id/catch-up", h.catchUp)
+
+	x := rg.Group("/mail/exports")
+	x.Use(h.exportsInstalled)
+	x.POST("", h.startExport)
+	x.GET("", h.listExports)
+	x.GET("/:id", h.getExport)
+	x.DELETE("/:id", h.deleteExport)
+	x.GET("/:id/download", h.downloadExport)
 }
 
 type handler struct{ s *Service }
@@ -178,4 +186,102 @@ func (h *handler) catchUp(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, im)
+}
+
+func (h *handler) exportsInstalled(c *gin.Context) {
+	if !h.s.ExportsInstalled() {
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": mailsetup.SentenceNotInstalled, "installed": false})
+		return
+	}
+	c.Next()
+}
+
+func (h *handler) startExport(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	var req ExportRequest
+	if c.Request.ContentLength != 0 && !httpx.Bind(c, &req) {
+		return
+	}
+	ex, err := h.s.StartExport(c.Request.Context(), org, user, req)
+	if err != nil {
+		httpx.Error(c, err, "Could not start putting your mail together.")
+		return
+	}
+	c.JSON(http.StatusCreated, ex)
+}
+
+func (h *handler) listExports(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	list, err := h.s.Exports(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not list your downloads.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"exports": list})
+}
+
+func exportID(c *gin.Context) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": SentenceExportNotFound})
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *handler) getExport(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := exportID(c)
+	if !ok {
+		return
+	}
+	ex, err := h.s.GetExport(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not read the download.")
+		return
+	}
+	c.JSON(http.StatusOK, ex)
+}
+
+func (h *handler) deleteExport(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := exportID(c)
+	if !ok {
+		return
+	}
+	if err := h.s.DeleteExport(c.Request.Context(), org, user, id); err != nil {
+		httpx.Error(c, err, "Could not delete the download.")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *handler) downloadExport(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := exportID(c)
+	if !ok {
+		return
+	}
+	link, err := h.s.ExportLink(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not make a link to the download.")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(http.StatusFound, link)
 }
