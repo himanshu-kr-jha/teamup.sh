@@ -15,6 +15,11 @@ export interface ActivityLine {
   verb: string;
   from?: string;
   to?: string;
+  /**
+   * Said after the verb and a colon, for a value that is neither a "from" nor
+   * a "to": "said it is blocked: waiting on Asha".
+   */
+  detail?: string;
 }
 
 const FIELD_NAMES: Record<string, string> = {
@@ -39,6 +44,14 @@ const STATUS_WORDS: Record<string, string> = {
   blocked: 'Blocked',
 };
 
+const WORDS: Record<string, Record<string, string>> = {
+  priority: { low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' },
+  taskType: { task: 'Task', bug: 'Bug', story: 'Story', epic: 'Epic', subtask: 'Sub-task' },
+};
+
+/** What the server writes for a task marked blocked without saying why. */
+const NO_REASON = 'No reason given';
+
 function day(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -58,6 +71,9 @@ export function activityLine(a: ActivityFacts, nameOf: (userId: string) => strin
         return nameOf(raw) ?? 'somebody';
       case 'parentTaskId':
         return undefined;
+      case 'priority':
+      case 'taskType':
+        return WORDS[a.field][raw] ?? raw;
       default:
         return raw;
     }
@@ -70,9 +86,14 @@ export function activityLine(a: ActivityFacts, nameOf: (userId: string) => strin
     return { verb: `moved it to ${a.newValue || 'a project'}${a.oldValue ? `, was ${a.oldValue}` : ''}` };
   }
   // Written in words when it changed, so it still reads after it was cleared.
+  // The server writes it as a note, "waiting on <person>", "waiting for
+  // <task>", or several joined with "; ", so it follows a colon, never "on ... to".
   if (a.field === 'blockedOn') {
-    if (!a.newValue) return { verb: 'cleared what it was blocked on', from: a.oldValue || undefined };
-    if (!a.oldValue) return { verb: 'said it is blocked on', to: a.newValue };
+    if (!a.newValue) return { verb: 'cleared what it was blocked on', detail: a.oldValue || undefined };
+    if (!a.oldValue) {
+      if (a.newValue === NO_REASON) return { verb: 'said it is blocked, with no reason given' };
+      return { verb: 'said it is blocked', detail: a.newValue };
+    }
   }
   if (a.field === 'assigneeId' && !a.newValue) return { verb: 'unassigned it', from: value(a.oldValue) };
   if ((a.field === 'dueDate' || a.field === 'startDate') && !a.newValue) {
