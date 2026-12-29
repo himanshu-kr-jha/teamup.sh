@@ -298,6 +298,12 @@ func (h *handler) downloadExport(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	// A screen asks for the link as data, since a redirect would carry its
+	// sign-in header to the bucket; a plain request is redirected.
+	if c.Query("format") == "json" {
+		c.JSON(http.StatusOK, gin.H{"url": link})
+		return
+	}
 	c.Redirect(http.StatusFound, link)
 }
 

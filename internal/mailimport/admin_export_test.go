@@ -385,3 +385,24 @@ func TestExportTrailShowsWhoAndWhy(t *testing.T) {
 		t.Errorf("who, whose mail, why, and each download: %+v", e)
 	}
 }
+
+func TestExportDownloadAsLink(t *testing.T) {
+	w := newWorld(t)
+	w.exportFixture()
+	rec := w.asPerms(w.mia, accessPerms, http.MethodPost, "/api/mail/exports", adminExportBody("Investigation 2026-14", w.box(w.asha)))
+	var ex Export
+	_ = json.Unmarshal(rec.Body.Bytes(), &ex)
+	w.buildExports()
+	rec = w.asPerms(w.mia, accessPerms, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?format=json", nil)
+	var got struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	link, ok := w.store.lastLink()
+	if rec.Code != http.StatusOK || !ok || got.URL != "https://store.test/"+link.Key+"?signed=1" {
+		t.Errorf("a screen gets the link as data: %d %s", rec.Code, rec.Body)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_logs WHERE action = 'mail_access.export_downloaded' AND resource_id = $1`, ex.ID); n != 1 {
+		t.Errorf("and it is recorded the same: %d", n)
+	}
+}
