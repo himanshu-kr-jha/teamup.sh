@@ -95,9 +95,11 @@ func (s *Service) claim(ctx context.Context) (*run, error) {
 			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		  AND mb.id = i.mailbox_id AND mb.engine_id IS NOT NULL AND mb.user_id IS NOT NULL
 		RETURNING i.id, i.org_id, i.mailbox_id, mb.engine_id, mb.user_id, i.started_by, i.source,
-			i.source_address, i.imap_host, i.imap_port, i.secret, i.options, i.failures, i.found, i.written, i.finished_at`,
+			i.source_address, i.imap_host, i.imap_port, i.secret, i.options, i.failures, i.found, i.written, i.finished_at,
+			i.connection_id, i.estimate_count IS NULL`,
 		now, r.lease).Scan(&r.id, &r.orgID, &r.mailboxID, &r.accountID, &r.ownerID, &r.startedBy, &r.source,
-		&address, &host, &port, &r.sealed, &opts, &r.failures, &r.found, &r.written, &r.finishedAt)
+		&address, &host, &port, &r.sealed, &opts, &r.failures, &r.found, &r.written, &r.finishedAt,
+		&r.connectionID, &r.needsEstimate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -153,6 +155,10 @@ func (s *Service) runSource(ctx context.Context, r *run) error {
 		return s.runIMAP(ctx, r)
 	case SourceGmailPassword:
 		return s.runGmail(ctx, r)
+	case SourceGoogleWorkspace:
+		return s.runWorkspace(ctx, r)
+	case SourceMicrosoft365:
+		return s.runMicrosoft(ctx, r)
 	default:
 		return &sourceError{state: StateFailed, sentence: SentenceSourceLater}
 	}

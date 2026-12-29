@@ -203,25 +203,89 @@ func (s *Service) runGmail(ctx context.Context, r *run) error {
 	if err := s.secrets.Open(r.sealed, &sec); err != nil || sec.Password == "" {
 		return &sourceError{state: StateNeedsYou, sentence: SentenceGmailRefused}
 	}
-	c, err := s.dialGmail(ctx, r.address, sec.Password)
+	return s.runGmailWith(ctx, r, func(ctx context.Context) (*gmConn, time.Time, error) {
+		c, err := s.dialGmail(ctx, r.address, sec.Password)
+		return c, time.Time{}, err
+	})
+}
+
+// gmDial signs in to Gmail; a non-zero time is when its access token
+// expires, before which the session signs in again.
+type gmDial func(ctx context.Context) (*gmConn, time.Time, error)
+
+// gmSession is a Gmail connection that signs in again with a new token
+// before its token expires, and opens the folder it was reading again.
+type gmSession struct {
+	c       *gmConn
+	dial    gmDial
+	expires time.Time
+	folder  string
+	now     func() time.Time
+}
+
+// tokenRenewBefore is how long before a token expires it is renewed.
+const tokenRenewBefore = 5 * time.Minute
+
+// fresh renews the session's sign-in when its token is about to expire.
+func (g *gmSession) fresh(ctx context.Context) error {
+	if g.expires.IsZero() || g.now().Before(g.expires.Add(-tokenRenewBefore)) {
+		return nil
+	}
+	g.c.close()
+	c, exp, err := g.dial(ctx)
+	if err != nil {
+		// The old connection is closed; a later close of it is harmless.
+		return err
+	}
+	g.c, g.expires = c, exp
+	if g.folder != "" {
+		if _, err := c.examine(g.folder); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// runGmailWith reads All Mail (and Trash when asked) from its cursor over
+// the connections dial makes.
+func (s *Service) runGmailWith(ctx context.Context, r *run, dial gmDial) error {
+	c, exp, err := dial(ctx)
 	if err != nil {
 		return err
 	}
-	defer c.close()
+	sess := &gmSession{c: c, dial: dial, expires: exp, now: s.Now}
+	defer func() { sess.c.close() }()
 	src, err := c.plan(r.options)
 	if err != nil {
 		return err
 	}
+	if r.needsEstimate {
+		count, size, err := c.estimate(src)
+		if err != nil {
+			return s.gmailFailure(ctx, r, err)
+		}
+		if err := s.setEstimate(ctx, r, count, size); err != nil {
+			return err
+		}
+	}
 	folders := &gmailFolders{s: s, accountID: r.accountID, cache: map[string]string{}}
-	if err := s.readGmailFolder(ctx, r, c, folders, src.all, gmailAllMailRow, nil); err != nil {
+	if err := s.readGmailFolder(ctx, r, sess, folders, src.all, gmailAllMailRow, nil); err != nil {
 		return s.gmailFailure(ctx, r, err)
 	}
 	if src.trash != nil {
-		if err := s.readGmailFolder(ctx, r, c, folders, src.trash, gmailTrashRow, &placement{roles: []string{"trash"}}); err != nil {
+		if err := s.readGmailFolder(ctx, r, sess, folders, src.trash, gmailTrashRow, &placement{roles: []string{"trash"}}); err != nil {
 			return s.gmailFailure(ctx, r, err)
 		}
 	}
 	return nil
+}
+
+// setEstimate records what a bulk import's first run counted.
+func (s *Service) setEstimate(ctx context.Context, r *run, count int, size int64) error {
+	_, err := s.db.Exec(ctx, `UPDATE mail_imports SET estimate_count = $2, estimate_bytes = $3 WHERE id = $1 AND estimate_count IS NULL`,
+		r.id, count, size)
+	r.needsEstimate = false
+	return err
 }
 
 // gmailFailure turns Gmail's "bandwidth exceeded" into a pause of 24 hours
@@ -288,7 +352,7 @@ func (s *Service) gmailSpend(ctx context.Context, r *run, n int64) error {
 // readGmailFolder writes what is new in one Gmail folder since its cursor.
 // fixed, when set, is where every message of the folder goes (Trash); in
 // All Mail each message's labels say.
-func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folders *gmailFolders, f *gmFolder, row string, fixed *placement) error {
+func (s *Service) readGmailFolder(ctx context.Context, r *run, sess *gmSession, folders *gmailFolders, f *gmFolder, row string, fixed *placement) error {
 	if _, err := s.db.Exec(ctx, `INSERT INTO mail_import_folders (import_id, source_name, target_ids) VALUES ($1, $2, '{}')
 		ON CONFLICT (import_id, source_name) DO NOTHING`, r.id, row); err != nil {
 		return err
@@ -298,10 +362,14 @@ func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folder
 		r.id, row).Scan(&validity, &lastUID); err != nil {
 		return err
 	}
-	sel, err := c.examine(f.raw)
+	if err := sess.fresh(ctx); err != nil {
+		return err
+	}
+	sel, err := sess.c.examine(f.raw)
 	if err != nil {
 		return err
 	}
+	sess.folder = f.raw
 	last := int64(0)
 	if lastUID != nil {
 		last = *lastUID
@@ -323,7 +391,10 @@ func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folder
 	for from := last + 1; from <= hi; from += gmailRange {
 		to := min(from+gmailRange-1, hi)
 		var metas []gmMessage
-		if err := c.fetch(strconv.FormatInt(from, 10)+":"+strconv.FormatInt(to, 10), "UID FLAGS INTERNALDATE RFC822.SIZE X-GM-LABELS",
+		if err := sess.fresh(ctx); err != nil {
+			return err
+		}
+		if err := sess.c.fetch(strconv.FormatInt(from, 10)+":"+strconv.FormatInt(to, 10), "UID FLAGS INTERNALDATE RFC822.SIZE X-GM-LABELS",
 			func(m gmMessage) error {
 				if m.uid >= from && m.uid <= to {
 					metas = append(metas, m)
@@ -337,7 +408,10 @@ func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folder
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := s.writeGmail(ctx, r, c, folders, row, meta, fixed); err != nil {
+			if err := sess.fresh(ctx); err != nil {
+				return err
+			}
+			if err := s.writeGmail(ctx, r, sess.c, folders, row, meta, fixed); err != nil {
 				return err
 			}
 		}

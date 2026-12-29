@@ -316,6 +316,10 @@ type run struct {
 	found      int
 	written    int
 	finishedAt *time.Time
+	// connectionID is the organization's connection it reads through.
+	connectionID *uuid.UUID
+	// needsEstimate is a bulk import whose run counts the source first.
+	needsEstimate bool
 	// writtenThisRun counts what this run wrote, for the test hook.
 	writtenThisRun int
 }

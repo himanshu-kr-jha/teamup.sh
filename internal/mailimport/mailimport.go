@@ -15,6 +15,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -142,6 +143,15 @@ type Endpoints struct {
 	// imap.gmail.com:993; its certificate is still checked for
 	// imap.gmail.com.
 	GmailAddr string
+	// GoogleTokenURL is where Google Workspace tokens are asked for instead
+	// of Google's own endpoint; the assertion's audience stays Google's.
+	GoogleTokenURL string
+	// GraphURL and MicrosoftLoginURL replace https://graph.microsoft.com
+	// and https://login.microsoftonline.com.
+	GraphURL          string
+	MicrosoftLoginURL string
+	// HTTPClient replaces the client the connections talk HTTPS with.
+	HTTPClient *http.Client
 }
 
 // Service is stage 10's importer: its routes, its worker and its sweep.
@@ -158,6 +168,8 @@ type Service struct {
 	Now func() time.Time
 	// Endpoints are the tests' hooks; zero in production.
 	Endpoints Endpoints
+	// Sleep waits d, or until ctx ends; tests move their clock instead.
+	Sleep func(ctx context.Context, d time.Duration) error
 	// Workers is how many imports run at once (TEAMUP_MAIL_IMPORT_WORKERS).
 	Workers int
 	// GmailDailyBytes is how much one Google account is read from in 24
@@ -186,7 +198,7 @@ func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Clien
 	}
 	return &Service{
 		db: db, boxes: boxes, engine: engine, secrets: box,
-		logger: zerolog.Nop(), Now: time.Now, Workers: DefaultWorkers,
+		logger: zerolog.Nop(), Now: time.Now, Sleep: sleep, Workers: DefaultWorkers,
 		wake: make(chan struct{}, 1),
 	}, nil
 }
@@ -220,6 +232,30 @@ type Options struct {
 type secret struct {
 	Password string `json:"password"`
 }
+
+// sleep waits d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// httpClient is the client the connections talk HTTPS with: Google's and
+// Microsoft's hosts are fixed in code, so no address check is needed.
+func (s *Service) httpClient() *http.Client {
+	if s.Endpoints.HTTPClient != nil {
+		return s.Endpoints.HTTPClient
+	}
+	return defaultHTTP
+}
+
+// defaultHTTP allows a whole message of 50 MB to come in one answer.
+var defaultHTTP = &http.Client{Timeout: 10 * time.Minute}
 
 func (s *Service) nudge() {
 	select {

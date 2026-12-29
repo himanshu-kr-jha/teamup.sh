@@ -34,6 +34,10 @@ type gmConn struct {
 	br   *bufio.Reader
 	n    int
 	stop func()
+	// answerContinue answers a server's "+" with an empty line, as a
+	// refused XOAUTH2 sign-in needs before its NO.
+	answerContinue bool
+	closed         bool
 }
 
 // gmValue is one IMAP value: an atom, a string or a literal (s), or a list.
@@ -59,6 +63,17 @@ func (e *gmNo) limitAnswer() bool {
 
 // dialGmail connects and signs in with the app password.
 func (s *Service) dialGmail(ctx context.Context, user, password string) (*gmConn, error) {
+	return s.dialGmailWith(ctx, "LOGIN "+gmQuote(user)+" "+gmQuote(password), &sourceError{state: StateNeedsYou, sentence: SentenceGmailRefused})
+}
+
+// xoauth2 is the XOAUTH2 initial response for user and an access token.
+func xoauth2(user, token string) string {
+	return base64.StdEncoding.EncodeToString([]byte("user=" + user + "\x01auth=Bearer " + token + "\x01\x01"))
+}
+
+// dialGmailWith connects and signs in with the command signIn; refused is
+// what a NO to it means.
+func (s *Service) dialGmailWith(ctx context.Context, signIn string, refused *sourceError) (*gmConn, error) {
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	addr := net.JoinHostPort(GmailHost, strconv.Itoa(GmailPort))
@@ -94,11 +109,14 @@ func (s *Service) dialGmail(ctx context.Context, user, password string) (*gmConn
 		c.close()
 		return nil, &dialError{sentence: SentenceUnreachable(GmailHost, GmailPort), err: err}
 	}
-	if _, err := c.cmd("LOGIN "+gmQuote(user)+" "+gmQuote(password), nil); err != nil {
+	c.answerContinue = true
+	_, err = c.cmd(signIn, nil)
+	c.answerContinue = false
+	if err != nil {
 		c.close()
 		var no *gmNo
 		if errors.As(err, &no) {
-			return nil, &sourceError{state: StateNeedsYou, sentence: SentenceGmailRefused}
+			return nil, refused
 		}
 		return nil, &dialError{sentence: SentenceUnreachable(GmailHost, GmailPort), err: err}
 	}
@@ -107,6 +125,10 @@ func (s *Service) dialGmail(ctx context.Context, user, password string) (*gmConn
 }
 
 func (c *gmConn) close() {
+	if c.closed {
+		return
+	}
+	c.closed = true
 	if c.stop != nil {
 		defer c.stop()
 	}
@@ -141,6 +163,11 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 		if first == "+" {
 			if _, err := c.br.ReadString('\n'); err != nil {
 				return nil, err
+			}
+			if c.answerContinue {
+				if _, err := io.WriteString(c.conn, "\r\n"); err != nil {
+					return nil, err
+				}
 			}
 			continue
 		}

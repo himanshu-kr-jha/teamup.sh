@@ -23,6 +23,121 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/:id/cancel", h.cancel)
 	g.POST("/:id/resume", h.resume)
 	g.POST("/:id/catch-up", h.catchUp)
+	g.POST("/bulk", h.manageOnly, h.bulk)
+
+	// The organization's connections and the bulk copy's people (slice
+	// 10d): mail.manage only.
+	c := rg.Group("/mail/import")
+	c.Use(h.installed, h.manageOnly)
+	c.GET("/connections", h.connections)
+	c.POST("/connections", h.addConnection)
+	c.POST("/connections/:id/test", h.testConnection)
+	c.DELETE("/connections/:id", h.removeConnection)
+	c.GET("/people", h.people)
+}
+
+// manageOnly refuses anybody without mail.manage.
+func (h *handler) manageOnly(c *gin.Context) {
+	if _, _, manage, ok := caller(c); !ok {
+		c.Abort()
+		return
+	} else if !manage {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": SentenceConnectionOnly})
+		return
+	}
+	c.Next()
+}
+
+func connectionID(c *gin.Context) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": SentenceConnectionNotFound})
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *handler) connections(c *gin.Context) {
+	org, _, _, _ := caller(c)
+	list, err := h.s.Connections(c.Request.Context(), org)
+	if err != nil {
+		httpx.Error(c, err, "Could not list the connections.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"connections": list})
+}
+
+func (h *handler) addConnection(c *gin.Context) {
+	org, user, _, _ := caller(c)
+	var req ConnectionRequest
+	if !httpx.Bind(c, &req) {
+		return
+	}
+	conn, err := h.s.AddConnection(c.Request.Context(), org, user, req)
+	if err != nil {
+		httpx.Error(c, err, "Could not add the connection.")
+		return
+	}
+	c.JSON(http.StatusCreated, conn)
+}
+
+type testBody struct {
+	Address string `json:"address"`
+}
+
+func (h *handler) testConnection(c *gin.Context) {
+	org, _, _, _ := caller(c)
+	id, ok := connectionID(c)
+	if !ok {
+		return
+	}
+	var body testBody
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	check, err := h.s.TestConnection(c.Request.Context(), org, id, body.Address)
+	if err != nil {
+		httpx.Error(c, err, "Could not test the connection.")
+		return
+	}
+	c.JSON(http.StatusOK, check)
+}
+
+func (h *handler) removeConnection(c *gin.Context) {
+	org, user, _, _ := caller(c)
+	id, ok := connectionID(c)
+	if !ok {
+		return
+	}
+	if err := h.s.RemoveConnection(c.Request.Context(), org, user, id); err != nil {
+		httpx.Error(c, err, "Could not remove the connection.")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *handler) people(c *gin.Context) {
+	org, _, _, _ := caller(c)
+	list, err := h.s.People(c.Request.Context(), org)
+	if err != nil {
+		httpx.Error(c, err, "Could not list the people.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"people": list})
+}
+
+func (h *handler) bulk(c *gin.Context) {
+	org, user, _, _ := caller(c)
+	var req BulkRequest
+	if !httpx.Bind(c, &req) {
+		return
+	}
+	list, err := h.s.Bulk(c.Request.Context(), org, user, req)
+	if err != nil {
+		httpx.Error(c, err, "Could not start copying the mail.")
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"imports": list})
 }
 
 type handler struct{ s *Service }
