@@ -13,6 +13,7 @@ package mailimport
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -167,7 +168,12 @@ type Service struct {
 // NewService is the importer over the database, the mailboxes and the
 // engine. authSecret seals the passwords it keeps.
 func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Client, authSecret string) (*Service, error) {
+	// Without the server's secret no password can be kept, so imports stay
+	// off (Installed answers false) rather than the server failing to start.
 	box, err := secretbox.New(authSecret, "teamup mail import secrets")
+	if errors.Is(err, secretbox.ErrNoSecret) {
+		box, err = nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -191,8 +197,9 @@ func (s *Service) SetNotifier(n Notifier) { s.notes = n }
 // and the record of a message.
 func (s *Service) SetAfterEngine(fn func(importID uuid.UUID, n int) error) { s.afterEngine = fn }
 
-// Installed says whether the engine is there to import into.
-func (s *Service) Installed() bool { return s.engine != nil }
+// Installed says whether the engine is there to import into, and the
+// server's secret to keep the old side's passwords with.
+func (s *Service) Installed() bool { return s.engine != nil && s.secrets != nil }
 
 // Options are what the person chose for an import.
 type Options struct {
