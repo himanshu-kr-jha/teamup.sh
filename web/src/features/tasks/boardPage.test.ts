@@ -33,6 +33,34 @@ describe('boardParams', () => {
   });
 });
 
+describe('boardParams for the project filter, a person and a sort', () => {
+  it('sends each project once, a person and the sort, and nothing for the defaults', () => {
+    expect(boardParams({ ...plain, shown: {}, include: [], projects: ['p1', 'none'], personId: 'u1', sort: 'due' }, now)).toEqual({
+      limit: BOARD_PAGE,
+      projectId: ['p1', 'none'],
+      assigneeId: 'u1',
+      sort: 'due',
+    });
+    expect(boardParams({ ...plain, shown: {}, include: [], projects: [], personId: 'all', sort: 'manual' }, now)).toEqual({ limit: BOARD_PAGE });
+  });
+
+  it('asks for a longer first page when told to', () => {
+    expect(boardParams({ ...plain, shown: { todo: 150 }, include: [], pageSize: 200 }, now)).toEqual({ limit: 200 });
+  });
+});
+
+describe('boardOrder with a sort', () => {
+  const t = (id: string, extra: Record<string, unknown>) => ({ id, createdAt: '2026-11-01T00:00:00Z', ...extra });
+  it('orders by priority, then the board order', () => {
+    const list = [t('low', { priority: 'low' }), t('urgent', { priority: 'urgent' }), t('high', { priority: 'high' })];
+    expect([...list].sort(boardOrder(false, 'priority')).map((x) => x.id)).toEqual(['urgent', 'high', 'low']);
+  });
+  it('orders by the soonest due date, with none last', () => {
+    const list = [t('none', {}), t('late', { dueDate: '2026-12-01T00:00:00Z' }), t('soon', { dueDate: '2026-11-20T00:00:00Z' })];
+    expect([...list].sort(boardOrder(false, 'due')).map((x) => x.id)).toEqual(['soon', 'late', 'none']);
+  });
+});
+
 describe('showing more', () => {
   it('adds a page to one column', () => {
     expect(showMore({}, 'todo')).toEqual({ todo: 2 * BOARD_PAGE });

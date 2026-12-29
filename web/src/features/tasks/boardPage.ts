@@ -4,6 +4,7 @@
 // the cards loaded.
 
 import { ownKinds, type DueFilter, type Mine, type PriorityFilter } from './boardFilters';
+import type { SortBy } from './boardState';
 
 /** How many cards of each column the board loads at first, and adds on "Show more". */
 export const BOARD_PAGE = 50;
@@ -37,11 +38,20 @@ export interface BoardAsk {
   shown: Record<string, number>;
   /** Cards moved on this board, kept in view wherever they now sort. */
   include: string[];
+  /** Project ids, and 'none' for no project; empty or left out is every project. */
+  projects?: string[];
+  /** Whose tasks: a person's id, or 'all' or left out for anybody's. */
+  personId?: string;
+  /** How each column is ordered; the board's own order when left out. */
+  sort?: SortBy;
+  /** Cards per column at first, when not BOARD_PAGE. */
+  pageSize?: number;
 }
 
 /** What to ask the server for, beyond the scope. */
-export function boardParams(ask: BoardAsk, now = new Date()): Record<string, string | number> {
-  const params: Record<string, string | number> = { limit: BOARD_PAGE };
+export function boardParams(ask: BoardAsk, now = new Date()): Record<string, string | number | string[]> {
+  const page = ask.pageSize ?? BOARD_PAGE;
+  const params: Record<string, string | number | string[]> = { limit: page };
   if (ask.status !== 'all') params.status = ask.status;
   const search = ask.search.trim().split(/\s+/).filter(Boolean).join(' ');
   if (search) params.search = search;
@@ -52,8 +62,11 @@ export function boardParams(ask: BoardAsk, now = new Date()): Record<string, str
     // Only the browser knows when this person's week ends.
     if (ask.due === 'week') params.dueBy = endOfWeek(now).toISOString();
   }
+  if (ask.projects && ask.projects.length > 0) params.projectId = ask.projects;
+  if (ask.personId && ask.personId !== 'all') params.assigneeId = ask.personId;
+  if (ask.sort && ask.sort !== 'manual') params.sort = ask.sort;
   for (const [status, n] of Object.entries(ask.shown)) {
-    if (n > BOARD_PAGE) params[`limit.${status}`] = n;
+    if (n > page) params[`limit.${status}`] = n;
   }
   if (ask.include.length > 0) params.include = ask.include.join(',');
   return params;
@@ -110,8 +123,36 @@ export function moveOnBoard<T extends { id: string; status: string }>(
 interface Ordered {
   id: string;
   createdAt: string;
+  updatedAt?: string;
+  priority?: string;
+  dueDate?: string | null;
   position?: number;
   mine?: Mine[] | null;
+}
+
+const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
+
+/** The server's order for each sort, before its own tie-breakers. */
+function bySort(sort: SortBy): (a: Ordered, b: Ordered) => number {
+  const time = (s?: string | null) => (s ? Date.parse(s) : NaN);
+  switch (sort) {
+    case 'priority':
+      return (a, b) => (PRIORITY_RANK[a.priority ?? ''] ?? 4) - (PRIORITY_RANK[b.priority ?? ''] ?? 4);
+    case 'due':
+      // Soonest first; no due date last.
+      return (a, b) => {
+        const x = time(a.dueDate);
+        const y = time(b.dueDate);
+        if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+        return x - y;
+      };
+    case 'updated':
+      return (a, b) => (time(b.updatedAt) || 0) - (time(a.updatedAt) || 0);
+    case 'created':
+      return (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    default:
+      return () => 0;
+  }
 }
 
 /**
@@ -119,7 +160,8 @@ interface Ordered {
  * viewer's own first (assigned to them, then followed), then by position and
  * newest first.
  */
-export function boardOrder(yoursFirst: boolean) {
+export function boardOrder(yoursFirst: boolean, sort: SortBy = 'manual') {
+  const sorted = bySort(sort);
   const rank = (t: Ordered) => {
     if (!yoursFirst) return 0;
     const kinds = ownKinds(t.mine);
@@ -127,6 +169,7 @@ export function boardOrder(yoursFirst: boolean) {
   };
   return (a: Ordered, b: Ordered) =>
     rank(a) - rank(b) ||
+    sorted(a, b) ||
     (a.position ?? 0) - (b.position ?? 0) ||
     Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

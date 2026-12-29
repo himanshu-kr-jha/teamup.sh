@@ -34,6 +34,14 @@ export type ShortcutId =
   | 'task.labels'
   | 'task.comment'
   | 'task.peek'
+  | 'board.filter'
+  | 'board.display'
+  | 'board.next'
+  | 'board.previous'
+  | 'board.left'
+  | 'board.right'
+  | 'board.open'
+  | 'board.move'
   | 'chat.previous'
   | 'chat.next'
   | 'chat.nextUnread'
@@ -42,7 +50,7 @@ export type ShortcutId =
   | 'drive.rename'
   | 'drive.trash';
 
-export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Chat' | 'Drive';
+export type ShortcutSection = 'Anywhere' | 'Go to' | 'In a call' | 'Tasks' | 'Task board' | 'Chat' | 'Drive';
 
 export interface ShortcutInfo {
   id: ShortcutId;
@@ -84,6 +92,15 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'task.comment', section: 'Tasks', label: 'Write a comment', keys: ['c', 'm'] },
   { id: 'task.edit', section: 'Tasks', label: 'Edit the description', keys: ['e'] },
 
+  { id: 'board.filter', section: 'Task board', label: 'Filter the board', keys: ['f'] },
+  { id: 'board.display', section: 'Task board', label: 'Display options', keys: ['shift+v'] },
+  { id: 'board.next', section: 'Task board', label: 'Next card', keys: ['j', 'arrowdown'] },
+  { id: 'board.previous', section: 'Task board', label: 'Previous card', keys: ['k', 'arrowup'] },
+  { id: 'board.left', section: 'Task board', label: 'Card in the column to the left', keys: ['arrowleft'] },
+  { id: 'board.right', section: 'Task board', label: 'Card in the column to the right', keys: ['arrowright'] },
+  { id: 'board.open', section: 'Task board', label: 'Open the card', keys: ['enter'] },
+  { id: 'board.move', section: 'Task board', label: 'Move the card to another column', keys: ['m'] },
+
   { id: 'chat.previous', section: 'Chat', label: 'Previous conversation', keys: ['alt+arrowup'] },
   { id: 'chat.next', section: 'Chat', label: 'Next conversation', keys: ['alt+arrowdown'] },
   { id: 'chat.previousUnread', section: 'Chat', label: 'Previous unread conversation', keys: ['alt+shift+arrowup'] },
@@ -99,6 +116,7 @@ export const SECTIONS: { name: ShortcutSection; note?: string }[] = [
   { name: 'Go to', note: 'Press G, then the letter.' },
   { name: 'In a call', note: 'While a call is open, here or in its corner window.' },
   { name: 'Tasks', note: 'New task and quick look on the board; the rest on a task and in its quick look, where Esc closes it.' },
+  { name: 'Task board', note: 'On the task board. Press M on a card, then the arrows to choose its column and Space to drop it.' },
   { name: 'Chat' },
   { name: 'Drive', note: 'On a file or folder in Drive.' },
 ];

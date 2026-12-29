@@ -467,6 +467,20 @@ export interface Cancellable {
   signal?: AbortSignal;
 }
 
+/**
+ * Query parameters with a list sent as the same name repeated, as the server
+ * reads them (projectId=a&projectId=b), not axios's projectId[]=a.
+ */
+export function repeatedParams(params: Record<string, string | number | string[] | undefined>): URLSearchParams {
+  const out = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) value.forEach((v) => out.append(key, v));
+    else out.append(key, String(value));
+  }
+  return out;
+}
+
 async function getList<T = any>(url: string, key: string, params?: unknown, opts?: Cancellable) {
   const res = await api.get(url, { params: params as any, signal: opts?.signal });
   const value = res.data?.[key];
@@ -671,8 +685,8 @@ export const tasksApi = {
    * One page of each column of the board, with how many tasks each column
    * holds in all. The params are those of list plus what boardParams makes.
    */
-  board: <T extends { id: string; status: string }>(params: Record<string, string | number | undefined>) =>
-    api.get<BoardPage<T>>('/tasks', { params }),
+  board: <T extends { id: string; status: string }>(params: Record<string, string | number | string[] | undefined>) =>
+    api.get<BoardPage<T>>('/tasks', { params: repeatedParams(params) }),
   /** The people this caller may actually assign work to, per the org chart. */
   assignableUsers: () =>
     getList<{ userId: string; name: string; email: string }>('/tasks/assignable-users', 'users'),
@@ -714,12 +728,28 @@ export const tasksApi = {
   listLabels: () => getList('/labels', 'labels'),
   createLabel: (data: { name: string; color?: string }) => api.post('/labels', data),
   /** The caller's dashboard. The server decides how wide it is, by who is asking. */
-  dashboard: (teamId?: string) => api.get<Dashboard>('/tasks/dashboard', { params: { teamId } }),
-  contributions: (params: { from: string; to: string; teamId?: string }) =>
-    api.get<Contributions>('/tasks/contributions', { params }),
-  contributionDetail: (userId: string, params: { from: string; to: string }) =>
-    api.get<ContributionDetail>(`/tasks/contributions/${userId}`, { params }),
+  dashboard: (teamId?: string, projectId: string[] = []) =>
+    api.get<Dashboard>('/tasks/dashboard', { params: repeatedParams({ teamId, projectId }) }),
+  contributions: (params: { from: string; to: string; teamId?: string; projectId?: string[] }) =>
+    api.get<Contributions>('/tasks/contributions', { params: repeatedParams(params) }),
+  contributionDetail: (userId: string, params: { from: string; to: string; projectId?: string[] }) =>
+    api.get<ContributionDetail>(`/tasks/contributions/${userId}`, { params: repeatedParams(params) }),
+  /** The caller's own saved board views. */
+  listViews: () => getList<SavedTaskView>('/tasks/views', 'views'),
+  createView: (data: { name: string; config: unknown }) => api.post<SavedTaskView>('/tasks/views', data),
+  updateView: (id: string, data: { name?: string; config?: unknown }) => api.patch<SavedTaskView>(`/tasks/views/${id}`, data),
+  deleteView: (id: string) => api.delete(`/tasks/views/${id}`),
 };
+
+/** A board view somebody saved: its name, and the filters and display it holds. */
+export interface SavedTaskView {
+  id: string;
+  name: string;
+  config: unknown;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export const scrumsApi = {
   /** Saves the snapshot, in the order the table is in. It can never be edited afterwards. */
