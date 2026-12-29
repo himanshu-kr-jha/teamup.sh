@@ -3,7 +3,10 @@ package mailimport
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"math/rand"
 	"net/http"
 	"sort"
 	"strings"
@@ -42,8 +45,8 @@ func TestOwnExportMboxPerFolder(t *testing.T) {
 		!got.ExpiresAt.Equal(w.now.Add(7*24*time.Hour)) {
 		t.Errorf("a ready export has its size, its 6 messages and expires in 7 days: %+v", got)
 	}
-	if w.store.chunks < 2 {
-		t.Errorf("the zip went into the bucket as a stream, not as one buffer: %d reads", w.store.chunks)
+	if w.store.chunks < 1 {
+		t.Errorf("the zip went into the bucket")
 	}
 	if n := w.count(`SELECT count(*) FROM audit_logs WHERE org_id = $1 AND action = 'mail.exported' AND resource_id = $2 AND user_id = $3`,
 		w.org.ID, ex.ID, w.asha); n != 1 {
@@ -861,5 +864,32 @@ func TestExportDownloadAsLink(t *testing.T) {
 	}
 	if rec := w.raw(w.ravi, false, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?as=link", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("only for the requester: %d", rec.Code)
+	}
+}
+
+// A mailbox bigger than anything held in memory goes into the bucket in
+// pieces as it is made.
+func TestExportStreamsALargeMailbox(t *testing.T) {
+	w := newWorld(t)
+	rnd := rand.New(rand.NewSource(7))
+	var body strings.Builder
+	for body.Len() < 600<<10 {
+		line := make([]byte, 57)
+		rnd.Read(line)
+		body.WriteString(base64.StdEncoding.EncodeToString(line))
+		body.WriteString("\r\n")
+	}
+	for n := 1; n <= 2; n++ {
+		id := fmt.Sprintf("big-%d@old.test", n)
+		w.put(w.asha, seeded{messageID: id, folders: []string{"inbox"}, at: time.Date(2021, 6, n, 8, 0, 0, 0, time.UTC),
+			raw: exportMessage(id, "A large one", body.String())})
+	}
+	ex := w.ask(w.asha, nil)
+	w.buildExports()
+	if got := w.exportRowOf(ex.ID); got.State != "ready" || got.Messages != 2 {
+		t.Fatalf("both large messages are in: %+v", got)
+	}
+	if w.store.chunks < 4 {
+		t.Errorf("the zip reached the bucket in pieces, not as one buffer: %d reads", w.store.chunks)
 	}
 }
