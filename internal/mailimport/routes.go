@@ -27,6 +27,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	x := rg.Group("/mail/exports")
 	x.Use(h.exportsInstalled)
 	x.POST("", h.startExport)
+	x.GET("/mailboxes", h.accessHolder, h.exportMailboxes)
+	x.GET("/log", h.accessHolder, h.exportLog)
 	x.GET("", h.listExports)
 	x.GET("/:id", h.getExport)
 	x.DELETE("/:id", h.deleteExport)
@@ -205,7 +207,20 @@ func (h *handler) startExport(c *gin.Context) {
 	if c.Request.ContentLength != 0 && !httpx.Bind(c, &req) {
 		return
 	}
-	ex, err := h.s.StartExport(c.Request.Context(), org, user, req)
+	var ex *Export
+	var err error
+	switch req.Kind {
+	case "", ExportKindOwn:
+		ex, err = h.s.StartExport(c.Request.Context(), org, user, req)
+	default:
+		// Somebody else's mail: the permission first, so a person without
+		// it learns nothing about the mailboxes or the reason.
+		if !holdsAccess(c) {
+			c.JSON(http.StatusForbidden, gin.H{"error": SentenceExportNeedsAccess})
+			return
+		}
+		ex, err = h.s.StartAdminExport(c.Request.Context(), org, user, req)
+	}
 	if err != nil {
 		httpx.Error(c, err, "Could not start putting your mail together.")
 		return
@@ -261,7 +276,7 @@ func (h *handler) deleteExport(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.s.DeleteExport(c.Request.Context(), org, user, id); err != nil {
+	if err := h.s.DeleteExport(c.Request.Context(), org, user, id, holdsAccess(c)); err != nil {
 		httpx.Error(c, err, "Could not delete the download.")
 		return
 	}
@@ -277,11 +292,51 @@ func (h *handler) downloadExport(c *gin.Context) {
 	if !ok {
 		return
 	}
-	link, err := h.s.ExportLink(c.Request.Context(), org, user, id)
+	link, err := h.s.ExportLink(c.Request.Context(), org, user, id, holdsAccess(c))
 	if err != nil {
 		httpx.Error(c, err, "Could not make a link to the download.")
 		return
 	}
 	c.Header("Cache-Control", "no-store")
 	c.Redirect(http.StatusFound, link)
+}
+
+// holdsAccess says whether the caller may read other people's mail (the
+// owner holds every permission).
+func holdsAccess(c *gin.Context) bool {
+	return auth.GetUserFromContext(c).Can(auth.PermMailAccess)
+}
+
+func (h *handler) accessHolder(c *gin.Context) {
+	if !holdsAccess(c) {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": SentenceExportNeedsAccess})
+		return
+	}
+	c.Next()
+}
+
+func (h *handler) exportMailboxes(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	list, err := h.s.ExportableMailboxes(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not list the mailboxes.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"mailboxes": list})
+}
+
+func (h *handler) exportLog(c *gin.Context) {
+	org, _, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	log, err := h.s.ExportTrail(c.Request.Context(), org)
+	if err != nil {
+		httpx.Error(c, err, "Could not read the record of downloads.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"log": log})
 }

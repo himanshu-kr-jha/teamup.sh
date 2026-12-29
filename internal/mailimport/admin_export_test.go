@@ -42,6 +42,7 @@ func (w *world) addPerson(name, role string) uuid.UUID {
 	if after != nil {
 		after(w.ctx())
 	}
+	w.jobs() // the account is made in the engine by the outbox
 	return id
 }
 
@@ -78,7 +79,7 @@ func (w *world) asPerms(user uuid.UUID, perms []string, method, path string, bod
 
 var (
 	accessPerms = []string{"mail.access"}
-	everyPerm = []string{"*"}
+	everyPerm   = []string{"*"}
 )
 
 func TestAdminExportNeedsMailAccess(t *testing.T) {
@@ -268,7 +269,7 @@ func TestOwnerMailboxNotExported(t *testing.T) {
 	for name, c := range map[string]struct {
 		user  uuid.UUID
 		perms []string
-	}{"a accessPerms": {w.mia, accessPerms}, "another owner": {w.addPerson("Omar Owner", "owner"), owner}, "the owner herself": {boss, owner}} {
+	}{"a accessPerms": {w.mia, accessPerms}, "another owner": {w.addPerson("Omar Owner", "owner"), everyPerm}, "the owner herself": {boss, everyPerm}} {
 		rec := w.asPerms(c.user, c.perms, http.MethodPost, "/api/mail/exports", body)
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s: the owner's mailbox answers 403: %d %s", name, rec.Code, rec.Body)

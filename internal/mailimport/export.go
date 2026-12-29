@@ -41,7 +41,9 @@ const (
 	// exportsListed is the most exports a person's list shows.
 	exportsListed = 20
 
-	ExportKindOwn = "own"
+	ExportKindOwn   = "own"
+	ExportKindAdmin = "admin"
+	ExportKindAll   = "all"
 
 	ExportQueued  = "queued"
 	ExportRunning = "running"
@@ -93,20 +95,29 @@ type ExportRequest struct {
 	// Folders are the folders to download, by their path ("Archive/2024");
 	// empty is every folder but Spam.
 	Folders []string `json:"folders"`
+	// Kind is "own" (the default), "admin" (chosen mailboxes, needs
+	// mail.access) or "all" (every mailbox, the owner alone).
+	Kind string `json:"kind"`
+	// MailboxIDs and Reason are for "admin" and "all".
+	MailboxIDs []uuid.UUID `json:"mailboxIds"`
+	Reason     string      `json:"reason"`
 }
 
 // Export is an export as the screens see it.
 type Export struct {
-	ID          uuid.UUID  `json:"id"`
-	Kind        string     `json:"kind"`
-	State       string     `json:"state"`
-	StateReason string     `json:"stateReason,omitempty"`
-	Folders     []string   `json:"folders,omitempty"`
-	Messages    int        `json:"messages"`
-	Size        int64      `json:"size"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	ReadyAt     *time.Time `json:"readyAt,omitempty"`
-	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
+	ID          uuid.UUID `json:"id"`
+	Kind        string    `json:"kind"`
+	State       string    `json:"state"`
+	StateReason string    `json:"stateReason,omitempty"`
+	Folders     []string  `json:"folders,omitempty"`
+	Messages    int       `json:"messages"`
+	Size        int64     `json:"size"`
+	// Reason and People are an administrator's export: why, and whose mail.
+	Reason    string     `json:"reason,omitempty"`
+	People    []string   `json:"people,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ReadyAt   *time.Time `json:"readyAt,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
 // ExportPayload is EventExport's payload.
@@ -141,11 +152,11 @@ type ManifestLocation struct {
 	Offset int64  `json:"offset"`
 }
 
-const exportColumns = `id, kind, state, COALESCE(state_reason, ''), folders, COALESCE(messages, 0), COALESCE(size, 0), created_at, ready_at, expires_at`
+const exportColumns = `id, kind, state, COALESCE(state_reason, ''), folders, COALESCE(messages, 0), COALESCE(size, 0), created_at, ready_at, expires_at, COALESCE(reason, '')`
 
 func scanExport(row pgx.Row) (*Export, error) {
 	var e Export
-	if err := row.Scan(&e.ID, &e.Kind, &e.State, &e.StateReason, &e.Folders, &e.Messages, &e.Size, &e.CreatedAt, &e.ReadyAt, &e.ExpiresAt); err != nil {
+	if err := row.Scan(&e.ID, &e.Kind, &e.State, &e.StateReason, &e.Folders, &e.Messages, &e.Size, &e.CreatedAt, &e.ReadyAt, &e.ExpiresAt, &e.Reason); err != nil {
 		return nil, err
 	}
 	return &e, nil
@@ -295,7 +306,18 @@ func (s *Service) Exports(ctx context.Context, orgID, callerID uuid.UUID) ([]Exp
 		}
 		out = append(out, *e)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Kind != ExportKindOwn {
+			if out[i].People, err = s.exportPeople(ctx, out[i].ID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // GetExport is one of the caller's exports; anybody else's is not found.
@@ -305,16 +327,23 @@ func (s *Service) GetExport(ctx context.Context, orgID, callerID, id uuid.UUID) 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFoundExport()
 	}
+	if err == nil && e.Kind != ExportKindOwn {
+		e.People, err = s.exportPeople(ctx, e.ID)
+	}
 	return e, err
 }
 
 // DeleteExport deletes the file now and keeps the row with its size and
 // dates.
-func (s *Service) DeleteExport(ctx context.Context, orgID, callerID, id uuid.UUID) error {
+//
+// A holder of mail.access (access) may also delete an administrator's export
+// somebody else asked for; a person's own download is only theirs to delete.
+func (s *Service) DeleteExport(ctx context.Context, orgID, callerID, id uuid.UUID, access bool) error {
 	var key *string
 	err := s.db.QueryRow(ctx, `UPDATE mail_exports x SET state = 'deleted', deleted_at = $4, object_key = NULL, lease_until = NULL
-		FROM mail_exports old WHERE x.id = old.id AND x.id = $1 AND x.org_id = $2 AND x.requested_by = $3 AND x.state <> 'deleted'
-		RETURNING old.object_key`, id, orgID, callerID, s.Now()).Scan(&key)
+		FROM mail_exports old WHERE x.id = old.id AND x.id = $1 AND x.org_id = $2 AND x.state <> 'deleted'
+		AND (x.requested_by = $3 OR ($5 AND x.kind <> 'own'))
+		RETURNING old.object_key`, id, orgID, callerID, s.Now(), access).Scan(&key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFoundExport()
 	}
@@ -331,24 +360,35 @@ func (s *Service) DeleteExport(ctx context.Context, orgID, callerID, id uuid.UUI
 
 // ExportLink is a link to a ready export that works for ExportLinkExpiry,
 // handed out per press of Download to the person who asked, and recorded.
-func (s *Service) ExportLink(ctx context.Context, orgID, callerID, id uuid.UUID) (string, error) {
-	var key string
+//
+// An administrator's export is handed out only while its requester still
+// holds mail.access (access), and each press is written to the trail that
+// cannot be changed.
+func (s *Service) ExportLink(ctx context.Context, orgID, callerID, id uuid.UUID, access bool) (string, error) {
+	var key, kind string
 	var readyAt time.Time
-	err := s.db.QueryRow(ctx, `SELECT object_key, ready_at FROM mail_exports
+	err := s.db.QueryRow(ctx, `SELECT object_key, ready_at, kind FROM mail_exports
 		WHERE id = $1 AND org_id = $2 AND requested_by = $3 AND state = 'ready' AND object_key IS NOT NULL AND expires_at > $4`,
-		id, orgID, callerID, s.Now()).Scan(&key, &readyAt)
+		id, orgID, callerID, s.Now()).Scan(&key, &readyAt, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", notFoundExport()
 	}
 	if err != nil {
 		return "", err
 	}
+	if kind != ExportKindOwn && !access {
+		return "", apperrors.New(apperrors.CodeForbidden, SentenceExportNeedsAccess)
+	}
 	link, err := s.exports.PresignExport(ctx, key, "teamup-mail-"+readyAt.UTC().Format("2006-01-02")+".zip", ExportLinkExpiry)
 	if err != nil {
 		return "", err
 	}
-	if err := audit.Write(ctx, s.db, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.export_downloaded", ResourceType: "mail",
-		ResourceID: &id, New: map[string]any{"exportId": id}}); err != nil {
+	entry := audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.export_downloaded", ResourceType: "mail",
+		ResourceID: &id, New: map[string]any{"exportId": id}}
+	if kind != ExportKindOwn {
+		entry.Action, entry.ResourceType = ActionExportDownloaded, ResourceAccess
+	}
+	if err := audit.Write(ctx, s.db, entry); err != nil {
 		return "", err
 	}
 	return link, nil
@@ -357,6 +397,7 @@ func (s *Service) ExportLink(ctx context.Context, orgID, callerID, id uuid.UUID)
 // exportRun is an export a worker holds.
 type exportRun struct {
 	id, orgID, requester uuid.UUID
+	kind                 string
 	mailboxIDs           []uuid.UUID
 	folders              []string
 	lease                time.Time
@@ -381,10 +422,10 @@ func (s *Service) claimExport(ctx context.Context) (*exportRun, error) {
 	r := &exportRun{lease: now.Add(leaseFor)}
 	err := s.db.QueryRow(ctx, `UPDATE mail_exports SET state = 'running', lease_until = $2
 		WHERE id = (SELECT id FROM mail_exports
-			WHERE kind = 'own' AND (state = 'queued' OR (state = 'running' AND lease_until < $1))
+			WHERE (state = 'queued' OR (state = 'running' AND lease_until < $1))
 			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, org_id, requested_by, mailbox_ids, COALESCE(folders, '{}')`, now, r.lease).
-		Scan(&r.id, &r.orgID, &r.requester, &r.mailboxIDs, &r.folders)
+		RETURNING id, org_id, requested_by, kind, mailbox_ids, COALESCE(folders, '{}')`, now, r.lease).
+		Scan(&r.id, &r.orgID, &r.requester, &r.kind, &r.mailboxIDs, &r.folders)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -414,11 +455,8 @@ func (s *Service) keepExportLease(ctx context.Context, cancel context.CancelFunc
 // messages in it, its size and its key.
 func (s *Service) buildExport(ctx context.Context, r *exportRun) (messages int, size int64, key string, err error) {
 	key = fmt.Sprintf("%s%s/%s.zip", ExportKeyPrefix, r.orgID, r.id)
-	if len(r.mailboxIDs) != 1 {
-		return 0, 0, key, errors.New("an own export is of one mailbox")
-	}
-	var engineID string
-	if err := s.db.QueryRow(ctx, `SELECT engine_id FROM mailboxes WHERE id = $1 AND engine_id IS NOT NULL`, r.mailboxIDs[0]).Scan(&engineID); err != nil {
+	boxes, err := s.exportSources(ctx, r)
+	if err != nil {
 		return 0, 0, key, err
 	}
 	pr, pw := io.Pipe()
@@ -428,7 +466,7 @@ func (s *Service) buildExport(ctx context.Context, r *exportRun) (messages int, 
 	}
 	done := make(chan built, 1)
 	go func() {
-		n, err := s.writeExportZip(ctx, engineID, r.folders, pw)
+		n, err := s.writeExportZip(ctx, boxes, r.folders, pw)
 		_ = pw.CloseWithError(err)
 		done <- built{n, err}
 	}()
@@ -452,7 +490,27 @@ func (s *Service) buildExport(ctx context.Context, r *exportRun) (messages int, 
 // folder in order, each message read from the engine as it is written, then
 // manifest.json, which needs every offset. It answers how many messages it
 // wrote.
-func (s *Service) writeExportZip(ctx context.Context, engineID string, chosen []string, w io.Writer) (int, error) {
+func (s *Service) writeExportZip(ctx context.Context, boxes []exportSource, chosen []string, w io.Writer) (int, error) {
+	zw := zip.NewWriter(w)
+	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) { return flate.NewWriter(out, flate.BestSpeed) })
+	total := 0
+	for _, b := range boxes {
+		n, err := s.writeMailbox(ctx, zw, b.Dir, b.EngineID, chosen)
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	if err := zw.Close(); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+// writeMailbox writes one account's .mbox files and its manifest.json into
+// the zip, under dir (empty for the person's own download), and answers how
+// many messages it wrote.
+func (s *Service) writeMailbox(ctx context.Context, zw *zip.Writer, dir, engineID string, chosen []string) (int, error) {
 	all, err := s.engine.Folders(ctx, engineID)
 	if err != nil {
 		return 0, err
@@ -471,8 +529,6 @@ func (s *Service) writeExportZip(ctx context.Context, engineID string, chosen []
 			}
 		}
 	}
-	zw := zip.NewWriter(w)
-	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) { return flate.NewWriter(out, flate.BestSpeed) })
 	manifest := Manifest{Version: 1, Messages: []ManifestMessage{}}
 	index := map[string]int{} // engine id -> position in manifest.Messages
 	used := map[string]bool{"manifest.json": true}
@@ -506,7 +562,7 @@ func (s *Service) writeExportZip(ctx context.Context, engineID string, chosen []
 				}
 				if cw == nil {
 					name = uniqueEntryName(f.Path, used)
-					ew, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: now})
+					ew, err := zw.CreateHeader(&zip.FileHeader{Name: dir + name, Method: zip.Deflate, Modified: now})
 					if err != nil {
 						_ = blob.Body.Close()
 						return 0, err
@@ -534,14 +590,11 @@ func (s *Service) writeExportZip(ctx context.Context, engineID string, chosen []
 			}
 		}
 	}
-	mw, err := zw.CreateHeader(&zip.FileHeader{Name: "manifest.json", Method: zip.Deflate, Modified: now})
+	mw, err := zw.CreateHeader(&zip.FileHeader{Name: dir + "manifest.json", Method: zip.Deflate, Modified: now})
 	if err != nil {
 		return 0, err
 	}
 	if err := json.NewEncoder(mw).Encode(manifest); err != nil {
-		return 0, err
-	}
-	if err := zw.Close(); err != nil {
 		return 0, err
 	}
 	return len(manifest.Messages), nil
