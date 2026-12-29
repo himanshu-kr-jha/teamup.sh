@@ -193,8 +193,39 @@ export function useUpload(category: string, refId: string) {
     }
   };
 
+  /**
+   * Files waiting to go up or going up now, from every uploadInTurn call. The
+   * progress above is one file's and is null for a moment between two files
+   * of a batch, so it cannot say whether a message is ready to go.
+   */
+  const [waiting, setWaiting] = useState(0);
+  const turn = useRef<Promise<void>>(Promise.resolve());
+
+  /**
+   * Uploads files one after another, after any already going, so each goes
+   * up with its own progress; each that arrives is handed to onUploaded.
+   */
+  const uploadInTurn = (files: File[], onUploaded: (uploaded: UploadedFile, local: File) => void): Promise<void> => {
+    if (files.length === 0) return turn.current;
+    setWaiting((n) => n + files.length);
+    turn.current = turn.current.then(async () => {
+      for (const file of files) {
+        try {
+          const uploaded = await upload(file);
+          if (uploaded) onUploaded(uploaded, file);
+        } finally {
+          setWaiting((n) => n - 1);
+        }
+      }
+    });
+    return turn.current;
+  };
+
   return {
     upload,
+    uploadInTurn,
+    /** A file chosen is still on its way up: what is sent now would go without it. */
+    uploading: waiting > 0,
     progress,
     error,
     clearError: () => setError(''),

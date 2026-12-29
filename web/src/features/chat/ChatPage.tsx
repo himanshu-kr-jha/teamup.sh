@@ -621,15 +621,15 @@ export function ChatPage() {
   const [recordingVideo, setRecordingVideo] = useState(false);
   // The paperclip's From Drive: a copy of Drive files sent as a message here.
   const [fromDrive, setFromDrive] = useState(false);
-  /** Uploads one file after another, so several chosen at once each go up with their own progress. */
-  const attachFiles = async (files: File[]) => {
-    for (const file of files) {
-      const uploaded = await upload(file);
-      if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
-    }
-  };
+  /**
+   * Uploads one file after another, after any already going up, so several
+   * chosen at once each go up with their own progress.
+   */
+  const attachFiles = (files: File[]) =>
+    uploadInTurn(files, (uploaded, local) => setStaged((all) => [...all, { ...uploaded, local }]));
   const {
-    upload,
+    uploadInTurn,
+    uploading,
     progress,
     error: uploadError,
     refusal: uploadRefusal,
@@ -1149,6 +1149,9 @@ export function ChatPage() {
     // A file on its own is a message, so an empty box is fine if something is
     // attached.
     if (!message.trim() && staged.length === 0) return;
+    // Sent while a file chosen for it was still going up, the message went
+    // without it, and the file turned up afterwards on its own.
+    if (uploading) return;
     const tempId = `temp-${Date.now()}`;
     // What you say goes to the end of the conversation, so you go there too: a
     // message sent while reading a stretch of the past would otherwise not show.
@@ -1338,12 +1341,9 @@ export function ChatPage() {
   // Files dragged anywhere over an open conversation are attached to the message
   // being written, as the paperclip would: staged, and sent with Send. One drop
   // waits for the one before it, so each file goes up with its own progress.
-  const dropQueue = useRef<Promise<void>>(Promise.resolve());
   const fileDrop = useFileDrop({
     enabled: !!channelId && !selecting && !isFeedConversation,
-    onFiles: (files) => {
-      dropQueue.current = dropQueue.current.then(() => attachFiles(files));
-    },
+    onFiles: (files) => void attachFiles(files),
   });
   const dropLabel = isOwnChat
     ? 'Drop to attach to a note to yourself'
@@ -2074,7 +2074,7 @@ export function ChatPage() {
               <Button
                 type="submit"
                 size="icon"
-                disabled={!message.trim() && staged.length === 0}
+                disabled={(!message.trim() && staged.length === 0) || uploading}
                 className="shrink-0"
                 aria-label="Send"
               >

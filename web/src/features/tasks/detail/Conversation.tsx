@@ -453,16 +453,10 @@ const Composer = forwardRef<
   const [fromDrive, setFromDrive] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const { upload, progress, error, refusal, refusalKind, clearRefusal } = useUpload('tasks', taskId);
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const { uploadInTurn, uploading, progress, error, refusal, refusalKind, clearRefusal } = useUpload('tasks', taskId);
 
   const attach = (files: File[]) => {
-    queue.current = queue.current.then(async () => {
-      for (const file of files) {
-        const uploaded = await upload(file);
-        if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
-      }
-    });
+    void uploadInTurn(files, (uploaded, local) => setStaged((all) => [...all, { ...uploaded, local }]));
   };
 
   useImperativeHandle(ref, () => ({
@@ -482,8 +476,12 @@ const Composer = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
 
+  // Posted while a file was still going up, the comment went without it, and
+  // the file then arrived in a box that had closed and was lost. So a comment
+  // waits for every file chosen for it.
+  const ready = (!!text.trim() || staged.length > 0) && !uploading;
   const post = async () => {
-    if (!text.trim() && staged.length === 0) return;
+    if (!ready || posting) return;
     setPosting(true);
     try {
       await tasksApi.addComment(taskId, text, staged.map((f) => f.id));
@@ -601,7 +599,7 @@ const Composer = forwardRef<
         <Button variant="ghost" size="sm" type="button" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={(!text.trim() && staged.length === 0) || posting}>
+        <Button type="submit" size="sm" disabled={!ready || posting}>
           {posting ? 'Posting…' : 'Post comment'}
         </Button>
       </div>

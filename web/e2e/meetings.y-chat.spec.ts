@@ -187,6 +187,37 @@ test.describe('attachments', () => {
     for (const f of files) await expect(olivia.page.getByText(f.name).last()).toBeVisible();
   });
 
+  // Sent while the last of several files was still going up, the message went
+  // without it, and the file turned up afterwards in the box on its own.
+  test('a message waits for the files still going up', async ({ as }) => {
+    const olivia = await as('owner');
+    const { channelId } = readState();
+    const page = olivia.page;
+    const stamp = Date.now();
+    const files = ['first', 'last'].map((n) => ({ name: `${n}-${stamp}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`file ${n}`) }));
+    let letGo!: () => void;
+    const released = new Promise<void>((resolve) => (letGo = resolve));
+    await page.route('**/api/files/upload-url', async (route) => {
+      if (route.request().postDataJSON()?.filename === files[1].name) await released;
+      await route.fallback();
+    });
+    await page.goto(`/chat/${channelId}`);
+    await page.locator('input[type="file"][aria-label="Attach a file"]').setInputFiles(files);
+    await expect(page.getByText('Attached. Press Send to share.')).toBeVisible({ timeout: 30_000 });
+    const words = `both files ${stamp}`;
+    await composer(page).fill(words);
+    const send = page.getByRole('button', { name: 'Send', exact: true });
+    await expect(send).toBeDisabled();
+    await composer(page).press('Enter');
+    await expect(composer(page)).toHaveValue(words);
+    letGo();
+    await expect(page.getByText('2 attached. Press Send to share.')).toBeVisible({ timeout: 30_000 });
+    await send.click();
+    const message = page.locator('div.group', { hasText: words }).last();
+    for (const f of files) await expect(message.getByText(f.name)).toBeVisible();
+    await expect(page.getByText(/attached\. Press Send to share\./)).toHaveCount(0);
+  });
+
   // Reported 27 Nov: a zip or a video of more than 16 MB said "Cannot read
   // properties of null (reading 'map')". Those go up in parts, and the server
   // said a new upload's parts so far were null rather than none.
