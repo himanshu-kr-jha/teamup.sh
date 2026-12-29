@@ -67,6 +67,9 @@ export function Layout() {
           <main className="min-h-0 flex-1 overflow-hidden">
             <Outlet />
           </main>
+          {/* On a phone, a suggestion to put TeamUp on the home screen: in
+              the column too, so the page ends above it rather than under it. */}
+          <InstallBanner />
           {/* On a phone the four sections sit along the bottom. It is a sibling
               of the page rather than something floating over it, so a page that
               fills the screen still ends above it. */}
@@ -86,8 +89,6 @@ export function Layout() {
         <WelcomeTour />
         {/* Once after each update, what changed. */}
         <WhatsNewAfterUpdate />
-        {/* On a phone, a suggestion to put TeamUp on the home screen. */}
-        <InstallBanner />
         {/* Keys for getting around without the mouse, with ? for the list. */}
         <AppShortcuts />
       </div>

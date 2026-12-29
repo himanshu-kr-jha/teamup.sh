@@ -6,6 +6,9 @@ package chat
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -229,5 +232,45 @@ func TestANoteToYourselfCanBeDeletedLaterButNotRewritten(t *testing.T) {
 	}
 	if err := svc.DeleteMessage(ctx, msg.ID, org.OwnerID); err != nil {
 		t.Errorf("a note to yourself is yours to delete whenever: %v", err)
+	}
+}
+
+// A reply in a thread of your own chat follows the same rule as the chat
+// itself: nobody else reads it, so it is yours to delete whenever, and
+// rewriting keeps its three minutes. Through the routes the web app calls.
+func TestAReplyToYourselfFollowsTheRuleOfYourOwnChat(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	mine, err := svc.OpenDirectMessage(ctx, org.ID, org.OwnerID, org.OwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := svc.SendMessage(ctx, org.ID, mine.ID, org.OwnerID, "a list", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := svc.SendMessage(ctx, org.ID, mine.ID, org.OwnerID, "an item on it", &root.ID, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE messages SET created_at = NOW() - interval '1 day' WHERE id = ANY($1)`,
+		[]uuid.UUID{root.ID, reply.ID}); err != nil {
+		t.Fatal(err)
+	}
+	r := asMember(t, svc, org.ID.String(), org.OwnerID.String())
+	do := func(method, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/messages/"+reply.ID.String(), strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	if w := do(http.MethodPatch, `{"content":"rewritten"}`); w.Code != http.StatusForbidden {
+		t.Errorf("a day-old reply was rewritten: %d %s", w.Code, w.Body.String())
+	}
+	if w := do(http.MethodDelete, ""); w.Code != http.StatusOK && w.Code != http.StatusNoContent {
+		t.Errorf("a day-old reply to yourself is yours to delete whenever: %d %s", w.Code, w.Body.String())
 	}
 }

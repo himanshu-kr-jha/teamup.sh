@@ -209,23 +209,29 @@ func TestACallInviteIsScopedToTheCallersOrganization(t *testing.T) {
 	tests := []struct {
 		name string
 		// invitees is built per-run from the seeded ids.
-		invitees func(mine, theirs string) []string
+		invitees func(mine, theirs, self string) []string
 		// refused says the whole invite is turned down: no call, and nobody
 		// rung.
 		refused bool
 	}{
 		{
 			name:     "somebody in your own organization",
-			invitees: func(mine, _ string) []string { return []string{mine} },
+			invitees: func(mine, _, _ string) []string { return []string{mine} },
 		},
 		{
 			name:     "somebody in another organization",
-			invitees: func(_, theirs string) []string { return []string{theirs} },
+			invitees: func(_, theirs, _ string) []string { return []string{theirs} },
 			refused:  true,
 		},
 		{
 			name:     "a mix of both",
-			invitees: func(mine, theirs string) []string { return []string{mine, theirs} },
+			invitees: func(mine, theirs, _ string) []string { return []string{mine, theirs} },
+			refused:  true,
+		},
+		{
+			// Nobody calls themselves: a call that would ring nobody.
+			name:     "only the caller",
+			invitees: func(_, _, self string) []string { return []string{self} },
 			refused:  true,
 		},
 	}
@@ -241,7 +247,7 @@ func TestACallInviteIsScopedToTheCallersOrganization(t *testing.T) {
 			broadcaster := newRecordingBroadcaster()
 			svc.SetBroadcaster(broadcaster)
 
-			invitees, err := json.Marshal(tc.invitees(mate.String(), outsider.OwnerID.String()))
+			invitees, err := json.Marshal(tc.invitees(mate.String(), outsider.OwnerID.String(), org.OwnerID.String()))
 			if err != nil {
 				t.Fatalf("encode invitees: %v", err)
 			}

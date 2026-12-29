@@ -1,7 +1,7 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import { Api } from './support/api';
 import { PEOPLE, readState } from './support/people';
-import { expect, openTasks, test } from './support/fixtures';
+import { expect, openTasks, settled, test } from './support/fixtures';
 
 // Asked for: in the scrum, what is blocked shows at the end, like Done, with
 // what each task is blocked on. Marking a task Blocked asks for that reason,
@@ -62,7 +62,25 @@ test.describe('blocked on', () => {
     await expect(dialog.getByRole('button', { name: 'Mark blocked' })).toBeDisabled();
     await dialog.getByLabel('Blocked on', { exact: true }).fill('Waiting for the API keys');
     await pick(dialog, 'Waiting on a person (optional)', 'Search people', PEOPLE.mia.name);
-    await pick(dialog, 'Waiting for a task (optional)', 'Search tasks', WAITS);
+    // The task is found with the light task search, as the top bar finds one,
+    // and never by loading the board.
+    const asked: { board: number; found: string[] } = { board: 0, found: [] };
+    const watch = (r: Request) => {
+      const url = new URL(r.url());
+      if (r.method() !== 'GET') return;
+      if (url.pathname === '/api/tasks') asked.board++;
+      if (url.pathname === '/api/tasks/find') asked.found.push(url.searchParams.get('q') ?? '');
+    };
+    alice.page.on('request', watch);
+    await dialog.getByRole('combobox', { name: 'Waiting for a task (optional)' }).click();
+    await expect(alice.page.getByText("Type 3 letters or more of a task's title or key to find it.")).toBeVisible();
+    await settled(alice.page);
+    await alice.page.screenshot({ path: 'test-results/blocked-on/task-picker-hint.png' });
+    await alice.page.getByRole('combobox', { name: 'Search tasks' }).fill(WAITS);
+    await alice.page.getByRole('option', { name: WAITS }).first().click();
+    alice.page.off('request', watch);
+    expect(asked.board).toBe(0);
+    expect(asked.found).toEqual([WAITS]);
     const saved = alice.page.waitForResponse(
       (r) => r.request().method() === 'PATCH' && r.url().endsWith(`/api/tasks/${ids[STUCK]}`)
     );

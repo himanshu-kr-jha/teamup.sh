@@ -2073,6 +2073,7 @@ export function ChatPage() {
             onToggleReaction={toggleReaction}
             onPatch={patchMessage}
             canDeleteBot={canDeleteBot}
+            ownChat={isOwnChat}
             onSend={isFeedConversation ? undefined : (content) => sendReply(openThreadId, content)}
             onClose={() => {
               setOpenThreadId(null);
@@ -2911,9 +2912,12 @@ function ThreadPanel({
   onClose,
   foundId,
   canDeleteBot = false,
+  ownChat = false,
 }: {
   /** Whether the viewer administers the conversation, and so may delete what a feed posted. */
   canDeleteBot?: boolean;
+  /** A thread in your own chat: its replies are yours to delete whenever, as the chat's own messages are. */
+  ownChat?: boolean;
   /** A reply found by search: the thread opens at it, and it is lit for a few seconds. */
   foundId?: string;
   rootId: string;
@@ -3037,6 +3041,7 @@ function ThreadPanel({
               currentUserId={currentUserId}
               nameOf={nameOf}
               canDeleteBot={canDeleteBot}
+              ownChat={ownChat}
               onToggleReaction={onToggleReaction}
               onPatch={onPatch}
             />
@@ -3065,6 +3070,7 @@ function ThreadPanel({
                   currentUserId={currentUserId}
                   nameOf={nameOf}
                   canDeleteBot={canDeleteBot}
+                  ownChat={ownChat}
                   onToggleReaction={onToggleReaction}
                   onPatch={onPatch}
                   found={lit === reply.id}
