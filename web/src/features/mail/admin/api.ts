@@ -130,7 +130,7 @@ export const mailAdminApi = {
   startExport: (data: { kind: 'admin' | 'all'; mailboxIds: string[]; reason: string }) => api.post<MailExport>('/mail/exports', data),
   deleteExport: (id: string) => api.delete(`/mail/exports/${id}`),
   /** A link to a ready export that works for 10 minutes; each ask is recorded for good. */
-  exportLink: async (id: string) => (await api.get<{ url: string }>(`/mail/exports/${id}/download`, { params: { format: 'json' } })).data.url,
+  exportLink: async (id: string) => (await api.get<{ url: string }>(`/mail/exports/${id}/download`, { params: { as: 'link' } })).data.url,
   /** The permanent record of exports: who asked, whose mail, why, and each download. */
   exportLog: async () => listOf<ExportTrailEntry>((await api.get('/mail/exports/log')).data, 'log'),
 };

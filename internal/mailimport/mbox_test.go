@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"github.com/teamup/teamup/internal/mailhost"
 )
 
 // IE-22, the mbox writer on its own: mboxrd's quoting (RFC 4155 prescribes
@@ -68,5 +70,36 @@ func TestExportEntryNames(t *testing.T) {
 	a, b := uniqueEntryName("A?", used), uniqueEntryName("A*", used)
 	if a == b {
 		t.Errorf("two folders that sanitize alike get different files: %q %q", a, b)
+	}
+}
+
+// Names that Windows will not make, or cannot tell from another.
+func TestEntryNamesAreSafeOnEveryPlatform(t *testing.T) {
+	for in, want := range map[string]string{
+		"Archive./Old": "Archive_/Old.mbox",
+		"Trips.":       "Trips_.mbox",
+		"CON":          "_CON.mbox",
+		"nul":          "_nul.mbox",
+		"Lpt1":         "_Lpt1.mbox",
+		"Work/AUX":     "Work/_AUX.mbox",
+		"Console":      "Console.mbox",
+		"Inbox":        "Inbox.mbox",
+	} {
+		if got := entryName(in); got != want {
+			t.Errorf("entryName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A folder whose own name holds a slash must not become two folders when the
+// zip is read back.
+func TestExportFolderNameWithSlashStaysOneFolder(t *testing.T) {
+	got := exportFolders([]mailhost.Folder{{ID: "1", Name: "2024/Q1"}, {ID: "2", Name: "Q2", ParentID: "1"}})
+	var paths []string
+	for _, f := range got {
+		paths = append(paths, f.Path)
+	}
+	if strings.Join(paths, ",") != "2024_Q1,2024_Q1/Q2" {
+		t.Errorf("a slash in a name is replaced, nesting is kept: %v", paths)
 	}
 }

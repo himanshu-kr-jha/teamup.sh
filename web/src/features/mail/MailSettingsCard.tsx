@@ -14,6 +14,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { useStorageMe } from '@/features/storage/api';
 import { MAIL_ME_KEY, mailApi, type AppPassword, type MailMeOn } from './api';
+import { DownloadMailSection } from './DownloadMailSection';
 import { OutOfOfficeSection } from './OutOfOfficeSection';
 import { MAIL_KEYS, mailReadApi } from './readApi';
 import { SIGNATURE_MAX, signatureProblem } from './settings';
@@ -170,6 +171,8 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
             </ul>
           )}
         </section>
+
+        <DownloadMailSection />
       </CardContent>
 
       {making && <MakeAppPasswordDialog onClose={() => setMaking(false)} />}

@@ -18,6 +18,7 @@ CREATE TABLE mail_exports (
     size          BIGINT,
     messages      INT,
     lease_until   TIMESTAMPTZ,
+    lease_token   UUID,                     -- whose lease it is; only that worker settles it
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     ready_at      TIMESTAMPTZ,
     expires_at    TIMESTAMPTZ,

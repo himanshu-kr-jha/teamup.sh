@@ -72,6 +72,7 @@ type ExportTrailEntry struct {
 // it goes into ("" for a person's own download).
 type exportSource struct {
 	EngineID string
+	Address  string
 	Dir      string
 }
 
@@ -283,11 +284,13 @@ func (s *Service) exportSources(ctx context.Context, r *exportRun) ([]exportSour
 		if len(r.mailboxIDs) != 1 {
 			return nil, errors.New("an own export is of one mailbox")
 		}
-		var engineID string
-		if err := s.db.QueryRow(ctx, `SELECT engine_id FROM mailboxes WHERE id = $1 AND engine_id IS NOT NULL`, r.mailboxIDs[0]).Scan(&engineID); err != nil {
+		// The mailbox must still be the requester's own, whatever it was
+		// when they asked.
+		box, err := s.boxes.OpenForExport(ctx, r.orgID, r.requester, r.mailboxIDs[0])
+		if err != nil {
 			return nil, err
 		}
-		return []exportSource{{EngineID: engineID}}, nil
+		return []exportSource{{EngineID: box.EngineID, Address: box.Address}}, nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT mb.engine_id, mb.name,
 		COALESCE((SELECT a.address FROM mail_addresses a WHERE a.mailbox_id = mb.id AND a.kind = 'main'
@@ -316,7 +319,7 @@ func (s *Service) exportSources(ctx context.Context, r *exportRun) ([]exportSour
 			dir = base + " (" + strconv.Itoa(n) + ")"
 		}
 		used[strings.ToLower(dir)] = true
-		out = append(out, exportSource{EngineID: engineID, Dir: dir + "/"})
+		out = append(out, exportSource{EngineID: engineID, Address: address, Dir: dir + "/"})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -397,4 +400,27 @@ func (s *Service) ExportTrail(ctx context.Context, orgID uuid.UUID) ([]ExportTra
 		out = append(out, *e)
 	}
 	return out, nil
+}
+
+// exportDownloadName is what a download is saved as: "<address>-mail-<day>.zip".
+// A person's own is named by their address, an administrator's of one mailbox
+// by that mailbox's, and of several by "mailboxes".
+func (s *Service) exportDownloadName(ctx context.Context, orgID, callerID uuid.UUID, kind string, mailboxIDs []uuid.UUID, readyAt time.Time) (string, error) {
+	if kind == ExportKindOwn {
+		box, err := s.boxes.OpenForExport(ctx, orgID, callerID, mailboxIDs[0])
+		if err != nil {
+			return "", err
+		}
+		return exportFileName(box.Address, readyAt), nil
+	}
+	name := "mailboxes"
+	if kind == ExportKindAdmin && len(mailboxIDs) == 1 {
+		var address string
+		err := s.db.QueryRow(ctx, `SELECT COALESCE((SELECT a.address FROM mail_addresses a WHERE a.mailbox_id = $1 AND a.kind = 'main'
+			AND a.removed_at IS NULL AND a.released_at IS NULL LIMIT 1), '')`, mailboxIDs[0]).Scan(&address)
+		if err == nil && address != "" {
+			name = address
+		}
+	}
+	return exportFileName(name, readyAt), nil
 }

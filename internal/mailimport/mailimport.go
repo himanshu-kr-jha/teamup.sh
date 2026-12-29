@@ -138,6 +138,9 @@ type Endpoints struct {
 	RootCAs *x509.CertPool
 	// StartTLSPort is the port that takes STARTTLS (143 when zero).
 	StartTLSPort int
+	// IdleTimeout replaces the old server's idle deadline (idleTimeout when
+	// zero).
+	IdleTimeout time.Duration
 }
 
 // Service is stage 10's importer: its routes, its worker and its sweep.
@@ -164,7 +167,12 @@ type Service struct {
 
 	wake       chan struct{}
 	exportWake chan struct{}
-	progress   sync.Map // import id -> time of the last progress event
+	// exportIDPage is how many ids of a folder are asked of the engine at
+	// once (exportIDPageSize when 0), and afterExportIDPage, when set, runs
+	// after each page: test seams.
+	exportIDPage      int
+	afterExportIDPage func(folderPath string)
+	progress          sync.Map // import id -> time of the last progress event
 }
 
 // NewService is the importer over the database, the mailboxes and the

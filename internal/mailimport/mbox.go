@@ -180,7 +180,29 @@ func safeComponent(s string) string {
 	if out == "" || out == "." || out == ".." {
 		return "_"
 	}
+	// Windows cannot make a name that ends in a dot, nor the old device
+	// names, with or without an extension.
+	if strings.HasSuffix(out, ".") {
+		out = strings.TrimRight(out, ".") + strings.Repeat("_", len(out)-len(strings.TrimRight(out, ".")))
+	}
+	if reservedName(out) {
+		out = "_" + out
+	}
 	return out
+}
+
+// reservedName says whether name is one of the names Windows keeps for
+// devices (CON, PRN, AUX, NUL, COM1-9, LPT1-9), whatever its case.
+func reservedName(name string) bool {
+	base := strings.ToUpper(name)
+	if i := strings.IndexByte(base, '.'); i >= 0 {
+		base = base[:i]
+	}
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	return len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9'
 }
 
 // uniqueEntryName is entryName, told apart from the names already used when

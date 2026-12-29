@@ -386,14 +386,14 @@ func TestExportTrailShowsWhoAndWhy(t *testing.T) {
 	}
 }
 
-func TestExportDownloadAsLink(t *testing.T) {
+func TestAdminExportDownloadAsLink(t *testing.T) {
 	w := newWorld(t)
 	w.exportFixture()
 	rec := w.asPerms(w.mia, accessPerms, http.MethodPost, "/api/mail/exports", adminExportBody("Investigation 2026-14", w.box(w.asha)))
 	var ex Export
 	_ = json.Unmarshal(rec.Body.Bytes(), &ex)
 	w.buildExports()
-	rec = w.asPerms(w.mia, accessPerms, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?format=json", nil)
+	rec = w.asPerms(w.mia, accessPerms, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?as=link", nil)
 	var got struct {
 		URL string `json:"url"`
 	}
