@@ -98,16 +98,16 @@ test.describe('the screen before a call', () => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOTS}/desktop-light.png` });
 
-    // Ctrl+D and Ctrl+E work the switches here, as in the call.
+    // Ctrl+D and Ctrl+E (Cmd on a Mac) work the switches here, as in the call.
     await blur(page);
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(page.getByRole('button', { name: 'Turn your microphone on' })).toBeVisible();
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(page.getByRole('button', { name: 'Turn your microphone off' })).toBeVisible();
-    await page.keyboard.press('Control+e');
+    await page.keyboard.press('ControlOrMeta+e');
     await expect(page.getByRole('button', { name: 'Turn your camera on' })).toBeVisible();
     await expect(preview(page)).toHaveCount(0);
-    await page.keyboard.press('Control+e');
+    await page.keyboard.press('ControlOrMeta+e');
     await expect.poll(() => drawing(page), { timeout: 20_000 }).toBe(true);
 
     // In, with the microphone and camera on as chosen.

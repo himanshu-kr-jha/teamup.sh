@@ -1,17 +1,18 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
+import { keyNames } from './support/keys';
 import { TASKS } from './support/people';
 
 /**
- * Opens the command palette with Ctrl+K once the app is listening for keys.
+ * Opens the command palette with Ctrl+K (Cmd+K on a Mac) once the app is listening for keys.
  * Straight after a navigation a slow machine can still be mounting the page,
  * and a key pressed before the shortcut listener exists does nothing.
  */
 async function openPalette(page: Page) {
   const palette = page.getByTestId('command-palette');
   await expect(async () => {
-    if (!(await palette.isVisible())) await page.keyboard.press('Control+k');
+    if (!(await palette.isVisible())) await page.keyboard.press('ControlOrMeta+k');
     await expect(palette).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000 });
   return palette;
@@ -30,7 +31,7 @@ const blur = (page: Page) => page.evaluate(() => (document.activeElement as HTML
 const mutedTiles = (page: Page) => page.getByLabel('Microphone off', { exact: true });
 
 test.describe('keyboard shortcuts', () => {
-  test('in a call, Ctrl+D, Ctrl+E, Space and Ctrl+Alt+C work the call, also from the corner window', async ({ as }) => {
+  test('in a call, Ctrl+D, Ctrl+E, Space and Ctrl+Alt+C (Cmd on a Mac) work the call, also from the corner window', async ({ as }) => {
     test.setTimeout(150_000);
     const owner = await apiAs('owner');
     const call = await createCall(owner, `Keys ${Date.now()}`, [idOf('alice')]);
@@ -47,27 +48,28 @@ test.describe('keyboard shortcuts', () => {
     await expect(micOn).toBeVisible({ timeout: 20_000 });
     await expect(mutedTiles(alice.page)).toHaveCount(2, { timeout: 20_000 });
 
-    // The button says its key, to the eye and to a screen reader.
-    await expect(micOn).toHaveAttribute('title', 'Turn your microphone on (Ctrl+D)');
-    await expect(micOn).toHaveAttribute('aria-keyshortcuts', 'Control+D');
+    // The button says its key, to the eye and to a screen reader: Ctrl, or Cmd on a Mac.
+    const keys = await keyNames(page);
+    await expect(micOn).toHaveAttribute('title', `Turn your microphone on (${keys.mod}+D)`);
+    await expect(micOn).toHaveAttribute('aria-keyshortcuts', `${keys.ariaMod}+D`);
 
     await blur(page);
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(micOff).toBeVisible();
     // Published, not only drawn: Alice no longer sees Olivia as muted.
     await expect(mutedTiles(alice.page)).toHaveCount(1, { timeout: 20_000 });
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(micOn).toBeVisible();
     await expect(mutedTiles(alice.page)).toHaveCount(2, { timeout: 20_000 });
 
-    await page.keyboard.press('Control+e');
+    await page.keyboard.press('ControlOrMeta+e');
     await expect(page.getByRole('button', { name: 'Turn your camera off' })).toBeVisible({ timeout: 20_000 });
     await expect
       .poll(() => alice.page.evaluate(() => Array.from(document.querySelectorAll('video')).some((v) => v.videoWidth > 0)), {
         timeout: 20_000,
       })
       .toBe(true);
-    await page.keyboard.press('Control+e');
+    await page.keyboard.press('ControlOrMeta+e');
     await expect(page.getByRole('button', { name: 'Turn your camera on' })).toBeVisible({ timeout: 20_000 });
 
     // Push to talk: heard while Space is held, muted again when it is let go.
@@ -80,12 +82,12 @@ test.describe('keyboard shortcuts', () => {
     await expect(mutedTiles(alice.page)).toHaveCount(2, { timeout: 20_000 });
 
     const chatButton = page.getByTestId('meeting-chat-button');
-    await expect(chatButton).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+C');
-    await page.keyboard.press('Control+Alt+c');
+    await expect(chatButton).toHaveAttribute('aria-keyshortcuts', `${keys.ariaMod}+Alt+C`);
+    await page.keyboard.press('ControlOrMeta+Alt+c');
     await expect(chatButton).toHaveAttribute('aria-pressed', 'true');
     // From inside the chat's own message box too, which leaves the key alone.
     await page.getByRole('textbox', { name: 'Message to everyone in the call' }).click();
-    await page.keyboard.press('Control+Alt+c');
+    await page.keyboard.press('ControlOrMeta+Alt+c');
     await expect(chatButton).toHaveAttribute('aria-pressed', 'false');
 
     // G then C leaves the call in its corner, where Ctrl+D still works it.
@@ -95,9 +97,9 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/chat$/);
     const corner = page.getByTestId('call-window');
     await expect(corner).toBeVisible();
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(corner.getByRole('button', { name: 'Turn your microphone off' })).toBeVisible();
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('ControlOrMeta+d');
     await expect(corner.getByRole('button', { name: 'Turn your microphone on' })).toBeVisible();
 
     await leaveCall(alice.page);
@@ -154,7 +156,7 @@ test.describe('keyboard shortcuts', () => {
     await sheet.screenshot({ path: `${SHOTS}/cheat-sheet-desktop.png` });
     await page.keyboard.press('?');
     await expect(sheet).toBeHidden();
-    await page.keyboard.press('Control+/');
+    await page.keyboard.press('ControlOrMeta+/');
     await expect(sheet).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
@@ -209,7 +211,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: /Alice Archer/ })).toBeVisible();
 
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ControlOrMeta+k');
     await input.fill(TASKS.patCerts);
     const task = palette.getByRole('option', { name: new RegExp(TASKS.patCerts) });
     await expect(task).toBeVisible();
@@ -336,7 +338,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/settings/);
     await expect(page.getByTestId('shortcut-sheet')).toHaveCount(0);
 
-    await page.keyboard.press('Control+k');
+    await page.keyboard.press('ControlOrMeta+k');
     await expect(page.getByTestId('command-palette')).toBeVisible();
     await page.keyboard.press('Escape');
 
