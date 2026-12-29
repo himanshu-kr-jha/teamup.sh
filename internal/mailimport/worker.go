@@ -190,8 +190,14 @@ func (s *Service) settleRun(ctx context.Context, r *run, err error) error {
 	default:
 		// Something to try again: back off from 30 seconds to 30 minutes;
 		// after maxFailures in a row with nothing written, give up.
+		// A file's staged copy is kept for Resume until the 7-day sweep.
 		failures := r.failures + 1
+		file := r.source == SourceFile
 		if failures >= maxFailures {
+			s.logger.Warn().Err(err).Str("import", r.id.String()).Msg("mail import: stopped after failures in a row")
+			if file {
+				return s.leaveKeeping(ctx, r, StateFailed, SentenceFileUnreadable, nil, true)
+			}
 			return s.leave(ctx, r, StateFailed, "The copy stopped after "+strconv.Itoa(failures)+" failures in a row: "+err.Error(), nil, true)
 		}
 		wait := 30 * time.Second << min(failures-1, 6)
@@ -201,19 +207,33 @@ func (s *Service) settleRun(ctx context.Context, r *run, err error) error {
 			return e
 		}
 		s.logger.Warn().Err(err).Str("import", r.id.String()).Msg("mail import: trying again later")
-		return s.leave(ctx, r, StatePaused, "Could not reach the old mail server; trying again at "+at.UTC().Format("15:04")+" UTC.", &at, false)
+		what := "Could not reach the old mail server"
+		if file {
+			what = "Could not read the uploaded file"
+		}
+		return s.leave(ctx, r, StatePaused, what+"; trying again at "+at.UTC().Format("15:04")+" UTC.", &at, false)
 	}
 }
 
 // leave sets a state the worker does not carry on from by itself, unless
 // resumeAt says when. notify tells the mailbox's person it needs them.
 func (s *Service) leave(ctx context.Context, r *run, state, sentence string, resumeAt *time.Time, notify bool) error {
+	return s.ending(ctx, r, state, sentence, resumeAt, notify, false)
+}
+
+// leaveKeeping is leave for a failure Resume may get past: a file import's
+// staged copy stays until the 7-day sweep.
+func (s *Service) leaveKeeping(ctx context.Context, r *run, state, sentence string, resumeAt *time.Time, notify bool) error {
+	return s.ending(ctx, r, state, sentence, resumeAt, notify, true)
+}
+
+func (s *Service) ending(ctx context.Context, r *run, state, sentence string, resumeAt *time.Time, notify, keep bool) error {
 	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = $2, state_reason = $3, resume_at = $4, lease_until = NULL
 		WHERE id = $1 AND state = 'running'`, r.id, state, sentence, resumeAt)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	if state == StateFailed {
+	if state == StateFailed && !keep {
 		s.dropStaged(ctx, r.id)
 	}
 	s.progressed(&run{id: r.id, ownerID: r.ownerID, startedBy: r.startedBy, found: r.found, written: r.written}, true)
@@ -331,7 +351,11 @@ func (s *Service) Sweep(ctx context.Context) error {
 		now, SentenceFileExpired, now.Add(-StagedKept)); err != nil {
 		return err
 	}
-	rows, err := s.db.Query(ctx, `SELECT id FROM mail_imports WHERE upload_key IS NOT NULL AND state IN ('done', 'cancelled', 'failed')`)
+	// A failed import's file may have been kept for Resume; it goes with
+	// the 7 days too.
+	rows, err := s.db.Query(ctx, `SELECT id FROM mail_imports WHERE upload_key IS NOT NULL
+		AND (state IN ('done', 'cancelled') OR (state = 'failed' AND (state_reason IS DISTINCT FROM $1 OR created_at < $2)))`,
+		SentenceFileUnreadable, now.Add(-StagedKept))
 	if err != nil {
 		return err
 	}

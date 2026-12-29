@@ -44,6 +44,10 @@ type mboxReader struct {
 	pos    int64
 	head   []byte
 	headAt int64
+	// dated says the file's first "From " line carries a date: from then on
+	// a line is a separator only when it does too, so an unquoted mboxo
+	// body line such as "From the team: hi" does not split a message.
+	dated bool
 }
 
 // newMboxReader reads r, which begins at offset base of the file; the
@@ -72,6 +76,7 @@ func (m *mboxReader) next() (*mboxMessage, error) {
 		if err := m.takeHead(); err != nil {
 			return nil, err
 		}
+		m.dated = !parseFromDate(m.head).IsZero()
 	}
 	msg := &mboxMessage{start: m.headAt, receivedAt: parseFromDate(m.head)}
 	m.head = nil
@@ -79,6 +84,8 @@ func (m *mboxReader) next() (*mboxMessage, error) {
 	var size int64
 	over := false
 	var last byte
+	// blank says the line before is empty, as a separator's always is.
+	blank := false
 	emit := func(p []byte) {
 		if len(p) == 0 {
 			return
@@ -104,12 +111,13 @@ func (m *mboxReader) next() (*mboxMessage, error) {
 			}
 			break
 		}
-		if isFromLine(peek) {
+		if blank && m.separator(peek) {
 			if err := m.takeHead(); err != nil {
 				return nil, err
 			}
 			break
 		}
+		blank = bytes.HasPrefix(peek, []byte("\n")) || bytes.HasPrefix(peek, []byte("\r\n"))
 		quoted := leadingQuotes(peek)
 		first := true
 		for {
@@ -182,6 +190,20 @@ func (m *mboxReader) skipBlank() error {
 			return nil
 		}
 	}
+}
+
+// separator says whether the line at p begins the next message.
+func (m *mboxReader) separator(p []byte) bool {
+	if !isFromLine(p) {
+		return false
+	}
+	if !m.dated {
+		return true
+	}
+	if i := bytes.IndexByte(p, '\n'); i >= 0 {
+		p = p[:i]
+	}
+	return !parseFromDate(bytes.TrimRight(p, "\r")).IsZero()
 }
 
 // takeHead reads the "From " line the reader stands at as the next

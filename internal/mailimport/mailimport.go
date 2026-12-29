@@ -105,6 +105,9 @@ const (
 	SentenceFileExpired     = "The uploaded file is no longer kept; upload it again."
 	SentenceFilesOff        = "Bringing mail from a file is not set up on this server."
 	SentenceNeedsUpload     = "Upload the file first."
+	SentenceFileOwnOnly     = "A file is brought into your own mailbox only; the person uploads it from their own Settings."
+	SentenceTooManyMessages = "This file holds more than 1,000,000 messages, the most TeamUp reads from one file; split it and upload the parts."
+	SentenceFileUnreadable  = "Could not read the uploaded file; Resume to try again."
 )
 
 // SentenceBadCertificate refuses a certificate made for another name.
@@ -150,7 +153,7 @@ type Notifier interface {
 type Staging interface {
 	StartMailImportUpload(ctx context.Context, orgID, userID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error)
 	CompleteMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
-	ClaimMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	ClaimMailImportUpload(ctx context.Context, q files.RowQuerier, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
 	OpenMailImportFile(ctx context.Context, key string) (files.StoredFile, error)
 	DeleteStored(ctx context.Context, key string) error
 }

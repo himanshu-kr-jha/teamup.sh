@@ -110,8 +110,16 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 			return nil, err
 		}
 	case SourceFile:
-		if q, err = s.takeFile(ctx, orgID, callerID, req); err != nil {
-			return nil, err
+		// The spec's Sources table: a file is the person's, for their own
+		// mailbox; mail.manage does not plant one in somebody else's.
+		if target.UserID != callerID {
+			return nil, apperrors.New(apperrors.CodeForbidden, SentenceFileOwnOnly)
+		}
+		if s.staging == nil {
+			return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+		}
+		if req.UploadID == uuid.Nil {
+			return nil, bad(SentenceNeedsUpload)
 		}
 	default:
 		return nil, bad(SentenceSourceLater)
@@ -120,10 +128,16 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	var id uuid.UUID
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		s.dropKey(ctx, q.uploadKey)
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if req.Source == SourceFile {
+		// Claimed in the transaction that makes the import: if the import is
+		// never made, the upload row is still there for the sweep.
+		if q, err = s.takeFile(ctx, tx, orgID, callerID, req); err != nil {
+			return nil, err
+		}
+	}
 	var estCount *int
 	if q.source != SourceFile {
 		estCount = &q.count
@@ -132,16 +146,13 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 			secret, upload_key, options, estimate_count, estimate_bytes, created_at)
 		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, 0), $8, NULLIF($9, ''), $10, $11, $12, $13) RETURNING id`,
 		orgID, target.ID, callerID, q.source, q.address, q.host, q.port, q.sealed, q.uploadKey, opts, estCount, q.size, s.Now()).Scan(&id); err != nil {
-		s.dropKey(ctx, q.uploadKey)
 		return nil, err
 	}
 	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_started", ResourceType: "mail",
 		ResourceID: &id, New: map[string]any{"importId": id, "mailboxId": target.ID, "source": q.source, "sourceAddress": q.address}}); err != nil {
-		s.dropKey(ctx, q.uploadKey)
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		s.dropKey(ctx, q.uploadKey)
 		return nil, err
 	}
 	if target.UserID != callerID && s.notes != nil {
@@ -193,30 +204,14 @@ func (s *Service) checkIMAP(ctx context.Context, req StartRequest) (queued, erro
 	return queued{source: SourceIMAP, address: req.Address, host: req.Host, port: req.Port, sealed: sealed, count: count, size: size}, nil
 }
 
-// takeFile takes the person's finished upload for an import; the estimate
-// is the file's own size.
-func (s *Service) takeFile(ctx context.Context, orgID, callerID uuid.UUID, req StartRequest) (queued, error) {
-	if s.staging == nil {
-		return queued{}, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
-	}
-	if req.UploadID == uuid.Nil {
-		return queued{}, bad(SentenceNeedsUpload)
-	}
-	f, err := s.staging.ClaimMailImportUpload(ctx, orgID, callerID, req.UploadID)
+// takeFile takes the person's finished upload for an import, in the
+// import's transaction; the estimate is the file's own size.
+func (s *Service) takeFile(ctx context.Context, tx files.RowQuerier, orgID, callerID uuid.UUID, req StartRequest) (queued, error) {
+	f, err := s.staging.ClaimMailImportUpload(ctx, tx, orgID, callerID, req.UploadID)
 	if err != nil {
 		return queued{}, err
 	}
 	return queued{source: SourceFile, address: cut(f.Filename, 255), uploadKey: f.Key, size: f.Size}, nil
-}
-
-// dropKey deletes a staged file whose import could not be made.
-func (s *Service) dropKey(ctx context.Context, key string) {
-	if key == "" || s.staging == nil {
-		return
-	}
-	if err := s.staging.DeleteStored(context.WithoutCancel(ctx), key); err != nil {
-		s.logger.Warn().Err(err).Msg("mail import: could not delete a staged file")
-	}
 }
 
 // dropStaged deletes an import's staged file and forgets its key. A file

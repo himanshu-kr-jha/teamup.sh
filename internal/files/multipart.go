@@ -625,9 +625,9 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 	}
 	rows, err := s.db.Query(ctx, `
 		DELETE FROM multipart_uploads
-		WHERE created_at < NOW() - $1::interval
+		WHERE created_at < NOW() - (CASE WHEN category = $2 THEN $3 ELSE $1 END)::interval
 		RETURNING object_key, storage_upload_id, completed_at IS NULL, category
-	`, olderThan.String())
+	`, olderThan.String(), MailImportCategory, max(olderThan, MailImportKept).String())
 	if err != nil {
 		return 0, fmt.Errorf("sweep abandoned multipart uploads: %w", err)
 	}

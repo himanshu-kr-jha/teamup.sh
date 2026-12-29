@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,16 @@ const MailImportCategory = "mail_import"
 // MailImportMaxBytes is the largest file an import takes: Google Takeout's
 // largest archive part (the spec's "Limits").
 const MailImportMaxBytes int64 = 50 << 30
+
+// MailImportKept is how long a mail import's upload is kept, finished or
+// not, before the sweep of abandoned uploads takes it: the 7 days the spec
+// keeps a staged file, so a slow 50 GB upload is not cut short at a day.
+const MailImportKept = 7 * 24 * time.Hour
+
+// RowQuerier is a pool or a transaction.
+type RowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // ErrStoredFileMissing is a staged file that is no longer in storage.
 var ErrStoredFileMissing = errors.New("files: the stored file is not there")
@@ -117,13 +128,18 @@ func (s *Service) CompleteMailImportUpload(ctx context.Context, orgID, userID, i
 }
 
 // ClaimMailImportUpload takes a finished upload for an import: it answers
-// the file once, to the person who uploaded it, and forgets the row.
-func (s *Service) ClaimMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*MailImportFile, error) {
-	if s.db == nil {
-		return nil, apperrors.New(apperrors.CodeInternal, "file access control unavailable")
+// the file once, to the person who uploaded it, and forgets the row. q is
+// the transaction that makes the import, so a claim whose import is never
+// made leaves the row for the sweep; nil is the pool.
+func (s *Service) ClaimMailImportUpload(ctx context.Context, q RowQuerier, orgID, userID, id uuid.UUID) (*MailImportFile, error) {
+	if q == nil {
+		if s.db == nil {
+			return nil, apperrors.New(apperrors.CodeInternal, "file access control unavailable")
+		}
+		q = s.db
 	}
 	var f MailImportFile
-	err := s.db.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		DELETE FROM multipart_uploads
 		WHERE id = $1 AND org_id = $2 AND created_by = $3 AND category = $4 AND completed_at IS NOT NULL
 		RETURNING id, object_key, filename, total_bytes
@@ -143,9 +159,11 @@ func (s *Service) OpenMailImportFile(ctx context.Context, key string) (StoredFil
 	if s.internal == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
+	// The key holds the person's file name, and storage's errors hold the
+	// key; neither goes into what the import shows or logs.
 	obj, err := s.internal.GetObject(ctx, s.bucketName, key, minio.GetObjectOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", key, err)
+		return nil, errStagedRead(err)
 	}
 	info, err := obj.Stat()
 	if err != nil {
@@ -153,9 +171,24 @@ func (s *Service) OpenMailImportFile(ctx context.Context, key string) (StoredFil
 		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
 			return nil, ErrStoredFileMissing
 		}
-		return nil, fmt.Errorf("stat %s: %w", key, err)
+		return nil, errStagedRead(err)
 	}
 	return &storedObject{obj: obj, size: info.Size}, nil
+}
+
+// errStagedRead is a failed read of a staged file in words without its key,
+// keeping only storage's error code and whether the context ended.
+func errStagedRead(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("files: could not read the staged file: %w", context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("files: could not read the staged file: %w", context.DeadlineExceeded)
+	}
+	if code := minio.ToErrorResponse(err).Code; code != "" {
+		return fmt.Errorf("files: could not read the staged file (%s)", code)
+	}
+	return errors.New("files: could not read the staged file: storage did not answer")
 }
 
 type storedObject struct {

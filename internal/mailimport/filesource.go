@@ -2,11 +2,12 @@ package mailimport
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/flate"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"regexp"
@@ -14,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/mailhost"
@@ -32,11 +35,39 @@ const ImportedFiles = "Imported files"
 // errZipBomb is an entry that holds more than it declared.
 var errZipBomb = errors.New("mailimport: a zip entry is larger than it declared")
 
+// errTooManyMessages is a file past maxFileMessages.
+var errTooManyMessages = errors.New("mailimport: the file holds too many messages")
+
+// errBadManifest is a manifest.json TeamUp cannot use.
+var errBadManifest = errors.New("mailimport: the manifest is not one TeamUp wrote")
+
+// maxFileMessages is MaxFileMessages, a variable so a test can lower it.
+var maxFileMessages = MaxFileMessages
+
+// maxFileFolders is the most folders one file makes.
+var maxFileFolders = 10_000
+
+const (
+	// maxZipDirectory and maxZipEntries bound a zip's central directory,
+	// read from its end record before the directory is parsed: a million
+	// .eml files take about 100 MB of it.
+	maxZipDirectory = 256 << 20
+	maxZipEntries   = MaxFileMessages + 1<<16
+	// manifestMaxBytes is the largest manifest.json read, about 400,000
+	// messages; it is decoded as a stream into an index a few times its
+	// size at most.
+	manifestMaxBytes = 64 << 20
+	// maxManifestFolders and maxManifestKeywords are the most one message
+	// of a manifest is put in, and carries.
+	maxManifestFolders  = 64
+	maxManifestKeywords = 32
+)
+
 // fileEntry is one thing to read in a file: an mbox, or the .eml files of
 // one directory.
 type fileEntry struct {
-	// name is its cursor's name in mail_import_folders: the path in a zip,
-	// the directory of its .eml files, or the file's name.
+	// name is its name in the report: the path in a zip, the directory of
+	// its .eml files, or the file's name.
 	name string
 	kind string // "mbox" or "eml"
 	zf   *zip.File
@@ -55,6 +86,8 @@ type fileRun struct {
 	loaded   bool
 	ids      map[string]string
 	manifest *manifestIndex
+	// made counts the folders this run made, against maxFileFolders.
+	made int
 }
 
 // A file's folder, made when it is first needed.
@@ -66,11 +99,19 @@ type fileTarget struct {
 	path  []string
 }
 
+// cursor is the entry's row in mail_import_folders, named by its kind so an
+// mbox "x.mbox" and a directory "x.mbox/" keep their own.
+func (e fileEntry) cursor() string { return e.kind + ":" + e.name }
+
 func (t fileTarget) key() string {
 	return t.role + "\x00" + t.under + "\x00" + strings.Join(t.path, "\x00")
 }
 
 func notArchive() error { return &sourceError{state: StateFailed, sentence: SentenceNotAnArchive} }
+
+func tooManyMessages() error {
+	return &sourceError{state: StateFailed, sentence: SentenceTooManyMessages}
+}
 
 // archiveErr turns what a damaged or lying archive does to a reader into
 // the sentence; anything else (a connection to storage) is tried again.
@@ -166,7 +207,7 @@ func (s *Service) planFile(f files.StoredFile, r *run) ([]fileEntry, *manifestIn
 	base := strings.TrimSuffix(r.address, path.Ext(r.address))
 	switch {
 	case strings.HasPrefix(string(head), "PK\x03\x04"), strings.HasPrefix(string(head), "PK\x05\x06"):
-		return s.planZip(f, base)
+		return s.planZip(f, base, r.options)
 	case isFromLine(head):
 		return []fileEntry{{name: r.address, kind: "mbox", raw: true, plain: []string{ImportedFiles, cut(base, 200)}}}, nil, nil
 	case headerStart.Match(head):
@@ -178,9 +219,12 @@ func (s *Service) planFile(f files.StoredFile, r *run) ([]fileEntry, *manifestIn
 // planZip lists a zip's mail: its .mbox entries, its .eml entries by
 // directory, and its manifest, refusing a zip whose entries expand more
 // than 100 to 1, or past the file limit, before reading any of them.
-func (s *Service) planZip(f files.StoredFile, base string) ([]fileEntry, *manifestIndex, error) {
+func (s *Service) planZip(f files.StoredFile, base string, opts Options) ([]fileEntry, *manifestIndex, error) {
+	if err := checkZipDirectory(f); err != nil {
+		return nil, nil, err
+	}
 	zr, err := zip.NewReader(f, f.Size())
-	if err != nil || len(zr.File) > 2*MaxFileMessages {
+	if err != nil || len(zr.File) > maxZipEntries {
 		return nil, nil, notArchive()
 	}
 	list := slices.Clone(zr.File)
@@ -189,33 +233,37 @@ func (s *Service) planZip(f files.StoredFile, base string) ([]fileEntry, *manife
 	dirs := map[string]*fileEntry{}
 	var order []string
 	var manifestFile *zip.File
-	var total uint64
+	var total, packed uint64
 	for _, zf := range list {
 		name := cleanName(zf.Name)
 		if name == "" || strings.HasSuffix(name, "/") || zf.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") ||
 			strings.HasPrefix(path.Base(name), ".") {
 			continue
 		}
-		var kind string
+		kind := ""
 		switch strings.ToLower(path.Ext(name)) {
 		case ".mbox", ".mbx":
 			kind = "mbox"
 		case ".eml":
 			kind = "eml"
 		case ".json":
-			if name == "manifest.json" {
-				manifestFile = zf
+			if name != "manifest.json" {
+				continue
 			}
-			continue
+			manifestFile = zf
 		default:
 			continue
 		}
+		// The limits are over every entry read, the manifest too, and the
+		// ratio over their sum as well as each: many small entries are a
+		// bomb as much as one large one.
 		total += zf.UncompressedSize64
-		if total > uint64(MaxFileBytes) {
+		packed += zf.CompressedSize64
+		if total > uint64(MaxFileBytes) || overRatio(zf.UncompressedSize64, zf.CompressedSize64) || overRatio(total, packed) {
 			return nil, nil, notArchive()
 		}
-		if zf.UncompressedSize64 > zipRatioFloor && (zf.CompressedSize64 == 0 || zf.UncompressedSize64/zf.CompressedSize64 > maxZipRatio) {
-			return nil, nil, notArchive()
+		if kind == "" {
+			continue
 		}
 		if kind == "mbox" {
 			mboxes = append(mboxes, fileEntry{name: name, kind: "mbox", zf: zf,
@@ -246,10 +294,13 @@ func (s *Service) planZip(f files.StoredFile, base string) ([]fileEntry, *manife
 		}
 		e.emls = append(e.emls, zf)
 	}
+	if len(mboxes)+len(order) > maxFileFolders {
+		return nil, nil, notArchive()
+	}
 	var index *manifestIndex
 	if manifestFile != nil {
 		if index, err = readManifest(manifestFile); err != nil {
-			return nil, nil, notArchive()
+			return nil, nil, manifestErr(err)
 		}
 	}
 	out := mboxes
@@ -257,10 +308,117 @@ func (s *Service) planZip(f files.StoredFile, base string) ([]fileEntry, *manife
 	for _, d := range order {
 		out = append(out, *dirs[d])
 	}
+	if index == nil {
+		// Without a manifest, the folders' names say what they are: Junk
+		// and Spam are never brought, Trash only when ticked (owner
+		// decision 4). With one, each message's own folders decide.
+		out = slices.DeleteFunc(out, func(e fileEntry) bool { return leftOut(e.name, opts) })
+	}
 	if len(out) == 0 {
 		return nil, nil, notArchive()
 	}
 	return out, index, nil
+}
+
+// overRatio is a size past maxZipRatio to 1 of what it was packed into,
+// above the floor.
+func overRatio(size, packedSize uint64) bool {
+	return size > zipRatioFloor && (packedSize == 0 || size/packedSize > maxZipRatio)
+}
+
+// leftOut says whether an entry of a zip without a manifest is in a Junk or
+// Spam folder, or in Trash when Trash was not asked for, by its path.
+func leftOut(name string, opts Options) bool {
+	for _, seg := range strings.Split(name, "/") {
+		switch usualRole(strings.TrimSuffix(seg, path.Ext(seg))) {
+		case "junk":
+			return true
+		case "trash":
+			if !opts.Trash {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// manifestErr is what a manifest that could not be read does to the import.
+func manifestErr(err error) error {
+	var syntax *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	switch {
+	case errors.Is(err, errTooManyMessages):
+		return tooManyMessages()
+	case errors.Is(err, errBadManifest), errors.Is(err, io.EOF), errors.As(err, &syntax), errors.As(err, &typ):
+		return notArchive()
+	}
+	return archiveErr(err)
+}
+
+// checkZipDirectory reads a zip's end record, and its zip64 record when it
+// has one, and refuses a central directory too large or with too many
+// entries before archive/zip parses it into memory.
+func checkZipDirectory(f files.StoredFile) error {
+	const endLen, locatorLen, end64Len = 22, 20, 56
+	size := f.Size()
+	if size < endLen {
+		return notArchive()
+	}
+	tailLen := min(size, endLen+0xFFFF)
+	tail := make([]byte, tailLen)
+	if err := readFull(f, tail, size-tailLen); err != nil {
+		return err
+	}
+	i := bytes.LastIndex(tail, []byte("PK\x05\x06"))
+	if i < 0 || len(tail)-i < endLen {
+		return notArchive()
+	}
+	rec := tail[i:]
+	entries := uint64(binary.LittleEndian.Uint16(rec[10:]))
+	dirSize := uint64(binary.LittleEndian.Uint32(rec[12:]))
+	if entries == 0xFFFF || binary.LittleEndian.Uint16(rec[8:]) == 0xFFFF || dirSize == 0xFFFFFFFF ||
+		binary.LittleEndian.Uint32(rec[16:]) == 0xFFFFFFFF {
+		at := size - tailLen + int64(i) - locatorLen
+		if at < 0 {
+			return notArchive()
+		}
+		loc := make([]byte, locatorLen)
+		if err := readFull(f, loc, at); err != nil {
+			return err
+		}
+		if string(loc[:4]) != "PK\x06\x07" {
+			return notArchive()
+		}
+		off := binary.LittleEndian.Uint64(loc[8:])
+		if off > uint64(size-end64Len) {
+			return notArchive()
+		}
+		rec64 := make([]byte, end64Len)
+		if err := readFull(f, rec64, int64(off)); err != nil {
+			return err
+		}
+		if string(rec64[:4]) != "PK\x06\x06" {
+			return notArchive()
+		}
+		entries = binary.LittleEndian.Uint64(rec64[32:])
+		dirSize = binary.LittleEndian.Uint64(rec64[40:])
+	}
+	if entries > maxZipEntries || dirSize > maxZipDirectory {
+		return notArchive()
+	}
+	return nil
+}
+
+// readFull fills p from off; a file shorter than that is not an archive.
+func readFull(f io.ReaderAt, p []byte, off int64) error {
+	n, err := f.ReadAt(p, off)
+	switch {
+	case n == len(p):
+		return nil
+	case err == nil, errors.Is(err, io.EOF):
+		return notArchive()
+	}
+	return err
 }
 
 // cleanName is a zip entry's name with the separators of every system made
@@ -286,7 +444,7 @@ func (s *Service) entryOffset(ctx context.Context, r *run, name string) (int64, 
 
 // readMbox writes the messages of one mbox from its cursor.
 func (s *Service) readMbox(ctx context.Context, r *run, fr *fileRun, f files.StoredFile, e fileEntry) error {
-	off, err := s.entryOffset(ctx, r, e.name)
+	off, err := s.entryOffset(ctx, r, e.cursor())
 	if err != nil {
 		return err
 	}
@@ -328,10 +486,10 @@ func (s *Service) readMbox(ctx context.Context, r *run, fr *fileRun, f files.Sto
 			}
 			return archiveErr(err)
 		}
-		if r.found >= MaxFileMessages {
-			return notArchive()
+		if r.found >= maxFileMessages {
+			return tooManyMessages()
 		}
-		msg := message{folder: e.name, offset: m.end, receivedAt: m.receivedAt, size: m.size, subject: m.subject}
+		msg := message{folder: e.name, cursor: e.cursor(), offset: m.end, receivedAt: m.receivedAt, size: m.size, subject: m.subject}
 		if m.raw == nil {
 			if err := s.write(ctx, r, msg); err != nil {
 				return err
@@ -349,9 +507,10 @@ func (s *Service) readMbox(ctx context.Context, r *run, fr *fileRun, f files.Sto
 			case covered:
 				skip = true
 			case me != nil:
-				targets, keywords = me.targets(), me.keywordList()
-				if at := me.received(); !at.IsZero() {
-					msg.receivedAt = at
+				targets, skip = me.targets(r.options)
+				keywords = me.keywords
+				if me.received != 0 {
+					msg.receivedAt = time.Unix(me.received, 0).UTC()
 				}
 			default:
 				targets = []fileTarget{{path: e.plain}}
@@ -384,7 +543,7 @@ func (s *Service) readMbox(ctx context.Context, r *run, fr *fileRun, f files.Sto
 // readEML writes the .eml files of one directory of a zip, or the one
 // message of a file that is a single .eml, from its cursor.
 func (s *Service) readEML(ctx context.Context, r *run, fr *fileRun, f files.StoredFile, e fileEntry) error {
-	off, err := s.entryOffset(ctx, r, e.name)
+	off, err := s.entryOffset(ctx, r, e.cursor())
 	if err != nil {
 		return err
 	}
@@ -412,8 +571,8 @@ func (s *Service) readEML(ctx context.Context, r *run, fr *fileRun, f files.Stor
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if r.found >= MaxFileMessages {
-			return notArchive()
+		if r.found >= maxFileMessages {
+			return tooManyMessages()
 		}
 		size := int64(zf.UncompressedSize64)
 		var raw []byte
@@ -436,7 +595,7 @@ func (s *Service) readEML(ctx context.Context, r *run, fr *fileRun, f files.Stor
 }
 
 func (s *Service) writeEML(ctx context.Context, r *run, e fileEntry, offset int64, raw []byte, size int64, ids []string, modified time.Time) error {
-	msg := message{folder: e.name, offset: offset, size: size, keywords: []string{"$seen"}, targets: ids}
+	msg := message{folder: e.name, cursor: e.cursor(), offset: offset, size: size, keywords: []string{"$seen"}, targets: ids}
 	if size > MaxMessageBytes {
 		return s.write(ctx, r, msg)
 	}
@@ -489,6 +648,9 @@ func (s *Service) makeTarget(ctx context.Context, r *run, fr *fileRun, t fileTar
 		parent = id
 	}
 	for _, name := range t.path {
+		if name = folderName(name); name == "" {
+			continue
+		}
 		found := ""
 		for _, x := range fr.have {
 			if x.ParentID == parent && x.Name == name {
@@ -497,6 +659,9 @@ func (s *Service) makeTarget(ctx context.Context, r *run, fr *fileRun, t fileTar
 			}
 		}
 		if found == "" {
+			if fr.made++; fr.made > maxFileFolders {
+				return "", notArchive()
+			}
 			id, err := s.engine.MakeFolderUnder(ctx, r.accountID, name, parent)
 			if err != nil {
 				return "", err
@@ -507,6 +672,21 @@ func (s *Service) makeTarget(ctx context.Context, r *run, fr *fileRun, t fileTar
 		parent = found
 	}
 	return parent, nil
+}
+
+// folderName is a folder's name from a file with what is not a name taken
+// out: control characters, spaces at its ends, and "." or "..".
+func folderName(name string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, name))
+	if name == "." || name == ".." {
+		return ""
+	}
+	return cut(name, 200)
 }
 
 func cmpRole(a, b string) string {
@@ -520,6 +700,7 @@ func cmpRole(a, b string) string {
 // with the file it is first in (the offset of its "From " line there), its
 // Message-ID, date, keywords and every folder it is in.
 
+// manifestMessage is one message as manifest.json writes it.
 type manifestMessage struct {
 	File       string   `json:"file"`
 	Offset     int64    `json:"offset"`
@@ -529,104 +710,197 @@ type manifestMessage struct {
 	Folders    []string `json:"folders"`
 }
 
-type manifestIndex struct {
-	byPos map[string]*manifestMessage
-	byID  map[string]*manifestMessage
+// manifestEntry is one message as the index keeps it: its file and its
+// lists shared with every message that has the same ones, so the index is
+// a few times the manifest's size at most.
+type manifestEntry struct {
+	file     string
+	received int64
+	keywords []string
+	// folders are paths of cleaned names joined by "/".
+	folders []string
 }
 
-const manifestMaxBytes = 1 << 30
+type manifestPos struct {
+	file   string
+	offset int64
+}
 
+type manifestIndex struct {
+	byPos   map[manifestPos]*manifestEntry
+	byID    map[string]*manifestEntry
+	strs    map[string]string
+	lists   map[string][]string
+	folders map[string]bool
+	count   int
+}
+
+func (x *manifestIndex) str(s string) string {
+	if v, ok := x.strs[s]; ok {
+		return v
+	}
+	x.strs[s] = s
+	return s
+}
+
+func (x *manifestIndex) list(l []string) []string {
+	if len(l) == 0 {
+		return nil
+	}
+	k := strings.Join(l, "\x00")
+	if v, ok := x.lists[k]; ok {
+		return v
+	}
+	x.lists[k] = l
+	return l
+}
+
+// add indexes one decoded message.
+func (x *manifestIndex) add(m *manifestMessage) error {
+	if x.count++; x.count > maxFileMessages {
+		return errTooManyMessages
+	}
+	e := &manifestEntry{file: x.str(cleanName(m.File))}
+	if t, err := time.Parse(time.RFC3339, m.ReceivedAt); err == nil {
+		e.received = t.Unix()
+	}
+	var kw []string
+	for _, k := range m.Keywords {
+		if len(kw) < maxManifestKeywords && keywordSyntax.MatchString(k) && k != mailhost.KeywordImported && !slices.Contains(kw, k) {
+			kw = append(kw, x.str(k))
+		}
+	}
+	e.keywords = x.list(kw)
+	var fs []string
+	for _, f := range m.Folders {
+		var names []string
+		for _, seg := range strings.Split(f, "/") {
+			if seg = folderName(seg); seg != "" {
+				names = append(names, seg)
+			}
+		}
+		p := strings.Join(names, "/")
+		if p == "" || slices.Contains(fs, p) || len(fs) >= maxManifestFolders {
+			continue
+		}
+		if !x.folders[p] {
+			if len(x.folders) >= maxFileFolders {
+				return errBadManifest
+			}
+			x.folders[p] = true
+		}
+		fs = append(fs, x.str(p))
+	}
+	e.folders = x.list(fs)
+	x.byPos[manifestPos{e.file, m.Offset}] = e
+	if id := cut(normalID(m.MessageID), 998); id != "" {
+		if _, dup := x.byID[id]; !dup {
+			x.byID[id] = e
+		}
+	}
+	return nil
+}
+
+// readManifest decodes manifest.json as a stream, one message at a time,
+// within its limits.
 func readManifest(zf *zip.File) (*manifestIndex, error) {
 	if zf.UncompressedSize64 > manifestMaxBytes {
-		return nil, errZipBomb
+		return nil, errBadManifest
 	}
 	rc, err := zf.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	var doc struct {
-		Version  int               `json:"version"`
-		Messages []manifestMessage `json:"messages"`
-	}
-	if err := json.NewDecoder(&boundedReader{r: rc, left: int64(zf.UncompressedSize64)}).Decode(&doc); err != nil {
+	dec := json.NewDecoder(&boundedReader{r: rc, left: int64(zf.UncompressedSize64)})
+	idx := &manifestIndex{byPos: map[manifestPos]*manifestEntry{}, byID: map[string]*manifestEntry{},
+		strs: map[string]string{}, lists: map[string][]string{}, folders: map[string]bool{}}
+	if err := delim(dec, '{'); err != nil {
 		return nil, err
 	}
-	if doc.Version != 1 || len(doc.Messages) > MaxFileMessages {
-		return nil, fmt.Errorf("manifest version %d", doc.Version)
-	}
-	idx := &manifestIndex{byPos: map[string]*manifestMessage{}, byID: map[string]*manifestMessage{}}
-	for i := range doc.Messages {
-		m := &doc.Messages[i]
-		m.File = cleanName(m.File)
-		idx.byPos[fmt.Sprintf("%s\x00%d", m.File, m.Offset)] = m
-		if id := normalID(m.MessageID); id != "" {
-			if _, dup := idx.byID[id]; !dup {
-				idx.byID[id] = m
+	version := 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		switch tok {
+		case "version":
+			if err := dec.Decode(&version); err != nil {
+				return nil, err
+			}
+		case "messages":
+			if err := delim(dec, '['); err != nil {
+				return nil, err
+			}
+			for dec.More() {
+				var m manifestMessage
+				if err := dec.Decode(&m); err != nil {
+					return nil, err
+				}
+				if err := idx.add(&m); err != nil {
+					return nil, err
+				}
+			}
+			if err := delim(dec, ']'); err != nil {
+				return nil, err
+			}
+		default:
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return nil, err
 			}
 		}
+	}
+	if version != 1 {
+		return nil, errBadManifest
 	}
 	return idx, nil
 }
 
-// lookup finds the manifest's entry for the message of file at offset. covered
-// says the message is the copy of one that another file carries and its entry
-// is processed there.
-func (x *manifestIndex) lookup(file string, offset int64, raw []byte) (entry *manifestMessage, covered bool) {
-	if m := x.byPos[fmt.Sprintf("%s\x00%d", file, offset)]; m != nil {
+// delim reads the next token, which must be d.
+func delim(dec *json.Decoder, d json.Delim) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if tok != d {
+		return errBadManifest
+	}
+	return nil
+}
+
+// lookup finds the manifest's entry for the message of file at offset.
+// covered says the message is a copy of one the manifest lists in another
+// file, written from there with all its folders.
+func (x *manifestIndex) lookup(file string, offset int64, raw []byte) (entry *manifestEntry, covered bool) {
+	if m := x.byPos[manifestPos{file, offset}]; m != nil {
 		return m, false
 	}
 	head, _ := splitHeader(raw)
 	id := normalID(firstID(headerFields(head)["message-id"]))
-	m := x.byID[id]
+	m := x.byID[cut(id, 998)]
 	if id == "" || m == nil {
 		return nil, false
 	}
-	if m.File == file {
-		return m, false
-	}
-	here := strings.TrimSuffix(file, path.Ext(file))
-	if slices.ContainsFunc(m.Folders, func(f string) bool { return strings.EqualFold(strings.Trim(f, "/"), here) }) {
-		return m, true
-	}
-	return nil, false
+	return m, m.file != file
 }
 
 var keywordSyntax = regexp.MustCompile(`^[A-Za-z0-9$_.:-]{1,255}$`)
 
-func (m *manifestMessage) keywordList() []string {
-	var out []string
-	for _, k := range m.Keywords {
-		if keywordSyntax.MatchString(k) && k != mailhost.KeywordImported && !slices.Contains(out, k) {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
-func (m *manifestMessage) received() time.Time {
-	t, err := time.Parse(time.RFC3339, m.ReceivedAt)
-	if err != nil {
-		return time.Time{}
-	}
-	return t.UTC()
-}
-
 // targets are the folders the entry lists: the standard ones by their names
-// and the rest at their own paths; a message in none is archived.
-func (m *manifestMessage) targets() []fileTarget {
-	var out []fileTarget
-	for _, f := range m.Folders {
-		var names []string
-		for _, seg := range strings.Split(strings.Trim(f, "/"), "/") {
-			if seg = strings.TrimSpace(seg); seg != "" {
-				names = append(names, cut(seg, 200))
-			}
-		}
-		if len(names) == 0 {
+// and the rest at their own paths, Junk and Spam never and Trash only when
+// asked (owner decision 4); a message in none is archived, and one only in
+// folders left out is skipped.
+func (m *manifestEntry) targets(opts Options) (out []fileTarget, skip bool) {
+	leftOut := false
+	for _, f := range m.folders {
+		names := strings.Split(f, "/")
+		role := roleByName(names[0])
+		if role == "junk" || (role == "trash" && !opts.Trash) {
+			leftOut = true
 			continue
 		}
-		role := roleByName(names[0])
 		switch {
 		case role != "" && len(names) == 1:
 			out = append(out, fileTarget{role: role})
@@ -637,23 +911,17 @@ func (m *manifestMessage) targets() []fileTarget {
 		}
 	}
 	if len(out) == 0 {
+		if leftOut {
+			return nil, true
+		}
 		out = append(out, fileTarget{role: "archive"})
 	}
-	return out
+	return out, false
 }
 
 func roleByName(name string) string {
-	switch strings.ToLower(name) {
-	case "inbox":
+	if strings.EqualFold(strings.TrimSpace(name), "inbox") {
 		return "inbox"
-	case "sent":
-		return "sent"
-	case "drafts":
-		return "drafts"
-	case "archive":
-		return "archive"
-	case "trash":
-		return "trash"
 	}
-	return ""
+	return usualRole(name)
 }

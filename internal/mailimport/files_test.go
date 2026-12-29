@@ -94,7 +94,7 @@ func (m *memStaging) CompleteMailImportUpload(_ context.Context, org, user, id u
 	return &files.MailImportFile{ID: id, Key: u.key, Filename: u.name, Size: u.size}, nil
 }
 
-func (m *memStaging) ClaimMailImportUpload(_ context.Context, org, user, id uuid.UUID) (*files.MailImportFile, error) {
+func (m *memStaging) ClaimMailImportUpload(_ context.Context, _ files.RowQuerier, org, user, id uuid.UUID) (*files.MailImportFile, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, err := m.find(org, user, id)
