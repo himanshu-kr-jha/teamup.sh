@@ -133,6 +133,45 @@ test.describe('history', () => {
     await list.evaluate((el) => el.scrollTo(0, 0));
     await expect(olivia.page.getByText(/This is the beginning of/)).toBeVisible({ timeout: 15_000 });
   });
+
+  // Somebody quick sent before the conversation had loaded: the first read was
+  // cancelled, nothing took its place, and the page said "No messages yet",
+  // without the history or the message just sent, until a reload.
+  test('a message sent before the conversation has loaded shows, with the history', async ({ as }) => {
+    const owner = await apiAs('owner');
+    const room = await owner.post('/channels', { type: 'group', name: `quick-${Date.now()}` });
+    const earlier = `said before ${Date.now()}`;
+    await owner.post(`/channels/${room.id}/messages`, { content: earlier, tempId: `t-${Date.now()}` });
+
+    const olivia = await as('owner');
+    const page = olivia.page;
+    // The first read of the conversation is answered from before the message
+    // exists, and only after the send is over: the slowest it can go.
+    let sendDone!: () => void;
+    const sent = new Promise<void>((resolve) => (sendDone = resolve));
+    let held = false;
+    await page.route((url) => url.pathname === `/api/channels/${room.id}/messages` && url.searchParams.get('unit') === 'day', async (route) => {
+      if (held || route.request().method() !== 'GET') return route.fallback();
+      held = true;
+      const answer = await route.fetch();
+      await sent;
+      await route.fulfill({ response: answer }).catch(() => {});
+    });
+    page.on('requestfinished', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith(`/channels/${room.id}/messages`)) sendDone();
+    });
+
+    await page.goto(`/chat/${room.id}`);
+    await expect(page.getByText('Loading messages…')).toBeVisible();
+    const text = `quick hello ${Date.now()}`;
+    await composer(page).fill(text);
+    await composer(page).press('Enter');
+    await sent;
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByText(earlier, { exact: true })).toBeVisible();
+    await expect(page.getByText('No messages yet')).toHaveCount(0);
+    await owner.dispose();
+  });
 });
 
 test.describe('attachments', () => {

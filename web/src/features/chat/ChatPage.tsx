@@ -61,7 +61,7 @@ import { usePresence, type PresenceStatus } from '@/features/presence/usePresenc
 import { PresenceDot, presenceLabel } from '@/features/presence/PresenceDot';
 import { OnLeaveBanner, OnLeaveCallDialog } from '@/features/presence/OnLeaveNotice';
 import { backOnText, onLeave } from '@/features/presence/leaveNotice';
-import { mergeOlder, olderPosition } from './history';
+import { mergeOlder, olderPosition, upsertSent } from './history';
 import {
   bumpReplyCount,
   mergeReplies,
@@ -661,6 +661,30 @@ export function ChatPage() {
     );
 
   /**
+   * writeMessages, for a message that may come while the conversation's first
+   * read is still on its way: sent by somebody quick, or arriving over the
+   * socket. That read may have been answered before the message existed, and
+   * until it lands there is no list to put the message in, so the write waits
+   * for it. Asking for the read again would not help: a query with nothing in
+   * it yet shares the read in flight rather than starting another.
+   */
+  const writeMessagesWhenLoaded = (channel: string, update: (messages: Message[]) => Message[]) => {
+    const key = ['messages', channel];
+    const state = queryClient.getQueryState(key);
+    if (state?.data === undefined && state?.fetchStatus === 'fetching') {
+      void queryClient
+        .fetchQuery({ queryKey: key, queryFn: () => channelsApi.getMessageDay(channel) })
+        .then(
+          () => writeMessages(channel, update),
+          () => undefined
+        );
+      return;
+    }
+    // Not being read and not held: whoever opens it next reads it fresh, message and all.
+    writeMessages(channel, update);
+  };
+
+  /**
    * Changes one message wherever it happens to be held.
    *
    * A message is either in the newest page (the query cache) or in the history
@@ -840,8 +864,15 @@ export function ChatPage() {
       const key = variables.replyTo
         ? ['thread', variables.replyTo]
         : ['messages', variables.channelId];
-      await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData(key);
+      // Somebody quick can send before the conversation has loaded. Cancelling
+      // that first read then left nothing to cancel back to: the query went
+      // idle with no data, the history and the message just sent were never
+      // drawn, and the page said "No messages yet" until a reload. So only a
+      // read that would overwrite the optimistic copy is cancelled; a first
+      // read is left to finish, and onSuccess puts the message into whatever
+      // it brings.
+      if (previous) await queryClient.cancelQueries({ queryKey: key });
       const tempMessage: Message = {
         id: variables.tempId,
         channelId: variables.channelId,
@@ -876,9 +907,7 @@ export function ChatPage() {
       if (user?.id) learnFrom(user.id, variables.content);
       const sent = { ...(data.data as Message), pending: false, clientKey: variables.tempId };
       if (variables.replyTo) {
-        writeThread(variables.replyTo, (replies) =>
-          replies.map((m) => (m.id === variables.tempId ? sent : m))
-        );
+        writeThread(variables.replyTo, (replies) => upsertSent(replies, variables.tempId, sent));
         // Your own reply does not come back over the socket, so the count on
         // the parent is this side's to move — and only once, which is what the
         // ledger of counted replies is for.
@@ -892,9 +921,9 @@ export function ChatPage() {
         }
         return;
       }
-      writeMessages(variables.channelId, (messages) =>
-        messages.map((m) => (m.id === variables.tempId ? sent : m))
-      );
+      // Replaces the optimistic copy, or adds the message when there was none
+      // because the conversation was still loading when it was sent.
+      writeMessagesWhenLoaded(variables.channelId, (messages) => upsertSent(messages, variables.tempId, sent));
       // Your own message does not come back over the socket either, and
       // writing in a conversation is using it: it goes to the top.
       touchConversation(queryClient, variables.channelId, sent.createdAt);
@@ -947,7 +976,7 @@ export function ChatPage() {
         return;
       }
 
-      writeMessages(incoming.channelId, (messages) =>
+      writeMessagesWhenLoaded(incoming.channelId, (messages) =>
         messages.some((m) => m.id === incoming.id) ? messages : [...messages, incoming]
       );
 
