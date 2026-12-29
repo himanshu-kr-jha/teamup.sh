@@ -11,6 +11,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { keepShowing, tabScrollLeft } from '@/shared/components/ui/scroll-tabs-list';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
 import { useShortcut, overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
@@ -93,8 +94,8 @@ interface Props {
    */
   managesSomebody: boolean | undefined;
   /**
-   * Space on a card, or Quick look in its menu. The task page's side panel
-   * plugs in here; without one the task opens.
+   * Space on a focused card: the quick look, which /tasks mounts beside the
+   * board (the card's menu links to it itself). Without one the task opens.
    */
   onPeek?: (task: { id: string; key?: string }) => void;
 }
@@ -148,8 +149,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   // A saved view that has gone (deleted on another device) falls back quietly.
   useEffect(() => {
     if (asked && !isBuiltIn(asked) && !savedQuery.isPending && !savedAsked) {
-      setParams(new URLSearchParams({ view: firstView(managed) }), { replace: true });
+      const start = BUILT_IN[firstView(managed)];
+      // Keeping what is not the board's, such as a quick look.
+      setParams(boardAddress(start.id, start.filter, start.filter, params), { replace: true });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, savedAsked, savedQuery.isPending, managed, setParams]);
 
   const { data: projectsData, isPending: projectsPending } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list() });
@@ -443,6 +447,18 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const [phoneColumn, setPhoneColumn] = useState<string>('todo');
   const phoneStatus = filter.status !== 'all' ? filter.status : phoneColumn;
   const onPhone = columnOf(board, phoneStatus);
+  // The chosen status pill is always wholly in view, as the chosen view is.
+  const pillRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = pillRow.current;
+    if (!row) return;
+    const show = () => {
+      const active = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (active) row.scrollTo({ left: tabScrollLeft(row, active) });
+    };
+    show();
+    return keepShowing(row, show);
+  }, [phoneStatus, wide, resolved]);
 
   // ---- Keyboard -----------------------------------------------------------
 
@@ -457,17 +473,23 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     if (!box?.offsetParent) return false;
     box.focus();
   });
-  useShortcut('board.filter', () => setFilterOpen(true));
+  // The quick look has keys of its own (P, A, D...): while somebody is in it,
+  // the board's keys leave the focus where it is.
+  const inQuickLook = () => !!(document.activeElement as HTMLElement | null)?.closest?.('[data-testid="quick-look"]');
+  useShortcut('board.filter', () => {
+    if (inQuickLook()) return false;
+    setFilterOpen(true);
+  });
   // A chord works while typing, so Shift+V says no to a box or an open dialog itself.
   useShortcut('board.display', (e) => {
-    if (isTypingTarget(e.target) || overlayOpen() || !singleKeysOn()) return false;
+    if (isTypingTarget(e.target) || overlayOpen() || !singleKeysOn() || inQuickLook()) return false;
     setDisplayOpen(true);
   });
   const items = () => Array.from(boardRef.current?.querySelectorAll<HTMLElement>('[data-board-item]') ?? []).filter((el) => el.offsetParent);
   const focusedItem = () => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-board-item]') ?? null;
   // J or K with no card in hand picks up the first; arrows are the page's until then.
   const startKeys = (e: { key: string }) => {
-    if (focusedItem() || e.key.startsWith('Arrow')) return false;
+    if (focusedItem() || e.key.startsWith('Arrow') || inQuickLook()) return false;
     items()[0]?.focus();
   };
   useShortcut('board.next', startKeys);
@@ -542,7 +564,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
   const card = (task: BoardTask, group: string, surface: 'wide' | 'phone') => (
     <DraggableTask surface={surface} data={dragData(task)} disabled={!canDrag(task)} itemProps={itemProps(task, group)}>
-      <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} onPeek={peek} />
+      <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
     </DraggableTask>
   );
 
@@ -716,6 +738,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           <div
             data-no-autoscroll="true"
             data-testid="status-pills"
+            ref={pillRow}
             className={cn('flex shrink-0 gap-1 border-b border-border px-3 py-2', dragging ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide')}
           >
             {STATUSES.map((column) => (
@@ -814,7 +837,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                   display={display}
                   marks={marks}
                   onUpdate={changeTask}
-                  onPeek={peek}
+                 
                   itemProps={(task, group) => itemProps(task, group)}
                   separator={<EveryoneElse />}
                   footer={(group) => {

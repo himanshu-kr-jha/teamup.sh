@@ -63,6 +63,31 @@ export function tabScrollLeft(strip: HTMLElement, active: HTMLElement): number {
 }
 
 /**
+ * Calls `show` again whenever a row's items change size or come and go (a
+ * count arrives, the web font loads, a tab is added), any of which can push
+ * the chosen one out of sight. A row already showing it whole is left alone
+ * by `tabScrollLeft`, so this never fights somebody scrolling it. Returns the
+ * function that stops it.
+ */
+export function keepShowing(row: HTMLElement, show: () => void): () => void {
+  const sizes = new ResizeObserver(show);
+  const watch = () => {
+    sizes.disconnect();
+    [row, ...Array.from(row.children)].forEach((el) => sizes.observe(el));
+  };
+  watch();
+  const changes = new MutationObserver(() => {
+    watch();
+    show();
+  });
+  changes.observe(row, { childList: true, subtree: true, characterData: true });
+  return () => {
+    sizes.disconnect();
+    changes.disconnect();
+  };
+}
+
+/**
  * A row of tabs that scrolls sideways when it does not fit, as it does on a
  * phone, and says so.
  *
@@ -99,12 +124,7 @@ export function ScrollTabsList({
       if (active) strip.scrollTo({ left: tabScrollLeft(strip, active) });
     };
     show();
-    // Again when the tabs change size (a count arrives, the web font loads),
-    // which can push the chosen one out of sight; a strip showing it whole is
-    // left alone, so this never fights somebody scrolling it.
-    const observer = new ResizeObserver(show);
-    [strip, ...Array.from(strip.children)].forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    return keepShowing(strip, show);
   }, [value, strip]);
   const hidden = useHiddenSides(strip);
   return (
