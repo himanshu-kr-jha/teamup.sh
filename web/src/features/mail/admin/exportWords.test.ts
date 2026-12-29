@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportConfirmSentence, exportProblem, trailTitle, leavingSteps } from './exportWords';
+import { exportConfirmSentence, exportProblem, trailTitle, trailActivity, leavingSteps } from './exportWords';
 
 describe('exportConfirmSentence', () => {
   it('names one person and says they are not told', () => {
@@ -38,5 +38,18 @@ describe('leavingSteps', () => {
     expect(leavingSteps(false)[1].done).toBe(false);
     expect(leavingSteps(true)[1].done).toBe(true);
     expect(leavingSteps(true)).toHaveLength(4);
+  });
+});
+
+describe('trailActivity', () => {
+  const none = { downloads: [], deletions: [] };
+  it('says how often it was downloaded', () => {
+    expect(trailActivity(none)).toBe('not downloaded');
+    expect(trailActivity({ downloads: ['2026-12-01T10:00:00Z'], deletions: [] })).toBe('downloaded 1 time');
+    expect(trailActivity({ downloads: ['a', 'b'], deletions: [] })).toBe('downloaded 2 times');
+  });
+  it('says who removed the file', () => {
+    expect(trailActivity({ downloads: ['a'], deletions: [{ actorName: 'Otto Otherholder' }] })).toBe('downloaded 1 time, file removed by Otto Otherholder');
+    expect(trailActivity({ downloads: [], deletions: [{ actorName: 'Mia' }] })).toBe('not downloaded, file removed by Mia');
   });
 });
