@@ -57,6 +57,14 @@ type Gmail struct {
 	cutoffAt   int64
 	logins     int
 	loginFails int
+	// refuseLogin, when set, is the text of a NO every LOGIN gets.
+	refuseLogin string
+	// understate reports every RFC822.SIZE as 1.
+	understate bool
+	// withheld are UIDs whose body fetch answers OK with no message.
+	withheld map[uint32]bool
+	// noUIDNext leaves UIDNEXT out of SELECT and EXAMINE.
+	noUIDNext bool
 }
 
 type gmail struct {
@@ -174,6 +182,48 @@ func (g *Gmail) BandwidthAfter(n int64) {
 	g.cutoffAt = n + 1
 }
 
+// RefuseLogin makes every LOGIN answer "NO <text>", as Gmail does for its
+// limits ("[ALERT] Account exceeded command or bandwidth limits. (Failure)")
+// or for too many connections; an empty text turns it off.
+func (g *Gmail) RefuseLogin(text string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refuseLogin = text
+}
+
+// UnderstateSizes makes it report every RFC822.SIZE as 1 byte, so the
+// importer meets a body far larger than it was told.
+func (g *Gmail) UnderstateSizes(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.understate = on
+}
+
+// Withhold makes a body fetch of uid answer OK with no message, as a message
+// Gmail cannot serve does; withheld false serves it again.
+func (g *Gmail) Withhold(uid uint32, withheld bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.withheld == nil {
+		g.withheld = map[uint32]bool{}
+	}
+	g.withheld[uid] = withheld
+}
+
+// OmitUIDNext leaves UIDNEXT out of what opening a folder answers.
+func (g *Gmail) OmitUIDNext(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.noUIDNext = on
+}
+
+// LoginAttempts is how many LOGIN commands it was sent, refused or not.
+func (g *Gmail) LoginAttempts() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.logins + g.loginFails
+}
+
 // Logins is how many sign-ins it took.
 func (g *Gmail) Logins() int {
 	g.mu.Lock()
@@ -236,12 +286,17 @@ func (g *Gmail) serve(c net.Conn, done <-chan struct{}) {
 		case cmd == "LOGIN" && len(args) == 2:
 			g.mu.Lock()
 			ok := unquote(args[0]) == GmailUser && unquote(args[1]) == g.password
-			if ok {
+			refuse := g.refuseLogin
+			if ok && refuse == "" {
 				g.logins++
 			} else {
 				g.loginFails++
 			}
 			g.mu.Unlock()
+			if refuse != "" {
+				say("%s NO %s", tag, refuse)
+				continue
+			}
 			if !ok {
 				say("%s NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)", tag)
 				continue
@@ -271,12 +326,14 @@ func (g *Gmail) serve(c net.Conn, done <-chan struct{}) {
 			default:
 				cur = &[]gmail{}
 			}
-			n, next, v := len(*cur), g.nextUID, g.validity
+			n, next, v, omit := len(*cur), g.nextUID, g.validity, g.noUIDNext
 			g.mu.Unlock()
 			say(`* FLAGS (\Answered \Flagged \Draft \Deleted \Seen $Phishing $NotPhishing)`)
 			say("* %d EXISTS", n)
 			say("* OK [UIDVALIDITY %d] UIDs valid.", v)
-			say("* OK [UIDNEXT %d] Predicted next UID.", next)
+			if !omit {
+				say("* OK [UIDNEXT %d] Predicted next UID.", next)
+			}
 			say("%s OK [READ-ONLY] %s selected. (Success)", tag, name)
 		case cmd == "UID" && len(args) >= 3 && strings.EqualFold(args[0], "FETCH"):
 			if cur == nil {
@@ -361,6 +418,9 @@ func (g *Gmail) fetch(c net.Conn, tag, set, items string, msgs []gmail) {
 		if !inSet(set, m.uid, maxUID) {
 			continue
 		}
+		if want["BODY"] && g.withheld[m.uid] {
+			continue
+		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "* %d FETCH (UID %d", i+1, m.uid)
 		if want["FLAGS"] {
@@ -370,7 +430,11 @@ func (g *Gmail) fetch(c net.Conn, tag, set, items string, msgs []gmail) {
 			fmt.Fprintf(&b, ` INTERNALDATE "%s"`, m.at.Format("02-Jan-2006 15:04:05 -0700"))
 		}
 		if want["RFC822.SIZE"] {
-			fmt.Fprintf(&b, " RFC822.SIZE %d", len(m.raw))
+			size := len(m.raw)
+			if g.understate {
+				size = 1
+			}
+			fmt.Fprintf(&b, " RFC822.SIZE %d", size)
 		}
 		if want["X-GM-LABELS"] {
 			var ls []string

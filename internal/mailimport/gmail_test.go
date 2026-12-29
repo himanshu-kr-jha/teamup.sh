@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailimport/imaptest"
 )
 
@@ -95,6 +96,11 @@ func TestGmailAllMailOnce(t *testing.T) {
 	}
 	if !m[0].Keywords["$seen"] {
 		t.Errorf("Labelled came read: %v", m[0].Keywords)
+	}
+	for _, e := range w.engineEmails(w.asha) {
+		if !e.Keywords[mailhost.KeywordImported] {
+			t.Errorf("every Gmail message is marked imported: %v", e.Keywords)
+		}
 	}
 	if !m[0].ReceivedAt.Equal(oldDay.Add(time.Hour)) {
 		t.Errorf("INTERNALDATE kept: %s", m[0].ReceivedAt)
@@ -373,6 +379,9 @@ func TestGmailDailyLimitIsPerAccount(t *testing.T) {
 	}
 	if b.State != StatePaused || b.Written != 0 {
 		t.Errorf("the second finds the window used up and writes nothing: %+v", b)
+	}
+	if a.ResumeAt == nil || b.ResumeAt == nil || !b.ResumeAt.Equal(*a.ResumeAt) {
+		t.Errorf("the second resumes when the account's window ends: %v and %v", a.ResumeAt, b.ResumeAt)
 	}
 }
 
