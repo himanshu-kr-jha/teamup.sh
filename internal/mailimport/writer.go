@@ -95,6 +95,9 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 			return s.commit(ctx, r, m, outWritten, id)
 		}
 	}
+	if s.beforeEngine != nil {
+		s.beforeEngine(r.id)
+	}
 	id, err := s.importOne(ctx, r, m)
 	switch {
 	case errors.Is(err, mailhost.ErrOverQuota):

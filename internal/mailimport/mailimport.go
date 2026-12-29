@@ -86,6 +86,9 @@ const (
 	SentenceQueued          = "Waiting to start"
 	SentencePasswordRefused = "The server refused the password; type a new one and Resume."
 	SentenceGmailRefused    = "Google refused the app password; make a new one and Resume."
+	// SentenceOverRoomTitle tells whoever started a bulk copy that a
+	// person's old mail is larger than the room left in their mailbox.
+	SentenceOverRoomTitle = "Old mail larger than the room left"
 	// SentenceGmailBusy is Gmail turning a sign-in away for a while (too
 	// many connections at once), which is tried again.
 	SentenceGmailBusy = "Gmail did not let TeamUp sign in just now; try again in a few minutes."
@@ -195,6 +198,9 @@ type Service struct {
 	// and before it is recorded; an error abandons the run there, as a crash
 	// would (IE-9). n counts the messages written in this run.
 	afterEngine func(importID uuid.UUID, n int) error
+	// beforeEngine, when set, runs just before the engine is asked to take
+	// a message (a test hook).
+	beforeEngine func(importID uuid.UUID)
 	// maxLiteral is the largest literal a Gmail connection keeps
 	// (gmMaxLiteral when zero); tests lower it.
 	maxLiteral int64

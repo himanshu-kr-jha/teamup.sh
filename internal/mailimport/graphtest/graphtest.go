@@ -68,6 +68,11 @@ type Server struct {
 	maxFlight int
 	requests  []string
 	tokenAsks []url.Values
+	// tokenCode, when set, answers every delta request that carries a
+	// token with it, as Graph answers 410 for a delta token it has dropped.
+	tokenCode int
+	// failValue answers a message's $value with the code it names.
+	failValue map[string]int
 }
 
 // Start runs a fake until the test ends, with the standard folders of a
@@ -102,14 +107,42 @@ func (s *Server) AddFolder(parent, name string) string {
 	return id
 }
 
-// Add puts a message in a folder (an id or a well-known name).
-func (s *Server) Add(folder string, m Message) {
+// Add puts a message in a folder (an id or a well-known name) and answers
+// its id.
+func (s *Server) Add(folder string, m Message) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.folder(folder)
 	s.n++
 	m.ID = fmt.Sprintf("AAMkAG-%d==", s.n)
 	f.msgs = append(f.msgs, m)
+	return m.ID
+}
+
+// RenameFolder gives a folder (an id) a new display name.
+func (s *Server) RenameFolder(id, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.folder(id).Name = name
+}
+
+// RefuseTokens answers every delta request that carries a token with code
+// (410 for a delta token Graph has dropped, 404 for one it no longer
+// knows); 0 takes them again.
+func (s *Server) RefuseTokens(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokenCode = code
+}
+
+// FailValue answers the $value of a message (an id) with code every time.
+func (s *Server) FailValue(id string, code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failValue == nil {
+		s.failValue = map[string]int{}
+	}
+	s.failValue[id] = code
 }
 
 // SetSecret changes the client secret it takes.
@@ -237,6 +270,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 5 && parts[1] == "mailFolders" && parts[3] == "messages" && parts[4] == "delta":
 		s.delta(w, r, parts[2])
 	case len(parts) == 4 && parts[1] == "messages" && parts[3] == "$value":
+		if code := s.failValue[parts[2]]; code != 0 {
+			graphError(w, code, "ErrorInternalServerError", "The message cannot be read.")
+			return
+		}
 		for _, f := range s.folders {
 			for _, m := range f.msgs {
 				if m.ID == parts[2] {
@@ -282,6 +319,10 @@ func (s *Server) delta(w http.ResponseWriter, r *http.Request, folder string) {
 	from := 0
 	for _, k := range []string{"$skiptoken", "$deltatoken"} {
 		if v := r.URL.Query().Get(k); v != "" {
+			if s.tokenCode != 0 {
+				graphError(w, s.tokenCode, "SyncStateNotFound", "The sync state generation is not found.")
+				return
+			}
 			from, _ = strconv.Atoi(v)
 		}
 	}
