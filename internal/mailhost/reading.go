@@ -65,6 +65,18 @@ func (c *Client) MakeFolder(ctx context.Context, accountID, name, role string) (
 	return id, err
 }
 
+// MakeFolderUnder makes a mailbox with no role named name inside the mailbox
+// parentID (at the top when it is empty), and answers its id. Stage 10 makes
+// the folders an import brings, such as "Imported from Gmail/Work".
+func (c *Client) MakeFolderUnder(ctx context.Context, accountID, name, parentID string) (string, error) {
+	var parent any
+	if parentID != "" {
+		parent = parentID
+	}
+	id, _, err := c.create(ctx, "Mailbox", map[string]any{"name": name, "parentId": parent}, accountID)
+	return id, err
+}
+
 // SetFolderRole gives an existing mailbox a role, such as "archive" for an
 // Archive folder a mail app made without one.
 func (c *Client) SetFolderRole(ctx context.Context, accountID, id, role string) error {

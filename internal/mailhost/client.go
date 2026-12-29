@@ -49,6 +49,9 @@ var (
 	// ErrUnavailable is an engine that cannot be reached or answers with a
 	// server error. Callers keep their change and try again later.
 	ErrUnavailable = errors.New("mailhost: the mail engine is unavailable")
+	// ErrOverQuota is an account whose storage is full: the engine refused
+	// to keep one more message in it (IE-2).
+	ErrOverQuota = errors.New("mailhost: the account's storage is full")
 )
 
 // MethodError is a JMAP method or SetError the engine answered with, such as
@@ -57,6 +60,11 @@ type MethodError struct {
 	Method      string
 	Type        string
 	Description string
+}
+
+// Is makes an overQuota refusal match ErrOverQuota.
+func (e *MethodError) Is(target error) bool {
+	return target == ErrOverQuota && e.Type == "overQuota"
 }
 
 func (e *MethodError) Error() string {

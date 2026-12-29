@@ -278,6 +278,18 @@ func (c *Client) RecentAddresses(ctx context.Context, accountID string, limit in
 // shapes itself, such as an invitation's text/calendar part with its
 // method, which Email/set has no way to say.
 func (c *Client) ImportEmail(ctx context.Context, accountID, blobID string, mailboxIDs []string, keywords []string) (*Created, error) {
+	return c.ImportEmailAt(ctx, accountID, blobID, mailboxIDs, keywords, time.Time{})
+}
+
+// MaxUploadBytes is the engine's largest upload (its default maxUploadSize,
+// IE-3), which bounds every message TeamUp writes, imported ones included.
+const MaxUploadBytes = 50_000_000
+
+// ImportEmailAt is ImportEmail with the time the message was received, as
+// the mailbox it is brought from says (stage 10); a zero time leaves it to
+// the engine's clock. An import runs no Sieve script, no spam filter and
+// raises no event (IE-1); a full account answers ErrOverQuota (IE-2).
+func (c *Client) ImportEmailAt(ctx context.Context, accountID, blobID string, mailboxIDs []string, keywords []string, receivedAt time.Time) (*Created, error) {
 	boxes := map[string]bool{}
 	for _, id := range mailboxIDs {
 		boxes[id] = true
@@ -286,9 +298,13 @@ func (c *Client) ImportEmail(ctx context.Context, accountID, blobID string, mail
 	for _, k := range keywords {
 		kw[k] = true
 	}
+	email := map[string]any{"blobId": blobID, "mailboxIds": boxes, "keywords": kw}
+	if !receivedAt.IsZero() {
+		email["receivedAt"] = receivedAt.UTC().Format("2006-01-02T15:04:05Z")
+	}
 	replies, err := c.do(ctx, call{"Email/import", map[string]any{
 		"accountId": accountID,
-		"emails":    map[string]any{"i": map[string]any{"blobId": blobID, "mailboxIds": boxes, "keywords": kw}},
+		"emails":    map[string]any{"i": email},
 	}, "0"})
 	if err != nil {
 		return nil, err
