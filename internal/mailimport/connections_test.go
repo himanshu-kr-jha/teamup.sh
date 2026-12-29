@@ -118,18 +118,6 @@ func TestConnectionSecretsNeverAnswered(t *testing.T) {
 	if len(stored) == 0 || strings.Contains(string(stored), graphtest.Secret) || strings.Contains(string(stored), graphtest.ClientID) {
 		t.Errorf("the stored secret is sealed, not the plain text")
 	}
-	gw, _, gt := googleWorld(t)
-	gconn := gw.addConnection(googleConnection(gt))
-	rec := gw.raw(gw.mia, true, http.MethodGet, "/api/mail/import/connections", nil)
-	if strings.Contains(rec.Body.String(), "PRIVATE KEY") || strings.Contains(rec.Body.String(), "private_key") {
-		t.Errorf("the list answers the service account key: %s", rec.Body)
-	}
-	if err := gw.pool.QueryRow(gw.ctx(), `SELECT secret FROM mail_import_connections WHERE id = $1`, gconn.ID).Scan(&stored); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(stored), "PRIVATE KEY") {
-		t.Errorf("the stored key is sealed, not the plain text")
-	}
 	var raw []byte
 	if err := w.pool.QueryRow(w.ctx(), `SELECT new_value FROM audit_logs WHERE org_id = $1 AND action = 'mail.import_connection_added'
 		AND resource_type = 'mail' AND user_id = $2`, w.org.ID, w.mia).Scan(&raw); err != nil {
@@ -146,6 +134,20 @@ func TestConnectionSecretsNeverAnswered(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM mail_import_connections WHERE id = $1`, conn.ID); n != 0 {
 		t.Errorf("the secret is still kept after Remove connection")
+	}
+	// A second world starts the database afresh, so the Google key is
+	// looked at last.
+	gw, _, gt := googleWorld(t)
+	gconn := gw.addConnection(googleConnection(gt))
+	rec := gw.raw(gw.mia, true, http.MethodGet, "/api/mail/import/connections", nil)
+	if strings.Contains(rec.Body.String(), "PRIVATE KEY") || strings.Contains(rec.Body.String(), "private_key") {
+		t.Errorf("the list answers the service account key: %s", rec.Body)
+	}
+	if err := gw.pool.QueryRow(gw.ctx(), `SELECT secret FROM mail_import_connections WHERE id = $1`, gconn.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored), "PRIVATE KEY") {
+		t.Errorf("the stored key is sealed, not the plain text")
 	}
 }
 
