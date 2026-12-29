@@ -43,6 +43,8 @@ export function TaskBody({
   peekHref?: (task: { id: string; key?: string }) => string;
 }) {
   const { data: task, isLoading, isError } = useTaskQuery(taskId);
+  // Esc closes a quick look still loading too; once loaded, the body's own Esc does.
+  useShortcut('close', () => onClose?.(), { priority: 10, enabled: variant === 'peek' && !!onClose && (isLoading || !task || isError) });
   if (isLoading) {
     return (
       <div className="flex h-full flex-col">

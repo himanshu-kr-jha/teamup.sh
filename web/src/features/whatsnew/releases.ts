@@ -26,7 +26,7 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-29-board',
+    id: '2026-12-29-taskviews',
     date: '2026-12-29',
     title: 'A calmer task board',
     changes: [

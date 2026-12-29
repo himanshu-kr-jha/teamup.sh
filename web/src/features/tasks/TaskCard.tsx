@@ -100,12 +100,10 @@ export function typeWorthShowing(task: Pick<BoardTask, 'taskType' | 'labels'>): 
 export function TaskActions({
   task,
   onUpdate,
-  onPeek,
   className,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
-  onPeek?: (task: BoardTask) => void;
   className?: string;
 }) {
   return (
@@ -153,7 +151,6 @@ export function TaskCard({
   marks = 'none',
   presence,
   display,
-  onPeek,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
@@ -161,7 +158,6 @@ export function TaskCard({
   /** The one roster the board reads, so no card asks for it again. */
   presence?: ReturnType<typeof usePresence>;
   display: Pick<BoardDisplay, 'size' | 'fields'>;
-  onPeek?: (task: BoardTask) => void;
 }) {
   const has = (f: CardField) => display.fields.includes(f);
   const compact = display.size === 'compact';
@@ -273,7 +269,7 @@ export function TaskCard({
           <TaskActions
             task={task}
             onUpdate={onUpdate}
-            onPeek={onPeek}
+           
             className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
           />
         </span>

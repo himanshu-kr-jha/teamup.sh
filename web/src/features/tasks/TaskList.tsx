@@ -20,7 +20,6 @@ export function TaskList({
   display,
   marks,
   onUpdate,
-  onPeek,
   itemProps,
   footer,
   separator,
@@ -29,7 +28,6 @@ export function TaskList({
   display: Pick<BoardDisplay, 'fields' | 'size'>;
   marks: CardMarks;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
-  onPeek?: (task: BoardTask) => void;
   /** What makes a row a stop for the board's keys. */
   itemProps: (task: BoardTask, group: string) => Record<string, unknown>;
   footer?: (group: BoardGroup<BoardTask>) => ReactNode;
@@ -116,7 +114,7 @@ export function TaskList({
                         )}
                       </span>
                     )}
-                    <TaskActions task={task} onUpdate={onUpdate} onPeek={onPeek} className="opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />
+                    <TaskActions task={task} onUpdate={onUpdate} className="opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />
                   </div>
                 </Fragment>
               );
