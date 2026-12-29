@@ -60,8 +60,11 @@ test.describe('Markdown in tasks', () => {
     await expect(comment.locator('strong', { hasText: 'step 7' })).toBeVisible();
     await expect(page.locator('ol > li', { hasText: 'second' })).toBeVisible();
 
-    // The board's card shows the words, not the marks.
-    await page.goto('/tasks');
+    // A board card with its description shown (a Display choice) has the words, not the marks.
+    await page.goto('/tasks?view=all');
+    await page.getByTestId('board-display').click();
+    await page.getByRole('group', { name: 'Show on cards' }).getByRole('button', { name: 'Description' }).click();
+    await page.keyboard.press('Escape');
     const preview = page.getByText(/^Wave 1 · Plan: \.scratch\/pramiti-rewrite\/PLAN\.md, step 5/).locator('visible=true');
     await expect(preview).toBeVisible();
     await expect(page.getByText(/\*\*Wave 1\*\*/)).toHaveCount(0);

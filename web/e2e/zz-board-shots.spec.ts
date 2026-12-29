@@ -199,6 +199,17 @@ for (const vp of VIEWPORTS) {
         await shot(page, `list-${suffix}`, phone);
         await layout.getByRole('radio', { name: 'board' }).click();
       }
+      // The quick look over the board: J to the first card, Space.
+      await page.goto('/tasks?view=all');
+      await expect(page.getByTestId('task-card').first()).toBeVisible();
+      await page.locator('body').click({ position: { x: 5, y: 400 } });
+      await page.keyboard.press('j');
+      await page.keyboard.press('Space');
+      await expect(page.getByTestId('quick-look').getByRole('heading', { level: 1 })).toBeVisible();
+      await page.waitForTimeout(600);
+      await shot(page, `quicklook-${suffix}`, phone);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('quick-look')).toHaveCount(0);
       await page.goto('/tasks/reports');
       await page.waitForTimeout(800);
       await shot(page, `reports-overview-${suffix}`, phone);

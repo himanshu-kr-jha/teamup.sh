@@ -100,6 +100,12 @@ test.describe('the Filter button and its chips', () => {
     await expect(card(page, T.inA)).toBeVisible();
 
     await pickFilter(page, 'Priority', '^Low');
+    // Closed between the two, so the second opens on a menu that has settled.
+    await expect(async () => {
+      if (await page.getByTestId('board-filter').getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+      expect(await page.getByTestId('board-filter').getAttribute('aria-expanded')).not.toBe('true');
+    }).toPass();
+    await expect(chips(page)).toHaveCount(1);
     await pickFilter(page, 'Due date', 'No due date');
     await page.keyboard.press('Escape');
     await expect(chips(page)).toHaveCount(2);
@@ -232,7 +238,7 @@ test.describe('reports', () => {
 });
 
 test.describe('the board’s keys', () => {
-  test('F, Shift+V, J and Enter, and none of them while typing', async ({ as }) => {
+  test('F, Shift+V, J, Space for a quick look and Enter, and none of them while typing', async ({ as }) => {
     const { page } = await as('mia');
     await page.goto('/tasks?view=all');
     await expect(card(page, T.inA)).toBeVisible();
@@ -262,6 +268,44 @@ test.describe('the board’s keys', () => {
     await page.keyboard.press('j');
     await page.keyboard.press('k');
     await expect(focused).toHaveCount(1);
+
+    // Space on the focused card opens its quick look beside the board, with
+    // the board's own keys quiet while somebody is in it.
+    const name = await focused.getAttribute('aria-label');
+    const look = page.getByTestId('quick-look');
+    await page.keyboard.press('Space');
+    await expect(look).toBeVisible();
+    await expect(page).toHaveURL(/[?&]peek=/);
+    await expect(page).toHaveURL(/[?&]view=all/);
+    await page.keyboard.press('j');
+    await page.keyboard.press('f');
+    await expect(look).toBeFocused();
+    await expect(page.getByRole('menu', { name: 'Filter by' })).toHaveCount(0);
+    // Esc closes it, and the focus is back on the card.
+    await page.keyboard.press('Escape');
+    await expect(look).toHaveCount(0);
+    await expect(page).not.toHaveURL(/peek=/);
+    await expect(focused).toHaveAttribute('aria-label', name ?? '');
+    // J moves on, and Space opens the next card; Space again closes it.
+    await page.keyboard.press('j');
+    const next = await focused.getAttribute('aria-label');
+    expect(next).not.toBe(name);
+    await page.keyboard.press('Space');
+    await expect(look).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(look).toHaveCount(0);
+    await expect(focused).toHaveAttribute('aria-label', next ?? '');
+
+    // The card's menu opens it too.
+    const nextCard = page.locator(`[data-board-item][aria-label="${next}"]`);
+    await nextCard.hover();
+    await nextCard.getByRole('button', { name: 'Task actions' }).click();
+    await page.getByRole('menuitem', { name: /Quick look/ }).click();
+    await expect(look).toBeVisible();
+    await look.getByRole('button', { name: 'Close quick look' }).click();
+    await expect(look).toHaveCount(0);
+
+    await nextCard.focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]{36}$/);
   });
@@ -274,7 +318,7 @@ test.describe('the board’s keys', () => {
     const sheet = page.getByTestId('shortcut-sheet');
     await expect(sheet.getByRole('heading', { name: 'Task board' })).toBeVisible();
     await expect(sheet.getByText('Filter the board')).toBeVisible();
-    await expect(sheet.getByText('Quick look at the card')).toBeVisible();
+    await expect(sheet.getByText('Quick look at the task a card is on')).toBeVisible();
   });
 });
 
@@ -303,8 +347,10 @@ test.describe('on a phone', () => {
     await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
     // After switching away to the first and back to the last.
     await view(page, /^My tasks/).click();
+    await expect(view(page, /^My tasks/)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => hiddenPart(page, 'view-mine', '')).toBe(0);
     await view(page, /^Everything/).click();
+    await expect(view(page, /^Everything/)).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
     // The status pills: the one picked is never cut at the edge.
     await page.getByRole('button', { name: /^Blocked/ }).click();
