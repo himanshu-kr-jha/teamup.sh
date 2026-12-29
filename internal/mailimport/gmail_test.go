@@ -22,6 +22,11 @@ import (
 func gmailWorld(t *testing.T, translated bool) (*world, *imaptest.Gmail) {
 	t.Helper()
 	w := newWorld(t)
+	// The daily window is per Google account, and every test is the same
+	// account in the same database: each starts with none.
+	if _, err := w.pool.Exec(w.ctx(), `DELETE FROM mail_import_windows`); err != nil {
+		t.Fatal(err)
+	}
 	g := imaptest.StartGmail(t, imaptest.GmailOptions{Translated: translated})
 	w.svc.Endpoints = Endpoints{RootCAs: g.RootCAs, GmailAddr: g.Addr()}
 	return w, g
