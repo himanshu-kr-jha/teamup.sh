@@ -304,18 +304,27 @@ func TestFactImportOverQuota(t *testing.T) {
 	}
 }
 
-// IE-3: the recovery administrator's uploads are bound by the engine's
-// largest upload, 50,000,000 bytes.
+// IE-3: the engine advertises a largest upload of 50,000,000 bytes
+// (maxUploadSize), but its recovery administrator holds the unlimitedUploads
+// permission, which Stalwart exempts from it (and Email/import from
+// maxMessageSize): an upload of 50,000,001 bytes as TeamUp is taken and can
+// be imported. So the engine does not bound what TeamUp writes, and TeamUp
+// bounds every message it writes at mailhost.MaxUploadBytes itself.
 func TestFactUploadOverLimit(t *testing.T) {
 	c := mailtest.Engine(t)
 	d := mailtest.Domain(t, c)
-	a, _ := factAccount(t, c, d, "sizefact")
-	body := bytes.Repeat([]byte("x"), mailhost.MaxUploadBytes+1)
-	if _, err := c.Upload(ctx(t), a.ID, bytes.NewReader(body), "message/rfc822"); err == nil {
-		t.Errorf("an upload of %d bytes is refused", len(body))
+	a, boxes := factAccount(t, c, d, "sizefact")
+	raw := oldMessage(outsider("big"), "sizefact@"+d.Name, "over the advertised limit")
+	body := append(raw, bytes.Repeat([]byte("x"), mailhost.MaxUploadBytes+1-len(raw))...)
+	up, err := c.Upload(ctx(t), a.ID, bytes.NewReader(body), "message/rfc822")
+	if err != nil {
+		t.Fatalf("an upload of %d bytes as the recovery administrator is taken: %v", len(body), err)
 	}
-	if _, err := c.Upload(ctx(t), a.ID, bytes.NewReader(body[:mailhost.MaxUploadBytes]), "message/rfc822"); err != nil {
-		t.Errorf("an upload of %d bytes is taken: %v", mailhost.MaxUploadBytes, err)
+	if up.Size != int64(len(body)) {
+		t.Errorf("the engine kept %d bytes of %d", up.Size, len(body))
+	}
+	if _, err := c.ImportEmailAt(ctx(t), a.ID, up.BlobID, []string{boxes["inbox"]}, nil, oldDate); err != nil {
+		t.Errorf("and Email/import takes it: %v", err)
 	}
 }
 

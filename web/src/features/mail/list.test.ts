@@ -3,6 +3,10 @@ import {
   FOLDER_LABEL,
   FOLDER_ROLES,
   MAIL_UNDO_MS,
+  apiFolder,
+  folderLabel,
+  isFolderKey,
+  otherFolderKey,
   attachmentNote,
   collapsedLine,
   emptyWords,
@@ -159,5 +163,24 @@ describe('the badge', () => {
   it('is said as conversations', () => {
     expect(mailBadgeSpoken(1)).toBe('1 unread conversation in Mail');
     expect(mailBadgeSpoken(3)).toBe('3 unread conversations in Mail');
+  });
+});
+
+describe('other folders (stage 10)', () => {
+  it('are in the address bar by id, and told to the server by id', () => {
+    const key = otherFolderKey('b7');
+    expect(key).toBe('folder-b7');
+    expect(isFolderKey(key)).toBe(true);
+    expect(isFolderKey('folder-')).toBe(false);
+    expect(isFolderKey('inbox')).toBe(true);
+    expect(apiFolder(key)).toBe('b7');
+    expect(apiFolder('archive')).toBe('archive');
+    expect(mailHref('box1', key)).toBe('/mail/box1/folder-b7');
+  });
+  it('are called by their path, offer Archive and have their own empty words', () => {
+    expect(folderLabel(otherFolderKey('b7'), [{ id: 'b7', name: 'Imported from Gmail/Work' }])).toBe('Imported from Gmail/Work');
+    expect(folderLabel('junk')).toBe('Spam');
+    expect(offersArchive(otherFolderKey('b7'))).toBe(true);
+    expect(emptyWords(otherFolderKey('b7'), false)).toBe('Nothing in this folder.');
   });
 });
