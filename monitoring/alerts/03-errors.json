@@ -1,0 +1,28 @@
+{
+  "name": "teamup-errors",
+  "description": "Many requests are failing: more than 1% of requests ended in a server error (5xx) over the last 5 minutes.",
+  "stream_type": "metrics",
+  "stream_name": "teamup_http_requests_total",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "sum by (host) (rate(teamup_http_requests_total{status=~\"5..\"}[5m])) / sum by (host) (rate(teamup_http_requests_total[5m])) and sum by (host) (rate(teamup_http_requests_total[5m])) > 0.02",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">",
+      "value": 0.01
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 30
+  },
+  "row_template": "{host}: {value} of requests failed (1 is all)",
+  "destinations": [],
+  "enabled": true
+}

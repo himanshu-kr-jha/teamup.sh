@@ -1,0 +1,28 @@
+{
+  "name": "teamup-disk-full",
+  "description": "The disk is over 80% full: the server's disk is more than 80% used.",
+  "stream_type": "metrics",
+  "stream_name": "host_filesystem_used_ratio",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "max by (host) (host_filesystem_used_ratio{mountpoint=\"/\"})",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">",
+      "value": 0.8
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 360
+  },
+  "row_template": "{host}: {value} of the disk used (1 is full)",
+  "destinations": [],
+  "enabled": true
+}
