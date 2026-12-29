@@ -15,6 +15,7 @@ import { MAIL_DOMAINS_KEY, MAIL_SETTINGS_KEY, mailAdminApi, type MailDomain, typ
 import { PERMS, can } from '@/shared/permissions';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { AccessCard } from './AccessCard';
+import { ExportCard } from './ExportCard';
 import { BimiCard } from './BimiCard';
 import { CheckRow, DnsValueBox, FoundLine } from './dnsParts';
 import { MailboxesCard } from './MailboxesCard';
@@ -47,6 +48,7 @@ export function MailTab() {
     return (
       <div className="mx-auto w-full max-w-3xl space-y-6">
         <AccessCard />
+        <ExportCard />
       </div>
     );
   }
@@ -111,6 +113,7 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
         </>
       )}
       {s.mailboxesOn && mayRead && <AccessCard />}
+      {s.mailboxesOn && mayRead && <ExportCard />}
       <SendingCard settings={s} />
       <BimiCard />
       <LimitsCard settings={s} />
