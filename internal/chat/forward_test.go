@@ -3,9 +3,11 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -259,5 +261,42 @@ func TestOneMessageThatCannotBeForwardedStopsTheWholeLot(t *testing.T) {
 	}
 	if _, err := w.svc.ForwardMessages(ctx, w.org.ID, many, w.alice, []uuid.UUID{w.target}, false); err == nil {
 		t.Errorf("too many at once")
+	}
+}
+
+// A browser keeps a message's time to the millisecond and breaks a tie by
+// message id, which is random. Copies made one straight after another used to
+// share a millisecond, so a conversation could show them in any order (seen
+// in CI as a forwarded file between two forwarded texts).
+func TestForwardedCopiesNeverShareAMillisecondSoEveryClientKeepsTheirOrder(t *testing.T) {
+	w := newForwardWorld(t)
+	ctx := context.Background()
+	ids := make([]uuid.UUID, 0, 20)
+	for i := 0; i < 20; i++ {
+		m, err := w.svc.SendMessage(ctx, w.org.ID, w.source, w.alice, fmt.Sprintf("line %02d", i), nil, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, m.ID)
+	}
+	sent, err := w.svc.ForwardMessages(ctx, w.org.ID, ids, w.alice, []uuid.UUID{w.target}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := w.svc.GetMessages(ctx, w.target, 50, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != len(ids) || len(sent) != len(ids) {
+		t.Fatalf("all of them arrived: %d in history, %d sent", len(history), len(sent))
+	}
+	for i := range history {
+		if want := fmt.Sprintf("line %02d", i); history[i].Content != want {
+			t.Errorf("position %d: %q, want %q", i, history[i].Content, want)
+		}
+		if i > 0 && !history[i].CreatedAt.Truncate(time.Millisecond).After(history[i-1].CreatedAt.Truncate(time.Millisecond)) {
+			t.Errorf("copies %d and %d share a millisecond (%s, %s), so a browser may swap them", i-1, i,
+				history[i-1].CreatedAt.Format(time.RFC3339Nano), history[i].CreatedAt.Format(time.RFC3339Nano))
+		}
 	}
 }
