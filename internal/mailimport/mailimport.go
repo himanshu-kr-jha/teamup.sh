@@ -96,12 +96,12 @@ const (
 	// SentenceBadCharacters is an address or password the old server could
 	// not be sent safely.
 	SentenceBadCharacters = "The address and app password may hold only plain letters, digits and punctuation."
-	SentenceCatchUpClosed   = "Catch up was offered for 30 days after the copy; start a new import."
-	SentenceNotFound        = "That import was not found."
-	SentenceNotTLS          = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
-	SentenceUntrusted       = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
-	SentenceSourceLater     = "Bringing mail from that source is not available yet."
-	SentenceNotifyKind      = "mail.import"
+	SentenceCatchUpClosed = "Catch up was offered for 30 days after the copy; start a new import."
+	SentenceNotFound      = "That import was not found."
+	SentenceNotTLS        = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
+	SentenceUntrusted     = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
+	SentenceSourceLater   = "Bringing mail from that source is not available yet."
+	SentenceNotifyKind    = "mail.import"
 )
 
 // SentenceBadCertificate refuses a certificate made for another name.
