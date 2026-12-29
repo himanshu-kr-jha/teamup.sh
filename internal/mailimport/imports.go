@@ -26,6 +26,9 @@ type StartRequest struct {
 	Port     int     `json:"port"`
 	Password string  `json:"password"`
 	Options  Options `json:"options"`
+	// DryRun signs in and counts, and queues nothing: the start screen's
+	// estimate. The answer has no id.
+	DryRun bool `json:"dryRun"`
 }
 
 // Import is an import as the screens see it; never its password.
@@ -103,6 +106,10 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	}
 	if err != nil {
 		return nil, err
+	}
+	if req.DryRun {
+		return &Import{MailboxID: target.ID, Source: req.Source, SourceAddress: req.Address, Host: req.Host, Port: req.Port,
+			Options: req.Options, EstimateCount: count, EstimateBytes: size, CreatedAt: s.Now(), Mine: target.UserID == callerID}, nil
 	}
 	sealed, err := s.secrets.Seal(secret{Password: req.Password})
 	if err != nil {
