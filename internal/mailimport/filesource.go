@@ -129,7 +129,7 @@ func (s *Service) runFile(ctx context.Context, r *run) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	entries, manifest, err := s.planFile(f, r)
 	if err != nil {
 		return err
@@ -301,7 +301,7 @@ func (s *Service) readMbox(ctx context.Context, r *run, fr *fileRun, f files.Sto
 		if err != nil {
 			return archiveErr(err)
 		}
-		defer rc.Close()
+		defer func() { _ = rc.Close() }()
 		bounded := &boundedReader{r: rc, left: int64(e.zf.UncompressedSize64)}
 		if off > 0 {
 			if _, err := io.CopyN(io.Discard, bounded, off); err != nil {
@@ -544,7 +544,7 @@ func readManifest(zf *zip.File) (*manifestIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	var doc struct {
 		Version  int               `json:"version"`
 		Messages []manifestMessage `json:"messages"`
