@@ -354,7 +354,7 @@ describe('cellStatus', () => {
       label: 'In Progress',
       danger: false,
     });
-    expect(cellStatus({ status: 'in_review' }).label).toBe('In review');
+    expect(cellStatus({ status: 'in_review' }).label).toBe('In Review');
     expect(cellStatus({ status: 'todo' }).label).toBe('To Do');
   });
 });

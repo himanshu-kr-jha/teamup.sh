@@ -255,7 +255,7 @@ export function cellStatus(c: Pick<ScrumCell, 'status'>): CellStatus {
     case 'in_progress':
       return { label: 'In Progress', danger: false };
     case 'in_review':
-      return { label: 'In review', danger: false };
+      return { label: 'In Review', danger: false };
     case 'done':
       return { label: 'Done', danger: false };
     default:

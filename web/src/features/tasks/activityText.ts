@@ -37,9 +37,9 @@ const FIELD_NAMES: Record<string, string> = {
 };
 
 const STATUS_WORDS: Record<string, string> = {
-  todo: 'To do',
-  in_progress: 'In progress',
-  in_review: 'In review',
+  todo: 'To Do',
+  in_progress: 'In Progress',
+  in_review: 'In Review',
   done: 'Done',
   blocked: 'Blocked',
 };

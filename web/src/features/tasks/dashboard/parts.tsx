@@ -146,7 +146,7 @@ export function TaskRow({ task }: { task: RowTask }) {
       </span>
       {(pressing || date || task.status === 'in_review') && (
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          {task.status === 'in_review' && <span>In review</span>}
+          {task.status === 'in_review' && <span>In Review</span>}
           {pressing && (
             <Badge variant="outline" className="px-1.5 py-0 font-medium capitalize">
               {task.priority}
