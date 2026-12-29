@@ -6,6 +6,7 @@ import {
   importStateTone,
   notCopiedLabel,
   PRESETS,
+  roomLine,
   type MailImport,
 } from './importForm';
 
@@ -68,5 +69,23 @@ describe('importStateTone and notCopiedLabel', () => {
     expect(notCopiedLabel(im)).toBe('Show 1 message not copied');
     expect(notCopiedLabel({ tooLarge: 1, unreadable: 2 } as MailImport)).toBe('Show 3 messages not copied');
     expect(notCopiedLabel({ tooLarge: 0, unreadable: 0 } as MailImport)).toBeNull();
+  });
+});
+
+describe('roomLine', () => {
+  it('says how much room is left beside the estimate', () => {
+    expect(roomLine(6.4 * 1024 ** 3, 3.1 * 1024 ** 3, true)).toEqual({ line: 'You have 6.4 GB free.', over: false });
+    expect(roomLine(6.4 * 1024 ** 3, 3.1 * 1024 ** 3, false)).toEqual({
+      line: 'This mailbox has 6.4 GB free.',
+      over: false,
+    });
+  });
+  it('warns when the old mail is larger than the room', () => {
+    const r = roomLine(1024 ** 3, 3 * 1024 ** 3, true);
+    expect(r?.over).toBe(true);
+    expect(r?.line).toBe('You have 1 GB free.');
+  });
+  it('says nothing when the mailbox has no limit', () => {
+    expect(roomLine(undefined, 3 * 1024 ** 3, true)).toBeNull();
   });
 });
