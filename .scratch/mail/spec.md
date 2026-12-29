@@ -1729,7 +1729,11 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
   - .mbox is what Thunderbird, Apple Mail, Google Takeout and Stalwart's own Vandelay read and write, so a person can open their mail anywhere without TeamUp, and an administrator can hand one file per folder to a lawyer.
   - A zip of .eml files (one per message) was weighed and not chosen: a mailbox of 50,000 messages becomes 50,000 files, which some tools import slowly or not at all, and folder structure survives only as directory names.
   - Each message is written unchanged after its "From " line (mboxrd quoting, E-21: a body line that begins with any number of ">" and then "From " gets one more ">"), so its bytes, DKIM signatures included, are as received.
-  - Flags and dates, which .mbox cannot hold reliably, go into `manifest.json`: for each message its file, its offset, its `Message-ID`, `receivedAt` and keywords, and every folder it is in; a message in several folders is written in each folder's .mbox, and the manifest says they are one.
+  - Flags and dates, which .mbox cannot hold reliably, go into `manifest.json`: for each message its file and offset (of its first copy), its `Message-ID`, `receivedAt` and keywords, and every folder it is in; a message in several folders is written in each folder's .mbox, and the manifest says they are one.
+  - The manifest is `{"version": 1, "mailbox": "<address>", "exportedAt", "messages": [{"file", "offset", "messageId", "receivedAt", "keywords", "folders"}]}`; the download is named `<address>-mail-<date>.zip`.
+  - The engine's derived keywords (`$hasattachment`, `$hasnoattachment`) are left out, as the engine sets them again; every other keyword is kept.
+  - A person keeps one download: asking again deletes the last.
+  - A folder is listed by ids before its messages are read, and listed again if it changes meanwhile, so no message is skipped.
   - Folder names keep their nesting as `Archive/2024.mbox`, with characters that are not safe in file names replaced.
 - **Download my mail** (Settings, Mail): the person's own mailbox, all folders but Spam, or chosen folders; never a shared inbox or a leaver's mailbox they read (those are the organization's, exported by an administrator).
   Recorded as `mail.exported` (an ordinary audit row: it is their own mail).
@@ -1859,6 +1863,7 @@ CREATE TABLE mail_exports (
     size          BIGINT,
     messages      INT,
     lease_until   TIMESTAMPTZ,
+    lease_token   UUID,                     -- whose lease it is; only that worker settles the export
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     ready_at      TIMESTAMPTZ,
     expires_at    TIMESTAMPTZ
@@ -1925,7 +1930,7 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 - **Viruses**: as for arriving mail, ClamAV is not there yet (owner decision 3 of 20 December): imported attachments get the same download rules and warnings as every mail attachment; when ClamAV arrives, imports pass through it as delivery does.
 - **Imported mail never acts**: no forward, no automatic reply, no calendar intake (stage 7 reads only arrivals), no task or notification per message (IE-1, IE-5).
 - **Export of others** is audited access by another name: `mail.access`, a reason, the append-only trail, the owner's mailbox excluded, the file only to the requester, expiring; Make a task and the rest are not involved.
-- **Audit rows**: `mail.import_connection_added`, `mail.import_connection_removed`, `mail.import_started`, `mail.import_cancelled`, `mail.import_finished` (counts), `mail.exported` (own), and in the permanent trail `mail_access.exported` and `mail_access.export_downloaded`.
+- **Audit rows**: `mail.import_connection_added`, `mail.import_connection_removed`, `mail.import_started`, `mail.import_cancelled`, `mail.import_finished` (counts), `mail.exported` (own) and `mail.export_downloaded` (own, each press of Download), and in the permanent trail `mail_access.exported` and `mail_access.export_downloaded`.
 
 ### Limits
 

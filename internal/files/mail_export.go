@@ -50,3 +50,29 @@ func (s *Service) PresignExport(ctx context.Context, key, filename string, expir
 	}
 	return u.String(), nil
 }
+
+// AbortIncompleteExports clears the multipart uploads under prefix that were
+// started before the given time and never finished: a build killed halfway
+// leaves its parts in the bucket, where they would be kept and paid for for
+// ever. Young uploads are left, they may be a build under way.
+func (s *Service) AbortIncompleteExports(ctx context.Context, prefix string, before time.Time) error {
+	if s.internal == nil {
+		return nil
+	}
+	var firstErr error
+	for up := range s.internal.ListIncompleteUploads(ctx, s.bucketName, prefix, true) {
+		if up.Err != nil {
+			if firstErr == nil {
+				firstErr = up.Err
+			}
+			continue
+		}
+		if up.Initiated.After(before) {
+			continue
+		}
+		if err := s.internal.RemoveIncompleteUpload(ctx, s.bucketName, up.Key); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}

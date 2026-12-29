@@ -333,13 +333,18 @@ func (s *Service) progressed(r *run, stateChanged bool) {
 // offered, and the files of exports 7 days after they were ready.
 func (s *Service) Sweep(ctx context.Context) error {
 	now := s.Now()
+	// Every step runs, whatever an earlier one did; what failed is reported.
+	var errs []error
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_problems p USING mail_imports i
 		WHERE p.import_id = i.id AND i.finished_at IS NOT NULL AND i.finished_at < $1`, now.Add(-ProblemsKept)); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL
 		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled')`, now); err != nil {
-		return err
+		errs = append(errs, err)
 	}
-	return s.sweepExports(ctx)
+	if err := s.sweepExports(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
