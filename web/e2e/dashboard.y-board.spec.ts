@@ -210,7 +210,7 @@ test.describe('reports', () => {
     await expect(page.getByRole('tablist', { name: 'Reports' }).getByRole('tab', { name: 'Scrum' })).toHaveAttribute('aria-selected', 'true');
     // One row of tabs at a time.
     await expect(page.getByRole('tablist')).toHaveCount(1);
-    await page.getByRole('link', { name: 'Board' }).click();
+    await page.getByRole('link', { name: 'Board', exact: true }).click();
     await expect(page).toHaveURL(/\/tasks(\?|$)/);
     await expect(page.getByRole('tablist', { name: 'Views' })).toBeVisible();
     await page.goto('/tasks?tab=board');
