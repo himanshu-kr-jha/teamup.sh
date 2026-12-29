@@ -117,7 +117,7 @@ for (const v of VIEWS) {
         await page.getByTestId('task-card').filter({ hasText: task.title, visible: true }).first().scrollIntoViewIfNeeded();
         await shot('task-board');
         await page.goto(`/tasks/${task.id}`);
-        await expect(page.getByRole('heading', { name: 'Assignee' })).toBeVisible();
+        await expect(page.getByTestId('prop-assignee')).toBeVisible();
         await shot('task-detail');
       } finally {
         await owner.del(`/tasks/${task.id}`).catch(() => undefined);

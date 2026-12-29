@@ -67,7 +67,7 @@ test.describe('presence on task assignees', () => {
     try {
       const olivia = await as('owner');
       await olivia.page.goto(`/tasks/${await taskId(TASKS.patPipeline)}`);
-      const assignee = olivia.page.getByRole('heading', { name: 'Assignee' }).locator('xpath=ancestor::div[contains(@class, "rounded")][1]');
+      const assignee = olivia.page.getByTestId('prop-assignee');
       const dot = dotIn(assignee);
       await expect(dot).toHaveAccessibleName(new RegExp(`^Busy.*${note}`));
       const colour = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -159,7 +159,7 @@ test.describe('presence on task assignees', () => {
       await card.screenshot({ path: `${SHOTS}/card-phone-dark.png` });
 
       await page.goto(`/tasks/${assigned.id}`);
-      const pageDot = dotIn(page.getByRole('heading', { name: 'Assignee' }).locator('xpath=ancestor::div[contains(@class, "rounded")][1]'));
+      const pageDot = dotIn(page.getByTestId('prop-assignee'));
       await expect(pageDot).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
       await page.screenshot({ path: `${SHOTS}/task-page-phone-dark.png` });

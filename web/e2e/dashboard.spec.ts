@@ -769,6 +769,7 @@ test.describe('53. a due date can be changed and removed', () => {
     await expect(picker).toHaveValue(localDay(2));
     await picker.fill(localDay(5));
     await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
+    await page.getByRole('tab', { name: /^History/ }).click();
     await expect(page.getByText(/changed the due date/)).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
@@ -780,7 +781,11 @@ test.describe('53. a due date can be changed and removed', () => {
 
     await page.getByRole('button', { name: 'Remove due date' }).click();
     await expect(page.getByTestId('due-date')).toHaveCount(0);
-    await expect(page.getByText(/removed the due date/)).toBeVisible();
+    // Alice's run of date changes is one line in History, opened to each.
+    await page.getByRole('tab', { name: /^History/ }).click();
+    const run = page.getByTestId('history-entry').filter({ hasText: /changed the due date/ }).last();
+    await run.getByRole('button', { name: /changes$/ }).click();
+    await expect(run.getByText(/removed the due date/)).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('due-date')).toHaveCount(0);
     await expect(page.getByLabel('Set due date')).toHaveValue('');

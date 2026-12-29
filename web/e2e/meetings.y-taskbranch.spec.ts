@@ -33,7 +33,8 @@ test('a task moves into its project and starts its branch, once its holder has w
 
     const page = alice.page;
     await page.goto(`/tasks/${taskId}`);
-    await expect(page.getByText('Not in a project yet.', { exact: false })).toBeVisible();
+    // Not in a project yet, so there is nothing to start; it says where to go.
+    await expect(page.getByRole('button', { name: 'Start development' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Move to a project' }).click();
     const dialog = page.getByRole('dialog', { name: 'Move to a project' });
     await dialog.getByLabel('Project').selectOption({ label: `${projectName} (${key})` });
@@ -44,7 +45,8 @@ test('a task moves into its project and starts its branch, once its holder has w
     await expect(page.getByText(`Moved to ${projectName} as ${key}-1. ${oldKey} still links here.`).first()).toBeVisible();
 
     // She may not push to Cortex yet, so she asks.
-    const start = page.getByTestId('start-development');
+    await page.getByRole('button', { name: 'Start development' }).click();
+    const start = page.getByRole('dialog', { name: 'Start development' }).getByTestId('start-development');
     await expect(start.getByText(`You need write access to ${projectName} to start a branch.`)).toBeVisible();
     await expect(start.getByRole('button', { name: /^Create branch/ })).toHaveCount(0);
     await start.scrollIntoViewIfNeeded();
@@ -61,11 +63,13 @@ test('a task moves into its project and starts its branch, once its holder has w
 
     await page.reload();
     const branch = `${key.toLowerCase()}-1-research-slow-search`;
+    await page.getByRole('button', { name: 'Start development' }).click();
     await page.getByTestId('start-development').getByRole('button', { name: `Create branch ${branch}` }).click();
     await expect(page.getByText(`Branch ${branch} is ready on cognecto/cortex.`).first()).toBeVisible();
     expect(bitbucket.branches).toContain(`cognecto/cortex ${branch} from hash-master`);
     // Its one repository has the branch now, so there is nothing more to start.
     await expect(page.getByTestId('start-development')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     const made = page.getByTestId('task-branch');
     await expect(made.getByRole('link', { name: branch })).toHaveAttribute('href', `https://bitbucket.org/cognecto/cortex/branch/${branch}`);
     await expect(made.getByText(`git fetch origin && git switch ${branch}`)).toBeVisible();
@@ -88,9 +92,12 @@ test('a task moves into its project and starts its branch, once its holder has w
     await expect(page.getByRole('list', { name: 'Pull requests' }).getByRole('link', { name: `${oldKey} Faster search index` })).toBeVisible();
 
     // And its history tells the story.
+    await page.getByRole('tab', { name: /^History/ }).click();
     await expect(page.getByText(`moved it to ${projectName} as ${key}-1, was ${oldKey}`)).toBeVisible();
     await page.screenshot({ path: 'test-results/task-branch.png', fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    // On a phone the details fold to status, assignee and due date.
+    await page.getByRole('button', { name: /^All details/ }).click();
     await page.getByTestId('task-branch').scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'test-results/task-branch-phone.png' });
   } finally {

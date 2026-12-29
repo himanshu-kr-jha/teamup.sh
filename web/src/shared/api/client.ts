@@ -692,8 +692,10 @@ export const tasksApi = {
       description: string;
       status: string;
       priority: string;
+      taskType: string;
       assigneeId: string;
-      dueDate: string;
+      /** null removes it. */
+      dueDate: string | null;
       storyPoints: number;
       /** What it is blocked on, when it is or is being made blocked. */
       blockedOn: BlockedOnInput;

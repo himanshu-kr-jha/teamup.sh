@@ -115,6 +115,7 @@ test.describe('blocked on', () => {
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
     await expect(panel).toContainText('Keys promised for Monday');
+    await page.getByRole('tab', { name: /^History/ }).click();
     await expect(page.getByText(/changed what it is blocked on/)).toBeVisible();
   });
 

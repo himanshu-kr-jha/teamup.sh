@@ -77,8 +77,9 @@ test.describe('Markdown in tasks', () => {
     const page = olivia.page;
     await page.goto(`/tasks/${task.id}`);
     await page.getByRole('button', { name: 'Task actions' }).click();
-    await page.getByRole('menuitem', { name: /^Edit/ }).click();
+    await page.getByRole('menuitem', { name: /^Edit description/ }).click();
     const box = page.getByRole('textbox', { name: 'Description' });
+    await expect(box).toBeFocused();
     await expect(box).toHaveValue('**bold** start');
     await box.fill('# Heading\n\n- [x] done\n- [ ] not yet');
     const preview = page.getByTestId('markdown-preview');
