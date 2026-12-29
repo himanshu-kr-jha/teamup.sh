@@ -39,12 +39,12 @@ type idleConn struct {
 }
 
 func (c *idleConn) Read(b []byte) (int, error) {
-	_ = c.Conn.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
+	_ = c.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
 	return c.Conn.Read(b)
 }
 
 func (c *idleConn) Write(b []byte) (int, error) {
-	_ = c.Conn.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
+	_ = c.SetDeadline(time.Now().Add(time.Duration(c.idle.Load())))
 	return c.Conn.Write(b)
 }
 
