@@ -219,22 +219,52 @@ export const test = base.extend<{
 
 export { expect };
 
-/** Opens /tasks on a tab and waits until the tab strip is drawn. */
+const REPORT_TABS = ['overview', 'person', 'scrum', 'history', 'contribution'];
+const OLD_SCOPES: Record<string, string> = { all: 'all', team: 'team', mine: 'mine' };
+
+/**
+ * Opens the task board, or a report, and waits until it is drawn. Takes the
+ * addresses from before the reports had their own page: ?tab=scrum opens
+ * /tasks/reports?tab=scrum, and ?tab=board (which showed every task) the board
+ * on Everything, or on the view its old scope names.
+ */
 export async function openTasks(page: Page, query = '') {
-  await page.goto(`/tasks${query}`);
-  await expect(page.getByRole('tablist', { name: 'Task views' })).toBeVisible();
+  const params = new URLSearchParams(query);
+  const tab = params.get('tab');
+  if (tab && REPORT_TABS.includes(tab)) {
+    await page.goto(`/tasks/reports?${params}`);
+    await expect(page.getByRole('heading', { name: 'Reports' }).or(page.getByRole('tablist', { name: 'Reports' }))).toBeVisible();
+    return;
+  }
+  if (tab === 'board') {
+    params.delete('tab');
+    const scope = params.get('scope');
+    params.delete('scope');
+    if (!params.has('view')) params.set('view', OLD_SCOPES[scope ?? 'all'] ?? 'all');
+  }
+  const rest = params.toString();
+  await page.goto(`/tasks${rest ? `?${rest}` : ''}`);
+  await expect(page.getByRole('tablist', { name: 'Views' })).toBeVisible();
 }
 
+/** The report tabs, Overview to Contribution. */
 export function tabNames(page: Page) {
-  return page.getByRole('tablist', { name: 'Task views' }).getByRole('tab');
+  return page.getByRole('tablist', { name: 'Reports' }).getByRole('tab');
 }
 
-/** The five tiles at the top of a view, by label. */
+/** The five tiles at the top of a report, by what they count. Named in the board's words. */
 export async function tileCounts(page: Page): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
-  for (const label of ['Pending', 'Ongoing', 'Blocked', 'Overdue', 'Completed']) {
+  const tiles: [string, string][] = [
+    ['pending', 'To Do'],
+    ['ongoing', 'In Progress'],
+    ['blocked', 'Blocked'],
+    ['overdue', 'Overdue'],
+    ['completed', 'Done'],
+  ];
+  for (const [key, label] of tiles) {
     const value = page.locator('dl > div', { has: page.getByText(label, { exact: true }) }).first().locator('dd');
-    out[label.toLowerCase()] = Number(await value.innerText());
+    out[key] = Number(await value.innerText());
   }
   return out;
 }

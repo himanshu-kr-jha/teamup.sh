@@ -10,6 +10,7 @@ import { orgApi, projectsApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useDebounced } from '@/shared/hooks/useDebounced';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
 import { useShortcut, overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
@@ -432,6 +433,9 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
   // ---- Phone: one column at a time ---------------------------------------
 
+  // One layout in the page at a time, so every card is there once: for the
+  // keys, for screen readers, and for the work of drawing them.
+  const wide = useMediaQuery('(min-width: 768px)');
   const [phoneColumn, setPhoneColumn] = useState<string>('todo');
   const phoneStatus = filter.status !== 'all' ? filter.status : phoneColumn;
   const onPhone = columnOf(board, phoneStatus);
@@ -613,9 +617,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           ))}
         </div>
         {/* A phone has no room for the views in the toolbar, so they lead here. */}
-        <div className="min-w-0 flex-1 md:hidden">
-          {viewsBar}
-        </div>
+        {!wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button asChild variant="outline" size="icon" className="shrink-0 lg:hidden" aria-label="Projects">
             <Link to="/projects">
@@ -645,9 +647,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
       {/* Views, search, Filter and Display; then what is filtered, as chips. */}
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-6">
         <div className="flex items-center gap-2">
-          <div className="hidden min-w-0 flex-1 md:block">
-            {viewsBar}
-          </div>
+          {wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
           <div className="relative min-w-0 flex-1 md:w-56 md:flex-none">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
@@ -709,39 +709,43 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         }}
       >
         {/* Phone: one column at a time, picked here. */}
-        <div
-          data-no-autoscroll="true"
-          className={cn('flex shrink-0 gap-1 border-b border-border px-3 py-2 md:hidden', dragging ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide')}
-        >
-          {STATUSES.map((column) => (
-            <DropColumn
-              as="button"
-              surface="phone"
-              status={column.id}
-              key={column.id}
-              onClick={() => {
-                setPhoneColumn(column.id);
-                if (filter.status !== 'all' && filter.status !== column.id) setFilter({ ...filter, status: 'all' });
-              }}
-              aria-pressed={phoneStatus === column.id}
-              overClassName="ring-2 ring-primary ring-offset-1 ring-offset-background scale-105"
-              className={cn(
-                'flex shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all',
-                dragging ? 'min-h-[2.75rem]' : 'min-h-[2.25rem]',
-                phoneStatus === column.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
-                dragging && dragging.status !== column.id && phoneStatus !== column.id && 'border border-dashed border-primary/60 bg-primary/5 text-foreground'
-              )}
-            >
-              {column.title}
-              <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
-                {countIn(column.id)}
-              </span>
-            </DropColumn>
-          ))}
-        </div>
-        <p className={cn('shrink-0 px-3 pt-2 text-xs text-muted-foreground md:hidden', !dragging && 'hidden')} aria-hidden="true">
-          Drop it on a column above to move it.
-        </p>
+        {!wide && (
+          <div
+            data-no-autoscroll="true"
+            className={cn('flex shrink-0 gap-1 border-b border-border px-3 py-2', dragging ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide')}
+          >
+            {STATUSES.map((column) => (
+              <DropColumn
+                as="button"
+                surface="phone"
+                status={column.id}
+                key={column.id}
+                onClick={() => {
+                  setPhoneColumn(column.id);
+                  if (filter.status !== 'all' && filter.status !== column.id) setFilter({ ...filter, status: 'all' });
+                }}
+                aria-pressed={phoneStatus === column.id}
+                overClassName="ring-2 ring-primary ring-offset-1 ring-offset-background scale-105"
+                className={cn(
+                  'flex shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-all',
+                  dragging ? 'min-h-[2.75rem]' : 'min-h-[2.25rem]',
+                  phoneStatus === column.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                  dragging && dragging.status !== column.id && phoneStatus !== column.id && 'border border-dashed border-primary/60 bg-primary/5 text-foreground'
+                )}
+              >
+                {column.title}
+                <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
+                  {countIn(column.id)}
+                </span>
+              </DropColumn>
+            ))}
+          </div>
+        )}
+        {!wide && dragging && (
+          <p className="shrink-0 px-3 pt-2 text-xs text-muted-foreground" aria-hidden="true">
+            Drop it on a column above to move it.
+          </p>
+        )}
 
         <div
           ref={boardRef}
@@ -776,24 +780,23 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 </p>
               )}
 
-              {/* Phone */}
-              <div className="space-y-2 md:hidden">
-                {onPhone.length === 0 ? (
-                  <p className="py-12 text-center text-sm text-muted-foreground">Nothing in {statusTitle(phoneStatus).toLowerCase()}.</p>
-                ) : (
-                  ordered(onPhone).map(({ task, after }) => (
-                    <Fragment key={task.id}>
-                      {after && <EveryoneElse />}
-                      {card(task, phoneStatus, 'phone')}
-                    </Fragment>
-                  ))
-                )}
-                {remainingIn(board, phoneStatus) > 0 && (
-                  <ShowMore left={remainingIn(board, phoneStatus)} busy={loadingMore === phoneStatus} onClick={() => more(phoneStatus)} label={statusTitle(phoneStatus)} />
-                )}
-              </div>
-
-              {display.layout === 'board' ? (
+              {!wide ? (
+                <div className="space-y-2">
+                  {onPhone.length === 0 ? (
+                    <p className="py-12 text-center text-sm text-muted-foreground">Nothing in {statusTitle(phoneStatus).toLowerCase()}.</p>
+                  ) : (
+                    ordered(onPhone).map(({ task, after }) => (
+                      <Fragment key={task.id}>
+                        {after && <EveryoneElse />}
+                        {card(task, phoneStatus, 'phone')}
+                      </Fragment>
+                    ))
+                  )}
+                  {remainingIn(board, phoneStatus) > 0 && (
+                    <ShowMore left={remainingIn(board, phoneStatus)} busy={loadingMore === phoneStatus} onClick={() => more(phoneStatus)} label={statusTitle(phoneStatus)} />
+                  )}
+                </div>
+              ) : display.layout === 'board' ? (
                 <BoardColumns
                   groups={groups}
                   dragging={!!dragging}

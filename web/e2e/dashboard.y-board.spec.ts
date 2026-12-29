@@ -19,10 +19,11 @@ const letters = (n: number) =>
 const KEY_A = `Q${letters(stamp % 1_000_000)}`;
 const KEY_B = `W${letters(stamp % 1_000_000)}`;
 const T = {
-  inA: `In project A ${stamp}`,
-  inAHigh: `High in project A ${stamp}`,
-  inB: `In project B ${stamp}`,
-  none: `In no project ${stamp}`,
+  // No title is a part of another: a card is found by the text it holds.
+  inA: `Alpha low ${stamp}`,
+  inAHigh: `Alpha high ${stamp}`,
+  inB: `Beta work ${stamp}`,
+  none: `Projectless ${stamp}`,
   aliceOwn: `Alice's own ${stamp}`,
 };
 const projectIds: Record<string, string> = {};
@@ -156,7 +157,7 @@ test.describe('the project filter', () => {
     await expect(view(page, /^Everything/)).toHaveAttribute('aria-selected', 'true');
     await expect(chips(page)).toHaveText([new RegExp(`Project:\\s*${KEY_A}`)]);
     await expect(card(page, T.inAHigh)).toBeVisible();
-    await expect(page.getByText(/Showing Everything/)).toBeVisible();
+    await expect(page.getByText(/Showing Everything/).first()).toBeVisible();
   });
 });
 
@@ -219,10 +220,11 @@ test.describe('reports', () => {
   test('the scrum narrows to one project, in the board’s words', async ({ as }) => {
     const { page } = await as('mia');
     await page.goto(`/tasks/reports?tab=scrum&projects=${KEY_A}`);
-    await expect(page.getByText(T.inA)).toBeVisible();
-    await expect(page.getByText(T.inAHigh)).toBeVisible();
-    await expect(page.getByText(T.inB)).toHaveCount(0);
-    await expect(page.getByText(T.none)).toHaveCount(0);
+    const shown = (text: string) => page.getByText(text).filter({ visible: true });
+    await expect(shown(T.inA)).toHaveCount(1);
+    await expect(shown(T.inAHigh)).toHaveCount(1);
+    await expect(shown(T.inB)).toHaveCount(0);
+    await expect(shown(T.none)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toBeDisabled();
     await expect(page.getByText(/in progress/).first()).toBeVisible();
     await expect(page.getByText(/ongoing|pending/)).toHaveCount(0);
@@ -247,11 +249,12 @@ test.describe('the board’s keys', () => {
 
     await page.keyboard.press('f');
     await expect(page.getByRole('menu', { name: 'Filter by' })).toBeVisible();
-    // Not while a menu is open: J here is the menu's.
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Filter by' })).toHaveCount(0);
     await page.keyboard.press('Shift+V');
     await expect(page.getByRole('dialog', { name: 'Display options' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Display options' })).toHaveCount(0);
 
     await page.keyboard.press('j');
     const focused = page.locator('[data-board-item]:focus');

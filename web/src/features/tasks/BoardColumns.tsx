@@ -94,7 +94,7 @@ export function BoardColumns<T extends { id: string }>({
   );
 
   return (
-    <div className="relative hidden h-full min-h-0 md:block">
+    <div className="relative h-full min-h-0">
       <div ref={setRow} className="flex h-full min-h-0 gap-3 overflow-x-auto pb-2" data-testid="board-columns">
         {groups.map((group) => {
           const empty = group.total === 0 && group.items.length === 0;

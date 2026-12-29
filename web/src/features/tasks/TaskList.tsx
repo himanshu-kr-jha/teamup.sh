@@ -37,10 +37,10 @@ export function TaskList({
 }) {
   const has = (f: string) => display.fields.includes(f as never);
   const shownGroups = groups.filter((g) => g.total > 0 || g.items.length > 0);
-  if (shownGroups.length === 0) return <p className="hidden py-12 text-center text-sm text-muted-foreground md:block">No tasks to show.</p>;
+  if (shownGroups.length === 0) return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
 
   return (
-    <div className="hidden space-y-5 md:block" data-testid="task-list">
+    <div className="space-y-5" data-testid="task-list">
       {shownGroups.map((group) => (
         <section key={group.id} aria-label={group.title}>
           <h2 className="mb-1 flex items-center gap-2 px-1 text-sm font-medium">
