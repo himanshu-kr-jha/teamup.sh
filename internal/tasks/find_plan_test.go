@@ -15,8 +15,8 @@ import (
 
 // Task search matched every typed word with ILIKE '%word%' and no index could
 // answer that, so the Blocked-on picker, the top-bar search and the board's
-// search box each read every task of the organization: about 0.4 s at 140,000
-// tasks. Migration 0084 adds trigram indexes on title and key.
+// search box each read every task of the organization: about 0.27 s at
+// 700,000 tasks on two cores. Migration 0084 adds trigram indexes on title and key.
 //
 // Each search below is asked under both of Postgres's plan choices, the one
 // worked out for this word and the cached generic one, because pgx prepares
@@ -51,7 +51,7 @@ func TestTaskSearchReadsOnlyItsMatches(t *testing.T) {
 
 // A word under three letters holds no trigram, so a trigram index can only
 // hand back every task it holds. A plan made for another word took the index
-// for "de" anyway: 1.7 s instead of 0.4 s on 200,000 tasks. A short word must
+// for "de" anyway: 1.2 s instead of 0.3 s on 1,000,000 tasks. A short word must
 // never be looked up in one.
 func TestAShortSearchWordNeverReadsTheTrigramIndexes(t *testing.T) {
 	_, pool := newService(t)

@@ -2038,8 +2038,8 @@ func (s *Service) NotifyAddedToTask(ctx context.Context, orgID, taskID, userID, 
 // so such an index could only hand back every task of the organization,
 // slower than reading them. Postgres knows that when it plans for the word
 // itself, but a statement pgx has prepared may run on a plan made for any
-// word, and that plan took the index for "de" too: 1.7 s instead of 0.4 s on
-// 200,000 tasks. So a short word is matched by strpos on lower(), which no
+// word, and that plan took the index for "de" too: 1.2 s instead of 0.3 s on
+// 1,000,000 tasks. So a short word is matched by strpos on lower(), which no
 // index answers and which means the same: ILIKE in a UTF-8 database lowers
 // both sides and compares them.
 func matchWord(word string, args *[]any) string {

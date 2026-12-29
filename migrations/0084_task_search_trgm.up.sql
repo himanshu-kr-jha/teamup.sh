@@ -4,7 +4,7 @@
 -- match every typed word with ILIKE '%word%' against a task's title or key
 -- (filterWhere in internal/tasks). No index could answer that, so each search
 -- read every task of the organization and tested the words on each: about
--- 0.4 s at 140,000 tasks in one organization, growing with every task ever
+-- 0.27 s at 700,000 tasks in one organization on two cores, growing with every task ever
 -- filed, finished ones included.
 --
 -- A trigram index answers ILIKE '%word%' for a word of three letters or digits
@@ -24,7 +24,7 @@
 --
 -- Built under a lock rather than CONCURRENTLY, because golang-migrate runs each
 -- migration in a transaction; at a few thousand tasks that takes well under a
--- second. A deployment with millions of tasks should build them concurrently
+-- second, and at a million about 6 s on two cores. A deployment with millions of tasks should build them concurrently
 -- by hand first; IF NOT EXISTS then makes this a no-op.
 CREATE INDEX IF NOT EXISTS idx_tasks_title_trgm
     ON tasks USING GIN (org_id, title gin_trgm_ops)
