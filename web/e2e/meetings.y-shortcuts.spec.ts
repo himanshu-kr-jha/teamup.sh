@@ -217,7 +217,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/tasks\/[0-9a-f-]+$/);
     await expect(page.getByRole('heading', { name: TASKS.patCerts })).toBeVisible();
 
-    // On the task: S opens the status, E edits, M writes a comment.
+    // On the task: S opens the status, E edits the description, M writes a comment.
     await blur(page);
     await page.keyboard.press('s');
     await expect(page.getByRole('listbox')).toBeVisible();
@@ -228,10 +228,10 @@ test.describe('keyboard shortcuts', () => {
     await expect(page.getByRole('listbox')).toBeHidden();
     await blur(page);
     await page.keyboard.press('e');
-    const title = page.getByRole('main').locator('input.text-2xl');
-    await expect(title).toBeFocused();
-    await expect(title).toHaveValue(TASKS.patCerts);
+    const description = page.getByRole('textbox', { name: 'Description' });
+    await expect(description).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(description).toHaveCount(0);
     await expect(page.getByRole('heading', { name: TASKS.patCerts })).toBeVisible();
     await blur(page);
     await page.keyboard.press('m');

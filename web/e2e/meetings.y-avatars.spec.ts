@@ -43,7 +43,11 @@ test('a profile picture shows wherever its person does', async ({ as }) => {
 
     // A task: who it is assigned to, and her comment.
     await page.goto(`/tasks/${task.id}`);
-    await showsPicture(page.getByText('Assignee', { exact: true }).first().locator('xpath=ancestor::div[contains(@class, "rounded")][1]'));
+    // Inside the button that reassigns it, so not an image of its own to a
+    // screen reader (the button says who); still drawn for the eye.
+    const assignee = page.getByTestId('prop-assignee').locator(`img[alt="${PEOPLE.alice.name}'s picture"]`);
+    await expect(assignee).toBeVisible();
+    await expect.poll(() => assignee.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
     await showsPicture(page.locator('li', { hasText: `on it ${stamp}` }));
     await page.screenshot({ path: 'test-results/avatars-task.png', fullPage: true });
 

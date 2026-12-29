@@ -29,7 +29,11 @@ export type ShortcutId =
   | 'task.edit'
   | 'task.assign'
   | 'task.status'
+  | 'task.priority'
+  | 'task.due'
+  | 'task.labels'
   | 'task.comment'
+  | 'task.peek'
   | 'chat.previous'
   | 'chat.next'
   | 'chat.nextUnread'
@@ -70,11 +74,15 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'call.hand', section: 'In a call', label: 'Raise or lower your hand', keys: ['mod+shift+h'] },
   { id: 'call.talk', section: 'In a call', label: 'Hold to talk while muted', keys: ['space'] },
 
-  { id: 'task.new', section: 'Tasks', label: 'New task', keys: ['c'] },
-  { id: 'task.edit', section: 'Tasks', label: 'Edit the task', keys: ['e'] },
-  { id: 'task.assign', section: 'Tasks', label: 'Assign the task to me', keys: ['a'] },
+  { id: 'task.new', section: 'Tasks', label: 'New task, on the board', keys: ['c'] },
+  { id: 'task.peek', section: 'Tasks', label: 'Quick look at the task a card is on', keys: ['space'] },
   { id: 'task.status', section: 'Tasks', label: 'Change the status', keys: ['s'] },
-  { id: 'task.comment', section: 'Tasks', label: 'Write a comment', keys: ['m'] },
+  { id: 'task.priority', section: 'Tasks', label: 'Change the priority', keys: ['p'] },
+  { id: 'task.assign', section: 'Tasks', label: 'Change who it is assigned to', keys: ['a'] },
+  { id: 'task.due', section: 'Tasks', label: 'Change the due date', keys: ['d'] },
+  { id: 'task.labels', section: 'Tasks', label: 'Add a label', keys: ['l'] },
+  { id: 'task.comment', section: 'Tasks', label: 'Write a comment', keys: ['c', 'm'] },
+  { id: 'task.edit', section: 'Tasks', label: 'Edit the description', keys: ['e'] },
 
   { id: 'chat.previous', section: 'Chat', label: 'Previous conversation', keys: ['alt+arrowup'] },
   { id: 'chat.next', section: 'Chat', label: 'Next conversation', keys: ['alt+arrowdown'] },
@@ -90,7 +98,7 @@ export const SECTIONS: { name: ShortcutSection; note?: string }[] = [
   { name: 'Anywhere' },
   { name: 'Go to', note: 'Press G, then the letter.' },
   { name: 'In a call', note: 'While a call is open, here or in its corner window.' },
-  { name: 'Tasks', note: 'New task on the task pages; the rest on a task.' },
+  { name: 'Tasks', note: 'New task and quick look on the board; the rest on a task and in its quick look, where Esc closes it.' },
   { name: 'Chat' },
   { name: 'Drive', note: 'On a file or folder in Drive.' },
 ];

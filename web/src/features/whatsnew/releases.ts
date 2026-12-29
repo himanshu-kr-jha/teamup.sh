@@ -26,6 +26,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-29-taskpage',
+    date: '2026-12-29',
+    title: 'A calmer task page, and a quick look from the board',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'The task page in two columns',
+        body: 'A task now reads like a document: its title, description and conversation on the left, and its status, priority, assignee, due date, labels, project, followers and code in one compact panel on the right, each changed where it is shown. A blocked task says what it is waiting for in red at the very top. Comments and history are tabs with their counts, Comments first, and All shows both together.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'What can wait is folded',
+        body: 'An empty field is a small + Add link instead of an empty box. A long description shows its first lines with Show more, a run of changes by one person is one line in History that opens to each, and every fold says how much it holds. On a phone the panel shows status, assignee and due date, with All details for the rest.',
+      },
+      {
+        area: 'tasks',
+        title: 'Quick look, and keys for a task',
+        body: 'Press Space on a card on the board, or choose Quick look in its menu, to open the task beside the board without leaving it; what you change there changes on the board at once, and Esc closes it. On a task or in a quick look, S changes the status, P the priority, A the assignee, D the due date, L adds a label, C writes a comment and E edits the description. Press ? for the list.',
+        link: '/tasks?tab=board',
+      },
+    ],
+  },
+  {
     id: '2026-12-28-search',
     date: '2026-12-28',
     title: 'Search finds people, a chat with yourself, and formatted tasks',

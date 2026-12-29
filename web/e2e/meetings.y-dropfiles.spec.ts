@@ -123,10 +123,10 @@ test("files dropped on a task's comments open the comment box and are attached t
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveCount(0);
 
     const data = await transfer(page, [picture('site-photo.png')]);
-    await dragOnto(comments.getByText('Comments', { exact: true }), data);
+    await dragOnto(comments.getByRole('tab', { name: /^Comments/ }), data);
     const overlay = page.getByTestId('task-comment-drop');
     await expect(overlay).toHaveText(new RegExp(`^Drop to attach to your comment on ${task.key ?? 'this task'}$`));
-    await dropOnto(comments.getByText('Comments', { exact: true }), data);
+    await dropOnto(comments.getByRole('tab', { name: /^Comments/ }), data);
     await expect(overlay).toHaveCount(0);
 
     const box = page.getByRole('textbox', { name: 'Comment' });

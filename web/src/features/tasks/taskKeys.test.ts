@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { splitTaskKeys } from '@/features/chat/MentionUI';
 import { suggestKey } from '@/features/admin/ProjectsTab';
-import { branchFor } from './DevelopmentCard';
+import { branchFor } from './development';
 
 describe('task keys in text', () => {
   const known = new Set(['TASK', 'PHO']);
