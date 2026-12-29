@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/ratelimit"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -57,6 +58,9 @@ type Import struct {
 	CatchUpUntil  *time.Time `json:"catchUpUntil,omitempty"`
 	// Mine is whether it is the caller's own mailbox (who sees problems).
 	Mine bool `json:"mine"`
+	// FreeBytes, on a dry run, is how much more the mailbox may hold; absent
+	// when it has no limit.
+	FreeBytes *int64 `json:"freeBytes,omitempty"`
 	// Folders are its source folders with their counts (GET one only).
 	Folders []FolderReport `json:"folders,omitempty"`
 
@@ -94,6 +98,16 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 		return nil, err
 	}
 	req.Address = strings.TrimSpace(req.Address)
+	// Every start signs in, so it is a password check: limited per person
+	// and per old address, dry runs included.
+	if s.limiter != nil {
+		if ok, _ := s.limiter.Allow(ctx, "mail.import.start", callerID.String(), startLimit); !ok {
+			return nil, apperrors.New(apperrors.CodeRateLimited, SentenceStartLimited)
+		}
+		if ok, _ := s.limiter.Allow(ctx, "mail.import.address", windowKey(req.Address), startLimit); !ok {
+			return nil, apperrors.New(apperrors.CodeRateLimited, SentenceStartLimited)
+		}
+	}
 	var count int
 	var size int64
 	switch req.Source {
@@ -108,8 +122,17 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 		return nil, err
 	}
 	if req.DryRun {
-		return &Import{MailboxID: target.ID, Source: req.Source, SourceAddress: req.Address, Host: req.Host, Port: req.Port,
-			Options: req.Options, EstimateCount: count, EstimateBytes: size, CreatedAt: s.Now(), Mine: target.UserID == callerID}, nil
+		// Who signed in to which old address is kept, as a start is.
+		if err := audit.Write(ctx, s.db, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_counted", ResourceType: "mail",
+			New: map[string]any{"mailboxId": target.ID, "source": req.Source, "sourceAddress": req.Address, "host": req.Host}}); err != nil {
+			return nil, err
+		}
+		im := &Import{MailboxID: target.ID, Source: req.Source, SourceAddress: req.Address, Host: req.Host, Port: req.Port,
+			Options: req.Options, EstimateCount: count, EstimateBytes: size, CreatedAt: s.Now(), Mine: target.UserID == callerID}
+		if im.FreeBytes, err = s.freeBytes(ctx, orgID, target.UserID); err != nil {
+			return nil, err
+		}
+		return im, nil
 	}
 	sealed, err := s.secrets.Seal(secret{Password: req.Password})
 	if err != nil {
@@ -144,6 +167,23 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	}
 	s.nudge()
 	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// startLimit is how many sign-ins the start screen makes in an hour, per
+// person and per old address.
+var startLimit = ratelimit.Limit{N: 10, Per: time.Hour}
+
+// freeBytes is how much more a person may store, nil for no limit.
+func (s *Service) freeBytes(ctx context.Context, orgID, userID uuid.UUID) (*int64, error) {
+	if s.room == nil {
+		return nil, nil
+	}
+	me, err := s.room.Me(ctx, orgID, userID)
+	if err != nil || me.QuotaBytes == nil {
+		return nil, err
+	}
+	free := max(*me.QuotaBytes-me.UsedBytes, 0)
+	return &free, nil
 }
 
 // refusal turns a connection's failure into the 400 the start screen shows.
@@ -315,6 +355,9 @@ func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage 
 	var sealed []byte
 	if im.Source == SourceGmailPassword {
 		password = gmailPassword(password)
+		if !gmPlain(password) {
+			return nil, bad(SentenceBadCharacters)
+		}
 	}
 	if password != "" {
 		var err error
@@ -399,8 +442,15 @@ func (s *Service) startGmail(ctx context.Context, req *StartRequest) (int, int64
 		return 0, 0, bad("Type the old Gmail address, such as name@gmail.com.")
 	case req.Password == "":
 		return 0, 0, bad("Type the app password Google made for you.")
+	case !gmPlain(req.Address) || !gmPlain(req.Password):
+		// Both go into the LOGIN line itself.
+		return 0, 0, bad(SentenceBadCharacters)
 	}
 	c, err := s.dialGmail(ctx, req.Address, req.Password)
+	var no *gmNo
+	if errors.As(err, &no) && no.limitAnswer() {
+		return 0, 0, bad(SentenceGoogleLimitUsed)
+	}
 	if err != nil {
 		return 0, 0, refusal(err)
 	}

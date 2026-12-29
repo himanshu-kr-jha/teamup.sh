@@ -203,9 +203,13 @@ func (s *Service) runGmail(ctx context.Context, r *run) error {
 	if err := s.secrets.Open(r.sealed, &sec); err != nil || sec.Password == "" {
 		return &sourceError{state: StateNeedsYou, sentence: SentenceGmailRefused}
 	}
+	// An account whose window is used up is not signed in to at all.
+	if err := s.gmailBudget(ctx, r); err != nil {
+		return err
+	}
 	c, err := s.dialGmail(ctx, r.address, sec.Password)
 	if err != nil {
-		return err
+		return s.gmailFailure(ctx, r, err)
 	}
 	defer c.close()
 	src, err := c.plan(r.options)
@@ -245,7 +249,19 @@ func (s *Service) gmailFailure(ctx context.Context, r *run, err error) error {
 	return &sourceError{state: StatePaused, sentence: SentenceGoogleLimit(until), resumeAt: &until}
 }
 
-func windowKey(address string) string { return strings.ToLower(strings.TrimSpace(address)) }
+// windowKey is the Google account an address names, so that two spellings of
+// one account share its window: Gmail ignores dots and a +tag in its own
+// addresses, and googlemail.com is gmail.com. A Workspace address is kept as
+// it is written, lower case.
+func windowKey(address string) string {
+	a := strings.ToLower(strings.TrimSpace(address))
+	local, domain, ok := strings.Cut(a, "@")
+	if !ok || (domain != "gmail.com" && domain != "googlemail.com") {
+		return a
+	}
+	local, _, _ = strings.Cut(local, "+")
+	return strings.ReplaceAll(local, ".", "") + "@gmail.com"
+}
 
 func (s *Service) gmailLimit() int64 {
 	if s.GmailDailyBytes > 0 {
@@ -317,6 +333,12 @@ func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folder
 		return nil
 	}
 	hi := sel.next - 1
+	if sel.next <= 0 {
+		// No UIDNEXT: the highest UID past the cursor says how far to read.
+		if hi, err = c.highestUID(last + 1); err != nil {
+			return err
+		}
+	}
 	if hi < last+1 {
 		return nil
 	}
@@ -345,6 +367,41 @@ func (s *Service) readGmailFolder(ctx context.Context, r *run, c *gmConn, folder
 	return nil
 }
 
+// highestUID is the highest UID in the folder from from on, or from-1 when
+// there is none ("n:*" answers the last message even below n).
+func (c *gmConn) highestUID(from int64) (int64, error) {
+	hi := from - 1
+	err := c.fetch(strconv.FormatInt(from, 10)+":*", "UID", func(m gmMessage) error {
+		hi = max(hi, m.uid)
+		return nil
+	})
+	return hi, err
+}
+
+// gmailFetchTries is how often a message Gmail will not serve is asked for
+// before it is listed as unreadable and the import goes past it.
+const gmailFetchTries = 3
+
+// gmailBody reads one message's body. unservable is Gmail answering no
+// message, or refusing it other than for its limit, on every try.
+func (c *gmConn) gmailBody(uid string) (m gmMessage, unservable bool, err error) {
+	for range gmailFetchTries {
+		var got *gmMessage
+		err = c.fetch(uid, "UID BODY.PEEK[]", func(b gmMessage) error { got = &b; return nil })
+		var no *gmNo
+		switch {
+		case errors.As(err, &no) && !no.limitAnswer():
+			continue
+		case err != nil:
+			return gmMessage{}, false, err
+		case got == nil || (got.body == nil && got.over == 0):
+			continue
+		}
+		return *got, false, nil
+	}
+	return gmMessage{}, true, nil
+}
+
 // writeGmail reads one message's body and writes it.
 func (s *Service) writeGmail(ctx context.Context, r *run, c *gmConn, folders *gmailFolders, row string, meta gmMessage, fixed *placement) error {
 	p := gmailPlace(meta.labels)
@@ -365,26 +422,30 @@ func (s *Service) writeGmail(ctx context.Context, r *run, c *gmConn, folders *gm
 		if err := s.gmailBudget(ctx, r); err != nil {
 			return err
 		}
-		var raw []byte
-		if err := c.fetch(uid, "UID BODY.PEEK[]", func(b gmMessage) error { raw = b.body; return nil }); err != nil {
+		b, unservable, err := c.gmailBody(uid)
+		if err != nil {
 			return err
 		}
-		if raw == nil {
-			return errors.New("mailimport: Gmail did not send the message")
-		}
-		if err := s.gmailSpend(ctx, r, int64(len(raw))); err != nil {
+		read := int64(len(b.body)) + b.over
+		if err := s.gmailSpend(ctx, r, read); err != nil {
 			return err
 		}
-		m.raw, m.size = raw, int64(len(raw))
-		if m.size > MaxMessageBytes {
-			m.raw = nil
+		switch {
+		case unservable:
+			m.unreadable = true
+		case b.over > 0 || read > MaxMessageBytes:
+			// Larger than Gmail said: not kept, listed as too large.
+			m.size = read
+		default:
+			m.raw, m.size = b.body, read
 		}
-	} else {
+	}
+	if m.raw == nil {
 		// Listed for the person with its subject, read from the header alone.
 		if err := c.fetch(uid, "UID BODY.PEEK[HEADER.FIELDS (SUBJECT)]", func(b gmMessage) error {
 			m.subject = subjectOf(b.header)
 			return nil
-		}); err != nil {
+		}); err != nil && !m.unreadable {
 			return err
 		}
 	}
