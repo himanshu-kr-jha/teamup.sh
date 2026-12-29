@@ -209,29 +209,41 @@ func TestACallInviteIsScopedToTheCallersOrganization(t *testing.T) {
 	tests := []struct {
 		name string
 		// invitees is built per-run from the seeded ids.
-		invitees func(mine, theirs, self string) []string
+		invitees func(mine, theirs, self, gone string) []string
 		// refused says the whole invite is turned down: no call, and nobody
 		// rung.
 		refused bool
 	}{
 		{
 			name:     "somebody in your own organization",
-			invitees: func(mine, _, _ string) []string { return []string{mine} },
+			invitees: func(mine, _, _, _ string) []string { return []string{mine} },
 		},
 		{
 			name:     "somebody in another organization",
-			invitees: func(_, theirs, _ string) []string { return []string{theirs} },
+			invitees: func(_, theirs, _, _ string) []string { return []string{theirs} },
 			refused:  true,
 		},
 		{
 			name:     "a mix of both",
-			invitees: func(mine, theirs, _ string) []string { return []string{mine, theirs} },
+			invitees: func(mine, theirs, _, _ string) []string { return []string{mine, theirs} },
 			refused:  true,
 		},
 		{
 			// Nobody calls themselves: a call that would ring nobody.
 			name:     "only the caller",
-			invitees: func(_, _, self string) []string { return []string{self} },
+			invitees: func(_, _, self, _ string) []string { return []string{self} },
+			refused:  true,
+		},
+		{
+			// A call with nobody in it but the caller.
+			name:     "nobody",
+			invitees: func(_, _, _, _ string) []string { return []string{} },
+			refused:  true,
+		},
+		{
+			// Somebody deactivated can answer nothing.
+			name:     "somebody who has left",
+			invitees: func(_, _, _, gone string) []string { return []string{gone} },
 			refused:  true,
 		},
 	}
@@ -243,11 +255,15 @@ func TestACallInviteIsScopedToTheCallersOrganization(t *testing.T) {
 			org := testsupport.SeedOrg(t, pool)
 			outsider := testsupport.SeedOrg(t, pool)
 			mate := testsupport.SeedUser(t, pool, org, "mate@example.test", "member")
+			gone := testsupport.SeedUser(t, pool, org, "gone@example.test", "member")
+			if _, err := pool.Exec(ctx, `UPDATE users SET is_active = false, deleted_at = NOW() WHERE id = $1`, gone); err != nil {
+				t.Fatal(err)
+			}
 
 			broadcaster := newRecordingBroadcaster()
 			svc.SetBroadcaster(broadcaster)
 
-			invitees, err := json.Marshal(tc.invitees(mate.String(), outsider.OwnerID.String(), org.OwnerID.String()))
+			invitees, err := json.Marshal(tc.invitees(mate.String(), outsider.OwnerID.String(), org.OwnerID.String(), gone.String()))
 			if err != nil {
 				t.Fatalf("encode invitees: %v", err)
 			}

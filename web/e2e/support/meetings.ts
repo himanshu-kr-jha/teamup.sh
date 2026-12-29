@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { Api } from './api';
-import { OWNER, PEOPLE, readState, type Person, type PersonKey } from './people';
+import { OWNER, PASSWORD, PEOPLE, readState, type Person, type PersonKey } from './people';
 import type { Session } from './fixtures';
 
 /** The people the specs for meetings add beyond the seed, so a call can reach nine. */
@@ -191,8 +191,17 @@ export async function passPrejoin(page: Page) {
 
 export const leaveCall = (page: Page) => page.getByRole('button', { name: 'Leave the call' }).click();
 
+/**
+ * Somebody to call who never answers: a member who never signs in and is never
+ * on leave. Nobody can start a call with only themselves in it, so a test that
+ * wants a room of its own calls them.
+ */
+export const STANDBY = { key: 'standby', name: 'Quinn Standby', email: 'standby@e2e.test', password: PASSWORD };
+export const standbyId = () => ensureMember(STANDBY);
+
+/** A call by api to the invitees, or to Quinn Standby when nobody is named. */
 export async function createCall(api: Api, title: string, invitees: string[] = []) {
-  return api.post('/calls', { title, callType: 'video', invitees });
+  return api.post('/calls', { title, callType: 'video', invitees: invitees.length ? invitees : [await standbyId()] });
 }
 
 export async function requestStatus(ctx: APIRequestContext, path: string) {

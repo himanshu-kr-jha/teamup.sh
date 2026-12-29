@@ -85,6 +85,19 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2026-12-29-callself',
+    date: '2026-12-29',
+    title: 'Calls always reach somebody',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'No call with only you in it',
+        body: 'A channel with nobody else in it, and a direct message with somebody who has left, no longer show a Call button, as your own chat never did. Start a call waits until you have chosen somebody. If a call still cannot reach anybody, you are told why instead of sitting in an empty call.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
     id: '2026-12-28-search',
     date: '2026-12-28',
     title: 'Search finds people, a chat with yourself, and formatted tasks',

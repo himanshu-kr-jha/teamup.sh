@@ -1515,8 +1515,10 @@ export function ChatPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
-              {/* Nobody to call in your own chat. */}
-              {!isFeedConversation && !isOwnChat && (
+              {/* Nobody to call in your own chat, nor in a conversation with
+                  nobody else in it who could answer: a channel of one, or one
+                  whose other people have left. The server refuses both. */}
+              {!isFeedConversation && !isOwnChat && !activeChannel?.nobodyToCall && (
                 <Button
                   variant="ghost"
                   size="icon"

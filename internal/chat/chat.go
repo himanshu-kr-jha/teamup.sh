@@ -227,8 +227,12 @@ type Channel struct {
 	// counting thread replies, so a list can put the conversations in use
 	// first. Nil before the first one.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// NobodyToCall says the conversation has nobody but the asker in it who
+	// could answer a call, so none is offered: the server refuses one anyway.
+	// Set where conversations are listed; false where unknown.
+	NobodyToCall bool      `json:"nobodyToCall,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 type ChannelMember struct {
@@ -894,7 +898,17 @@ const listChannelsSQL = `
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
 		          LIMIT 1) END,
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
-		       latest.at
+		       latest.at,
+		       -- Nobody else in it who could answer a call: a channel of one,
+		       -- or one whose other people have all been deactivated. A scalar
+		       -- subquery, not NOT EXISTS: an anti-join is free to read every
+		       -- membership in the organization, and this has to stay a lookup
+		       -- per conversation shown (list_channels_plan_test.go).
+		       (SELECT 1 FROM channel_members other
+		          JOIN users ou ON ou.id = other.user_id
+		          WHERE other.channel_id = c.id AND other.user_id <> $2
+		            AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true)
+		          LIMIT 1) IS NULL
 		FROM visible v
 		-- One lookup by id per visible conversation. The LIMIT changes nothing
 		-- (ids are unique) but keeps the planner from turning this into a scan
@@ -937,7 +951,7 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
 			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount,
-			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt); err != nil {
+			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
 		if c.Type == "dm" || c.Type == SelfChannelType {

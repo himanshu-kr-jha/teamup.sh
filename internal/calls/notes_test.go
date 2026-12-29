@@ -186,6 +186,8 @@ func TestWhoeverMakesACallOrStandUpChoosesWhetherNotesAreTaken(t *testing.T) {
 		}
 		return on
 	}
+	// A call is made to somebody: nobody calls only themselves.
+	bob := `"invitees":["` + e.person(t, "Bob Builder", "member").String() + `"]`
 	made := func(body string) string {
 		t.Helper()
 		w := doJSON(t, e.asOwner(t), http.MethodPost, "/api/calls", body)
@@ -196,13 +198,13 @@ func TestWhoeverMakesACallOrStandUpChoosesWhetherNotesAreTaken(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &c)
 		return c.ID
 	}
-	if on := notesOn(made(`{"callType":"video","takeNotes":true}`)); on == nil || !*on {
+	if on := notesOn(made(`{"callType":"video","takeNotes":true,` + bob + `}`)); on == nil || !*on {
 		t.Errorf("turned on when made: %v", on)
 	}
-	if on := notesOn(made(`{"callType":"video","takeNotes":false}`)); on == nil || *on {
+	if on := notesOn(made(`{"callType":"video","takeNotes":false,` + bob + `}`)); on == nil || *on {
 		t.Errorf("turned off when made: %v", on)
 	}
-	if on := notesOn(made(`{"callType":"video"}`)); on != nil {
+	if on := notesOn(made(`{"callType":"video",` + bob + `}`)); on != nil {
 		t.Errorf("not chosen follows the organization's default: %v", *on)
 	}
 	w := doJSON(t, e.asOwner(t), http.MethodGet, "/api/notes-default", "")
