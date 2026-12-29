@@ -66,6 +66,15 @@ type ExportTrailEntry struct {
 	Reason    string      `json:"reason"`
 	At        time.Time   `json:"at"`
 	Downloads []time.Time `json:"downloads"`
+	// Deletions are the times the file was removed, and by whom.
+	Deletions []ExportDeletion `json:"deletions"`
+}
+
+// ExportDeletion is somebody removing an administrator's export file.
+type ExportDeletion struct {
+	ActorID   uuid.UUID `json:"actorId"`
+	ActorName string    `json:"actorName"`
+	At        time.Time `json:"at"`
 }
 
 // exportSource is one account an export reads, and the directory of the zip
