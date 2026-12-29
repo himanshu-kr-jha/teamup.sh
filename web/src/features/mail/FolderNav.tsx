@@ -153,7 +153,7 @@ function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
               }
             >
               <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1 lg:overflow-visible lg:whitespace-normal lg:break-words lg:text-clip">{f.name}</span>
+              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1 lg:line-clamp-3 lg:whitespace-normal lg:break-words">{f.name}</span>
               {f.unread > 0 && (
                 <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums lg:bg-transparent">
                   <span aria-hidden="true">{badgeText(f.unread)}</span>
