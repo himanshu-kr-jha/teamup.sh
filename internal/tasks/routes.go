@@ -59,6 +59,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/scrums/order/tasks/:personId", h.SetScrumTaskOrder)
 	rg.GET("/scrums/:id", h.GetScrum)
 	registerProjectRoutes(rg, h)
+	registerViewRoutes(rg, h)
 }
 
 type caller struct {
