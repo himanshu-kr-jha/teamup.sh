@@ -39,6 +39,16 @@ type fakeStore struct {
 	// chunks is how many reads the largest put took, so a test can see the
 	// export streamed in rather than arriving as one buffer.
 	chunks int
+	// failAfter, when above zero, makes a put fail once it has read that
+	// many bytes, as a bucket that goes away in the middle of an upload.
+	failAfter int
+	// aborted is the incomplete uploads the sweep asked to be cleared.
+	aborted []abortedUploads
+}
+
+type abortedUploads struct {
+	Prefix string
+	Before time.Time
 }
 
 func newFakeStore() *fakeStore { return &fakeStore{objects: map[string][]byte{}} }
@@ -50,6 +60,9 @@ func (s *fakeStore) PutExport(ctx context.Context, key string, body io.Reader) (
 	for {
 		n, err := body.Read(chunk)
 		buf.Write(chunk[:n])
+		if s.failAfter > 0 && buf.Len() >= s.failAfter {
+			return 0, errBucketDown
+		}
 		if n > 0 {
 			reads++
 		}
@@ -84,6 +97,13 @@ func (s *fakeStore) DeleteStored(ctx context.Context, key string) error {
 	defer s.mu.Unlock()
 	delete(s.objects, key)
 	s.removed = append(s.removed, key)
+	return nil
+}
+
+func (s *fakeStore) AbortIncompleteExports(ctx context.Context, prefix string, before time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.aborted = append(s.aborted, abortedUploads{prefix, before})
 	return nil
 }
 
