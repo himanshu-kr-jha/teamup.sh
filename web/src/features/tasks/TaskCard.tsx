@@ -1,0 +1,318 @@
+import { useId, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Calendar, EllipsisVertical, Lock } from 'lucide-react';
+import { previewText } from '@/shared/richText/format';
+import { Button } from '@/shared/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { QuickLookMenuItem } from './detail/QuickLook';
+import { cn } from '@/shared/utils/cn';
+import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { PersonAvatar } from '@/shared/components/UserAvatar';
+import { PresenceDot } from '@/features/presence/PresenceDot';
+import type { usePresence } from '@/features/presence/usePresence';
+import { shortcutText } from '@/shared/shortcuts/catalogue';
+import type { BlockedOn } from '@/shared/types/dashboard';
+import type { TaskAbilities } from './abilities';
+import { blockedOnWords } from './BlockedOnDialog';
+import { MINE_WORDS, ownKinds, type Mine } from './boardFilters';
+import { PRIORITY_WORDS, STATUSES, type BoardDisplay, type CardField, type Priority } from './boardState';
+import { DANGER_TEXT, dueLabel } from './dueDate';
+import { LabelBadge } from './LabelBadge';
+
+export interface BoardTask {
+  id: string;
+  key?: string;
+  title: string;
+  description: string;
+  status: 'todo' | 'in_progress' | 'in_review' | 'done' | 'blocked';
+  priority: Priority;
+  taskType: 'task' | 'bug' | 'story' | 'epic' | 'subtask';
+  assigneeId?: string;
+  assigneeName?: string;
+  assigneeAvatar?: string;
+  dueDate?: string;
+  labels: { id?: string; name: string; color: string }[];
+  projectId?: string;
+  projectName?: string;
+  createdAt: string;
+  updatedAt: string;
+  position?: number;
+  /** What this caller may do to it, worked out by the server. */
+  can?: TaskAbilities;
+  /** How it is the caller's: assigned to them, created by them, followed. */
+  mine?: Mine[];
+  /** What it is blocked on, when it is blocked. */
+  blockedOn?: BlockedOn;
+}
+
+/**
+ * What a card says about being yours. 'own': on a board of everybody's work,
+ * yours is striped and tinted, and says how it is yours in words (a stripe
+ * alone is no help to a screen reader or to somebody who cannot tell the
+ * tint). 'how': on My tasks with all of yours, each says how. 'none': My tasks
+ * narrowed to one kind, where saying it again on every card is noise.
+ */
+export type CardMarks = 'own' | 'how' | 'none';
+
+/** A priority as a coloured dot, so it reads at a glance without another pill. */
+export const PRIORITY_DOT: Record<Priority, string> = {
+  urgent: 'bg-red-500',
+  high: 'bg-orange-500',
+  medium: 'bg-blue-500',
+  low: 'bg-gray-400 dark:bg-gray-500',
+};
+
+export function PriorityMark({ priority, className, word = true }: { priority: Priority; className?: string; word?: boolean }) {
+  return (
+    <span
+      className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground', className)}
+      title={word ? undefined : `${PRIORITY_WORDS[priority]} priority`}
+      data-testid="task-priority"
+    >
+      <span className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[priority])} aria-hidden />
+      {word ? PRIORITY_WORDS[priority] : <span className="sr-only">{PRIORITY_WORDS[priority]} priority</span>}
+    </span>
+  );
+}
+
+// Yours, on a board of everybody's: a 4px primary stripe inside the left edge,
+// drawn over the padding so nothing on the card moves, and a primary tint laid
+// over the opaque card colour so the column never shows through. 4% in light
+// mode keeps the muted text above 4.5:1; dark mode needs 12% to be seen.
+export const OWN_CARD = cn(
+  'relative overflow-hidden',
+  "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary before:content-['']",
+  'bg-[linear-gradient(hsl(var(--primary)/0.04),hsl(var(--primary)/0.04))]',
+  'dark:bg-[linear-gradient(hsl(var(--primary)/0.12),hsl(var(--primary)/0.12))]'
+);
+
+/** The labels worth a card's room: two, and how many more. */
+export function cardLabels(task: Pick<BoardTask, 'labels'>, max = 2) {
+  return { shown: task.labels.slice(0, max), more: Math.max(0, task.labels.length - max) };
+}
+
+/** The task type, unless it is "task" or a label already says it ("bug" twice). */
+export function typeWorthShowing(task: Pick<BoardTask, 'taskType' | 'labels'>): string | null {
+  if (task.taskType === 'task') return null;
+  return task.labels.some((l) => l.name.trim().toLowerCase() === task.taskType) ? null : task.taskType;
+}
+
+export function TaskActions({
+  task,
+  onUpdate,
+  className,
+}: {
+  task: BoardTask;
+  onUpdate: (data: { id: string; data: { status: string } }) => void;
+  className?: string;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn('h-7 w-7 shrink-0 text-muted-foreground', className)}
+          aria-label="Task actions"
+          // Pressing the menu must open the menu, not pick the card up.
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <EllipsisVertical className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {STATUSES.filter((c) => c.id !== task.status).map((c) => (
+          <DropdownMenuItem key={c.id} disabled={task.can?.edit === false} onSelect={() => onUpdate({ id: task.id, data: { status: c.id } })}>
+            {c.id === 'blocked' ? 'Mark Blocked' : c.id === 'done' ? 'Mark Done' : `Move to ${c.title}`}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <QuickLookMenuItem task={task} />
+        <DropdownMenuItem asChild>
+          <Link to={`/tasks/${task.id}`}>
+            Open
+            <DropdownMenuShortcut>{shortcutText('board.open')}</DropdownMenuShortcut>
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * A card on the board: what somebody needs to pick the next task, and no
+ * more. The column already says the status, so the card does not; anything
+ * else is a choice in Display.
+ */
+export function TaskCard({
+  task,
+  onUpdate,
+  marks = 'none',
+  presence,
+  display,
+}: {
+  task: BoardTask;
+  onUpdate: (data: { id: string; data: { status: string } }) => void;
+  marks?: CardMarks;
+  /** The one roster the board reads, so no card asks for it again. */
+  presence?: ReturnType<typeof usePresence>;
+  display: Pick<BoardDisplay, 'size' | 'fields'>;
+}) {
+  const has = (f: CardField) => display.fields.includes(f);
+  const compact = display.size === 'compact';
+  const assignee = presence?.personOf(task.assigneeId);
+  const own = marks === 'own' ? ownKinds(task.mine) : [];
+  // On My tasks every card is yours, and most are assigned to you: only the other ways need saying.
+  const how: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
+  const howId = useId();
+  const due = has('due') ? dueLabel(task) : null;
+  const { shown, more } = cardLabels(task, compact ? 1 : 2);
+  const type = has('type') ? typeWorthShowing(task) : null;
+  const locked = task.can?.edit === false;
+  // A card that says how it is yours gives that line to the words, and the
+  // priority keeps its coloured dot (its word in the tooltip and for screen
+  // readers): in a narrow column both cut each other to "As…" and "Hi…".
+  const priority = has('priority') ? (
+    <PriorityMark priority={task.priority} word={!compact && how.length === 0} />
+  ) : null;
+
+  const avatar =
+    has('assignee') && task.assigneeName ? (
+      <span className="relative inline-flex shrink-0" title={task.assigneeName} data-testid="task-assignee">
+        <PersonAvatar
+          userId={task.assigneeId}
+          name={task.assigneeName}
+          className={compact ? 'h-5 w-5' : 'h-6 w-6'}
+          fallbackClassName={cn('text-[9px]', own.length > 0 && 'text-foreground')}
+          decorative
+        />
+        <span className="sr-only">Assigned to {task.assigneeName}</span>
+        {/* The avatar is decorative, so the dot carries the label. */}
+        {assignee && <PresenceDot status={assignee.status} note={assignee.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card" />}
+      </span>
+    ) : null;
+
+  const dueText = due ? (
+    <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground', due.overdue && DANGER_TEXT)} data-testid="task-due">
+      {!compact && <Calendar className="h-3 w-3" aria-hidden />}
+      {due.text}
+    </span>
+  ) : null;
+
+  const title = (
+    <Link
+      to={`/tasks/${task.id}`}
+      className={cn('min-w-0 break-anywhere text-sm font-medium leading-snug hover:underline', compact ? 'truncate' : 'line-clamp-3')}
+      aria-describedby={how.length > 0 ? howId : undefined}
+      // Enter on the link opens the task; it must not reach the card.
+      onKeyDown={(e) => e.stopPropagation()}
+      tabIndex={-1}
+    >
+      {task.title}
+    </Link>
+  );
+
+  const keyLine: ReactNode = (
+    <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <UnreadTaskDot taskId={task.id} className="shrink-0" />
+      {task.key && <span className="shrink-0 font-mono">{task.key}</span>}
+      {locked && (
+        <span className="inline-flex shrink-0" title="You cannot change this task">
+          <Lock className="h-3 w-3" aria-hidden />
+          <span className="sr-only">You cannot change this task</span>
+        </span>
+      )}
+      {type && <span className="shrink-0 rounded border border-border px-1 text-[11px] capitalize leading-4">{type}</span>}
+      {how.length > 0 && (
+        <span id={howId} className="min-w-0 truncate" data-testid="task-mine">
+          {how.map((m) => MINE_WORDS[m]).join(', ')}
+        </span>
+      )}
+    </span>
+  );
+
+  if (compact) {
+    return (
+      <div
+        data-testid="task-card"
+        data-task-id={task.id}
+        className={cn('group rounded-md border border-border bg-card px-2.5 py-2 shadow-sm transition-shadow hover:shadow', own.length > 0 && OWN_CARD)}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {priority}
+          {task.key && <span className="shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>}
+          {title}
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            {dueText}
+            {avatar}
+          </span>
+        </div>
+        {task.status === 'blocked' && <BlockedLine task={task} className="mt-1 line-clamp-1" />}
+      </div>
+    );
+  }
+
+  const facts = shown.length > 0 || more > 0 || (has('project') && task.projectName) || dueText || avatar;
+  return (
+    <div
+      data-testid="task-card"
+      data-task-id={task.id}
+      className={cn('group relative rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md', own.length > 0 && OWN_CARD)}
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        {keyLine}
+        <span className="flex shrink-0 items-center gap-1">
+          {priority}
+          {/* On a phone always there; on a computer it comes over the corner on
+              hover or focus, so a hidden button takes none of the key line's room. */}
+          <TaskActions
+            task={task}
+            onUpdate={onUpdate}
+           
+            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+          />
+        </span>
+      </div>
+      <div className="mt-1 flex">{title}</div>
+      {task.status === 'blocked' && <BlockedLine task={task} className="mt-1.5 line-clamp-2" />}
+      {has('description') && task.description && (
+        <p className="mt-1.5 line-clamp-2 break-anywhere text-xs text-muted-foreground">{previewText(task.description)}</p>
+      )}
+      {facts && (
+        // Each fact is its own piece with a gap: a long date and a long
+        // project name used to run together ("Overdue DecData Platform").
+        // The labels and the rest wrap onto two lines rather than squeeze:
+        // squeezed, a label shrank to its coloured dot alone.
+        <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="task-footer">
+          <span className="flex min-w-0 max-w-full items-center gap-1">
+            {has('labels') &&
+              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-[11px]" />)}
+            {has('labels') && more > 0 && (
+              <span className="shrink-0 text-[11px] text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
+                +{more}
+              </span>
+            )}
+            {has('project') && task.projectName && (
+              <span className="min-w-0 truncate text-xs text-muted-foreground" title={task.projectName} data-testid="task-project">
+                {task.projectName}
+              </span>
+            )}
+          </span>
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            {dueText}
+            {avatar}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BlockedLine({ task, className }: { task: BoardTask; className?: string }) {
+  return (
+    <p className={cn('break-anywhere text-xs', DANGER_TEXT, className)} data-testid="task-blocked-on">
+      Blocked on: {blockedOnWords({ note: task.blockedOn?.note, who: task.blockedOn?.user?.name, task: task.blockedOn?.task?.title })}
+    </p>
+  );
+}

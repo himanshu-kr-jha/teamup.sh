@@ -7,7 +7,10 @@ import type {
 } from '@/shared/types/dashboard';
 import { formatDate } from '@/shared/utils/cn';
 
-export type TabId = 'overview' | 'person' | 'scrum' | 'history' | 'contribution' | 'board';
+export type TabId = 'overview' | 'person' | 'scrum' | 'history' | 'contribution';
+
+/** The reports, in the order their tabs read, at /tasks/reports. */
+export const REPORT_TABS = ['overview', 'person', 'scrum', 'history', 'contribution'] as const satisfies readonly TabId[];
 
 export const TAB_LABELS: Record<TabId, string> = {
   overview: 'Overview',
@@ -15,27 +18,23 @@ export const TAB_LABELS: Record<TabId, string> = {
   scrum: 'Scrum',
   history: 'History',
   contribution: 'Contribution',
-  board: 'Board',
 };
 
 /** Which tabs somebody gets is the server's call, made by the scope it returns. */
 export function tabsForScope(scope: DashboardScope): TabId[] {
-  return scope === 'self'
-    ? ['overview', 'board']
-    : ['overview', 'person', 'scrum', 'history', 'contribution', 'board'];
+  return scope === 'self' ? ['overview'] : [...REPORT_TABS];
 }
 
 /**
  * The tab to show for what the address asks. With the scope still unknown a real
- * tab is honoured, so a reload of a manager's deep link does not bounce to the Board.
- * Anything else lands on the Board, with your own work on top (the owner's
- * decision of 13 December 2026); Overview is a tab away.
+ * tab is honoured, so a reload of a manager's deep link does not bounce to
+ * Overview; anything else, or a tab this person does not get, is Overview.
  */
 export function resolveTab(requested: string | null, scope: DashboardScope | undefined): TabId {
-  if (!requested || !(requested in TAB_LABELS)) return 'board';
+  if (!requested || !(requested in TAB_LABELS)) return 'overview';
   const tab = requested as TabId;
   if (!scope) return tab;
-  return tabsForScope(scope).includes(tab) ? tab : 'board';
+  return tabsForScope(scope).includes(tab) ? tab : 'overview';
 }
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -85,13 +84,13 @@ export interface BucketSection {
 /** One person's tasks under the spec's headings, in the order the tiles read. */
 export function bucketSections(buckets: TaskBuckets): BucketSection[] {
   const all: BucketSection[] = [
-    { key: 'pending', label: 'Pending', tasks: orderTasks(buckets.pending) },
-    { key: 'ongoing', label: 'Ongoing', tasks: orderTasks(buckets.ongoing) },
+    { key: 'pending', label: 'To Do', tasks: orderTasks(buckets.pending) },
+    { key: 'ongoing', label: 'In Progress', tasks: orderTasks(buckets.ongoing) },
     { key: 'blocked', label: 'Blocked', tasks: orderTasks(buckets.blocked) },
     { key: 'overdue', label: 'Overdue', tasks: orderTasks(buckets.overdue) },
     // Somebody else's task they are on, so it stays apart from their own work.
     { key: 'addedTo', label: 'Added to', tasks: orderTasks(buckets.addedTo ?? []) },
-    { key: 'completed', label: 'Completed', tasks: latestFinishedFirst(buckets.completed) },
+    { key: 'completed', label: 'Done', tasks: latestFinishedFirst(buckets.completed) },
   ];
   return all.filter((section) => section.tasks.length > 0);
 }
@@ -157,9 +156,9 @@ export function scrumLabel(scrum: { teamName: string | null; scope: 'team' | 'or
 
 /** Completed means something different per scope, so the tile has to say which. */
 export function completedCaption(scope: DashboardScope, lastScrumAt: string | null): string {
-  if (scope === 'self') return 'Completed counts the last 7 days.';
-  if (!lastScrumAt) return 'Completed counts the last 7 days, as no scrum has been saved yet.';
-  return `Completed counts work since the last scrum on ${formatDate(lastScrumAt)}.`;
+  if (scope === 'self') return 'Done counts the last 7 days. In Progress includes In Review.';
+  if (!lastScrumAt) return 'Done counts the last 7 days, as no scrum has been saved yet. In Progress includes In Review.';
+  return `Done counts work since the last scrum on ${formatDate(lastScrumAt)}. In Progress includes In Review.`;
 }
 
 export { hiddenSides } from '@/shared/utils/hiddenSides';

@@ -401,14 +401,18 @@ func doneSince(last *time.Time) time.Time {
 
 // loadWork reads everybody's open work and what they finished after since, in one
 // query, newest completions first and then soonest due.
-func loadWork(ctx context.Context, q querier, orgID uuid.UUID, people []uuid.UUID, since time.Time) (map[uuid.UUID]*TaskBuckets, error) {
+//
+// projects narrows it to tasks in those projects; a saved scrum passes none,
+// as it records the whole team's work.
+func loadWork(ctx context.Context, q querier, orgID uuid.UUID, people []uuid.UUID, since time.Time, projects ProjectFilter) (map[uuid.UUID]*TaskBuckets, error) {
+	inProjects, projectArgs := projects.and("t.project_id", 4)
 	rows, err := q.Query(ctx, `
 		SELECT t.assignee_id, `+summaryColumns+`
 		FROM tasks t
 		WHERE t.org_id = $1 AND t.assignee_id = ANY($2) AND t.deleted_at IS NULL
-		  AND (t.status <> 'done' OR t.completed_at > $3)
+		  AND (t.status <> 'done' OR t.completed_at > $3)`+inProjects+`
 		ORDER BY t.completed_at DESC NULLS LAST, t.due_date ASC NULLS LAST, t.created_at DESC, t.id
-	`, orgID, people, since)
+	`, append([]any{orgID, people, since}, projectArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("load work: %w", err)
 	}
@@ -431,15 +435,16 @@ func loadWork(ctx context.Context, q querier, orgID uuid.UUID, people []uuid.UUI
 		return nil, err
 	}
 
+	addedInProjects, addedArgs := projects.and("t.project_id", 3)
 	added, err := q.Query(ctx, `
 		SELECT w.user_id, `+summaryColumns+`
 		FROM task_watchers w
 		JOIN tasks t ON t.id = w.task_id
 		WHERE t.org_id = $1 AND w.user_id = ANY($2) AND t.deleted_at IS NULL
 		  AND t.status <> 'done' AND t.assignee_id IS DISTINCT FROM w.user_id
-		  AND w.added_by IS DISTINCT FROM w.user_id
+		  AND w.added_by IS DISTINCT FROM w.user_id`+addedInProjects+`
 		ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC, t.id
-	`, orgID, people)
+	`, append([]any{orgID, people}, addedArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("load added-to work: %w", err)
 	}
@@ -478,7 +483,8 @@ type Dashboard struct {
 }
 
 // Dashboard is computed live on each read. People with no work are listed too.
-func (s *Service) Dashboard(ctx context.Context, orgID, callerID uuid.UUID, isOrgAdmin bool, teamID *uuid.UUID) (*Dashboard, error) {
+// projects narrows every count and list to tasks in those projects.
+func (s *Service) Dashboard(ctx context.Context, orgID, callerID uuid.UUID, isOrgAdmin bool, teamID *uuid.UUID, projects ProjectFilter) (*Dashboard, error) {
 	a, err := s.resolveAudience(ctx, orgID, callerID, isOrgAdmin, teamID)
 	if err != nil {
 		return nil, err
@@ -488,7 +494,7 @@ func (s *Service) Dashboard(ctx context.Context, orgID, callerID uuid.UUID, isOr
 		return nil, err
 	}
 	since := doneSince(last)
-	work, err := loadWork(ctx, s.db, orgID, a.ids(), since)
+	work, err := loadWork(ctx, s.db, orgID, a.ids(), since, projects)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +554,11 @@ func (h *Handler) Dashboard(c *gin.Context) {
 	if !ok {
 		return
 	}
-	d, err := h.service.Dashboard(c.Request.Context(), cl.OrgID, cl.UserID, isOrgAdmin(c), teamID)
+	projects, ok := readProjectFilter(c, h.service, cl.OrgID)
+	if !ok {
+		return
+	}
+	d, err := h.service.Dashboard(c.Request.Context(), cl.OrgID, cl.UserID, isOrgAdmin(c), teamID, projects)
 	if err != nil {
 		httpx.Error(c, err, "failed to load dashboard")
 		return

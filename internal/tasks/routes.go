@@ -59,6 +59,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/scrums/order/tasks/:personId", h.SetScrumTaskOrder)
 	rg.GET("/scrums/:id", h.GetScrum)
 	registerProjectRoutes(rg, h)
+	registerViewRoutes(rg, h)
 }
 
 type caller struct {
@@ -119,7 +120,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	if !ok {
 		return
 	}
-	projectID, ok := optionalQueryUUID(c, "projectId")
+	projects, ok := readProjectFilter(c, h.service, cl.OrgID)
 	if !ok {
 		return
 	}
@@ -134,7 +135,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	filters := Filters{
 		Status:     c.Query("status"),
 		AssigneeID: assigneeID,
-		ProjectID:  projectID,
+		Projects:   projects,
 		LabelID:    labelID,
 		Search:     c.Query("search"),
 		TeamID:     teamID,
@@ -199,6 +200,14 @@ func (h *Handler) ListTasks(c *gin.Context) {
 // readListFilters reads the board's own filters, answering 400 for one it
 // cannot read rather than quietly listing more than was asked for.
 func readListFilters(c *gin.Context, f *Filters) bool {
+	switch sort := c.Query("sort"); sort {
+	case "", SortManual:
+	case SortPriority, SortDue, SortUpdated, SortCreated:
+		f.Sort = sort
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort"})
+		return false
+	}
 	if p := c.Query("priority"); p != "" {
 		if !allowedPriorities[p] {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid priority"})

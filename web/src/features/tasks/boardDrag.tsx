@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from 'react';
+import { useCallback, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -31,8 +31,9 @@ import { cn } from '@/shared/utils/cn';
  *
  * A mouse picks a card up after it has moved a few pixels, so a click still
  * opens the task. A finger has to rest on the card for a moment first, so a
- * swipe still scrolls the list. The keyboard works too: Space or Enter picks
- * the focused card up, the arrows carry it, Space drops it, Escape puts it back.
+ * swipe still scrolls the list. The keyboard works too: M picks the focused
+ * card up (Enter opens it and Space takes a quick look, as everywhere on the
+ * board), the arrows carry it, Space or Enter drops it, Escape puts it back.
  */
 
 export type Surface = 'phone' | 'wide';
@@ -132,6 +133,9 @@ export function stillUntilMoved(start: { x: number; y: number } | null, pointer:
   return Math.hypot(pointer.x - start.x, pointer.y - start.y) < MOVE_BEFORE_OVER;
 }
 
+/** M moves a card; Enter and Space on a card that is not moving open it and peek. */
+export const KEYBOARD_CODES = { start: ['KeyM'], cancel: ['Escape'], end: ['Space', 'Enter'] };
+
 export function BoardDnd({
   children,
   titleOf,
@@ -149,7 +153,7 @@ export function BoardDnd({
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: columnKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: columnKeyboardCoordinates, keyboardCodes: KEYBOARD_CODES }),
   );
 
   // Where the pointer was when this drag began; see stillUntilMoved.
@@ -188,7 +192,7 @@ export function BoardDnd({
         announcements,
         screenReaderInstructions: {
           draggable:
-            'To move this task to another column, press Space or Enter, use the left and right arrow keys to reach the column, and press Space again to drop it. Escape puts it back.',
+            'To move this task to another column, press M, use the left and right arrow keys to reach the column, and press Space to drop it. Escape puts it back. Enter opens the task.',
         },
       }}
       onDragStart={(e: DragStartEvent) => {
@@ -208,16 +212,22 @@ export function BoardDnd({
   );
 }
 
-/** A card that can be picked up. Disabled cards render as they always did. */
+/**
+ * A card that can be picked up. Disabled cards cannot, but are still a stop
+ * for the board's keys: `itemProps` makes it one, with its own key handling
+ * run before the drag's.
+ */
 export function DraggableTask({
   surface,
   data,
   disabled,
+  itemProps,
   children,
 }: {
   surface: Surface;
   data: DragData;
   disabled?: boolean;
+  itemProps?: Record<string, unknown> & { onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void };
   children: ReactNode;
 }) {
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
@@ -225,11 +235,21 @@ export function DraggableTask({
     data,
     disabled,
   });
+  const { onKeyDown: ownKeys, ...rest } = itemProps ?? {};
+  const dragKeys = disabled ? undefined : (listeners?.onKeyDown as ((e: KeyboardEvent<HTMLElement>) => void) | undefined);
   return (
     <div
       ref={setNodeRef}
       {...(disabled ? {} : attributes)}
       {...(disabled ? {} : listeners)}
+      {...rest}
+      // A card is a group of things about a task, not a button: Space on a
+      // button presses it, and here Space is the quick look.
+      role="group"
+      onKeyDown={(e) => {
+        ownKeys?.(e);
+        if (!e.defaultPrevented) dragKeys?.(e);
+      }}
       // The card itself stays behind as a faint placeholder while its copy
       // follows the pointer, so the gap it will leave is visible.
       className={cn(

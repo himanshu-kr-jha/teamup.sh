@@ -4,11 +4,14 @@ import { byName } from '@/shared/utils/peopleSearch';
 import { bucketSections } from './logic';
 import { BucketList, EmptyState, ErrorState, LoadingState, StatTiles, TeamFilter, ViewFrame } from './parts';
 import { useDashboard } from './useDashboard';
+import { ProjectFilter } from './ProjectFilter';
+import { useReportProjects } from './useReportProjects';
 import { useTabParams } from './useTabParams';
 
 export function ByPersonTab() {
   const { team, person: personId, update } = useTabParams();
-  const { data, error, refetch } = useDashboard(team);
+  const { ids, ready } = useReportProjects();
+  const { data, error, refetch } = useDashboard(team, { projects: ids, enabled: ready });
   const people = useMemo(() => [...(data?.people ?? [])].sort(byName), [data]);
   const options = usePersonOptions(useMemo(() => people.map((p) => ({ id: p.userId, name: p.name })), [people]));
 
@@ -41,7 +44,10 @@ export function ByPersonTab() {
           searchPlaceholder="Search people"
           className="h-9 w-full sm:w-64"
         />
-        <TeamFilter teams={data.teams} />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <ProjectFilter />
+          <TeamFilter teams={data.teams} />
+        </div>
       </div>
 
       {people.length === 0 ? (

@@ -113,7 +113,7 @@ for (const v of VIEWS) {
 
         // tasks board and detail
         await openTasks(page, '?tab=board');
-        await page.getByRole('tabpanel', { name: 'Board' }).getByRole('tab', { name: 'All tasks' }).click();
+        await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: /^Everything/ }).click();
         await page.getByTestId('task-card').filter({ hasText: task.title, visible: true }).first().scrollIntoViewIfNeeded();
         await shot('task-board');
         await page.goto(`/tasks/${task.id}`);

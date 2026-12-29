@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/shared/api/client';
 import { DropdownMenuItem } from '@/shared/components/ui/dropdown-menu';
 import { shortcutText } from '@/shared/shortcuts/catalogue';
+import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { singleKeysOn } from '@/shared/shortcuts/preference';
 import { Kbd } from './parts';
 import { TaskBody } from './TaskBody';
@@ -80,6 +81,9 @@ function QuickLookPanel({
     select: (r) => r.data as { id: string; key?: string },
   });
   const taskId = byKey ? data?.id : peek;
+  // Esc closes it while its key is still being looked up, or names no task;
+  // once the task is there, its body's own Esc does.
+  useShortcut('close', () => onClose(), { priority: 10, enabled: !taskId });
   useEffect(() => {
     shownId.current = taskId ?? null;
     return () => {

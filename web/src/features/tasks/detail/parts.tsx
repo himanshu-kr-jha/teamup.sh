@@ -12,9 +12,9 @@ export type TaskType = (typeof TASK_TYPES)[number];
 
 /** The board's words for each status, so the page and the columns agree. */
 export const STATUS_LABEL: Record<Status, string> = {
-  todo: 'To do',
-  in_progress: 'In progress',
-  in_review: 'In review',
+  todo: 'To Do',
+  in_progress: 'In Progress',
+  in_review: 'In Review',
   done: 'Done',
   blocked: 'Blocked',
 };

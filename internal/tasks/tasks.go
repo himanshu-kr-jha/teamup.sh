@@ -160,8 +160,9 @@ type TaskActivity struct {
 type Filters struct {
 	Status     string
 	AssigneeID *uuid.UUID
-	ProjectID  *uuid.UUID
-	LabelID    *uuid.UUID
+	// Projects narrows to tasks in some projects, or in none.
+	Projects ProjectFilter
+	LabelID  *uuid.UUID
 	// Search finds every word of it, in any order, in the title or the key.
 	Search string
 	// Priority is one of the priorities, or empty for any.
@@ -192,6 +193,34 @@ type Filters struct {
 	// may do to it.
 	Viewer           *uuid.UUID
 	ViewerIsOrgAdmin bool
+	// Sort orders each column of the paged board: SortManual (the default),
+	// SortPriority, SortDue, SortUpdated or SortCreated.
+	Sort string
+}
+
+// What Filters.Sort may say.
+const (
+	SortManual   = "manual"
+	SortPriority = "priority"
+	SortDue      = "due"
+	SortUpdated  = "updated"
+	SortCreated  = "created"
+)
+
+// sortOrder is the part of a column's order Filters.Sort decides, ending in a
+// comma, before the position and age that break ties.
+func sortOrder(sort string) string {
+	switch sort {
+	case SortPriority:
+		return `CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, `
+	case SortDue:
+		return `t.due_date ASC NULLS LAST, `
+	case SortUpdated:
+		return `t.updated_at DESC, `
+	case SortCreated:
+		return `t.created_at DESC, `
+	}
+	return ""
 }
 
 // What Filters.Due may say. Overdue and due this week leave out finished
@@ -284,8 +313,9 @@ func filterWhere(orgID uuid.UUID, f Filters) ([]string, []any) {
 	if f.AssigneeID != nil {
 		add("t.assignee_id = $%d", *f.AssigneeID)
 	}
-	if f.ProjectID != nil {
-		add("t.project_id = $%d", *f.ProjectID)
+	if clause, extra := f.Projects.where("t.project_id", len(args)+1); clause != "" {
+		args = append(args, extra...)
+		where = append(where, clause)
 	}
 	// Every word typed, in any order, in the title or the key: the board's
 	// rule, so what it finds does not depend on what it happened to load.

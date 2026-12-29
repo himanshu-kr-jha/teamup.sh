@@ -26,6 +26,41 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-29-taskviews',
+    date: '2026-12-29',
+    title: 'A calmer task board',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Views across the top',
+        body: 'The board opens on My tasks, or on My team grouped by person if you manage somebody. Overdue and Blocked show how many there are, and Everything is every task. Set the filters and the display you like and press Save view to keep it under your own name, on every device; a dot on a view says it has changes you have not saved.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'One Filter button, with chips',
+        body: 'Filter (or the F key) holds project, assignee, team, label, priority, due date and status. Each filter that is on shows as a chip you can remove, with Clear all beside them. Pick several projects at once, or No project for tasks in none; the board remembers them, and the address carries them, so you can send a filtered board to somebody. On the Projects page, View tasks opens the board on that project.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'Slimmer cards, and Display',
+        body: 'A card shows its key, title, who has it, when it is due (red when late), its priority and up to two labels. Display (Shift+V) groups the board by status, person, priority or project, sorts it, makes cards compact and chooses what they show. List is now one line per task. Empty columns fold to a thin strip, and when columns do not fit, arrows at the edge scroll to the rest.',
+      },
+      {
+        area: 'tasks',
+        title: 'Reports on their own page',
+        body: 'Overview, By person, Scrum, History and Contribution are under Reports, one click from the board, and use the board\'s words: To Do, In Progress, Blocked and Done. They can be narrowed to projects too.',
+        link: '/tasks/reports',
+      },
+      {
+        area: 'tasks',
+        title: 'Keys for the board',
+        body: 'J and K, or the arrows, move between cards; Enter opens one and Space takes a quick look; M moves it to another column. Press ? for the full list. None of them fire while you are typing.',
+      },
+    ],
+  },
+  {
     id: '2026-12-29-taskpage',
     date: '2026-12-29',
     title: 'A calmer task page, and a quick look from the board',
@@ -45,7 +80,7 @@ export const RELEASES: Release[] = [
         area: 'tasks',
         title: 'Quick look, and keys for a task',
         body: 'Press Space on a card on the board, or choose Quick look in its menu, to open the task beside the board without leaving it; what you change there changes on the board at once, and Esc closes it. On a task or in a quick look, S changes the status, P the priority, A the assignee, D the due date, L adds a label, C writes a comment and E edits the description. Press ? for the list.',
-        link: '/tasks?tab=board',
+        link: '/tasks',
       },
     ],
   },

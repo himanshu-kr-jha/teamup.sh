@@ -16,6 +16,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (taskId: string) => void;
+  /** The project a new task starts in: the board's, when it is filtered to exactly one. */
+  initialProjectId?: string;
 }
 
 /** The longest a task's title may be; the server holds the same number. */
@@ -24,7 +26,7 @@ const MAX_TITLE = 500;
 const UNASSIGNED = 'unassigned';
 const NO_PROJECT = 'none';
 
-export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
+export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProjectId }: Props) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -32,7 +34,13 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
   const [taskType, setTaskType] = useState('task');
   const [assigneeId, setAssigneeId] = useState(UNASSIGNED);
   const [dueDate, setDueDate] = useState('');
-  const [projectId, setProjectId] = useState(NO_PROJECT);
+  const [projectId, setProjectId] = useState(initialProjectId ?? NO_PROJECT);
+  // Opened again on a board filtered to another project, it starts in that one.
+  const [startedIn, setStartedIn] = useState(initialProjectId);
+  if (open && startedIn !== initialProjectId) {
+    setStartedIn(initialProjectId);
+    setProjectId(initialProjectId ?? NO_PROJECT);
+  }
   const { data: projectsData } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), enabled: open });
   const projects = projectsData?.data ?? [];
 
@@ -58,7 +66,7 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated }: Props) {
     setTaskType('task');
     setAssigneeId(UNASSIGNED);
     setDueDate('');
-    setProjectId(NO_PROJECT);
+    setProjectId(initialProjectId ?? NO_PROJECT);
   };
 
   return (

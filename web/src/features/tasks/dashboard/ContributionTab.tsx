@@ -9,11 +9,13 @@ import { DANGER_TEXT } from '../dueDate';
 import { orderContributions, rangeProblem, rangeToApi, readRange, type DateRange } from './logic';
 import { EmptyState, ErrorState, LoadingState, TaskRow, TeamFilter, ViewFrame } from './parts';
 import { useDashboard } from './useDashboard';
+import { ProjectFilter } from './ProjectFilter';
+import { useReportProjects } from './useReportProjects';
 import { useTabParams } from './useTabParams';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 
 const COLUMNS = ['completed', 'involved', 'addedTo', 'open'] as const;
-const COLUMN_LABELS = { completed: 'Completed', involved: 'Involved', addedTo: 'Added to', open: 'Open' };
+const COLUMN_LABELS = { completed: 'Done', involved: 'Involved', addedTo: 'Added to', open: 'Open' };
 /** Four numbers and a name have to fit a phone, so the words shorten there. */
 const COLUMN_PHONE_LABELS = { completed: 'Done', involved: 'Inv.', addedTo: 'Added', open: 'Open' };
 
@@ -24,10 +26,11 @@ export function ContributionTab() {
   const range = readRange(from, to);
   const problem = rangeProblem(range);
 
+  const { ids, ready } = useReportProjects();
   const { data, error, isPending, refetch } = useQuery({
-    queryKey: ['contributions', team ?? 'all', range.from, range.to],
-    queryFn: () => tasksApi.contributions({ ...rangeToApi(range), teamId: team }).then((res) => res.data),
-    enabled: !problem,
+    queryKey: ['contributions', team ?? 'all', range.from, range.to, ids],
+    queryFn: () => tasksApi.contributions({ ...rangeToApi(range), teamId: team, projectId: ids }).then((res) => res.data),
+    enabled: !problem && ready,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
@@ -63,7 +66,10 @@ export function ContributionTab() {
             />
           </div>
         </div>
-        <TeamFilter teams={dashboard?.teams ?? []} />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <ProjectFilter />
+          <TeamFilter teams={dashboard?.teams ?? []} />
+        </div>
       </div>
 
       {problem ? (
@@ -158,9 +164,10 @@ function ContributionDialog({
   range: DateRange;
   onClose: () => void;
 }) {
+  const { ids } = useReportProjects();
   const { data, error, isPending, refetch } = useQuery({
-    queryKey: ['contribution-detail', userId, range.from, range.to],
-    queryFn: () => tasksApi.contributionDetail(userId, rangeToApi(range)).then((res) => res.data),
+    queryKey: ['contribution-detail', userId, range.from, range.to, ids],
+    queryFn: () => tasksApi.contributionDetail(userId, { ...rangeToApi(range), projectId: ids }).then((res) => res.data),
     staleTime: 30_000,
   });
 
@@ -179,7 +186,7 @@ function ContributionDialog({
           <ErrorState error={error} fallback="Could not load their tasks." onRetry={() => refetch()} />
         ) : (
           <div className="min-w-0 space-y-4">
-            <TaskGroup title="Completed" tasks={data.completed} />
+            <TaskGroup title="Done" tasks={data.completed} />
             <TaskGroup title="Involved" tasks={data.involved} />
             <TaskGroup title="Added to" tasks={data.addedTo ?? []} />
             <TaskGroup title="Open" tasks={data.open} />

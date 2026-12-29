@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -55,13 +56,14 @@ type ContributionDetail struct {
 // live during it: created by the end, and not finished before the start.
 //
 // Activity values are text, and "<nil>" for an unassign, so ids are compared as
-// text rather than cast. Parameters: $1 org, $2 people, $3 from, $4 to.
+// text rather than cast. Parameters: $1 org, $2 people, $3 from, $4 to, then
+// what involvement adds for the project filter.
 const involvementCTE = `
 	WITH live AS (
 		SELECT t.id, t.assignee_id, t.reporter_id FROM tasks t
 		WHERE t.org_id = $1 AND t.deleted_at IS NULL
 		  AND t.created_at <= $4
-		  AND (t.completed_at IS NULL OR t.completed_at >= $3)
+		  AND (t.completed_at IS NULL OR t.completed_at >= $3)` + liveInProjects + `
 	), involvement AS (
 		SELECT live.assignee_id AS user_id, live.id AS task_id FROM live WHERE live.assignee_id = ANY($2::uuid[])
 		UNION
@@ -79,6 +81,17 @@ const involvementCTE = `
 		WHERE a.field = 'assigneeId'
 	)`
 
+// liveInProjects stands in the live tasks for the project filter, filled in
+// by involvement.
+const liveInProjects = "/*projects*/"
+
+// involvement is involvementCTE narrowed to tasks in the projects, and the
+// arguments after the first four that it needs.
+func involvement(projects ProjectFilter) (string, []any) {
+	clause, args := projects.and("t.project_id", 5)
+	return strings.Replace(involvementCTE, liveInProjects, clause, 1), args
+}
+
 // addedToJoin narrows a query following involvementCTE to the tasks somebody else
 // put them on and they are not assigned to, in the same range. completed keeps meaning
 // assigned, so one task is not credited as completed twice.
@@ -89,7 +102,9 @@ const addedToJoin = `
 	WHERE w.user_id = ANY($2::uuid[]) AND w.added_by IS DISTINCT FROM w.user_id`
 
 // Contributions counts per concern across the whole set of people, not per person.
-func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, isOrgAdmin bool, teamID *uuid.UUID, from, to time.Time) (*Contributions, error) {
+// projects narrows it to work on tasks in those projects.
+func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, isOrgAdmin bool, teamID *uuid.UUID, from, to time.Time, projects ProjectFilter) (*Contributions, error) {
+	cte, cteArgs := involvement(projects)
 	a, err := s.resolveAudience(ctx, orgID, callerID, isOrgAdmin, teamID)
 	if err != nil {
 		return nil, err
@@ -104,14 +119,15 @@ func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, 
 		at[p.ID] = &out.People[i]
 	}
 
+	inProjects, projectArgs := projects.and("t.project_id", 5)
 	rows, err := s.db.Query(ctx, `
 		SELECT t.assignee_id,
 		       COUNT(*) FILTER (WHERE t.status = 'done' AND t.completed_at >= $3 AND t.completed_at <= $4),
 		       COUNT(*) FILTER (WHERE t.status <> 'done')
 		FROM tasks t
-		WHERE t.org_id = $1 AND t.assignee_id = ANY($2) AND t.deleted_at IS NULL
+		WHERE t.org_id = $1 AND t.assignee_id = ANY($2) AND t.deleted_at IS NULL`+inProjects+`
 		GROUP BY t.assignee_id
-	`, orgID, a.ids(), from, to)
+	`, append([]any{orgID, a.ids(), from, to}, projectArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("count contributions: %w", err)
 	}
@@ -128,9 +144,9 @@ func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, 
 		return nil, err
 	}
 
-	involved, err := s.db.Query(ctx, involvementCTE+`
+	involved, err := s.db.Query(ctx, cte+`
 		SELECT user_id, COUNT(*) FROM involvement GROUP BY user_id
-	`, orgID, a.ids(), from, to)
+	`, append([]any{orgID, a.ids(), from, to}, cteArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("count involvement: %w", err)
 	}
@@ -147,9 +163,9 @@ func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, 
 		return nil, err
 	}
 
-	added, err := s.db.Query(ctx, involvementCTE+`
+	added, err := s.db.Query(ctx, cte+`
 		SELECT w.user_id, COUNT(*)`+addedToJoin+` GROUP BY w.user_id
-	`, orgID, a.ids(), from, to)
+	`, append([]any{orgID, a.ids(), from, to}, cteArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("count added-to: %w", err)
 	}
@@ -167,7 +183,10 @@ func (s *Service) Contributions(ctx context.Context, orgID, callerID uuid.UUID, 
 
 // ContributionDetail lists the tasks behind one person's numbers. Somebody the
 // caller has no authority over reads exactly like somebody who does not exist.
-func (s *Service) ContributionDetail(ctx context.Context, orgID, callerID, userID uuid.UUID, isOrgAdmin bool, from, to time.Time) (*ContributionDetail, error) {
+// projects narrows it to tasks in those projects.
+func (s *Service) ContributionDetail(ctx context.Context, orgID, callerID, userID uuid.UUID, isOrgAdmin bool, from, to time.Time, projects ProjectFilter) (*ContributionDetail, error) {
+	cte, cteArgs := involvement(projects)
+	inProjects, projectArgs := projects.and("t.project_id", 5)
 	out := &ContributionDetail{UserID: userID, From: from, To: to,
 		Completed: []TaskSummary{}, Involved: []TaskSummary{}, Open: []TaskSummary{}, AddedTo: []TaskSummary{}}
 	err := s.db.QueryRow(ctx,
@@ -191,9 +210,9 @@ func (s *Service) ContributionDetail(ctx context.Context, orgID, callerID, userI
 		SELECT `+summaryColumns+`
 		FROM tasks t
 		WHERE t.org_id = $1 AND t.assignee_id = $2 AND t.deleted_at IS NULL
-		  AND (t.status <> 'done' OR (t.completed_at >= $3 AND t.completed_at <= $4))
+		  AND (t.status <> 'done' OR (t.completed_at >= $3 AND t.completed_at <= $4))`+inProjects+`
 		ORDER BY t.completed_at DESC NULLS LAST, t.due_date ASC NULLS LAST, t.created_at DESC, t.id
-	`, orgID, userID, from, to)
+	`, append([]any{orgID, userID, from, to}, projectArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list contribution tasks: %w", err)
 	}
@@ -214,12 +233,12 @@ func (s *Service) ContributionDetail(ctx context.Context, orgID, callerID, userI
 		return nil, err
 	}
 
-	involved, err := s.db.Query(ctx, involvementCTE+`
+	involved, err := s.db.Query(ctx, cte+`
 		SELECT `+summaryColumns+`
 		FROM involvement i
 		JOIN tasks t ON t.id = i.task_id
 		ORDER BY t.created_at DESC, t.id
-	`, orgID, []uuid.UUID{userID}, from, to)
+	`, append([]any{orgID, []uuid.UUID{userID}, from, to}, cteArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list involvement: %w", err)
 	}
@@ -236,10 +255,10 @@ func (s *Service) ContributionDetail(ctx context.Context, orgID, callerID, userI
 		return nil, err
 	}
 
-	added, err := s.db.Query(ctx, involvementCTE+`
+	added, err := s.db.Query(ctx, cte+`
 		SELECT `+summaryColumns+addedToJoin+`
 		ORDER BY t.created_at DESC, t.id
-	`, orgID, []uuid.UUID{userID}, from, to)
+	`, append([]any{orgID, []uuid.UUID{userID}, from, to}, cteArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list added-to: %w", err)
 	}
@@ -295,7 +314,11 @@ func (h *Handler) Contributions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.service.Contributions(c.Request.Context(), cl.OrgID, cl.UserID, isOrgAdmin(c), teamID, from, to)
+	projects, ok := readProjectFilter(c, h.service, cl.OrgID)
+	if !ok {
+		return
+	}
+	out, err := h.service.Contributions(c.Request.Context(), cl.OrgID, cl.UserID, isOrgAdmin(c), teamID, from, to, projects)
 	if err != nil {
 		httpx.Error(c, err, "failed to load contributions")
 		return
@@ -316,7 +339,11 @@ func (h *Handler) ContributionDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := h.service.ContributionDetail(c.Request.Context(), cl.OrgID, cl.UserID, userID, isOrgAdmin(c), from, to)
+	projects, ok := readProjectFilter(c, h.service, cl.OrgID)
+	if !ok {
+		return
+	}
+	out, err := h.service.ContributionDetail(c.Request.Context(), cl.OrgID, cl.UserID, userID, isOrgAdmin(c), from, to, projects)
 	if err != nil {
 		httpx.Error(c, err, "failed to load contributions")
 		return

@@ -14,6 +14,8 @@ import { EmptyState, ErrorState, LoadingState, TeamFilter, ViewFrame } from './p
 import { ScrumTable } from './ScrumTable';
 import { liveScrumRows, orderOf } from './scrumTableModel';
 import { useDashboard } from './useDashboard';
+import { ProjectFilter } from './ProjectFilter';
+import { useReportProjects } from './useReportProjects';
 import { useScrumOrder } from './useScrumOrder';
 import { useTabParams } from './useTabParams';
 
@@ -23,7 +25,8 @@ import { useTabParams } from './useTabParams';
  */
 export function ScrumTab() {
   const { team } = useTabParams();
-  const { data, error, refetch } = useDashboard(team, { poll: true });
+  const { keys, ids, ready } = useReportProjects();
+  const { data, error, refetch } = useDashboard(team, { poll: true, projects: ids, enabled: ready });
   // Somebody who answers only for themselves is about to be sent to Overview, and
   // has no order to ask for.
   const {
@@ -55,9 +58,20 @@ export function ScrumTab() {
   return (
     <ViewFrame wide>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <TeamFilter teams={data.teams} />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <ProjectFilter />
+          <TeamFilter teams={data.teams} />
+        </div>
         {data.people.length > 0 && (
-          <Button size="sm" className="sm:ml-auto" onClick={() => setCompleting(true)}>
+          // A saved scrum records the whole team, so it is not saved from a
+          // table narrowed to some projects: that would look like the record.
+          <Button
+            size="sm"
+            className="sm:ml-auto"
+            onClick={() => setCompleting(true)}
+            disabled={keys.length > 0}
+            title={keys.length > 0 ? 'A scrum records everybody’s work. Clear the project filter to complete it.' : undefined}
+          >
             Complete scrum
           </Button>
         )}
@@ -112,8 +126,8 @@ export function ScrumTab() {
 function Totals({ counts }: { counts: TaskCounts }) {
   const parts: { value: number; label: string; warn?: boolean }[] = [
     { value: counts.blocked, label: 'blocked', warn: true },
-    { value: counts.ongoing, label: 'ongoing' },
-    { value: counts.pending, label: 'pending' },
+    { value: counts.ongoing, label: 'in progress' },
+    { value: counts.pending, label: 'to do' },
     { value: counts.addedTo ?? 0, label: 'added to' },
     { value: counts.completed, label: 'done' },
     { value: counts.overdue, label: 'overdue', warn: true },
