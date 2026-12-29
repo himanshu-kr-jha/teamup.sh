@@ -38,13 +38,52 @@ type gmConn struct {
 	// refused XOAUTH2 sign-in needs before its NO.
 	answerContinue bool
 	closed         bool
+	// maxLiteral is the largest literal kept (gmMaxLiteral when zero); a
+	// larger one is read past and known by its size alone.
+	maxLiteral int64
 }
 
-// gmValue is one IMAP value: an atom, a string or a literal (s), or a list.
+// Bounds on what Gmail's answers may hold, so a broken answer cannot make
+// the parser grow without end.
+const (
+	// gmMaxToken bounds a line, an atom and a quoted string.
+	gmMaxToken = 64 * 1024
+	// gmMaxDepth bounds how deeply lists nest.
+	gmMaxDepth = 16
+	// gmMaxLiteral is the largest literal kept: a message the writer takes,
+	// with room for Gmail's size to differ a little from what it sends.
+	gmMaxLiteral = MaxMessageBytes + 1<<20
+)
+
+var errGmailAnswer = errors.New("mailimport: Gmail sent an answer too large to read")
+
+// gmValue is one IMAP value: an atom or a quoted string (s), a literal (b,
+// or over, its size, when it was too large to keep), or a list.
 type gmValue struct {
 	s      string
+	b      []byte
+	over   int64
 	list   []gmValue
 	isList bool
+}
+
+// text is the value as a string, whichever way it came.
+func (v gmValue) text() string {
+	if v.b != nil {
+		return string(v.b)
+	}
+	return v.s
+}
+
+// bytes is the value's bytes, whichever way it came.
+func (v gmValue) bytes() []byte {
+	if v.b != nil {
+		return v.b
+	}
+	if v.s == "" || strings.EqualFold(v.s, "NIL") {
+		return nil
+	}
+	return []byte(v.s)
 }
 
 // gmNo is a tagged NO or BAD answer.
@@ -55,10 +94,25 @@ type gmNo struct {
 
 func (e *gmNo) Error() string { return "Gmail answered " + e.status + " " + e.text }
 
-// limitAnswer is whether Gmail refused for its bandwidth limits.
+// limitAnswer is whether Gmail refused for its bandwidth limits, which it
+// answers to LOGIN as well as to FETCH.
 func (e *gmNo) limitAnswer() bool {
 	t := strings.ToLower(e.text)
 	return strings.Contains(t, "bandwidth") || strings.Contains(t, "exceeded")
+}
+
+// credentials is whether Gmail refused the app password itself: a wrong or
+// revoked one, or an account that needs one made. Anything else at LOGIN
+// (too many connections, a server busy) is Gmail's to settle, tried again.
+func (e *gmNo) credentials() bool {
+	t := strings.ToLower(e.text)
+	for _, s := range []string{"[authenticationfailed]", "[authorizationfailed]", "invalid credentials",
+		"application-specific password", "web browser"} {
+		if strings.Contains(t, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // dialGmail connects and signs in with the app password.
@@ -93,7 +147,7 @@ func (s *Service) dialGmailWith(ctx context.Context, signIn string, refused *sou
 		_ = raw.Close()
 		return nil, tlsRefusal(GmailHost, err)
 	}
-	c := &gmConn{conn: conn, br: bufio.NewReaderSize(conn, 64*1024)}
+	c := &gmConn{conn: conn, br: bufio.NewReaderSize(conn, 64*1024), maxLiteral: s.maxLiteral}
 	// A cancelled run closes the connection under whatever it is reading.
 	done := make(chan struct{})
 	c.stop = func() { close(done) }
@@ -105,7 +159,7 @@ func (s *Service) dialGmailWith(ctx context.Context, signIn string, refused *sou
 		}
 	}()
 	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
-	if _, err := c.br.ReadString('\n'); err != nil {
+	if _, err := c.line(); err != nil {
 		c.close()
 		return nil, &dialError{sentence: SentenceUnreachable(GmailHost, GmailPort), err: err}
 	}
@@ -116,7 +170,16 @@ func (s *Service) dialGmailWith(ctx context.Context, signIn string, refused *sou
 		c.close()
 		var no *gmNo
 		if errors.As(err, &no) {
-			return nil, refused
+			switch {
+			case no.limitAnswer():
+				// Google's daily limit, used up perhaps by the person's own
+				// devices: the caller pauses for it.
+				return nil, no
+			case no.credentials():
+				return nil, refused
+			default:
+				return nil, &dialError{sentence: SentenceGmailBusy, err: no}
+			}
 		}
 		return nil, &dialError{sentence: SentenceUnreachable(GmailHost, GmailPort), err: err}
 	}
@@ -135,6 +198,17 @@ func (c *gmConn) close() {
 	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
 	_, _ = c.cmd("LOGOUT", nil)
 	_ = c.conn.Close()
+}
+
+// gmPlain is whether s is printable ASCII, the only text a quoted string
+// on the LOGIN line may carry.
+func gmPlain(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // gmQuote is s as an IMAP quoted string.
@@ -161,7 +235,7 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 			return nil, err
 		}
 		if first == "+" {
-			if _, err := c.br.ReadString('\n'); err != nil {
+			if _, err := c.line(); err != nil {
 				return nil, err
 			}
 			if c.answerContinue {
@@ -176,7 +250,7 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 			if err != nil {
 				return nil, err
 			}
-			rest, err := c.br.ReadString('\n')
+			rest, err := c.line()
 			if err != nil {
 				return nil, err
 			}
@@ -195,7 +269,7 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 		}
 		switch strings.ToUpper(second) {
 		case "OK", "NO", "BAD", "BYE", "PREAUTH":
-			rest, err := c.br.ReadString('\n')
+			rest, err := c.line()
 			if err != nil {
 				return nil, err
 			}
@@ -222,7 +296,7 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 				_, _ = c.br.ReadByte()
 				break
 			}
-			v, err := c.value()
+			v, err := c.value(0)
 			if err != nil {
 				return nil, err
 			}
@@ -236,10 +310,33 @@ func (c *gmConn) cmd(line string, on func(v []gmValue) error) (map[string]string
 	}
 }
 
+// line reads the rest of a line, up to gmMaxToken bytes.
+func (c *gmConn) line() (string, error) {
+	var b []byte
+	for {
+		part, err := c.br.ReadSlice('\n')
+		if len(b)+len(part) > gmMaxToken {
+			return "", errGmailAnswer
+		}
+		b = append(b, part...)
+		switch {
+		case err == nil:
+			return string(b), nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		default:
+			return "", err
+		}
+	}
+}
+
 // token reads up to the next space or line end.
 func (c *gmConn) token() (string, error) {
 	var b strings.Builder
 	for {
+		if b.Len() > gmMaxToken {
+			return "", errGmailAnswer
+		}
 		ch, err := c.br.ReadByte()
 		if err != nil {
 			return "", err
@@ -260,7 +357,11 @@ func (c *gmConn) token() (string, error) {
 
 // value reads one value: a list, a quoted string, a literal or an atom (an
 // atom may carry a bracketed section, such as BODY[HEADER.FIELDS (SUBJECT)]).
-func (c *gmConn) value() (gmValue, error) {
+// depth is how deeply the value sits in lists.
+func (c *gmConn) value(depth int) (gmValue, error) {
+	if depth > gmMaxDepth {
+		return gmValue{}, errGmailAnswer
+	}
 	ch, err := c.br.ReadByte()
 	if err != nil {
 		return gmValue{}, err
@@ -281,7 +382,7 @@ func (c *gmConn) value() (gmValue, error) {
 				_, _ = c.br.ReadByte()
 				return out, nil
 			}
-			v, err := c.value()
+			v, err := c.value(depth + 1)
 			if err != nil {
 				return gmValue{}, err
 			}
@@ -290,6 +391,9 @@ func (c *gmConn) value() (gmValue, error) {
 	case '"':
 		var b strings.Builder
 		for {
+			if b.Len() > gmMaxToken {
+				return gmValue{}, errGmailAnswer
+			}
 			ch, err := c.br.ReadByte()
 			if err != nil {
 				return gmValue{}, err
@@ -305,44 +409,68 @@ func (c *gmConn) value() (gmValue, error) {
 			b.WriteByte(ch)
 		}
 	case '{':
-		num, err := c.br.ReadString('}')
-		if err != nil {
-			return gmValue{}, err
+		var num []byte
+		for len(num) <= 20 {
+			d, err := c.br.ReadByte()
+			if err != nil {
+				return gmValue{}, err
+			}
+			if d == '}' {
+				break
+			}
+			num = append(num, d)
 		}
-		n, err := strconv.Atoi(strings.TrimSuffix(num, "}"))
+		n, err := strconv.ParseInt(string(num), 10, 64)
 		if err != nil || n < 0 {
 			return gmValue{}, fmt.Errorf("mailimport: Gmail sent a bad literal size %q", num)
 		}
 		if _, err := c.br.Discard(2); err != nil { // CRLF
 			return gmValue{}, err
 		}
+		limit := c.maxLiteral
+		if limit <= 0 {
+			limit = gmMaxLiteral
+		}
+		if n > limit {
+			// Too large to keep: read past it, keeping its size.
+			if _, err := io.CopyN(io.Discard, c.br, n); err != nil {
+				return gmValue{}, err
+			}
+			return gmValue{over: n}, nil
+		}
 		buf := make([]byte, n)
 		if _, err := io.ReadFull(c.br, buf); err != nil {
 			return gmValue{}, err
 		}
-		return gmValue{s: string(buf)}, nil
+		return gmValue{b: buf}, nil
 	}
 	var b strings.Builder
 	b.WriteByte(ch)
-	depth := 0
+	brackets := 0
 	if ch == '[' {
-		depth = 1
+		brackets = 1
 	}
 	for {
+		if b.Len() > gmMaxToken {
+			return gmValue{}, errGmailAnswer
+		}
 		p, err := c.br.Peek(1)
 		if err != nil {
 			return gmValue{}, err
 		}
 		ch := p[0]
-		if depth == 0 && (ch == ' ' || ch == '(' || ch == ')' || ch == '\r' || ch == '\n') {
+		if brackets == 0 && (ch == ' ' || ch == '(' || ch == ')' || ch == '\r' || ch == '\n') {
 			return gmValue{s: b.String()}, nil
+		}
+		if brackets > 0 && (ch == '\r' || ch == '\n') {
+			return gmValue{}, errGmailAnswer
 		}
 		_, _ = c.br.ReadByte()
 		switch ch {
 		case '[':
-			depth++
+			brackets++
 		case ']':
-			depth--
+			brackets--
 		}
 		b.WriteByte(ch)
 	}
@@ -371,7 +499,7 @@ func (c *gmConn) list() ([]gmFolder, error) {
 		if len(v) < 4 || !strings.EqualFold(v[0].s, "LIST") || !v[1].isList {
 			return nil
 		}
-		f := gmFolder{raw: v[3].s, name: decodeMUTF7(v[3].s)}
+		f := gmFolder{raw: v[3].text(), name: decodeMUTF7(v[3].text())}
 		for _, a := range v[1].list {
 			f.attrs = append(f.attrs, a.s)
 		}
@@ -414,6 +542,8 @@ type gmMessage struct {
 	labels []string
 	body   []byte
 	header []byte
+	// over is the size of a body too large to keep, which was read past.
+	over int64
 }
 
 // fetch runs UID FETCH set items and hands each answer to on.
@@ -441,16 +571,16 @@ func (c *gmConn) fetch(set, items string, on func(m gmMessage) error) error {
 				m.size, _ = strconv.ParseInt(val.s, 10, 64)
 			case key == "X-GM-LABELS":
 				for _, l := range val.list {
-					if strings.HasPrefix(l.s, `\`) {
-						m.labels = append(m.labels, l.s)
+					if t := l.text(); strings.HasPrefix(t, `\`) {
+						m.labels = append(m.labels, t)
 					} else {
-						m.labels = append(m.labels, decodeMUTF7(l.s))
+						m.labels = append(m.labels, decodeMUTF7(t))
 					}
 				}
 			case key == "BODY[]":
-				m.body = []byte(val.s)
+				m.body, m.over = val.bytes(), val.over
 			case strings.HasPrefix(key, "BODY[HEADER"):
-				m.header = []byte(val.s)
+				m.header = val.bytes()
 			}
 		}
 		return on(m)

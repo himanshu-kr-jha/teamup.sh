@@ -288,3 +288,28 @@ func TestBadCertificateRefused(t *testing.T) {
 		t.Errorf("the password was sent to a server with a bad certificate")
 	}
 }
+
+// A server that stops answering in the middle of a copy ends the run with
+// a retryable error once the idle deadline passes, and the backoff takes
+// over instead of the lease being renewed for ever.
+func TestHungServerBacksOff(t *testing.T) {
+	w := newWorld(t)
+	w.fill("INBOX", "Hung", 3)
+	w.svc.Endpoints.IdleTimeout = 300 * time.Millisecond
+	im := w.startIMAP(w.asha, Options{})
+	w.imap.HangFetch()
+	done := make(chan struct{})
+	go func() { defer close(done); w.drain() }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run never ended: nothing timed out the hung server")
+	}
+	got := w.row(im.ID)
+	if got.State != StatePaused || !strings.Contains(got.Sentence, "Could not reach the old mail server") {
+		t.Errorf("paused to try again later: %+v", got)
+	}
+	if n := w.count(`SELECT failures FROM mail_imports WHERE id = $1`, im.ID); n != 1 {
+		t.Errorf("one failure counted for the backoff, got %d", n)
+	}
+}

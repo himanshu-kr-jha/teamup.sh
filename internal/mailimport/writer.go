@@ -29,6 +29,8 @@ type message struct {
 	uid uint32
 	// subject is for the problem list, when the message is not written.
 	subject string
+	// unreadable is a message the source would not give, listed as such.
+	unreadable bool
 }
 
 // outcome is what the writer did with a message.
@@ -57,6 +59,9 @@ var errAbandon = errors.New("mailimport: the run was abandoned")
 // errStopped when the import stopped meanwhile (the message recorded), and
 // any other error for something to try again.
 func (s *Service) write(ctx context.Context, r *run, m message) error {
+	if m.unreadable {
+		return s.commit(ctx, r, m, outUnreadable, "")
+	}
 	if m.raw == nil || m.size > MaxMessageBytes {
 		return s.commit(ctx, r, m, outTooLarge, "")
 	}
