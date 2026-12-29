@@ -414,7 +414,7 @@ function TaskCell({ cell, editable }: { cell: ScrumCell; editable: boolean }) {
             )}
             {cell.addedTo && (
               <Badge variant="outline" className="border-dashed px-1.5 py-0 font-medium">
-                Following
+                Added to
               </Badge>
             )}
             {cell.isNew && (

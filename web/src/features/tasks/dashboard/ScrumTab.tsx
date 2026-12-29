@@ -128,7 +128,7 @@ function Totals({ counts }: { counts: TaskCounts }) {
     { value: counts.blocked, label: 'blocked', warn: true },
     { value: counts.ongoing, label: 'in progress' },
     { value: counts.pending, label: 'to do' },
-    { value: counts.addedTo ?? 0, label: 'following' },
+    { value: counts.addedTo ?? 0, label: 'added to' },
     { value: counts.completed, label: 'done' },
     { value: counts.overdue, label: 'overdue', warn: true },
   ];

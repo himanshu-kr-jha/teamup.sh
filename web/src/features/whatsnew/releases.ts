@@ -50,7 +50,7 @@ export const RELEASES: Release[] = [
       {
         area: 'tasks',
         title: 'Reports on their own page',
-        body: 'Overview, By person, Scrum, History and Contribution are under Reports, one click from the board, and use the board\'s words: To Do, In Progress, Blocked, Done and Following. They can be narrowed to projects too.',
+        body: 'Overview, By person, Scrum, History and Contribution are under Reports, one click from the board, and use the board\'s words: To Do, In Progress, Blocked and Done. They can be narrowed to projects too.',
         link: '/tasks/reports',
       },
       {

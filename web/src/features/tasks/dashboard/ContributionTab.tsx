@@ -15,9 +15,9 @@ import { useTabParams } from './useTabParams';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 
 const COLUMNS = ['completed', 'involved', 'addedTo', 'open'] as const;
-const COLUMN_LABELS = { completed: 'Done', involved: 'Involved', addedTo: 'Following', open: 'Open' };
+const COLUMN_LABELS = { completed: 'Done', involved: 'Involved', addedTo: 'Added to', open: 'Open' };
 /** Four numbers and a name have to fit a phone, so the words shorten there. */
-const COLUMN_PHONE_LABELS = { completed: 'Done', involved: 'Inv.', addedTo: 'Foll.', open: 'Open' };
+const COLUMN_PHONE_LABELS = { completed: 'Done', involved: 'Inv.', addedTo: 'Added', open: 'Open' };
 
 /** Who completed what, and how much they were part of, over a range. */
 export function ContributionTab() {
@@ -188,7 +188,7 @@ function ContributionDialog({
           <div className="min-w-0 space-y-4">
             <TaskGroup title="Done" tasks={data.completed} />
             <TaskGroup title="Involved" tasks={data.involved} />
-            <TaskGroup title="Following" tasks={data.addedTo ?? []} />
+            <TaskGroup title="Added to" tasks={data.addedTo ?? []} />
             <TaskGroup title="Open" tasks={data.open} />
           </div>
         )}

@@ -257,7 +257,7 @@ describe('added to', () => {
 
   it('is its own heading in a list of tasks, apart from their own work', () => {
     const sections = bucketSections({ ...empty, pending: [task({ title: 'Mine' })], addedTo: [task({ title: 'Theirs' })] });
-    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Following']);
+    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Added to']);
   });
 
   it('copes with a dashboard from before the bucket existed', () => {

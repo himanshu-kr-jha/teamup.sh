@@ -97,7 +97,7 @@ const TILES: { key: keyof TaskCounts; label: string; warn?: boolean }[] = [
   { key: 'ongoing', label: 'In Progress' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', warn: true },
-  { key: 'addedTo', label: 'Following' },
+  { key: 'addedTo', label: 'Added to' },
   { key: 'completed', label: 'Done' },
 ];
 

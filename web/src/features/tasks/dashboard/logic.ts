@@ -89,7 +89,7 @@ export function bucketSections(buckets: TaskBuckets): BucketSection[] {
     { key: 'blocked', label: 'Blocked', tasks: orderTasks(buckets.blocked) },
     { key: 'overdue', label: 'Overdue', tasks: orderTasks(buckets.overdue) },
     // Somebody else's task they are on, so it stays apart from their own work.
-    { key: 'addedTo', label: 'Following', tasks: orderTasks(buckets.addedTo ?? []) },
+    { key: 'addedTo', label: 'Added to', tasks: orderTasks(buckets.addedTo ?? []) },
     { key: 'completed', label: 'Done', tasks: latestFinishedFirst(buckets.completed) },
   ];
   return all.filter((section) => section.tasks.length > 0);

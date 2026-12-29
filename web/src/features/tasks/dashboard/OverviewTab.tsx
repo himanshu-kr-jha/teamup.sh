@@ -60,7 +60,7 @@ const COLUMNS: { key: keyof TaskCounts; label: string; phone?: string; warn?: bo
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', phone: 'Late', warn: true },
   // The words that will not fit in a column on a phone.
-  { key: 'addedTo', label: 'Following', phone: 'Foll.' },
+  { key: 'addedTo', label: 'Added to', phone: 'Added' },
   { key: 'completed', label: 'Done' },
 ];
 
@@ -81,7 +81,7 @@ function PeopleTable({ people }: { people: DashboardPerson[] }) {
                     <span className="sm:hidden" aria-hidden>
                       {phone}
                     </span>
-                    <span className="sr-only sm:not-sr-only">{label}</span>
+                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{label}</span>
                   </>
                 ) : (
                   label
