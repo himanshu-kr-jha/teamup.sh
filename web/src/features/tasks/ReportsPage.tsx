@@ -34,7 +34,7 @@ export function ReportsPage() {
 
   return (
     <Tabs value={tab} onValueChange={params.selectTab} className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 md:gap-3 md:px-6">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 md:gap-3 md:px-6" data-testid="reports-header" aria-busy={isPending}>
         <h1 className={tabs.length > 1 ? 'hidden text-xl font-bold md:block' : 'text-xl font-bold'}>Reports</h1>
         {isPending ? (
           <div className="h-10 min-w-0 flex-1 animate-pulse rounded-md bg-muted md:max-w-md" aria-hidden />

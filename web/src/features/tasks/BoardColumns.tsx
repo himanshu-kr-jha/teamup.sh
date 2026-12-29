@@ -111,13 +111,16 @@ export function BoardColumns<T extends { id: string }>({
                 data-board-column={group.id}
                 data-collapsed=""
                 title={`${group.title}: nothing here`}
+                // Quiet, whatever the column's colour: an empty column is the
+                // least important thing on the board, and a full-height band of
+                // saturated colour shouted the loudest in dark mode.
                 className={cn(
-                  'flex w-10 shrink-0 flex-col items-center gap-2 rounded-lg py-3 transition-[width,box-shadow]',
-                  group.head ?? 'bg-muted',
-                  dragging && group.dropStatus && 'w-16 border border-dashed border-primary/50'
+                  'flex w-10 shrink-0 flex-col items-center gap-2 rounded-lg bg-muted/50 py-3 text-muted-foreground transition-[width,box-shadow]',
+                  dragging && group.dropStatus && 'w-16 border border-dashed border-primary/50 bg-primary/5'
                 )}
               >
-                <span className="text-xs tabular-nums text-muted-foreground">0</span>
+                <GroupMark group={group} />
+                <span className="text-xs tabular-nums">0</span>
                 <span className="text-xs font-medium [writing-mode:vertical-rl]">{group.title}</span>
               </Tag>
             );

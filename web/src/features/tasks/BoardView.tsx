@@ -168,7 +168,9 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
   // Remembered on this device as it changes, the projects apart so the
   // reports share them.
-  const resolved = addressed && !waitingForSaved;
+  // My team is only asked of the server once it has said this person manages somebody.
+  const waitingForManager = asked === 'team' && !known;
+  const resolved = addressed && !waitingForSaved && !waitingForManager;
   const addressKey = params.toString();
   useEffect(() => {
     if (!resolved) return;
@@ -600,7 +602,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* The page's one header: where you are, how it is laid out, and the way to the reports. */}
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 md:gap-3 md:px-6">
-        <h1 className="hidden text-xl font-bold md:block">Tasks</h1>
+        <h1 className="text-xl font-bold">Tasks</h1>
         <div role="radiogroup" aria-label="Layout" className="hidden items-center rounded-md border border-border p-0.5 md:inline-flex">
           {(['board', 'list'] as const).map((mode) => (
             <Button
@@ -616,8 +618,6 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
             </Button>
           ))}
         </div>
-        {/* A phone has no room for the views in the toolbar, so they lead here. */}
-        {!wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button asChild variant="outline" size="icon" className="shrink-0 lg:hidden" aria-label="Projects">
             <Link to="/projects">
@@ -646,9 +646,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
       {/* Views, search, Filter and Display; then what is filtered, as chips. */}
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-6">
+        {/* A phone has no room for the views beside search, so they have the full width above it. */}
+        {!wide && viewsBar}
         <div className="flex items-center gap-2">
           {wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
-          <div className="relative min-w-0 flex-1 md:w-56 md:flex-none">
+          <div className="relative min-w-0 flex-1 md:w-44 md:flex-none xl:w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               ref={searchRef}
@@ -664,7 +666,6 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 }
               }}
               className="h-9 pl-9"
-              type="search"
             />
           </div>
           <FilterMenu filter={filter} fields={fields} onChange={(next) => setFilter(next)} open={filterOpen} onOpenChange={setFilterOpen} count={chips.length} />

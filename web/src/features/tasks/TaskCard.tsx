@@ -47,8 +47,10 @@ export interface BoardTask {
 
 /**
  * What a card says about being yours. 'own': on a board of everybody's work,
- * yours is striped and tinted. 'how': on My tasks with all of yours, a task
- * that is yours other than by being assigned says how.
+ * yours is striped and tinted, and says how it is yours in words (a stripe
+ * alone is no help to a screen reader or to somebody who cannot tell the
+ * tint). 'how': on My tasks with all of yours, each says how. 'none': My tasks
+ * narrowed to one kind, where saying it again on every card is noise.
  */
 export type CardMarks = 'own' | 'how' | 'none';
 
@@ -62,20 +64,24 @@ export const PRIORITY_DOT: Record<Priority, string> = {
 
 export function PriorityMark({ priority, className, word = true }: { priority: Priority; className?: string; word?: boolean }) {
   return (
-    <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground', className)} data-testid="task-priority">
+    <span
+      className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground', className)}
+      title={word ? undefined : `${PRIORITY_WORDS[priority]} priority`}
+      data-testid="task-priority"
+    >
       <span className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[priority])} aria-hidden />
       {word ? PRIORITY_WORDS[priority] : <span className="sr-only">{PRIORITY_WORDS[priority]} priority</span>}
     </span>
   );
 }
 
-// Yours, on a board of everybody's: a 3px primary stripe inside the left edge,
+// Yours, on a board of everybody's: a 4px primary stripe inside the left edge,
 // drawn over the padding so nothing on the card moves, and a primary tint laid
 // over the opaque card colour so the column never shows through. 4% in light
 // mode keeps the muted text above 4.5:1; dark mode needs 12% to be seen.
 export const OWN_CARD = cn(
   'relative overflow-hidden',
-  "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary before:content-['']",
+  "before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary before:content-['']",
   'bg-[linear-gradient(hsl(var(--primary)/0.04),hsl(var(--primary)/0.04))]',
   'dark:bg-[linear-gradient(hsl(var(--primary)/0.12),hsl(var(--primary)/0.12))]'
 );
@@ -161,14 +167,19 @@ export function TaskCard({
   const compact = display.size === 'compact';
   const assignee = presence?.personOf(task.assigneeId);
   const own = marks === 'own' ? ownKinds(task.mine) : [];
-  // Assigned is what "mine" means; only the other ways it is yours need saying.
-  const how: Mine[] = marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
+  // On My tasks every card is yours, and most are assigned to you: only the other ways need saying.
+  const how: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
   const howId = useId();
   const due = has('due') ? dueLabel(task) : null;
   const { shown, more } = cardLabels(task, compact ? 1 : 2);
   const type = has('type') ? typeWorthShowing(task) : null;
   const locked = task.can?.edit === false;
-  const priority = has('priority') ? <PriorityMark priority={task.priority} word={!compact} /> : null;
+  // A card that says how it is yours gives that line to the words, and the
+  // priority keeps its coloured dot (its word in the tooltip and for screen
+  // readers): in a narrow column both cut each other to "As…" and "Hi…".
+  const priority = has('priority') ? (
+    <PriorityMark priority={task.priority} word={!compact && how.length === 0} />
+  ) : null;
 
   const avatar =
     has('assignee') && task.assigneeName ? (
@@ -251,17 +262,19 @@ export function TaskCard({
     <div
       data-testid="task-card"
       data-task-id={task.id}
-      className={cn('group rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md', own.length > 0 && OWN_CARD)}
+      className={cn('group relative rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md', own.length > 0 && OWN_CARD)}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
         {keyLine}
         <span className="flex shrink-0 items-center gap-1">
           {priority}
+          {/* On a phone always there; on a computer it comes over the corner on
+              hover or focus, so a hidden button takes none of the key line's room. */}
           <TaskActions
             task={task}
             onUpdate={onUpdate}
             onPeek={onPeek}
-            className="-my-1 -mr-1.5 md:opacity-0 md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
           />
         </span>
       </div>
@@ -273,10 +286,12 @@ export function TaskCard({
       {facts && (
         // Each fact is its own piece with a gap: a long date and a long
         // project name used to run together ("Overdue DecData Platform").
-        <div className="mt-2.5 flex min-w-0 items-center gap-2">
-          <span className="flex min-w-0 flex-1 items-center gap-1">
+        // The labels and the rest wrap onto two lines rather than squeeze:
+        // squeezed, a label shrank to its coloured dot alone.
+        <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="task-footer">
+          <span className="flex min-w-0 max-w-full items-center gap-1">
             {has('labels') &&
-              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-0 max-w-[7.5rem] px-1.5 text-[11px]" />)}
+              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-[11px]" />)}
             {has('labels') && more > 0 && (
               <span className="shrink-0 text-[11px] text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
                 +{more}
@@ -288,8 +303,10 @@ export function TaskCard({
               </span>
             )}
           </span>
-          {dueText}
-          {avatar}
+          <span className="ml-auto flex shrink-0 items-center gap-2">
+            {dueText}
+            {avatar}
+          </span>
         </div>
       )}
     </div>

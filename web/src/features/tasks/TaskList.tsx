@@ -53,7 +53,7 @@ export function TaskList({
             {group.items.map(({ task, after }) => {
               const due = has('due') ? dueLabel(task) : null;
               const own = marks === 'own' && ownKinds(task.mine).length > 0;
-              const how = marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
+              const how = marks === 'own' ? ownKinds(task.mine) : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
               const { shown, more } = cardLabels(task, 2);
               return (
                 <Fragment key={task.id}>
@@ -69,7 +69,10 @@ export function TaskList({
                       own && OWN_CARD
                     )}
                   >
-                    <UnreadTaskDot taskId={task.id} className="shrink-0" />
+                    {/* A slot of its own, so a dot never pushes the key out of its column. */}
+                    <span className="flex w-2 shrink-0 justify-center">
+                      <UnreadTaskDot taskId={task.id} />
+                    </span>
                     {has('priority') && <PriorityMark priority={task.priority} word={false} />}
                     <span className="w-20 shrink-0 truncate font-mono text-xs text-muted-foreground">{task.key}</span>
                     <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline" title={task.title}>
