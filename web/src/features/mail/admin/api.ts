@@ -172,6 +172,8 @@ export interface ExportTrailEntry {
   reason: string;
   at: string;
   downloads: string[];
+  /** Who removed the file, and when. */
+  deletions: { actorId: string; actorName: string; at: string }[];
 }
 
 /** Somebody whose mailbox may be opened. */

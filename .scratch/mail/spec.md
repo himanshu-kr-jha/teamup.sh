@@ -1740,7 +1740,7 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
 - **Export mailboxes** (Organization, Mail): needs `mail.access`, the most sensitive power in TeamUp, because an export is reading every message at once and carrying it away; `mail.manage` is not enough (owner decision 8).
   - Pick the people (or shared inboxes, or leavers' mailboxes), type a reason of at least 10 characters, confirm "Exporting Asha Patel's mail is recorded permanently with your reason. Asha is not told." (owner decision 9).
   - Spam is left out; Trash is included (a legal hold wants what was deleted and not yet emptied).
-  - Recorded in the stage 8 trail, which nobody can change or delete: `mail_access.exported` when asked (actor, mailboxes, reason), and `mail_access.export_downloaded` on every download, `resource_type` `mail_access`.
+  - Recorded in the stage 8 trail, which nobody can change or delete: `mail_access.exported` when asked (actor, one row for each mailbox, reason), `mail_access.export_downloaded` on every download and `mail_access.export_deleted` when somebody removes the file, `resource_type` `mail_access`.
   - The owner's mailbox is never exported by anybody else, as it is never opened through audited access (stage 8 owner decision).
   - **Everything, to leave TeamUp**: the owner alone may export every mailbox of the organization in one go, with a reason, recorded as above for each mailbox.
 - **Delivery**: the export is built in the background by the same worker (one export at a time on the server), streamed straight into the bucket under `mail-exports/<org id>/<export id>.zip` with a multipart upload, never on the server's disk.

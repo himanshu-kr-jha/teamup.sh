@@ -12,7 +12,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { formatBytes } from '@/features/storage/storage';
 import { whenWords } from '../access';
 import { EXPORTS_KEY, EXPORT_LOG_KEY, EXPORT_MAILBOXES_KEY, mailAdminApi, type MailExport } from './api';
-import { exportConfirmSentence, exportProblem, leavingSteps, trailTitle } from './exportWords';
+import { exportConfirmSentence, exportProblem, leavingSteps, trailActivity, trailTitle } from './exportWords';
 
 const STATE_WORDS: Record<MailExport['state'], string> = {
   queued: 'Waiting',
@@ -243,7 +243,7 @@ export function ExportCard() {
                     </p>
                     <p className="break-anywhere text-muted-foreground">&ldquo;{e.reason}&rdquo;</p>
                     <p className="text-xs text-muted-foreground">
-                      {whenWords(e.at)} &middot; {e.downloads.length === 0 ? 'not downloaded' : `downloaded ${e.downloads.length} time${e.downloads.length === 1 ? '' : 's'}`}
+                      {whenWords(e.at)} &middot; {trailActivity(e)}
                     </p>
                   </li>
                 );

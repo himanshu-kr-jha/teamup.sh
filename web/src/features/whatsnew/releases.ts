@@ -28,6 +28,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-mailmove',
+    date: '2026-12-30',
+    title: 'Bring your old mail in, take your mail out',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Bring your old mail into TeamUp Mail',
+        body: 'In Settings, Mail, choose Bring my old mail to copy the mail you already have into TeamUp. It can come from another mail service over IMAP with an app password, or from a file you saved from your old account, a .mbox or a Google Takeout .zip. You see how many messages are coming, you can pause and carry on, and at the end you see anything that could not be copied and why. Your old password is used for the copy and is not kept.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Other folders',
+        body: 'Folders that came in with your old mail, or that your mail app made, now sit under Other folders in the folder list in Mail, with their unread counts and the folders inside them. On a phone, tap Other folders to open the row.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Download my mail',
+        body: 'In Settings, Mail, Download my mail puts all your mail, or only the folders you choose, into one .zip file you can keep or use to move to another service. You get a notification when it is ready, and the link works for 7 days. Spam is left out.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Bring in the mail of many people',
+        body: 'Under Organization, Mail you can connect Google Workspace or Microsoft 365 and copy the mail of several people at once. You pick the people, see a count for each, and no subjects are shown to you.',
+        link: '/organization?tab=mail',
+        permission: 'mail.manage',
+      },
+      {
+        area: 'mail',
+        title: 'Export mailboxes',
+        body: 'People who may read other people’s mail can export a mailbox with a reason, and the owner can export every mailbox. Each export is recorded permanently with who asked, whose mail and why, and the person is not told. The owner also gets a short checklist for leaving TeamUp Mail.',
+        link: '/organization?tab=mail',
+        permission: 'mail.access',
+      },
+    ],
+  },
+  {
     id: '2026-12-28-guestlist',
     date: '2026-12-28',
     title: 'Invitations name everybody',

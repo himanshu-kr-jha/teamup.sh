@@ -29,6 +29,13 @@ export function trailTitle(e: { actorName: string; people: string[]; kind: strin
   return { actor: e.actorName, verb: 'exported', what: who };
 }
 
+/** What became of an export's file, as the record shows it: how often it was downloaded and who removed it. */
+export function trailActivity(e: { downloads: string[]; deletions: { actorName: string }[] }): string {
+  const downloaded = e.downloads.length === 0 ? 'not downloaded' : `downloaded ${e.downloads.length} time${e.downloads.length === 1 ? '' : 's'}`;
+  const by = e.deletions[0];
+  return by ? `${downloaded}, file removed by ${by.actorName}` : downloaded;
+}
+
 /** The leaving checklist the owner sees (spec section 10), with the export step ticked once it is done. */
 export function leavingSteps(exported: boolean): { text: string; done: boolean }[] {
   return [
