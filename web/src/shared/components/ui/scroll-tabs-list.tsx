@@ -29,13 +29,39 @@ function useHiddenSides(strip: HTMLElement | null) {
 }
 
 /**
+ * Where to scroll a strip so the chosen tab shows, with the strip's left edge
+ * always on a tab's edge. Centring it left a clipped scrap of the tab before
+ * ("m" of Overview) at the left of a phone's strip, which read as a stray
+ * letter. So the tab before it shows whole if both fit, else the chosen one
+ * starts the strip; a strip already showing it whole is left where it is.
+ */
+export function tabScrollLeft(strip: HTMLElement, active: HTMLElement): number {
+  const pad = parseFloat(getComputedStyle(strip).paddingLeft) || 0;
+  const start = active.offsetLeft;
+  const end = start + active.offsetWidth;
+  const now = strip.scrollLeft;
+  if (start - pad >= now && end <= now + strip.clientWidth) {
+    // Already in view: only make sure the left edge is not cutting a tab.
+    const cut = Array.from(strip.children).find((el) => {
+      const e = el as HTMLElement;
+      return e.offsetLeft < now + pad && e.offsetLeft + e.offsetWidth > now + pad;
+    }) as HTMLElement | undefined;
+    return cut ? Math.max(0, cut.offsetLeft - pad) : now;
+  }
+  const before = active.previousElementSibling as HTMLElement | null;
+  if (before && end - (before.offsetLeft - pad) <= strip.clientWidth) return Math.max(0, before.offsetLeft - pad);
+  return Math.max(0, start - pad);
+}
+
+/**
  * A row of tabs that scrolls sideways when it does not fit, as it does on a
  * phone, and says so.
  *
  * With the scrollbar hidden, a strip of nine tabs cut off at the screen's edge
  * looked like a strip of four, and a deep link to the seventh opened with it out
- * of sight. Here the chosen tab is always brought into view, centred so its
- * neighbours show too, and a fade at either end says there is more that way.
+ * of sight. Here the chosen tab is always brought into view, with the one
+ * before it when both fit (see tabScrollLeft), and a fade at either end says
+ * there is more that way.
  */
 export function ScrollTabsList({
   value,
@@ -60,8 +86,7 @@ export function ScrollTabsList({
     if (!strip || !active) return;
     // Scrolled by hand rather than with scrollIntoView, which also scrolls the
     // page vertically to bring the strip itself into view.
-    const left = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
-    strip.scrollTo({ left: Math.max(0, left) });
+    strip.scrollTo({ left: tabScrollLeft(strip, active) });
   }, [value, strip]);
   const hidden = useHiddenSides(strip);
   return (
