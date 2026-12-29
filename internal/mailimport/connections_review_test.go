@@ -292,7 +292,7 @@ func TestConnectionTestAudited(t *testing.T) {
 // An old address is printable: a control character (XOAUTH2's separator
 // among them) is refused.
 func TestOldAddressPrintableOnly(t *testing.T) {
-	for _, a := range []string{"asha\x01@old.test", "asha@old.test\x00", "as\x7fha@old.test", "asha@old .test", "a​@old.test"} {
+	for _, a := range []string{"asha\x01@old.test", "asha@old.test\x00", "as\x7fha@old.test", "asha@old\u2028.test", "a\u200b@old.test"} {
 		if _, err := oldAddress(a); err == nil {
 			t.Errorf("%q is taken as an old address", a)
 		}
