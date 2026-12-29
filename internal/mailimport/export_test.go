@@ -839,3 +839,27 @@ func TestExportFolderChoices(t *testing.T) {
 		t.Errorf("a person with an empty mailbox gets their own list: %d", rec.Code)
 	}
 }
+
+// The screen is signed in with a header, which a browser does not carry
+// through a redirect to the bucket, so it asks for the link as JSON and opens
+// it itself.
+func TestExportDownloadAsLink(t *testing.T) {
+	w := newWorld(t)
+	w.exportFixture()
+	ex := w.ask(w.asha, nil)
+	w.buildExports()
+	var got struct {
+		URL string `json:"url"`
+	}
+	w.must(http.StatusOK, w.asha, false, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?as=link", nil, &got)
+	link, ok := w.store.lastLink()
+	if !ok || got.URL != "https://store.test/"+link.Key+"?signed=1" || link.Expiry != 10*time.Minute {
+		t.Errorf("the link is the signed one: %q %+v", got.URL, link)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_logs WHERE org_id = $1 AND action = 'mail.export_downloaded' AND resource_id = $2`, w.org.ID, ex.ID); n != 1 {
+		t.Errorf("it is recorded as a press of Download: %d", n)
+	}
+	if rec := w.raw(w.ravi, false, http.MethodGet, "/api/mail/exports/"+ex.ID.String()+"/download?as=link", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("only for the requester: %d", rec.Code)
+	}
+}
