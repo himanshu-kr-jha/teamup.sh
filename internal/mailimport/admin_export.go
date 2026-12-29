@@ -307,13 +307,7 @@ func (s *Service) exportSources(ctx context.Context, r *exportRun) ([]exportSour
 		if err := rows.Scan(&engineID, &name, &address); err != nil {
 			return nil, err
 		}
-		dir := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(address))
-		if dir == "" {
-			dir = strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(name))
-		}
-		if dir == "" {
-			dir = "mailbox"
-		}
+		dir := exportDirName(address, name)
 		base := dir
 		for n := 2; used[strings.ToLower(dir)]; n++ {
 			dir = base + " (" + strconv.Itoa(n) + ")"
@@ -423,4 +417,17 @@ func (s *Service) exportDownloadName(ctx context.Context, orgID, callerID uuid.U
 		}
 	}
 	return exportFileName(name, readyAt), nil
+}
+
+// exportDirName is the directory of a mailbox in an administrator's zip: its
+// main address, or its name when it has none.
+func exportDirName(address, name string) string {
+	dir := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(address))
+	if dir == "" {
+		dir = strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(name))
+	}
+	if dir == "" {
+		dir = "mailbox"
+	}
+	return dir
 }
