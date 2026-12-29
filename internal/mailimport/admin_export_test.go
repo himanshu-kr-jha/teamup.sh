@@ -166,8 +166,8 @@ func TestAdminExportBuildsPerMailbox(t *testing.T) {
 	if err := json.Unmarshal(files[w.address(w.asha)+"/manifest.json"], &m); err != nil || len(m.Messages) != 6 {
 		t.Errorf("each directory has its own manifest of its 6 messages: %v %d", err, len(m.Messages))
 	}
-	if got := w.exportRowOf(ex.ID); got.State != "ready" || got.Messages != 7 {
-		t.Errorf("the row counts every message: %+v", got)
+	if state, _, size := w.exportRow(ex.ID); state != "ready" || size <= 0 || w.count(`SELECT messages FROM mail_exports WHERE id = $1`, ex.ID) != 7 {
+		t.Errorf("the row is ready and counts every message: %s %d", state, size)
 	}
 	// The requester is told it is ready; the people are not told anything (decision 9).
 	if n := w.count(`SELECT count(*) FROM notifications WHERE user_id = $1 AND type = $2`, w.mia, SentenceNotifyExport); n != 1 {
