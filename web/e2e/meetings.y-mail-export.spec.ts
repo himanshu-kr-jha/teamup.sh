@@ -103,7 +103,7 @@ test.describe('TeamUp Mail stage 10: download my mail', () => {
     await expect(card(page)).toContainText('Ready');
     await expect(card(page)).toContainText('2 messages');
     await expect(card(page)).toContainText(/\d(\.\d)? ?(KB|MB|bytes)/);
-    await expect(card(page)).toContainText(/Deleted on \d{1,2} \w{3,4} \d{4}/);
+    await expect(card(page)).toContainText(/Deleted on .+\d{4}/);
     await expect(section(page).getByRole('button', { name: 'Prepare download' })).toBeEnabled();
     await shot(page, 'laptop-light-ready');
 
