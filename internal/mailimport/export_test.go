@@ -811,3 +811,31 @@ func TestSweepStepsDoNotBlockEachOther(t *testing.T) {
 		t.Errorf("an expired download is deleted although an earlier step failed: %s", state)
 	}
 }
+
+// The screen lists what can be chosen: every folder but Spam and what is
+// inside it, with how many messages each holds.
+func TestExportFolderChoices(t *testing.T) {
+	w := newWorld(t)
+	w.exportFixture()
+	var got struct {
+		Folders []ExportFolderChoice `json:"folders"`
+	}
+	w.must(http.StatusOK, w.asha, false, http.MethodGet, "/api/mail/exports/folders", nil, &got)
+	count := map[string]int{}
+	var paths []string
+	for _, f := range got.Folders {
+		count[f.Path] = f.Messages
+		paths = append(paths, f.Path)
+	}
+	if !sort.StringsAreSorted(paths) || count["Inbox"] != 2 || count["Archive/2024"] != 2 || count["Sent"] != 1 {
+		t.Errorf("each folder with its messages, in order: %v %v", paths, count)
+	}
+	for _, p := range paths {
+		if strings.Contains(strings.ToLower(p), "spam") || strings.Contains(strings.ToLower(p), "junk") {
+			t.Errorf("Spam cannot be chosen: %s", p)
+		}
+	}
+	if rec := w.raw(w.ravi, false, http.MethodGet, "/api/mail/exports/folders", nil); rec.Code != http.StatusOK {
+		t.Errorf("a person with an empty mailbox gets their own list: %d", rec.Code)
+	}
+}
