@@ -35,8 +35,11 @@ export const importApi = {
   problems: async (id: string): Promise<ImportProblem[]> =>
     (await api.get<{ problems: ImportProblem[] }>(`/mail/imports/${id}/problems`)).data.problems,
   cancel: async (id: string): Promise<MailImport> => (await api.post<MailImport>(`/mail/imports/${id}/cancel`)).data,
-  resume: async (id: string, password?: string): Promise<MailImport> =>
-    (await api.post<MailImport>(`/mail/imports/${id}/resume`, password ? { password } : undefined)).data,
+  /** Resumes an import; connectionId names the connection a copy whose own was removed reads through now. */
+  resume: async (id: string, password?: string, connectionId?: string): Promise<MailImport> => {
+    const body = password ? { password } : connectionId ? { connectionId } : undefined;
+    return (await api.post<MailImport>(`/mail/imports/${id}/resume`, body)).data;
+  },
   catchUp: async (id: string): Promise<MailImport> => (await api.post<MailImport>(`/mail/imports/${id}/catch-up`)).data,
   /** The organization's connections (mail.manage), never their keys. */
   connections: async (): Promise<ImportConnection[]> =>

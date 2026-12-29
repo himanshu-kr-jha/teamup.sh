@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -26,11 +27,15 @@ import (
 // Sentences of the connections.
 const (
 	SentenceConnectionOnly     = "Only an administrator with mail.manage can copy mail through the organization's connection."
-	SentenceConnectionRemoved  = "The organization's connection was removed; add it again and Resume."
+	SentenceConnectionRemoved  = "The organization's connection was removed; add it again, then Resume the copy through it."
 	SentenceConnectionNotFound = "That connection was not found."
 	SentenceConnectionLabel    = "Give the connection a name of up to 100 characters."
 	SentenceConnectionProvider = "Connect Google Workspace or Microsoft 365."
 	SentenceOldAddress         = "Type the old address, such as name@example.com."
+	// SentenceNotYourOldAddress refuses an administrator copying an old
+	// mailbox that is not theirs into their own: reading somebody else's
+	// mail needs mail.access (owner decision 8).
+	SentenceNotYourOldAddress = "Into your own mailbox you can copy only an old address of your own; another administrator can start it for you."
 )
 
 // ConnectionReminderAfter is how long after the last import through a
@@ -222,18 +227,49 @@ func (s *Service) check(ctx context.Context, provider string, sec *connectionSec
 	return nil, &sourceError{state: StateNeedsYou, sentence: SentenceConnectionRemoved}
 }
 
-// oldAddress is an old address as kept: trimmed and in lower case.
+// oldAddress is an old address as kept: trimmed and in lower case, of
+// printable characters only (XOAUTH2 separates its fields with \x01).
 func oldAddress(a string) (string, error) {
 	a = strings.ToLower(strings.TrimSpace(a))
-	if len(a) > 255 || strings.Count(a, "@") != 1 || strings.HasPrefix(a, "@") || strings.HasSuffix(a, "@") || strings.ContainsAny(a, " \t\r\n/\\") {
+	if len(a) > 255 || strings.Count(a, "@") != 1 || strings.HasPrefix(a, "@") || strings.HasSuffix(a, "@") || strings.ContainsAny(a, "/\\") {
 		return "", bad(SentenceOldAddress)
+	}
+	for _, r := range a {
+		if r <= ' ' || r == 0x7f || !unicode.IsPrint(r) {
+			return "", bad(SentenceOldAddress)
+		}
 	}
 	return a, nil
 }
 
+// providerName is a connection's provider in words.
+func providerName(source string) string {
+	return map[string]string{SourceGoogleWorkspace: "Google Workspace", SourceMicrosoft365: "Microsoft 365"}[source]
+}
+
+// mayCopyInto refuses an import through a connection into the caller's own
+// mailbox from an old address that is not one of theirs: their sign-in
+// email or an address their mailbox has or had. Into somebody else's
+// mailbox the administrator matches the address, and that person is told.
+func (s *Service) mayCopyInto(ctx context.Context, orgID, callerID uuid.UUID, target *mailbox.ImportTarget, address string) error {
+	if target.UserID != callerID {
+		return nil
+	}
+	var own bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND org_id = $2 AND lower(email) = $4)
+		OR EXISTS (SELECT 1 FROM mail_addresses WHERE mailbox_id = $3 AND lower(address) = $4)`,
+		callerID, orgID, target.ID, address).Scan(&own); err != nil {
+		return err
+	}
+	if !own {
+		return apperrors.New(apperrors.CodeForbidden, SentenceNotYourOldAddress)
+	}
+	return nil
+}
+
 // TestConnection is the screen's Test: it signs in as address and lists
 // its folders and size, or says what is wrong, and records the result.
-func (s *Service) TestConnection(ctx context.Context, orgID, id uuid.UUID, address string) (*ConnectionCheck, error) {
+func (s *Service) TestConnection(ctx context.Context, orgID, callerID, id uuid.UUID, address string) (*ConnectionCheck, error) {
 	address, err := oldAddress(address)
 	if err != nil {
 		return nil, err
@@ -261,6 +297,12 @@ func (s *Service) TestConnection(ctx context.Context, orgID, id uuid.UUID, addre
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE mail_import_connections SET checked_at = $3, check_error = $4 WHERE org_id = $1 AND id = $2`,
 		orgID, id, s.Now(), checkErr); err != nil {
+		return nil, err
+	}
+	// The Test signs in to an old mailbox and lists it: who looked at which
+	// is kept, as a start is.
+	if err := audit.Write(ctx, s.db, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_connection_tested",
+		ResourceType: "mail", ResourceID: &id, New: map[string]any{"provider": provider, "sourceAddress": address, "ok": check.OK}}); err != nil {
 		return nil, err
 	}
 	return check, nil
@@ -298,7 +340,7 @@ func (s *Service) RemoveConnection(ctx context.Context, orgID, callerID, id uuid
 // startConnection checks an import through a connection: the connection is
 // the organization's and of the source's provider, the old address is
 // signed in as and counted.
-func (s *Service) startConnection(ctx context.Context, orgID uuid.UUID, req *StartRequest) (int, int64, error) {
+func (s *Service) startConnection(ctx context.Context, orgID, callerID uuid.UUID, target *mailbox.ImportTarget, req *StartRequest) (int, int64, error) {
 	if req.ConnectionID == nil {
 		return 0, 0, bad("Choose the organization's connection to copy through.")
 	}
@@ -310,12 +352,15 @@ func (s *Service) startConnection(ctx context.Context, orgID uuid.UUID, req *Sta
 	if err != nil {
 		return 0, 0, err
 	}
+	if err := s.mayCopyInto(ctx, orgID, callerID, target, address); err != nil {
+		return 0, 0, err
+	}
 	provider, sec, err := s.openConnection(ctx, orgID, *req.ConnectionID)
 	if err != nil {
 		return 0, 0, err
 	}
 	if provider != req.Source {
-		return 0, 0, bad("That connection is not for " + map[string]string{SourceGoogleWorkspace: "Google Workspace", SourceMicrosoft365: "Microsoft 365"}[req.Source] + ".")
+		return 0, 0, bad("That connection is not for " + providerName(req.Source) + ".")
 	}
 	req.Address, req.SourceAddress, req.Host, req.Port = address, address, "", 0
 	check, err := s.check(ctx, provider, sec, address, req.Options)
@@ -384,17 +429,35 @@ func (s *Service) Bulk(ctx context.Context, orgID, callerID uuid.UUID, req BulkR
 		if err != nil {
 			return nil, err
 		}
+		if err := s.mayCopyInto(ctx, orgID, callerID, target, address); err != nil {
+			return nil, err
+		}
 		plan = append(plan, planned{target: target, address: address})
 	}
+	// All or nobody: a copy refused for one person queues none of the
+	// others, so trying again doubles nothing.
 	connID := req.ConnectionID
-	out := make([]*Import, 0, len(plan))
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ids := make([]uuid.UUID, 0, len(plan))
 	for _, p := range plan {
-		id, err := s.queue(ctx, orgID, callerID, p.target, queued{source: provider, address: p.address, connectionID: &connID,
+		id, err := s.queueIn(ctx, tx, orgID, callerID, p.target, queued{source: provider, address: p.address, connectionID: &connID,
 			options: req.Options})
 		if err != nil {
 			return nil, err
 		}
-		im, err := s.get(ctx, orgID, callerID, true, id, false)
+		ids = append(ids, id)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	out := make([]*Import, 0, len(plan))
+	for i, p := range plan {
+		s.tellQueued(ctx, orgID, callerID, p.target, p.address, ids[i])
+		im, err := s.get(ctx, orgID, callerID, true, ids[i], false)
 		if err != nil {
 			return nil, err
 		}

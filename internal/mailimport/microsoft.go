@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The source "Microsoft 365 through the organization's connection" (slice
@@ -230,7 +232,7 @@ func (g *graphClient) get(ctx context.Context, u string) (*http.Response, error)
 				return nil, &sourceError{state: StateNeedsYou, sentence: SentenceMicrosoftRefused(g.address)}
 			}
 			renewed, g.token = true, ""
-		case http.StatusForbidden, http.StatusNotFound:
+		case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
 			return nil, &graphStatus{code: resp.StatusCode}
 		default:
 			return nil, &dialError{sentence: sentenceGraphDown, err: &graphStatus{code: resp.StatusCode}}
@@ -433,23 +435,20 @@ func (s *Service) runMicrosoft(ctx context.Context, r *run) error {
 // The link kept is the next page's, so a run stopped mid-way carries on from
 // the page it was in; at the end it is the delta link, which Catch up reads.
 func (s *Service) readMicrosoftFolder(ctx context.Context, r *run, g *graphClient, folders *gmailFolders, f msFolder) error {
-	if _, err := s.db.Exec(ctx, `INSERT INTO mail_import_folders (import_id, source_name, target_ids) VALUES ($1, $2, '{}')
-		ON CONFLICT (import_id, source_name) DO NOTHING`, r.id, f.row); err != nil {
-		return err
-	}
-	var stored *string
-	if err := s.db.QueryRow(ctx, `SELECT delta_link FROM mail_import_folders WHERE import_id = $1 AND source_name = $2`,
-		r.id, f.row).Scan(&stored); err != nil {
+	row, stored, err := s.microsoftRow(ctx, r, f)
+	if err != nil {
 		return err
 	}
 	target, err := folders.resolve(ctx, "ms:"+f.id, sourceFolder{role: f.role, path: f.path})
 	if err != nil {
 		return err
 	}
-	link := g.user() + "/mailFolders/" + url.PathEscape(f.id) + "/messages/delta?$select=subject,receivedDateTime,isRead,isDraft,flag"
+	fresh := g.user() + "/mailFolders/" + url.PathEscape(f.id) + "/messages/delta?$select=subject,receivedDateTime,isRead,isDraft,flag"
+	link := fresh
 	if stored != nil && g.ownLink(*stored) {
 		link = *stored
 	}
+	restarted := link == fresh
 	for {
 		var page struct {
 			Value []graphMessage `json:"value"`
@@ -458,10 +457,24 @@ func (s *Service) readMicrosoftFolder(ctx context.Context, r *run, g *graphClien
 		}
 		if err := g.getJSON(ctx, link, &page); err != nil {
 			var gs *graphStatus
-			if errors.As(err, &gs) && gs.code == http.StatusNotFound {
+			if !errors.As(err, &gs) || (gs.code != http.StatusNotFound && gs.code != http.StatusGone) {
+				return err
+			}
+			if !restarted {
+				// Graph no longer knows the cursor (410 for an expired delta
+				// token): read the folder again from the start; the keys
+				// keep anything from coming twice.
+				restarted, link = true, fresh
+				if _, err := s.db.Exec(ctx, `UPDATE mail_import_folders SET delta_link = NULL WHERE import_id = $1 AND source_name = $2`,
+					r.id, row); err != nil {
+					return err
+				}
+				continue
+			}
+			if gs.code == http.StatusNotFound {
 				return nil // the folder went away since it was listed
 			}
-			return err
+			return &dialError{sentence: sentenceGraphDown, err: err}
 		}
 		for _, m := range page.Value {
 			if len(m.Removed) > 0 || m.ID == "" {
@@ -470,7 +483,7 @@ func (s *Service) readMicrosoftFolder(ctx context.Context, r *run, g *graphClien
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := s.writeMicrosoft(ctx, r, g, f.row, target, m); err != nil {
+			if err := s.writeMicrosoft(ctx, r, g, row, target, m); err != nil {
 				return err
 			}
 		}
@@ -479,16 +492,48 @@ func (s *Service) readMicrosoftFolder(ctx context.Context, r *run, g *graphClien
 			next = page.Delta
 		}
 		if next == "" || !g.ownLink(next) {
-			return &dialError{sentence: sentenceGraphDown, err: fmt.Errorf("mailimport: no link to carry on from in %s", f.row)}
+			return &dialError{sentence: sentenceGraphDown, err: fmt.Errorf("mailimport: no link to carry on from in %s", row)}
 		}
 		if _, err := s.db.Exec(ctx, `UPDATE mail_import_folders SET delta_link = $3, target_ids = ARRAY[$4::text]
-			WHERE import_id = $1 AND source_name = $2`, r.id, f.row, next, target); err != nil {
+			WHERE import_id = $1 AND source_name = $2`, r.id, row, next, target); err != nil {
 			return err
 		}
 		if page.Next == "" {
 			return nil
 		}
 		link = page.Next
+	}
+}
+
+// microsoftRow is the cursor row of a Microsoft folder, found by its Graph
+// id whatever the folder is called now; a folder seen for the first time
+// gets a row under its name, or its name with " (2)" when another folder
+// has that one.
+func (s *Service) microsoftRow(ctx context.Context, r *run, f msFolder) (string, *string, error) {
+	var row string
+	var stored *string
+	err := s.db.QueryRow(ctx, `SELECT source_name, delta_link FROM mail_import_folders WHERE import_id = $1 AND source_id = $2`,
+		r.id, f.id).Scan(&row, &stored)
+	if err == nil {
+		return row, stored, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, err
+	}
+	base := f.row
+	for n := 1; ; n++ {
+		row = base
+		if n > 1 {
+			row = base + " (" + strconv.Itoa(n) + ")"
+		}
+		tag, err := s.db.Exec(ctx, `INSERT INTO mail_import_folders (import_id, source_name, source_id, target_ids) VALUES ($1, $2, $3, '{}')
+			ON CONFLICT (import_id, source_name) DO NOTHING`, r.id, row, f.id)
+		if err != nil {
+			return "", nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			return row, nil, nil
+		}
 	}
 }
 
@@ -505,11 +550,16 @@ func (s *Service) writeMicrosoft(ctx context.Context, r *run, g *graphClient, ro
 		keywords = append(keywords, "$draft")
 	}
 	m := message{receivedAt: gm.Received, keywords: keywords, folder: row, targets: []string{target}}
-	resp, err := g.get(ctx, g.user()+"/messages/"+url.PathEscape(gm.ID)+"/$value")
+	resp, err := g.value(ctx, gm.ID)
 	if err != nil {
 		var gs *graphStatus
-		if errors.As(err, &gs) && gs.code == http.StatusNotFound {
+		switch {
+		case errors.As(err, &gs) && gs.code == http.StatusNotFound:
 			return nil // deleted at the old side since it was listed
+		case errors.Is(err, errGraphUnservable):
+			// Listed with its subject, and the import goes on.
+			m.unreadable, m.subject = true, cut(gm.Subject, subjectKept)
+			return s.write(ctx, r, m)
 		}
 		return err
 	}
@@ -531,6 +581,39 @@ func (s *Service) writeMicrosoft(ctx context.Context, r *run, g *graphClient, ro
 		m.raw, m.subject = nil, cut(gm.Subject, subjectKept)
 	}
 	return s.write(ctx, r, m)
+}
+
+// graphValueTries is how often a message's $value that Graph fails to serve
+// (a 5xx) is asked for before the message is listed as unreadable.
+const graphValueTries = 3
+
+var errGraphUnservable = errors.New("mailimport: Graph will not serve the message")
+
+// value opens one message's MIME. errGraphUnservable is Graph refusing it
+// (400 or 403), or failing it on every try.
+func (g *graphClient) value(ctx context.Context, id string) (*http.Response, error) {
+	u := g.user() + "/messages/" + url.PathEscape(id) + "/$value"
+	for try := 1; ; try++ {
+		resp, err := g.get(ctx, u)
+		if err == nil {
+			return resp, nil
+		}
+		var gs *graphStatus
+		var de *dialError
+		switch {
+		case errors.As(err, &gs) && (gs.code == http.StatusBadRequest || gs.code == http.StatusForbidden):
+			return nil, errGraphUnservable
+		case errors.As(err, &de) && errors.As(de.err, &gs) && gs.code >= 500:
+			if try >= graphValueTries {
+				return nil, errGraphUnservable
+			}
+			if err := g.s.Sleep(ctx, time.Duration(try)*time.Second); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, err
+		}
+	}
 }
 
 // checkMicrosoft reads an old mailbox's folders and counts, for the start

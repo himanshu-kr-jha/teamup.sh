@@ -101,7 +101,7 @@ export function ImportOrgCard() {
 
         {conns.length > 0 && <CopyForPeople conns={conns} people={people.data ?? []} copies={copies} />}
 
-        {copies.length > 0 && <BulkProgress copies={copies} people={people.data ?? []} />}
+        {copies.length > 0 && <BulkProgress copies={copies} people={people.data ?? []} conns={conns} />}
 
         <section className="space-y-2" aria-labelledby="moving-checklist">
           <h3 id="moving-checklist" className="text-sm font-semibold">
@@ -496,13 +496,24 @@ function PersonRow(props: {
   );
 }
 
-function BulkProgress({ copies, people }: { copies: MailImport[]; people: ImportPerson[] }) {
+function BulkProgress({ copies, people, conns }: { copies: MailImport[]; people: ImportPerson[]; conns: ImportConnection[] }) {
   const names = new Map(people.map((p) => [p.mailboxId, p.name]));
   const now = Date.now();
   const catchable = copies.filter((im) => im.state === 'done' && !!im.catchUpUntil && new Date(im.catchUpUntil).getTime() > now);
   const open = copies.filter((im) => importIsLive(im.state) || im.state === 'needs_you');
   const catchUp = useEveryImport(importApi.catchUp, catchable, 'Catching up');
   const cancel = useEveryImport(importApi.cancel, open, 'Cancelled');
+  // A stopped copy resumes through its own connection, or, once that was
+  // removed, through the organization's connection of the same provider.
+  const throughFor = (im: MailImport) =>
+    im.connectionId && conns.some((c) => c.id === im.connectionId) ? undefined : conns.find((c) => c.provider === im.source)?.id;
+  const stopped = copies.filter(
+    (im) => (im.state === 'paused' || im.state === 'needs_you' || im.state === 'failed') && (!!im.connectionId || !!throughFor(im)),
+  );
+  const resume = useEveryImport((id) => {
+    const im = copies.find((c) => c.id === id);
+    return importApi.resume(id, undefined, im ? throughFor(im) : undefined);
+  }, stopped, 'Resumed');
 
   return (
     <section className="space-y-3" aria-labelledby="bulk-progress">
@@ -511,6 +522,9 @@ function BulkProgress({ copies, people }: { copies: MailImport[]; people: Import
           Copies
         </h3>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={stopped.length === 0 || resume.isPending} onClick={() => resume.mutate()}>
+            Resume all
+          </Button>
           <Button size="sm" variant="outline" disabled={catchable.length === 0 || catchUp.isPending} onClick={() => catchUp.mutate()}>
             Catch up all
           </Button>

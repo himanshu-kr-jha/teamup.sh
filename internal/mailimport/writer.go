@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,8 +67,15 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 		return s.commit(ctx, r, m, outTooLarge, "")
 	}
 	key := Key(m.raw)
+	// One run at a time writes a key into a mailbox: another run writing the
+	// same message waits here, then finds it written.
+	unlock, err := s.lockKey(ctx, r.mailboxID, key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	var emailID *string
-	err := s.db.QueryRow(ctx, `SELECT email_id FROM mail_import_keys WHERE mailbox_id = $1 AND key = $2`,
+	err = s.db.QueryRow(ctx, `SELECT email_id FROM mail_import_keys WHERE mailbox_id = $1 AND key = $2`,
 		r.mailboxID, key).Scan(&emailID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -117,6 +125,24 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 		}
 	}
 	return s.commit(ctx, r, m, outWritten, id)
+}
+
+// lockKey holds a transaction's advisory lock on a message's key in a
+// mailbox until unlock; a crash or a dropped connection lets it go.
+func (s *Service) lockKey(ctx context.Context, mailboxID uuid.UUID, key []byte) (func(), error) {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("mail_import_keys"))
+	_, _ = h.Write(mailboxID[:])
+	_, _ = h.Write(key)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(h.Sum64())); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }, nil
 }
 
 // errUnreadable is a message the engine would not take.

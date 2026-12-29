@@ -3,6 +3,7 @@ package mailimport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strconv"
@@ -284,12 +285,39 @@ func (s *Service) runGmailWith(ctx context.Context, r *run, dial gmDial) error {
 	return nil
 }
 
-// setEstimate records what a bulk import's first run counted.
+// setEstimate records what a bulk import's first run counted, and tells
+// whoever started it when that is more than the mailbox has room for
+// (owner decision 7: the copy goes on and stops when the mailbox is full).
 func (s *Service) setEstimate(ctx context.Context, r *run, count int, size int64) error {
-	_, err := s.db.Exec(ctx, `UPDATE mail_imports SET estimate_count = $2, estimate_bytes = $3 WHERE id = $1 AND estimate_count IS NULL`,
+	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET estimate_count = $2, estimate_bytes = $3 WHERE id = $1 AND estimate_count IS NULL`,
 		r.id, count, size)
 	r.needsEstimate = false
-	return err
+	if err != nil || tag.RowsAffected() == 0 || size <= 0 || r.startedBy == nil || *r.startedBy == r.ownerID || s.notes == nil {
+		return err
+	}
+	free, err := s.freeBytes(ctx, r.orgID, r.ownerID)
+	if err != nil || free == nil || size <= *free {
+		return err
+	}
+	body := fmt.Sprintf("The old mail of %s for %s is about %s, more than the %s left in the mailbox. The copy goes on and stops when it is full; raise the mail limit in Organization, Mail to make room.",
+		r.address, s.ownerName(ctx, r), sizeWords(size), sizeWords(*free))
+	if err := s.notes.Notify(ctx, r.orgID, *r.startedBy, SentenceNotifyKind, SentenceOverRoomTitle, body, map[string]any{"importId": r.id}); err != nil {
+		s.logger.Warn().Err(err).Msg("mail import: could not tell the administrator about the room")
+	}
+	return nil
+}
+
+// sizeWords is a size in bytes as a person reads it.
+func sizeWords(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
 }
 
 // gmailFailure turns Gmail's "bandwidth exceeded" into a pause of 24 hours

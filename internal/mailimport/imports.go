@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/teamup/teamup/internal/audit"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/ratelimit"
@@ -128,7 +129,7 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 		if !manage {
 			return nil, apperrors.New(apperrors.CodeForbidden, SentenceConnectionOnly)
 		}
-		count, size, err = s.startConnection(ctx, orgID, &req)
+		count, size, err = s.startConnection(ctx, orgID, callerID, target, &req)
 		q.connectionID = req.ConnectionID
 	default:
 		return nil, bad(SentenceSourceLater)
@@ -180,9 +181,48 @@ type queued struct {
 	size      int64
 }
 
+// SentenceAlreadyCopying refuses a second live copy of one old mailbox into
+// one mailbox.
+const SentenceAlreadyCopying = "That old mailbox is already being copied into this mailbox; let that copy finish, or cancel it first."
+
+// liveIndex is the index that keeps one live copy of an old mailbox per
+// mailbox (migration 0093).
+const liveIndex = "mail_imports_one_live"
+
+// liveClash turns the one-live-copy index's refusal into a 409.
+func liveClash(err error, address string) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == liveIndex {
+		if address != "" {
+			return apperrors.New(apperrors.CodeConflict, "The old mailbox "+address+" is already being copied into that mailbox; let that copy finish, or cancel it first.")
+		}
+		return apperrors.New(apperrors.CodeConflict, SentenceAlreadyCopying)
+	}
+	return err
+}
+
 // queue writes the import's row and its audit row, and tells the mailbox's
 // person when somebody else started it.
 func (s *Service) queue(ctx context.Context, orgID, callerID uuid.UUID, target *mailbox.ImportTarget, q queued) (uuid.UUID, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := s.queueIn(ctx, tx, orgID, callerID, target, q)
+	if err != nil {
+		return id, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return id, err
+	}
+	s.tellQueued(ctx, orgID, callerID, target, q.address, id)
+	return id, nil
+}
+
+// queueIn writes the import's row and its audit row in tx; a live copy of
+// the same old mailbox into the same mailbox answers 409.
+func (s *Service) queueIn(ctx context.Context, tx pgx.Tx, orgID, callerID uuid.UUID, target *mailbox.ImportTarget, q queued) (uuid.UUID, error) {
 	opts, _ := json.Marshal(q.options)
 	var count *int
 	var size *int64
@@ -195,32 +235,39 @@ func (s *Service) queue(ctx context.Context, orgID, callerID uuid.UUID, target *
 		host, port = &q.host, &q.port
 	}
 	var id uuid.UUID
-	tx, err := s.db.Begin(ctx)
+	// A savepoint, so a refusal leaves the caller's transaction usable.
+	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return id, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := tx.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
+	if err := sp.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
 			secret, connection_id, options, estimate_count, estimate_bytes, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
 		orgID, target.ID, callerID, q.source, q.address, host, port, q.sealed, q.connectionID, opts, count, size, s.Now()).Scan(&id); err != nil {
+		_ = sp.Rollback(ctx)
+		return id, liveClash(err, q.address)
+	}
+	if err := sp.Commit(ctx); err != nil {
 		return id, err
 	}
 	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_started", ResourceType: "mail",
 		ResourceID: &id, New: map[string]any{"importId": id, "mailboxId": target.ID, "source": q.source, "sourceAddress": q.address}}); err != nil {
 		return id, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return id, err
-	}
-	if target.UserID != callerID && s.notes != nil {
-		who := s.ownerName(ctx, &run{ownerID: callerID})
-		if err := s.notes.Notify(ctx, orgID, target.UserID, SentenceNotifyKind, "Your old mail is being copied into TeamUp",
-			fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, q.address), map[string]any{"importId": id}); err != nil {
-			s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
-		}
-	}
 	return id, nil
+}
+
+// tellQueued tells the mailbox's person when somebody else started copying
+// into it.
+func (s *Service) tellQueued(ctx context.Context, orgID, callerID uuid.UUID, target *mailbox.ImportTarget, address string, id uuid.UUID) {
+	if target.UserID == callerID || s.notes == nil {
+		return
+	}
+	who := s.ownerName(ctx, &run{ownerID: callerID})
+	if err := s.notes.Notify(ctx, orgID, target.UserID, SentenceNotifyKind, "Your old mail is being copied into TeamUp",
+		fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, address), map[string]any{"importId": id}); err != nil {
+		s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
+	}
 }
 
 // startLimit is how many sign-ins the start screen makes in an hour, per
@@ -401,10 +448,27 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 
 // Resume carries on an import that is paused, needs somebody or failed,
 // with a new password when one is given.
-func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, password string) (*Import, error) {
+func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, password string, connectionID *uuid.UUID) (*Import, error) {
 	im, err := s.get(ctx, orgID, callerID, manage, id, false)
 	if err != nil {
 		return nil, err
+	}
+	// A copy whose connection was removed reads through the one chosen now:
+	// the organization's, of the same provider, chosen by mail.manage.
+	if connectionID != nil {
+		if !manage {
+			return nil, apperrors.New(apperrors.CodeForbidden, SentenceConnectionOnly)
+		}
+		if !connected(im.Source) {
+			return nil, bad("Only a copy through the organization's connection is resumed through one.")
+		}
+		provider, _, err := s.openConnection(ctx, orgID, *connectionID)
+		if err != nil {
+			return nil, err
+		}
+		if provider != im.Source {
+			return nil, bad("That connection is not for " + providerName(im.Source) + ".")
+		}
 	}
 	var sealed []byte
 	if im.Source == SourceGmailPassword {
@@ -424,9 +488,10 @@ func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage 
 		}
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, resume_at = NULL, failures = 0,
-		secret = COALESCE($2, secret) WHERE id = $1 AND state IN ('paused', 'needs_you', 'failed')`, id, sealed)
+		secret = COALESCE($2, secret), connection_id = COALESCE($3, connection_id)
+		WHERE id = $1 AND state IN ('paused', 'needs_you', 'failed')`, id, sealed, connectionID)
 	if err != nil {
-		return nil, err
+		return nil, liveClash(err, "")
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, apperrors.New(apperrors.CodeConflict, "That import is not waiting to be resumed.")
@@ -455,7 +520,7 @@ func (s *Service) CatchUp(ctx context.Context, orgID, callerID uuid.UUID, manage
 		return nil, apperrors.New(apperrors.CodeConflict, SentenceCatchUpClosed)
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, failures = 0 WHERE id = $1 AND state = 'done'`, id); err != nil {
-		return nil, err
+		return nil, liveClash(err, "")
 	}
 	s.nudge()
 	return s.get(ctx, orgID, callerID, manage, id, false)

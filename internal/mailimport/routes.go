@@ -86,7 +86,7 @@ type testBody struct {
 }
 
 func (h *handler) testConnection(c *gin.Context) {
-	org, _, _, _ := caller(c)
+	org, user, _, _ := caller(c)
 	id, ok := connectionID(c)
 	if !ok {
 		return
@@ -95,7 +95,7 @@ func (h *handler) testConnection(c *gin.Context) {
 	if !httpx.Bind(c, &body) {
 		return
 	}
-	check, err := h.s.TestConnection(c.Request.Context(), org, id, body.Address)
+	check, err := h.s.TestConnection(c.Request.Context(), org, user, id, body.Address)
 	if err != nil {
 		httpx.Error(c, err, "Could not test the connection.")
 		return
@@ -259,6 +259,9 @@ func (h *handler) cancel(c *gin.Context) {
 
 type resumeBody struct {
 	Password string `json:"password"`
+	// ConnectionID is the organization's connection a copy through a
+	// removed one reads through from now on (mail.manage only).
+	ConnectionID *uuid.UUID `json:"connectionId"`
 }
 
 func (h *handler) resume(c *gin.Context) {
@@ -274,7 +277,7 @@ func (h *handler) resume(c *gin.Context) {
 	if c.Request.ContentLength != 0 && !httpx.Bind(c, &body) {
 		return
 	}
-	im, err := h.s.Resume(c.Request.Context(), org, user, manage, id, body.Password)
+	im, err := h.s.Resume(c.Request.Context(), org, user, manage, id, body.Password, body.ConnectionID)
 	if err != nil {
 		httpx.Error(c, err, "Could not resume the import.")
 		return

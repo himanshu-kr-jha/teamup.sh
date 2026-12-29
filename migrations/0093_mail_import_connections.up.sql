@@ -20,3 +20,13 @@ CREATE INDEX mail_import_connections_org ON mail_import_connections (org_id, cre
 ALTER TABLE mail_imports ADD CONSTRAINT mail_imports_connection_fk
     FOREIGN KEY (connection_id) REFERENCES mail_import_connections(id) ON DELETE SET NULL;
 CREATE INDEX mail_imports_connection ON mail_imports (connection_id) WHERE connection_id IS NOT NULL;
+
+-- One live copy of an old mailbox into one mailbox at a time, so a double
+-- start or a bulk copy naming somebody again cannot race into the same
+-- mailbox. A file has no old address and is never refused by it.
+CREATE UNIQUE INDEX mail_imports_one_live ON mail_imports (mailbox_id, source, lower(source_address))
+    WHERE state IN ('queued', 'running', 'paused', 'needs_you');
+
+-- A Microsoft folder's cursor belongs to the folder by its Graph id, so a
+-- rename or a new folder of the same name never reads it into another.
+ALTER TABLE mail_import_folders ADD COLUMN source_id TEXT;
