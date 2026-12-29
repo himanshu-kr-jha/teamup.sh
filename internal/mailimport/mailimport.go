@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
+	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/secretbox"
@@ -76,6 +77,17 @@ const (
 	subjectKept = 80
 	// progressEvery bounds the live progress events of one import.
 	progressEvery = 2 * time.Second
+	// StagedKept is how long an uploaded file waits for its import, and the
+	// most it is kept: it is a copy of mail outside the engine.
+	StagedKept = 7 * 24 * time.Hour
+	// MaxFileMessages and MaxFileBytes are the most a file may hold (the
+	// spec's "Limits"); a .zip entry that expands more than maxZipRatio to
+	// 1 is a zip bomb.
+	MaxFileMessages = 1_000_000
+	MaxFileBytes    = int64(50) << 30
+	maxZipRatio     = 100
+	// zipRatioFloor is the size under which the ratio is not looked at.
+	zipRatioFloor = 1 << 20
 )
 
 // Sentences the screens show, fixed by the test contract.
@@ -89,6 +101,10 @@ const (
 	SentenceUntrusted       = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
 	SentenceSourceLater     = "Bringing mail from that source is not available yet."
 	SentenceNotifyKind      = "mail.import"
+	SentenceNotAnArchive    = "This file is not a mail archive TeamUp can read."
+	SentenceFileExpired     = "The uploaded file is no longer kept; upload it again."
+	SentenceFilesOff        = "Bringing mail from a file is not set up on this server."
+	SentenceNeedsUpload     = "Upload the file first."
 )
 
 // SentenceBadCertificate refuses a certificate made for another name.
@@ -130,6 +146,15 @@ type Notifier interface {
 	Notify(ctx context.Context, orgID, userID uuid.UUID, kind, title, body string, data map[string]any) error
 }
 
+// Staging is where an uploaded file waits for its import (internal/files).
+type Staging interface {
+	StartMailImportUpload(ctx context.Context, orgID, userID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error)
+	CompleteMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	ClaimMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	OpenMailImportFile(ctx context.Context, key string) (files.StoredFile, error)
+	DeleteStored(ctx context.Context, key string) error
+}
+
 // Endpoints are the test hooks for the sources' addresses and trust: never
 // set from the environment, so a production server always talks to the real
 // hosts with the system's roots.
@@ -149,6 +174,7 @@ type Service struct {
 	logger  zerolog.Logger
 	hub     Broadcaster
 	notes   Notifier
+	staging Staging
 
 	// Now is the clock; tests move it.
 	Now func() time.Time
@@ -189,6 +215,10 @@ func (s *Service) SetLogger(l zerolog.Logger) { s.logger = l }
 
 // SetBroadcaster wires live progress.
 func (s *Service) SetBroadcaster(b Broadcaster) { s.hub = b }
+
+// SetStaging wires the store uploaded files wait in; without it a file
+// cannot be brought in.
+func (s *Service) SetStaging(st Staging) { s.staging = st }
 
 // SetNotifier wires the notifications the mailbox's person gets.
 func (s *Service) SetNotifier(n Notifier) { s.notes = n }

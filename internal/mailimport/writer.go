@@ -25,8 +25,10 @@ type message struct {
 	// it goes into.
 	folder  string
 	targets []string
-	// uid is its place in the source folder's cursor.
-	uid uint32
+	// uid is its place in the source folder's cursor, and offset its place
+	// in a file's (an mbox's byte offset after it, an entry count).
+	uid    uint32
+	offset int64
 	// subject is for the problem list, when the message is not written.
 	subject string
 }
@@ -248,8 +250,9 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4
-		WHERE import_id = $1 AND source_name = $2`, r.id, m.folder, int64(m.uid), written); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4,
+			file_offset = CASE WHEN $5::bigint > 0 THEN $5::bigint ELSE file_offset END
+		WHERE import_id = $1 AND source_name = $2`, r.id, m.folder, int64(m.uid), written, m.offset); err != nil {
 		return err
 	}
 	var state string
@@ -311,6 +314,7 @@ type run struct {
 	port       int
 	sealed     []byte
 	options    Options
+	uploadKey  string
 	lease      time.Time
 	failures   int
 	found      int

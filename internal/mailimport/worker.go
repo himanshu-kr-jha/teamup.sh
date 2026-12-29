@@ -83,7 +83,7 @@ func (s *Service) claim(ctx context.Context) (*run, error) {
 	now := s.Now()
 	r := &run{lease: now.Add(leaseFor)}
 	var opts []byte
-	var address, host *string
+	var address, host, uploadKey *string
 	var port *int
 	err := s.db.QueryRow(ctx, `
 		UPDATE mail_imports i SET state = 'running', lease_until = $2, resume_at = NULL, state_reason = NULL,
@@ -95,9 +95,9 @@ func (s *Service) claim(ctx context.Context) (*run, error) {
 			ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		  AND mb.id = i.mailbox_id AND mb.engine_id IS NOT NULL AND mb.user_id IS NOT NULL
 		RETURNING i.id, i.org_id, i.mailbox_id, mb.engine_id, mb.user_id, i.started_by, i.source,
-			i.source_address, i.imap_host, i.imap_port, i.secret, i.options, i.failures, i.found, i.written, i.finished_at`,
+			i.source_address, i.imap_host, i.imap_port, i.secret, i.upload_key, i.options, i.failures, i.found, i.written, i.finished_at`,
 		now, r.lease).Scan(&r.id, &r.orgID, &r.mailboxID, &r.accountID, &r.ownerID, &r.startedBy, &r.source,
-		&address, &host, &port, &r.sealed, &opts, &r.failures, &r.found, &r.written, &r.finishedAt)
+		&address, &host, &port, &r.sealed, &uploadKey, &opts, &r.failures, &r.found, &r.written, &r.finishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -112,6 +112,9 @@ func (s *Service) claim(ctx context.Context) (*run, error) {
 	}
 	if port != nil {
 		r.port = *port
+	}
+	if uploadKey != nil {
+		r.uploadKey = *uploadKey
 	}
 	_ = json.Unmarshal(opts, &r.options)
 	s.progressed(r, true)
@@ -151,6 +154,8 @@ func (s *Service) runSource(ctx context.Context, r *run) error {
 	switch r.source {
 	case SourceIMAP:
 		return s.runIMAP(ctx, r)
+	case SourceFile:
+		return s.runFile(ctx, r)
 	default:
 		return &sourceError{state: StateFailed, sentence: SentenceSourceLater}
 	}
@@ -208,6 +213,9 @@ func (s *Service) leave(ctx context.Context, r *run, state, sentence string, res
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
+	if state == StateFailed {
+		s.dropStaged(ctx, r.id)
+	}
 	s.progressed(&run{id: r.id, ownerID: r.ownerID, startedBy: r.startedBy, found: r.found, written: r.written}, true)
 	if notify {
 		s.notify(ctx, r, "Copying your old mail needs you", sentence)
@@ -220,7 +228,7 @@ func (s *Service) finish(ctx context.Context, r *run) error {
 	now := s.Now()
 	var found, written, dup, large, bad int
 	err := s.db.QueryRow(ctx, `UPDATE mail_imports SET state = 'done', state_reason = NULL, lease_until = NULL, resume_at = NULL,
-			finished_at = $2, catch_up_until = COALESCE(catch_up_until, $3)
+			finished_at = $2, catch_up_until = CASE WHEN source = 'file' THEN NULL ELSE COALESCE(catch_up_until, $3) END
 		WHERE id = $1 AND state = 'running'
 		RETURNING found, written, duplicates, too_large, unreadable`, r.id, now, now.Add(CatchUpWindow)).
 		Scan(&found, &written, &dup, &large, &bad)
@@ -240,6 +248,7 @@ func (s *Service) finish(ctx context.Context, r *run) error {
 			"duplicates": dup, "tooLarge": large, "unreadable": bad}}); err != nil {
 		return err
 	}
+	s.dropStaged(ctx, r.id)
 	r.found, r.written = found, written
 	s.progressed(r, true)
 	body := doneSentence(large + bad)
@@ -304,15 +313,43 @@ func (s *Service) progressed(r *run, stateChanged bool) {
 }
 
 // Sweep deletes what is kept only for a while: the problem lists 30 days
-// after their import ended, and the stored passwords once Catch up is no
-// longer offered.
+// after their import ended, the stored passwords once Catch up is no longer
+// offered, and the uploaded files of ended imports, or after 7 days at the
+// most (an import still waiting for one then fails, in words).
 func (s *Service) Sweep(ctx context.Context) error {
 	now := s.Now()
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_problems p USING mail_imports i
 		WHERE p.import_id = i.id AND i.finished_at IS NOT NULL AND i.finished_at < $1`, now.Add(-ProblemsKept)); err != nil {
 		return err
 	}
-	_, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL
-		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled')`, now)
-	return err
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL
+		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled')`, now); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'failed', state_reason = $2, lease_until = NULL, resume_at = NULL, finished_at = $1
+		WHERE upload_key IS NOT NULL AND state IN ('queued', 'running', 'paused', 'needs_you') AND created_at < $3`,
+		now, SentenceFileExpired, now.Add(-StagedKept)); err != nil {
+		return err
+	}
+	rows, err := s.db.Query(ctx, `SELECT id FROM mail_imports WHERE upload_key IS NOT NULL AND state IN ('done', 'cancelled', 'failed')`)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		s.dropStaged(ctx, id)
+	}
+	return nil
 }

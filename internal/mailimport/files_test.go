@@ -536,8 +536,8 @@ func TestZipBombRefused(t *testing.T) {
 	if got.State != StateFailed || got.Sentence != SentenceNotAnArchive {
 		t.Fatalf("failed with %q: %+v", SentenceNotAnArchive, got)
 	}
-	if st.bytesRead() > int64(buf.Len()) {
-		t.Errorf("read %d bytes of a %d byte file, no more than the archive's own", st.bytesRead(), buf.Len())
+	if st.bytesRead() > 64<<10 {
+		t.Errorf("read %d bytes of a 1 GB archive's few KB, the directory and no more", st.bytesRead())
 	}
 	if n := len(w.engineEmails(w.asha)); n != 0 {
 		t.Errorf("nothing was written: %d", n)

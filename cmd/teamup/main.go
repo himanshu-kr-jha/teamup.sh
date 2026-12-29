@@ -821,6 +821,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailImportService.SetBroadcaster(wsHub)
 	mailImportService.SetNotifier(notificationsService)
 	mailImportService.Workers = cfg.MailImportWorkers
+	mailImportService.SetStaging(filesService)
 	// Writing mail (stage 4): Drive links and Attach from Drive.
 	webmailService.SetDrive(driveService, cfg.BaseURL)
 	// Mail and the rest of TeamUp (stage 6): a task made from a message, a

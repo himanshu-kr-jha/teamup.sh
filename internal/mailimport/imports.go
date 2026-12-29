@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/files"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -26,6 +27,8 @@ type StartRequest struct {
 	Port     int     `json:"port"`
 	Password string  `json:"password"`
 	Options  Options `json:"options"`
+	// UploadID is a file's finished upload (source "file").
+	UploadID uuid.UUID `json:"uploadId"`
 }
 
 // Import is an import as the screens see it; never its password.
@@ -82,17 +85,78 @@ var errImportNotFound = apperrors.New(apperrors.CodeNotFound, SentenceNotFound)
 
 func bad(msg string) error { return apperrors.New(apperrors.CodeBadRequest, msg) }
 
-// Start checks the old server (signing in and counting what it holds) and
-// queues the import with that estimate. manage says the caller holds
-// mail.manage.
+// queued is an import ready to be written as a row: what its source gave.
+type queued struct {
+	source, address, host string
+	port                  int
+	sealed                []byte
+	uploadKey             string
+	count                 int
+	size                  int64
+}
+
+// Start checks the old server (signing in and counting what it holds), or
+// takes the uploaded file, and queues the import with that estimate. manage
+// says the caller holds mail.manage.
 func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage bool, req StartRequest) (*Import, error) {
 	target, err := s.boxes.OpenForImport(ctx, orgID, callerID, req.MailboxID, manage)
 	if err != nil {
 		return nil, err
 	}
-	if req.Source != SourceIMAP {
+	var q queued
+	switch req.Source {
+	case SourceIMAP:
+		if q, err = s.checkIMAP(ctx, req); err != nil {
+			return nil, err
+		}
+	case SourceFile:
+		if q, err = s.takeFile(ctx, orgID, callerID, req); err != nil {
+			return nil, err
+		}
+	default:
 		return nil, bad(SentenceSourceLater)
 	}
+	opts, _ := json.Marshal(req.Options)
+	var id uuid.UUID
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		s.dropKey(ctx, q.uploadKey)
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var estCount *int
+	if q.source != SourceFile {
+		estCount = &q.count
+	}
+	if err := tx.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
+			secret, upload_key, options, estimate_count, estimate_bytes, created_at)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, 0), $8, NULLIF($9, ''), $10, $11, $12, $13) RETURNING id`,
+		orgID, target.ID, callerID, q.source, q.address, q.host, q.port, q.sealed, q.uploadKey, opts, estCount, q.size, s.Now()).Scan(&id); err != nil {
+		s.dropKey(ctx, q.uploadKey)
+		return nil, err
+	}
+	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_started", ResourceType: "mail",
+		ResourceID: &id, New: map[string]any{"importId": id, "mailboxId": target.ID, "source": q.source, "sourceAddress": q.address}}); err != nil {
+		s.dropKey(ctx, q.uploadKey)
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		s.dropKey(ctx, q.uploadKey)
+		return nil, err
+	}
+	if target.UserID != callerID && s.notes != nil {
+		who := s.ownerName(ctx, &run{ownerID: callerID})
+		if err := s.notes.Notify(ctx, orgID, target.UserID, SentenceNotifyKind, "Your old mail is being copied into TeamUp",
+			fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, q.address), map[string]any{"importId": id}); err != nil {
+			s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
+		}
+	}
+	s.nudge()
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// checkIMAP signs in to the old server and counts what it holds.
+func (s *Service) checkIMAP(ctx context.Context, req StartRequest) (queued, error) {
 	req.Address = strings.TrimSpace(req.Address)
 	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
 	if req.Port == 0 {
@@ -100,61 +164,98 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	}
 	switch {
 	case req.Address == "" || len(req.Address) > 255:
-		return nil, bad("Type the old address.")
+		return queued{}, bad("Type the old address.")
 	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
-		return nil, bad("Type the old mail server's name, such as imap.example.com.")
+		return queued{}, bad("Type the old mail server's name, such as imap.example.com.")
 	case req.Port < 1 || req.Port > 65535:
-		return nil, bad("Type the old mail server's port, usually 993.")
+		return queued{}, bad("Type the old mail server's port, usually 993.")
 	case req.Password == "":
-		return nil, bad("Type the password of the old address.")
+		return queued{}, bad("Type the password of the old address.")
 	}
 	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
 	if err != nil {
-		return nil, refusal(err)
+		return queued{}, refusal(err)
 	}
 	folders, err := c.plan(ctx, req.Options)
 	if err != nil {
 		c.close()
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+		return queued{}, bad(SentenceUnreachable(req.Host, req.Port))
 	}
 	count, size, err := c.estimate(ctx, folders)
 	c.close()
 	if err != nil {
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+		return queued{}, bad(SentenceUnreachable(req.Host, req.Port))
 	}
 	sealed, err := s.secrets.Seal(secret{Password: req.Password})
 	if err != nil {
-		return nil, err
+		return queued{}, err
 	}
-	opts, _ := json.Marshal(req.Options)
-	var id uuid.UUID
-	tx, err := s.db.Begin(ctx)
+	return queued{source: SourceIMAP, address: req.Address, host: req.Host, port: req.Port, sealed: sealed, count: count, size: size}, nil
+}
+
+// takeFile takes the person's finished upload for an import; the estimate
+// is the file's own size.
+func (s *Service) takeFile(ctx context.Context, orgID, callerID uuid.UUID, req StartRequest) (queued, error) {
+	if s.staging == nil {
+		return queued{}, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	if req.UploadID == uuid.Nil {
+		return queued{}, bad(SentenceNeedsUpload)
+	}
+	f, err := s.staging.ClaimMailImportUpload(ctx, orgID, callerID, req.UploadID)
 	if err != nil {
-		return nil, err
+		return queued{}, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err := tx.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
-			secret, options, estimate_count, estimate_bytes, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-		orgID, target.ID, callerID, req.Source, req.Address, req.Host, req.Port, sealed, opts, count, size, s.Now()).Scan(&id); err != nil {
-		return nil, err
+	return queued{source: SourceFile, address: cut(f.Filename, 255), uploadKey: f.Key, size: f.Size}, nil
+}
+
+// dropKey deletes a staged file whose import could not be made.
+func (s *Service) dropKey(ctx context.Context, key string) {
+	if key == "" || s.staging == nil {
+		return
 	}
-	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_started", ResourceType: "mail",
-		ResourceID: &id, New: map[string]any{"importId": id, "mailboxId": target.ID, "source": req.Source, "sourceAddress": req.Address}}); err != nil {
-		return nil, err
+	if err := s.staging.DeleteStored(context.WithoutCancel(ctx), key); err != nil {
+		s.logger.Warn().Err(err).Msg("mail import: could not delete a staged file")
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+}
+
+// dropStaged deletes an import's staged file and forgets its key. A file
+// storage would not delete is left named, for the sweep to try again.
+func (s *Service) dropStaged(ctx context.Context, id uuid.UUID) {
+	if s.staging == nil {
+		return
 	}
-	if target.UserID != callerID && s.notes != nil {
-		who := s.ownerName(ctx, &run{ownerID: callerID})
-		if err := s.notes.Notify(ctx, orgID, target.UserID, SentenceNotifyKind, "Your old mail is being copied into TeamUp",
-			fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, req.Address), map[string]any{"importId": id}); err != nil {
-			s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
-		}
+	ctx = context.WithoutCancel(ctx)
+	var key *string
+	if err := s.db.QueryRow(ctx, `SELECT upload_key FROM mail_imports WHERE id = $1`, id).Scan(&key); err != nil || key == nil {
+		return
 	}
-	s.nudge()
-	return s.get(ctx, orgID, callerID, manage, id, false)
+	if err := s.staging.DeleteStored(ctx, *key); err != nil {
+		s.logger.Warn().Err(err).Str("import", id.String()).Msg("mail import: could not delete the staged file; the sweep will try again")
+		return
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET upload_key = NULL WHERE id = $1`, id); err != nil {
+		s.logger.Warn().Err(err).Msg("mail import: could not forget the staged file")
+	}
+}
+
+// StartFileUpload starts the resumable upload of a file to bring in.
+func (s *Service) StartFileUpload(ctx context.Context, orgID, callerID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error) {
+	if s.staging == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	if strings.TrimSpace(filename) == "" || len(filename) > 255 {
+		return nil, bad("Choose the file to bring in.")
+	}
+	return s.staging.StartMailImportUpload(ctx, orgID, callerID, filename, size)
+}
+
+// FinishFileUpload puts a file's parts together.
+func (s *Service) FinishFileUpload(ctx context.Context, orgID, callerID, id uuid.UUID) (*files.MailImportFile, error) {
+	if s.staging == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	return s.staging.CompleteMailImportUpload(ctx, orgID, callerID, id)
 }
 
 // refusal turns a connection's failure into the 400 the start screen shows.
@@ -312,6 +413,7 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 		ResourceID: &id, New: map[string]any{"importId": id}}); err != nil {
 		return nil, err
 	}
+	s.dropStaged(ctx, id)
 	s.progressed(&run{id: id, ownerID: im.ownerID, startedBy: im.startedBy}, true)
 	return s.get(ctx, orgID, callerID, manage, id, false)
 }
