@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -320,10 +321,7 @@ func filterWhere(orgID uuid.UUID, f Filters) ([]string, []any) {
 	// Every word typed, in any order, in the title or the key: the board's
 	// rule, so what it finds does not depend on what it happened to load.
 	for _, word := range strings.Fields(f.Search) {
-		args = append(args, escapeLike(word))
-		n := len(args)
-		where = append(where, fmt.Sprintf(
-			`(t.title ILIKE '%%' || $%d || '%%' ESCAPE '\' OR t.task_key ILIKE '%%' || $%d || '%%' ESCAPE '\')`, n, n))
+		where = append(where, matchWord(word, &args))
 	}
 	if f.Priority != "" {
 		add("t.priority = $%d", f.Priority)
@@ -2029,6 +2027,50 @@ func (s *Service) NotifyAddedToTask(ctx context.Context, orgID, taskID, userID, 
 		map[string]any{"taskId": taskID.String()}); err != nil {
 		s.logger.Warn().Err(err).Msg("task add notification failed")
 	}
+}
+
+// matchWord is the condition that one typed word appears, ignoring case,
+// anywhere in a task's title or key, and adds the word to args.
+//
+// A word with three letters or digits in a row is matched with ILIKE, which
+// the trigram indexes on title and key answer (migration 0084): a search then
+// reads only the tasks that hold the word. A shorter word holds no trigram,
+// so such an index could only hand back every task of the organization,
+// slower than reading them. Postgres knows that when it plans for the word
+// itself, but a statement pgx has prepared may run on a plan made for any
+// word, and that plan took the index for "de" too: 1.2 s instead of 0.3 s on
+// 1,000,000 tasks. So a short word is matched by strpos on lower(), which no
+// index answers and which means the same: ILIKE in a UTF-8 database lowers
+// both sides and compares them.
+func matchWord(word string, args *[]any) string {
+	if trigramSearchable(word) {
+		*args = append(*args, escapeLike(word))
+		n := len(*args)
+		return fmt.Sprintf(
+			`(t.title ILIKE '%%' || $%d || '%%' ESCAPE '\' OR t.task_key ILIKE '%%' || $%d || '%%' ESCAPE '\')`, n, n)
+	}
+	*args = append(*args, word)
+	n := len(*args)
+	return fmt.Sprintf(
+		`(strpos(lower(t.title), lower($%d)) > 0 OR strpos(lower(t.task_key), lower($%d)) > 0)`, n, n)
+}
+
+// trigramSearchable tells whether a word holds a trigram pg_trgm can look up
+// for a LIKE pattern: three letters or digits in a row. pg_trgm splits text
+// at everything else, so "c++" or "a-b" hold none.
+func trigramSearchable(word string) bool {
+	run := 0
+	for _, r := range word {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			run++
+			if run == 3 {
+				return true
+			}
+		} else {
+			run = 0
+		}
+	}
+	return false
 }
 
 // escapeLike makes text match only itself inside a LIKE pattern. Without it a

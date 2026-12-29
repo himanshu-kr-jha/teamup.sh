@@ -44,17 +44,8 @@ func (s *Service) FindTasks(ctx context.Context, orgID, viewer uuid.UUID, text s
 	if strings.TrimSpace(text) == "" {
 		return hits, nil
 	}
-	where, args := filterWhere(orgID, Filters{Search: text})
-	args = append(args, viewer, limit)
-	rows, err := s.db.Query(ctx, `
-		SELECT t.id, COALESCE(t.task_key, ''), t.title, t.status,
-		       COALESCE(asg.name, ''), COALESCE(prj.name, '')
-		FROM tasks t
-		LEFT JOIN users asg ON asg.id = t.assignee_id
-		LEFT JOIN projects prj ON prj.id = t.project_id
-		WHERE `+strings.Join(where, " AND ")+fmt.Sprintf(`
-		ORDER BY t.status = 'done', t.assignee_id IS DISTINCT FROM $%d, t.updated_at DESC, t.id
-		LIMIT $%d`, len(args)-1, len(args)), args...)
+	query, args := findTasksQuery(orgID, viewer, text, limit)
+	rows, err := s.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("find tasks: %w", err)
 	}
@@ -67,6 +58,21 @@ func (s *Service) FindTasks(ctx context.Context, orgID, viewer uuid.UUID, text s
 		hits = append(hits, h)
 	}
 	return hits, rows.Err()
+}
+
+// findTasksQuery is the statement FindTasks runs and its arguments.
+func findTasksQuery(orgID, viewer uuid.UUID, text string, limit int) (string, []any) {
+	where, args := filterWhere(orgID, Filters{Search: text})
+	args = append(args, viewer, limit)
+	return `
+		SELECT t.id, COALESCE(t.task_key, ''), t.title, t.status,
+		       COALESCE(asg.name, ''), COALESCE(prj.name, '')
+		FROM tasks t
+		LEFT JOIN users asg ON asg.id = t.assignee_id
+		LEFT JOIN projects prj ON prj.id = t.project_id
+		WHERE ` + strings.Join(where, " AND ") + fmt.Sprintf(`
+		ORDER BY t.status = 'done', t.assignee_id IS DISTINCT FROM $%d, t.updated_at DESC, t.id
+		LIMIT $%d`, len(args)-1, len(args)), args
 }
 
 // FindTasks answers GET /tasks/find?q=...&limit=...
