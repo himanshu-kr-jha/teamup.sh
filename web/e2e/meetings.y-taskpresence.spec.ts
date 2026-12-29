@@ -18,7 +18,7 @@ const dotIn = (scope: Locator) => scope.getByRole('img', { name: /^(Available|Bu
 /** The board of every task, where the seeded tasks of Pat and Sam are. */
 async function openBoard(page: Page) {
   await openTasks(page, '?tab=board');
-  await page.getByRole('tabpanel', { name: 'Board' }).getByRole('tab', { name: 'All tasks' }).click();
+  await page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: /^Everything/ }).click();
   await expect(page.getByTestId('task-card').filter({ visible: true }).first()).toBeVisible();
 }
 
@@ -149,7 +149,7 @@ test.describe('presence on task assignees', () => {
 
       // The dot does not grow the footer: the same footer, measured with the dot and without it.
       // (A card with nobody on it is no baseline: the avatar alone is taller than its date.)
-      const footerHeight = () => card.locator('div.border-t').first().evaluate((el) => el.getBoundingClientRect().height);
+      const footerHeight = () => card.getByTestId('task-footer').first().evaluate((el) => el.getBoundingClientRect().height);
       const withDot = await footerHeight();
       const dotNode = (await dot.elementHandle())!; // a hidden dot leaves the role query, so keep the node
       await dotNode.evaluate((el) => ((el as HTMLElement).style.display = 'none'));

@@ -233,7 +233,9 @@ export async function openTasks(page: Page, query = '') {
   const tab = params.get('tab');
   if (tab && REPORT_TABS.includes(tab)) {
     await page.goto(`/tasks/reports?${params}`);
-    await expect(page.getByRole('heading', { name: 'Reports' }).or(page.getByRole('tablist', { name: 'Reports' }))).toBeVisible();
+    // Drawn once the server has said which reports this person gets.
+    await expect(page.getByTestId('reports-header')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('view-loading')).toHaveCount(0);
     return;
   }
   if (tab === 'board') {

@@ -87,8 +87,10 @@ test.describe('long tasks and labels', () => {
     await openTasks(olivia.page, '?tab=board');
     await expect(olivia.page.getByText(new RegExp(`(?<!Un)Tagged ${stamp}`)).filter({ visible: true }).first()).toBeVisible();
     await expect(olivia.page.getByText(`Untagged ${stamp}`).filter({ visible: true }).first()).toBeVisible();
-    await olivia.page.getByRole('combobox', { name: 'Filter by label' }).click();
+    await olivia.page.getByTestId('board-filter').click();
+    await olivia.page.getByRole('menuitem', { name: /^Label/ }).click();
     await olivia.page.getByRole('option', { name }).click();
+    await olivia.page.keyboard.press('Escape');
     await expect(olivia.page.getByText(new RegExp(`(?<!Un)Tagged ${stamp}`)).filter({ visible: true }).first()).toBeVisible();
     await expect(olivia.page.getByText(`Untagged ${stamp}`)).toHaveCount(0);
     expect(await olivia.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

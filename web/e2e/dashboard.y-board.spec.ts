@@ -237,7 +237,7 @@ test.describe('the board’s keys', () => {
     await page.goto('/tasks?view=all');
     await expect(card(page, T.inA)).toBeVisible();
 
-    const search = page.getByRole('searchbox', { name: 'Search tasks' });
+    const search = page.getByRole('textbox', { name: 'Search tasks' });
     await search.click();
     await search.pressSequentially('fjV');
     await page.keyboard.press('Shift+V');

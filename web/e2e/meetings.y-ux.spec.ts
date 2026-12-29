@@ -67,7 +67,8 @@ test.describe('dragging a task to another column changes its status', () => {
     await openTasks(page, '?tab=board');
 
     await card(page, title).focus();
-    await page.keyboard.press('Space');
+    // M picks a card up; Space and Enter are the card's own (a quick look, and open).
+    await page.keyboard.press('m');
     // What a screen reader hears, from here on.
     await expect(page.locator('[id^="DndLiveRegion"]')).toContainText(title);
     await page.keyboard.press('ArrowRight');

@@ -236,12 +236,12 @@ for (const viewport of VIEWPORTS) {
       for (const [tab, extra] of [['overview', ''], ['person', `&person=${idOf('ann')}`], ['scrum', ''], ['contribution', ''], ['contribution', `&person=${idOf('ann')}`]] as const) {
         await mia.page.goto(`/tasks?tab=${tab}${extra}`);
         if (tab === 'contribution' && extra) await expect(mia.page.getByRole('dialog', { name: PEOPLE.ann.name })).toBeVisible();
-        else await expect(mia.page.getByRole('tablist', { name: 'Task views' })).toBeVisible();
+        else await expect(mia.page.getByRole('tablist', { name: 'Reports' })).toBeVisible();
         await idle(mia.page);
         await shoot(mia, 'manager', `tasks-${tab}${extra ? '-detail' : ''}`);
       }
       await owner.page.goto('/tasks');
-      await expect(owner.page.getByRole('tablist', { name: 'Task views' })).toBeVisible();
+      await expect(owner.page.getByRole('tablist', { name: 'Views' })).toBeVisible();
       await idle(owner.page);
       await shoot(owner, 'admin', 'tasks-overview');
 
