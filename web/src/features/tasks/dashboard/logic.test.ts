@@ -47,36 +47,34 @@ function person(over: Partial<DashboardPerson> = {}): DashboardPerson {
   };
 }
 
-describe('tabs', () => {
-  it('gives somebody with only their own work two tabs', () => {
-    expect(tabsForScope('self')).toEqual(['overview', 'board']);
+describe('report tabs', () => {
+  it('gives somebody with only their own work Overview alone', () => {
+    expect(tabsForScope('self')).toEqual(['overview']);
   });
 
-  it('gives a manager and an admin all six, in the same order', () => {
-    const all = ['overview', 'person', 'scrum', 'history', 'contribution', 'board'];
+  it('gives a manager and an admin all five, in the same order', () => {
+    const all = ['overview', 'person', 'scrum', 'history', 'contribution'];
     expect(tabsForScope('team')).toEqual(all);
     expect(tabsForScope('org')).toEqual(all);
   });
 
-  // The owner's decision of 13 December 2026: the Tasks tab lands on the Board,
-  // with your own work on top; Overview is a tab away.
-  it('opens on the Board', () => {
-    expect(resolveTab(null, 'team')).toBe('board');
-    expect(resolveTab(null, 'self')).toBe('board');
-    expect(resolveTab(null, 'org')).toBe('board');
-    expect(resolveTab(null, undefined)).toBe('board');
-    expect(resolveTab('nonsense', 'team')).toBe('board');
+  // The board has its own page now (the owner's choice D, 29 December 2026),
+  // so the reports open on Overview.
+  it('opens on Overview', () => {
+    expect(resolveTab(null, 'team')).toBe('overview');
+    expect(resolveTab(null, 'self')).toBe('overview');
+    expect(resolveTab(null, undefined)).toBe('overview');
+    expect(resolveTab('nonsense', 'team')).toBe('overview');
+    expect(resolveTab('board', 'team')).toBe('overview');
   });
 
   it('keeps a deep link', () => {
     expect(resolveTab('history', 'org')).toBe('history');
-    expect(resolveTab('board', 'self')).toBe('board');
     expect(resolveTab('overview', 'self')).toBe('overview');
-    expect(resolveTab('overview', 'team')).toBe('overview');
   });
 
   it('turns an employee away from a manager tab', () => {
-    expect(resolveTab('scrum', 'self')).toBe('board');
+    expect(resolveTab('scrum', 'self')).toBe('overview');
   });
 
   it('does not bounce a deep link before the server has said who this is', () => {
@@ -134,7 +132,7 @@ describe('bucketSections', () => {
       completed: [task({ title: 'c', status: 'done' })],
       addedTo: [],
     });
-    expect(sections.map((s) => s.label)).toEqual(['Pending', 'Blocked', 'Overdue', 'Completed']);
+    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Blocked', 'Overdue', 'Done']);
   });
 
   it('shows the latest finished work first', () => {
@@ -228,11 +226,11 @@ describe('scrumLabel', () => {
 });
 
 describe('completedCaption', () => {
-  it('says what Completed is counting', () => {
-    expect(completedCaption('self', null)).toBe('Completed counts the last 7 days.');
-    expect(completedCaption('team', null)).toBe('Completed counts the last 7 days, as no scrum has been saved yet.');
+  it('says what Done is counting, in the board\'s words', () => {
+    expect(completedCaption('self', null)).toBe('Done counts the last 7 days. In Progress includes In Review.');
+    expect(completedCaption('team', null)).toBe('Done counts the last 7 days, as no scrum has been saved yet. In Progress includes In Review.');
     expect(completedCaption('org', new Date(2026, 10, 3).toISOString())).toBe(
-      'Completed counts work since the last scrum on Nov 3, 2026.'
+      'Done counts work since the last scrum on Nov 3, 2026. In Progress includes In Review.'
     );
   });
 });
@@ -259,7 +257,7 @@ describe('added to', () => {
 
   it('is its own heading in a list of tasks, apart from their own work', () => {
     const sections = bucketSections({ ...empty, pending: [task({ title: 'Mine' })], addedTo: [task({ title: 'Theirs' })] });
-    expect(sections.map((s) => s.label)).toEqual(['Pending', 'Added to']);
+    expect(sections.map((s) => s.label)).toEqual(['To Do', 'Following']);
   });
 
   it('copes with a dashboard from before the bucket existed', () => {

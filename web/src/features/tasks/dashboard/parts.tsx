@@ -92,12 +92,13 @@ export function TeamFilter({ teams }: { teams: TeamRef[] }) {
 }
 
 const TILES: { key: keyof TaskCounts; label: string; warn?: boolean }[] = [
-  { key: 'pending', label: 'Pending' },
-  { key: 'ongoing', label: 'Ongoing' },
+  // The board's names for the same things. In Progress counts In Review too.
+  { key: 'pending', label: 'To Do' },
+  { key: 'ongoing', label: 'In Progress' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', warn: true },
-  { key: 'addedTo', label: 'Added to' },
-  { key: 'completed', label: 'Completed' },
+  { key: 'addedTo', label: 'Following' },
+  { key: 'completed', label: 'Done' },
 ];
 
 export function StatTiles({ counts }: { counts: TaskCounts }) {
