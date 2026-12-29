@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, at, idOf, iso, joinCall, leaveCall } from './support/meetings';
+import { apiAs, at, idOf, iso, joinCall, leaveCall, standbyId } from './support/meetings';
 import { PEOPLE, readState } from './support/people';
 
 // product-gaps-dec section 3: the calls list by channel, who started each
@@ -34,7 +34,9 @@ async function choose(page: Page, control: Locator, option: string) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+/** A call in the channel, or to the invitees; with neither, to Quinn Standby, who never answers. */
 async function callIn(api: Awaited<ReturnType<typeof apiAs>>, title: string, channelId?: string, invitees: string[] = []) {
+  if (!channelId && invitees.length === 0) invitees = [await standbyId()];
   return api.post('/calls', { title, callType: 'video', channelId, invitees });
 }
 
@@ -43,6 +45,8 @@ test.describe('the calls list', () => {
     const owner = await apiAs('owner');
     const seeded = readState().channelId;
     const second = await owner.post('/channels', { type: 'group', name: `calls-second-${stamp()}` });
+    // Somebody else in it, or a call there would hold only its caller and is refused.
+    await owner.post(`/channels/${second.id}/members`, { userId: await standbyId() });
     const here = `Seeded channel call ${stamp()}`;
     const there = `Second channel call ${stamp()}`;
     const a = await callIn(owner, here, seeded);
@@ -102,8 +106,12 @@ test.describe('the calls list', () => {
     test.setTimeout(120_000);
     const owner = await apiAs('owner');
     const title = `Short call ${stamp()}`;
-    const call = await callIn(owner, title);
+    // A call to Pat, who comes and goes first: nobody calls only themselves, and a
+    // call nobody answered would turn into a message instead.
+    const call = await callIn(owner, title, undefined, [idOf('pat')]);
     try {
+      const pat = await as('pat');
+      await joinCall(pat.page, call.id);
       const olivia = await as('owner');
       const page = olivia.page;
       // Seen once while it runs, so a cached list is what she comes back to.
@@ -112,6 +120,7 @@ test.describe('the calls list', () => {
 
       await joinCall(page, call.id);
       await page.waitForTimeout(2_000);
+      await leaveCall(pat.page);
       await leaveCall(page);
       await expect(page).toHaveURL(/\/calls$/);
       await expect(card(page, title).getByTestId('call-status')).toHaveText(/ended/i, { timeout: 2_000 });

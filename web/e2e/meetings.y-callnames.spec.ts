@@ -260,6 +260,9 @@ test.describe('a guest in the call sees it renamed', () => {
       // leaves first, so that nothing is still reconnecting once the filter has run.
       await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
+      // A reconnect still in flight as the guest leaves can fail a moment later, after
+      // the filter below had already run (29 December, a busy machine): it settles first.
+      await guest.page.waitForTimeout(2_000);
       // Coming back online, LiveKit's client can also be handed the answer to an offer
       // it made before the drop, after it has already settled the connection again; it
       // logs "unable to set answer" and its own promise throws "Called in wrong state:

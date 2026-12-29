@@ -80,7 +80,8 @@ test.describe('a call with nobody else in it', () => {
     await other.api.dispose();
     const dm = await api.post('/channels/direct', { userId: other.id });
 
-    const { page } = await as(person);
+    const session = await as(person);
+    const { page } = session;
     await page.goto(`/chat/${dm.id}`);
     await expect(header(page, other.person.name)).toBeVisible();
     await expect(callButton(page)).toBeVisible();
@@ -92,6 +93,12 @@ test.describe('a call with nobody else in it', () => {
     await expect(page.getByText('Could not start that call.')).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/chat/${dm.id}$`));
     await page.screenshot({ path: `${SHOTS}/refused-toast.png` });
+    // The browser reports the refusal it was sent; that 400 is the point here.
+    session.problems.splice(
+      0,
+      session.problems.length,
+      ...session.problems.filter((p) => !/status of 400 .*\/api\/calls\)$/.test(p))
+    );
 
     // And no call was made.
     const made = await api.get('/calls');
@@ -111,9 +118,10 @@ test.describe('a call with nobody else in it', () => {
     await expect(start).toHaveAttribute('title', 'Choose somebody to call.');
     await page.screenshot({ path: `${SHOTS}/dialog-nobody.png` });
 
-    await dialog.getByText('Alice Archer', { exact: true }).click();
+    const alice = dialog.getByLabel('People', { exact: true }).getByText('Alice Archer', { exact: true });
+    await alice.click();
     await expect(start).toBeEnabled();
-    await dialog.getByText('Alice Archer', { exact: true }).click();
+    await alice.click();
     await expect(start).toBeDisabled();
 
     // Asked anyway, the server says the same.

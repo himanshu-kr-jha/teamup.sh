@@ -900,11 +900,15 @@ const listChannelsSQL = `
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
 		       latest.at,
 		       -- Nobody else in it who could answer a call: a channel of one,
-		       -- or one whose other people have all been deactivated.
-		       NOT EXISTS (SELECT 1 FROM channel_members other
-		                   JOIN users ou ON ou.id = other.user_id
-		                   WHERE other.channel_id = c.id AND other.user_id <> $2
-		                     AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true))
+		       -- or one whose other people have all been deactivated. A scalar
+		       -- subquery, not NOT EXISTS: an anti-join is free to read every
+		       -- membership in the organization, and this has to stay a lookup
+		       -- per conversation shown (list_channels_plan_test.go).
+		       (SELECT 1 FROM channel_members other
+		          JOIN users ou ON ou.id = other.user_id
+		          WHERE other.channel_id = c.id AND other.user_id <> $2
+		            AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true)
+		          LIMIT 1) IS NULL
 		FROM visible v
 		-- One lookup by id per visible conversation. The LIMIT changes nothing
 		-- (ids are unique) but keeps the planner from turning this into a scan
