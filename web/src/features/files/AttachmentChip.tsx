@@ -13,6 +13,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
+import { cn } from '@/shared/utils/cn';
 import { ImageGallery, useGalleryImage, useInGallery } from './ImageGallery';
 import { PdfViewer, type ViewedPdf } from './PdfViewer';
 import { downloadAttachment, isPdf as isPdfFile } from './download';
@@ -100,7 +101,15 @@ export function AttachmentChip({
           </ImageGallery>
         )}
       </span>
-      <FileMenu file={file} onRemove={onRemove} saveTo={saveTo} from={from?.mine ? false : from?.name} />
+      <FileMenu
+        file={file}
+        onRemove={onRemove}
+        saveTo={saveTo}
+        from={from?.mine ? false : from?.name}
+        // Beside a picture it sits at the picture's top corner; centred on a
+        // tall picture it floated off on its own, belonging to nothing.
+        besidePicture={!!attachment.contentType?.startsWith('image/')}
+      />
     </span>
   );
 }
@@ -159,11 +168,13 @@ function FileMenu({
   onRemove,
   saveTo,
   from,
+  besidePicture = false,
 }: {
   file: StoredFile;
   onRemove?: () => Promise<void>;
   saveTo?: SaveSource;
   from?: string | null | false;
+  besidePicture?: boolean;
 }) {
   const toast = useToast();
   const links = useFileLinks();
@@ -194,7 +205,10 @@ function FileMenu({
             type="button"
             aria-label={`More actions for ${file.filename}`}
             title="More actions"
-            className="flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md bg-background/80 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-background/80 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+              besidePicture ? 'self-start' : 'self-center'
+            )}
           >
             <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
           </button>
