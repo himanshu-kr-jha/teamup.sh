@@ -277,3 +277,42 @@ test.describe('the board’s keys', () => {
     await expect(sheet.getByText('Quick look at the card')).toBeVisible();
   });
 });
+
+test.describe('on a phone', () => {
+  // How much of an element its scrolling row leaves hidden, in pixels: 0 is wholly in view.
+  const hiddenPart = (page: Page, testId: string | null, selector: string) =>
+    page.evaluate(
+      ([id, sel]) => {
+        const el = (id ? document.querySelector(`[data-testid="${id}"]`) : document.querySelector(sel)) as HTMLElement | null;
+        if (!el) return -1;
+        let row = el.parentElement as HTMLElement;
+        while (row && row.scrollWidth <= row.clientWidth) row = row.parentElement as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+        return Math.max(0, box.left - r.left) + Math.max(0, r.right - box.right);
+      },
+      [testId, selector] as const
+    );
+
+  test('the chosen view and the chosen status are always wholly in view', async ({ as }) => {
+    const { page } = await as('mia', { phone: 'iphone' });
+    // The last view, on first paint.
+    await page.goto('/tasks?view=all');
+    await expect(view(page, /^Everything/)).toHaveAttribute('aria-selected', 'true');
+    await expect(view(page, /^Overdue/).getByLabel(/tasks$/)).toBeVisible();
+    await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
+    // After switching away to the first and back to the last.
+    await view(page, /^My tasks/).click();
+    await expect.poll(() => hiddenPart(page, 'view-mine', '')).toBe(0);
+    await view(page, /^Everything/).click();
+    await expect.poll(() => hiddenPart(page, 'view-all', '')).toBe(0);
+    // The status pills: the one picked is never cut at the edge.
+    await page.getByRole('button', { name: /^Blocked/ }).click();
+    await expect(page.getByRole('button', { name: /^Blocked/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
+    await page.getByRole('button', { name: /^Done/ }).click();
+    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
+    await page.getByRole('button', { name: /^To Do/ }).click();
+    await expect.poll(() => hiddenPart(page, null, '[data-testid="status-pills"] button[aria-pressed="true"]')).toBe(0);
+  });
+});

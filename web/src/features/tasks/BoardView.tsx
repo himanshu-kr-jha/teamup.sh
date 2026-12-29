@@ -72,12 +72,14 @@ import { useSavedViewChanges, useSavedViews } from './useSavedViews';
 
 // Spelled out in full, class by class: Tailwind only generates what it can read
 // in the source, so building these by adding '/50' to a name produced nothing.
+// Light mode tints the whole column faintly; dark mode tints only the header
+// and keeps the body neutral, as a full-height band of dark colour was heavy.
 const STATUS_TINT: Record<string, { head: string; body: string }> = {
-  todo: { head: 'bg-gray-100 dark:bg-gray-800', body: 'bg-gray-100/50 dark:bg-gray-800/30' },
-  in_progress: { head: 'bg-blue-100 dark:bg-blue-950', body: 'bg-blue-100/50 dark:bg-blue-950/30' },
-  in_review: { head: 'bg-purple-100 dark:bg-purple-950', body: 'bg-purple-100/50 dark:bg-purple-950/30' },
-  blocked: { head: 'bg-red-100 dark:bg-red-950', body: 'bg-red-100/50 dark:bg-red-950/30' },
-  done: { head: 'bg-green-100 dark:bg-green-950', body: 'bg-green-100/50 dark:bg-green-950/30' },
+  todo: { head: 'bg-gray-100 dark:bg-gray-800', body: 'bg-gray-100/50 dark:bg-muted/40' },
+  in_progress: { head: 'bg-blue-100 dark:bg-blue-950', body: 'bg-blue-100/50 dark:bg-muted/40' },
+  in_review: { head: 'bg-purple-100 dark:bg-purple-950', body: 'bg-purple-100/50 dark:bg-muted/40' },
+  blocked: { head: 'bg-red-100 dark:bg-red-950', body: 'bg-red-100/50 dark:bg-muted/40' },
+  done: { head: 'bg-green-100 dark:bg-green-950', body: 'bg-green-100/50 dark:bg-muted/40' },
 };
 
 /** Cards per column when the board is grouped by something other than status, and has to hold them all to group. */
@@ -713,6 +715,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         {!wide && (
           <div
             data-no-autoscroll="true"
+            data-testid="status-pills"
             className={cn('flex shrink-0 gap-1 border-b border-border px-3 py-2', dragging ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide')}
           >
             {STATUSES.map((column) => (
