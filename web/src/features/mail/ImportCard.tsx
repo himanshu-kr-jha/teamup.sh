@@ -9,10 +9,14 @@ import { useToast } from '@/shared/hooks/useToast';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { formatBytes } from '@/features/storage/storage';
 import { cn } from '@/shared/utils/cn';
+import { Link } from 'react-router-dom';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { PERMS, can } from '@/shared/permissions';
 import type { MailMeOn } from './api';
 import { IMPORT_KEYS, importApi, useImports, type StartImport } from './importApi';
 import {
   estimateLine,
+  roomLine,
   gmailFormProblem,
   imapFormProblem,
   importIsLive,
@@ -177,7 +181,7 @@ function StartForm({ way, mailboxId, onStarted }: { way: Way; mailboxId: string;
               </Button>
             ))}
           </div>
-          {chosen?.note && <p className="text-sm text-amber-700 dark:text-amber-400">{chosen.note}</p>}
+          {chosen?.note && <p className="text-sm text-amber-700 dark:text-amber-300">{chosen.note}</p>}
         </div>
       )}
       <Field id={ids.address} label="Old address">
@@ -211,11 +215,7 @@ function StartForm({ way, mailboxId, onStarted }: { way: Way; mailboxId: string;
           {error}
         </p>
       )}
-      {estimate && (
-        <p className="text-sm font-medium" data-testid="mail-import-estimate">
-          {estimateLine(estimate.estimateCount, estimate.estimateBytes)}
-        </p>
-      )}
+      {estimate && <EstimateLine estimate={estimate} />}
       <div className="flex flex-wrap gap-2">
         {estimate ? (
           <Button type="button" disabled={start.isPending || estimate.estimateCount === 0} onClick={() => start.mutate()}>
@@ -229,6 +229,34 @@ function StartForm({ way, mailboxId, onStarted }: { way: Way; mailboxId: string;
       </div>
       {problem && (address || password) && <p className="text-xs text-muted-foreground">{problem}</p>}
     </form>
+  );
+}
+
+/** The estimate, the room left, and a warning when the old mail will not fit. */
+function EstimateLine({ estimate }: { estimate: MailImport }) {
+  const { user } = useAuth();
+  const room = roomLine(estimate.freeBytes, estimate.estimateBytes, estimate.mine);
+  return (
+    <div className="space-y-1" data-testid="mail-import-estimate">
+      <p className="text-sm font-medium">
+        {estimateLine(estimate.estimateCount, estimate.estimateBytes)}
+        {room && ` ${room.line}`}
+      </p>
+      {room?.over && (
+        <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+          That is more than the room left, so the copy stops when the mailbox is full; Resume carries on once there is
+          room.
+          {can(user, PERMS.storage) && (
+            <>
+              {' '}
+              <Link to="/organization?tab=storage" className="font-medium underline underline-offset-2">
+                Raise the quota
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 

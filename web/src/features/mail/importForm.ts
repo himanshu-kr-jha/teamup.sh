@@ -27,6 +27,8 @@ export interface MailImport {
   finishedAt?: string;
   catchUpUntil?: string;
   mine: boolean;
+  /** On the estimate: how much more the mailbox may hold; absent when it has no limit. */
+  freeBytes?: number;
 }
 
 /** A message an import did not write. */
@@ -43,6 +45,20 @@ export function estimateLine(count: number, bytes: number): string {
   if (count <= 0) return 'There is no mail to copy.';
   const n = `${count.toLocaleString('en-US')} ${count === 1 ? 'message' : 'messages'}`;
   return bytes > 0 ? `About ${n}, ${formatBytes(bytes)}.` : `About ${n}.`;
+}
+
+/**
+ * "You have 6.4 GB free." beside the estimate, and whether the old mail is
+ * larger than that; null when the mailbox has no limit.
+ */
+export function roomLine(
+  freeBytes: number | undefined,
+  estimateBytes: number,
+  mine: boolean,
+): { line: string; over: boolean } | null {
+  if (freeBytes === undefined || freeBytes === null) return null;
+  const free = formatBytes(freeBytes);
+  return { line: mine ? `You have ${free} free.` : `This mailbox has ${free} free.`, over: estimateBytes > freeBytes };
 }
 
 export interface GmailForm {
