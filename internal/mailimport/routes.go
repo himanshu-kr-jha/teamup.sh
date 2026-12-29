@@ -28,6 +28,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	x.Use(h.exportsInstalled)
 	x.POST("", h.startExport)
 	x.GET("", h.listExports)
+	x.GET("/folders", h.exportFolders)
 	x.GET("/:id", h.getExport)
 	x.DELETE("/:id", h.deleteExport)
 	x.GET("/:id/download", h.downloadExport)
@@ -211,6 +212,19 @@ func (h *handler) startExport(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, ex)
+}
+
+func (h *handler) exportFolders(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	list, err := h.s.ExportFolders(c.Request.Context(), org, user)
+	if err != nil {
+		httpx.Error(c, err, "Could not list your folders.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"folders": list})
 }
 
 func (h *handler) listExports(c *gin.Context) {

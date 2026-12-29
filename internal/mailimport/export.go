@@ -169,8 +169,9 @@ func notFoundExport() error { return apperrors.New(apperrors.CodeNotFound, Sente
 
 // exportFolder is a folder of the account as an export names it.
 type exportFolder struct {
-	ID   string
-	Path string
+	ID    string
+	Path  string
+	Total int
 }
 
 // roleTitle is what the six standard folders are called in an export,
@@ -210,11 +211,42 @@ func exportFolders(all []mailhost.Folder) []exportFolder {
 			cur = parent
 		}
 		if !junk {
-			out = append(out, exportFolder{ID: f.ID, Path: path})
+			out = append(out, exportFolder{ID: f.ID, Path: path, Total: f.TotalEmails})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
+}
+
+// ExportFolderChoice is a folder a person may download, with how many
+// messages it holds.
+type ExportFolderChoice struct {
+	Path     string `json:"path"`
+	Messages int    `json:"messages"`
+}
+
+// ExportFolders lists the folders of the caller's own mailbox that a download
+// may take, by path: every folder but Spam and what is inside it.
+func (s *Service) ExportFolders(ctx context.Context, orgID, callerID uuid.UUID) ([]ExportFolderChoice, error) {
+	var engineID string
+	err := s.db.QueryRow(ctx, `SELECT engine_id FROM mailboxes
+		WHERE org_id = $1 AND user_id = $2 AND kind = 'personal' AND state = 'active' AND engine_id IS NOT NULL`,
+		orgID, callerID).Scan(&engineID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperrors.New(apperrors.CodeNotFound, SentenceNoMailbox)
+	}
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.engine.Folders(ctx, engineID)
+	if err != nil {
+		return nil, err
+	}
+	out := []ExportFolderChoice{}
+	for _, f := range exportFolders(all) {
+		out = append(out, ExportFolderChoice{Path: f.Path, Messages: f.Total})
+	}
+	return out, nil
 }
 
 // StartExport queues the download of the caller's own mailbox: every folder
