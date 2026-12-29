@@ -430,15 +430,32 @@ func (s *Service) GetExport(ctx context.Context, orgID, callerID, id uuid.UUID) 
 // A holder of mail.access (access) may also delete an administrator's export
 // somebody else asked for; a person's own download is only theirs to delete.
 func (s *Service) DeleteExport(ctx context.Context, orgID, callerID, id uuid.UUID, access bool) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var key *string
-	err := s.db.QueryRow(ctx, `UPDATE mail_exports x SET state = 'deleted', deleted_at = $4, object_key = NULL, lease_until = NULL
+	var kind string
+	err = tx.QueryRow(ctx, `UPDATE mail_exports x SET state = 'deleted', deleted_at = $4, object_key = NULL, lease_until = NULL, lease_token = NULL
 		FROM mail_exports old WHERE x.id = old.id AND x.id = $1 AND x.org_id = $2 AND x.state <> 'deleted'
 		AND (x.requested_by = $3 OR ($5 AND x.kind <> 'own'))
-		RETURNING old.object_key`, id, orgID, callerID, s.Now(), access).Scan(&key)
+		RETURNING old.object_key, x.kind`, id, orgID, callerID, s.Now(), access).Scan(&key, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFoundExport()
 	}
 	if err != nil {
+		return err
+	}
+	// Whoever removes an administrator's export is on the record, even when
+	// they are not the one who asked for it.
+	if kind != ExportKindOwn {
+		if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: ActionExportDeleted,
+			ResourceType: ResourceAccess, ResourceID: &id, New: map[string]any{"exportId": id}}); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	if key != nil {
@@ -789,7 +806,7 @@ func (s *Service) settleExport(ctx, runCtx context.Context, r *exportRun, key st
 		if tag.RowsAffected() > 0 {
 			s.deleteFile(bg, key)
 			s.exportProgressed(r, ExportFailed, 0, 0)
-			s.notifyExport(ctx, r, "Your mail could not be put together", SentenceExportFailed)
+			s.notifyExport(ctx, r, exportWords(r.kind).failed, SentenceExportFailed)
 			return nil
 		}
 		s.dropFileIfDeleted(bg, r, key)
@@ -807,7 +824,7 @@ func (s *Service) settleExport(ctx, runCtx context.Context, r *exportRun, key st
 		return nil
 	}
 	s.exportProgressed(r, ExportReady, messages, size)
-	s.notifyExport(ctx, r, "Your mail download is ready", fmt.Sprintf("%d messages are ready to download for 7 days.", messages))
+	s.notifyExport(ctx, r, exportWords(r.kind).ready, fmt.Sprintf("%d messages are ready to download for 7 days.", messages))
 	return nil
 }
 
@@ -828,6 +845,16 @@ func (s *Service) exportProgressed(r *exportRun, state string, messages int, siz
 	s.hub.BroadcastToUser(r.requester.String(), protocol.NewMessage(EventExport, ExportPayload{ID: r.id, State: state, Messages: messages, Size: size}))
 }
 
+// exportWords are the titles of the notifications about an export: a person's
+// own download, or an administrator's export of other people's mail.
+func exportWords(kind string) struct{ ready, failed string } {
+	if kind == ExportKindOwn {
+		return struct{ ready, failed string }{"Your mail download is ready", "Your mail could not be put together"}
+	}
+	return struct{ ready, failed string }{"Your export is ready", "Your export could not be put together"}
+}
+
+// notifyExport tells the requester how their export ended.
 func (s *Service) notifyExport(ctx context.Context, r *exportRun, title, body string) {
 	if s.notes == nil {
 		return

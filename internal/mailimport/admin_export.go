@@ -30,6 +30,9 @@ const (
 	ActionExported = "mail_access.exported"
 	// ActionExportDownloaded is written on every press of Download.
 	ActionExportDownloaded = "mail_access.export_downloaded"
+	// ActionExportDeleted is written when somebody removes the file of an
+	// administrator's export, whoever asked for it.
+	ActionExportDeleted = "mail_access.export_deleted"
 	// exportTrailLimit is how many exports the trail on the screen lists.
 	exportTrailLimit = 50
 )
@@ -44,6 +47,7 @@ const (
 	SentenceExportNoBoxes     = "Choose at least one mailbox."
 	SentenceExportAllOwner    = "Only the owner may export every mailbox."
 	SentenceExportKind        = "That kind of download is not known."
+	SentenceExportOneAtATime  = "You already have an export waiting or being made. Wait until it is ready."
 )
 
 // ExportMailbox is a mailbox an administrator may pick.
@@ -87,14 +91,15 @@ type exportSource struct {
 
 // exportableSQL selects the mailboxes an administrator's export may reach:
 // personal and shared inboxes that are active or belong to a leaver. It
-// gives the id, kind, state, the person, the name shown, the main address
-// and whether the person holds the owner role.
+// gives the id, kind, state, the person, the name shown, the main address,
+// whether the person holds the owner role and the account in the engine.
 const exportableSQL = `
 	SELECT mb.id, mb.kind, mb.state, mb.user_id, COALESCE(NULLIF(u.name, ''), mb.name),
 	       COALESCE((SELECT a.address FROM mail_addresses a WHERE a.mailbox_id = mb.id AND a.kind = 'main'
 	                 AND a.removed_at IS NULL AND a.released_at IS NULL LIMIT 1), ''),
 	       EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-	               WHERE ur.user_id = mb.user_id AND r.is_system AND r.name = 'owner')
+	               WHERE ur.user_id = mb.user_id AND r.is_system AND r.name = 'owner'),
+	       mb.engine_id
 	FROM mailboxes mb LEFT JOIN users u ON u.id = mb.user_id
 	WHERE mb.org_id = $1 AND mb.kind IN ('personal', 'shared') AND mb.state IN ('active', 'leaver') AND mb.engine_id IS NOT NULL`
 
@@ -106,6 +111,8 @@ type exportable struct {
 	Name    string
 	Address string
 	Owner   bool
+	// EngineID is the account in the mail engine.
+	EngineID string
 }
 
 func (s *Service) exportableBoxes(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]exportable, error) {
@@ -122,7 +129,7 @@ func (s *Service) exportableBoxes(ctx context.Context, orgID uuid.UUID, ids []uu
 	var out []exportable
 	for rows.Next() {
 		var e exportable
-		if err := rows.Scan(&e.ID, &e.Kind, &e.State, &e.UserID, &e.Name, &e.Address, &e.Owner); err != nil {
+		if err := rows.Scan(&e.ID, &e.Kind, &e.State, &e.UserID, &e.Name, &e.Address, &e.Owner, &e.EngineID); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -239,6 +246,19 @@ func (s *Service) StartAdminExport(ctx context.Context, orgID, callerID uuid.UUI
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// One at a time for each requester, so org-wide builds cannot hold up
+	// everybody's Download my mail. The lock makes two presses at once safe.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "mail-admin-export:"+callerID.String()); err != nil {
+		return nil, err
+	}
+	var waiting bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mail_exports WHERE requested_by = $1 AND kind <> 'own' AND state IN ('queued', 'running'))`,
+		callerID).Scan(&waiting); err != nil {
+		return nil, err
+	}
+	if waiting {
+		return nil, apperrors.New(apperrors.CodeConflict, SentenceExportOneAtATime)
+	}
 	ex, err := scanExport(tx.QueryRow(ctx, `INSERT INTO mail_exports (org_id, requested_by, kind, mailbox_ids, reason, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING `+exportColumns, orgID, callerID, req.Kind, ids, reason, s.Now()))
 	if err != nil {
@@ -301,34 +321,29 @@ func (s *Service) exportSources(ctx context.Context, r *exportRun) ([]exportSour
 		}
 		return []exportSource{{EngineID: box.EngineID, Address: box.Address}}, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT mb.engine_id, mb.name,
-		COALESCE((SELECT a.address FROM mail_addresses a WHERE a.mailbox_id = mb.id AND a.kind = 'main'
-		          AND a.removed_at IS NULL AND a.released_at IS NULL LIMIT 1), '')
-		FROM mailboxes mb WHERE mb.id = ANY($1) AND mb.engine_id IS NOT NULL ORDER BY mb.id`, r.mailboxIDs)
+	// The mailboxes are read as they are now, not as they were when asked:
+	// one that was removed, or whose person has become an owner since, stops
+	// the build.
+	found, err := s.exportableBoxes(ctx, r.orgID, r.mailboxIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	if len(found) != len(r.mailboxIDs) {
+		return nil, errors.New("a mailbox of the export is gone")
+	}
 	var out []exportSource
 	used := map[string]bool{}
-	for rows.Next() {
-		var engineID, name, address string
-		if err := rows.Scan(&engineID, &name, &address); err != nil {
-			return nil, err
+	for _, b := range found {
+		if b.Owner && (b.UserID == nil || *b.UserID != r.requester) {
+			return nil, errors.New("a mailbox of the export is an owner's")
 		}
-		dir := exportDirName(address, name)
+		dir := exportDirName(b.Address, b.Name)
 		base := dir
 		for n := 2; used[strings.ToLower(dir)]; n++ {
 			dir = base + " (" + strconv.Itoa(n) + ")"
 		}
 		used[strings.ToLower(dir)] = true
-		out = append(out, exportSource{EngineID: engineID, Address: address, Dir: dir + "/"})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(out) != len(r.mailboxIDs) {
-		return nil, errors.New("a mailbox of the export is gone")
+		out = append(out, exportSource{EngineID: b.EngineID, Address: b.Address, Dir: dir + "/"})
 	}
 	return out, nil
 }
@@ -340,8 +355,11 @@ func (s *Service) ExportTrail(ctx context.Context, orgID uuid.UUID) ([]ExportTra
 	rows, err := s.db.Query(ctx, `SELECT a.resource_id, a.user_id, COALESCE(u.name, ''), a.created_at,
 			COALESCE(a.new_value->>'kind', ''), COALESCE(a.new_value->>'reason', ''), COALESCE(a.new_value->>'name', '')
 		FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
-		WHERE a.org_id = $1 AND a.resource_type = 'mail_access' AND a.action = $2 AND a.resource_id IS NOT NULL
-		ORDER BY a.created_at DESC, a.id`, orgID, ActionExported)
+		WHERE a.org_id = $1 AND a.resource_type = 'mail_access' AND a.action = $2
+		  AND a.resource_id IN (SELECT resource_id FROM audit_logs
+		       WHERE org_id = $1 AND resource_type = 'mail_access' AND action = $2 AND resource_id IS NOT NULL
+		       GROUP BY resource_id ORDER BY max(created_at) DESC, resource_id LIMIT $3)
+		ORDER BY a.created_at DESC, a.id`, orgID, ActionExported, exportTrailLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +379,7 @@ func (s *Service) ExportTrail(ctx context.Context, orgID uuid.UUID) ([]ExportTra
 				continue
 			}
 			e = &ExportTrailEntry{ID: id, Kind: kind, ActorID: actor, ActorName: actorName, Reason: reason, At: at,
-				People: []string{}, Downloads: []time.Time{}}
+				People: []string{}, Downloads: []time.Time{}, Deletions: []ExportDeletion{}}
 			byID[id] = e
 			order = append(order, e)
 		}
@@ -398,6 +416,28 @@ func (s *Service) ExportTrail(ctx context.Context, orgID uuid.UUID) ([]ExportTra
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
+	rows, err = s.db.Query(ctx, `SELECT a.resource_id, a.user_id, COALESCE(u.name, ''), a.created_at
+		FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+		WHERE a.org_id = $1 AND a.resource_type = 'mail_access' AND a.action = $2 AND a.resource_id = ANY($3)
+		ORDER BY a.created_at DESC, a.id`, orgID, ActionExportDeleted, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var d ExportDeletion
+		if err := rows.Scan(&id, &d.ActorID, &d.ActorName, &d.At); err != nil {
+			return nil, err
+		}
+		if e, ok := byID[id]; ok {
+			e.Deletions = append(e.Deletions, d)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	out := make([]ExportTrailEntry, 0, len(order))
 	for _, e := range order {
 		out = append(out, *e)
@@ -429,14 +469,13 @@ func (s *Service) exportDownloadName(ctx context.Context, orgID, callerID uuid.U
 }
 
 // exportDirName is the directory of a mailbox in an administrator's zip: its
-// main address, or its name when it has none.
+// main address, or its name when it has none, made safe to be one plain
+// directory on any system.
 func exportDirName(address, name string) string {
-	dir := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(address))
-	if dir == "" {
-		dir = strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(strings.TrimSpace(name))
+	for _, c := range []string{address, name} {
+		if strings.TrimSpace(c) != "" {
+			return safeComponent(c)
+		}
 	}
-	if dir == "" {
-		dir = "mailbox"
-	}
-	return dir
+	return "mailbox"
 }
