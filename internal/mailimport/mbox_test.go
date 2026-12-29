@@ -203,3 +203,20 @@ func TestTakeoutLabelsMap(t *testing.T) {
 		}
 	}
 }
+
+// An unquoted mboxo body line that begins "From " is not a separator when it
+// carries no date, in a file whose separators do; nor is one that does not
+// follow a blank line.
+func TestMboxBodyFromLineIsNotASeparator(t *testing.T) {
+	data := mboxOf(
+		"From a@x.test Mon Mar  4 05:06:07 2019\nSubject: one\n\nHello,\n\nFrom the team: hi\nFrom here on, thanks.\n\n",
+		"From b@x.test Tue Mar  5 05:06:07 2019\nSubject: two\n\nx\n\n",
+	)
+	got := readAll(t, data, 0)
+	if len(got) != 2 {
+		t.Fatalf("2 messages, got %d", len(got))
+	}
+	if !strings.Contains(string(got[0].raw), "\r\nFrom the team: hi\r\nFrom here on, thanks.\r\n") {
+		t.Errorf("the body lines stay in the first message: %q", got[0].raw)
+	}
+}

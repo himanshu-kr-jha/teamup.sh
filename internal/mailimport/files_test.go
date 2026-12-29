@@ -34,6 +34,8 @@ type memStaging struct {
 	blobs   map[string][]byte
 	removed []string
 	read    int64
+	// failOpen is how many opens fail as storage that does not answer.
+	failOpen int
 }
 
 type stagedUpload struct {
@@ -106,6 +108,10 @@ func (m *memStaging) ClaimMailImportUpload(_ context.Context, org, user, id uuid
 func (m *memStaging) OpenMailImportFile(_ context.Context, key string) (files.StoredFile, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failOpen > 0 {
+		m.failOpen--
+		return nil, errors.New("storage down")
+	}
 	data, ok := m.blobs[key]
 	if !ok {
 		return nil, files.ErrStoredFileMissing
@@ -421,25 +427,42 @@ func TestEmlZip(t *testing.T) {
 // and manifest.json, each message once in the manifest with its folders.
 func ownExport(t *testing.T) []byte {
 	t.Helper()
-	type msg struct {
-		file, id, subject string
-		at                time.Time
-		keywords, folders []string
-	}
 	at := func(n int) time.Time { return time.Date(2020, 5, 6, 7, n, 9, 0, time.UTC) }
-	list := []msg{
+	return ownExportOf(t, []exportMsg{
 		{"Inbox.mbox", "own-a@x.test", "O inbox only", at(1), []string{"$seen"}, []string{"Inbox"}},
 		{"Inbox.mbox", "own-b@x.test", "O two folders", at(2), []string{"$flagged", "$seen"}, []string{"Inbox", "Archive/2024"}},
 		{"Sent.mbox", "own-c@x.test", "O sent", at(3), []string{"$seen", "$answered"}, []string{"Sent"}},
 		{"Archive.mbox", "own-d@x.test", "O archived", at(4), nil, []string{"Archive"}},
 		{"Archive/2024.mbox", "own-e@x.test", "O only 2024", at(5), []string{"$seen"}, []string{"Archive/2024"}},
-	}
+	})
+}
+
+// exportMsg is one message of a hand-made export.
+type exportMsg struct {
+	file, id, subject string
+	at                time.Time
+	keywords, folders []string
+}
+
+// ownExportOf is an export of the messages, one .mbox per folder in the
+// order they first appear.
+func ownExportOf(t *testing.T, list []exportMsg) []byte {
+	t.Helper()
 	files := map[string]*bytes.Buffer{}
-	order := []string{"Inbox.mbox", "Sent.mbox", "Archive.mbox", "Archive/2024.mbox"}
-	for _, f := range order {
-		files[f] = &bytes.Buffer{}
+	var order []string
+	add := func(f string) {
+		if files[f] == nil {
+			files[f] = &bytes.Buffer{}
+			order = append(order, f)
+		}
 	}
-	write := func(file string, m msg) int {
+	for _, m := range list {
+		add(m.file)
+		for _, f := range m.folders {
+			add(f + ".mbox")
+		}
+	}
+	write := func(file string, m exportMsg) int {
 		off := files[file].Len()
 		fmt.Fprintf(files[file], "From MAILER-DAEMON %s\r\n", m.at.Format("Mon Jan 02 15:04:05 2006"))
 		fmt.Fprintf(files[file], "From: a@b.test\r\nTo: asha@x.test\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s>\r\n\r\nBody of %s.\r\n\r\n",
