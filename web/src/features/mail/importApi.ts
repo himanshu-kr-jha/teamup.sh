@@ -1,11 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/shared/api/client';
 import type { ImportProblem, MailImport } from './importForm';
+import type { ConnectionCheck, ImportConnection, ImportPerson, Provider } from './admin/importOrg';
 
 export const IMPORT_KEYS = {
   all: ['mail', 'imports'] as const,
   problems: (id: string) => ['mail', 'imports', id, 'problems'] as const,
+  connections: ['mail', 'import', 'connections'] as const,
+  people: ['mail', 'import', 'people'] as const,
 };
+
+export interface BulkStart {
+  connectionId: string;
+  people: { userId: string; sourceAddress: string }[];
+  options: { trash: boolean; markRead: boolean };
+}
 
 export interface StartImport {
   mailboxId: string;
@@ -29,6 +38,18 @@ export const importApi = {
   resume: async (id: string, password?: string): Promise<MailImport> =>
     (await api.post<MailImport>(`/mail/imports/${id}/resume`, password ? { password } : undefined)).data,
   catchUp: async (id: string): Promise<MailImport> => (await api.post<MailImport>(`/mail/imports/${id}/catch-up`)).data,
+  /** The organization's connections (mail.manage), never their keys. */
+  connections: async (): Promise<ImportConnection[]> =>
+    (await api.get<{ connections: ImportConnection[] }>('/mail/import/connections')).data.connections,
+  addConnection: async (body: { provider: Provider; label: string; key: unknown }): Promise<ImportConnection> =>
+    (await api.post<ImportConnection>('/mail/import/connections', body)).data,
+  testConnection: async (id: string, address: string): Promise<ConnectionCheck> =>
+    (await api.post<ConnectionCheck>(`/mail/import/connections/${id}/test`, { address })).data,
+  removeConnection: async (id: string): Promise<void> => {
+    await api.delete(`/mail/import/connections/${id}`);
+  },
+  people: async (): Promise<ImportPerson[]> => (await api.get<{ people: ImportPerson[] }>('/mail/import/people')).data.people,
+  bulk: async (body: BulkStart): Promise<MailImport[]> => (await api.post<{ imports: MailImport[] }>('/mail/imports/bulk', body)).data.imports,
 };
 
 /** The person's imports, newest first; asked again every few seconds while one is live. */
