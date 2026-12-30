@@ -1,4 +1,5 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import type { TaskNews } from '@/features/notifications/taskNews';
 import type {
   ContributionDetail,
   Contributions,
@@ -1499,8 +1500,11 @@ export const notificationsApi = {
   list: (params?: { unreadOnly?: boolean; limit?: number; offset?: number }) => getList('/notifications', 'notifications', params),
   markRead: (id: string) => api.patch(`/notifications/${id}/read`),
   markAllRead: () => api.patch('/notifications/read-all'),
-  /** The tasks with something unread for you, so they can be marked wherever they show. */
-  unreadTasks: () => api.get<{ taskIds: string[] }>('/notifications/unread-tasks'),
+  /**
+   * The tasks with something unread for you, so they can be marked wherever
+   * they show, and for each what happened: who did it and what it changed.
+   */
+  unreadTasks: () => api.get<{ taskIds: string[]; tasks?: TaskNews[] }>('/notifications/unread-tasks'),
   /** Opening a task reads everything you were told about it. */
   markTaskRead: (taskId: string) => api.patch(`/notifications/tasks/${taskId}/read`),
   archive: (id: string) => api.delete(`/notifications/${id}`),

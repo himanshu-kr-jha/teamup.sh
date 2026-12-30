@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Fragment, forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Upload } from 'lucide-react';
@@ -28,6 +28,7 @@ import { DropOverlay } from '@/features/files/DropOverlay';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { activityLine } from '../activityText';
+import { isNewSince } from '@/features/notifications/taskNews';
 import { bundleHistory, bundleSummary, type HistoryEvent, type HistoryItem } from './historyBundle';
 
 type Tab = 'comments' | 'history' | 'all';
@@ -52,13 +53,35 @@ export interface ConversationHandle {
  * order they happened, as tabs with their counts. Comments come first, since
  * that is what people come back to read.
  */
-export const Conversation = forwardRef<ConversationHandle, { taskId: string; taskKey?: string }>(function Conversation(
-  { taskId, taskKey },
-  ref
-) {
+export const Conversation = forwardRef<
+  ConversationHandle,
+  {
+    taskId: string;
+    taskKey?: string;
+    /**
+     * When the news you had not read began, if there was any when the task
+     * opened: a line goes above what has come since, as in a conversation.
+     */
+    since?: string | null;
+    /** The news was changes rather than comments: open on All, where they are. */
+    changesFirst?: boolean;
+  }
+>(function Conversation({ taskId, taskKey, since, changesFirst = false }, ref) {
   const queryClient = useQueryClient();
   const { on } = useWebSocket();
-  const [tab, setTab] = useState<Tab>('comments');
+  const [tab, setTabState] = useState<Tab>(changesFirst ? 'all' : 'comments');
+  // News that is known only once the page has drawn still opens on All, unless
+  // somebody has already picked a tab themselves.
+  const [picked, setPicked] = useState(false);
+  const [sawChanges, setSawChanges] = useState(changesFirst);
+  if (changesFirst && !sawChanges) {
+    setSawChanges(true);
+    if (!picked && tab === 'comments') setTabState('all');
+  }
+  const setTab = (next: Tab) => {
+    setPicked(true);
+    setTabState(next);
+  };
   const [composing, setComposing] = useState(false);
   const composer = useRef<ComposerHandle>(null);
 
@@ -144,18 +167,18 @@ export const Conversation = forwardRef<ConversationHandle, { taskId: string; tas
           {loadingComments ? (
             <Loading what="comments" />
           ) : (
-            <CommentList taskId={taskId} comments={comments} />
+            <CommentList taskId={taskId} comments={comments} since={since} />
           )}
           <div className="mt-4">{box}</div>
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="history" className="pt-4 focus-visible:outline-none">
-          {loadingHistory ? <Loading what="history" /> : <HistoryList events={events} />}
+          {loadingHistory ? <Loading what="history" /> : <HistoryList events={events} since={since} />}
         </TabsPrimitive.Content>
         <TabsPrimitive.Content value="all" className="pt-4 focus-visible:outline-none">
           {loadingComments || loadingHistory ? (
             <Loading what="conversation" />
           ) : (
-            <Everything taskId={taskId} comments={comments} events={events} />
+            <Everything taskId={taskId} comments={comments} events={events} since={since} />
           )}
           <div className="mt-4">{box}</div>
         </TabsPrimitive.Content>
@@ -182,9 +205,43 @@ function Loading({ what }: { what: string }) {
   return <p className="py-4 text-sm text-muted-foreground">Loading {what}…</p>;
 }
 
-function CommentList({ taskId, comments }: { taskId: string; comments: Comment[] }) {
+/**
+ * Where the "new since you last looked" line goes among what is shown: before
+ * the first new one, or at the top when the first new one is folded away
+ * above. -1 when nothing shown is new.
+ */
+function lineAt<T>(all: T[], visible: T[], isNew: (item: T) => boolean): number {
+  const first = all.findIndex(isNew);
+  if (first < 0) return -1;
+  const hiddenAbove = all.length - visible.length;
+  return Math.max(0, first - hiddenAbove);
+}
+
+/** The line above what came since you last opened the task, as a conversation has above unread messages. */
+function NewSince() {
+  return (
+    <li role="separator" aria-label="New since you last looked" className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="new-since">
+      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+      New since you last looked
+      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+    </li>
+  );
+}
+
+function useIsNew(since: string | null | undefined) {
+  const { user } = useAuth();
+  return (item: { createdAt: string; userId?: string }) => isNewSince(item, since, user?.id);
+}
+
+function historyItemIsNew(item: HistoryItem, isNew: (e: HistoryEvent) => boolean): boolean {
+  return item.kind === 'single' ? isNew(item.event) : item.events.some(isNew);
+}
+
+function CommentList({ taskId, comments, since }: { taskId: string; comments: Comment[]; since?: string | null }) {
   // The newest few; the rest are a click away, above them.
   const more = useShowMore(comments, 5, 'end');
+  const isNew = useIsNew(since);
+  const line = lineAt(comments, more.visible, isNew);
   if (comments.length === 0) {
     return <p className="py-2 text-sm text-muted-foreground">No comments yet.</p>;
   }
@@ -194,8 +251,11 @@ function CommentList({ taskId, comments }: { taskId: string; comments: Comment[]
       {/* The comments' pictures, stepped through in one viewer, oldest first. */}
       <ImageGallery>
         <ul className="space-y-5">
-          {more.visible.map((c) => (
-            <CommentItem key={c.id} taskId={taskId} comment={c} />
+          {more.visible.map((c, i) => (
+            <Fragment key={c.id}>
+              {i === line && <NewSince />}
+              <CommentItem taskId={taskId} comment={c} />
+            </Fragment>
           ))}
         </ul>
       </ImageGallery>
@@ -376,18 +436,23 @@ function HistoryRow({ item, nameOf }: { item: HistoryItem; nameOf: (id: string) 
   );
 }
 
-function HistoryList({ events }: { events: HistoryEvent[] }) {
+function HistoryList({ events, since }: { events: HistoryEvent[]; since?: string | null }) {
   const nameOf = useNameOf();
   const items = useMemo(() => bundleHistory(events), [events]);
   // The latest few; the rest are a click away, above them.
   const more = useShowMore(items, 6, 'end');
+  const isNew = useIsNew(since);
+  const line = lineAt(items, more.visible, (item) => historyItemIsNew(item, isNew));
   if (events.length === 0) return <p className="py-2 text-sm text-muted-foreground">Nothing has changed yet.</p>;
   return (
     <div className="space-y-2">
       <ShowMoreButton state={more} noun={['change', 'changes']} earlier />
       <ul className="space-y-3" aria-label="History">
-        {more.visible.map((item) => (
-          <HistoryRow key={item.kind === 'single' ? item.event.id : item.id} item={item} nameOf={nameOf} />
+        {more.visible.map((item, i) => (
+          <Fragment key={item.kind === 'single' ? item.event.id : item.id}>
+            {i === line && <NewSince />}
+            <HistoryRow item={item} nameOf={nameOf} />
+          </Fragment>
         ))}
       </ul>
     </div>
@@ -397,7 +462,7 @@ function HistoryList({ events }: { events: HistoryEvent[] }) {
 type Entry = { at: string; key: string } & ({ kind: 'comment'; comment: Comment } | { kind: 'history'; item: HistoryItem });
 
 /** Comments and changes together, in the order they happened. */
-function Everything({ taskId, comments, events }: { taskId: string; comments: Comment[]; events: HistoryEvent[] }) {
+function Everything({ taskId, comments, events, since }: { taskId: string; comments: Comment[]; events: HistoryEvent[]; since?: string | null }) {
   const nameOf = useNameOf();
   const entries = useMemo(() => {
     const all: Entry[] = [
@@ -414,19 +479,20 @@ function Everything({ taskId, comments, events }: { taskId: string; comments: Co
     return all.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   }, [comments, events]);
   const more = useShowMore(entries, 8, 'end');
+  const isNew = useIsNew(since);
+  const line = lineAt(entries, more.visible, (e) => (e.kind === 'comment' ? isNew(e.comment) : historyItemIsNew(e.item, isNew)));
   if (entries.length === 0) return <p className="py-2 text-sm text-muted-foreground">Nothing here yet.</p>;
   return (
     <div className="space-y-2">
       <ShowMoreButton state={more} noun={['entry', 'entries']} earlier />
       <ImageGallery>
         <ul className="space-y-4">
-          {more.visible.map((e) =>
-            e.kind === 'comment' ? (
-              <CommentItem key={e.key} taskId={taskId} comment={e.comment} />
-            ) : (
-              <HistoryRow key={e.key} item={e.item} nameOf={nameOf} />
-            )
-          )}
+          {more.visible.map((e, i) => (
+            <Fragment key={e.key}>
+              {i === line && <NewSince />}
+              {e.kind === 'comment' ? <CommentItem taskId={taskId} comment={e.comment} /> : <HistoryRow item={e.item} nameOf={nameOf} />}
+            </Fragment>
+          ))}
         </ul>
       </ImageGallery>
     </div>

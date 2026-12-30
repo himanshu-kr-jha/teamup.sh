@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BarChart3, FolderGit2, Loader2, Plus, Search } from 'lucide-react';
+import { BarChart3, FolderGit2, Loader2, Plus, Search, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/shared/components/ui/button';
@@ -14,6 +14,8 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { keepShowing, tabScrollLeft } from '@/shared/components/ui/scroll-tabs-list';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
+import { useTaskNews } from '@/features/notifications/unreadTasks';
+import { hiddenNews, newsFirst } from '@/features/notifications/taskNews';
 import { useShortcut, overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { isTypingTarget } from '@/shared/shortcuts/keys';
@@ -166,7 +168,24 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     const to = opts.view ?? view;
     const fitted = fitToScope(next, to.scope);
     // Replace, so Back leaves the page rather than stepping through every filter tried.
-    setParams(boardAddress(to.id, fitted, to.filter, params), { replace: true });
+    const address = boardAddress(to.id, fitted, to.filter, params);
+    // Choosing a view or a filter is asking to see it, so Updated steps aside.
+    address.delete('updated');
+    setParams(address, { replace: true });
+  };
+
+  // ---- Updated: only the tasks with news for you ---------------------------
+
+  // Every task you have unread news about, wherever it is: the number on
+  // Tasks, which the board used to give no way to find.
+  const news = useTaskNews();
+  const newsCount = news.size;
+  const updatedOnly = params.get('updated') === '1';
+  const setUpdated = (on: boolean) => {
+    const next = new URLSearchParams(params);
+    if (on) next.set('updated', '1');
+    else next.delete('updated');
+    setParams(next);
   };
   const pickView = (id: string) => {
     const to = savedViews.find((v) => v.id === id) ?? (isBuiltIn(id) ? BUILT_IN[id] : view);
@@ -284,21 +303,26 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const ids = projectIds(filter.projects, projects);
   // Projects asked for by key wait for the list of projects to say which ids they are.
   const projectsReady = filter.projects.length === 0 || !projectsPending;
-  const serverAsk = {
-    scope: view.scope === 'all' ? undefined : view.scope,
-    as: view.scope === 'mine' && filter.mineAs !== 'assigned' ? filter.mineAs : undefined,
-    teamId: view.scope === 'team' && filter.teamId !== 'all' ? filter.teamId : undefined,
-  };
+  // Updated sets the view's scope and filters aside: news is found wherever
+  // it is. The search still narrows it, and the display still lays it out.
+  const serverAsk = updatedOnly
+    ? { scope: undefined, as: undefined, teamId: undefined }
+    : {
+        scope: view.scope === 'all' ? undefined : view.scope,
+        as: view.scope === 'mine' && filter.mineAs !== 'assigned' ? filter.mineAs : undefined,
+        teamId: view.scope === 'team' && filter.teamId !== 'all' ? filter.teamId : undefined,
+      };
   const ask = {
-    status: filter.status,
+    status: updatedOnly ? 'all' : filter.status,
     search,
-    labelId: filter.labelId,
-    priority: filter.priority,
-    due: filter.due,
-    projects: ids,
-    personId: filter.personId,
+    labelId: updatedOnly ? 'all' : filter.labelId,
+    priority: updatedOnly ? ('any' as const) : filter.priority,
+    due: updatedOnly ? ('any' as const) : filter.due,
+    projects: updatedOnly ? [] : ids,
+    personId: updatedOnly ? undefined : filter.personId,
     sort: display.sort,
     pageSize: groupBy === 'status' ? BOARD_PAGE : GROUPED_PAGE,
+    updated: updatedOnly,
   };
   // Showing more of a column, and keeping moved cards in view, last only as
   // long as the board shows the same tasks.
@@ -347,10 +371,15 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const board: BoardPage<BoardTask> | undefined = tasksResponse?.data;
   const loadingMore = waiting && moreOf?.asked === JSON.stringify([showing, shown]) ? moreOf.status : null;
   const tasks = useMemo(() => board?.tasks ?? [], [board]);
-  const marks: CardMarks = view.scope !== 'mine' ? 'own' : filter.mineAs === 'all' ? 'how' : 'none';
-  const order = boardOrder(marks === 'own', display.sort);
-  const ordered = (list: BoardTask[]) =>
-    marks === 'own' ? withEveryoneElse(ownFirst(list)) : list.map((task) => ({ task, after: false }));
+  const marks: CardMarks = updatedOnly || view.scope !== 'mine' ? 'own' : filter.mineAs === 'all' ? 'how' : 'none';
+  const order = boardOrder(marks === 'own', display.sort, news);
+  // News first, as the server pages it, then yours and everybody else's.
+  const ordered = (list: BoardTask[]) => {
+    const fresh = list.filter((t) => news.has(t.id));
+    const rest = list.filter((t) => !news.has(t.id));
+    const top = (marks === 'own' ? ownFirst(fresh) : fresh).map((task) => ({ task, after: false }));
+    return [...top, ...(marks === 'own' ? withEveryoneElse(ownFirst(rest)) : rest.map((task) => ({ task, after: false })))];
+  };
 
   // ---- Changing tasks -----------------------------------------------------
 
@@ -394,14 +423,18 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const countIn = (status: string) => board?.totals[status] ?? 0;
   const groups: BoardGroup<BoardTask>[] = useMemo(() => {
     if (groupBy === 'status') {
-      return STATUSES.map((s) => ({
-        id: s.id,
-        title: s.title,
-        items: ordered(columnOf(board, s.id)),
-        total: countIn(s.id),
-        dropStatus: s.id,
-        ...STATUS_TINT[s.id],
-      }));
+      return STATUSES.map((s) => {
+        const items = ordered(columnOf(board, s.id));
+        return {
+          id: s.id,
+          title: s.title,
+          items,
+          total: countIn(s.id),
+          updated: board?.updated?.[s.id] ?? items.filter((i) => news.has(i.task.id)).length,
+          dropStatus: s.id,
+          ...STATUS_TINT[s.id],
+        };
+      });
     }
     const by = new Map<string, BoardGroup<BoardTask>>();
     const put = (id: string, make: () => Omit<BoardGroup<BoardTask>, 'items' | 'total'>, task: BoardTask) => {
@@ -409,11 +442,12 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
       const g = by.get(id)!;
       g.items.push({ task, after: false });
       g.total += 1;
+      if (news.has(task.id)) g.updated = (g.updated ?? 0) + 1;
     };
     if (groupBy === 'priority') {
       PRIORITIES.forEach((p) => by.set(p, { id: p, title: PRIORITY_WORDS[p], priority: p, items: [], total: 0 }));
     }
-    for (const task of tasks) {
+    for (const task of newsFirst(tasks, news)) {
       if (groupBy === 'assignee') {
         put(task.assigneeId ?? 'nobody', () => (task.assigneeId ? { id: task.assigneeId, title: task.assigneeName ?? 'Somebody', person: { id: task.assigneeId, name: task.assigneeName ?? '' } } : { id: 'nobody', title: 'No assignee' }), task);
       } else if (groupBy === 'project') {
@@ -429,7 +463,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, tasks, groupBy, marks]);
+  }, [board, tasks, groupBy, marks, news]);
   const loadedAll = STATUSES.every((s) => remainingIn(board, s.id) === 0);
   const total = STATUSES.reduce((n, s) => n + countIn(s.id), 0);
 
@@ -569,8 +603,13 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     </DraggableTask>
   );
 
+  // News the view in front of you does not show: under another view, another
+  // project, or a filter. Said once, quietly, with the way to it.
+  const hidden = updatedOnly || waiting ? 0 : hiddenNews(newsCount, board?.updated);
+  const caughtUp = updatedOnly && !!board && total === 0 && !search;
+
   const onlyProject = filter.projects.length === 1 && filter.projects[0] !== NO_PROJECT ? projects.find((p) => p.key.toUpperCase() === filter.projects[0]) : undefined;
-  const emptyBecauseFiltered = !!board && total === 0 && (chips.length > 0 || !!search);
+  const emptyBecauseFiltered = !updatedOnly && !!board && total === 0 && (chips.length > 0 || !!search);
 
   const viewsBar = (
       <ViewsBar
@@ -693,7 +732,10 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
               className="h-9 pl-9"
             />
           </div>
-          <FilterMenu filter={filter} fields={fields} onChange={(next) => setFilter(next)} open={filterOpen} onOpenChange={setFilterOpen} count={chips.length} />
+          {(newsCount > 0 || updatedOnly) && (
+            <UpdatedChip count={newsCount} on={updatedOnly} onToggle={() => setUpdated(!updatedOnly)} />
+          )}
+          <FilterMenu filter={filter} fields={fields} onChange={(next) => setFilter(next)} open={filterOpen} onOpenChange={setFilterOpen} count={updatedOnly ? 0 : chips.length} />
           <DisplayMenu
             display={display}
             base={view.display}
@@ -703,11 +745,31 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
             groupings={view.scope === 'mine' ? ['status', 'priority', 'project'] : ['status', 'assignee', 'priority', 'project']}
           />
         </div>
-        <FilterChips
-          chips={chips}
-          onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
-          onClear={() => setFilter(clearedFilter(view))}
-        />
+        {updatedOnly ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="updated-notice">
+            <span>Only tasks with news for you, from every view and project{search ? ', matching the search' : ''}.</span>
+            <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm" onClick={() => setUpdated(false)}>
+              Show all tasks
+            </button>
+          </p>
+        ) : (
+          <FilterChips
+            chips={chips}
+            onRemove={(chip) => setFilter(withoutChip(filter, chip.key, view))}
+            onClear={() => setFilter(clearedFilter(view))}
+          />
+        )}
+        {hidden > 0 && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="hidden-news">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+            <span>
+              {hidden === 1 ? '1 updated task isn’t in this view' : `${hidden} updated tasks aren’t in this view`} -
+            </span>
+            <button type="button" className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setUpdated(true)}>
+              {hidden === 1 ? 'Show it' : 'Show them'}
+            </button>
+          </p>
+        )}
       </div>
 
       {blocking && (
@@ -765,6 +827,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
                   {countIn(column.id)}
                 </span>
+                {(board?.updated?.[column.id] ?? 0) > 0 && (
+                  <span className="relative -ml-0.5 h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-2 ring-background dark:bg-amber-400" data-testid="pill-news">
+                    <span className="sr-only">, {board?.updated?.[column.id]} updated</span>
+                  </span>
+                )}
               </DropColumn>
             ))}
           </div>
@@ -787,6 +854,14 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
             <ErrorState error={error} fallback="Could not load tasks." onRetry={() => refetch()} />
           ) : (
             <>
+              {caughtUp && (
+                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground" role="status">
+                  You are all caught up: nothing you were told about is waiting.
+                  <Button variant="outline" size="sm" className="h-7" onClick={() => setUpdated(false)}>
+                    Show all tasks
+                  </Button>
+                </div>
+              )}
               {emptyBecauseFiltered && (
                 <div className="mb-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground" role="status">
                   {filter.projects.length > 0 ? 'No task in these projects matches.' : 'Nothing matches these filters.'}
@@ -863,6 +938,31 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     </div>
   );
 
+}
+
+/**
+ * "3 updated": the tasks you have news about, wherever they are, one press
+ * away; pressed, the board shows only them until it is pressed again.
+ */
+function UpdatedChip({ count, on, onToggle }: { count: number; on: boolean; onToggle: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={on}
+      onClick={onToggle}
+      data-testid="updated-chip"
+      title={on ? 'Show all tasks again' : 'Show only the tasks with news since you last opened them'}
+      className={cn(
+        'h-9 shrink-0 gap-1.5 px-2.5 tabular-nums',
+        on && 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200 hover:text-amber-950 dark:border-amber-400/60 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25'
+      )}
+    >
+      <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+      {count} updated
+      {on && <X className="-mr-0.5 h-3.5 w-3.5" aria-hidden="true" />}
+    </Button>
+  );
 }
 
 /** Loads the next page of a column: how many are left, so a count and what shows never disagree. */

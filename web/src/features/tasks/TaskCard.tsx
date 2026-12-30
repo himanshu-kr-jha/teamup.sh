@@ -6,7 +6,7 @@ import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { QuickLookMenuItem } from './detail/QuickLook';
 import { cn } from '@/shared/utils/cn';
-import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { NEWS_EDGE, TaskNewsMark, useHasNews } from '@/features/notifications/TaskNewsMark';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { PresenceDot } from '@/features/presence/PresenceDot';
 import type { usePresence } from '@/features/presence/usePresence';
@@ -170,6 +170,7 @@ export function TaskCard({
   const { shown, more } = cardLabels(task, compact ? 1 : 2);
   const type = has('type') ? typeWorthShowing(task) : null;
   const locked = task.can?.edit === false;
+  const news = useHasNews(task.id);
   // A card that says how it is yours gives that line to the words, and the
   // priority keeps its coloured dot (its word in the tooltip and for screen
   // readers): in a narrow column both cut each other to "As…" and "Hi…".
@@ -215,7 +216,6 @@ export function TaskCard({
 
   const keyLine: ReactNode = (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <UnreadTaskDot taskId={task.id} className="shrink-0" />
       {task.key && <span className="shrink-0 font-mono">{task.key}</span>}
       {locked && (
         <span className="inline-flex shrink-0" title="You cannot change this task">
@@ -237,12 +237,13 @@ export function TaskCard({
       <div
         data-testid="task-card"
         data-task-id={task.id}
-        className={cn('group rounded-md border border-border bg-card px-2.5 py-2 shadow-sm transition-shadow hover:shadow', own.length > 0 && OWN_CARD)}
+        className={cn('group rounded-md border border-border bg-card px-2.5 py-2 shadow-sm transition-shadow hover:shadow', own.length > 0 && OWN_CARD, news && NEWS_EDGE)}
       >
         <div className="flex min-w-0 items-center gap-2">
           {priority}
           {task.key && <span className="shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>}
           {title}
+          <TaskNewsMark taskId={task.id} className="max-w-[8.5rem] shrink-0" />
           <span className="ml-auto flex shrink-0 items-center gap-2">
             {dueText}
             {avatar}
@@ -258,8 +259,10 @@ export function TaskCard({
     <div
       data-testid="task-card"
       data-task-id={task.id}
-      className={cn('group relative rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md', own.length > 0 && OWN_CARD)}
+      className={cn('group relative rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md', own.length > 0 && OWN_CARD, news && NEWS_EDGE)}
     >
+      {/* What happened, first: it is why the card is at the top of its column. */}
+      <TaskNewsMark taskId={task.id} className="mb-1.5 flex w-fit" />
       <div className="flex min-w-0 items-center justify-between gap-2">
         {keyLine}
         <span className="flex shrink-0 items-center gap-1">

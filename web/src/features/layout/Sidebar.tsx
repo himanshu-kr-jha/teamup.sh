@@ -9,7 +9,7 @@ import { BrandMark } from '@/features/branding/BrandMark';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
 import { useUnreadTasks } from '@/features/notifications/unreadTasks';
-import { navBadge } from './navBadge';
+import { navBadge, navTarget } from './navBadge';
 import { shortcutHint, type ShortcutId } from '@/shared/shortcuts/catalogue';
 
 /** The G-then-letter key for each place, shown when hovering its link. */
@@ -84,7 +84,7 @@ export function Sidebar() {
           {navItems.map((item) => (
             <NavLink
               key={item.path}
-              to={item.path}
+              to={navTarget(item.path, { tasks: unreadTasks })}
               data-tour={item.path.slice(1)}
               title={GO_KEYS[item.path] ? shortcutHint(GO_KEYS[item.path], item.label).title : sidebarOpen ? undefined : item.label}
               className={({ isActive }) =>

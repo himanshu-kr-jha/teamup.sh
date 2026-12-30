@@ -54,6 +54,8 @@ export interface PropertiesProps {
   foldable?: boolean;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
+  /** The properties somebody changed since you last opened the task: status, assignee, due... */
+  changed?: ReadonlySet<string>;
 }
 
 /**
@@ -71,14 +73,16 @@ export function Properties({
   foldable = false,
   expanded = true,
   onExpandedChange,
+  changed,
 }: PropertiesProps) {
+  const lit = (which: string) => !!changed?.has(which);
   const mayChange = task.can?.edit !== false;
   const development = useDevelopment(task);
   const projects = useProjectChoices(task.projectId);
   const showFolded = foldable && !expanded;
 
   const status = (
-    <PropertyRow label="Status" testId="prop-status" key="status">
+    <PropertyRow label="Status" testId="prop-status" key="status" changed={lit('status')}>
       <StatusValue
         status={task.status}
         disabled={!mayChange}
@@ -89,18 +93,18 @@ export function Properties({
     </PropertyRow>
   );
   const assignee = (
-    <PropertyRow label="Assignee" testId="prop-assignee" key="assignee">
+    <PropertyRow label="Assignee" testId="prop-assignee" key="assignee" changed={lit('assignee')}>
       <AssigneeValue task={task} onChange={(assigneeId) => update({ assigneeId })} />
     </PropertyRow>
   );
   const due = (
-    <PropertyRow label="Due date" testId="prop-due" key="due">
+    <PropertyRow label="Due date" testId="prop-due" key="due" changed={lit('due')}>
       <DueValue dueDate={task.dueDate} status={task.status} mayChange={mayChange} saving={saving} onChange={(dueDate) => update({ dueDate })} />
     </PropertyRow>
   );
 
   const rest: ReactNode[] = [
-    <PropertyRow label="Priority" testId="prop-priority" key="priority">
+    <PropertyRow label="Priority" testId="prop-priority" key="priority" changed={lit('priority')}>
       <PriorityValue
         priority={task.priority}
         disabled={!mayChange}
@@ -109,7 +113,7 @@ export function Properties({
         onChange={(priority) => update({ priority })}
       />
     </PropertyRow>,
-    <PropertyRow label="Labels" testId="prop-labels" key="labels">
+    <PropertyRow label="Labels" testId="prop-labels" key="labels" changed={lit('labels')}>
       <LabelsValue
         taskId={task.id}
         labels={task.labels ?? []}
@@ -121,13 +125,13 @@ export function Properties({
   const second: ReactNode[] = [];
   if (projects.show) {
     second.push(
-      <PropertyRow label="Project" testId="prop-project" key="project">
+      <PropertyRow label="Project" testId="prop-project" key="project" changed={lit('project')}>
         <ProjectValue taskId={task.id} taskKey={task.key} projectId={task.projectId} projectName={task.projectName} elsewhere={projects.elsewhere} all={projects.all} />
       </PropertyRow>
     );
   }
   second.push(
-    <PropertyRow label="Type" testId="prop-type" key="type">
+    <PropertyRow label="Type" testId="prop-type" key="type" changed={lit('type')}>
       <TypeValue type={task.taskType} disabled={!mayChange} onChange={(taskType) => update({ taskType })} />
     </PropertyRow>,
     <PropertyRow label="Reporter" testId="prop-reporter" key="reporter">

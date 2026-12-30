@@ -16,6 +16,8 @@ const MAX_MOVED = 100;
 export interface BoardPage<T extends { id: string; status: string } = { id: string; status: string }> {
   tasks: T[];
   totals: Record<string, number>;
+  /** How many tasks of each column you have unread news about, loaded or not. */
+  updated?: Record<string, number>;
 }
 
 /** The end of this week: Sunday night, here. */
@@ -46,6 +48,8 @@ export interface BoardAsk {
   sort?: SortBy;
   /** Cards per column at first, when not BOARD_PAGE. */
   pageSize?: number;
+  /** Only the tasks you have unread news about, whatever else is asked. */
+  updated?: boolean;
 }
 
 /** What to ask the server for, beyond the scope. */
@@ -69,6 +73,7 @@ export function boardParams(ask: BoardAsk, now = new Date()): Record<string, str
     if (n > page) params[`limit.${status}`] = n;
   }
   if (ask.include.length > 0) params.include = ask.include.join(',');
+  if (ask.updated) params.updated = 1;
   return params;
 }
 
@@ -156,18 +161,20 @@ function bySort(sort: SortBy): (a: Ordered, b: Ordered) => number {
 }
 
 /**
- * The order the server pages a column in: on a board of everybody's work the
- * viewer's own first (assigned to them, then followed), then by position and
- * newest first.
+ * The order the server pages a column in: what the viewer has unread news
+ * about first, then on a board of everybody's work the viewer's own (assigned
+ * to them, then followed), then by position and newest first.
  */
-export function boardOrder(yoursFirst: boolean, sort: SortBy = 'manual') {
+export function boardOrder(yoursFirst: boolean, sort: SortBy = 'manual', news?: { has: (id: string) => boolean }) {
   const sorted = bySort(sort);
+  const fresh = (t: Ordered) => (news?.has(t.id) ? 0 : 1);
   const rank = (t: Ordered) => {
     if (!yoursFirst) return 0;
     const kinds = ownKinds(t.mine);
     return kinds.includes('assigned') ? 0 : kinds.includes('added') ? 1 : 2;
   };
   return (a: Ordered, b: Ordered) =>
+    fresh(a) - fresh(b) ||
     rank(a) - rank(b) ||
     sorted(a, b) ||
     (a.position ?? 0) - (b.position ?? 0) ||

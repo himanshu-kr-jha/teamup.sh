@@ -47,6 +47,19 @@ describe('boardParams for the project filter, a person and a sort', () => {
   it('asks for a longer first page when told to', () => {
     expect(boardParams({ ...plain, shown: { todo: 150 }, include: [], pageSize: 200 }, now)).toEqual({ limit: 200 });
   });
+
+  it('asks for only the updated tasks when told to', () => {
+    expect(boardParams({ ...plain, shown: {}, include: [], updated: true }, now)).toEqual({ limit: BOARD_PAGE, updated: 1 });
+  });
+});
+
+describe('boardOrder with news', () => {
+  const t = (id: string, extra: Record<string, unknown> = {}) => ({ id, createdAt: '2026-11-01T00:00:00Z', ...extra });
+  it('puts what you have unread news about first, whatever the sort says, as the server does', () => {
+    const list = [t('urgent', { priority: 'urgent' }), t('low', { priority: 'low' }), t('high', { priority: 'high' })];
+    expect([...list].sort(boardOrder(false, 'priority', new Set(['low']))).map((x) => x.id)).toEqual(['low', 'urgent', 'high']);
+    expect([...list].sort(boardOrder(false, 'priority', new Set())).map((x) => x.id)).toEqual(['urgent', 'high', 'low']);
+  });
 });
 
 describe('boardOrder with a sort', () => {

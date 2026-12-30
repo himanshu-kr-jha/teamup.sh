@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
-import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { SearchSelect, useTeamOptions } from '@/shared/components/SearchSelect';
@@ -134,10 +134,10 @@ export function TaskRow({ task }: { task: RowTask }) {
   return (
     <li className="flex min-w-0 flex-col gap-x-3 gap-y-1 py-1.5 text-sm sm:flex-row sm:items-center">
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <UnreadTaskDot taskId={task.id} className="shrink-0" />
         <Link to={`/tasks/${task.id}`} className="min-w-0 break-anywhere hover:underline sm:truncate">
           {task.title}
         </Link>
+        <TaskNewsMark taskId={task.id} className="max-w-[12rem] shrink-0" />
         {task.isNew && (
           <Badge variant="secondary" className="shrink-0 px-1.5 py-0">
             New
