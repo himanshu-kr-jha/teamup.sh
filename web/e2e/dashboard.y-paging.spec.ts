@@ -69,9 +69,14 @@ test.describe('task list paging', () => {
     const { page } = await as('owner');
     await searchBoard(page, `01 card ${word}`);
     const todo = column(page, 'To Do');
-    await expect(todo.getByTestId('task-card')).toHaveCount(1);
-    await expect(todo.getByTestId('task-card')).toContainText(oldest);
-    await expect(async () => expect(await headCount(todo)).toBe(1)).toPass({ timeout: 15_000 });
+    // A word matches the title or the key, so another of this run's cards
+    // whose key holds "01" (TASK-101) is rightly found too.
+    await expect(async () => {
+      const cards = await todo.getByTestId('task-card').allInnerTexts();
+      expect(cards.filter((text) => text.includes(oldest))).toHaveLength(1);
+      for (const text of cards) if (!text.includes(oldest)) expect(text).toMatch(/\b[A-Z]+-\d*01\b/);
+      expect(await headCount(todo)).toBe(cards.length);
+    }).toPass({ timeout: 15_000 });
   });
 
   test('a card moved into a column whose cards are not all loaded stays in view', async ({ as }) => {

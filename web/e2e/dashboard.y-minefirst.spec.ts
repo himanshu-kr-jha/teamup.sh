@@ -78,6 +78,15 @@ test.beforeAll(async () => {
   await Promise.all([mia.dispose(), owner.dispose(), alice.dispose(), sam.dispose()]);
 });
 
+// Following a task or being handed one tells Mia so, and a task with news
+// leads its column above everything else (meetings.y-taskupdates.spec.ts).
+// Here the order without news is what is checked, so each test starts read.
+test.beforeEach(async () => {
+  const mia = await apiAs('mia');
+  await mia.patch('/notifications/read-all', {});
+  await mia.dispose();
+});
+
 test.afterAll(async () => {
   const owner = await apiAs('owner');
   for (const id of made) await owner.del(`/tasks/${id}`).catch(() => {});
