@@ -22,7 +22,6 @@ const KEY = `U${letters(stamp % 1_000_000)}`;
 const T = {
   done: `Quarterly numbers ${stamp}`,
   inProject: `Project work ${stamp}`,
-  status: `Release notes ${stamp}`,
 };
 const ids: Record<string, string> = {};
 const SHOTS = 'test-results/task-updates';
@@ -30,6 +29,46 @@ const SHOTS = 'test-results/task-updates';
 const card = (page: Page, title: string) => page.getByTestId('task-card').filter({ hasText: title, visible: true });
 const chip = (page: Page) => page.getByTestId('updated-chip');
 const badge = (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByTestId('tasks-unread-badge');
+
+/**
+ * What is wrong with the views and the toolbar above the board, in words: an
+ * empty list when nothing overlaps, nothing is cut off and the search box is
+ * wide enough to read and type in.
+ */
+function toolbarProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const name = (el: Element) => el.getAttribute('aria-label') || el.getAttribute('data-testid') || el.textContent?.trim() || el.tagName;
+    const row = document.querySelector('[data-testid="board-toolbar"]')!;
+    const box = row.getBoundingClientRect();
+    const items = Array.from(row.children).filter((el) => el.getBoundingClientRect().width > 0);
+    items.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      if (r.left < box.left - 0.5 || r.right > box.right + 0.5) problems.push(`${name(el)} sticks out of the row`);
+      const next = items[i + 1]?.getBoundingClientRect();
+      if (next && next.left < r.right - 0.5) problems.push(`${name(el)} overlaps ${name(items[i + 1])}`);
+      for (const b of [el, ...Array.from(el.querySelectorAll('button'))]) {
+        if (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1) problems.push(`${name(b)} has its text cut off`);
+      }
+    });
+    const search = row.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
+    const style = getComputedStyle(search);
+    const room = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    if (room < 64) problems.push(`the search box has only ${room}px to type in`);
+    if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
+    // The views: every tab shows whole, or what is left of one at the edge is covered.
+    const strip = document.querySelector('[role="tablist"][aria-label="Views"]')!;
+    const edge = strip.getBoundingClientRect();
+    const covers = Number(strip.parentElement!.querySelector('[data-testid="tabs-more-left"]')?.getAttribute('data-covers') ?? 0);
+    for (const tab of Array.from(strip.children)) {
+      const r = tab.getBoundingClientRect();
+      if (r.left < edge.left - 0.5 && r.right > edge.left + 0.5 && r.right - edge.left > covers + 1) problems.push(`${name(tab)} is cut at the left edge`);
+    }
+    return problems;
+  });
+}
 
 /** The page telling the server the task has been read, once it has finished. */
 function readOf(page: Page, taskId: string) {
@@ -42,13 +81,12 @@ test.beforeAll(async () => {
   ids.project = project.id;
   ids.done = (await owner.post('/tasks', { title: T.done, assigneeId: idOf('alice'), status: 'done' })).id;
   ids.inProject = (await owner.post('/tasks', { title: T.inProject, assigneeId: idOf('alice'), projectId: project.id })).id;
-  ids.status = (await owner.post('/tasks', { title: T.status, assigneeId: idOf('alice') })).id;
   await owner.dispose();
 });
 
 test.afterAll(async () => {
   const owner = await apiAs('owner');
-  for (const id of [ids.done, ids.inProject, ids.status]) if (id) await owner.del(`/tasks/${id}`).catch(() => {});
+  for (const id of Object.values(ids).filter((v) => v !== ids.project)) if (id) await owner.del(`/tasks/${id}`).catch(() => {});
   await owner.dispose();
 });
 
@@ -158,20 +196,29 @@ test.describe('finding the task the number on Tasks is about', () => {
   });
 
   test('a change of status is named on the card and lit up on the task', async ({ as }) => {
+    // A task of its own each run: one shared between repeats was already In
+    // Review the second time, so the change changed nothing and said nothing.
+    const title = `Release notes ${Date.now()}`;
     const owner = await apiAs('owner');
-    await owner.patch(`/tasks/${ids.status}`, { status: 'in_review' });
+    const task = await owner.post('/tasks', { title, assigneeId: idOf('alice') });
+    ids[`status-${task.id}`] = task.id;
+    // Being given it is news too; read, so what is left is the change.
+    const reader = await apiAs('alice');
+    await reader.patch('/notifications/read-all', {});
+    await reader.dispose();
+    await owner.patch(`/tasks/${task.id}`, { status: 'in_review' });
     await owner.dispose();
 
     const alice = await as('alice');
     const page = alice.page;
     await page.goto('/tasks?view=all&updated=1');
-    const news = card(page, T.status).getByTestId('task-news');
+    const news = card(page, title).getByTestId('task-news');
     // What shows, then what a screen reader also hears.
     await expect(news).toHaveText(/^Status: In Review/);
 
-    const marked = readOf(page, ids.status);
-    await card(page, T.status).getByRole('link', { name: T.status }).click();
-    await expect(page.getByRole('heading', { name: T.status })).toBeVisible();
+    const marked = readOf(page, task.id);
+    await card(page, title).getByRole('link', { name: title }).click();
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
     await marked;
     // The status is lit for a moment, and said to be changed.
     const status = page.getByTestId('prop-status');
@@ -181,32 +228,96 @@ test.describe('finding the task the number on Tasks is about', () => {
     await expect(page.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'true');
     const line = page.getByTestId('task-comments').getByRole('separator', { name: 'New since you last looked' });
     await expect(line).toBeVisible();
-    await expect(line.locator('xpath=following-sibling::li[1]')).toContainText('changed status');
+    // Right above the change, or above the task being made a moment before
+    // it, which is near enough to the news to count as part of it.
+    const next = line.locator('xpath=following-sibling::li[1]');
+    await expect(next).toContainText(/changed status|created it/);
+    await expect(line.locator('xpath=following-sibling::li[position() <= 2]').filter({ hasText: 'changed status' })).toHaveCount(1);
     await page.screenshot({ path: `${SHOTS}/detail-changed-field.png` });
     expect(alice.problems).toEqual([]);
   });
 });
 
+test.describe('on the scrum table', () => {
+  test('"N updated" shows only the tasks with news there too, and the table is not saved or rearranged meanwhile', async ({ as }) => {
+    // Mia leads Alice: a task Mia gave her, which Alice then comments on.
+    const title = `Scrum news ${Date.now()}`;
+    const quiet = `Scrum quiet ${Date.now()}`;
+    const mia = await apiAs('mia');
+    const task = await mia.post('/tasks', { title, assigneeId: idOf('alice') });
+    const other = await mia.post('/tasks', { title: quiet, assigneeId: idOf('alice') });
+    ids[`scrum-${task.id}`] = task.id;
+    ids[`scrum-${other.id}`] = other.id;
+    await mia.patch('/notifications/read-all', {});
+    const alice = await apiAs('alice');
+    await alice.post(`/tasks/${task.id}/comments`, { content: 'Started on it.' });
+    await alice.dispose();
+    await mia.dispose();
+
+    const { page, problems } = await as('mia');
+    await page.goto('/tasks/reports?tab=scrum');
+    const table = page.getByTestId('scrum-table');
+    await expect(table.getByRole('link', { name: quiet })).toBeVisible();
+    await expect(table.getByRole('link', { name: title })).toBeVisible();
+    await expect(chip(page)).toHaveText('1 updated');
+    await expect(chip(page)).toHaveAttribute('aria-pressed', 'false');
+
+    await chip(page).click();
+    await expect(page).toHaveURL(/[?&]updated=1/);
+    await expect(chip(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('updated-notice')).toContainText('Only tasks with news for you');
+    await expect(table.getByRole('link', { name: title })).toBeVisible();
+    await expect(table.getByTestId('task-news')).toHaveText(/^Alice commented/);
+    await expect(table.getByRole('link', { name: quiet }), 'only the news').toHaveCount(0);
+    // The table is not the whole team now: no saving it, no moving it.
+    await expect(page.getByRole('button', { name: 'Complete scrum' })).toBeDisabled();
+    await expect(table.getByRole('columnheader', { name: 'Move' })).toHaveCount(0);
+    await page.screenshot({ path: `${SHOTS}/scrum-updated.png` });
+
+    // Read, the table says so and the way back is there.
+    await page.goto(`/tasks/${task.id}`);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/tab=scrum.*updated=1|updated=1.*tab=scrum/);
+    await expect(page.getByRole('status').filter({ hasText: 'You are all caught up' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show all tasks' }).first().click();
+    await expect(page).not.toHaveURL(/updated=1/);
+    await expect(table.getByRole('link', { name: quiet })).toBeVisible();
+    await expect(chip(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Complete scrum' })).toBeEnabled();
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('on a phone and in dark mode', () => {
-  test('the button, the label and the column marks fit a 360 pixel phone, light and dark', async ({ as }) => {
+  test('the button, the label and the column marks fit a 360 and a 390 pixel phone, light and dark, with nothing cut off', async ({ as }) => {
     const owner = await apiAs('owner');
     await owner.post(`/tasks/${ids.inProject}/comments`, { content: `Phone check ${stamp}` });
     await owner.dispose();
 
-    for (const theme of ['light', 'dark'] as const) {
-      const alice = await as('alice', { width: 360, height: 760, theme });
-      const page = alice.page;
-      await page.goto('/tasks?view=all');
-      await expect(chip(page)).toHaveText('1 updated');
-      await expect(page.getByTestId('pill-news')).toHaveCount(1);
-      // Nothing wider than the screen.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-      await page.screenshot({ path: `${SHOTS}/phone-${theme}.png` });
-      await chip(page).click();
-      await expect(card(page, T.inProject).getByTestId('task-news')).toHaveText(/^Olivia commented/);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-      await page.screenshot({ path: `${SHOTS}/phone-updated-${theme}.png` });
-      expect(alice.problems).toEqual([]);
+    for (const width of [360, 390]) {
+      for (const theme of ['light', 'dark'] as const) {
+        const alice = await as('alice', { width, height: 760, theme });
+        const page = alice.page;
+        await page.goto('/tasks?view=all');
+        await expect(chip(page)).toHaveText('1 updated');
+        await expect(page.getByTestId('pill-news')).toHaveCount(1);
+        await page.screenshot({ path: `${SHOTS}/phone-${width}-${theme}.png` });
+        // Nothing wider than the screen, and nothing above the board on top of or cut by anything else.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        expect(await toolbarProblems(page), `${width}px ${theme}, the button off`).toEqual([]);
+        await chip(page).click();
+        await expect(card(page, T.inProject).getByTestId('task-news')).toHaveText(/^Olivia commented/);
+        await page.screenshot({ path: `${SHOTS}/phone-${width}-updated-${theme}.png` });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        expect(await toolbarProblems(page), `${width}px ${theme}, the button on`).toEqual([]);
+        // The search box still takes words with the button on.
+        const search = page.getByRole('textbox', { name: 'Search tasks' });
+        await search.fill('Project work');
+        await expect(card(page, T.inProject)).toBeVisible();
+        await search.fill('');
+        expect(alice.problems).toEqual([]);
+      }
     }
 
     const alice = await as('alice', { theme: 'dark' });
