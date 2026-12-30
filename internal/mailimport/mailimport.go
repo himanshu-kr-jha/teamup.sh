@@ -1,0 +1,225 @@
+// Package mailimport brings old mail into TeamUp mailboxes (mail stage 10,
+// .scratch/mail/spec.md, "10. Bringing mail in and taking it out").
+//
+// Every source ends in the same writer: a message is read from the source,
+// keyed (keys.go), and either found already in the mailbox (a duplicate,
+// given any new folders) or uploaded and imported into the engine as the
+// recovery administrator with the date the source gives and the keyword
+// $teamup-imported, which the engine's own delivery never sets, so imported
+// mail is never vouched for. Imports run in the background, one per lease,
+// and resume at their cursor after a restart.
+package mailimport
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rs/zerolog"
+	"github.com/teamup/teamup/internal/mailbox"
+	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/secretbox"
+	"github.com/teamup/teamup/pkg/protocol"
+)
+
+// Import states.
+const (
+	StateQueued    = "queued"
+	StateRunning   = "running"
+	StatePaused    = "paused"
+	StateNeedsYou  = "needs_you"
+	StateDone      = "done"
+	StateCancelled = "cancelled"
+	StateFailed    = "failed"
+)
+
+// Sources.
+const (
+	SourceGmailPassword   = "gmail_password"
+	SourceIMAP            = "imap"
+	SourceGoogleWorkspace = "google_workspace"
+	SourceMicrosoft365    = "microsoft_365"
+	SourceFile            = "file"
+)
+
+// Problem reasons.
+const (
+	ProblemTooLarge   = "too_large"
+	ProblemUnreadable = "unreadable"
+)
+
+// Limits and windows (the spec's "Limits").
+const (
+	// MaxMessageBytes is the largest message an import writes; a larger one
+	// is listed for the person, not written (owner decision 6).
+	MaxMessageBytes = mailhost.MaxUploadBytes
+	// CatchUpWindow is how long Catch up is offered after an import is done,
+	// after which its stored password is deleted.
+	CatchUpWindow = 30 * 24 * time.Hour
+	// ProblemsKept is how long the problem list is kept after an import ends.
+	ProblemsKept = 30 * 24 * time.Hour
+	// leaseFor is how long a worker holds an import without renewing it;
+	// it renews every leaseEvery.
+	leaseFor   = 90 * time.Second
+	leaseEvery = 30 * time.Second
+	// maxFailures is how many connection failures in a row, with no message
+	// written in between, fail an import.
+	maxFailures = 20
+	// DefaultWorkers is how many imports run at once on a server.
+	DefaultWorkers = 2
+	// subjectKept is the most of a problem message's subject kept.
+	subjectKept = 80
+	// progressEvery bounds the live progress events of one import.
+	progressEvery = 2 * time.Second
+)
+
+// Sentences the screens show, fixed by the test contract.
+const (
+	SentenceQueued          = "Waiting to start"
+	SentencePasswordRefused = "The server refused the password; type a new one and Resume."
+	SentenceGmailRefused    = "Google refused the app password; make a new one and Resume."
+	SentenceCatchUpClosed   = "Catch up was offered for 30 days after the copy; start a new import."
+	SentenceNotFound        = "That import was not found."
+	SentenceNotTLS          = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
+	SentenceUntrusted       = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
+	SentenceSourceLater     = "Bringing mail from that source is not available yet."
+	SentenceNotifyKind      = "mail.import"
+)
+
+// SentenceBadCertificate refuses a certificate made for another name.
+func SentenceBadCertificate(host string) string {
+	return "The server's certificate is not valid for " + host + "."
+}
+
+// SentenceBlocked refuses a host on a private or local address.
+func SentenceBlocked(host string) string {
+	return "TeamUp does not connect to " + host + ": it is a private or local address."
+}
+
+// SentenceUnreachable is a server that did not answer.
+func SentenceUnreachable(host string, port int) string {
+	return fmt.Sprintf("Could not reach %s on port %d.", host, port)
+}
+
+// SentenceFull pauses an import whose mailbox is full.
+func SentenceFull(name string) string { return "Stopped: " + name + "'s storage is full" }
+
+// EventImport is the live progress of an import over the WebSocket.
+const EventImport = "mail.import"
+
+// ImportPayload is EventImport's payload.
+type ImportPayload struct {
+	ID      uuid.UUID `json:"id"`
+	State   string    `json:"state"`
+	Found   int       `json:"found"`
+	Written int       `json:"written"`
+}
+
+// Broadcaster sends live updates to a person's open screens.
+type Broadcaster interface {
+	BroadcastToUser(userID string, msg *protocol.Message)
+}
+
+// Notifier writes a TeamUp notification for a person.
+type Notifier interface {
+	Notify(ctx context.Context, orgID, userID uuid.UUID, kind, title, body string, data map[string]any) error
+}
+
+// Endpoints are the test hooks for the sources' addresses and trust: never
+// set from the environment, so a production server always talks to the real
+// hosts with the system's roots.
+type Endpoints struct {
+	// RootCAs replaces the system's roots for IMAP's TLS.
+	RootCAs *x509.CertPool
+	// StartTLSPort is the port that takes STARTTLS (143 when zero).
+	StartTLSPort int
+	// IdleTimeout replaces the old server's idle deadline (idleTimeout when
+	// zero).
+	IdleTimeout time.Duration
+}
+
+// Service is stage 10's importer: its routes, its worker and its sweep.
+type Service struct {
+	db      *pgxpool.Pool
+	boxes   *mailbox.Service
+	engine  *mailhost.Client
+	secrets *secretbox.Box
+	logger  zerolog.Logger
+	hub     Broadcaster
+	notes   Notifier
+
+	// Now is the clock; tests move it.
+	Now func() time.Time
+	// Endpoints are the tests' hooks; zero in production.
+	Endpoints Endpoints
+	// Workers is how many imports run at once (TEAMUP_MAIL_IMPORT_WORKERS).
+	Workers int
+	// afterEngine, when set, runs after the engine answered for a message
+	// and before it is recorded; an error abandons the run there, as a crash
+	// would (IE-9). n counts the messages written in this run.
+	afterEngine func(importID uuid.UUID, n int) error
+
+	wake     chan struct{}
+	progress sync.Map // import id -> time of the last progress event
+}
+
+// NewService is the importer over the database, the mailboxes and the
+// engine. authSecret seals the passwords it keeps.
+func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Client, authSecret string) (*Service, error) {
+	// Without the server's secret no password can be kept, so imports stay
+	// off (Installed answers false) rather than the server failing to start.
+	box, err := secretbox.New(authSecret, "teamup mail import secrets")
+	if errors.Is(err, secretbox.ErrNoSecret) {
+		box, err = nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Service{
+		db: db, boxes: boxes, engine: engine, secrets: box,
+		logger: zerolog.Nop(), Now: time.Now, Workers: DefaultWorkers,
+		wake: make(chan struct{}, 1),
+	}, nil
+}
+
+// SetLogger sets the logger.
+func (s *Service) SetLogger(l zerolog.Logger) { s.logger = l }
+
+// SetBroadcaster wires live progress.
+func (s *Service) SetBroadcaster(b Broadcaster) { s.hub = b }
+
+// SetNotifier wires the notifications the mailbox's person gets.
+func (s *Service) SetNotifier(n Notifier) { s.notes = n }
+
+// SetAfterEngine sets the test hook that runs between the engine's answer
+// and the record of a message.
+func (s *Service) SetAfterEngine(fn func(importID uuid.UUID, n int) error) { s.afterEngine = fn }
+
+// Installed says whether the engine is there to import into, and the
+// server's secret to keep the old side's passwords with.
+func (s *Service) Installed() bool { return s.engine != nil && s.secrets != nil }
+
+// Options are what the person chose for an import.
+type Options struct {
+	// Trash also brings the old Trash (off by default, owner decision 4).
+	Trash bool `json:"trash"`
+	// MarkRead marks everything brought as read.
+	MarkRead bool `json:"markRead"`
+}
+
+// secret is what an import keeps sealed: the old side's password.
+type secret struct {
+	Password string `json:"password"`
+}
+
+func (s *Service) nudge() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}

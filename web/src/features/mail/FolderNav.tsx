@@ -1,11 +1,11 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Archive, ChevronDown, Eye, FileText, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
-import { FOLDER_LABEL, FOLDER_ROLES, mailHref, type FolderRole } from './list';
+import { FOLDER_LABEL, FOLDER_ROLES, mailHref, otherFolderKey, type FolderRole } from './list';
 import type { MailBox, MailFolder } from './readApi';
 import { accessTitle, bareName, untilWords } from './access';
 import { canWrite, isAccess, isOwn, isShared } from './shared';
@@ -76,6 +76,65 @@ function folders(box: MailBox | undefined, q: string, of?: string, nested?: bool
   return FOLDER_ROLES.filter((role) => !(role === 'junk' && isAccess(box))).map((role) => (
     <FolderLink key={role} box={box?.id ?? ''} role={role} folder={box?.folders.find((f) => f.role === role)} q={q} of={of} nested={nested} />
   ));
+}
+
+/** Whether the screen is a laptop's, where the column has room to show the other folders open. */
+function wideScreen(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches;
+}
+
+/**
+ * The mailbox's folders besides the six (an import's, a mail app's), by path: open on a laptop, collapsed on a
+ * phone, where they would crowd the row of chips.
+ */
+function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
+  const [open, setOpen] = useState(wideScreen);
+  const listId = useId();
+  const others = box?.otherFolders ?? [];
+  if (!box || others.length === 0) return null;
+  return (
+    <div role="group" aria-label="Other folders" data-testid="other-folders" className="contents lg:mt-3 lg:block lg:space-y-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className="flex shrink-0 items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground lg:w-full lg:rounded-lg lg:border-transparent lg:px-3 lg:py-1 lg:text-xs lg:font-semibold"
+      >
+        <span className="lg:flex-1 lg:text-left">Other folders</span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open && (
+      <ul id={listId} className="contents lg:block lg:space-y-1">
+        {others.map((f) => (
+          <li key={f.id} className="contents lg:block">
+            <NavLink
+              to={mailHref(box.id, otherFolderKey(f.id), undefined, q)}
+              title={f.name}
+              className={({ isActive }) =>
+                cn(
+                  'flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors lg:w-full lg:rounded-lg lg:border-transparent lg:py-2',
+                  isActive
+                    ? 'border-primary/30 bg-primary/10 text-primary lg:bg-primary lg:text-primary-foreground'
+                    : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground lg:border-transparent'
+                )
+              }
+            >
+              <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1">{f.name}</span>
+              {f.unread > 0 && (
+                <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums lg:bg-transparent">
+                  <span aria-hidden="true">{badgeText(f.unread)}</span>
+                  <span className="sr-only">{f.unread} unread</span>
+                </span>
+              )}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+      )}
+    </div>
+  );
 }
 
 /** Somebody else's mailbox the person may read: opened with a reason, or left behind. */
@@ -220,17 +279,22 @@ export function FolderNav({
         </Button>
       )}
       {shared.length === 0 && readOnly.length === 0 ? (
-        folders(current, q)
+        <>
+          {folders(current, q)}
+          <OtherFolders box={current} q={q} />
+        </>
       ) : (
         <>
           {/* A phone: the picker, then the open mailbox's folders. */}
           <div className="contents lg:hidden">
             {current && <BoxPicker boxes={boxes} current={current} q={q} />}
             {folders(current, q, current && !isOwn(current) ? boxName(current) : undefined)}
+            <OtherFolders box={current} q={q} />
           </div>
           {/* A laptop: the person's own folders, then the shared inboxes. */}
           <div className="hidden lg:contents">
             {own && folders(own, q)}
+            {own && <OtherFolders box={own} q={q} />}
             {shared.length > 0 && (
               <>
                 <h2 className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', own && 'mt-4')}>Shared</h2>

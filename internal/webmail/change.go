@@ -229,6 +229,10 @@ func (s *Service) Move(ctx context.Context, orgID, userID, boxID uuid.UUID, sel 
 				p["mailboxIds/"+f.ID] = nil
 			}
 		}
+		// Moved out of one of the other folders it was looked at in.
+		if f, ok := byRole[otherPrefix+sel.From]; ok && f.ID != target.ID && e.MailboxIDs[f.ID] {
+			p["mailboxIds/"+f.ID] = nil
+		}
 		p["mailboxIds/"+target.ID] = true
 		patches[e.ID] = p
 		prev := Previous{ID: e.ID, Junk: e.Keywords["$junk"], NotJunk: e.Keywords["$notjunk"]}

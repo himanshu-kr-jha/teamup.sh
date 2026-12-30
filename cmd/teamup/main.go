@@ -41,6 +41,7 @@ import (
 	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/mailimport"
 	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/notetaker"
 	"github.com/teamup/teamup/internal/notifications"
@@ -296,6 +297,9 @@ type Config struct {
 	// TeamUp Mail is not installed on this server.
 	MailEngineURL    string `env:"TEAMUP_MAIL_ENGINE_URL"`
 	MailEngineSecret string `env:"TEAMUP_MAIL_ENGINE_SECRET"`
+	// How many imports of old mail run at once on this server (stage 10):
+	// 2 on the production server's 2 vCPUs, so calls come first.
+	MailImportWorkers int `env:"TEAMUP_MAIL_IMPORT_WORKERS" envDefault:"2"`
 	// Where the engine posts its events (this server's /internal/mail/events
 	// on the compose network) and the key it signs them with.
 	MailEventsURL    string `env:"TEAMUP_MAIL_EVENTS_URL"`
@@ -808,6 +812,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 	webmailService.SetBroadcaster(wsHub)
 	webmailService.SetNotifier(notificationsService)
 	webmailService.Listen(mailSetup)
+	// Old mail brought in (stage 10): the imports' routes and worker.
+	mailImportService, err := mailimport.NewService(dbPool, mailboxService, mailSetup.Engine(), cfg.AuthSecret)
+	if err != nil {
+		return err
+	}
+	mailImportService.SetLogger(logger)
+	mailImportService.SetBroadcaster(wsHub)
+	mailImportService.SetNotifier(notificationsService)
+	mailImportService.Workers = cfg.MailImportWorkers
 	// Writing mail (stage 4): Drive links and Attach from Drive.
 	webmailService.SetDrive(driveService, cfg.BaseURL)
 	// Mail and the rest of TeamUp (stage 6): a task made from a message, a
@@ -1065,6 +1078,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 			mailsetup.RegisterRoutes(protected, mailSetup)
 			mailbox.RegisterRoutes(protected, mailboxService)
 			webmail.RegisterRoutes(protected, webmailService)
+			mailimport.RegisterRoutes(protected, mailImportService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
@@ -1251,6 +1265,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
 	go mailSetup.Run(sweepCtx)
 	go mailboxService.Run(sweepCtx)
+	if mailImportService.Installed() {
+		go mailImportService.Run(sweepCtx)
+	}
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
 	// A year of occurrences ahead of every recurring meeting. Every replica
 	// sweeps, and each series is extended by one of them at a time.

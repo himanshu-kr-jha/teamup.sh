@@ -1,0 +1,362 @@
+package mailimport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/teamup/teamup/internal/audit"
+	apperrors "github.com/teamup/teamup/pkg/errors"
+)
+
+// Starting, listing and steering imports.
+
+// StartRequest is POST /api/mail/imports.
+type StartRequest struct {
+	MailboxID uuid.UUID `json:"mailboxId"`
+	Source    string    `json:"source"`
+	// Address is the old address, and the user name on the old server.
+	Address  string  `json:"address"`
+	Host     string  `json:"host"`
+	Port     int     `json:"port"`
+	Password string  `json:"password"`
+	Options  Options `json:"options"`
+}
+
+// Import is an import as the screens see it; never its password.
+type Import struct {
+	ID            uuid.UUID  `json:"id"`
+	MailboxID     uuid.UUID  `json:"mailboxId"`
+	Source        string     `json:"source"`
+	SourceAddress string     `json:"sourceAddress"`
+	Host          string     `json:"host,omitempty"`
+	Port          int        `json:"port,omitempty"`
+	Options       Options    `json:"options"`
+	State         string     `json:"state"`
+	Sentence      string     `json:"sentence"`
+	ResumeAt      *time.Time `json:"resumeAt,omitempty"`
+	EstimateCount int        `json:"estimateCount"`
+	EstimateBytes int64      `json:"estimateBytes"`
+	Found         int        `json:"found"`
+	Written       int        `json:"written"`
+	Duplicates    int        `json:"duplicates"`
+	TooLarge      int        `json:"tooLarge"`
+	Unreadable    int        `json:"unreadable"`
+	BytesWritten  int64      `json:"bytesWritten"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"`
+	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
+	CatchUpUntil  *time.Time `json:"catchUpUntil,omitempty"`
+	// Mine is whether it is the caller's own mailbox (who sees problems).
+	Mine bool `json:"mine"`
+	// Folders are its source folders with their counts (GET one only).
+	Folders []FolderReport `json:"folders,omitempty"`
+
+	ownerID   uuid.UUID
+	startedBy *uuid.UUID
+	hasSecret bool
+}
+
+// FolderReport is one source folder of an import's report.
+type FolderReport struct {
+	Name    string `json:"name"`
+	Found   int    `json:"found"`
+	Written int    `json:"written"`
+}
+
+// Problem is a message an import did not write.
+type Problem struct {
+	Reason     string     `json:"reason"`
+	Folder     string     `json:"folder"`
+	ReceivedAt *time.Time `json:"receivedAt,omitempty"`
+	Size       int64      `json:"size"`
+	Subject    string     `json:"subject"`
+}
+
+var errImportNotFound = apperrors.New(apperrors.CodeNotFound, SentenceNotFound)
+
+func bad(msg string) error { return apperrors.New(apperrors.CodeBadRequest, msg) }
+
+// Start checks the old server (signing in and counting what it holds) and
+// queues the import with that estimate. manage says the caller holds
+// mail.manage.
+func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage bool, req StartRequest) (*Import, error) {
+	target, err := s.boxes.OpenForImport(ctx, orgID, callerID, req.MailboxID, manage)
+	if err != nil {
+		return nil, err
+	}
+	if req.Source != SourceIMAP {
+		return nil, bad(SentenceSourceLater)
+	}
+	req.Address = strings.TrimSpace(req.Address)
+	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
+	if req.Port == 0 {
+		req.Port = 993
+	}
+	switch {
+	case req.Address == "" || len(req.Address) > 255:
+		return nil, bad("Type the old address.")
+	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
+		return nil, bad("Type the old mail server's name, such as imap.example.com.")
+	case req.Port < 1 || req.Port > 65535:
+		return nil, bad("Type the old mail server's port, usually 993.")
+	case req.Password == "":
+		return nil, bad("Type the password of the old address.")
+	}
+	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
+	if err != nil {
+		return nil, refusal(err)
+	}
+	folders, err := c.plan(ctx, req.Options)
+	if err != nil {
+		c.close()
+		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	count, size, err := c.estimate(ctx, folders)
+	c.close()
+	if err != nil {
+		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	sealed, err := s.secrets.Seal(secret{Password: req.Password})
+	if err != nil {
+		return nil, err
+	}
+	opts, _ := json.Marshal(req.Options)
+	var id uuid.UUID
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := tx.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
+			secret, options, estimate_count, estimate_bytes, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+		orgID, target.ID, callerID, req.Source, req.Address, req.Host, req.Port, sealed, opts, count, size, s.Now()).Scan(&id); err != nil {
+		return nil, err
+	}
+	if err := audit.Write(ctx, tx, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_started", ResourceType: "mail",
+		ResourceID: &id, New: map[string]any{"importId": id, "mailboxId": target.ID, "source": req.Source, "sourceAddress": req.Address}}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if target.UserID != callerID && s.notes != nil {
+		who := s.ownerName(ctx, &run{ownerID: callerID})
+		if err := s.notes.Notify(ctx, orgID, target.UserID, SentenceNotifyKind, "Your old mail is being copied into TeamUp",
+			fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, req.Address), map[string]any{"importId": id}); err != nil {
+			s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
+		}
+	}
+	s.nudge()
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// refusal turns a connection's failure into the 400 the start screen shows.
+func refusal(err error) error {
+	var se *sourceError
+	if errors.As(err, &se) {
+		return bad(se.sentence)
+	}
+	var de *dialError
+	if errors.As(err, &de) {
+		return bad(de.sentence)
+	}
+	return err
+}
+
+const importColumns = `i.id, i.mailbox_id, i.source, COALESCE(i.source_address, ''), COALESCE(i.imap_host, ''), COALESCE(i.imap_port, 0),
+	i.options, i.state, COALESCE(i.state_reason, ''), i.resume_at, COALESCE(i.estimate_count, 0), COALESCE(i.estimate_bytes, 0),
+	i.found, i.written, i.duplicates, i.too_large, i.unreadable, i.bytes_written, i.created_at, i.started_at, i.finished_at,
+	i.catch_up_until, mb.user_id, i.started_by, i.secret IS NOT NULL`
+
+func scanImport(row pgx.Row, callerID uuid.UUID) (*Import, error) {
+	var im Import
+	var opts []byte
+	var owner *uuid.UUID
+	if err := row.Scan(&im.ID, &im.MailboxID, &im.Source, &im.SourceAddress, &im.Host, &im.Port, &opts, &im.State, &im.Sentence,
+		&im.ResumeAt, &im.EstimateCount, &im.EstimateBytes, &im.Found, &im.Written, &im.Duplicates, &im.TooLarge, &im.Unreadable,
+		&im.BytesWritten, &im.CreatedAt, &im.StartedAt, &im.FinishedAt, &im.CatchUpUntil, &owner, &im.startedBy, &im.hasSecret); err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(opts, &im.Options)
+	if owner != nil {
+		im.ownerID = *owner
+	}
+	im.Mine = im.ownerID == callerID
+	im.Sentence = sentenceOf(&im)
+	return &im, nil
+}
+
+// sentenceOf is the state's sentence (the test contract's "Import states and
+// their sentences").
+func sentenceOf(im *Import) string {
+	switch im.State {
+	case StateQueued:
+		return SentenceQueued
+	case StateRunning:
+		of := max(im.Found, im.EstimateCount)
+		return fmt.Sprintf("Copying, %d of %d", im.Written, of)
+	case StateDone:
+		return doneSentence(im.TooLarge + im.Unreadable)
+	case StateCancelled:
+		return fmt.Sprintf("Cancelled, %d messages copied", im.Written)
+	}
+	return im.Sentence
+}
+
+// visible is the SQL condition for imports caller $2 may see in
+// organization $1 ($3: they hold mail.manage).
+const visible = `i.org_id = $1 AND ($3::bool OR mb.user_id = $2 OR i.started_by = $2)`
+
+// get is one import the caller may see; withFolders adds its report.
+func (s *Service) get(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, withFolders bool) (*Import, error) {
+	im, err := scanImport(s.db.QueryRow(ctx, `SELECT `+importColumns+` FROM mail_imports i JOIN mailboxes mb ON mb.id = i.mailbox_id
+		WHERE `+visible+` AND i.id = $4`, orgID, callerID, manage, id), callerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errImportNotFound
+	}
+	if err != nil || !withFolders {
+		return im, err
+	}
+	rows, err := s.db.Query(ctx, `SELECT source_name, found, written FROM mail_import_folders WHERE import_id = $1 ORDER BY source_name`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	im.Folders = []FolderReport{}
+	for rows.Next() {
+		var f FolderReport
+		if err := rows.Scan(&f.Name, &f.Found, &f.Written); err != nil {
+			return nil, err
+		}
+		im.Folders = append(im.Folders, f)
+	}
+	return im, rows.Err()
+}
+
+// Get is one import with its folders.
+func (s *Service) Get(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID) (*Import, error) {
+	return s.get(ctx, orgID, callerID, manage, id, true)
+}
+
+// List is the imports the caller may see, newest first: into their own
+// mailbox and those they started; with mail.manage, every one of the
+// organization.
+func (s *Service) List(ctx context.Context, orgID, callerID uuid.UUID, manage bool) ([]*Import, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+importColumns+` FROM mail_imports i JOIN mailboxes mb ON mb.id = i.mailbox_id
+		WHERE `+visible+` ORDER BY i.created_at DESC LIMIT 200`, orgID, callerID, manage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Import{}
+	for rows.Next() {
+		im, err := scanImport(rows, callerID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, im)
+	}
+	return out, rows.Err()
+}
+
+// Problems is the list of messages an import did not write, for the
+// mailbox's own person only.
+func (s *Service) Problems(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID) ([]Problem, error) {
+	im, err := s.get(ctx, orgID, callerID, manage, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if !im.Mine {
+		return nil, errImportNotFound
+	}
+	rows, err := s.db.Query(ctx, `SELECT reason, folder, received_at, COALESCE(size, 0), COALESCE(subject, '')
+		FROM mail_import_problems WHERE import_id = $1 ORDER BY created_at, id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Problem{}
+	for rows.Next() {
+		var p Problem
+		if err := rows.Scan(&p.Reason, &p.Folder, &p.ReceivedAt, &p.Size, &p.Subject); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Cancel stops an import at its next message; what was written stays, and
+// its password is deleted.
+func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID) (*Import, error) {
+	im, err := s.get(ctx, orgID, callerID, manage, id, false)
+	if err != nil {
+		return nil, err
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'cancelled', secret = NULL, lease_until = NULL, resume_at = NULL,
+		finished_at = $2, state_reason = NULL WHERE id = $1 AND state IN ('queued', 'running', 'paused', 'needs_you', 'failed')`, id, s.Now())
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, apperrors.New(apperrors.CodeConflict, "That import has already ended.")
+	}
+	if err := audit.Write(ctx, s.db, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_cancelled", ResourceType: "mail",
+		ResourceID: &id, New: map[string]any{"importId": id}}); err != nil {
+		return nil, err
+	}
+	s.progressed(&run{id: id, ownerID: im.ownerID, startedBy: im.startedBy}, true)
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// Resume carries on an import that is paused, needs somebody or failed,
+// with a new password when one is given.
+func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, password string) (*Import, error) {
+	if _, err := s.get(ctx, orgID, callerID, manage, id, false); err != nil {
+		return nil, err
+	}
+	var sealed []byte
+	if password != "" {
+		var err error
+		if sealed, err = s.secrets.Seal(secret{Password: password}); err != nil {
+			return nil, err
+		}
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, resume_at = NULL, failures = 0,
+		secret = COALESCE($2, secret) WHERE id = $1 AND state IN ('paused', 'needs_you', 'failed')`, id, sealed)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, apperrors.New(apperrors.CodeConflict, "That import is not waiting to be resumed.")
+	}
+	s.nudge()
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// CatchUp reads a done import's source again from its cursors, for the mail
+// that arrived at the old side since; offered for 30 days after it is done.
+func (s *Service) CatchUp(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID) (*Import, error) {
+	im, err := s.get(ctx, orgID, callerID, manage, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if im.State != StateDone {
+		return nil, apperrors.New(apperrors.CodeConflict, "Catch up is offered once the copy is done.")
+	}
+	if im.CatchUpUntil == nil || s.Now().After(*im.CatchUpUntil) || !im.hasSecret {
+		return nil, apperrors.New(apperrors.CodeConflict, SentenceCatchUpClosed)
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, failures = 0 WHERE id = $1 AND state = 'done'`, id); err != nil {
+		return nil, err
+	}
+	s.nudge()
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}

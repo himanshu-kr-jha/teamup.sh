@@ -12,7 +12,7 @@ import {
   senderLine,
   subjectLine,
   unreadDot,
-  type FolderRole,
+  type FolderKey,
   type ThreadItem,
 } from './list';
 import { openDraft } from './composeOpen';
@@ -116,7 +116,7 @@ function Row({
   tidy,
 }: {
   box: string;
-  folder: FolderRole;
+  folder: FolderKey;
   item: ThreadItem;
   q: string;
   open: boolean;
@@ -227,7 +227,7 @@ export function ThreadList({
   tidy = true,
 }: {
   box: string;
-  folder: FolderRole;
+  folder: FolderKey;
   items: ThreadItem[];
   q: string;
   openId?: string;

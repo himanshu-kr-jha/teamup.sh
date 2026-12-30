@@ -10,6 +10,8 @@ import {
   MAIL_REFRESH_MS,
   MAIL_UNREACHABLE,
   type FolderRole,
+  type FolderKey,
+  apiFolder,
   type MailMessage,
   type MoveTo,
   type ThreadItem,
@@ -45,6 +47,16 @@ export interface MailBox {
   /** Whether the person switched on notifications for a shared inbox. */
   watching?: boolean;
   folders: MailFolder[];
+  /** The mailbox's folders besides the six (an import's, a mail app's), by path; read and moved out of like Archive. */
+  otherFolders?: OtherFolder[];
+}
+
+/** A folder besides the six, as GET /mail/boxes gives it. */
+export interface OtherFolder {
+  id: string;
+  name: string;
+  unread: number;
+  total: number;
 }
 
 /** An opened conversation: its messages and, in a shared inbox, who answered or handled it. */
@@ -74,7 +86,7 @@ export type NotifyLevel = 'all' | 'inside' | 'none';
 export interface Selection {
   ids?: string[];
   threadIds?: string[];
-  from?: FolderRole;
+  from?: FolderKey;
 }
 
 /** Where a message was before a move, and its spam keywords: what Undo puts back. */
@@ -105,21 +117,21 @@ export const mailReadApi = {
       folders: [...(b.folders ?? [])].sort((a, b2) => FOLDER_ROLES.indexOf(a.role) - FOLDER_ROLES.indexOf(b2.role)),
     }));
   },
-  threads: async (box: string, folder: FolderRole, q: string, before: string | null): Promise<ThreadPage> => {
+  threads: async (box: string, folder: FolderKey, q: string, before: string | null): Promise<ThreadPage> => {
     const params: Record<string, string> = {};
     // A search looks across the mailbox but Spam and Trash; in those two it
     // looks in the folder itself. A folder lists its own.
     if (q.trim()) {
       params.q = q.trim();
       if (folder === 'junk' || folder === 'trash') params.folder = folder;
-    } else params.folder = folder;
+    } else params.folder = apiFolder(folder);
     if (before) params.before = before;
     const { data } = await api.get<{ threads: ThreadItem[]; next?: string | null }>(`/mail/boxes/${box}/threads`, { params });
     return { threads: data?.threads ?? [], next: data?.next ?? null };
   },
-  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean; folder: FolderRole }): Promise<ThreadView> => {
+  thread: async (box: string, id: string, opts: { peek: boolean; pictures: boolean; folder: FolderKey }): Promise<ThreadView> => {
     // The folder says which messages of the conversation show: Spam's own in Spam, everything else elsewhere.
-    const params: Record<string, string> = { folder: opts.folder };
+    const params: Record<string, string> = { folder: apiFolder(opts.folder) };
     if (opts.peek) params.peek = '1';
     if (opts.pictures) params.pictures = '1';
     const { data } = await api.get<MailMessage[] | { messages: MailMessage[]; handled?: Handled | null }>(`/mail/boxes/${box}/threads/${id}`, { params });
@@ -139,10 +151,11 @@ export const mailReadApi = {
   },
   /** Switches the person's notifications for a shared inbox on or off. */
   watch: (box: string, on: boolean) => api.put(`/mail/boxes/${box}/watch`, { on }),
-  flags: (box: string, sel: Selection, read: boolean) => api.post(`/mail/boxes/${box}/messages/flags`, { ...sel, read }),
+  flags: (box: string, sel: Selection, read: boolean) =>
+    api.post(`/mail/boxes/${box}/messages/flags`, { ...sel, from: sel.from && apiFolder(sel.from), read }),
   /** Moves; the answer says where each message was, for Undo. */
   move: async (box: string, sel: Selection, to: MoveTo): Promise<MoveResult> => {
-    const { data } = await api.post<MoveResult>(`/mail/boxes/${box}/messages/move`, { ...sel, to });
+    const { data } = await api.post<MoveResult>(`/mail/boxes/${box}/messages/move`, { ...sel, from: sel.from && apiFolder(sel.from), to });
     return { moved: data?.moved ?? 0, restore: data?.restore ?? [] };
   },
   /** Puts messages back exactly where a move found them. */

@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { Undo2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { useToast } from '@/shared/hooks/useToast';
-import { MAIL_UNDO_MS, movedWords, type FolderRole, type MoveTo } from './list';
+import { MAIL_UNDO_MS, movedWords, type FolderKey, type MoveTo } from './list';
 import { MAIL_KEYS, mailError, mailReadApi, type Previous, type ThreadPage } from './readApi';
 
 /** The key of a conversation's messages; `pictures` is whether outside pictures were asked for. */
@@ -60,7 +60,7 @@ function markRows(client: QueryClient, box: string, threadIds: string[], unread:
  * mailbox, as they are in the folder the person is looking at. The server
  * leaves the person's own replies in Sent and their drafts where they are.
  */
-export function useMailMoves(box: string, folder: FolderRole) {
+export function useMailMoves(box: string, folder: FolderKey) {
   const client = useQueryClient();
   const toast = useToast();
   const show = useMailUndo((s) => s.show);

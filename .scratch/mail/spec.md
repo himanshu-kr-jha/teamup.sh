@@ -1638,6 +1638,7 @@ Whether Google demands anything of a delegated service account that asks for `gm
 Every source ends in the same writer, in `internal/mailimport`, which calls `internal/mailhost`'s existing `Upload` and `ImportEmail` (stage 7) as the recovery administrator for the target account:
 
 1. Read one message from the source as a stream, refusing it once it passes 50,000,000 bytes (the engine's largest upload, E-17), without holding more than that one message in memory.
+   Found while building (29 December 2026, IE-3): the engine does not apply that limit to its recovery administrator, who holds `unlimitedUploads`, so this refusal is TeamUp's own and is the only thing that bounds what an import writes.
 2. Work out its key (see "Duplicates"); if the target mailbox already has that key, add any new folders to the existing message (`Email/set` patch of `mailboxIds`) and count it as a duplicate.
 3. Otherwise upload it and `Email/import` it with `receivedAt` from the source (IMAP `INTERNALDATE`, Graph `receivedDateTime`, the mbox "From " line, or the `Date` header when nothing else has one), the folders it maps to, and its keywords (`$seen`, `$flagged`, `$answered`, `$draft`), always with `$teamup-imported` (`mailhost.KeywordImported`) besides.
 4. Record the key and the engine's email id in `mail_import_keys`, and advance the source cursor, in one transaction after the engine answered.
@@ -1683,6 +1684,7 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
   - Gmail: an import stops reading from one Google account at 2,400 MB in a rolling 24 hours (under the 2,500 MB, E-8, leaving room for the person's own phone), shows "Paused by Google's daily limit, continues at 14:05", and resumes then; Gmail's own "bandwidth exceeded" answer also pauses it for 24 hours.
   - Microsoft: 4 requests at once at most per mailbox (E-14); a 429 waits for `Retry-After`, and ten throttled answers in a row pause the import for an hour.
   - Other IMAP: a dropped connection retries with backoff (30 seconds doubling to 30 minutes); 20 failures in a row with no message written in between fail the import with the last error, and Resume tries again.
+  - Other IMAP: a server that goes silent for 5 minutes, in either direction, counts as a dropped connection (every read and write carries that deadline, so a slow copy that keeps moving is not cut short); the lease is not renewed past it.
 - A wrong password or a revoked token fails the import at once with "Google refused the app password; make a new one and Resume." and keeps its cursor; the person or administrator types a new one and presses Resume.
 - Cancel stops the worker at the next message; what was written stays, and the report says so (deleting imported mail is the person's to do, with the "Imported from" folders making it easy).
 - The person whose mailbox it is gets a TeamUp notification when an import into their mailbox finishes or needs them, whoever started it.
