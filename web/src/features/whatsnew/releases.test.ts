@@ -20,6 +20,16 @@ describe("what's new", () => {
     expect(drive.some((c) => c.link === '/drive')).toBe(true);
   });
 
+  // Mail stage 10: bringing old mail in and taking it out.
+  it('tells people how to bring old mail in and take it out, and the administrators about the export', () => {
+    const newest = RELEASES[0].changes.filter((c) => c.area === 'mail');
+    const text = newest.map((c) => `${c.title} ${c.body}`).join(' ');
+    expect(text).toMatch(/old mail/i);
+    expect(text).toMatch(/Other folders/);
+    expect(text).toMatch(/Download my mail/);
+    expect(newest.some((c) => c.permission === 'mail.access' && /export/i.test(c.title))).toBe(true);
+  });
+
   it('shows what came since somebody last looked, and only the newest to somebody who never has', () => {
     expect(unseen(LATEST)).toEqual([]);
     expect(unseen(null).map((r) => r.id)).toEqual([LATEST]);

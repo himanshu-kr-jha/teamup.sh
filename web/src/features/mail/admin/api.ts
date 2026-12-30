@@ -122,7 +122,59 @@ export const mailAdminApi = {
   accessPeople: async () => listOf<AccessPerson>((await api.get('/mail/access/people')).data, 'people'),
   /** Ends a running opening now; the owner and anybody who may read somebody else's mail may end any. */
   endAccess: (sessionId: string) => api.post(`/mail/access/${sessionId}/end`),
+  /** Mailboxes an administrator may export: everybody's but the owners' and the caller's own. */
+  exportMailboxes: async () => listOf<ExportMailbox>((await api.get('/mail/exports/mailboxes')).data, 'mailboxes'),
+  /** The caller's exports, newest first (their own downloads too). */
+  exports: async () => listOf<MailExport>((await api.get('/mail/exports')).data, 'exports'),
+  /** Asks for an export of other people's mail ("admin") or of every mailbox ("all", the owner alone). */
+  startExport: (data: { kind: 'admin' | 'all'; mailboxIds: string[]; reason: string }) => api.post<MailExport>('/mail/exports', data),
+  deleteExport: (id: string) => api.delete(`/mail/exports/${id}`),
+  /** A link to a ready export that works for 10 minutes; each ask is recorded for good. */
+  exportLink: async (id: string) => (await api.get<{ url: string }>(`/mail/exports/${id}/download`, { params: { as: 'link' } })).data.url,
+  /** The permanent record of exports: who asked, whose mail, why, and each download. */
+  exportLog: async () => listOf<ExportTrailEntry>((await api.get('/mail/exports/log')).data, 'log'),
 };
+
+export const EXPORTS_KEY = ['mail', 'exports'] as const;
+export const EXPORT_MAILBOXES_KEY = ['mail', 'exports', 'mailboxes'] as const;
+export const EXPORT_LOG_KEY = ['mail', 'exports', 'log'] as const;
+
+/** A mailbox the picker offers. */
+export interface ExportMailbox {
+  id: string;
+  name: string;
+  address: string;
+  kind: 'personal' | 'shared' | 'left';
+}
+
+/** An export as the server answers it. */
+export interface MailExport {
+  id: string;
+  kind: 'own' | 'admin' | 'all';
+  state: 'queued' | 'running' | 'ready' | 'failed' | 'deleted';
+  stateReason?: string;
+  messages: number;
+  size: number;
+  reason?: string;
+  people?: string[];
+  createdAt: string;
+  readyAt?: string;
+  expiresAt?: string;
+}
+
+/** One export in the permanent record. */
+export interface ExportTrailEntry {
+  id: string;
+  kind: string;
+  actorId: string;
+  actorName: string;
+  people: string[];
+  reason: string;
+  at: string;
+  downloads: string[];
+  /** Who removed the file, and when. */
+  deletions: { actorId: string; actorName: string; at: string }[];
+}
 
 /** Somebody whose mailbox may be opened. */
 export interface AccessPerson {

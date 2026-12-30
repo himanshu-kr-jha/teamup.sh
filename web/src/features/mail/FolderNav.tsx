@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Archive, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -83,6 +83,31 @@ function wideScreen(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches;
 }
 
+const ROW_FADE = 'linear-gradient(to right, #000 calc(100% - 2.5rem), transparent)';
+
+/** Whether the row of chips goes on past its right edge (a phone's; the laptop's column never scrolls sideways). */
+function useHiddenToTheRight(ref: RefObject<HTMLElement | null>): boolean {
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setHidden(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    measure();
+    el.addEventListener('scroll', measure, { passive: true });
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    resize?.observe(el);
+    // Chips come and go (Other folders opening) without the row itself changing size.
+    const mutations = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
+    mutations?.observe(el, { childList: true, subtree: true });
+    return () => {
+      el.removeEventListener('scroll', measure);
+      resize?.disconnect();
+      mutations?.disconnect();
+    };
+  }, [ref]);
+  return hidden;
+}
+
 /**
  * The mailbox's folders besides the six (an import's, a mail app's), by path: open on a laptop, collapsed on a
  * phone, where they would crowd the row of chips.
@@ -90,6 +115,7 @@ function wideScreen(): boolean {
 function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
   const [open, setOpen] = useState(wideScreen);
   const listId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
   const others = box?.otherFolders ?? [];
   if (!box || others.length === 0) return null;
   return (
@@ -98,7 +124,13 @@ function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
         type="button"
         aria-expanded={open}
         aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
+        ref={toggle}
+        onClick={() => {
+          // On a phone the folders open to the right of this chip, out of sight: bring the chip to the
+          // row's start so the first of them shows at its edge and the row is seen to scroll.
+          if (!open && !wideScreen()) window.setTimeout(() => toggle.current?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' }), 0);
+          setOpen((v) => !v);
+        }}
         className="flex shrink-0 items-center gap-1 rounded-full border border-border px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground lg:w-full lg:rounded-lg lg:border-transparent lg:px-3 lg:py-1 lg:text-xs lg:font-semibold"
       >
         <span className="lg:flex-1 lg:text-left">Other folders</span>
@@ -121,7 +153,7 @@ function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
               }
             >
               <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1">{f.name}</span>
+              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1 lg:line-clamp-3 lg:whitespace-normal lg:break-words">{f.name}</span>
               {f.unread > 0 && (
                 <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums lg:bg-transparent">
                   <span aria-hidden="true">{badgeText(f.unread)}</span>
@@ -264,10 +296,15 @@ export function FolderNav({
   const own = boxes.find(isOwn);
   const shared = boxes.filter(isShared);
   const readOnly = boxes.filter(readOnlyOthers);
+  const nav = useRef<HTMLElement>(null);
+  const hidden = useHiddenToTheRight(nav);
 
   return (
     <nav
+      ref={nav}
       aria-label="Mail folders"
+      // A row that goes on past the edge fades there, so it shows it scrolls.
+      style={hidden ? { maskImage: ROW_FADE, WebkitMaskImage: ROW_FADE } : undefined}
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] lg:w-44 lg:flex-col lg:items-stretch 2xl:w-56 lg:gap-1 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-3"
     >
       {/* On a laptop Compose tops the column; on a phone it floats over the list (MailPage). Nobody

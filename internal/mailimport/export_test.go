@@ -765,10 +765,10 @@ func TestExportOfAnotherOrganizationIsNotFound(t *testing.T) {
 	if _, err := w.svc.GetExport(w.ctx(), other, w.asha, ex.ID); err == nil {
 		t.Errorf("another organization does not see it")
 	}
-	if _, err := w.svc.ExportLink(w.ctx(), other, w.asha, ex.ID); err == nil {
+	if _, err := w.svc.ExportLink(w.ctx(), other, w.asha, ex.ID, false); err == nil {
 		t.Errorf("another organization gets no link")
 	}
-	if err := w.svc.DeleteExport(w.ctx(), other, w.asha, ex.ID); err == nil {
+	if err := w.svc.DeleteExport(w.ctx(), other, w.asha, ex.ID, false); err == nil {
 		t.Errorf("another organization cannot delete it")
 	}
 	if state, _, _ := w.exportRow(ex.ID); state != "ready" {
