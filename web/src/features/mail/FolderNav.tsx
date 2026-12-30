@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Archive, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -153,7 +153,9 @@ function OtherFolders({ box, q }: { box: MailBox | undefined; q: string }) {
               }
             >
               <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1 lg:line-clamp-3 lg:whitespace-normal lg:break-words">{f.name}</span>
+              <span className="max-w-[12rem] truncate lg:max-w-none lg:flex-1 lg:line-clamp-3 lg:whitespace-normal lg:break-words">
+                <PathName name={f.name} />
+              </span>
               {f.unread > 0 && (
                 <span className="rounded-full bg-primary/15 px-1.5 text-xs font-semibold tabular-nums lg:bg-transparent">
                   <span aria-hidden="true">{badgeText(f.unread)}</span>
@@ -356,5 +358,24 @@ export function FolderNav({
         </>
       )}
     </nav>
+  );
+}
+
+/** A folder's path that wraps after a "/" before it breaks inside a name: "Imported from Gmail/Work/" then "2024". */
+function PathName({ name }: { name: string }) {
+  const parts = name.split('/');
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {p}
+          {i < parts.length - 1 && (
+            <>
+              /<wbr />
+            </>
+          )}
+        </Fragment>
+      ))}
+    </>
   );
 }

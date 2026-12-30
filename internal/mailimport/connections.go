@@ -323,8 +323,8 @@ func (s *Service) RemoveConnection(ctx context.Context, orgID, callerID, id uuid
 	} else if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mail_imports SET state = 'needs_you', state_reason = $2, lease_until = NULL, resume_at = NULL
-		WHERE connection_id = $1 AND state IN ('queued', 'running', 'paused')`, id, SentenceConnectionRemoved); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mail_imports SET state = 'needs_you', state_reason = $2, lease_until = NULL, resume_at = NULL,
+		state_changed_at = $3 WHERE connection_id = $1 AND state IN ('queued', 'running', 'paused')`, id, SentenceConnectionRemoved, s.Now()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM mail_import_connections WHERE id = $1`, id); err != nil {

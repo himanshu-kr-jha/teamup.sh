@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   estimateLine,
+  fileLine,
+  fileProblem,
   gmailFormProblem,
+  importProgress,
   imapFormProblem,
   importStateTone,
   notCopiedLabel,
   PRESETS,
   roomLine,
+  uploadLine,
   type MailImport,
 } from './importForm';
 
@@ -87,5 +91,66 @@ describe('roomLine', () => {
   });
   it('says nothing when the mailbox has no limit', () => {
     expect(roomLine(undefined, 3 * 1024 ** 3, true)).toBeNull();
+  });
+});
+
+describe('fileProblem', () => {
+  it('takes an .mbox, a .zip or an .eml, in any case', () => {
+    for (const name of ['All mail Including Spam and Trash.mbox', 'takeout-20261229T000000Z-001.zip', 'one.eml', 'OLD.MBX', 'Inbox.MBOX']) {
+      expect(fileProblem({ name, size: 1024 })).toBeNull();
+    }
+  });
+  it('says which files it takes', () => {
+    expect(fileProblem({ name: 'Outlook.pst', size: 1024 })).toBe('Choose a .mbox, .zip or .eml file. Outlook files (.pst) are not read; export the mail as .mbox from Thunderbird.');
+    expect(fileProblem({ name: 'notes.txt', size: 1024 })).toBe('Choose a .mbox, .zip or .eml file.');
+  });
+  it('refuses an empty file and one past 50 GB', () => {
+    expect(fileProblem({ name: 'a.mbox', size: 0 })).toBe('That file is empty.');
+    expect(fileProblem({ name: 'a.zip', size: 50 * 1024 ** 3 })).toBeNull();
+    expect(fileProblem({ name: 'a.zip', size: 51 * 1024 ** 3 })).toBe('That file is 51 GB; the largest TeamUp brings in is 50 GB. Split it and upload the parts.');
+  });
+});
+
+describe('fileLine and uploadLine', () => {
+  it('says the file and its size', () => {
+    expect(fileLine('takeout.zip', 3.1 * 1024 ** 3)).toBe('takeout.zip, 3.1 GB.');
+  });
+  it('says how far the upload is', () => {
+    expect(uploadLine(0)).toBe('Uploading, 0%');
+    expect(uploadLine(42)).toBe('Uploading, 42%');
+    expect(uploadLine(100)).toBe('Uploading, 100%');
+  });
+});
+
+describe('importProgress', () => {
+  const base: MailImport = {
+    id: 'i',
+    mailboxId: 'm',
+    source: 'imap',
+    sourceAddress: 'a@old.test',
+    options: { trash: false, markRead: false },
+    state: 'running',
+    sentence: '',
+    estimateCount: 0,
+    estimateBytes: 0,
+    found: 0,
+    written: 0,
+    duplicates: 0,
+    tooLarge: 0,
+    unreadable: 0,
+    bytesWritten: 0,
+    createdAt: '',
+    mine: true,
+  };
+  it('counts messages against the estimate for a server', () => {
+    expect(importProgress({ ...base, estimateCount: 200, written: 40, duplicates: 10 })).toBe(25);
+    expect(importProgress({ ...base, estimateCount: 10, found: 20, written: 5 })).toBe(25);
+    expect(importProgress({ ...base, estimateCount: 0 })).toBeNull();
+  });
+  it('measures a file by the bytes of mail read, never 100 until Done', () => {
+    const file = { ...base, source: 'file' as const, estimateBytes: 1000 };
+    expect(importProgress({ ...file, bytesWritten: 250, found: 3, written: 3 })).toBe(25);
+    expect(importProgress({ ...file, bytesWritten: 1200, found: 9, written: 9 })).toBe(99);
+    expect(importProgress({ ...file, estimateBytes: 0 })).toBeNull();
   });
 });

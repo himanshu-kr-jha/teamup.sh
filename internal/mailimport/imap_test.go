@@ -313,3 +313,79 @@ func TestHungServerBacksOff(t *testing.T) {
 		t.Errorf("one failure counted for the backoff, got %d", n)
 	}
 }
+
+// Owner decision of 30 December 2026: the saved password of an import that
+// needs the person is deleted 30 days after the import last changed, and
+// Resume with a new one still carries it on.
+func TestSweepDeletesNeedsYouPasswordAfter30Days(t *testing.T) {
+	w := newWorld(t)
+	w.fill("INBOX", "Waiting for a password", 3)
+	im := w.startIMAP(w.asha, Options{})
+	w.imap.SetPassword("changed-on-the-old-side")
+	w.drain()
+	if got := w.row(im.ID); got.State != StateNeedsYou {
+		t.Fatalf("the refused password needs the person: %+v", got)
+	}
+	saved := func() int {
+		return w.count(`SELECT count(*) FROM mail_imports WHERE id = $1 AND secret IS NOT NULL`, im.ID)
+	}
+	w.now = w.now.Add(29 * 24 * time.Hour)
+	if err := w.svc.Sweep(w.ctx()); err != nil {
+		t.Fatal(err)
+	}
+	if saved() != 1 {
+		t.Errorf("29 days after it last changed, the password is still kept")
+	}
+	w.now = w.now.Add(2 * 24 * time.Hour)
+	if err := w.svc.Sweep(w.ctx()); err != nil {
+		t.Fatal(err)
+	}
+	if saved() != 0 {
+		t.Errorf("31 days after it last changed, the password is deleted")
+	}
+	if got := w.row(im.ID); got.State != StateNeedsYou {
+		t.Errorf("the import still waits for the person: %+v", got)
+	}
+	w.must(http.StatusOK, w.asha, false, http.MethodPost, "/api/mail/imports/"+im.ID.String()+"/resume",
+		map[string]string{"password": "changed-on-the-old-side"}, nil)
+	w.drain()
+	if got := w.row(im.ID); got.State != StateDone || got.Written != 3 {
+		t.Errorf("Resume with a new password finishes it: %+v", got)
+	}
+}
+
+// The same for an import that failed: 30 days after it failed its saved
+// password goes, and a failure that came later keeps it for its own 30 days.
+func TestSweepDeletesFailedPasswordAfter30Days(t *testing.T) {
+	w := newWorld(t)
+	w.fill("INBOX", "Failed later", 2)
+	early := w.startIMAP(w.asha, Options{})
+	t.Setenv(safedial.EnvAllow, "")
+	w.drain()
+	if got := w.row(early.ID); got.State != StateFailed {
+		t.Fatalf("a host refused at the run fails the import: %+v", got)
+	}
+	// Twenty days on, a second import into Ravi's mailbox fails too.
+	w.now = w.now.Add(20 * 24 * time.Hour)
+	t.Setenv(safedial.EnvAllow, "127.0.0.1")
+	late := w.startIMAP(w.ravi, Options{})
+	t.Setenv(safedial.EnvAllow, "")
+	w.drain()
+	if got := w.row(late.ID); got.State != StateFailed {
+		t.Fatalf("the second import failed: %+v", got)
+	}
+	saved := func(id uuid.UUID) bool {
+		return w.count(`SELECT count(*) FROM mail_imports WHERE id = $1 AND secret IS NOT NULL`, id) == 1
+	}
+	// Day 31 of the first, day 11 of the second.
+	w.now = w.now.Add(11 * 24 * time.Hour)
+	if err := w.svc.Sweep(w.ctx()); err != nil {
+		t.Fatal(err)
+	}
+	if saved(early.ID) {
+		t.Errorf("31 days after the import failed, its password is deleted")
+	}
+	if !saved(late.ID) {
+		t.Errorf("11 days after the second failed, its password is still kept")
+	}
+}

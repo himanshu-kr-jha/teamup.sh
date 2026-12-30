@@ -371,83 +371,108 @@ func TestExportKeyIsUnderItsOwnPrefix(t *testing.T) {
 	}
 }
 
-// IE-24 without slice 10b's file import: the export read back by a reader
-// of the manifest gives the same messages, folders, keywords and dates.
+// IE-24: Asha's export, imported as a file into Ravi's mailbox, gives the
+// same messages in the same folders with the same keywords and dates
+// (compared by Message-ID through the engine), and nothing but Spam stays
+// behind.
 func TestExportThenImportRoundTrip(t *testing.T) {
 	w := newWorld(t)
 	list := w.exportFixture()
-	ex := w.ask(w.asha, nil)
-	w.buildExports()
-	files := w.readyZip(ex.ID)
-	var m Manifest
-	if err := json.Unmarshal(files["manifest.json"], &m); err != nil {
-		t.Fatal(err)
+	data := w.exportedZip(w.asha)
+	im, _ := w.startFile(w.ravi, w.address(w.asha)+"-mail-2026-12-29.zip", data, Options{Trash: true})
+	w.drain()
+	if got := w.row(im.ID); got.State != StateDone || got.Written != len(list)-1 {
+		t.Fatalf("every message but Spam written: %+v", got)
 	}
-	w.archive2024(w.ravi)
-	rf := w.folders(w.ravi)
-	for _, e := range m.Messages {
-		var raw []byte
-		for _, mm := range readMboxMessages(files[e.File]) {
-			if mm.Offset == e.Offset {
-				raw = mm.Raw
-			}
-		}
-		if raw == nil {
-			t.Fatalf("%s: no message at offset %d of %s", e.MessageID, e.Offset, e.File)
-		}
-		var ids []string
-		for _, f := range e.Folders {
-			ids = append(ids, rf[folderKey(f)])
-		}
-		up, err := w.engine.Upload(w.ctx(), w.accountID(w.ravi), bytes.NewReader(raw), "message/rfc822")
-		if err != nil {
-			t.Fatal(err)
-		}
-		// A real import marks everything it brings with $teamup-imported.
-		if _, err := w.engine.ImportEmailAt(w.ctx(), w.accountID(w.ravi), up.BlobID, ids, append(e.Keywords, mailhost.KeywordImported), e.ReceivedAt); err != nil {
-			t.Fatalf("import %s: %v", e.MessageID, err)
-		}
+	if a, b := len(w.engineEmails(w.asha)), len(w.engineEmails(w.ravi)); b != a-1 {
+		t.Errorf("Ravi's mailbox holds %d messages, Asha's %d less Spam", b, a)
 	}
+	w.cameBack(list, w.asha, w.ravi)
+}
+
+// cameBack checks every seeded message but Spam is in to's mailbox as it is
+// in from's: the same date, keywords and folders, and marked imported.
+func (w *world) cameBack(list []seeded, from, to uuid.UUID) {
+	w.t.Helper()
 	for _, s := range list {
 		if s.messageID == "spam-1@old.test" {
-			if _, ok := w.byMessageID(w.ravi, s.messageID); ok {
-				t.Errorf("Spam did not travel")
+			if _, ok := w.byMessageID(to, s.messageID); ok {
+				w.t.Errorf("Spam did not travel")
 			}
 			continue
 		}
-		a, _ := w.byMessageID(w.asha, s.messageID)
-		b, ok := w.byMessageID(w.ravi, s.messageID)
+		a, _ := w.byMessageID(from, s.messageID)
+		b, ok := w.byMessageID(to, s.messageID)
 		if !ok {
-			t.Errorf("%s arrived in Ravi's mailbox", s.messageID)
+			w.t.Errorf("%s arrived", s.messageID)
 			continue
 		}
 		if !a.ReceivedAt.Equal(b.ReceivedAt) {
-			t.Errorf("%s receivedAt %v, want %v", s.messageID, b.ReceivedAt, a.ReceivedAt)
+			w.t.Errorf("%s receivedAt %v, want %v", s.messageID, b.ReceivedAt, a.ReceivedAt)
 		}
 		if got, want := keys(withoutImported(b.Keywords)), keys(withoutImported(a.Keywords)); got != want {
-			t.Errorf("%s keywords %s, want %s", s.messageID, got, want)
+			w.t.Errorf("%s keywords %s, want %s", s.messageID, got, want)
 		}
-		if got, want := w.paths(w.ravi, b.MailboxIDs), w.paths(w.asha, a.MailboxIDs); got != want {
-			t.Errorf("%s folders %s, want %s", s.messageID, got, want)
+		if !b.Keywords[mailhost.KeywordImported] {
+			w.t.Errorf("%s is marked %s", s.messageID, mailhost.KeywordImported)
+		}
+		if got, want := w.paths(to, b.MailboxIDs), w.paths(from, a.MailboxIDs); got != want {
+			w.t.Errorf("%s folders %s, want %s", s.messageID, got, want)
 		}
 	}
 }
 
-// folderKey is the key w.folders gives a folder path.
-func folderKey(path string) string {
-	switch path {
-	case "Inbox":
-		return "inbox"
-	case "Sent":
-		return "sent"
-	case "Drafts":
-		return "drafts"
-	case "Trash":
-		return "trash"
-	case "Archive":
-		return "archive"
+// Owner decision of 30 December 2026: manifest.json stays within 64 MiB
+// (about 400,000 messages), so an export whose manifest would pass the cap
+// splits it into manifest.json, manifest-2.json and on, each within the cap,
+// each saying which part of how many it is, every message in exactly one.
+func TestExportSplitsItsManifest(t *testing.T) {
+	w := newWorld(t)
+	w.svc.manifestPart = 700
+	list := w.exportFixture()
+	ex := w.ask(w.asha, nil)
+	w.buildExports()
+	files := w.readyZip(ex.ID)
+	parts := manifestParts(files)
+	if len(parts) < 2 {
+		t.Fatalf("six messages of about 150 bytes at 700 bytes a part make two parts or more: %v", mapKeys(files))
 	}
-	return path
+	seen := map[string]int{}
+	for i, name := range parts {
+		if len(files[name]) > 700 {
+			t.Errorf("%s is %d bytes, over the cap", name, len(files[name]))
+		}
+		var m Manifest
+		if err := json.Unmarshal(files[name], &m); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if m.Version != 1 || m.Part != i+1 || m.Parts != len(parts) || m.Mailbox != w.address(w.asha) {
+			t.Errorf("%s says it is part %d of %d of %s, version %d", name, m.Part, m.Parts, m.Mailbox, m.Version)
+		}
+		for _, e := range m.Messages {
+			seen[e.MessageID]++
+		}
+	}
+	for _, s := range list {
+		want := 1
+		if s.messageID == "spam-1@old.test" {
+			want = 0
+		}
+		if seen[s.messageID] != want {
+			t.Errorf("%s is in %d parts, want %d", s.messageID, seen[s.messageID], want)
+		}
+	}
+	// Under the cap there is one manifest.json, as before, and it names no parts.
+	w.svc.manifestPart = 0
+	again := w.ask(w.asha, nil)
+	w.buildExports()
+	one := w.readyZip(again.ID)
+	if got := manifestParts(one); len(got) != 1 {
+		t.Errorf("a small export has one manifest: %v", got)
+	}
+	if strings.Contains(string(one["manifest.json"]), `"parts"`) {
+		t.Errorf("a whole manifest names no parts")
+	}
 }
 
 // withoutImported leaves out the keyword every import adds, which an export

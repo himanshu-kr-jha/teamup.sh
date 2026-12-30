@@ -518,3 +518,50 @@ func TestModifiedUTF7(t *testing.T) {
 		}
 	}
 }
+
+// Gmail's labels are mapped once for both of Gmail's sources: the same
+// labels read over IMAP (X-GM-LABELS) and from a Takeout file
+// (X-Gmail-Labels) give the same folders, in the same order, and the same
+// star.
+func TestGmailLabelsSameFromBothSources(t *testing.T) {
+	cases := []struct {
+		imap    []string
+		takeout string
+	}{
+		{[]string{`\Inbox`}, "Inbox,Opened"},
+		{nil, "Archived,Opened"},
+		{[]string{`\Sent`, `\Inbox`}, "Sent,Inbox,Opened"},
+		{[]string{`\Draft`}, "Drafts,Opened"},
+		{[]string{`\Important`, "Category Updates"}, "Important,Category Updates,Opened"},
+		{[]string{`\Starred`, "Work"}, "Starred,Work,Opened"},
+		{[]string{"Work/2024", `\Inbox`, "Work"}, "Work/2024,Inbox,Work,Opened"},
+		{[]string{"Clients, Acme", " Nested / Deep "}, `"Clients, Acme", Nested / Deep ,Opened`},
+		{[]string{"a", "a", "a/"}, "a,a,a/,Opened"},
+		{[]string{"[Imap]/Sent", `\Inbox`}, "[Imap]/Sent,Inbox,Opened"},
+	}
+	describe := func(list []sourceFolder) string {
+		var out []string
+		for _, f := range list {
+			if f.role != "" {
+				out = append(out, f.role)
+			} else {
+				out = append(out, strings.Join(f.path, "/"))
+			}
+		}
+		return strings.Join(out, " + ")
+	}
+	for _, c := range cases {
+		p := gmailPlace(c.imap)
+		plan := takeoutPlan(c.takeout, Options{})
+		if got, want := describe(plan.targets), describe(p.folders()); got != want {
+			t.Errorf("%q from Takeout goes to %s, and %v over IMAP to %s", c.takeout, got, c.imap, want)
+		}
+		if starred := slices.Contains(plan.keywords, "$flagged"); starred != p.flagged {
+			t.Errorf("%q starred %v from Takeout, %v over IMAP", c.takeout, starred, p.flagged)
+		}
+	}
+	// The top folder is one name, whichever source made it.
+	if got := describe(gmailPlace([]string{"Work"}).folders()); got != "archive + "+GmailFolder+"/Work" {
+		t.Errorf("a user label goes under %q: %s", GmailFolder, got)
+	}
+}

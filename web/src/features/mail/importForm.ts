@@ -143,3 +143,50 @@ export function notCopiedLabel(im: Pick<MailImport, 'tooLarge' | 'unreadable'>):
   if (n === 0) return null;
   return `Show ${n} ${n === 1 ? 'message' : 'messages'} not copied`;
 }
+
+/** The largest file TeamUp brings in: Google Takeout's largest archive part (the server's MailImportMaxBytes). */
+export const MAX_FILE_BYTES = 50 * 1024 ** 3;
+
+/** The kinds of file the file tile takes. */
+export const FILE_ACCEPT = '.mbox,.mbx,.zip,.eml';
+
+/** What is wrong with a chosen file, in the words the screen shows; null when it can go up. */
+export function fileProblem(f: { name: string; size: number }): string | null {
+  const ext = f.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? '';
+  if (!['.mbox', '.mbx', '.zip', '.eml'].includes(ext)) {
+    if (ext === '.pst' || ext === '.ost') {
+      return 'Choose a .mbox, .zip or .eml file. Outlook files (.pst) are not read; export the mail as .mbox from Thunderbird.';
+    }
+    return 'Choose a .mbox, .zip or .eml file.';
+  }
+  if (f.size <= 0) return 'That file is empty.';
+  if (f.size > MAX_FILE_BYTES) {
+    return `That file is ${formatBytes(f.size)}; the largest TeamUp brings in is ${formatBytes(MAX_FILE_BYTES)}. Split it and upload the parts.`;
+  }
+  return null;
+}
+
+/** "takeout.zip, 3.1 GB." as the start screen says an uploaded file. */
+export function fileLine(name: string, bytes: number): string {
+  return `${name}, ${formatBytes(bytes)}.`;
+}
+
+/** "Uploading, 42%". */
+export function uploadLine(pct: number): string {
+  return `Uploading, ${Math.round(pct)}%`;
+}
+
+/**
+ * How far a live import is, in percent, or null when nothing measures it yet. A server's copy counts messages
+ * against the estimate; a file's measures the bytes of mail written against the mail inside it, and stays short of
+ * 100 until the server says Done, since messages left out (Spam, duplicates) write nothing.
+ */
+export function importProgress(im: MailImport): number | null {
+  if (im.source === 'file') {
+    if (im.estimateBytes <= 0) return null;
+    return Math.min(99, Math.round((im.bytesWritten * 100) / im.estimateBytes));
+  }
+  const total = Math.max(im.found, im.estimateCount);
+  if (total <= 0) return null;
+  return Math.min(100, Math.round(((im.written + im.duplicates) * 100) / total));
+}

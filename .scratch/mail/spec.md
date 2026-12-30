@@ -1545,6 +1545,7 @@ Owner's intent (27 December 2026): people coming from another workspace bring th
 Stage 10 copies old mail from Google (Gmail and Google Workspace), Microsoft 365, any other IMAP server, or a file (.mbox, .eml, a Google Takeout archive) into a TeamUp mailbox, and lets a person download their own mail and an administrator export chosen mailboxes as files.
 It is useful alone: an organization that moves its MX to TeamUp no longer leaves its history behind in the old provider, and one that leaves TeamUp takes every message with it.
 Status: approved by the owner on 27 December 2026, with all fifteen decisions below settled as recommended; ready-for-agent, with building to start after the open mail work is finished.
+Two more decisions were added on 30 December 2026, while slice 10g was built (decisions 16 and 17).
 
 ### Facts this section relies on
 
@@ -1661,7 +1662,8 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
   Online archive mailboxes are not reachable through Graph's mail routes and are not copied; the report says so when the mailbox has one, and the checklist points at moving archive items back first.
 - Other IMAP: folders with RFC 6154 attributes, or the usual names (INBOX, Sent, Sent Items, Drafts, Archive, Trash, Junk, Spam), map to roles; everything else becomes a folder under "Imported from <host>"; IMAP flags map to keywords.
   The same message in two folders (a provider that copies) becomes one message in both, through its key.
-- Files: a Takeout .mbox maps `X-Gmail-Labels` as Gmail's IMAP labels above (Inbox, Sent, Drafts, Archived, Starred, Opened and Unread for read state; Spam skipped; Trash when ticked), and the `X-Gmail-Labels` and `X-GM-THRID` headers are taken off before writing so the message matches what IMAP would have brought; any other .mbox becomes one folder named after the file under "Imported files", every message read (an mbox keeps no reliable flags); a .zip of .eml files becomes folders as its directories are named; a .zip made by TeamUp's own export (it carries `manifest.json`, see Export) is read with its manifest, so folders, flags and dates come back exactly.
+- Files: a Takeout .mbox maps `X-Gmail-Labels` as Gmail's IMAP labels above (Inbox, Sent, Drafts, Archived, Starred, Opened and Unread for read state; Spam skipped; Trash when ticked), and the `X-Gmail-Labels` and `X-GM-THRID` headers are taken off before writing so the message matches what IMAP would have brought; any other .mbox becomes one folder named after the file under "Imported files", every message read (an mbox keeps no reliable flags); a .zip of .eml files becomes folders as its directories are named; a .zip made by TeamUp's own export (it carries `manifest.json`, see Export) is read with its manifest, every part of it when it is split, so folders, flags and dates come back exactly.
+  Both of Gmail's sources go through one mapping of labels to folders (`internal/mailimport/gmaillabels.go`, slice 10g): each sorts its own names of Gmail's labels (`\Inbox` over IMAP, `Inbox` in Takeout) and the same labels give the same folders, tested side by side.
   In a file too, Junk and Spam are never brought and Trash only when ticked (owner decision 4): by each message's folders in a manifest, and by the names of the .mbox files and directories (the usual names, as for other IMAP) in a .zip without one.
 - Folders TeamUp makes are ordinary mailboxes of the account, so mail apps see them at once over IMAP.
   TeamUp's own screens list only the six standard folders in v1 (stage 3); stage 10 adds an "Other folders" group under them, listing every other folder of the account by name with its counts, read and moved out of like Archive, and not made, renamed or deleted in TeamUp (owner decision 3).
@@ -1736,6 +1738,11 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
   - Each message is written unchanged after its "From " line (mboxrd quoting, E-21: a body line that begins with any number of ">" and then "From " gets one more ">"), so its bytes, DKIM signatures included, are as received.
   - Flags and dates, which .mbox cannot hold reliably, go into `manifest.json`: for each message its file and offset (of its first copy), its `Message-ID`, `receivedAt` and keywords, and every folder it is in; a message in several folders is written in each folder's .mbox, and the manifest says they are one.
   - The manifest is `{"version": 1, "mailbox": "<address>", "exportedAt", "messages": [{"file", "offset", "messageId", "receivedAt", "keywords", "folders"}]}`; the download is named `<address>-mail-<date>.zip`.
+  - A manifest is at most 64 MiB, about 400,000 messages, the same cap the importer reads with (owner decision of 30 December 2026).
+    A manifest that would pass it is split by whole messages into `manifest.json`, `manifest-2.json`, `manifest-3.json` and on, each within the cap and each a whole manifest of its own messages with `"part"` (its number) and `"parts"` (how many) besides; every message is in exactly one part.
+    A manifest in one piece names no parts, as before.
+    The importer reads every part, and refuses a split manifest with a part missing, extra or numbered out of place, at most 4 parts and 256 MiB in all (about 1,600,000 messages, past the 1,000,000 a file may hold).
+    A mailbox too large for that is still exported whole, since the .mbox files are what a person leaving takes; only bringing it back into TeamUp as one file is refused.
   - The engine's derived keywords (`$hasattachment`, `$hasnoattachment`) are left out, as the engine sets them again; every other keyword is kept.
   - A person keeps one download: asking again deletes the last.
   - A folder is listed by ids before its messages are read, and listed again if it changes meanwhile, so no message is skipped.
@@ -1823,6 +1830,9 @@ CREATE TABLE mail_imports (
     catch_up_until  TIMESTAMPTZ
 );
 CREATE INDEX mail_imports_work ON mail_imports (state, resume_at) WHERE state IN ('queued', 'running', 'paused');
+-- Migration 0095 (slice 10g): when the state last changed, for the sweep of
+-- the passwords of failed and stuck imports (owner decision of 30 December 2026).
+ALTER TABLE mail_imports ADD COLUMN state_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE TABLE mail_import_folders (
     import_id     UUID NOT NULL REFERENCES mail_imports(id) ON DELETE CASCADE,
@@ -1926,14 +1936,15 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 ### Security and privacy
 
 - **Credentials**: passwords, app passwords, JSON keys and client secrets are encrypted with `internal/secretbox` before they reach the database, never logged, never sent back to a browser (the screens show "Saved" and the last four characters of an app password only).
-  A person's password is deleted when its import is cancelled, or when the 30-day catch-up window after Done ends; a connection's secret stays until an administrator removes it, and the screen reminds them 30 days after the last import through it ended.
+  A person's password is deleted when its import is cancelled, when the 30-day catch-up window after Done ends, or 30 days after an import that failed or needs them last changed (owner decision of 30 December 2026); a connection's secret stays until an administrator removes it, and the screen reminds them 30 days after the last import through it ended.
+  Once a stuck import's password is deleted, Resume asks for a new one, as after a refused password.
 - **Who may read what from the old side**: a connection can read every mailbox of the old organization, so only `mail.manage` uses it, only to write into the TeamUp mailbox it is matched to, and nobody sees the old mail through TeamUp other than in that mailbox (an administrator sees counts only).
   A person can never choose the old address for a connection import; they type their own credentials instead.
   Every bulk import names the old address in its audit row (`mail.import_started`, with `source`, `sourceAddress`, `mailboxId`), so matching Asha to Ravi's old mailbox by mistake is visible and can be cancelled.
 - **The person is told** by a TeamUp notification when an administrator starts copying into their mailbox and when it ends; copying in shows them nothing new about anybody.
 - **Outbound connections**: a typed IMAP host is dialled through `internal/safedial`, which refuses private and loopback addresses unless `TEAMUP_OUTBOUND_ALLOW` lists them (tests use that), only over TLS (993 implicit, or 143 with STARTTLS required), with the certificate checked against the host name; a self-signed server is refused with words, not trusted.
   Google's and Microsoft's hosts are fixed in code.
-- **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1, each entry and all of them together (a zip bomb stops with "This file is not a mail archive TeamUp can read."); a .zip's central directory at most 256 MB and 1,065,536 entries, read from its end record before it is parsed; `manifest.json` at most 64 MB (about 400,000 messages), decoded as a stream, with at most 64 folders and 32 keywords a message; at most 10,000 folders a file, their names without control characters, "." or "..";
+- **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1, each entry and all of them together (a zip bomb stops with "This file is not a mail archive TeamUp can read."); a .zip's central directory at most 256 MB and 1,065,536 entries, read from its end record before it is parsed; `manifest.json` at most 64 MiB (about 400,000 messages), and a split manifest at most 4 parts of that size and 256 MiB in all (see Export), each decoded as a stream, with at most 64 folders and 32 keywords a message; at most 10,000 folders a file, their names without control characters, "." or "..";
   a file past 1,000,000 messages stops with "This file holds more than 1,000,000 messages, the most TeamUp reads from one file; split it and upload the parts."; nothing in a file is executed or opened as anything but mail.
 - **Viruses**: as for arriving mail, ClamAV is not there yet (owner decision 3 of 20 December): imported attachments get the same download rules and warnings as every mail attachment; when ClamAV arrives, imports pass through it as delivery does.
 - **Imported mail never acts**: no forward, no automatic reply, no calendar intake (stage 7 reads only arrivals), no task or notification per message (IE-1, IE-5).
@@ -1951,6 +1962,8 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 | One uploaded file | 50 GB, 1,000,000 messages | Takeout's largest archive part is 50 GB (E-10) |
 | Staged file kept | until its import ends, at most 7 days | it is a copy of mail outside the engine |
 | Catch up offered | 30 days after Done | then the stored password is deleted |
+| Password of a failed or stuck import | 30 days after the import last changed | owner decision of 30 December 2026 |
+| One manifest part | 64 MiB, about 400,000 messages; at most 4 parts, 256 MiB in all | owner decision of 30 December 2026; an export splits a larger manifest |
 | Problem list kept | 30 days after the import ends | |
 | Exports running at once on the server | 1 | building a zip reads every message |
 | One export | no size limit; the bucket's multipart upload takes up to 5 TB | |
@@ -2032,6 +2045,12 @@ The owner accepted every recommendation as written; each is now a decision of th
 13. **PST.** Decided: not accepted; Microsoft mail comes through the Microsoft connection, or as .mbox from Thunderbird.
 14. **Bulk import permission.** Decided: `mail.manage` (no new permission key), with every bulk import audited with the old address, the person notified, and the administrator shown counts only.
 15. **Credentials kept.** Decided: a person's password deleted at Cancel or 30 days after Done; a connection's secret kept until removed, with a reminder 30 days after its last import.
+    Extended on 30 December 2026, decision 16 below.
+
+### Owner decisions (30 December 2026)
+
+16. **Credentials of a stuck import.** Decided: a saved password of an import that failed or needs the person is deleted 30 days after that import last changed (`state_changed_at`, migration 0095), so a copy nobody returns to does not keep a password for ever; Resume then takes a new one.
+17. **The manifest's cap.** Decided: an import file's `manifest.json` stays capped at 64 MiB (about 400,000 messages); TeamUp's own export splits a larger manifest into `manifest.json`, `manifest-2.json` and on, each within the cap and naming its part and the number of parts, and the importer reads every part (see Export).
 
 ### Size and order of work
 
@@ -2331,4 +2350,4 @@ Decisions 6 and 7 were given with stage 2.
 
 None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
 
-Stage 10's fifteen decisions were settled by the owner on 27 December 2026, each as recommended (section 10, "Owner decisions (27 December 2026)"); none remain open.
+Stage 10's fifteen decisions were settled by the owner on 27 December 2026, each as recommended (section 10, "Owner decisions (27 December 2026)"), and two more on 30 December 2026 ("Owner decisions (30 December 2026)"); none remain open.

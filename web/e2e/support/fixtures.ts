@@ -73,6 +73,9 @@ const EXPECTED_NOISE = [
   // LiveKit's client logs this at error level whenever somebody hangs up while data is in flight.
   /DataChannel error on (lossy|reliable): User-Initiated Abort/,
   /publisher data channel '[A-Z_]+' closed unexpectedly/,
+  // And this when a send races the hang-up that is closing its signal socket (seen when
+  // a test's call ends as its page closes); the browser drops the message, nothing else.
+  /WebSocket is already in CLOSING or CLOSED state\. .*\/assets\/livekit-/,
   // And this while it reconnects, when a renegotiation starts before the new signal connection
   // is up; the call carries on once it is, which the reconnecting guest's test in
   // meetings.y-callnames.spec.ts checks.

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/shared/api/client';
+import { api, type MultipartUpload } from '@/shared/api/client';
 import type { ImportProblem, MailImport } from './importForm';
 import type { ConnectionCheck, ImportConnection, ImportPerson, Provider } from './admin/importOrg';
 
@@ -28,10 +28,30 @@ export interface StartImport {
   dryRun?: boolean;
 }
 
+/** A file's import: its finished upload, and with dryRun only its estimate. */
+export interface StartFileImport {
+  mailboxId: string;
+  source: 'file';
+  uploadId: string;
+  options: { trash: boolean; markRead: boolean };
+  dryRun?: boolean;
+}
+
+/** A finished upload of a file to bring in. */
+export interface StagedFile {
+  id: string;
+  filename: string;
+  size: number;
+}
+
 export const importApi = {
   list: async (): Promise<MailImport[]> => (await api.get<{ imports: MailImport[] }>('/mail/imports')).data.imports,
   /** Starts an import, or with dryRun answers its estimate alone. */
-  start: async (body: StartImport): Promise<MailImport> => (await api.post<MailImport>('/mail/imports', body)).data,
+  start: async (body: StartImport | StartFileImport): Promise<MailImport> => (await api.post<MailImport>('/mail/imports', body)).data,
+  /** Starts the resumable upload of a file to bring in; its parts go up through the generic multipart routes. */
+  startUpload: async (filename: string, size: number): Promise<MultipartUpload> =>
+    (await api.post<MultipartUpload>('/mail/imports/uploads', { filename, size })).data,
+  finishUpload: async (id: string): Promise<StagedFile> => (await api.post<StagedFile>(`/mail/imports/uploads/${id}/complete`)).data,
   problems: async (id: string): Promise<ImportProblem[]> =>
     (await api.get<{ problems: ImportProblem[] }>(`/mail/imports/${id}/problems`)).data.problems,
   cancel: async (id: string): Promise<MailImport> => (await api.post<MailImport>(`/mail/imports/${id}/cancel`)).data,

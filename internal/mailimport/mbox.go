@@ -349,81 +349,34 @@ type labelPlan struct {
 	skip     bool
 }
 
-// GmailFolder is the folder Gmail's labels go under.
-const GmailFolder = "Imported from Gmail"
-
 // takeoutPlan maps a Takeout message's X-Gmail-Labels as Gmail's IMAP labels
-// are mapped (the spec's "Folders and labels"): Inbox, Sent and Drafts to
-// their folders, anything else to Archive, Starred to $flagged, Unread (its
-// absence is read) to $seen, Important, the categories and Chat dropped,
-// Spam never, Trash only when asked, and every other label a folder under
-// "Imported from Gmail".
+// are mapped (placeLabels, the spec's "Folders and labels"), and acts on
+// what only Takeout says: Unread (its absence is read) to $seen, Drafts to
+// $draft, Spam never, Trash only when asked, and then into Trash alone.
 func takeoutPlan(header string, opts Options) labelPlan {
-	var inbox, sent, drafts, starred, unread, spam, trash bool
-	var user [][]string
-	seen := map[string]bool{}
-	for _, l := range splitLabels(header) {
-		switch low := strings.ToLower(l); {
-		case low == "inbox":
-			inbox = true
-		case low == "sent":
-			sent = true
-		case low == "drafts" || low == "draft":
-			drafts = true
-		case low == "starred":
-			starred = true
-		case low == "unread":
-			unread = true
-		case low == "spam":
-			spam = true
-		case low == "trash":
-			trash = true
-		case low == "opened", low == "archived", low == "important", low == "chat", low == "priority inbox",
-			strings.HasPrefix(low, "category "):
-		default:
-			path := []string{GmailFolder}
-			for _, seg := range strings.Split(l, "/") {
-				if seg = strings.TrimSpace(seg); seg != "" {
-					path = append(path, seg)
-				}
-			}
-			if k := strings.Join(path, "/"); len(path) > 1 && !seen[k] {
-				seen[k] = true
-				user = append(user, path)
-			}
-		}
+	split := splitLabels(header)
+	labels := make([]gmailLabel, len(split))
+	for i, l := range split {
+		labels[i] = takeoutLabel(l)
 	}
-	if spam || (trash && !opts.Trash) {
+	trash := hasKind(labels, labelTrash)
+	if hasKind(labels, labelSpam) || (trash && !opts.Trash) {
 		return labelPlan{skip: true}
 	}
+	place := placeLabels(labels)
 	var p labelPlan
-	switch {
-	case trash:
-		p.targets = append(p.targets, sourceFolder{role: "trash"})
-	default:
-		if inbox {
-			p.targets = append(p.targets, sourceFolder{role: "inbox"})
-		}
-		if sent {
-			p.targets = append(p.targets, sourceFolder{role: "sent"})
-		}
-		if drafts {
-			p.targets = append(p.targets, sourceFolder{role: "drafts"})
-		}
-		if !inbox && !sent && !drafts {
-			p.targets = append(p.targets, sourceFolder{role: "archive"})
-		}
-		for _, path := range user {
-			p.targets = append(p.targets, sourceFolder{path: path})
-		}
+	if trash {
+		p.targets = []sourceFolder{{role: "trash"}}
+	} else {
+		p.targets = place.folders()
 	}
-	if !unread {
+	if !hasKind(labels, labelUnread) {
 		p.keywords = append(p.keywords, "$seen")
 	}
-	if starred {
+	if place.flagged {
 		p.keywords = append(p.keywords, "$flagged")
 	}
-	if drafts {
+	if hasKind(labels, labelDrafts) {
 		p.keywords = append(p.keywords, "$draft")
 	}
 	return p

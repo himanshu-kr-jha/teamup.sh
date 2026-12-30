@@ -35,7 +35,7 @@ export const RELEASES: Release[] = [
       {
         area: 'mail',
         title: 'Bring your old mail into TeamUp Mail',
-        body: 'In Settings, Mail, choose Bring my old mail to copy the mail you already have into TeamUp. It can come from another mail service over IMAP with an app password, or from a file you saved from your old account, a .mbox or a Google Takeout .zip. You see how many messages are coming, you can pause and carry on, and at the end you see anything that could not be copied and why. Your old password is used for the copy and is not kept.',
+        body: 'In Settings, Mail, choose Bring my old mail to copy the mail you already have into TeamUp. It can come from another mail service over IMAP with an app password, or from a file you saved from your old account, a .mbox or a Google Takeout .zip. You see how many messages are coming and how far the copy is, a copy that stops can be resumed, and at the end you see anything that could not be copied and why. Your old password is kept encrypted only while the copy may still need it, and is deleted when you cancel or 30 days after it last ran.',
         link: '/settings',
       },
       {
