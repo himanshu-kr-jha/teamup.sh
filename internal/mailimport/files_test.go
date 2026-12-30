@@ -819,7 +819,7 @@ func TestOwnExportZip(t *testing.T) {
 // messages placed by their own entries.
 func TestImportReadsEveryManifestPart(t *testing.T) {
 	w := newWorld(t)
-	w.svc.manifestPart = 700
+	w.svc.manifestPart = 450
 	list := w.exportFixture()
 	data := w.exportedZip(w.asha)
 	if n := len(manifestParts(unzip(t, data))); n < 3 {
@@ -837,7 +837,7 @@ func TestImportReadsEveryManifestPart(t *testing.T) {
 // stops with the sentence rather than guess where the rest go.
 func TestImportRefusesAMissingManifestPart(t *testing.T) {
 	w := newWorld(t)
-	w.svc.manifestPart = 700
+	w.svc.manifestPart = 450
 	w.exportFixture()
 	files := unzip(t, w.exportedZip(w.asha))
 	var entries [][2]string
@@ -913,5 +913,27 @@ func TestFileImportMeasuresTheMailInside(t *testing.T) {
 	got := w.row(im.ID)
 	if got.State != StateDone || got.Written != 3 || got.EstimateBytes != int64(len(mbox)) {
 		t.Errorf("read, the estimate is the mail inside (%d bytes): %+v", len(mbox), got)
+	}
+}
+
+// The state sentences mark thousands, and a file, whose count is known only
+// as it is read, says how many so far rather than "of" a number that grows.
+func TestImportSentences(t *testing.T) {
+	cases := []struct {
+		im   Import
+		want string
+	}{
+		{Import{State: StateRunning, Source: SourceIMAP, Written: 1204, EstimateCount: 4210}, "Copying, 1,204 of 4,210"},
+		{Import{State: StateRunning, Source: SourceIMAP, Written: 12, Found: 30, EstimateCount: 20}, "Copying, 12 of 30"},
+		{Import{State: StateRunning, Source: SourceFile}, "Copying"},
+		{Import{State: StateRunning, Source: SourceFile, Written: 1, Found: 1}, "Copying, 1 message so far"},
+		{Import{State: StateRunning, Source: SourceFile, Written: 103250, Found: 103251}, "Copying, 103,250 messages so far"},
+		{Import{State: StateDone, TooLarge: 1000, Unreadable: 2}, "Done, 1,002 messages not copied"},
+		{Import{State: StateCancelled, Written: 1000000}, "Cancelled, 1,000,000 messages copied"},
+	}
+	for _, c := range cases {
+		if got := sentenceOf(&c.im); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.im, got, c.want)
+		}
 	}
 }

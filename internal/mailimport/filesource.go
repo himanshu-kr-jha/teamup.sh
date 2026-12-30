@@ -53,10 +53,15 @@ const (
 	// .eml files take about 100 MB of it.
 	maxZipDirectory = 256 << 20
 	maxZipEntries   = MaxFileMessages + 1<<16
-	// manifestMaxBytes is the largest manifest.json read, about 400,000
-	// messages; it is decoded as a stream into an index a few times its
-	// size at most.
+	// manifestMaxBytes is the largest manifest.json read or written, about
+	// 400,000 messages (the owner's decision of 30 December 2026); a larger
+	// manifest is split into parts of at most this size. Each is decoded as
+	// a stream into an index a few times its size at most.
 	manifestMaxBytes = 64 << 20
+	// maxManifestParts is the most parts of a manifest read, and their
+	// sum is at most that many times the cap: about 1,600,000 messages,
+	// past the 1,000,000 a file may hold.
+	maxManifestParts = 4
 	// maxManifestFolders and maxManifestKeywords are the most one message
 	// of a manifest is put in, and carries.
 	maxManifestFolders  = 64
@@ -175,6 +180,11 @@ func (s *Service) runFile(ctx context.Context, r *run) error {
 	if err != nil {
 		return err
 	}
+	// The screen measures the copy against the mail inside, which a .zip
+	// holds packed: the estimate becomes what its mail entries expand to.
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET estimate_bytes = $2 WHERE id = $1`, r.id, mailBytes(f, entries)); err != nil {
+		return err
+	}
 	fr := &fileRun{ids: map[string]string{}, manifest: manifest}
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
@@ -191,6 +201,23 @@ func (s *Service) runFile(ctx context.Context, r *run) error {
 		}
 	}
 	return nil
+}
+
+// mailBytes is how much mail the entries hold, as they expand.
+func mailBytes(f files.StoredFile, entries []fileEntry) int64 {
+	var n uint64
+	for _, e := range entries {
+		switch {
+		case e.raw:
+			n += uint64(f.Size())
+		case e.zf != nil:
+			n += e.zf.UncompressedSize64
+		}
+		for _, zf := range e.emls {
+			n += zf.UncompressedSize64
+		}
+	}
+	return int64(min(n, uint64(MaxFileBytes)))
 }
 
 var headerStart = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*:`)
@@ -232,7 +259,7 @@ func (s *Service) planZip(f files.StoredFile, base string, opts Options) ([]file
 	var mboxes []fileEntry
 	dirs := map[string]*fileEntry{}
 	var order []string
-	var manifestFile *zip.File
+	manifests := map[string]*zip.File{}
 	var total, packed uint64
 	for _, zf := range list {
 		name := cleanName(zf.Name)
@@ -247,10 +274,10 @@ func (s *Service) planZip(f files.StoredFile, base string, opts Options) ([]file
 		case ".eml":
 			kind = "eml"
 		case ".json":
-			if name != "manifest.json" {
+			if !manifestPart.MatchString(name) {
 				continue
 			}
-			manifestFile = zf
+			manifests[name] = zf
 		default:
 			continue
 		}
@@ -298,8 +325,8 @@ func (s *Service) planZip(f files.StoredFile, base string, opts Options) ([]file
 		return nil, nil, notArchive()
 	}
 	var index *manifestIndex
-	if manifestFile != nil {
-		if index, err = readManifest(manifestFile); err != nil {
+	if len(manifests) > 0 {
+		if index, err = readManifest(manifests, s.manifestCap()); err != nil {
 			return nil, nil, manifestErr(err)
 		}
 	}
@@ -801,61 +828,115 @@ func (x *manifestIndex) add(m *manifestMessage) error {
 	return nil
 }
 
-// readManifest decodes manifest.json as a stream, one message at a time,
-// within its limits.
-func readManifest(zf *zip.File) (*manifestIndex, error) {
-	if zf.UncompressedSize64 > manifestMaxBytes {
+// manifestPart is the name of a manifest's part at the zip's root:
+// manifest.json, then manifest-2.json and on when it is split.
+var manifestPart = regexp.MustCompile(`^manifest(-[1-9][0-9]{0,8})?\.json$`)
+
+// readManifest decodes a manifest, every part of it, as a stream one
+// message at a time, within its limits: manifest.json says how many parts
+// there are, and a part missing, extra or out of place makes it one TeamUp
+// did not write.
+func readManifest(parts map[string]*zip.File, limit int64) (*manifestIndex, error) {
+	idx := &manifestIndex{byPos: map[manifestPos]*manifestEntry{}, byID: map[string]*manifestEntry{},
+		strs: map[string]string{}, lists: map[string][]string{}, folders: map[string]bool{}}
+	first := parts[manifestPartName(1)]
+	if first == nil {
 		return nil, errBadManifest
 	}
-	rc, err := zf.Open()
+	head, err := readManifestPart(first, limit, idx)
 	if err != nil {
 		return nil, err
 	}
+	count := max(head.parts, 1)
+	if head.part > 1 || (head.parts > 0 && head.part != 1) || count > maxManifestParts || len(parts) != count {
+		return nil, errBadManifest
+	}
+	sum := first.UncompressedSize64
+	for n := 2; n <= count; n++ {
+		zf := parts[manifestPartName(n)]
+		if zf == nil {
+			return nil, errBadManifest
+		}
+		if sum += zf.UncompressedSize64; sum > uint64(limit)*maxManifestParts {
+			return nil, errBadManifest
+		}
+		h, err := readManifestPart(zf, limit, idx)
+		if err != nil {
+			return nil, err
+		}
+		if h.part != n || h.parts != count {
+			return nil, errBadManifest
+		}
+	}
+	return idx, nil
+}
+
+// manifestHead is what a manifest's part says of itself.
+type manifestHead struct {
+	part, parts int
+}
+
+// readManifestPart decodes one part of a manifest into idx.
+func readManifestPart(zf *zip.File, limit int64, idx *manifestIndex) (manifestHead, error) {
+	var head manifestHead
+	if zf.UncompressedSize64 > uint64(limit) {
+		return head, errBadManifest
+	}
+	rc, err := zf.Open()
+	if err != nil {
+		return head, err
+	}
 	defer func() { _ = rc.Close() }()
 	dec := json.NewDecoder(&boundedReader{r: rc, left: int64(zf.UncompressedSize64)})
-	idx := &manifestIndex{byPos: map[manifestPos]*manifestEntry{}, byID: map[string]*manifestEntry{},
-		strs: map[string]string{}, lists: map[string][]string{}, folders: map[string]bool{}}
 	if err := delim(dec, '{'); err != nil {
-		return nil, err
+		return head, err
 	}
 	version := 0
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
-			return nil, err
+			return head, err
 		}
 		switch tok {
 		case "version":
 			if err := dec.Decode(&version); err != nil {
-				return nil, err
+				return head, err
+			}
+		case "part":
+			if err := dec.Decode(&head.part); err != nil {
+				return head, err
+			}
+		case "parts":
+			if err := dec.Decode(&head.parts); err != nil {
+				return head, err
 			}
 		case "messages":
 			if err := delim(dec, '['); err != nil {
-				return nil, err
+				return head, err
 			}
 			for dec.More() {
 				var m manifestMessage
 				if err := dec.Decode(&m); err != nil {
-					return nil, err
+					return head, err
 				}
 				if err := idx.add(&m); err != nil {
-					return nil, err
+					return head, err
 				}
 			}
 			if err := delim(dec, ']'); err != nil {
-				return nil, err
+				return head, err
 			}
 		default:
 			var skip json.RawMessage
 			if err := dec.Decode(&skip); err != nil {
-				return nil, err
+				return head, err
 			}
 		}
 	}
 	if version != 1 {
-		return nil, errBadManifest
+		return head, errBadManifest
 	}
-	return idx, nil
+	return head, nil
 }
 
 // delim reads the next token, which must be d.

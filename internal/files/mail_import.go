@@ -153,6 +153,26 @@ func (s *Service) ClaimMailImportUpload(ctx context.Context, q RowQuerier, orgID
 	return &f, nil
 }
 
+// FinishedMailImportUpload answers a finished upload to its uploader without
+// taking it, for the start screen's estimate: its name and its size.
+func (s *Service) FinishedMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*MailImportFile, error) {
+	if s.db == nil {
+		return nil, apperrors.New(apperrors.CodeInternal, "file access control unavailable")
+	}
+	var f MailImportFile
+	err := s.db.QueryRow(ctx, `
+		SELECT id, object_key, filename, total_bytes FROM multipart_uploads
+		WHERE id = $1 AND org_id = $2 AND created_by = $3 AND category = $4 AND completed_at IS NOT NULL
+	`, id, orgID, userID, MailImportCategory).Scan(&f.ID, &f.Key, &f.Filename, &f.Size)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperrors.New(apperrors.CodeNotFound, "no finished upload with that id")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read mail import upload: %w", err)
+	}
+	return &f, nil
+}
+
 // OpenMailImportFile reads a staged file at any place; the reads go over the
 // server's internal address. The caller closes it.
 func (s *Service) OpenMailImportFile(ctx context.Context, key string) (StoredFile, error) {

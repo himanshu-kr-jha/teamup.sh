@@ -22,8 +22,6 @@ import (
 // Trash only when the person ticks "Also bring Trash".
 
 const (
-	// gmailTopFolder is the folder user labels go under.
-	gmailTopFolder = "Imported from Gmail"
 	// gmailAllMailRow and gmailTrashRow name the source folders' cursors.
 	gmailAllMailRow = "All Mail"
 	gmailTrashRow   = "Trash"
@@ -40,54 +38,6 @@ const (
 // SentenceGoogleLimit is the pause Google's daily limit makes.
 func SentenceGoogleLimit(at time.Time) string {
 	return "Paused by Google's daily limit, continues at " + at.UTC().Format("15:04") + " UTC."
-}
-
-// placement is where a Gmail message goes: the roles it is in, the user
-// labels it carries, and whether it is starred.
-type placement struct {
-	roles   []string
-	user    []string
-	flagged bool
-}
-
-// gmailPlace maps a message's labels to folders: \Inbox to Inbox, \Sent to
-// Sent, \Draft to Drafts, and Archive for a message with none of those, which
-// is how Gmail's archived mail looks. \Starred is a flag; \Important and the
-// categories make no folder; every user label is a folder of its own.
-func gmailPlace(labels []string) placement {
-	var p placement
-	has := map[string]bool{}
-	for _, l := range labels {
-		if strings.HasPrefix(l, `\`) {
-			switch strings.ToLower(l) {
-			case `\inbox`:
-				has["inbox"] = true
-			case `\sent`:
-				has["sent"] = true
-			case `\draft`, `\drafts`:
-				has["drafts"] = true
-			case `\starred`:
-				p.flagged = true
-			}
-			continue
-		}
-		low := strings.ToLower(strings.TrimSpace(l))
-		if low == "" || strings.HasPrefix(low, "category ") || strings.HasPrefix(low, "[imap]") {
-			continue
-		}
-		if !slices.Contains(p.user, l) {
-			p.user = append(p.user, l)
-		}
-	}
-	for _, role := range []string{"inbox", "sent", "drafts"} {
-		if has[role] {
-			p.roles = append(p.roles, role)
-		}
-	}
-	if len(p.roles) == 0 {
-		p.roles = []string{"archive"}
-	}
-	return p
 }
 
 // gmailSource is what a Gmail import reads: All Mail, and Trash when asked.
@@ -178,16 +128,12 @@ func (g *gmailFolders) resolve(ctx context.Context, key string, f sourceFolder) 
 // targets are the engine's folders a placement goes into.
 func (g *gmailFolders) targets(ctx context.Context, p placement) ([]string, error) {
 	var out []string
-	for _, role := range p.roles {
-		id, err := g.resolve(ctx, "role:"+role, sourceFolder{role: role})
-		if err != nil {
-			return nil, err
+	for _, f := range p.folders() {
+		key := "role:" + f.role
+		if f.role == "" {
+			key = "label:" + strings.Join(f.path, "/")
 		}
-		out = append(out, id)
-	}
-	for _, label := range p.user {
-		path := append([]string{gmailTopFolder}, segments(label, '/')...)
-		id, err := g.resolve(ctx, "label:"+label, sourceFolder{path: path})
+		id, err := g.resolve(ctx, key, f)
 		if err != nil {
 			return nil, err
 		}

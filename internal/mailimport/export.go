@@ -2,6 +2,7 @@ package mailimport
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/flate"
 	"context"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -145,9 +147,15 @@ type ExportPayload struct {
 type Manifest struct {
 	Version int `json:"version"`
 	// Mailbox is the address the mail was exported from.
-	Mailbox    string            `json:"mailbox"`
-	ExportedAt time.Time         `json:"exportedAt"`
-	Messages   []ManifestMessage `json:"messages"`
+	Mailbox    string    `json:"mailbox"`
+	ExportedAt time.Time `json:"exportedAt"`
+	// Part and Parts say which part of how many this is, when the manifest
+	// would pass manifestMaxBytes and is split (the owner's decision of 30
+	// December 2026): manifest.json is part 1, manifest-2.json part 2, and
+	// so on. A manifest in one piece names no parts.
+	Part     int               `json:"part,omitempty"`
+	Parts    int               `json:"parts,omitempty"`
+	Messages []ManifestMessage `json:"messages"`
 }
 
 // ManifestMessage is one message of the manifest.
@@ -753,14 +761,91 @@ func (s *Service) writeMailbox(ctx context.Context, zw *zip.Writer, box exportSo
 			}
 		}
 	}
-	mw, err := zw.CreateHeader(&zip.FileHeader{Name: dir + "manifest.json", Method: zip.Deflate, Modified: now})
-	if err != nil {
-		return 0, err
-	}
-	if err := json.NewEncoder(mw).Encode(manifest); err != nil {
+	if err := writeManifest(zw, dir, manifest, now, s.manifestCap()); err != nil {
 		return 0, err
 	}
 	return len(manifest.Messages), nil
+}
+
+// manifestPartName is the zip entry of part n of a manifest.
+func manifestPartName(n int) string {
+	if n <= 1 {
+		return "manifest.json"
+	}
+	return "manifest-" + strconv.Itoa(n) + ".json"
+}
+
+// writeManifest writes the manifest into the zip under dir, in one
+// manifest.json when it fits within limit bytes, and otherwise split by
+// whole messages into manifest.json, manifest-2.json and on, each within
+// limit, so an import reads every part within the same cap. A mailbox too
+// large for an import to read back whole is still exported whole: the
+// .mbox files are what a person leaving takes.
+func writeManifest(zw *zip.Writer, dir string, m Manifest, now time.Time, limit int64) error {
+	encoded := make([][]byte, len(m.Messages))
+	total := int64(0)
+	for i, msg := range m.Messages {
+		b, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		encoded[i] = b
+		total += int64(len(b)) + 1
+	}
+	// What a part's own fields take, at their longest: the rest of the
+	// limit is for its messages.
+	widest, err := json.Marshal(Manifest{Version: m.Version, Mailbox: m.Mailbox, ExportedAt: m.ExportedAt,
+		Part: len(encoded) + 1, Parts: len(encoded) + 1})
+	if err != nil {
+		return err
+	}
+	budget := limit - int64(len(widest)-len("null}")+len("[]}\n"))
+	// Each part's messages, as ranges of encoded.
+	var cuts [][2]int
+	if total <= budget {
+		cuts = [][2]int{{0, len(encoded)}}
+	} else {
+		from, size := 0, int64(0)
+		for i, b := range encoded {
+			n := int64(len(b)) + 1
+			if i > from && size+n > budget {
+				cuts = append(cuts, [2]int{from, i})
+				from, size = i, 0
+			}
+			size += n
+		}
+		cuts = append(cuts, [2]int{from, len(encoded)})
+	}
+	for k, c := range cuts {
+		head := Manifest{Version: m.Version, Mailbox: m.Mailbox, ExportedAt: m.ExportedAt}
+		if len(cuts) > 1 {
+			head.Part, head.Parts = k+1, len(cuts)
+		}
+		h, err := json.Marshal(head)
+		if err != nil {
+			return err
+		}
+		// The head ends `"messages":null}`: the part's messages go in its place.
+		h = bytes.TrimSuffix(h, []byte(`null}`))
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: dir + manifestPartName(k+1), Method: zip.Deflate, Modified: now})
+		if err != nil {
+			return err
+		}
+		var buf bytes.Buffer
+		buf.Write(h)
+		buf.WriteByte('[')
+		for i := c[0]; i < c[1]; i++ {
+			if i > c[0] {
+				buf.WriteByte(',')
+			}
+			buf.Write(encoded[i])
+		}
+		buf.WriteString("]}\n")
+		if _, err := w.Write(buf.Bytes()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func messageIDOf(e mailhost.Email) string {

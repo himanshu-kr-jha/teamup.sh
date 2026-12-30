@@ -67,6 +67,10 @@ const (
 	CatchUpWindow = 30 * 24 * time.Hour
 	// ProblemsKept is how long the problem list is kept after an import ends.
 	ProblemsKept = 30 * 24 * time.Hour
+	// StuckSecretKept is how long the saved password of an import that
+	// failed or needs the person is kept after the import last changed
+	// (the owner's decision of 30 December 2026).
+	StuckSecretKept = 30 * 24 * time.Hour
 	// leaseFor is how long a worker holds an import without renewing it;
 	// it renews every leaseEvery.
 	leaseFor   = 90 * time.Second
@@ -171,6 +175,7 @@ type Staging interface {
 	StartMailImportUpload(ctx context.Context, orgID, userID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error)
 	CompleteMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
 	ClaimMailImportUpload(ctx context.Context, q files.RowQuerier, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	FinishedMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
 	OpenMailImportFile(ctx context.Context, key string) (files.StoredFile, error)
 	DeleteStored(ctx context.Context, key string) error
 }
@@ -234,6 +239,10 @@ type Service struct {
 	// maxLiteral is the largest literal a Gmail connection keeps
 	// (gmMaxLiteral when zero); tests lower it.
 	maxLiteral int64
+	// manifestPart is the largest manifest.json (or part of one) an export
+	// writes and an import reads (manifestMaxBytes when zero); tests lower
+	// it.
+	manifestPart int64
 	// limiter caps sign-ins from the start screen; room says how much a
 	// mailbox may still hold. Either may be nil.
 	limiter *ratelimit.Limiter
@@ -247,6 +256,14 @@ type Service struct {
 	exportIDPage      int
 	afterExportIDPage func(folderPath string)
 	progress          sync.Map // import id -> time of the last progress event
+}
+
+// manifestCap is the largest manifest part written or read.
+func (s *Service) manifestCap() int64 {
+	if s.manifestPart > 0 {
+		return s.manifestPart
+	}
+	return manifestMaxBytes
 }
 
 // NewService is the importer over the database, the mailboxes and the

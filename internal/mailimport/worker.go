@@ -112,7 +112,7 @@ func (s *Service) claim(ctx context.Context) (*run, error) {
 	var port *int
 	err := s.db.QueryRow(ctx, `
 		UPDATE mail_imports i SET state = 'running', lease_until = $2, resume_at = NULL, state_reason = NULL,
-			started_at = COALESCE(i.started_at, $1)
+			started_at = COALESCE(i.started_at, $1), state_changed_at = CASE WHEN i.state = 'running' THEN i.state_changed_at ELSE $1 END
 		FROM mailboxes mb
 		WHERE i.id = (SELECT id FROM mail_imports
 			WHERE state = 'queued' OR (state = 'paused' AND resume_at IS NOT NULL AND resume_at <= $1)
@@ -263,8 +263,8 @@ func (s *Service) leaveKeeping(ctx context.Context, r *run, state, sentence stri
 }
 
 func (s *Service) ending(ctx context.Context, r *run, state, sentence string, resumeAt *time.Time, notify, keep bool) error {
-	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = $2, state_reason = $3, resume_at = $4, lease_until = NULL
-		WHERE id = $1 AND state = 'running'`, r.id, state, sentence, resumeAt)
+	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = $2, state_reason = $3, resume_at = $4, lease_until = NULL,
+		state_changed_at = $5 WHERE id = $1 AND state = 'running'`, r.id, state, sentence, resumeAt, s.Now())
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -283,7 +283,7 @@ func (s *Service) finish(ctx context.Context, r *run) error {
 	now := s.Now()
 	var found, written, dup, large, bad int
 	err := s.db.QueryRow(ctx, `UPDATE mail_imports SET state = 'done', state_reason = NULL, lease_until = NULL, resume_at = NULL,
-			finished_at = $2, catch_up_until = CASE WHEN source = 'file' THEN NULL ELSE COALESCE(catch_up_until, $3) END
+			finished_at = $2, state_changed_at = $2, catch_up_until = CASE WHEN source = 'file' THEN NULL ELSE COALESCE(catch_up_until, $3) END
 		WHERE id = $1 AND state = 'running'
 		RETURNING found, written, duplicates, too_large, unreadable`, r.id, now, now.Add(CatchUpWindow)).
 		Scan(&found, &written, &dup, &large, &bad)
@@ -319,7 +319,7 @@ func doneSentence(problems int) string {
 	case 1:
 		return "Done, 1 message not copied"
 	default:
-		return fmt.Sprintf("Done, %d messages not copied", problems)
+		return "Done, " + grouped(problems) + " messages not copied"
 	}
 }
 
@@ -383,8 +383,13 @@ func (s *Service) Sweep(ctx context.Context) error {
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_windows WHERE window_start < $1`, now.Add(-2*gmailWindow)); err != nil {
 		errs = append(errs, err)
 	}
+	// A password is kept no longer than it can be used (owner decision 15,
+	// and the owner's decision of 30 December 2026): not after Cancel, not
+	// after the catch-up window of a finished import, and not 30 days after
+	// an import that failed or needs the person last changed.
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL
-		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled')`, now); err != nil {
+		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled'
+			OR (state IN ('failed', 'needs_you') AND state_changed_at < $2))`, now, now.Add(-StuckSecretKept)); err != nil {
 		errs = append(errs, err)
 	}
 	if err := s.sweepStaged(ctx, now); err != nil {
@@ -399,7 +404,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 // sweepStaged fails the imports still waiting for a file after 7 days, and
 // deletes the files of imports that ended.
 func (s *Service) sweepStaged(ctx context.Context, now time.Time) error {
-	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'failed', state_reason = $2, lease_until = NULL, resume_at = NULL, finished_at = $1
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'failed', state_reason = $2, lease_until = NULL, resume_at = NULL, finished_at = $1,
+		state_changed_at = $1
 		WHERE upload_key IS NOT NULL AND state IN ('queued', 'running', 'paused', 'needs_you') AND created_at < $3`,
 		now, SentenceFileExpired, now.Add(-StagedKept)); err != nil {
 		return err

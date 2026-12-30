@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -253,8 +254,8 @@ func (s *Service) queueIn(ctx context.Context, tx pgx.Tx, orgID, callerID uuid.U
 		return id, err
 	}
 	if err := sp.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
-			secret, connection_id, upload_key, options, estimate_count, estimate_bytes, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14) RETURNING id`,
+			secret, connection_id, upload_key, options, estimate_count, estimate_bytes, created_at, state_changed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14, $14) RETURNING id`,
 		orgID, target.ID, callerID, q.source, q.address, host, port, q.sealed, q.connectionID, q.uploadKey, opts, count, size, s.Now()).Scan(&id); err != nil {
 		_ = sp.Rollback(ctx)
 		return id, liveClash(err, q.address)
@@ -296,9 +297,19 @@ func (s *Service) startFile(ctx context.Context, orgID, callerID uuid.UUID, mana
 		return nil, bad(SentenceNeedsUpload)
 	}
 	if req.DryRun {
-		// A dry run counts an old server's mail; a file is counted as it is
-		// read, so nothing is queued here.
-		return nil, bad(SentenceSourceLater)
+		// A file signs in to nothing and is counted as it is read: its
+		// estimate is its own size, beside the room left, and the upload
+		// stays the person's to start from.
+		f, err := s.staging.FinishedMailImportUpload(ctx, orgID, callerID, req.UploadID)
+		if err != nil {
+			return nil, err
+		}
+		im := &Import{MailboxID: target.ID, Source: SourceFile, SourceAddress: cut(f.Filename, 255), Options: req.Options,
+			EstimateBytes: f.Size, CreatedAt: s.Now(), Mine: true}
+		if im.FreeBytes, err = s.freeBytes(ctx, orgID, target.UserID); err != nil {
+			return nil, err
+		}
+		return im, nil
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -433,14 +444,42 @@ func sentenceOf(im *Import) string {
 	case StateQueued:
 		return SentenceQueued
 	case StateRunning:
+		if im.Source == SourceFile {
+			// A file's messages are counted as it is read: there is no
+			// "of" to say until it ends.
+			if im.Written == 0 {
+				return "Copying"
+			}
+			return "Copying, " + messages(im.Written) + " so far"
+		}
 		of := max(im.Found, im.EstimateCount)
-		return fmt.Sprintf("Copying, %d of %d", im.Written, of)
+		return "Copying, " + grouped(im.Written) + " of " + grouped(of)
 	case StateDone:
 		return doneSentence(im.TooLarge + im.Unreadable)
 	case StateCancelled:
-		return fmt.Sprintf("Cancelled, %d messages copied", im.Written)
+		return "Cancelled, " + grouped(im.Written) + " messages copied"
 	}
 	return im.Sentence
+}
+
+// grouped is a count with its thousands marked: 4,210.
+func grouped(n int) string {
+	s := strconv.Itoa(n)
+	if n < 0 {
+		return s
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// messages is "1 message" or "1,204 messages".
+func messages(n int) string {
+	if n == 1 {
+		return "1 message"
+	}
+	return grouped(n) + " messages"
 }
 
 // visible is the SQL condition for imports caller $2 may see in
@@ -534,7 +573,7 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 		return nil, err
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'cancelled', secret = NULL, lease_until = NULL, resume_at = NULL,
-		finished_at = $2, state_reason = NULL WHERE id = $1 AND state IN ('queued', 'running', 'paused', 'needs_you', 'failed')`, id, s.Now())
+		finished_at = $2, state_changed_at = $2, state_reason = NULL WHERE id = $1 AND state IN ('queued', 'running', 'paused', 'needs_you', 'failed')`, id, s.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -592,8 +631,8 @@ func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage 
 		}
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, resume_at = NULL, failures = 0,
-		secret = COALESCE($2, secret), connection_id = COALESCE($3, connection_id)
-		WHERE id = $1 AND state IN ('paused', 'needs_you', 'failed')`, id, sealed, connectionID)
+		secret = COALESCE($2, secret), connection_id = COALESCE($3, connection_id), state_changed_at = $4
+		WHERE id = $1 AND state IN ('paused', 'needs_you', 'failed')`, id, sealed, connectionID, s.Now())
 	if err != nil {
 		return nil, liveClash(err, "")
 	}
@@ -623,7 +662,8 @@ func (s *Service) CatchUp(ctx context.Context, orgID, callerID uuid.UUID, manage
 	if im.CatchUpUntil == nil || s.Now().After(*im.CatchUpUntil) || !canRead {
 		return nil, apperrors.New(apperrors.CodeConflict, SentenceCatchUpClosed)
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, failures = 0 WHERE id = $1 AND state = 'done'`, id); err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'queued', state_reason = NULL, failures = 0, state_changed_at = $2
+		WHERE id = $1 AND state = 'done'`, id, s.Now()); err != nil {
 		return nil, liveClash(err, "")
 	}
 	s.nudge()
