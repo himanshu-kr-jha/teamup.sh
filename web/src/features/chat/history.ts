@@ -1,3 +1,5 @@
+import { byInstantThenId } from '@/shared/utils/instants';
+
 /**
  * Walking backwards through a channel's history.
  *
@@ -56,13 +58,9 @@ export function mergeOlder<T extends HistoryEntry>(older: T[], recent: T[]): T[]
   for (const message of older) byId.set(message.id, message);
   for (const message of recent) byId.set(message.id, message);
 
-  return [...byId.values()].sort((a, b) => {
-    const at = new Date(a.createdAt).getTime();
-    const bt = new Date(b.createdAt).getTime();
-    // Two messages in the same millisecond need *some* order, or the list
-    // reshuffles itself on every render.
-    return at === bt ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : at - bt;
-  });
+  // To the microsecond: several messages forwarded together share a
+  // millisecond, and compared only that far they came out in id order.
+  return [...byId.values()].sort(byInstantThenId);
 }
 
 /**

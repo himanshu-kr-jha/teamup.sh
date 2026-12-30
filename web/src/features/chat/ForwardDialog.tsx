@@ -17,6 +17,7 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
+import { compareInstants } from '@/shared/utils/instants';
 import { plainText } from '@/shared/richText/format';
 
 /** As much of a message as forwarding needs. */
@@ -75,7 +76,7 @@ export function ForwardDialog({
   const picked = useMemo(
     () =>
       messages
-        ? [...messages].sort((a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? ''))
+        ? [...messages].sort((a, b) => compareInstants(a.createdAt, b.createdAt))
         : message
           ? [message]
           : [],

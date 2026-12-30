@@ -64,6 +64,17 @@ describe('mergeOlder', () => {
     expect(mergeOlder(older, recent).map((m) => m.id)).toEqual(['a', 'b', 'c']);
   });
 
+  // Three messages forwarded together land inside one millisecond; by the
+  // millisecond alone they came out in id order, the file before "second".
+  it('keeps messages written within one millisecond in the order they were written', () => {
+    const recent = [
+      at('m-first', '2026-12-30T09:21:59.007475Z'),
+      at('z-second', '2026-12-30T09:21:59.00822Z'),
+      at('a-file', '2026-12-30T09:21:59.008618Z'),
+    ];
+    expect(mergeOlder([], recent).map((m) => m.id)).toEqual(['m-first', 'z-second', 'a-file']);
+  });
+
   it('leaves a channel with no history alone', () => {
     expect(mergeOlder([], [])).toEqual([]);
     expect(mergeOlder([], [at('a', '2026-08-01T09:00:00.000Z')]).map((m) => m.id)).toEqual(['a']);
