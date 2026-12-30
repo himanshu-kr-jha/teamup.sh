@@ -15,6 +15,8 @@ export interface BoardGroup<T extends { id: string }> {
   items: { task: T; after: boolean }[];
   /** How many tasks it has in all, loaded or not. */
   total: number;
+  /** How many of them you have unread news about. */
+  updated?: number;
   /** The status a card dropped here takes; none when dropping here means nothing. */
   dropStatus?: string;
   /** The header's tint, for statuses. */
@@ -99,7 +101,7 @@ export function BoardColumns<T extends { id: string }>({
         {groups.map((group) => {
           const empty = group.total === 0 && group.items.length === 0;
           const Tag = group.dropStatus ? DropColumn : PlainColumn;
-          const label = `${group.title}, ${group.total}`;
+          const label = `${group.title}, ${group.total}${group.updated ? `, ${group.updated} updated` : ''}`;
           if (empty) {
             return (
               <Tag
@@ -139,6 +141,7 @@ export function BoardColumns<T extends { id: string }>({
                 <GroupMark group={group} />
                 <span className="min-w-0 truncate">{group.title}</span>
                 <span className="text-xs tabular-nums opacity-70">{group.total}</span>
+                {!!group.updated && <UpdatedCount n={group.updated} className="ml-auto" />}
               </div>
               <div className={cn('min-h-[6rem] flex-1 space-y-2 overflow-y-auto rounded-b-lg p-2', group.body ?? 'bg-muted/40')} data-board-group={group.id}>
                 {group.items.map(({ task, after }) => (
@@ -161,6 +164,19 @@ export function BoardColumns<T extends { id: string }>({
         <EdgeButton side="right" onClick={() => scrollBy(1)} />
       )}
     </div>
+  );
+}
+
+/** "2 updated" in a column's header: how much of its news is in it. */
+export function UpdatedCount({ n, className }: { n: number; className?: string }) {
+  return (
+    <span
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 text-[11px] font-medium leading-5 tabular-nums text-amber-900 dark:bg-amber-400/15 dark:text-amber-200', className)}
+      data-testid="column-updated"
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+      {n} updated
+    </span>
   );
 }
 

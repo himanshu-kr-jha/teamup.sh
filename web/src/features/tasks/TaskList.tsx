@@ -1,11 +1,12 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/shared/utils/cn';
-import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
+import { useTaskNews } from '@/features/notifications/unreadTasks';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { MINE_WORDS, ownKinds } from './boardFilters';
 import type { BoardDisplay } from './boardState';
-import type { BoardGroup } from './BoardColumns';
+import { UpdatedCount, type BoardGroup } from './BoardColumns';
 import { OWN_CARD, PriorityMark, TaskActions, cardLabels, type BoardTask, type CardMarks } from './TaskCard';
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
@@ -34,6 +35,7 @@ export function TaskList({
   separator: ReactNode;
 }) {
   const has = (f: string) => display.fields.includes(f as never);
+  const news = useTaskNews();
   const shownGroups = groups.filter((g) => g.total > 0 || g.items.length > 0);
   if (shownGroups.length === 0) return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
 
@@ -46,6 +48,7 @@ export function TaskList({
             {group.person && <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />}
             {group.title}
             <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.total}</span>
+            {!!group.updated && <UpdatedCount n={group.updated} />}
           </h2>
           <div role="list" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" data-board-group={group.id}>
             {group.items.map(({ task, after }) => {
@@ -64,18 +67,19 @@ export function TaskList({
                     className={cn(
                       'group flex items-center gap-3 px-3 outline-none hover:bg-muted/40 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                       display.size === 'compact' ? 'h-9' : 'h-11',
-                      own && OWN_CARD
+                      own && OWN_CARD,
+                      // A faint wash of the news colour: the left edge is already the stripe of your own.
+                      news.has(task.id) && 'bg-amber-50/70 dark:bg-amber-400/[0.06]'
                     )}
                   >
-                    {/* A slot of its own, so a dot never pushes the key out of its column. */}
-                    <span className="flex w-2 shrink-0 justify-center">
-                      <UnreadTaskDot taskId={task.id} />
-                    </span>
                     {has('priority') && <PriorityMark priority={task.priority} word={false} />}
                     <span className="w-20 shrink-0 truncate font-mono text-xs text-muted-foreground">{task.key}</span>
-                    <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline" title={task.title}>
-                      {task.title}
-                    </Link>
+                    <span className="flex min-w-0 flex-1 items-center gap-2">
+                      <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 truncate text-sm font-medium hover:underline" title={task.title}>
+                        {task.title}
+                      </Link>
+                      <TaskNewsMark taskId={task.id} className="max-w-[13rem] shrink-0" />
+                    </span>
                     {task.status === 'blocked' && (
                       <span className={cn('max-w-[14rem] shrink-0 truncate text-xs', DANGER_TEXT)}>Blocked</span>
                     )}

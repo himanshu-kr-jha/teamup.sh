@@ -1,4 +1,4 @@
-import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import { forwardRef, useEffect, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
@@ -82,21 +82,53 @@ export function PropertyRow({
   children,
   testId,
   className,
+  changed = false,
 }: {
   label: string;
   children: ReactNode;
   testId?: string;
   className?: string;
+  /** Changed by somebody since you last opened the task: lit up for a moment. */
+  changed?: boolean;
 }) {
+  const lit = useFlash(changed);
   return (
     <div
-      className={cn('grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 py-0.5', className)}
+      className={cn(
+        // The wash spills into the padding around the row, so nothing in it moves.
+        '-mx-1.5 grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 rounded-md px-1.5 py-0.5 transition-colors duration-1000',
+        lit && 'bg-amber-100 dark:bg-amber-400/15',
+        className
+      )}
       data-testid={testId}
+      data-changed={changed ? '' : undefined}
     >
-      <span className="pt-[0.4375rem] text-xs leading-[1.125rem] text-muted-foreground">{label}</span>
+      <span className="pt-[0.4375rem] text-xs leading-[1.125rem] text-muted-foreground">
+        {label}
+        {changed && <span className="sr-only"> (changed since you last looked)</span>}
+      </span>
       <div className="min-w-0">{children}</div>
     </div>
   );
+}
+
+/** How long a changed field stays lit when the task opens. */
+const FLASH_MS = 6_000;
+
+/** True for a few seconds once on becomes true, then false for good. */
+function useFlash(on: boolean): boolean {
+  const [lit, setLit] = useState(on);
+  const [was, setWas] = useState(on);
+  if (on !== was) {
+    setWas(on);
+    if (on) setLit(true);
+  }
+  useEffect(() => {
+    if (!lit) return;
+    const timer = window.setTimeout(() => setLit(false), FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [lit]);
+  return lit;
 }
 
 /** A plain value, aligned with the ghost controls around it. */

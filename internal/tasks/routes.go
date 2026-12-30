@@ -200,6 +200,16 @@ func (h *Handler) ListTasks(c *gin.Context) {
 // readListFilters reads the board's own filters, answering 400 for one it
 // cannot read rather than quietly listing more than was asked for.
 func readListFilters(c *gin.Context, f *Filters) bool {
+	switch c.Query("updated") {
+	case "":
+	case "1", "true":
+		// Only what the caller has unread news about: whose news is always the
+		// caller's own, never somebody named in the request.
+		f.Updated = true
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid updated"})
+		return false
+	}
 	switch sort := c.Query("sort"); sort {
 	case "", SortManual:
 	case SortPriority, SortDue, SortUpdated, SortCreated:

@@ -26,6 +26,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-updates',
+    date: '2026-12-30',
+    title: 'Find what changed on your tasks',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Each card says what happened',
+        body: 'A task with news you have not read says so on its card in a few words, such as "Pat commented", "2 new · Status: In Review" or "Olivia assigned you", with an amber edge, and it moves to the top of its column, even in Done or past Show more. Column headers say how many updated tasks they hold.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'Updated, one press away',
+        body: 'The "3 updated" button beside Filter shows only the tasks with news for you, from every view and project, until you press it again. The number on Tasks opens them straight away, and when the view you are in hides some, a line under the filters says how many, with Show them.',
+        link: '/tasks?updated=1',
+      },
+      {
+        area: 'tasks',
+        title: 'New since you last looked',
+        body: 'Opening a task with news draws a line above the comments and changes that came since you last opened it, as a conversation does above unread messages, and lights up for a moment the fields somebody changed, such as the status, the assignee or the due date.',
+      },
+    ],
+  },
+  {
     id: '2026-12-29-taskviews',
     date: '2026-12-29',
     title: 'A calmer task board',

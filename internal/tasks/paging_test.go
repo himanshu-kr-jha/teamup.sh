@@ -25,8 +25,9 @@ import (
 
 // boardReply is what GET /api/tasks answers when it is paged.
 type boardReply struct {
-	Tasks  []Task         `json:"tasks"`
-	Totals map[string]int `json:"totals"`
+	Tasks   []Task         `json:"tasks"`
+	Totals  map[string]int `json:"totals"`
+	Updated map[string]int `json:"updated"`
 }
 
 func board(t *testing.T, r *gin.Engine, query string) boardReply {
@@ -341,5 +342,88 @@ func TestPriorityAndDueFilters(t *testing.T) {
 	w := getJSON(t, r, "/api/tasks?due=overdue")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"late"`) || strings.Contains(w.Body.String(), "late but done") {
 		t.Errorf("unpaged overdue: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// tellAbout leaves somebody an unread notification about a task, as a comment
+// on it would.
+func tellAbout(t *testing.T, pool *pgxpool.Pool, org *testsupport.Org, who uuid.UUID, task uuid.UUID) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO notifications (id, org_id, user_id, type, title, body, data, created_at)
+		VALUES (gen_random_uuid(), $1, $2, 'task.comment', 't', 'b', jsonb_build_object('taskId', $3::text), NOW())
+	`, org.ID, who, task.String()); err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+}
+
+// Reported: Tasks showed "1" but the task it counted was nowhere to be found,
+// beyond "Show more" in Done. News now comes first in its column on any page,
+// each column says how much of it it holds, and updated=1 lists only that,
+// whatever the scope or filters would otherwise show.
+func TestNewsComesFirstInItsColumnAndUpdatedListsOnlyIt(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	me := testsupport.SeedUser(t, pool, org, "news@example.test", "member")
+	other := testsupport.SeedUser(t, pool, org, "news-other@example.test", "member")
+	old := time.Now().Add(-72 * time.Hour)
+	buried := makePaged(t, svc, pool, org, pagingTask{title: "old and done", status: "done", assignee: &other, made: old})
+	for i := range 4 {
+		makePaged(t, svc, pool, org, pagingTask{title: "done " + string(rune('a'+i)), status: "done", assignee: &other})
+	}
+	mine := makePaged(t, svc, pool, org, pagingTask{title: "mine", status: "todo", assignee: &me})
+	makePaged(t, svc, pool, org, pagingTask{title: "quiet", status: "todo", assignee: &other})
+	tellAbout(t, pool, org, me, buried.ID)
+	tellAbout(t, pool, org, me, buried.ID)
+	tellAbout(t, pool, org, me, mine.ID)
+	// Somebody else's news is not mine.
+	tellAbout(t, pool, org, other, mine.ID)
+	r := asUser(t, svc, org.ID, me, "member")
+
+	got := board(t, r, "limit=2")
+	if done := titlesIn(got.Tasks, "done"); len(done) != 2 || done[0] != "old and done" {
+		t.Errorf("the updated task should lead Done even though it is the oldest: %v", done)
+	}
+	if got.Updated["done"] != 1 || got.Updated["todo"] != 1 || got.Updated["in_progress"] != 0 {
+		t.Errorf("updated per column: %v", got.Updated)
+	}
+	if got.Totals["done"] != 5 {
+		t.Errorf("totals unchanged: %v", got.Totals)
+	}
+
+	// My tasks would never show the done one, which is somebody else's.
+	scoped := board(t, r, "limit=2&scope=mine")
+	if scoped.Updated["done"] != 0 || scoped.Updated["todo"] != 1 {
+		t.Errorf("a narrower view counts only its own news: %v", scoped.Updated)
+	}
+
+	only := board(t, r, "limit=50&updated=1")
+	if all := titlesIn(only.Tasks, ""); len(all) != 2 || !slices.Contains(all, "old and done") || !slices.Contains(all, "mine") {
+		t.Errorf("updated=1 lists only the two with news: %v", all)
+	}
+	if only.Totals["done"] != 1 || only.Totals["todo"] != 1 {
+		t.Errorf("updated=1 totals: %v", only.Totals)
+	}
+
+	// Read, and it is ordinary again.
+	if _, err := pool.Exec(context.Background(), `UPDATE notifications SET read_at = NOW() WHERE user_id = $1 AND data->>'taskId' = $2`, me, buried.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	after := board(t, r, "limit=2")
+	if done := titlesIn(after.Tasks, "done"); slices.Contains(done, "old and done") {
+		t.Errorf("read news no longer lifts it: %v", done)
+	}
+	if left := titlesIn(board(t, r, "limit=50&updated=1").Tasks, ""); !slices.Equal(left, []string{"mine"}) {
+		t.Errorf("after reading one: %v", left)
+	}
+
+	// Another organization's board knows nothing of it.
+	elsewhere := testsupport.SeedOrg(t, pool)
+	if theirs := titlesIn(board(t, asOwner(t, svc, elsewhere), "limit=50&updated=1").Tasks, ""); len(theirs) != 0 {
+		t.Errorf("another organization sees %v", theirs)
+	}
+
+	if w := getJSON(t, r, "/api/tasks?limit=2&updated=yes"); w.Code != http.StatusBadRequest {
+		t.Errorf("updated=yes: want 400, got %d", w.Code)
 	}
 }

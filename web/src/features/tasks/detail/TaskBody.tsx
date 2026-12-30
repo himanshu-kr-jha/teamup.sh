@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, EllipsisVertical, FileText, Link2, Maximize2, Pencil, Trash2, X } from 'lucide-react';
 import { tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -12,6 +12,8 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutText } from '@/shared/shortcuts/catalogue';
 import { useReadTaskWhileOpen } from '@/features/notifications/unreadTasks';
+import { isNewSince, PROPERTY_OF_FIELD } from '@/features/notifications/taskNews';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
 import { BlockedOnDialog } from '../BlockedOnDialog';
 import { BlockerStrip } from './BlockerStrip';
@@ -94,8 +96,34 @@ function LoadedBody({
   const [expanded, setExpanded] = useState(false);
   const foldable = !wide;
 
-  // Opening a task is reading what you were told about it.
-  useReadTaskWhileOpen(task.id);
+  // Opening a task is reading what you were told about it. What there was to
+  // read is kept for this visit: the line above what is new, and the fields
+  // lit up that somebody changed.
+  const opened = useReadTaskWhileOpen(task.id);
+  const since = opened?.since || null;
+  const { user } = useAuth();
+  const { data: activityData } = useQuery({
+    queryKey: ['task-activities', task.id],
+    queryFn: () => tasksApi.getActivities(task.id),
+    enabled: !!since,
+  });
+  const changed = useMemo(() => {
+    const out = new Set<string>();
+    if (!opened) return out;
+    const add = (field: string) => PROPERTY_OF_FIELD[field] && out.add(PROPERTY_OF_FIELD[field]);
+    opened.fields.forEach(add);
+    for (const a of (activityData?.data ?? []) as { field: string; userId?: string; createdAt: string }[]) {
+      if (isNewSince(a, since, user?.id)) add(a.field);
+    }
+    return out;
+  }, [opened, activityData, since, user?.id]);
+  // A change to something the folded panel hides unfolds it, once, so it is seen.
+  const [unfoldedForNews, setUnfoldedForNews] = useState(false);
+  if (!unfoldedForNews && foldable && [...changed].some((p) => !(FOLDED_PROPERTIES as string[]).includes(p))) {
+    setUnfoldedForNews(true);
+    setExpanded(true);
+  }
+  const changesFirst = !!opened && opened.type !== 'task.comment' && opened.type !== 'task.mention' && changed.size > 0;
 
   const mayChange = task.can?.edit !== false;
   const mayDelete = task.can?.delete !== false;
@@ -210,6 +238,7 @@ function LoadedBody({
       foldable={foldable}
       expanded={expanded}
       onExpandedChange={setExpanded}
+      changed={changed}
     />
   );
   const description = (
@@ -222,7 +251,7 @@ function LoadedBody({
       onDone={saveDescription}
     />
   );
-  const conversationEl = <Conversation ref={conversation} taskId={task.id} taskKey={task.key} />;
+  const conversationEl = <Conversation ref={conversation} taskId={task.id} taskKey={task.key} since={since} changesFirst={changesFirst} />;
 
   let body: ReactNode;
   if (wide) {

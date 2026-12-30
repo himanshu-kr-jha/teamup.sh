@@ -21,7 +21,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { Ban, Check, GripVertical } from 'lucide-react';
-import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
 import { Badge } from '@/shared/components/ui/badge';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
@@ -402,8 +402,8 @@ function TaskCell({ cell, editable }: { cell: ScrumCell; editable: boolean }) {
             >
               {cell.title}
             </Link>
-            <UnreadTaskDot taskId={cell.id} className="mt-1.5 shrink-0" />
           </div>
+          <TaskNewsMark taskId={cell.id} className="mt-1 flex w-fit" />
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span className={cn('font-medium', status.danger && DANGER_TEXT)}>{status.label}</span>
             {date && <span className={cn('tabular-nums', date.overdue && DANGER_TEXT)}>{date.text}</span>}

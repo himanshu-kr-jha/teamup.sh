@@ -3,7 +3,7 @@ import { CalendarDays, MessageSquare, Video, SquareCheckBig, HardDrive, Settings
 import { cn } from '@/shared/utils/cn';
 import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
 import { useUnreadTasks } from '@/features/notifications/unreadTasks';
-import { navBadge } from './navBadge';
+import { navBadge, navTarget } from './navBadge';
 
 /**
  * The places worth going, along the bottom of a phone.
@@ -43,7 +43,7 @@ export function BottomNav() {
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}
-            to={tab.path}
+            to={navTarget(tab.path, { tasks: unreadTasks })}
             data-tour={tab.path.slice(1)}
             className={({ isActive }) =>
               cn(

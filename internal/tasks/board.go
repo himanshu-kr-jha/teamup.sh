@@ -37,6 +37,10 @@ type BoardPage struct {
 type Board struct {
 	Tasks  []Task         `json:"tasks"`
 	Totals map[string]int `json:"totals"`
+	// Updated is how many tasks of each column the viewer has unread news
+	// about, loaded or not, so a column can say "2 updated" and the board can
+	// tell when some are not in view at all.
+	Updated map[string]int `json:"updated"`
 }
 
 // ownRank orders the viewer's own work first, as the board draws it on a board
@@ -60,6 +64,15 @@ func ownRank(f Filters, args []any) (string, []any) {
 // only ever adds cards below the ones already shown.
 func (s *Service) ListBoard(ctx context.Context, orgID uuid.UUID, f Filters, p BoardPage) (*Board, error) {
 	where, args := filterWhere(orgID, f)
+	// What the viewer has not read about comes first in every column, on any
+	// page and in any order: news beyond "Show more" was news nobody found.
+	news, updated := "", "0"
+	if f.Viewer != nil {
+		args = append(args, *f.Viewer)
+		unread := unreadBy(len(args))
+		news = "(" + unread + ") DESC, "
+		updated = "COUNT(*) FILTER (WHERE " + unread + ") OVER (PARTITION BY t.status)"
+	}
 	rank, args := ownRank(f, args)
 
 	// Each column's page size: the default, or what it was shown to.
@@ -90,10 +103,11 @@ func (s *Service) ListBoard(ctx context.Context, orgID uuid.UUID, f Filters, p B
 	query := `WITH matching AS (
 		SELECT t.id, t.status,
 		       ROW_NUMBER() OVER (PARTITION BY t.status
-		                          ORDER BY ` + rank + sortOrder(f.Sort) + `COALESCE(t.position, 0), t.created_at DESC, t.id) AS rn,
-		       COUNT(*) OVER (PARTITION BY t.status) AS total
+		                          ORDER BY ` + news + rank + sortOrder(f.Sort) + `COALESCE(t.position, 0), t.created_at DESC, t.id) AS rn,
+		       COUNT(*) OVER (PARTITION BY t.status) AS total,
+		       ` + updated + ` AS updated
 		FROM tasks t WHERE ` + strings.Join(where, " AND ") + `
-	)` + taskFields + `, m.total` + taskJoins + `
+	)` + taskFields + `, m.total, m.updated` + taskJoins + `
 	JOIN matching m ON m.id = t.id
 	WHERE m.rn <= ` + limit + fmt.Sprintf(` OR t.id = ANY($%d)
 	ORDER BY array_position($%d::text[], m.status), m.rn`, included, columnOrder)
@@ -104,17 +118,19 @@ func (s *Service) ListBoard(ctx context.Context, orgID uuid.UUID, f Filters, p B
 	}
 	defer rows.Close()
 
-	board := &Board{Tasks: []Task{}, Totals: map[string]int{}}
+	board := &Board{Tasks: []Task{}, Totals: map[string]int{}, Updated: map[string]int{}}
 	for _, status := range boardStatuses {
 		board.Totals[status] = 0
+		board.Updated[status] = 0
 	}
 	for rows.Next() {
-		var total int
-		t, err := scanTask(withTotal{rows, &total})
+		var total, updated int
+		t, err := scanTask(withTotal{rows, []any{&total, &updated}})
 		if err != nil {
 			return nil, fmt.Errorf("scan board task: %w", err)
 		}
 		board.Totals[t.Status] = total
+		board.Updated[t.Status] = updated
 		board.Tasks = append(board.Tasks, *t)
 	}
 	if err := rows.Err(); err != nil {
@@ -127,12 +143,12 @@ func (s *Service) ListBoard(ctx context.Context, orgID uuid.UUID, f Filters, p B
 	return board, nil
 }
 
-// withTotal reads a task row that ends in its column's total.
+// withTotal reads a task row that ends in its column's counts.
 type withTotal struct {
 	pgx.Rows
-	total *int
+	counts []any
 }
 
 func (w withTotal) Scan(dest ...any) error {
-	return w.Rows.Scan(append(dest, w.total)...)
+	return w.Rows.Scan(append(dest, w.counts...)...)
 }

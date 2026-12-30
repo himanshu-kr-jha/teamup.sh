@@ -66,12 +66,17 @@ func (h *Handler) UnreadTasks(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid session"})
 		return
 	}
-	ids, err := h.service.UnreadTasks(c.Request.Context(), userID)
+	tasks, err := h.service.UnreadTaskSummaries(c.Request.Context(), userID)
 	if err != nil {
 		httpx.Error(c, err, "failed to list unread tasks")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"taskIds": ids})
+	// taskIds is the list older pages read; tasks says, for each, what happened.
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.TaskID
+	}
+	c.JSON(http.StatusOK, gin.H{"taskIds": ids, "tasks": tasks})
 }
 
 func (h *Handler) MarkTaskRead(c *gin.Context) {
