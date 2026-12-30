@@ -735,8 +735,18 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           {(newsCount > 0 || updatedOnly) && (
             <UpdatedChip count={newsCount} on={updatedOnly} onToggle={() => setUpdated(!updatedOnly)} />
           )}
-          <FilterMenu filter={filter} fields={fields} onChange={(next) => setFilter(next)} open={filterOpen} onOpenChange={setFilterOpen} count={updatedOnly ? 0 : chips.length} />
+          {/* On a phone the updated button takes the room, so Filter and Display become icons. */}
+          <FilterMenu
+            filter={filter}
+            fields={fields}
+            onChange={(next) => setFilter(next)}
+            open={filterOpen}
+            onOpenChange={setFilterOpen}
+            count={updatedOnly ? 0 : chips.length}
+            compact={!wide && (newsCount > 0 || updatedOnly)}
+          />
           <DisplayMenu
+            compact={!wide && (newsCount > 0 || updatedOnly)}
             display={display}
             base={view.display}
             onChange={setDisplay}

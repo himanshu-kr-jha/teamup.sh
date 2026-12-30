@@ -110,7 +110,7 @@ export function hiddenNews(total: number, inView: Record<string, number> | undef
 }
 
 /** How long before the earliest news a comment or change still counts as part of it. */
-const LEEWAY_MS = 5_000;
+const LEEWAY_MS = 2_000;
 
 /**
  * Whether a comment or change is new since you last looked: made by somebody

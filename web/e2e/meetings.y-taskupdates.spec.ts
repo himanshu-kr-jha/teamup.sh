@@ -90,7 +90,7 @@ test.describe('finding the task the number on Tasks is about', () => {
     await expect(hint).toHaveCount(0);
     // B: the card says what happened, in words a screen reader hears whole.
     const news = card(page, T.done).getByTestId('task-news');
-    await expect(news).toHaveText(/Olivia commented/);
+    await expect(news).toHaveText(/^Olivia commented/);
     await expect(news).toHaveAttribute('title', 'Updated since you last opened it: Olivia Owner commented');
     await expect(page.getByRole('region', { name: 'Done' }).getByTestId('column-updated')).toHaveText('1 updated');
     await page.screenshot({ path: `${SHOTS}/updated-on.png` });
@@ -111,19 +111,20 @@ test.describe('finding the task the number on Tasks is about', () => {
     // And in the list, on its row.
     await page.getByRole('radio', { name: 'list' }).click();
     const row = page.getByTestId('task-row').filter({ hasText: T.done });
-    await expect(row.getByTestId('task-news')).toHaveText(/Olivia commented/);
+    await expect(row.getByTestId('task-news')).toHaveText(/^Olivia commented/);
+    await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/list-labels.png` });
     await page.getByRole('radio', { name: 'board' }).click();
 
     // A second comment counts up.
     await owner.post(`/tasks/${ids.done}/comments`, { content: 'And the totals, please.' });
-    await expect(card(page, T.done).getByTestId('task-news')).toHaveText(/2 new · Olivia commented/, { timeout: 10_000 });
+    await expect(card(page, T.done).getByTestId('task-news')).toHaveText(/^2 new · Olivia commented/, { timeout: 10_000 });
     await owner.dispose();
 
     // The number on Tasks opens the updated tasks straight away.
     await page.goto('/chat');
     await badge(page).click();
-    await expect(page).toHaveURL(/\/tasks\?updated=1/);
+    await expect(page).toHaveURL(/\/tasks\?(.*&)?updated=1/);
     await expect(card(page, T.done)).toBeVisible();
 
     // D: inside the task, a line above what came since Alice last looked.
@@ -165,7 +166,8 @@ test.describe('finding the task the number on Tasks is about', () => {
     const page = alice.page;
     await page.goto('/tasks?view=all&updated=1');
     const news = card(page, T.status).getByTestId('task-news');
-    await expect(news).toHaveText('Status: In Review');
+    // What shows, then what a screen reader also hears.
+    await expect(news).toHaveText(/^Status: In Review/);
 
     const marked = readOf(page, ids.status);
     await card(page, T.status).getByRole('link', { name: T.status }).click();
@@ -175,9 +177,11 @@ test.describe('finding the task the number on Tasks is about', () => {
     const status = page.getByTestId('prop-status');
     await expect(status).toHaveAttribute('data-changed', '');
     await expect(status).toContainText('changed since you last looked');
-    // News of changes opens on All, with the line above the change.
+    // News of changes opens on All, with the line right above the change.
     await expect(page.getByRole('tab', { name: /^All/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('task-comments').getByRole('separator', { name: 'New since you last looked' })).toBeVisible();
+    const line = page.getByTestId('task-comments').getByRole('separator', { name: 'New since you last looked' });
+    await expect(line).toBeVisible();
+    await expect(line.locator('xpath=following-sibling::li[1]')).toContainText('changed status');
     await page.screenshot({ path: `${SHOTS}/detail-changed-field.png` });
     expect(alice.problems).toEqual([]);
   });
@@ -199,7 +203,7 @@ test.describe('on a phone and in dark mode', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       await page.screenshot({ path: `${SHOTS}/phone-${theme}.png` });
       await chip(page).click();
-      await expect(card(page, T.inProject).getByTestId('task-news')).toHaveText(/Olivia commented/);
+      await expect(card(page, T.inProject).getByTestId('task-news')).toHaveText(/^Olivia commented/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       await page.screenshot({ path: `${SHOTS}/phone-updated-${theme}.png` });
       expect(alice.problems).toEqual([]);
