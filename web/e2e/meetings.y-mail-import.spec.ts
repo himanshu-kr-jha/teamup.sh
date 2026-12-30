@@ -24,7 +24,7 @@ const IRA = { key: `ira-import-${STAMP}`, name: `Ira Import${STAMP}`, email: `ir
 const DOMAIN = `e2e-${STAMP}-import.test`;
 const FILE = 'takeout-20261229T090000Z-001.zip';
 /** Messages besides the labelled ones, so the copy runs long enough to be seen. */
-const FILLER = 60;
+const FILLER = 400;
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/mail-import-${name}.png`, fullPage: true });
 const card = (page: Page) => page.getByTestId('mail-import-card');
