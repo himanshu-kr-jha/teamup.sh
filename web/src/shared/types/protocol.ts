@@ -23,6 +23,7 @@ export type WSMessageType =
   | 'call.renamed'
   // Outbound only: mail arrived or changed in a mailbox the person may open; {boxId, unread}.
   | 'mail.changed'
+  | 'mail.import'
   | 'notification.new' | 'notification.read';
 
 export interface Message<T = any> {

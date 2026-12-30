@@ -23,6 +23,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/quota"
+	"github.com/teamup/teamup/internal/ratelimit"
 	"github.com/teamup/teamup/internal/secretbox"
 	"github.com/teamup/teamup/pkg/protocol"
 )
@@ -83,12 +85,23 @@ const (
 	SentenceQueued          = "Waiting to start"
 	SentencePasswordRefused = "The server refused the password; type a new one and Resume."
 	SentenceGmailRefused    = "Google refused the app password; make a new one and Resume."
-	SentenceCatchUpClosed   = "Catch up was offered for 30 days after the copy; start a new import."
-	SentenceNotFound        = "That import was not found."
-	SentenceNotTLS          = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
-	SentenceUntrusted       = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
-	SentenceSourceLater     = "Bringing mail from that source is not available yet."
-	SentenceNotifyKind      = "mail.import"
+	// SentenceGmailBusy is Gmail turning a sign-in away for a while (too
+	// many connections at once), which is tried again.
+	SentenceGmailBusy = "Gmail did not let TeamUp sign in just now; try again in a few minutes."
+	// SentenceGoogleLimitUsed is the start screen's answer when Google's
+	// daily limit for the account is already used up.
+	SentenceGoogleLimitUsed = "Google's daily limit for this account is used up, perhaps by its own devices; try again tomorrow."
+	// SentenceStartLimited is too many sign-ins from the start screen.
+	SentenceStartLimited = "Too many tries to sign in to old mail; wait an hour and try again."
+	// SentenceBadCharacters is an address or password the old server could
+	// not be sent safely.
+	SentenceBadCharacters = "The address and app password may hold only plain letters, digits and punctuation."
+	SentenceCatchUpClosed = "Catch up was offered for 30 days after the copy; start a new import."
+	SentenceNotFound      = "That import was not found."
+	SentenceNotTLS        = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
+	SentenceUntrusted     = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
+	SentenceSourceLater   = "Bringing mail from that source is not available yet."
+	SentenceNotifyKind    = "mail.import"
 )
 
 // SentenceBadCertificate refuses a certificate made for another name.
@@ -138,6 +151,10 @@ type Endpoints struct {
 	RootCAs *x509.CertPool
 	// StartTLSPort is the port that takes STARTTLS (143 when zero).
 	StartTLSPort int
+	// GmailAddr is where the Gmail source connects instead of
+	// imap.gmail.com:993; its certificate is still checked for
+	// imap.gmail.com.
+	GmailAddr string
 	// IdleTimeout replaces the old server's idle deadline (idleTimeout when
 	// zero).
 	IdleTimeout time.Duration
@@ -159,10 +176,20 @@ type Service struct {
 	Endpoints Endpoints
 	// Workers is how many imports run at once (TEAMUP_MAIL_IMPORT_WORKERS).
 	Workers int
+	// GmailDailyBytes is how much one Google account is read from in 24
+	// hours; zero is DefaultGmailDailyBytes. Tests lower it.
+	GmailDailyBytes int64
 	// afterEngine, when set, runs after the engine answered for a message
 	// and before it is recorded; an error abandons the run there, as a crash
 	// would (IE-9). n counts the messages written in this run.
 	afterEngine func(importID uuid.UUID, n int) error
+	// maxLiteral is the largest literal a Gmail connection keeps
+	// (gmMaxLiteral when zero); tests lower it.
+	maxLiteral int64
+	// limiter caps sign-ins from the start screen; room says how much a
+	// mailbox may still hold. Either may be nil.
+	limiter *ratelimit.Limiter
+	room    Room
 
 	wake     chan struct{}
 	progress sync.Map // import id -> time of the last progress event
@@ -195,6 +222,17 @@ func (s *Service) SetBroadcaster(b Broadcaster) { s.hub = b }
 
 // SetNotifier wires the notifications the mailbox's person gets.
 func (s *Service) SetNotifier(n Notifier) { s.notes = n }
+
+// SetLimiter caps how often the start screen signs in to old mail.
+func (s *Service) SetLimiter(l *ratelimit.Limiter) { s.limiter = l }
+
+// Room is a person's storage as the quota counts it.
+type Room interface {
+	Me(ctx context.Context, orgID, userID uuid.UUID) (*quota.Me, error)
+}
+
+// SetRoom lets the estimate say how much room the mailbox has.
+func (s *Service) SetRoom(r Room) { s.room = r }
 
 // SetAfterEngine sets the test hook that runs between the engine's answer
 // and the record of a message.

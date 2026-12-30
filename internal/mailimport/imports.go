@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/ratelimit"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -26,6 +27,9 @@ type StartRequest struct {
 	Port     int     `json:"port"`
 	Password string  `json:"password"`
 	Options  Options `json:"options"`
+	// DryRun signs in and counts, and queues nothing: the start screen's
+	// estimate. The answer has no id.
+	DryRun bool `json:"dryRun"`
 }
 
 // Import is an import as the screens see it; never its password.
@@ -54,6 +58,9 @@ type Import struct {
 	CatchUpUntil  *time.Time `json:"catchUpUntil,omitempty"`
 	// Mine is whether it is the caller's own mailbox (who sees problems).
 	Mine bool `json:"mine"`
+	// FreeBytes, on a dry run, is how much more the mailbox may hold; absent
+	// when it has no limit.
+	FreeBytes *int64 `json:"freeBytes,omitempty"`
 	// Folders are its source folders with their counts (GET one only).
 	Folders []FolderReport `json:"folders,omitempty"`
 
@@ -90,37 +97,42 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	if err != nil {
 		return nil, err
 	}
-	if req.Source != SourceIMAP {
+	req.Address = strings.TrimSpace(req.Address)
+	// Every start signs in, so it is a password check: limited per person
+	// and per old address, dry runs included.
+	if s.limiter != nil {
+		if ok, _ := s.limiter.Allow(ctx, "mail.import.start", callerID.String(), startLimit); !ok {
+			return nil, apperrors.New(apperrors.CodeRateLimited, SentenceStartLimited)
+		}
+		if ok, _ := s.limiter.Allow(ctx, "mail.import.address", windowKey(req.Address), startLimit); !ok {
+			return nil, apperrors.New(apperrors.CodeRateLimited, SentenceStartLimited)
+		}
+	}
+	var count int
+	var size int64
+	switch req.Source {
+	case SourceIMAP:
+		count, size, err = s.startIMAP(ctx, &req)
+	case SourceGmailPassword:
+		count, size, err = s.startGmail(ctx, &req)
+	default:
 		return nil, bad(SentenceSourceLater)
 	}
-	req.Address = strings.TrimSpace(req.Address)
-	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
-	if req.Port == 0 {
-		req.Port = 993
-	}
-	switch {
-	case req.Address == "" || len(req.Address) > 255:
-		return nil, bad("Type the old address.")
-	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
-		return nil, bad("Type the old mail server's name, such as imap.example.com.")
-	case req.Port < 1 || req.Port > 65535:
-		return nil, bad("Type the old mail server's port, usually 993.")
-	case req.Password == "":
-		return nil, bad("Type the password of the old address.")
-	}
-	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
 	if err != nil {
-		return nil, refusal(err)
+		return nil, err
 	}
-	folders, err := c.plan(ctx, req.Options)
-	if err != nil {
-		c.close()
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
-	}
-	count, size, err := c.estimate(ctx, folders)
-	c.close()
-	if err != nil {
-		return nil, bad(SentenceUnreachable(req.Host, req.Port))
+	if req.DryRun {
+		// Who signed in to which old address is kept, as a start is.
+		if err := audit.Write(ctx, s.db, audit.Entry{OrgID: orgID, ActorID: callerID, Action: "mail.import_counted", ResourceType: "mail",
+			New: map[string]any{"mailboxId": target.ID, "source": req.Source, "sourceAddress": req.Address, "host": req.Host}}); err != nil {
+			return nil, err
+		}
+		im := &Import{MailboxID: target.ID, Source: req.Source, SourceAddress: req.Address, Host: req.Host, Port: req.Port,
+			Options: req.Options, EstimateCount: count, EstimateBytes: size, CreatedAt: s.Now(), Mine: target.UserID == callerID}
+		if im.FreeBytes, err = s.freeBytes(ctx, orgID, target.UserID); err != nil {
+			return nil, err
+		}
+		return im, nil
 	}
 	sealed, err := s.secrets.Seal(secret{Password: req.Password})
 	if err != nil {
@@ -155,6 +167,23 @@ func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage b
 	}
 	s.nudge()
 	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// startLimit is how many sign-ins the start screen makes in an hour, per
+// person and per old address.
+var startLimit = ratelimit.Limit{N: 10, Per: time.Hour}
+
+// freeBytes is how much more a person may store, nil for no limit.
+func (s *Service) freeBytes(ctx context.Context, orgID, userID uuid.UUID) (*int64, error) {
+	if s.room == nil {
+		return nil, nil
+	}
+	me, err := s.room.Me(ctx, orgID, userID)
+	if err != nil || me.QuotaBytes == nil {
+		return nil, err
+	}
+	free := max(*me.QuotaBytes-me.UsedBytes, 0)
+	return &free, nil
 }
 
 // refusal turns a connection's failure into the 400 the start screen shows.
@@ -319,10 +348,17 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 // Resume carries on an import that is paused, needs somebody or failed,
 // with a new password when one is given.
 func (s *Service) Resume(ctx context.Context, orgID, callerID uuid.UUID, manage bool, id uuid.UUID, password string) (*Import, error) {
-	if _, err := s.get(ctx, orgID, callerID, manage, id, false); err != nil {
+	im, err := s.get(ctx, orgID, callerID, manage, id, false)
+	if err != nil {
 		return nil, err
 	}
 	var sealed []byte
+	if im.Source == SourceGmailPassword {
+		password = gmailPassword(password)
+		if !gmPlain(password) {
+			return nil, bad(SentenceBadCharacters)
+		}
+	}
 	if password != "" {
 		var err error
 		if sealed, err = s.secrets.Seal(secret{Password: password}); err != nil {
@@ -359,4 +395,78 @@ func (s *Service) CatchUp(ctx context.Context, orgID, callerID uuid.UUID, manage
 	}
 	s.nudge()
 	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// startIMAP checks the old IMAP server (signing in and counting what it
+// holds) and answers its estimate.
+func (s *Service) startIMAP(ctx context.Context, req *StartRequest) (int, int64, error) {
+	req.Host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.Host), "."))
+	if req.Port == 0 {
+		req.Port = 993
+	}
+	switch {
+	case req.Address == "" || len(req.Address) > 255:
+		return 0, 0, bad("Type the old address.")
+	case req.Host == "" || len(req.Host) > 255 || strings.ContainsAny(req.Host, " /:@"):
+		return 0, 0, bad("Type the old mail server's name, such as imap.example.com.")
+	case req.Port < 1 || req.Port > 65535:
+		return 0, 0, bad("Type the old mail server's port, usually 993.")
+	case req.Password == "":
+		return 0, 0, bad("Type the password of the old address.")
+	}
+	c, err := s.dialIMAP(ctx, req.Host, req.Port, req.Address, req.Password)
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	folders, err := c.plan(ctx, req.Options)
+	if err != nil {
+		c.close()
+		return 0, 0, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	count, size, err := c.estimate(ctx, folders)
+	c.close()
+	if err != nil {
+		return 0, 0, bad(SentenceUnreachable(req.Host, req.Port))
+	}
+	return count, size, nil
+}
+
+// startGmail checks the app password against Gmail and answers its estimate.
+// Gmail is always imap.gmail.com, so the request's server and port are
+// ignored.
+func (s *Service) startGmail(ctx context.Context, req *StartRequest) (int, int64, error) {
+	req.Host, req.Port = GmailHost, GmailPort
+	req.Password = gmailPassword(req.Password)
+	switch {
+	case !strings.Contains(req.Address, "@") || len(req.Address) > 255:
+		return 0, 0, bad("Type the old Gmail address, such as name@gmail.com.")
+	case req.Password == "":
+		return 0, 0, bad("Type the app password Google made for you.")
+	case !gmPlain(req.Address) || !gmPlain(req.Password):
+		// Both go into the LOGIN line itself.
+		return 0, 0, bad(SentenceBadCharacters)
+	}
+	c, err := s.dialGmail(ctx, req.Address, req.Password)
+	var no *gmNo
+	if errors.As(err, &no) && no.limitAnswer() {
+		return 0, 0, bad(SentenceGoogleLimitUsed)
+	}
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	defer c.close()
+	src, err := c.plan(req.Options)
+	if err != nil {
+		return 0, 0, refusal(err)
+	}
+	count, size, err := c.estimate(src)
+	if err != nil {
+		return 0, 0, bad(SentenceUnreachable(GmailHost, GmailPort))
+	}
+	return count, size, nil
+}
+
+// gmailPassword is an app password without the spaces Google shows it with.
+func gmailPassword(p string) string {
+	return strings.Join(strings.Fields(p), "")
 }

@@ -821,6 +821,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailImportService.SetBroadcaster(wsHub)
 	mailImportService.SetNotifier(notificationsService)
 	mailImportService.Workers = cfg.MailImportWorkers
+	// The start screen's estimate says how much room the mailbox has.
+	mailImportService.SetRoom(quotaService)
 	// Writing mail (stage 4): Drive links and Attach from Drive.
 	webmailService.SetDrive(driveService, cfg.BaseURL)
 	// Mail and the rest of TeamUp (stage 6): a task made from a message, a
@@ -937,6 +939,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	limiter := ratelimit.New(redisClient, logger)
 	// A feed's own limits count its events whatever address they come from.
 	feedsService.SetLimiter(limiter)
+	// Starting an import signs in to old mail: a password check, so limited.
+	mailImportService.SetLimiter(limiter)
 	router.Use(limiter.Handler(publicLimits...))
 	authService.AfterSignedIn(limiter.Handler(memberLimits...))
 
