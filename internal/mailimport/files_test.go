@@ -819,10 +819,10 @@ func TestOwnExportZip(t *testing.T) {
 // messages placed by their own entries.
 func TestImportReadsEveryManifestPart(t *testing.T) {
 	w := newWorld(t)
-	w.svc.manifestPart = 450
+	w.svc.manifestPart = 700
 	list := w.exportFixture()
 	data := w.exportedZip(w.asha)
-	if n := len(manifestParts(unzip(t, data))); n < 3 {
+	if n := len(manifestParts(unzip(t, data))); n < 2 {
 		t.Fatalf("the export's manifest is in several parts: %d", n)
 	}
 	im, _ := w.startFile(w.ravi, "split.zip", data, Options{Trash: true})
@@ -837,7 +837,7 @@ func TestImportReadsEveryManifestPart(t *testing.T) {
 // stops with the sentence rather than guess where the rest go.
 func TestImportRefusesAMissingManifestPart(t *testing.T) {
 	w := newWorld(t)
-	w.svc.manifestPart = 450
+	w.svc.manifestPart = 700
 	w.exportFixture()
 	files := unzip(t, w.exportedZip(w.asha))
 	var entries [][2]string

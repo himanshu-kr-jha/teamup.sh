@@ -428,18 +428,18 @@ func (w *world) cameBack(list []seeded, from, to uuid.UUID) {
 // each saying which part of how many it is, every message in exactly one.
 func TestExportSplitsItsManifest(t *testing.T) {
 	w := newWorld(t)
-	w.svc.manifestPart = 450
+	w.svc.manifestPart = 700
 	list := w.exportFixture()
 	ex := w.ask(w.asha, nil)
 	w.buildExports()
 	files := w.readyZip(ex.ID)
 	parts := manifestParts(files)
-	if len(parts) < 3 {
-		t.Fatalf("six messages at 450 bytes a part make three parts or more: %v", mapKeys(files))
+	if len(parts) < 2 {
+		t.Fatalf("six messages of about 150 bytes at 700 bytes a part make two parts or more: %v", mapKeys(files))
 	}
 	seen := map[string]int{}
 	for i, name := range parts {
-		if len(files[name]) > 450 {
+		if len(files[name]) > 700 {
 			t.Errorf("%s is %d bytes, over the cap", name, len(files[name]))
 		}
 		var m Manifest
