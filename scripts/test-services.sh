@@ -37,8 +37,8 @@ PREFIX=$E2E_SERVICES_PREFIX
 # The same versions production runs, so a test cannot pass on something production does not have.
 PG_IMAGE=postgres:16-alpine
 REDIS_IMAGE=redis:7-alpine
-MINIO_IMAGE=cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a
-LIVEKIT_IMAGE=livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
+MINIO_IMAGE=cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+LIVEKIT_IMAGE=livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
 MAILPIT_IMAGE=axllent/mailpit:v1.21.8
 EGRESS_IMAGE=livekit/egress:v1.15.0@sha256:ac244a40268ce1dd1510fbff6eb529609ec68aceff1602343f79be8ca08c355b
 # LiveKit finds Redis on this network, and hands recordings to the recorder
