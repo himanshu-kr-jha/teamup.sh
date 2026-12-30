@@ -19,6 +19,19 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    # A run started by hand can put the checks that take the time (the
+    # frontend, lint, govulncheck, the Go tests and the browser tests) on the
+    # self-hosted runners labelled teamup-msi. Each of those runners is a
+    # container with a Docker engine of its own, so a job keeps the fixed
+    # localhost ports it uses on a GitHub machine. Pushes and pull requests
+    # have no inputs and always run on GitHub's machines, so a pull request
+    # from a fork never reaches a self-hosted runner.
+    inputs:
+      runner:
+        description: Where the long checks run
+        type: choice
+        options: [github, msi]
+        default: github
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -41,7 +54,7 @@ jobs:
   # fresh checkout never has it.
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner == 'msi' && fromJSON('["self-hosted", "teamup-msi"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -100,7 +113,7 @@ jobs:
   lint:
     name: Lint (Go)
     needs: frontend
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner == 'msi' && fromJSON('["self-hosted", "teamup-msi"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -142,7 +155,7 @@ jobs:
   govulncheck:
     name: Vulnerabilities (Go)
     needs: frontend
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner == 'msi' && fromJSON('["self-hosted", "teamup-msi"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -166,7 +179,7 @@ jobs:
   test:
     name: Test (Go)
     needs: frontend
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner == 'msi' && fromJSON('["self-hosted", "teamup-msi"]') || 'ubuntu-latest' }}
 
     services:
       # internal/testsupport clones this database once per test package, so
@@ -657,7 +670,7 @@ jobs:
   # that fails lets the others finish, so one run shows every failure.
   e2e:
     name: Browser tests (${{ matrix.shard }}/8)
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner == 'msi' && fromJSON('["self-hosted", "teamup-msi"]') || 'ubuntu-latest' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
