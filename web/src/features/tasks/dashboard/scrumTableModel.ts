@@ -262,3 +262,27 @@ export function cellStatus(c: Pick<ScrumCell, 'status'>): CellStatus {
       return { label: 'To Do', danger: false };
   }
 }
+
+/** How many of the tasks in the table have news for the viewer, each counted once. */
+export function updatedCount(rows: ScrumTableRow[], hasNews: (taskId: string) => boolean): number {
+  const ids = new Set<string>();
+  for (const row of rows) for (const c of [...row.open, ...row.done, ...row.blocked]) if (hasNews(c.id)) ids.add(c.id);
+  return ids.size;
+}
+
+/**
+ * The table with only the tasks that have news for the viewer, as the
+ * board's "N updated" shows only those: everybody else's row goes, and each
+ * row keeps its own order of what is left.
+ */
+export function onlyUpdated(rows: ScrumTableRow[], hasNews: (taskId: string) => boolean): ScrumTableRow[] {
+  return rows
+    .map((row) => ({
+      ...row,
+      open: row.open.filter((c) => hasNews(c.id)),
+      done: row.done.filter((c) => hasNews(c.id)),
+      blocked: row.blocked.filter((c) => hasNews(c.id)),
+      order: row.order.filter(hasNews),
+    }))
+    .filter((row) => row.open.length + row.done.length + row.blocked.length > 0);
+}
