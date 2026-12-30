@@ -1,3 +1,4 @@
+import { byInstantThenId } from '@/shared/utils/instants';
 import { plainText } from '@/shared/richText/format';
 import type { MeetingChatFile, MeetingChatMessage } from '@/shared/api/client';
 import { humanSize } from '@/features/files/size';
@@ -83,7 +84,7 @@ export function mergeChat(known: MeetingChatMessage[], arrived: MeetingChatMessa
   }
   if (!changed) return known;
   // By the moment, not the text: the same moment can be written more than one way.
-  return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));
+  return [...byId.values()].sort(byInstantThenId);
 }
 
 /**

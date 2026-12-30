@@ -63,6 +63,33 @@ export function tabScrollLeft(strip: HTMLElement, active: HTMLElement): number {
 }
 
 /**
+ * How much room to add after the last tab so the strip, scrolled as far as
+ * it goes, starts on a tab's edge.
+ *
+ * Scrolling to show the last tab left the strip wherever its width ran out,
+ * often part way through the tab before ("verdue" of Overdue at a phone's
+ * edge), and tabScrollLeft could not move it on: there was no further to
+ * scroll. With this much more at the end it can, and the strip ends with a
+ * little empty track rather than starting with a stray piece of a word.
+ * Worked out from where the tabs sit in the content, so the room it adds
+ * never changes its own answer.
+ */
+export function endRoom(strip: HTMLElement): number {
+  const tabs = Array.from(strip.children);
+  if (tabs.length === 0) return 0;
+  const pad = parseFloat(getComputedStyle(strip).paddingLeft) || 0;
+  const origin = strip.getBoundingClientRect().left + strip.clientLeft - strip.scrollLeft;
+  const lefts = tabs.map((t) => t.getBoundingClientRect().left - origin - pad);
+  const end = tabs[tabs.length - 1].getBoundingClientRect().right - origin + pad;
+  const furthest = end - strip.clientWidth;
+  if (furthest <= 0.5) return 0;
+  // The first tab edge at or past where the strip stops; none when the last
+  // tab is wider than the strip itself.
+  const next = lefts.filter((x) => x >= furthest - 0.5).sort((a, b) => a - b)[0];
+  return next === undefined ? 0 : Math.max(0, Math.ceil(next - furthest));
+}
+
+/**
  * Calls `show` again whenever a row's items change size or come and go (a
  * count arrives, the web font loads, a tab is added), any of which can push
  * the chosen one out of sight. A row already showing it whole is left alone
@@ -120,6 +147,10 @@ export function ScrollTabsList({
     // Scrolled by hand rather than with scrollIntoView, which also scrolls the
     // page vertically to bring the strip itself into view.
     const show = () => {
+      // Room first, so the scroll below can reach a tab's edge (see endRoom).
+      const room = endRoom(strip);
+      const padRight = room > 0 ? `${(parseFloat(getComputedStyle(strip).paddingLeft) || 0) + room}px` : '';
+      if (strip.style.paddingRight !== padRight) strip.style.paddingRight = padRight;
       const active = strip.querySelector<HTMLElement>('[data-state="active"]');
       if (active) strip.scrollTo({ left: tabScrollLeft(strip, active) });
     };
@@ -140,9 +171,8 @@ export function ScrollTabsList({
         <div
           aria-hidden
           data-testid="tabs-more-left"
-          // Solid for its first few pixels: when the strip can scroll no
-          // further, a scrap of the tab before can be left at the edge, and
-          // this hides it rather than showing a stray letter.
+          // Solid for its first few pixels, over the padding of the tab
+          // there, so its text fades in rather than starting at the edge.
           className={cn('pointer-events-none absolute inset-y-0 left-0 w-10 rounded-l-md bg-gradient-to-r from-30% to-transparent', fadeClassName)}
         />
       )}
