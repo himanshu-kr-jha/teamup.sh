@@ -105,6 +105,17 @@ func (m *memStaging) ClaimMailImportUpload(_ context.Context, _ files.RowQuerier
 	return &files.MailImportFile{ID: id, Key: u.key, Filename: u.name, Size: u.size}, nil
 }
 
+// FinishedMailImportUpload answers a finished upload without taking it.
+func (m *memStaging) FinishedMailImportUpload(_ context.Context, org, user, id uuid.UUID) (*files.MailImportFile, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, err := m.find(org, user, id)
+	if err != nil || !u.done {
+		return nil, apperrors.New(apperrors.CodeNotFound, "no finished upload with that id")
+	}
+	return &files.MailImportFile{ID: id, Key: u.key, Filename: u.name, Size: u.size}, nil
+}
+
 func (m *memStaging) OpenMailImportFile(_ context.Context, key string) (files.StoredFile, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -499,9 +510,9 @@ func ownExportOf(t *testing.T, list []exportMsg) []byte {
 	return zipOf(t, entries...)
 }
 
-// IE-17 (TestOwnExportZip): a zip made by TeamUp's own export brings folders,
+// A zip in the shape of TeamUp's own export, made by hand, brings folders,
 // keywords and dates back from its manifest, a message in two folders once.
-func TestOwnExportZip(t *testing.T) {
+func TestHandMadeExportZip(t *testing.T) {
 	w := newWorld(t)
 	im, _ := w.startFile(w.asha, "asha-mail-2026-12-29.zip", ownExport(t), Options{})
 	w.drain()
@@ -731,4 +742,176 @@ func TestFileImportNeedsAnUpload(t *testing.T) {
 		map[string]any{"mailboxId": box, "source": SourceFile}, nil)
 	w.must(http.StatusNotFound, w.asha, false, http.MethodPost, "/api/mail/imports",
 		map[string]any{"mailboxId": box, "source": SourceFile, "uploadId": uuid.New()}, nil)
+}
+
+// exportedZip is the person's own export (IE-22) as the bucket holds it.
+func (w *world) exportedZip(user uuid.UUID) []byte {
+	w.t.Helper()
+	ex := w.ask(user, nil)
+	w.buildExports()
+	state, key, _ := w.exportRow(ex.ID)
+	if state != "ready" {
+		w.t.Fatalf("the export is ready: %s", state)
+	}
+	data, ok := w.store.object(key)
+	if !ok {
+		w.t.Fatalf("the bucket holds %s", key)
+	}
+	return data
+}
+
+// IE-17 (TestOwnExportZip): a zip made by TeamUp's own export (IE-22), read
+// back through the file import, writes each message once, marked
+// $teamup-imported, leaves Trash out unless ticked and deletes the staged
+// file; importing it again with Trash ticked adds only the Trash.
+func TestOwnExportZip(t *testing.T) {
+	w := newWorld(t)
+	list := w.exportFixture()
+	w.put(w.asha, seeded{messageID: "trash-1@old.test", folders: []string{"trash"}, keywords: []string{"$seen"},
+		at: time.Date(2021, 6, 8, 8, 0, 0, 0, time.UTC), raw: exportMessage("trash-1@old.test", "Thrown away", "Deleted.")})
+	data := w.exportedZip(w.asha)
+	name := w.address(w.asha) + "-mail-2026-12-29.zip"
+
+	im, st := w.startFile(w.ravi, name, data, Options{})
+	w.drain()
+	// Seven messages left Asha's mailbox (Spam stays): six come in, Trash
+	// waits for the tick.
+	got := w.row(im.ID)
+	if got.State != StateDone || got.Found != 6 || got.Written != 6 || got.Duplicates != 0 || got.TooLarge+got.Unreadable != 0 {
+		t.Fatalf("six written, Trash left out: %+v", got)
+	}
+	if len(st.gone()) != 1 {
+		t.Errorf("the staged file is deleted after Done: %v", st.gone())
+	}
+	for _, s := range list {
+		e, ok := w.byMessageID(w.ravi, s.messageID)
+		if s.messageID == "spam-1@old.test" {
+			if ok {
+				t.Errorf("Spam never travels")
+			}
+			continue
+		}
+		if !ok {
+			t.Errorf("%s came in", s.messageID)
+			continue
+		}
+		if !e.Keywords[mailhost.KeywordImported] {
+			t.Errorf("%s is marked %s", s.messageID, mailhost.KeywordImported)
+		}
+	}
+	if _, ok := w.byMessageID(w.ravi, "trash-1@old.test"); ok {
+		t.Errorf("Trash comes only when ticked")
+	}
+
+	again, _ := w.startFile(w.ravi, name, data, Options{Trash: true})
+	w.drain()
+	if got := w.row(again.ID); got.State != StateDone || got.Written != 1 || got.Duplicates != 6 {
+		t.Errorf("again with Trash ticked: the Trash written, the rest already there: %+v", got)
+	}
+	e, ok := w.byMessageID(w.ravi, "trash-1@old.test")
+	if !ok || w.paths(w.ravi, e.MailboxIDs) != "trash" {
+		t.Errorf("the Trash message is in Trash: %v %v", ok, e.MailboxIDs)
+	}
+}
+
+// Owner decision of 30 December 2026: an export whose manifest is split
+// (manifest.json, manifest-2.json and on) is read whole, every part's
+// messages placed by their own entries.
+func TestImportReadsEveryManifestPart(t *testing.T) {
+	w := newWorld(t)
+	w.svc.manifestPart = 700
+	list := w.exportFixture()
+	data := w.exportedZip(w.asha)
+	if n := len(manifestParts(unzip(t, data))); n < 3 {
+		t.Fatalf("the export's manifest is in several parts: %d", n)
+	}
+	im, _ := w.startFile(w.ravi, "split.zip", data, Options{Trash: true})
+	w.drain()
+	if got := w.row(im.ID); got.State != StateDone || got.Written != 6 {
+		t.Fatalf("every exported message written: %+v", got)
+	}
+	w.cameBack(list, w.asha, w.ravi)
+}
+
+// A split manifest with a part missing is not one TeamUp wrote: the import
+// stops with the sentence rather than guess where the rest go.
+func TestImportRefusesAMissingManifestPart(t *testing.T) {
+	w := newWorld(t)
+	w.svc.manifestPart = 700
+	w.exportFixture()
+	files := unzip(t, w.exportedZip(w.asha))
+	var entries [][2]string
+	for _, name := range mapKeys(files) {
+		if name != "manifest-2.json" {
+			entries = append(entries, [2]string{name, string(files[name])})
+		}
+	}
+	im, _ := w.startFile(w.ravi, "broken.zip", zipOf(t, entries...), Options{})
+	w.drain()
+	if got := w.row(im.ID); got.State != StateFailed || got.Sentence != SentenceNotAnArchive || got.Written != 0 {
+		t.Errorf("a missing part stops the import before a message is written: %+v", got)
+	}
+}
+
+// manifestParts are the names of an export's manifest parts, in order.
+func manifestParts(files map[string][]byte) []string {
+	var out []string
+	if _, ok := files["manifest.json"]; ok {
+		out = append(out, "manifest.json")
+	}
+	for n := 2; ; n++ {
+		name := fmt.Sprintf("manifest-%d.json", n)
+		if _, ok := files[name]; !ok {
+			return out
+		}
+		out = append(out, name)
+	}
+}
+
+// A file's dry run answers its estimate, its own size and the room left,
+// without taking the upload or queueing anything; Start then takes it.
+func TestFileDryRunGivesItsSize(t *testing.T) {
+	w := newWorld(t)
+	data := []byte(plainMsg(1, "Counted file", time.Date(2019, 3, 4, 5, 6, 7, 0, time.UTC)))
+	_, up := w.stage(w.asha, "old.mbox", data)
+	body := map[string]any{"mailboxId": w.box(w.asha), "source": SourceFile, "uploadId": up, "dryRun": true}
+	var est Import
+	w.must(http.StatusOK, w.asha, false, http.MethodPost, "/api/mail/imports", body, &est)
+	if est.ID != uuid.Nil || est.EstimateBytes != int64(len(data)) || est.SourceAddress != "old.mbox" || !est.Mine || est.Source != SourceFile {
+		t.Errorf("the dry run answers the file's name and size: %+v", est)
+	}
+	if n := w.count(`SELECT count(*) FROM mail_imports WHERE mailbox_id = $1`, w.box(w.asha)); n != 0 {
+		t.Errorf("a dry run queues nothing: %d imports", n)
+	}
+	// Somebody else's upload is not theirs to count.
+	rec := w.raw(w.ravi, false, http.MethodPost, "/api/mail/imports", map[string]any{"mailboxId": w.box(w.ravi), "source": SourceFile, "uploadId": up, "dryRun": true})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("another person's upload answers 404: %d %s", rec.Code, rec.Body)
+	}
+	delete(body, "dryRun")
+	var im Import
+	w.must(http.StatusCreated, w.asha, false, http.MethodPost, "/api/mail/imports", body, &im)
+	w.drain()
+	if got := w.row(im.ID); got.State != StateDone || got.Written != 1 {
+		t.Errorf("the upload counted is still there to start from: %+v", got)
+	}
+}
+
+// A file import's progress is measured against the mail inside: once the
+// worker has looked in the file, estimate_bytes is what the mail entries
+// expand to, not the packed size the queued import showed.
+func TestFileImportMeasuresTheMailInside(t *testing.T) {
+	w := newWorld(t)
+	at := time.Date(2019, 3, 4, 5, 6, 7, 0, time.UTC)
+	mbox := plainMsg(1, "Inside one", at) + plainMsg(2, "Inside two", at.Add(time.Hour)) + plainMsg(3, "Inside three", at.Add(2*time.Hour))
+	data := zipOf(t, [2]string{"Mail/Old.mbox", mbox}, [2]string{"notes.txt", "not mail"})
+	im, _ := w.startFile(w.asha, "old.zip", data, Options{})
+	if im.EstimateBytes != int64(len(data)) {
+		t.Errorf("queued, the estimate is the file's own size: %d, want %d", im.EstimateBytes, len(data))
+	}
+	w.drain()
+	got := w.row(im.ID)
+	if got.State != StateDone || got.Written != 3 || got.EstimateBytes != int64(len(mbox)) {
+		t.Errorf("read, the estimate is the mail inside (%d bytes): %+v", len(mbox), got)
+	}
 }

@@ -228,3 +228,30 @@ func TestOpenMailImportFileErrorHidesTheKey(t *testing.T) {
 		t.Errorf("the error names the key: %v", err)
 	}
 }
+
+// The start screen's estimate reads a finished upload without taking it:
+// only its uploader sees it, an unfinished one is not there, and it can be
+// claimed afterwards.
+func TestFinishedMailImportUploadIsReadNotTaken(t *testing.T) {
+	svc, fake, pool := multipartService(t)
+	org := testsupport.SeedOrg(t, pool)
+	other := testsupport.SeedUser(t, pool, org, "other@example.test", "member")
+	ctx := context.Background()
+	going := mailImportUpload(t, svc, org.ID, org.OwnerID, 40<<20)
+	if _, err := svc.FinishedMailImportUpload(ctx, org.ID, org.OwnerID, going.ID); err == nil {
+		t.Error("an upload still going is not finished")
+	}
+	up := finishedMailImportUpload(t, svc, fake, org.ID, org.OwnerID)
+	if _, err := svc.FinishedMailImportUpload(ctx, org.ID, other, up.ID); err == nil {
+		t.Error("another member does not see somebody's upload")
+	}
+	for range 2 {
+		got, err := svc.FinishedMailImportUpload(ctx, org.ID, org.OwnerID, up.ID)
+		if err != nil || got.Filename != "takeout-001.zip" || got.Size != 40<<20 {
+			t.Fatalf("the uploader reads its name and size: %+v %v", got, err)
+		}
+	}
+	if got, err := svc.ClaimMailImportUpload(ctx, nil, org.ID, org.OwnerID, up.ID); err != nil || got.Key != up.ObjectKey {
+		t.Errorf("after being read it is still there to claim: %v %v", got, err)
+	}
+}
