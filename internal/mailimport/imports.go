@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/ratelimit"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -34,6 +35,8 @@ type StartRequest struct {
 	// administrator's to give, never the person's.
 	ConnectionID  *uuid.UUID `json:"connectionId"`
 	SourceAddress string     `json:"sourceAddress"`
+	// UploadID is a file's finished upload (source "file").
+	UploadID uuid.UUID `json:"uploadId"`
 	// DryRun signs in and counts, and queues nothing: the start screen's
 	// estimate. The answer has no id.
 	DryRun bool `json:"dryRun"`
@@ -98,13 +101,18 @@ var errImportNotFound = apperrors.New(apperrors.CodeNotFound, SentenceNotFound)
 
 func bad(msg string) error { return apperrors.New(apperrors.CodeBadRequest, msg) }
 
-// Start checks the old server (signing in and counting what it holds) and
-// queues the import with that estimate. manage says the caller holds
-// mail.manage.
+// Start checks the old server (signing in and counting what it holds), or
+// takes the uploaded file, and queues the import with that estimate. manage
+// says the caller holds mail.manage.
 func (s *Service) Start(ctx context.Context, orgID, callerID uuid.UUID, manage bool, req StartRequest) (*Import, error) {
 	target, err := s.boxes.OpenForImport(ctx, orgID, callerID, req.MailboxID, manage)
 	if err != nil {
 		return nil, err
+	}
+	if req.Source == SourceFile {
+		// A file signs in to nothing, so the start screen's limit is not
+		// spent on it.
+		return s.startFile(ctx, orgID, callerID, manage, target, req)
 	}
 	req.Address = strings.TrimSpace(req.Address)
 	// Every start signs in, so it is a password check: limited per person
@@ -173,6 +181,7 @@ type queued struct {
 	port         int
 	sealed       []byte
 	connectionID *uuid.UUID
+	uploadKey    string
 	options      Options
 	// estimated says count and size were counted; a bulk copy leaves the
 	// counting to the worker.
@@ -228,6 +237,9 @@ func (s *Service) queueIn(ctx context.Context, tx pgx.Tx, orgID, callerID uuid.U
 	var size *int64
 	if q.estimated {
 		count, size = &q.count, &q.size
+	} else if q.uploadKey != "" {
+		// A file's estimate is its own size; its count comes as it is read.
+		size = &q.size
 	}
 	var host *string
 	var port *int
@@ -241,9 +253,9 @@ func (s *Service) queueIn(ctx context.Context, tx pgx.Tx, orgID, callerID uuid.U
 		return id, err
 	}
 	if err := sp.QueryRow(ctx, `INSERT INTO mail_imports (org_id, mailbox_id, started_by, source, source_address, imap_host, imap_port,
-			secret, connection_id, options, estimate_count, estimate_bytes, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
-		orgID, target.ID, callerID, q.source, q.address, host, port, q.sealed, q.connectionID, opts, count, size, s.Now()).Scan(&id); err != nil {
+			secret, connection_id, upload_key, options, estimate_count, estimate_bytes, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14) RETURNING id`,
+		orgID, target.ID, callerID, q.source, q.address, host, port, q.sealed, q.connectionID, q.uploadKey, opts, count, size, s.Now()).Scan(&id); err != nil {
 		_ = sp.Rollback(ctx)
 		return id, liveClash(err, q.address)
 	}
@@ -268,6 +280,97 @@ func (s *Service) tellQueued(ctx context.Context, orgID, callerID uuid.UUID, tar
 		fmt.Sprintf("%s started copying the mail of %s into your mailbox.", who, address), map[string]any{"importId": id}); err != nil {
 		s.logger.Warn().Err(err).Msg("mail import: could not tell the person")
 	}
+}
+
+// startFile takes the person's finished upload and queues its import.
+func (s *Service) startFile(ctx context.Context, orgID, callerID uuid.UUID, manage bool, target *mailbox.ImportTarget, req StartRequest) (*Import, error) {
+	// The spec's Sources table: a file is the person's, for their own
+	// mailbox; mail.manage does not plant one in somebody else's.
+	if target.UserID != callerID {
+		return nil, apperrors.New(apperrors.CodeForbidden, SentenceFileOwnOnly)
+	}
+	if s.staging == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	if req.UploadID == uuid.Nil {
+		return nil, bad(SentenceNeedsUpload)
+	}
+	if req.DryRun {
+		// A dry run counts an old server's mail; a file is counted as it is
+		// read, so nothing is queued here.
+		return nil, bad(SentenceSourceLater)
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// Claimed in the transaction that makes the import: if the import is
+	// never made, the upload row is still there for the sweep.
+	q, err := s.takeFile(ctx, tx, orgID, callerID, req)
+	if err != nil {
+		return nil, err
+	}
+	q.options = req.Options
+	id, err := s.queueIn(ctx, tx, orgID, callerID, target, q)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	s.tellQueued(ctx, orgID, callerID, target, q.address, id)
+	s.nudge()
+	return s.get(ctx, orgID, callerID, manage, id, false)
+}
+
+// takeFile takes the person's finished upload for an import, in the
+// import's transaction; the estimate is the file's own size.
+func (s *Service) takeFile(ctx context.Context, tx files.RowQuerier, orgID, callerID uuid.UUID, req StartRequest) (queued, error) {
+	f, err := s.staging.ClaimMailImportUpload(ctx, tx, orgID, callerID, req.UploadID)
+	if err != nil {
+		return queued{}, err
+	}
+	return queued{source: SourceFile, address: cut(f.Filename, 255), uploadKey: f.Key, size: f.Size}, nil
+}
+
+// dropStaged deletes an import's staged file and forgets its key. A file
+// storage would not delete is left named, for the sweep to try again.
+func (s *Service) dropStaged(ctx context.Context, id uuid.UUID) {
+	if s.staging == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	var key *string
+	if err := s.db.QueryRow(ctx, `SELECT upload_key FROM mail_imports WHERE id = $1`, id).Scan(&key); err != nil || key == nil {
+		return
+	}
+	if err := s.staging.DeleteStored(ctx, *key); err != nil {
+		s.logger.Warn().Err(err).Str("import", id.String()).Msg("mail import: could not delete the staged file; the sweep will try again")
+		return
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET upload_key = NULL WHERE id = $1`, id); err != nil {
+		s.logger.Warn().Err(err).Msg("mail import: could not forget the staged file")
+	}
+}
+
+// StartFileUpload starts the resumable upload of a file to bring in.
+func (s *Service) StartFileUpload(ctx context.Context, orgID, callerID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error) {
+	if s.staging == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	if strings.TrimSpace(filename) == "" || len(filename) > 255 {
+		return nil, bad("Choose the file to bring in.")
+	}
+	return s.staging.StartMailImportUpload(ctx, orgID, callerID, filename, size)
+}
+
+// FinishFileUpload puts a file's parts together.
+func (s *Service) FinishFileUpload(ctx context.Context, orgID, callerID, id uuid.UUID) (*files.MailImportFile, error) {
+	if s.staging == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, SentenceFilesOff)
+	}
+	return s.staging.CompleteMailImportUpload(ctx, orgID, callerID, id)
 }
 
 // startLimit is how many sign-ins the start screen makes in an hour, per
@@ -442,6 +545,7 @@ func (s *Service) Cancel(ctx context.Context, orgID, callerID uuid.UUID, manage 
 		ResourceID: &id, New: map[string]any{"importId": id}}); err != nil {
 		return nil, err
 	}
+	s.dropStaged(ctx, id)
 	s.progressed(&run{id: id, ownerID: im.ownerID, startedBy: im.startedBy}, true)
 	return s.get(ctx, orgID, callerID, manage, id, false)
 }

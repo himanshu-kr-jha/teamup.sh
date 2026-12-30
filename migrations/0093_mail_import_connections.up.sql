@@ -23,9 +23,10 @@ CREATE INDEX mail_imports_connection ON mail_imports (connection_id) WHERE conne
 
 -- One live copy of an old mailbox into one mailbox at a time, so a double
 -- start or a bulk copy naming somebody again cannot race into the same
--- mailbox. A file has no old address and is never refused by it.
+-- mailbox. A file keeps its file name as its old address and is never
+-- refused by it.
 CREATE UNIQUE INDEX mail_imports_one_live ON mail_imports (mailbox_id, source, lower(source_address))
-    WHERE state IN ('queued', 'running', 'paused', 'needs_you');
+    WHERE state IN ('queued', 'running', 'paused', 'needs_you') AND source <> 'file';
 
 -- A Microsoft folder's cursor belongs to the folder by its Graph id, so a
 -- rename or a new folder of the same name never reads it into another.

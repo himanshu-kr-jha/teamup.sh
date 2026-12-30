@@ -17,6 +17,8 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g := rg.Group("/mail/imports")
 	g.Use(h.installed)
 	g.POST("", h.start)
+	g.POST("/uploads", h.startUpload)
+	g.POST("/uploads/:id/complete", h.finishUpload)
 	g.GET("", h.list)
 	g.GET("/:id", h.get)
 	g.GET("/:id/problems", h.problems)
@@ -191,6 +193,47 @@ func (h *handler) start(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, im)
+}
+
+type uploadBody struct {
+	Filename string `json:"filename"`
+	Size     int64  `json:"size"`
+}
+
+// startUpload starts the resumable upload of a file to bring in; its parts
+// go up through the generic multipart routes.
+func (h *handler) startUpload(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	var body uploadBody
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	up, err := h.s.StartFileUpload(c.Request.Context(), org, user, body.Filename, body.Size)
+	if err != nil {
+		httpx.Error(c, err, "Could not start the upload.")
+		return
+	}
+	c.JSON(http.StatusCreated, up)
+}
+
+func (h *handler) finishUpload(c *gin.Context) {
+	org, user, _, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := importID(c)
+	if !ok {
+		return
+	}
+	f, err := h.s.FinishFileUpload(c.Request.Context(), org, user, id)
+	if err != nil {
+		httpx.Error(c, err, "Could not finish the upload.")
+		return
+	}
+	c.JSON(http.StatusOK, f)
 }
 
 func (h *handler) list(c *gin.Context) {
