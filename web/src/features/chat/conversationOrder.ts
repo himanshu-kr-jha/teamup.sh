@@ -47,4 +47,11 @@ export function touchConversation(queryClient: QueryClient, channelId: string, a
     const data = touched(old.data, channelId, at || new Date().toISOString());
     return data === old.data ? old : { ...old, data };
   });
+  // The list is read again when the socket comes up, to catch what was missed.
+  // If that read is still on its way, the server answered it before this
+  // message existed, and the answer would put the list back as it was. Ask
+  // again: the new read starts after the message and replaces the old one.
+  if (queryClient.isFetching({ queryKey: ['channels'] }) > 0) {
+    void queryClient.invalidateQueries({ queryKey: ['channels'] });
+  }
 }
