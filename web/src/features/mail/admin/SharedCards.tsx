@@ -371,7 +371,7 @@ function GrantsDialog({ row, onClose }: { row: SharedInbox; onClose: () => void 
       <DialogContent
         className={cn(
           'flex max-h-[90vh] max-w-lg flex-col gap-0 overflow-hidden p-0',
-          'max-sm:inset-0 max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0'
+          'max-sm:inset-0 max-sm:left-0 max-sm:top-0 max-sm:w-full max-sm:h-[100dvh] max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0'
         )}
       >
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-4 pt-5 sm:px-6">

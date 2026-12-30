@@ -296,8 +296,8 @@ function CheckInDialog({ onClose }: { onClose: () => void }) {
         className={cn(
           'sm:max-w-md',
           // A phone: the whole screen, the camera taking all the room the rest leaves.
-          'max-sm:inset-0 max-sm:left-0 max-sm:top-0 max-sm:flex max-sm:h-[100dvh] max-sm:max-h-none max-sm:max-w-none',
-          'max-sm:translate-x-0 max-sm:translate-y-0 max-sm:flex-col max-sm:gap-0 max-sm:overflow-hidden max-sm:border-0 max-sm:p-0'
+          'max-sm:inset-0 max-sm:left-0 max-sm:top-0 max-sm:w-full max-sm:flex max-sm:h-[100dvh] max-sm:max-h-none max-sm:max-w-none',
+          'max-sm:translate-x-0 max-sm:translate-y-0 max-sm:flex-col max-sm:gap-0 max-sm:overflow-hidden max-sm:rounded-none max-sm:border-0 max-sm:p-0'
         )}
       >
         <DialogHeader className="max-sm:px-4 max-sm:py-3 max-sm:pr-12">
