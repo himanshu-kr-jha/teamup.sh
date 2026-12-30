@@ -691,26 +691,94 @@ func (s *Service) MarkAllRead(ctx context.Context, userID uuid.UUID) error {
 	return nil
 }
 
-// UnreadTasks is which tasks have a notification this person has not read,
-// so the app can mark them wherever they are listed.
-func (s *Service) UnreadTasks(ctx context.Context, userID uuid.UUID) ([]string, error) {
+// UnreadTask is what somebody has not yet read about one task: enough for the
+// board to say on the card what happened ("Pat commented", "Status: In review")
+// rather than only that something did.
+type UnreadTask struct {
+	TaskID string `json:"taskId"`
+	// Count is how many unread notifications there are about it.
+	Count int `json:"count"`
+	// Type is the latest one's kind: task.comment, task.updated, task.mention...
+	Type string `json:"type"`
+	// ActorName is who did the latest thing, when the notification said so.
+	// Notifications raised before it was recorded have none.
+	ActorName string `json:"actorName,omitempty"`
+	// Status is the status the latest change of status moved it to.
+	Status string `json:"status,omitempty"`
+	// Fields are every field the unread changes touched (status, dueDate...).
+	Fields []string `json:"fields"`
+	// LatestAt is when the latest arrived; Since is when the earliest did, the
+	// moment the task page draws its "new since you last looked" line at.
+	LatestAt time.Time `json:"latestAt"`
+	Since    time.Time `json:"since"`
+}
+
+// UnreadTaskSummaries is every task this person has a notification about and
+// has not read, newest news first. A task since deleted is left out: the
+// number on Tasks must count only tasks there are to find.
+func (s *Service) UnreadTaskSummaries(ctx context.Context, userID uuid.UUID) ([]UnreadTask, error) {
+	// The task id is cast only when it looks like one, so a malformed value in
+	// somebody's data cannot fail the whole list; the cast keeps the join on
+	// the tasks' primary key.
 	rows, err := s.db.Query(ctx, `
-		SELECT DISTINCT data->>'taskId' FROM notifications
-		WHERE user_id = $1 AND read_at IS NULL AND archived_at IS NULL AND data->>'taskId' <> ''
+		SELECT n.data->>'taskId', COUNT(*),
+		       (ARRAY_AGG(n.type ORDER BY n.created_at DESC, n.id DESC))[1],
+		       COALESCE((ARRAY_AGG(n.data->>'actorName' ORDER BY n.created_at DESC, n.id DESC))[1], ''),
+		       COALESCE((ARRAY_AGG(n.data->>'status' ORDER BY n.created_at DESC, n.id DESC)
+		                 FILTER (WHERE n.data ? 'status'))[1], ''),
+		       COALESCE(jsonb_agg(n.data->'fields') FILTER (WHERE jsonb_typeof(n.data->'fields') = 'array'), '[]'::jsonb),
+		       MAX(n.created_at), MIN(n.created_at)
+		FROM notifications n
+		JOIN tasks t ON t.id = CASE WHEN n.data->>'taskId' ~ '^[0-9a-fA-F-]{36}$' THEN (n.data->>'taskId')::uuid END
+		             AND t.org_id = n.org_id AND t.deleted_at IS NULL
+		WHERE n.user_id = $1 AND n.read_at IS NULL AND n.archived_at IS NULL AND n.data->>'taskId' <> ''
+		GROUP BY n.data->>'taskId'
+		ORDER BY MAX(n.created_at) DESC, n.data->>'taskId'
 	`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("unread tasks: %w", err)
 	}
 	defer rows.Close()
-	ids := []string{}
+	out := []UnreadTask{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var u UnreadTask
+		var fields [][]string
+		if err := rows.Scan(&u.TaskID, &u.Count, &u.Type, &u.ActorName, &u.Status, &fields, &u.LatestAt, &u.Since); err != nil {
 			return nil, fmt.Errorf("scan unread task: %w", err)
 		}
-		ids = append(ids, id)
+		u.Fields = unionOf(fields)
+		out = append(out, u)
 	}
-	return ids, rows.Err()
+	return out, rows.Err()
+}
+
+// unionOf is every field named once, in the order first named.
+func unionOf(lists [][]string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, list := range lists {
+		for _, f := range list {
+			if f != "" && !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// UnreadTasks is which tasks have a notification this person has not read,
+// so the app can mark them wherever they are listed.
+func (s *Service) UnreadTasks(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	tasks, err := s.UnreadTaskSummaries(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.TaskID
+	}
+	return ids, nil
 }
 
 // MarkTaskRead marks everything this person was told about one task as read:

@@ -58,7 +58,7 @@ func (s *Service) notifyAssignee(ctx context.Context, orgID, actorID uuid.UUID, 
 	}
 	if err := s.notifier.Notify(ctx, orgID, *task.AssigneeID, "task.assigned",
 		"You were assigned a task", task.Title,
-		map[string]any{"taskId": task.ID.String()}); err != nil {
+		taskData(task.ID, map[string]any{"actorId": actorID.String(), "actorName": s.personName(ctx, actorID)})); err != nil {
 		s.logger.Warn().Err(err).Msg("assignment notification failed")
 	}
 }
@@ -197,6 +197,20 @@ type Filters struct {
 	// Sort orders each column of the paged board: SortManual (the default),
 	// SortPriority, SortDue, SortUpdated or SortCreated.
 	Sort string
+	// Updated narrows to the tasks the Viewer has unread news about, whatever
+	// else they are: the board's "3 updated", which finds them wherever they
+	// would otherwise sit.
+	Updated bool
+}
+
+// unreadBy is the condition that the person in parameter n has a notification
+// about the task t that they have not read. A task id is cast only when it
+// looks like one, so a malformed value in somebody's data cannot fail a board.
+func unreadBy(n int) string {
+	return fmt.Sprintf(`t.id IN (
+		SELECT CASE WHEN n.data->>'taskId' ~ '^[0-9a-fA-F-]{36}$' THEN (n.data->>'taskId')::uuid END
+		FROM notifications n
+		WHERE n.user_id = $%d AND n.read_at IS NULL AND n.archived_at IS NULL AND n.data->>'taskId' <> '')`, n)
 }
 
 // What Filters.Sort may say.
@@ -337,6 +351,10 @@ func filterWhere(orgID uuid.UUID, f Filters) ([]string, []any) {
 	}
 	if f.LabelID != nil {
 		add("EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $%d)", *f.LabelID)
+	}
+	if f.Updated && f.Viewer != nil {
+		args = append(args, *f.Viewer)
+		where = append(where, unreadBy(len(args)))
 	}
 	if f.Mine != nil {
 		args = append(args, *f.Mine)
@@ -1423,8 +1441,12 @@ func (s *Service) UpdateTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 		}
 	}
 	if what := describeChanges(changed, after); what != "" {
-		s.notifyInvolved(ctx, orgID, id, "task.updated",
-			s.personName(ctx, actorID)+" updated "+after.Title, what, except...)
+		actor := s.personName(ctx, actorID)
+		data := map[string]any{"actorId": actorID.String(), "actorName": actor, "fields": changedFields(changed)}
+		if changed["status"] {
+			data["status"] = after.Status
+		}
+		s.notifyInvolved(ctx, orgID, id, "task.updated", actor+" updated "+after.Title, what, data, except...)
 	}
 	return after, nil
 }
@@ -1697,7 +1719,7 @@ func (s *Service) notifyCommentMentions(ctx context.Context, orgID, taskID uuid.
 		told = append(told, p.id)
 		if err := s.notifier.Notify(ctx, orgID, p.id, "task.mention",
 			p.author+" mentioned you on "+p.task, richtext.PlainMarkdown(c.Content),
-			map[string]any{"taskId": taskID.String(), "commentId": c.ID.String()}); err != nil {
+			taskData(taskID, map[string]any{"commentId": c.ID.String(), "actorId": c.UserID.String(), "actorName": p.author})); err != nil {
 			s.logger.Warn().Err(err).Msg("comment mention notification failed")
 		}
 	}
@@ -2024,7 +2046,7 @@ func (s *Service) NotifyAddedToTask(ctx context.Context, orgID, taskID, userID, 
 	if err := s.notifier.Notify(ctx, orgID, userID, "task.added",
 		"You were added to "+taskTitle,
 		actorName+" added you to "+taskTitle,
-		map[string]any{"taskId": taskID.String()}); err != nil {
+		taskData(taskID, map[string]any{"actorId": actorID.String(), "actorName": actorName})); err != nil {
 		s.logger.Warn().Err(err).Msg("task add notification failed")
 	}
 }
