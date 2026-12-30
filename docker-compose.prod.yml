@@ -150,6 +150,11 @@ services:
         redis:
           address: "redis:6379"
           password: "${REDIS_PASSWORD}"
+        prometheus_port: ${TEAMUP_MONITOR_URL:+6789}
+    # prometheus_port, the last line above: LiveKit's Prometheus metrics on
+    # 6789, for the collector (service monitor below) over the compose network
+    # only, when monitoring is on (TEAMUP_MONITOR_URL in .env). Off, it is
+    # empty, which LiveKit reads as no metrics port, as before.
     # 7880, the API and signalling port, is reached only through nginx.
     ports:
       - "7881:7881"
@@ -344,6 +349,12 @@ services:
       # For the status page; a separate recording server has its own address.
       TEAMUP_RECORDER_HEALTH_URL: ${TEAMUP_RECORDER_HEALTH_URL:-http://livekit-egress:9090/}
       TEAMUP_PORT: "8080"
+      # /metrics listens on loopback inside the container, so nothing else can
+      # read it, unless monitoring is on (TEAMUP_MONITOR_URL in .env): then on
+      # the compose network too, for the collector (service monitor below). It
+      # is never published, and nginx refuses /metrics. Empty means the app's
+      # own default, 127.0.0.1:9091.
+      TEAMUP_METRICS_ADDR: ${TEAMUP_METRICS_ADDR:-${TEAMUP_MONITOR_URL:+0.0.0.0:9091}}
       TEAMUP_ENV: production
       TEAMUP_LOG_LEVEL: info
       # Addresses on private networks the server may reach on an administrator's
@@ -428,11 +439,99 @@ services:
           cpus: '0.1'
           memory: 64M
 
+  # Monitoring (docs/MONITORING.md). Off unless .env names an OpenObserve with
+  # TEAMUP_MONITOR_URL: both services are in the compose profile "monitoring",
+  # which scripts/deploy.sh turns on only then, so a server without it runs
+  # exactly what it ran before.
+  #
+  # The collector never holds the Docker socket. This proxy does, read only,
+  # and answers only the read-only calls that reading container logs needs
+  # (list, inspect, logs, events); anything else, and every POST, is refused.
+  monitor-docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CONTAINERS: "1"
+      EVENTS: "1"
+      VERSION: "1"
+      PING: "1"
+      POST: "0"
+      LOG_LEVEL: warning
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+          pids: 64
+
+  # Vector: ships this server's logs, the app's and LiveKit's metrics, the
+  # machine's CPU, memory, disk and network, and the status page as a visitor
+  # sees it, to OpenObserve. monitoring/collector/ holds its configuration.
+  # Its memory is capped, and what it cannot send waits in a capped buffer on
+  # disk, so OpenObserve being away never costs the app anything.
+  monitor:
+    image: timberio/vector:0.64.0-alpine@sha256:27d3b143120b514d456d5bb0efbce544971321cbefe158c57995506fe45608c7
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    # logs-off.yaml in place of logs-on.yaml when TEAMUP_MONITOR_LOGS=off:
+    # metrics and health only, for a customer whose logs stay on their server.
+    command:
+      - --config
+      - /etc/vector/vector.yaml
+      - --config
+      - /etc/vector/logs-${TEAMUP_MONITOR_LOGS:-on}.yaml
+    environment:
+      TEAMUP_MONITOR_URL: ${TEAMUP_MONITOR_URL:-}
+      TEAMUP_MONITOR_ORG: ${TEAMUP_MONITOR_ORG:-}
+      TEAMUP_MONITOR_USER: ${TEAMUP_MONITOR_USER:-}
+      TEAMUP_MONITOR_TOKEN: ${TEAMUP_MONITOR_TOKEN:-}
+      TEAMUP_MONITOR_COMPANY: ${TEAMUP_MONITOR_COMPANY:-}
+      TEAMUP_MONITOR_HOST: ${TEAMUP_MONITOR_HOST:-${TEAMUP_DOMAIN}}
+      TEAMUP_MONITOR_REDACT: ${TEAMUP_MONITOR_REDACT:-off}
+      TEAMUP_MONITOR_PROJECT: ${COMPOSE_PROJECT_NAME}
+      TEAMUP_MONITOR_STATUS_URL: ${TEAMUP_MONITOR_STATUS_URL:-https://${TEAMUP_DOMAIN}/api/status}
+      TEAMUP_MONITOR_STATUS_WGET_FLAGS: ${TEAMUP_MONITOR_STATUS_WGET_FLAGS:-}
+      # Only for a trial monitoring server with a self-signed certificate.
+      TEAMUP_MONITOR_TLS_VERIFY: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+      # The host's own /proc and /sys, for the machine's numbers.
+      PROCFS_ROOT: /host/proc
+      SYSFS_ROOT: /host/sys
+      VECTOR_THREADS: "1"
+      VECTOR_LOG: warn
+      # The configuration names the OpenObserve address and credentials as
+      # ${TEAMUP_MONITOR_...}, which Vector fills in only with this.
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
+    volumes:
+      - ./monitoring/collector:/etc/vector:ro
+      - monitor-data:/var/lib/vector
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    tmpfs: [/tmp]
+    depends_on:
+      - monitor-docker-proxy
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+          pids: 128
+        reservations:
+          cpus: '0.05'
+          memory: 64M
+
 volumes:
   postgres-data:
   redis-data:
   minio-data:
   egress-tmp:
+  monitor-data:
 
 # Put into the container by Compose from .env when it creates it, so the
 # password still lives in .env alone. A password made as docs/DEPLOYMENT.md

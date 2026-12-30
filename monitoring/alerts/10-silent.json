@@ -1,0 +1,28 @@
+{
+  "name": "teamup-silent",
+  "description": "The server stopped reporting: nothing has arrived from this TeamUp server for 10 minutes; it, its network or its collector is down (for up to a week).",
+  "stream_type": "metrics",
+  "stream_name": "host_load1",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "max by (host) (max_over_time(host_load1[7d])) * 0 + 1 unless max by (host) (max_over_time(host_load1[10m]))",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">",
+      "value": 0
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 30
+  },
+  "row_template": "{host}: no data for 10 minutes",
+  "destinations": [],
+  "enabled": true
+}

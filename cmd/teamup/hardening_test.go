@@ -111,6 +111,19 @@ func TestServerConfigAcceptsAMetricsAddress(t *testing.T) {
 	}
 }
 
+// docker-compose.prod.yml passes TEAMUP_METRICS_ADDR empty when monitoring is
+// off, so empty must mean the loopback default: nothing on the compose
+// network can then read /metrics, exactly as before the monitoring kit.
+func TestAnEmptyMetricsAddressKeepsTheLoopbackDefault(t *testing.T) {
+	cfg, err := configFromEnv(t, map[string]string{"TEAMUP_METRICS_ADDR": ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MetricsAddr != "127.0.0.1:9091" {
+		t.Errorf("an empty TEAMUP_METRICS_ADDR gave %q, want 127.0.0.1:9091", cfg.MetricsAddr)
+	}
+}
+
 // Section 5, criterion 4: an unknown TEAMUP_ENV lists the accepted values.
 func TestAnUnknownEnvironmentListsTheAcceptedValues(t *testing.T) {
 	cfg := validServerConfig(t)

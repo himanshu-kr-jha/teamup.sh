@@ -1,0 +1,107 @@
+# The monitoring server: one OpenObserve for every company TeamUp looks after,
+# behind nginx with a Let's Encrypt certificate. docs/MONITORING.md walks
+# through it; monitoring/server/setup.sh does the first start.
+#
+# Everything is configured from .env beside this file (.env.example lists it).
+# Images are pinned by digest as well as tag, like docker-compose.prod.yml.
+#
+# Only nginx is published. OpenObserve's own port stays on the compose network.
+
+services:
+  openobserve:
+    # A strong root password is required: with a weak one v1.3.0 stops at start
+    # with "backend job init failed: channel closed".
+    image: openobserve/openobserve:v1.3.0@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ZO_ROOT_USER_EMAIL: ${OO_ROOT_EMAIL:?set OO_ROOT_EMAIL in .env}
+      ZO_ROOT_USER_PASSWORD: ${OO_ROOT_PASSWORD:?set OO_ROOT_PASSWORD in .env}
+      ZO_WEB_URL: https://${OO_DOMAIN:?set OO_DOMAIN in .env}
+      ZO_DATA_DIR: /data
+      # Data lives in the bucket; /data holds the newest few minutes, the
+      # metadata (SQLite) and a cache. "disk" keeps everything on /data, for a
+      # trial without a bucket.
+      ZO_LOCAL_MODE_STORAGE: ${OO_STORAGE:-s3}
+      ZO_S3_PROVIDER: ${OO_S3_PROVIDER:-aws}
+      ZO_S3_BUCKET_NAME: ${OO_S3_BUCKET:-}
+      ZO_S3_REGION_NAME: ${OO_S3_REGION:-}
+      # Empty on EC2 with the instance role of s3-policy.json, which needs no
+      # key on the server. Set for Lightsail or any other S3.
+      ZO_S3_ACCESS_KEY: ${OO_S3_ACCESS_KEY:-}
+      ZO_S3_SECRET_KEY: ${OO_S3_SECRET_KEY:-}
+      ZO_S3_SERVER_URL: ${OO_S3_SERVER_URL:-}
+      # Logs kept 90 days, metrics a year (docs/MONITORING.md, "Retention").
+      ZO_COMPACT_DATA_RETENTION_DAYS: ${OO_RETENTION:-90,metrics:365}
+      # Alerts by email go through this server. Without it, only the TeamUp
+      # channel (a feed) is told.
+      ZO_SMTP_ENABLED: ${OO_SMTP_ENABLED:-false}
+      ZO_SMTP_HOST: ${OO_SMTP_HOST:-}
+      ZO_SMTP_PORT: ${OO_SMTP_PORT:-587}
+      ZO_SMTP_USER_NAME: ${OO_SMTP_USER:-}
+      ZO_SMTP_PASSWORD: ${OO_SMTP_PASSWORD:-}
+      ZO_SMTP_FROM_EMAIL: ${OO_SMTP_FROM:-}
+      ZO_SMTP_ENCRYPTION: ${OO_SMTP_ENCRYPTION:-auto}
+      # Nothing about these customers goes to OpenObserve's makers.
+      # Alerts may post only to public addresses. A TeamUp server reached at a
+      # private address (the same VPC) is named here, comma separated.
+      ZO_SSRF_ALLOWED_HOSTS: ${OO_SSRF_ALLOWED_HOSTS:-}
+      ZO_TELEMETRY: "false"
+      ZO_USAGE_REPORTING_ENABLED: "false"
+      # Of the machine's memory, which OpenObserve reads rather than the limit
+      # below: 60% of 2 GB stays inside that limit, with room for queries.
+      ZO_MEMORY_BUDGET_PERCENT: ${OO_MEMORY_BUDGET_PERCENT:-60}
+    volumes:
+      - oo-data:/data
+    # The image has no shell and no HTTP client, so no healthcheck: setup.sh
+    # and docs/MONITORING.md check /healthz through nginx instead.
+    deploy:
+      resources:
+        limits:
+          # A 2 GB machine: about 1.4 GB here, the rest for nginx and the OS.
+          memory: ${OO_MEMORY_LIMIT:-1400M}
+          pids: 1024
+
+  nginx:
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # Reads its certificate again every six hours, so a renewal by the certbot
+    # service below is picked up without anybody restarting anything.
+    # Through the image's own entrypoint, which fills in the template below.
+    entrypoint: ["/bin/sh", "-c", "while :; do sleep 6h; nginx -s reload; done & exec /docker-entrypoint.sh nginx -g 'daemon off;'"]
+    environment:
+      OO_DOMAIN: ${OO_DOMAIN}
+    ports:
+      - "${OO_HTTP_PORT:-80}:80"
+      - "${OO_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./letsencrypt:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    depends_on:
+      - openobserve
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          pids: 128
+
+  # Renews the certificate twice a day when it is due (setup.sh gets the first).
+  certbot:
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    volumes:
+      - ./letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          pids: 64
+
+volumes:
+  oo-data:
+  certbot-www:

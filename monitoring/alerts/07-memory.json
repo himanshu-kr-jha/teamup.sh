@@ -1,0 +1,28 @@
+{
+  "name": "teamup-memory",
+  "description": "Memory is over 90% used: the server has used more than 90% of its memory for 5 minutes.",
+  "stream_type": "metrics",
+  "stream_name": "host_memory_available_bytes",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "max by (host) (1 - max_over_time(host_memory_available_bytes[5m]) / host_memory_total_bytes)",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">",
+      "value": 0.9
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 30
+  },
+  "row_template": "{host}: {value} of memory used (1 is all)",
+  "destinations": [],
+  "enabled": true
+}

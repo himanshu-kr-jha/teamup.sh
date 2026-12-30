@@ -1,0 +1,28 @@
+{
+  "name": "teamup-backup-missed",
+  "description": "No good backup in over a day: the last backup that finished without a problem is more than 26 hours old, or there has never been one.",
+  "stream_type": "metrics",
+  "stream_name": "teamup_backup_last_success_timestamp_seconds",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "time() - max by (host) (max_over_time(teamup_backup_last_success_timestamp_seconds[1h]))",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">",
+      "value": 93600
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 360
+  },
+  "row_template": "{host}: last good backup {value} seconds ago",
+  "destinations": [],
+  "enabled": true
+}

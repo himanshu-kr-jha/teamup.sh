@@ -1,0 +1,28 @@
+{
+  "name": "teamup-disk-filling",
+  "description": "The disk fills within 3 days: at the pace of the last 6 hours the server's disk is full within 3 days.",
+  "stream_type": "metrics",
+  "stream_name": "host_filesystem_free_bytes",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "max by (host) (predict_linear(host_filesystem_free_bytes{mountpoint=\"/\"}[6h], 3 * 86400)) and max by (host) (host_filesystem_used_ratio{mountpoint=\"/\"}) > 0.5",
+    "promql_condition": {
+      "column": "value",
+      "operator": "<",
+      "value": 0
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 360
+  },
+  "row_template": "{host}: the disk fills within 3 days",
+  "destinations": [],
+  "enabled": true
+}

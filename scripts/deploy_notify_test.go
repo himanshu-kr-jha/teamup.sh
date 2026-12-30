@@ -71,6 +71,11 @@ func writeExec(t *testing.T, path, body string) {
 // A fake sudo that answers deploy.sh's docker commands from FAKE_* variables
 // and does nothing for anything else (rsync, sed -i, rm, certbot).
 const fakeSudo = `#!/bin/bash
+# sudo env NAME=value ... docker: the settings are kept, as sudo env does.
+if [ "$1" = env ]; then
+  shift
+  while [ "${1#*=}" != "$1" ]; do export "$1"; shift; done
+fi
 [ "$1" = docker ] || exit 0
 shift
 state="$FAKE_STATE"
@@ -78,6 +83,11 @@ case "$1" in
   pull) [ "${FAKE_PULL:-ok}" = ok ]; exit $? ;;
   compose)
     shift
+    echo "compose $* [profiles=${COMPOSE_PROFILES:-}]" >> "$state/compose.log"
+    if [ "$1" = ps ] && [ "$2" = -aq ]; then
+      [ -n "$FAKE_MONITOR_RUNNING" ] && echo 0123abcd
+      exit 0
+    fi
     case "$1" in
       exec)
         if [ "$3" = postgres ]; then
@@ -133,21 +143,23 @@ type serverRun struct {
 }
 
 type serverOpts struct {
-	feed       *fakeFeed
-	noNotify   bool // nothing set up on the server
-	calls      string
-	healthy    string
-	tick       string
-	wait       string
-	rollback   string
-	previous   string
-	missingDir bool
-	feedURL    string
-	booked     bool   // run by the server's timer: no laptop to check the site
-	siteCode   string // what the site answers to the server's own check
-	domain     string // TEAMUP_DOMAIN in the server's .env
-	symlink    bool   // the report command is a symlink to the real one
-	badDir     bool   // the report command's directory is a symlink
+	feed           *fakeFeed
+	noNotify       bool // nothing set up on the server
+	calls          string
+	healthy        string
+	tick           string
+	wait           string
+	rollback       string
+	previous       string
+	missingDir     bool
+	feedURL        string
+	booked         bool   // run by the server's timer: no laptop to check the site
+	siteCode       string // what the site answers to the server's own check
+	domain         string // TEAMUP_DOMAIN in the server's .env
+	symlink        bool   // the report command is a symlink to the real one
+	badDir         bool   // the report command's directory is a symlink
+	envExtra       string // more lines for the server's .env
+	monitorRunning bool   // a collector is left running from before
 }
 
 // runRemote runs the server side of a deploy and returns its exit code.
@@ -171,7 +183,7 @@ func runRemote(t *testing.T, o serverOpts) (int, serverRun) {
 	writeExec(t, filepath.Join(bin, "sleep"), "#!/bin/sh\nexit 0\n")
 	writeExec(t, filepath.Join(bin, "date"), fakeDate)
 	writeExec(t, filepath.Join(bin, "curl"), fakeServerCurl)
-	envText := "TEAMUP_IMAGE=teamup:old\n"
+	envText := "TEAMUP_IMAGE=teamup:old\n" + o.envExtra
 	if o.domain != "" {
 		envText += "TEAMUP_DOMAIN=" + o.domain + "\n"
 	}
@@ -256,6 +268,7 @@ func runRemote(t *testing.T, o serverOpts) (int, serverRun) {
 		"TEAMUP_DEPLOY_TMPDIR=" + tmpd,
 		"TEAMUP_DEPLOY_NOTIFY_BIN=" + notifyBin,
 		"FAKE_SITE_CODE=" + o.siteCode,
+		"FAKE_MONITOR_RUNNING=" + map[bool]string{true: "1"}[o.monitorRunning],
 		"REAL_CURL=" + realTool(t, "curl"),
 		"TMPDIR=" + work,
 	}

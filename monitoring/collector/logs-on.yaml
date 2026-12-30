@@ -1,0 +1,114 @@
+# Logs: every container of this TeamUp stack, loaded beside vector.yaml when
+# TEAMUP_MONITOR_LOGS is "on". With "off", logs-off.yaml is loaded instead and
+# nothing here exists, so no log line can leave the server.
+
+sources:
+  # Through the read-only Docker API proxy (service monitor-docker-proxy), so
+  # the collector never holds the Docker socket itself.
+  containers:
+    type: docker_logs
+    docker_host: http://monitor-docker-proxy:2375
+    include_labels:
+      - "com.docker.compose.project=${TEAMUP_MONITOR_PROJECT}"
+    # Lines the collector itself writes are its own business and would feed
+    # back into it when OpenObserve is away.
+    exclude_containers:
+      - "${TEAMUP_MONITOR_PROJECT}-monitor-"
+
+transforms:
+  log_lines:
+    type: remap
+    inputs: [containers]
+    source: |
+      service = .label."com.docker.compose.service" || .container_name || "unknown"
+      raw = to_string(.message) ?? ""
+
+      # Emails and IP addresses taken out before the line is parsed, so they
+      # are gone from every field at once. IPv6 only in its full eight-group
+      # form or with "::", so a time such as 10:00:00 is left alone.
+      if (get_env_var("TEAMUP_MONITOR_REDACT") ?? "off") == "on" {
+        raw = redact(raw, filters: [
+          r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}',
+          r'\b(?:\d{1,3}\.){3}\d{1,3}\b',
+          r'\b(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}\b',
+          r'\b(?:[0-9A-Fa-f]{1,4}:){1,6}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?'
+        ], redactor: {"type": "text", "replacement": "[redacted]"})
+      }
+
+      # When Docker received the line.
+      at = now()
+      if is_timestamp(.timestamp) { at = timestamp!(.timestamp) } else if is_string(.timestamp) { at = parse_timestamp(string!(.timestamp), "%+") ?? now() }
+      out = {
+        "_timestamp": to_unix_timestamp(at, unit: "microseconds"),
+        "company": get_env_var("TEAMUP_MONITOR_COMPANY") ?? "unknown",
+        "host": get_env_var("TEAMUP_MONITOR_HOST") ?? "unknown",
+        "service": service,
+        "container": .container_name,
+        "stream": .stream
+      }
+
+      # The app, LiveKit and the recorder write JSON lines; keep their fields.
+      parsed, err = parse_json(raw)
+      if err == null && is_object(parsed) {
+        fields = object!(parsed)
+        # zerolog's own time (Unix ms) duplicates _timestamp.
+        del(fields.time)
+        out = merge(fields, out)
+        if !exists(out.message) && exists(fields.msg) { out.message = fields.msg }
+      } else {
+        out.message = raw
+        # nginx's access lines: method, path, status and its request id, the
+        # same id the app logs as correlation_id.
+        access, aerr = parse_regex(raw, r'^(?P<ip>\S+) \S+ \S+ \[[^\]]+\] "(?P<method>[A-Z]+) (?P<path>\S+) [^"]*" (?P<status>\d{3}) (?P<bytes>\d+)(?:.*rid=(?P<rid>\w+))?')
+        if aerr == null {
+          out.method = access.method
+          out.path = access.path
+          out.status = to_int(access.status) ?? null
+          if access.ip != null { out.ip = access.ip }
+          if access.rid != null { out.correlation_id = access.rid }
+        }
+      }
+
+      # One level field for every service, so "level:error" finds them all.
+      lvl = downcase(to_string(out.level) ?? "")
+      if lvl == "" {
+        if match(raw, r'(?i)\b(fatal|panic)\b') { lvl = "fatal" } else if match(raw, r'(?i)\berror\b') { lvl = "error" } else if match(raw, r'(?i)\bwarn(ing)?\b') { lvl = "warn" } else if is_integer(out.status) && int!(out.status) >= 500 { lvl = "error" } else { lvl = "info" }
+      }
+      if lvl == "warning" { lvl = "warn" }
+      out.level = lvl
+      # The fields the Logs dashboard searches are on every line, empty when a
+      # line has none, so a search never fails on a field no line has had yet.
+      out.correlation_id = to_string(out.correlation_id) ?? ""
+      out.user_id = to_string(out.user_id) ?? ""
+      out.method = to_string(out.method) ?? ""
+      out.path = to_string(out.path) ?? ""
+      out.message = to_string(out.message) ?? ""
+      . = out
+
+sinks:
+  openobserve_logs:
+    type: http
+    inputs: [log_lines]
+    uri: "${TEAMUP_MONITOR_URL}/api/${TEAMUP_MONITOR_ORG}/logs/_json"
+    method: post
+    auth:
+      strategy: basic
+      user: "${TEAMUP_MONITOR_USER}"
+      password: "${TEAMUP_MONITOR_TOKEN}"
+    compression: gzip
+    tls:
+      verify_certificate: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+      verify_hostname: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+    encoding:
+      codec: json
+    healthcheck:
+      enabled: false
+    batch:
+      max_bytes: 2000000
+      timeout_secs: 5
+    request:
+      retry_max_duration_secs: 300
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest

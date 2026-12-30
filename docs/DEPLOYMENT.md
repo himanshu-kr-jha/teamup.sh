@@ -705,6 +705,11 @@ Call recording with the role has not been verified.
 LiveKit Egress uploads recordings with the key the app hands it, and with an empty one it is left to find credentials of its own, which has not been tested.
 Keep a key on a server that records; recording is off unless `TEAMUP_RECORDING_ENABLED` is set.
 
+## Monitoring
+
+Logs, metrics, health and alerts for every company's server, sent to one self-hosted OpenObserve, are ready to switch on and off by default.
+[MONITORING.md](MONITORING.md) has the day-one steps.
+
 ## Security checklist
 
 Each item here is true of this code, and most were checked against the running stack.
@@ -716,6 +721,7 @@ Each item here is true of this code, and most were checked against the running s
       It is served on its own address, `TEAMUP_METRICS_ADDR`, which is `127.0.0.1:9091` inside the container and so reachable by nobody.
       The shipped `nginx.conf` also answers 404 for `/metrics` and for the readiness endpoints, which name internal hosts and the version, and the app's own port is not published.
       To scrape it, run Prometheus on the compose network, set `TEAMUP_METRICS_ADDR=0.0.0.0:9091` for the `teamup` service, and use `http://teamup:9091/metrics`.
+      The monitoring kit ([MONITORING.md](MONITORING.md)) does exactly that when `TEAMUP_MONITOR_URL` is set, with no port published.
 - [ ] **Use password sign-in.**
       Sign-in through Google, Microsoft or a custom provider was removed until single sign-on is rebuilt, so there is nothing to configure and the login page offers passwords only.
 - [ ] **Know how login is rate limited.**

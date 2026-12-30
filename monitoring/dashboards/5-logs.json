@@ -1,0 +1,555 @@
+{
+  "version": 8,
+  "title": "TeamUp: Logs",
+  "description": "Find a request by its id, everything one person did, or any text, across every service.",
+  "role": "",
+  "owner": "",
+  "defaultDatetimeDuration": {
+    "type": "relative",
+    "relativeTimePeriod": "6h",
+    "startTime": 0,
+    "endTime": 0
+  },
+  "variables": {
+    "list": [
+      {
+        "type": "textbox",
+        "name": "request_id",
+        "label": "Request id",
+        "value": ""
+      },
+      {
+        "type": "textbox",
+        "name": "user",
+        "label": "Person (user id)",
+        "value": ""
+      },
+      {
+        "type": "textbox",
+        "name": "text",
+        "label": "Text",
+        "value": ""
+      }
+    ],
+    "showDynamicFilters": false
+  },
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID42",
+          "type": "bar",
+          "title": "Errors per service",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp) AS t, service, count(*) AS errors FROM \"logs\" WHERE level IN ('error', 'fatal') GROUP BY t, service ORDER BY t",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "logs",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "t",
+                    "alias": "t",
+                    "column": "t",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "errors",
+                    "alias": "errors",
+                    "column": "errors",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "z": [],
+                "breakdown": [
+                  {
+                    "label": "service",
+                    "alias": "service",
+                    "column": "service",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 96,
+            "h": 18,
+            "i": 42
+          }
+        },
+        {
+          "id": "Panel_ID43",
+          "type": "area-stacked",
+          "title": "Lines per service",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp) AS t, service, count(*) AS lines FROM \"logs\" GROUP BY t, service ORDER BY t",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "logs",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "t",
+                    "alias": "t",
+                    "column": "t",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "lines",
+                    "alias": "lines",
+                    "column": "lines",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "z": [],
+                "breakdown": [
+                  {
+                    "label": "service",
+                    "alias": "service",
+                    "column": "service",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 96,
+            "h": 18,
+            "i": 43
+          }
+        },
+        {
+          "id": "Panel_ID44",
+          "type": "table",
+          "title": "Search: request id, person or text (the boxes above)",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp, service, level, correlation_id, user_id, method, path, status, message FROM \"logs\" WHERE ('${request_id}' = '' OR correlation_id = '${request_id}') AND ('${user}' = '' OR user_id = '${user}') AND ('${text}' = '' OR str_match_ignore_case(message, '${text}')) ORDER BY _timestamp DESC LIMIT 200",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "logs",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "_timestamp",
+                    "alias": "_timestamp",
+                    "column": "_timestamp",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "service",
+                    "alias": "service",
+                    "column": "service",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "level",
+                    "alias": "level",
+                    "column": "level",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "correlation_id",
+                    "alias": "correlation_id",
+                    "column": "correlation_id",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "user_id",
+                    "alias": "user_id",
+                    "column": "user_id",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "method",
+                    "alias": "method",
+                    "column": "method",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "path",
+                    "alias": "path",
+                    "column": "path",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "status",
+                    "alias": "status",
+                    "column": "status",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "message",
+                    "alias": "message",
+                    "column": "message",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 18,
+            "w": 192,
+            "h": 22,
+            "i": 44
+          }
+        },
+        {
+          "id": "Panel_ID45",
+          "type": "table",
+          "title": "Latest errors",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp, service, correlation_id, path, status, message FROM \"logs\" WHERE level IN ('error', 'fatal') ORDER BY _timestamp DESC LIMIT 100",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "logs",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "_timestamp",
+                    "alias": "_timestamp",
+                    "column": "_timestamp",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "service",
+                    "alias": "service",
+                    "column": "service",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "correlation_id",
+                    "alias": "correlation_id",
+                    "column": "correlation_id",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "path",
+                    "alias": "path",
+                    "column": "path",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "status",
+                    "alias": "status",
+                    "column": "status",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "message",
+                    "alias": "message",
+                    "column": "message",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 40,
+            "w": 96,
+            "h": 22,
+            "i": 45
+          }
+        },
+        {
+          "id": "Panel_ID46",
+          "type": "table",
+          "title": "Most frequent errors",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service, message, count(*) AS times FROM \"logs\" WHERE level IN ('error', 'fatal') GROUP BY service, message ORDER BY times DESC LIMIT 50",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "logs",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "service",
+                    "alias": "service",
+                    "column": "service",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "message",
+                    "alias": "message",
+                    "column": "message",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "times",
+                    "alias": "times",
+                    "column": "times",
+                    "color": null,
+                    "aggregationFunction": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 40,
+            "w": 96,
+            "h": 22,
+            "i": 46
+          }
+        }
+      ]
+    }
+  ]
+}
