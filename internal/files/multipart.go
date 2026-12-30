@@ -306,6 +306,13 @@ func (s *Service) loadUpload(ctx context.Context, action string, orgID, userID, 
 		}
 		return &up, nil
 	}
+	// A mail import's file is the uploader's alone, whatever its key says.
+	if up.Category == MailImportCategory {
+		if err := s.requireOrgMember(ctx, up.OrgID, userID); err != nil {
+			return nil, err
+		}
+		return &up, nil
+	}
 	if err := s.authorizeObject(ctx, action, up.OrgID.String(), userID.String(), up.ObjectKey); err != nil {
 		return nil, err
 	}
@@ -451,6 +458,9 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 	// than an attachment.
 	if up.Category == DriveCategory {
 		return nil, apperrors.New(apperrors.CodeForbidden, "a Drive upload is finished by Drive")
+	}
+	if up.Category == MailImportCategory {
+		return nil, apperrors.New(apperrors.CodeForbidden, "a mail import's file is finished by the mail import")
 	}
 	size, err := s.assemble(ctx, up)
 	if err != nil {
@@ -615,9 +625,9 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 	}
 	rows, err := s.db.Query(ctx, `
 		DELETE FROM multipart_uploads
-		WHERE created_at < NOW() - $1::interval
-		RETURNING object_key, storage_upload_id, completed_at IS NULL
-	`, olderThan.String())
+		WHERE created_at < NOW() - (CASE WHEN category = $2 THEN $3 ELSE $1 END)::interval
+		RETURNING object_key, storage_upload_id, completed_at IS NULL, category
+	`, olderThan.String(), MailImportCategory, max(olderThan, MailImportKept).String())
 	if err != nil {
 		return 0, fmt.Errorf("sweep abandoned multipart uploads: %w", err)
 	}
@@ -626,11 +636,12 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 	type leftover struct {
 		objectKey, uploadID string
 		unfinished          bool
+		category            string
 	}
 	var found []leftover
 	for rows.Next() {
 		var l leftover
-		if err := rows.Scan(&l.objectKey, &l.uploadID, &l.unfinished); err != nil {
+		if err := rows.Scan(&l.objectKey, &l.uploadID, &l.unfinished, &l.category); err != nil {
 			return 0, fmt.Errorf("scan abandoned multipart upload: %w", err)
 		}
 		found = append(found, l)
@@ -644,6 +655,10 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 		// attachment row and must not be touched.
 		if l.unfinished {
 			s.abortQuietly(ctx, l.objectKey, l.uploadID)
+		} else if l.category == MailImportCategory {
+			// Except a mail import's file nobody started an import with:
+			// it is a copy of mail outside the engine, and goes.
+			s.removeObject(ctx, l.objectKey)
 		}
 	}
 	return len(found), nil

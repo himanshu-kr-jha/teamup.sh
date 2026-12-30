@@ -244,6 +244,13 @@ func roleOf(l *imap.ListData) string {
 			name = name[len(prefix):]
 		}
 	}
+	return usualRole(name)
+}
+
+// usualRole is the role a folder's usual name says, or "": the names IMAP
+// servers, mail apps and their exports give Sent, Drafts, Archive, Trash
+// and Junk.
+func usualRole(name string) string {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "sent", "sent items", "sent messages", "sent mail":
 		return "sent"

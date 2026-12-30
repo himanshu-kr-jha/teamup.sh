@@ -23,10 +23,15 @@ type message struct {
 	keywords   []string
 	// folder is the source folder's name, and targets the engine's folders
 	// it goes into.
-	folder  string
+	folder string
+	// cursor is the source folder's row in mail_import_folders when it is
+	// not named folder (a file's entries, named by their kind).
+	cursor  string
 	targets []string
-	// uid is its place in the source folder's cursor.
-	uid uint32
+	// uid is its place in the source folder's cursor, and offset its place
+	// in a file's (an mbox's byte offset after it, an entry count).
+	uid    uint32
+	offset int64
 	// subject is for the problem list, when the message is not written.
 	subject string
 	// unreadable is a message the source would not give, listed as such.
@@ -253,8 +258,9 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4
-		WHERE import_id = $1 AND source_name = $2`, r.id, m.folder, int64(m.uid), written); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4,
+			file_offset = CASE WHEN $5::bigint > 0 THEN $5::bigint ELSE file_offset END
+		WHERE import_id = $1 AND source_name = $2`, r.id, m.cursorName(), int64(m.uid), written, m.offset); err != nil {
 		return err
 	}
 	var state string
@@ -316,6 +322,7 @@ type run struct {
 	port       int
 	sealed     []byte
 	options    Options
+	uploadKey  string
 	lease      time.Time
 	failures   int
 	found      int
@@ -323,4 +330,12 @@ type run struct {
 	finishedAt *time.Time
 	// writtenThisRun counts what this run wrote, for the test hook.
 	writtenThisRun int
+}
+
+// cursorName is the message's source folder's row in mail_import_folders.
+func (m message) cursorName() string {
+	if m.cursor != "" {
+		return m.cursor
+	}
+	return m.folder
 }
