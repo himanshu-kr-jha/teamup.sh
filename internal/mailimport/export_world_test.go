@@ -283,9 +283,9 @@ func unzip(t *testing.T, data []byte) map[string][]byte {
 	return out
 }
 
-// mboxMessage is one message of an mbox: where its From line starts and its
-// bytes with the quoting undone.
-type mboxMessage struct {
+// exportedMessage is one message of an exported mbox: where its From line
+// starts and its bytes with the quoting undone.
+type exportedMessage struct {
 	Offset int64
 	Raw    []byte
 }
@@ -294,15 +294,15 @@ type mboxMessage struct {
 // quoting the way a reader does: a line "From " starts a message, a line of
 // ">"s then "From " loses one ">", and the blank line after each message
 // goes.
-func readMboxMessages(data []byte) []mboxMessage {
-	var out []mboxMessage
+func readMboxMessages(data []byte) []exportedMessage {
+	var out []exportedMessage
 	var cur []byte
 	var at int64
 	started := false
 	pos := int64(0)
 	flush := func() {
 		if started {
-			out = append(out, mboxMessage{Offset: at, Raw: bytes.TrimSuffix(cur, []byte("\n"))})
+			out = append(out, exportedMessage{Offset: at, Raw: bytes.TrimSuffix(cur, []byte("\n"))})
 		}
 	}
 	rest := data

@@ -1662,6 +1662,7 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
 - Other IMAP: folders with RFC 6154 attributes, or the usual names (INBOX, Sent, Sent Items, Drafts, Archive, Trash, Junk, Spam), map to roles; everything else becomes a folder under "Imported from <host>"; IMAP flags map to keywords.
   The same message in two folders (a provider that copies) becomes one message in both, through its key.
 - Files: a Takeout .mbox maps `X-Gmail-Labels` as Gmail's IMAP labels above (Inbox, Sent, Drafts, Archived, Starred, Opened and Unread for read state; Spam skipped; Trash when ticked), and the `X-Gmail-Labels` and `X-GM-THRID` headers are taken off before writing so the message matches what IMAP would have brought; any other .mbox becomes one folder named after the file under "Imported files", every message read (an mbox keeps no reliable flags); a .zip of .eml files becomes folders as its directories are named; a .zip made by TeamUp's own export (it carries `manifest.json`, see Export) is read with its manifest, so folders, flags and dates come back exactly.
+  In a file too, Junk and Spam are never brought and Trash only when ticked (owner decision 4): by each message's folders in a manifest, and by the names of the .mbox files and directories (the usual names, as for other IMAP) in a .zip without one.
 - Folders TeamUp makes are ordinary mailboxes of the account, so mail apps see them at once over IMAP.
   TeamUp's own screens list only the six standard folders in v1 (stage 3); stage 10 adds an "Other folders" group under them, listing every other folder of the account by name with its counts, read and moved out of like Archive, and not made, renamed or deleted in TeamUp (owner decision 3).
 
@@ -1682,6 +1683,10 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
 - An IMAP `UIDVALIDITY` that changes means the old cursor is worthless: that folder is read again from the start, and the keys keep it from duplicating.
 - Provider limits pause rather than fail:
   - Gmail: an import stops reading from one Google account at 2,400 MB in a rolling 24 hours (under the 2,500 MB, E-8, leaving room for the person's own phone), shows "Paused by Google's daily limit, continues at 14:05", and resumes then; Gmail's own "bandwidth exceeded" answer also pauses it for 24 hours.
+  - Gmail gives that answer at sign-in too, once the person's own devices used the limit up; it pauses the import the same way and is never shown as a refused app password, which only Google's `[AUTHENTICATIONFAILED]` (or an account that still needs an app password) is.
+    Any other refusal at sign-in, such as too many connections at once, is tried again with the backoff.
+  - The window is kept per Google account, so dots, a `+tag` and googlemail.com in a Gmail address name the same account.
+  - Every start signs in to the old server, so the start screen, counting included, allows 10 sign-ins an hour per person and 10 per old address, and each count that signs in is audited as `mail.import_counted`.
   - Microsoft: 4 requests at once at most per mailbox (E-14); a 429 waits for `Retry-After`, and ten throttled answers in a row pause the import for an hour.
   - Other IMAP: a dropped connection retries with backoff (30 seconds doubling to 30 minutes); 20 failures in a row with no message written in between fail the import with the last error, and Resume tries again.
   - Other IMAP: a server that goes silent for 5 minutes, in either direction, counts as a dropped connection (every read and write carries that deadline, so a slow copy that keeps moving is not cut short); the lease is not renewed past it.
@@ -1871,6 +1876,8 @@ CREATE TABLE mail_exports (
 ```
 
 - A file to import is staged with the existing resumable multipart upload of `internal/files` (PR #172), under a new category `mail_import` kept out of `allowedCategories`, at `mail-import/<org id>/<import id>/<name>`; it counts against nobody, and it is deleted when its import ends or 7 days after upload, whichever is first.
+  An upload still going, or finished and not yet taken by an import, is kept the same 7 days, not the 24 hours of other uploads; the import takes it in the same transaction that makes the import's row.
+  An import that failed after storage did not answer 20 times in a row keeps its file for Resume until those 7 days; one that failed because the file is not mail deletes it at once.
 - `mail_import_keys` and `mail_imports` rows go when the mailbox goes; the problems go 30 days after their import ends, by the daily sweep that also deletes expired exports and stored credentials.
 - No mail body, address, subject (except the 80 characters of a problem, as above) or Message-ID is stored by TeamUp, so ADR 0005 holds: the tables are facts about copies, not copies.
 
@@ -1882,14 +1889,14 @@ All under `/api/mail`, in a new `internal/mailimport` package that uses `interna
 | --- | --- | --- |
 | `GET /import/connections` | `mail.manage` | the organization's connections, never their secrets |
 | `POST /import/connections` | `mail.manage` | `{provider, label, key}` (Google: the JSON key file; Microsoft: `{tenantId, clientId, clientSecret}`); stored encrypted; audited `mail.import_connection_added` |
-| `POST /import/connections/:id/test` | `mail.manage` | `{address}`: signs in as that old address and lists its folders and size, or answers the error in words |
+| `POST /import/connections/:id/test` | `mail.manage` | `{address}`: signs in as that old address and lists its folders and size, or answers the error in words; audited `mail.import_connection_tested` with the old address |
 | `DELETE /import/connections/:id` | `mail.manage` | deletes the secret; running imports through it go to `needs_you`; audited |
-| `POST /imports` | the person, or `mail.manage` | `{mailboxId, source, ...}`: for `gmail_password` and `imap` the address, host, port and password; for a connection `connectionId` and `sourceAddress` (`mail.manage` only); for `file` the finished upload's id; `options`; answers the import with its estimate |
-| `POST /imports/bulk` | `mail.manage` | `{connectionId, people: [{userId, sourceAddress}], options}`: one import per person; the default match is the person's main address, then their old addresses, then their personal email, edited on the screen |
+| `POST /imports` | the person, or `mail.manage` | `{mailboxId, source, ...}`: for `gmail_password` and `imap` the address, host, port and password; for a connection `connectionId` and `sourceAddress` (`mail.manage` only; into the administrator's own mailbox only from one of their own addresses, their sign-in email or an address their mailbox has or had, since reading somebody else's mail needs `mail.access`, owner decision 8); for `file` the finished upload's id; `options`; answers the import with its estimate; 409 while a live import (queued, running, paused or needing somebody) copies the same old address from the same source into the same mailbox |
+| `POST /imports/bulk` | `mail.manage` | `{connectionId, people: [{userId, sourceAddress}], options}`: one import per person, all queued in one transaction or none (a person refused queues nobody); the default match is the person's main address, then their old addresses, then their personal email, edited on the screen; nobody is signed in to at the start, so each run counts its old mailbox first, and when that is more than the mailbox has room for the administrator who started it is notified (owner decision 7) |
 | `GET /imports` | the person; `mail.manage` sees all | the imports into the caller's mailbox; for `mail.manage` every import of the organization, with counts and state only |
 | `GET /imports/:id` | as above | the import, its folders and counts |
 | `GET /imports/:id/problems` | the mailbox's own person only | the problem list |
-| `POST /imports/:id/cancel`, `/resume`, `/catch-up` | whoever may see it | as named; Resume takes `{password}` when the old one failed |
+| `POST /imports/:id/cancel`, `/resume`, `/catch-up` | whoever may see it | as named; Resume takes `{password}` when the old one failed, or `{connectionId}` (`mail.manage`, a connection of the same provider) for a copy whose connection was removed |
 | `POST /imports/uploads`, `.../parts`, `.../complete` | the person | the resumable upload of a file, as Drive's large uploads |
 | `POST /exports` | the person for `own`; `mail.access` for `admin`; the owner for `all` | `{kind, mailboxIds, folders, reason}`; answers the queued export |
 | `GET /exports` | the requester | their exports, newest first |
@@ -1909,7 +1916,7 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 - **Organization, Mail, "Bring mail from Google or Microsoft"** (`mail.manage`):
   - Connections: add one with the guide above and Test; each shows when it was last checked.
   - "Copy mail for people": a table of the organization's people with mailboxes, each with an old address field filled by the default match and a tick; "Start for 12 people".
-  - The bulk progress: one row per person with their state and counts (never subjects), "Catch up all", "Cancel all".
+  - The bulk progress: one row per person with their state and counts (never subjects), "Resume all" (through the organization's connection of the same provider when a copy's own was removed), "Catch up all", "Cancel all".
   - The coming checklist, as above, with each step's tick or live check.
 - **Settings, Mail, "Download my mail"**: folders to include (all but Spam ticked), "Prepare download", then the ready file with its size, Download and Delete, and "Deleted on 3 January".
 - **Organization, Mail, "Export mailboxes"** (`mail.access`): people and boxes picker, reason, confirm with the sentence; the list of exports with state, size, Download, Delete; the owner sees "Export every mailbox" and the leaving checklist.
@@ -1926,7 +1933,8 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 - **The person is told** by a TeamUp notification when an administrator starts copying into their mailbox and when it ends; copying in shows them nothing new about anybody.
 - **Outbound connections**: a typed IMAP host is dialled through `internal/safedial`, which refuses private and loopback addresses unless `TEAMUP_OUTBOUND_ALLOW` lists them (tests use that), only over TLS (993 implicit, or 143 with STARTTLS required), with the certificate checked against the host name; a self-signed server is refused with words, not trusted.
   Google's and Microsoft's hosts are fixed in code.
-- **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1 (a zip bomb stops with "This file is not a mail archive TeamUp can read."); nothing in a file is executed or opened as anything but mail.
+- **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1, each entry and all of them together (a zip bomb stops with "This file is not a mail archive TeamUp can read."); a .zip's central directory at most 256 MB and 1,065,536 entries, read from its end record before it is parsed; `manifest.json` at most 64 MB (about 400,000 messages), decoded as a stream, with at most 64 folders and 32 keywords a message; at most 10,000 folders a file, their names without control characters, "." or "..";
+  a file past 1,000,000 messages stops with "This file holds more than 1,000,000 messages, the most TeamUp reads from one file; split it and upload the parts."; nothing in a file is executed or opened as anything but mail.
 - **Viruses**: as for arriving mail, ClamAV is not there yet (owner decision 3 of 20 December): imported attachments get the same download rules and warnings as every mail attachment; when ClamAV arrives, imports pass through it as delivery does.
 - **Imported mail never acts**: no forward, no automatic reply, no calendar intake (stage 7 reads only arrivals), no task or notification per message (IE-1, IE-5).
 - **Export of others** is audited access by another name: `mail.access`, a reason, the append-only trail, the owner's mailbox excluded, the file only to the requester, expiring; Make a task and the rest are not involved.

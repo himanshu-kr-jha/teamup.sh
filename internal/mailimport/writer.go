@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,12 +24,19 @@ type message struct {
 	keywords   []string
 	// folder is the source folder's name, and targets the engine's folders
 	// it goes into.
-	folder  string
+	folder string
+	// cursor is the source folder's row in mail_import_folders when it is
+	// not named folder (a file's entries, named by their kind).
+	cursor  string
 	targets []string
-	// uid is its place in the source folder's cursor.
-	uid uint32
+	// uid is its place in the source folder's cursor, and offset its place
+	// in a file's (an mbox's byte offset after it, an entry count).
+	uid    uint32
+	offset int64
 	// subject is for the problem list, when the message is not written.
 	subject string
+	// unreadable is a message the source would not give, listed as such.
+	unreadable bool
 }
 
 // outcome is what the writer did with a message.
@@ -57,12 +65,22 @@ var errAbandon = errors.New("mailimport: the run was abandoned")
 // errStopped when the import stopped meanwhile (the message recorded), and
 // any other error for something to try again.
 func (s *Service) write(ctx context.Context, r *run, m message) error {
+	if m.unreadable {
+		return s.commit(ctx, r, m, outUnreadable, "")
+	}
 	if m.raw == nil || m.size > MaxMessageBytes {
 		return s.commit(ctx, r, m, outTooLarge, "")
 	}
 	key := Key(m.raw)
+	// One run at a time writes a key into a mailbox: another run writing the
+	// same message waits here, then finds it written.
+	unlock, err := s.lockKey(ctx, r.mailboxID, key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	var emailID *string
-	err := s.db.QueryRow(ctx, `SELECT email_id FROM mail_import_keys WHERE mailbox_id = $1 AND key = $2`,
+	err = s.db.QueryRow(ctx, `SELECT email_id FROM mail_import_keys WHERE mailbox_id = $1 AND key = $2`,
 		r.mailboxID, key).Scan(&emailID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -90,6 +108,9 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 			return s.commit(ctx, r, m, outWritten, id)
 		}
 	}
+	if s.beforeEngine != nil {
+		s.beforeEngine(r.id)
+	}
 	id, err := s.importOne(ctx, r, m)
 	switch {
 	case errors.Is(err, mailhost.ErrOverQuota):
@@ -109,6 +130,24 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 		}
 	}
 	return s.commit(ctx, r, m, outWritten, id)
+}
+
+// lockKey holds a transaction's advisory lock on a message's key in a
+// mailbox until unlock; a crash or a dropped connection lets it go.
+func (s *Service) lockKey(ctx context.Context, mailboxID uuid.UUID, key []byte) (func(), error) {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("mail_import_keys"))
+	_, _ = h.Write(mailboxID[:])
+	_, _ = h.Write(key)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(h.Sum64())); err != nil {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		return nil, err
+	}
+	return func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }, nil
 }
 
 // errUnreadable is a message the engine would not take.
@@ -248,8 +287,9 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4
-		WHERE import_id = $1 AND source_name = $2`, r.id, m.folder, int64(m.uid), written); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mail_import_folders SET last_uid = $3, found = found + 1, written = written + $4,
+			file_offset = CASE WHEN $5::bigint > 0 THEN $5::bigint ELSE file_offset END
+		WHERE import_id = $1 AND source_name = $2`, r.id, m.cursorName(), int64(m.uid), written, m.offset); err != nil {
 		return err
 	}
 	var state string
@@ -311,11 +351,24 @@ type run struct {
 	port       int
 	sealed     []byte
 	options    Options
+	uploadKey  string
 	lease      time.Time
 	failures   int
 	found      int
 	written    int
 	finishedAt *time.Time
+	// connectionID is the organization's connection it reads through.
+	connectionID *uuid.UUID
+	// needsEstimate is a bulk import whose run counts the source first.
+	needsEstimate bool
 	// writtenThisRun counts what this run wrote, for the test hook.
 	writtenThisRun int
+}
+
+// cursorName is the message's source folder's row in mail_import_folders.
+func (m message) cursorName() string {
+	if m.cursor != "" {
+		return m.cursor
+	}
+	return m.folder
 }
