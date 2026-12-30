@@ -291,14 +291,23 @@ test.describe('on the scrum table', () => {
 
 test.describe('on a phone and in dark mode', () => {
   test('the button, the label and the column marks fit a 360 and a 390 pixel phone, light and dark, with nothing cut off', async ({ as }) => {
+    // Ann's, not Alice's: four phones on top of the tests above ask more of
+    // the server in a minute than one person may (1,200 requests), and a
+    // repeated run met 429s from the fourth time round.
+    const phoneTask = `Phone work ${Date.now()}`;
     const owner = await apiAs('owner');
-    await owner.post(`/tasks/${ids.inProject}/comments`, { content: `Phone check ${stamp}` });
+    const made = await owner.post('/tasks', { title: phoneTask, assigneeId: idOf('ann') });
+    ids[`phone-${made.id}`] = made.id;
+    const ann = await apiAs('ann');
+    await ann.patch('/notifications/read-all', {});
+    await ann.dispose();
+    await owner.post(`/tasks/${made.id}/comments`, { content: `Phone check ${stamp}` });
     await owner.dispose();
 
     for (const width of [360, 390]) {
       for (const theme of ['light', 'dark'] as const) {
-        const alice = await as('alice', { width, height: 760, theme });
-        const page = alice.page;
+        const phone = await as('ann', { width, height: 760, theme });
+        const page = phone.page;
         await page.goto('/tasks?view=all');
         await expect(chip(page)).toHaveText('1 updated');
         await expect(page.getByTestId('pill-news')).toHaveCount(1);
@@ -307,22 +316,22 @@ test.describe('on a phone and in dark mode', () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         expect(await toolbarProblems(page), `${width}px ${theme}, the button off`).toEqual([]);
         await chip(page).click();
-        await expect(card(page, T.inProject).getByTestId('task-news')).toHaveText(/^Olivia commented/);
+        await expect(card(page, phoneTask).getByTestId('task-news')).toHaveText(/^Olivia commented/);
         await page.screenshot({ path: `${SHOTS}/phone-${width}-updated-${theme}.png` });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         expect(await toolbarProblems(page), `${width}px ${theme}, the button on`).toEqual([]);
         // The search box still takes words with the button on.
         const search = page.getByRole('textbox', { name: 'Search tasks' });
-        await search.fill('Project work');
-        await expect(card(page, T.inProject)).toBeVisible();
+        await search.fill('Phone work');
+        await expect(card(page, phoneTask)).toBeVisible();
         await search.fill('');
-        expect(alice.problems).toEqual([]);
+        expect(phone.problems).toEqual([]);
       }
     }
 
-    const alice = await as('alice', { theme: 'dark' });
-    await alice.page.goto('/tasks?view=all');
-    await expect(card(alice.page, T.inProject).getByTestId('task-news')).toBeVisible();
-    await alice.page.screenshot({ path: `${SHOTS}/board-dark.png` });
+    const desk = await as('ann', { theme: 'dark' });
+    await desk.page.goto('/tasks?view=all');
+    await expect(card(desk.page, phoneTask).getByTestId('task-news')).toBeVisible();
+    await desk.page.screenshot({ path: `${SHOTS}/board-dark.png` });
   });
 });
