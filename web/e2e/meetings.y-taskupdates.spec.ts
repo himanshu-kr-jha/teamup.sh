@@ -59,11 +59,12 @@ function toolbarProblems(page: Page): Promise<string[]> {
     if (room < 64) problems.push(`the search box has only ${room}px to type in`);
     if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
     // The views: the strip starts on a whole tab, not a piece of one ("verdue").
+    // Its own couple of pixels of padding scroll with it, so a tab may end inside those.
     const strip = document.querySelector('[role="tablist"][aria-label="Views"]')!;
-    const edge = strip.getBoundingClientRect();
+    const edge = strip.getBoundingClientRect().left + strip.clientLeft + parseFloat(getComputedStyle(strip).paddingLeft);
     for (const tab of Array.from(strip.children)) {
       const r = tab.getBoundingClientRect();
-      if (r.left < edge.left - 1 && r.right > edge.left + 1) problems.push(`${name(tab)} is cut at the left edge`);
+      if (r.left < edge - 1 && r.right > edge + 1) problems.push(`${name(tab)} is cut at the left edge`);
     }
     return problems;
   });
