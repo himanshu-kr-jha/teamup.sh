@@ -15,14 +15,18 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
+	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/quota"
+	"github.com/teamup/teamup/internal/ratelimit"
 	"github.com/teamup/teamup/internal/secretbox"
 	"github.com/teamup/teamup/pkg/protocol"
 )
@@ -76,6 +80,17 @@ const (
 	subjectKept = 80
 	// progressEvery bounds the live progress events of one import.
 	progressEvery = 2 * time.Second
+	// StagedKept is how long an uploaded file waits for its import, and the
+	// most it is kept: it is a copy of mail outside the engine.
+	StagedKept = 7 * 24 * time.Hour
+	// MaxFileMessages and MaxFileBytes are the most a file may hold (the
+	// spec's "Limits"); a .zip entry that expands more than maxZipRatio to
+	// 1 is a zip bomb.
+	MaxFileMessages = 1_000_000
+	MaxFileBytes    = int64(50) << 30
+	maxZipRatio     = 100
+	// zipRatioFloor is the size under which the ratio is not looked at.
+	zipRatioFloor = 1 << 20
 )
 
 // Sentences the screens show, fixed by the test contract.
@@ -83,12 +98,33 @@ const (
 	SentenceQueued          = "Waiting to start"
 	SentencePasswordRefused = "The server refused the password; type a new one and Resume."
 	SentenceGmailRefused    = "Google refused the app password; make a new one and Resume."
+	// SentenceOverRoomTitle tells whoever started a bulk copy that a
+	// person's old mail is larger than the room left in their mailbox.
+	SentenceOverRoomTitle = "Old mail larger than the room left"
+	// SentenceGmailBusy is Gmail turning a sign-in away for a while (too
+	// many connections at once), which is tried again.
+	SentenceGmailBusy = "Gmail did not let TeamUp sign in just now; try again in a few minutes."
+	// SentenceGoogleLimitUsed is the start screen's answer when Google's
+	// daily limit for the account is already used up.
+	SentenceGoogleLimitUsed = "Google's daily limit for this account is used up, perhaps by its own devices; try again tomorrow."
+	// SentenceStartLimited is too many sign-ins from the start screen.
+	SentenceStartLimited = "Too many tries to sign in to old mail; wait an hour and try again."
+	// SentenceBadCharacters is an address or password the old server could
+	// not be sent safely.
+	SentenceBadCharacters   = "The address and app password may hold only plain letters, digits and punctuation."
 	SentenceCatchUpClosed   = "Catch up was offered for 30 days after the copy; start a new import."
 	SentenceNotFound        = "That import was not found."
 	SentenceNotTLS          = "The server did not offer a secure connection; TeamUp copies mail only over TLS."
 	SentenceUntrusted       = "The server's certificate is not trusted; TeamUp copies mail only from servers with a valid certificate."
 	SentenceSourceLater     = "Bringing mail from that source is not available yet."
 	SentenceNotifyKind      = "mail.import"
+	SentenceNotAnArchive    = "This file is not a mail archive TeamUp can read."
+	SentenceFileExpired     = "The uploaded file is no longer kept; upload it again."
+	SentenceFilesOff        = "Bringing mail from a file is not set up on this server."
+	SentenceNeedsUpload     = "Upload the file first."
+	SentenceFileOwnOnly     = "A file is brought into your own mailbox only; the person uploads it from their own Settings."
+	SentenceTooManyMessages = "This file holds more than 1,000,000 messages, the most TeamUp reads from one file; split it and upload the parts."
+	SentenceFileUnreadable  = "Could not read the uploaded file; Resume to try again."
 )
 
 // SentenceBadCertificate refuses a certificate made for another name.
@@ -130,6 +166,15 @@ type Notifier interface {
 	Notify(ctx context.Context, orgID, userID uuid.UUID, kind, title, body string, data map[string]any) error
 }
 
+// Staging is where an uploaded file waits for its import (internal/files).
+type Staging interface {
+	StartMailImportUpload(ctx context.Context, orgID, userID uuid.UUID, filename string, size int64) (*files.MultipartUpload, error)
+	CompleteMailImportUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	ClaimMailImportUpload(ctx context.Context, q files.RowQuerier, orgID, userID, id uuid.UUID) (*files.MailImportFile, error)
+	OpenMailImportFile(ctx context.Context, key string) (files.StoredFile, error)
+	DeleteStored(ctx context.Context, key string) error
+}
+
 // Endpoints are the test hooks for the sources' addresses and trust: never
 // set from the environment, so a production server always talks to the real
 // hosts with the system's roots.
@@ -138,6 +183,19 @@ type Endpoints struct {
 	RootCAs *x509.CertPool
 	// StartTLSPort is the port that takes STARTTLS (143 when zero).
 	StartTLSPort int
+	// GmailAddr is where the Gmail source connects instead of
+	// imap.gmail.com:993; its certificate is still checked for
+	// imap.gmail.com.
+	GmailAddr string
+	// GoogleTokenURL is where Google Workspace tokens are asked for instead
+	// of Google's own endpoint; the assertion's audience stays Google's.
+	GoogleTokenURL string
+	// GraphURL and MicrosoftLoginURL replace https://graph.microsoft.com
+	// and https://login.microsoftonline.com.
+	GraphURL          string
+	MicrosoftLoginURL string
+	// HTTPClient replaces the client the connections talk HTTPS with.
+	HTTPClient *http.Client
 	// IdleTimeout replaces the old server's idle deadline (idleTimeout when
 	// zero).
 	IdleTimeout time.Duration
@@ -153,17 +211,33 @@ type Service struct {
 	hub     Broadcaster
 	notes   Notifier
 	exports ExportStore
+	staging Staging
 
 	// Now is the clock; tests move it.
 	Now func() time.Time
 	// Endpoints are the tests' hooks; zero in production.
 	Endpoints Endpoints
+	// Sleep waits d, or until ctx ends; tests move their clock instead.
+	Sleep func(ctx context.Context, d time.Duration) error
 	// Workers is how many imports run at once (TEAMUP_MAIL_IMPORT_WORKERS).
 	Workers int
+	// GmailDailyBytes is how much one Google account is read from in 24
+	// hours; zero is DefaultGmailDailyBytes. Tests lower it.
+	GmailDailyBytes int64
 	// afterEngine, when set, runs after the engine answered for a message
 	// and before it is recorded; an error abandons the run there, as a crash
 	// would (IE-9). n counts the messages written in this run.
 	afterEngine func(importID uuid.UUID, n int) error
+	// beforeEngine, when set, runs just before the engine is asked to take
+	// a message (a test hook).
+	beforeEngine func(importID uuid.UUID)
+	// maxLiteral is the largest literal a Gmail connection keeps
+	// (gmMaxLiteral when zero); tests lower it.
+	maxLiteral int64
+	// limiter caps sign-ins from the start screen; room says how much a
+	// mailbox may still hold. Either may be nil.
+	limiter *ratelimit.Limiter
+	room    Room
 
 	wake       chan struct{}
 	exportWake chan struct{}
@@ -189,7 +263,7 @@ func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Clien
 	}
 	return &Service{
 		db: db, boxes: boxes, engine: engine, secrets: box,
-		logger: zerolog.Nop(), Now: time.Now, Workers: DefaultWorkers,
+		logger: zerolog.Nop(), Now: time.Now, Sleep: sleep, Workers: DefaultWorkers,
 		wake: make(chan struct{}, 1), exportWake: make(chan struct{}, 1),
 	}, nil
 }
@@ -200,8 +274,23 @@ func (s *Service) SetLogger(l zerolog.Logger) { s.logger = l }
 // SetBroadcaster wires live progress.
 func (s *Service) SetBroadcaster(b Broadcaster) { s.hub = b }
 
+// SetStaging wires the store uploaded files wait in; without it a file
+// cannot be brought in.
+func (s *Service) SetStaging(st Staging) { s.staging = st }
+
 // SetNotifier wires the notifications the mailbox's person gets.
 func (s *Service) SetNotifier(n Notifier) { s.notes = n }
+
+// SetLimiter caps how often the start screen signs in to old mail.
+func (s *Service) SetLimiter(l *ratelimit.Limiter) { s.limiter = l }
+
+// Room is a person's storage as the quota counts it.
+type Room interface {
+	Me(ctx context.Context, orgID, userID uuid.UUID) (*quota.Me, error)
+}
+
+// SetRoom lets the estimate say how much room the mailbox has.
+func (s *Service) SetRoom(r Room) { s.room = r }
 
 // SetAfterEngine sets the test hook that runs between the engine's answer
 // and the record of a message.
@@ -223,6 +312,30 @@ type Options struct {
 type secret struct {
 	Password string `json:"password"`
 }
+
+// sleep waits d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// httpClient is the client the connections talk HTTPS with: Google's and
+// Microsoft's hosts are fixed in code, so no address check is needed.
+func (s *Service) httpClient() *http.Client {
+	if s.Endpoints.HTTPClient != nil {
+		return s.Endpoints.HTTPClient
+	}
+	return defaultHTTP
+}
+
+// defaultHTTP allows a whole message of 50 MB to come in one answer.
+var defaultHTTP = &http.Client{Timeout: 10 * time.Minute}
 
 func (s *Service) nudge() {
 	select {

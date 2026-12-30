@@ -18,6 +18,7 @@ import { AccessCard } from './AccessCard';
 import { ExportCard } from './ExportCard';
 import { BimiCard } from './BimiCard';
 import { CheckRow, DnsValueBox, FoundLine } from './dnsParts';
+import { ImportOrgCard } from './ImportOrgCard';
 import { MailboxesCard } from './MailboxesCard';
 import { AliasesCard, SharedInboxesCard, TeamAddressesCard } from './SharedCards';
 import { ADDRESS_PATTERNS, bytesToMB, mbToBytes, needsText, parseDailyCap } from './checks';
@@ -110,6 +111,7 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
           <SharedInboxesCard />
           <AliasesCard />
           <TeamAddressesCard />
+          <ImportOrgCard />
         </>
       )}
       {s.mailboxesOn && mayRead && <AccessCard />}

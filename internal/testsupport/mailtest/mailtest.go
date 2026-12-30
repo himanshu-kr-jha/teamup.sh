@@ -58,12 +58,25 @@ func Engine(t testing.TB) *mailhost.Client {
 	t.Helper()
 	e := Environment(t)
 	c := mailhost.New(e.URL, e.Secret)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// The engine limits anonymous requests from one address, and its
+	// readiness answer is one: with several mail packages starting tests side
+	// by side it can answer 429 for a while, which is waited out here rather
+	// than failing every test that starts in that window.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	if err := c.Ready(ctx); err != nil {
-		t.Fatalf("the test mail engine at %s is not ready: %v", e.URL, err)
+	wait := time.Second
+	for {
+		err := c.Ready(ctx)
+		if err == nil {
+			return c
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("the test mail engine at %s is not ready: %v", e.URL, err)
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 10*time.Second)
 	}
-	return c
 }
 
 // Environment is the engine's addresses, or skips when they are not set.
