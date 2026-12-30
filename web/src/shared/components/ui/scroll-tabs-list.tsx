@@ -1,16 +1,38 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { TabsList } from './tabs';
 import { cn } from '@/shared/utils/cn';
 import { hiddenSides } from '@/shared/utils/hiddenSides';
 
+/**
+ * How much of a tab cut by the strip's left edge still shows, in pixels: 0
+ * when the edge falls between tabs.
+ *
+ * A strip scrolled as far as it goes, to show the last tab, can be left with
+ * the tab before it cut ("verdue" of Overdue at a phone's edge), and there is
+ * no further to scroll. The fade there covers that much, so the strip starts
+ * on a whole tab rather than a stray piece of a word. Elsewhere it is 0.
+ */
+export function leftScrap(strip: HTMLElement): number {
+  // Only at the far end: a strip that can still scroll is scrolled onto a
+  // tab's edge by tabScrollLeft, or is being scrolled by somebody's finger.
+  const { left, right } = hiddenSides(strip.scrollLeft, strip.clientWidth, strip.scrollWidth);
+  if (!left || right) return 0;
+  const edge = strip.getBoundingClientRect().left + strip.clientLeft;
+  for (const tab of Array.from(strip.children)) {
+    const r = tab.getBoundingClientRect();
+    if (r.left < edge - 0.5 && r.right > edge + 0.5) return Math.ceil(r.right - edge);
+  }
+  return 0;
+}
+
 /** Which ends of the strip are hiding tabs, kept up to date as it scrolls or resizes. */
 function useHiddenSides(strip: HTMLElement | null) {
-  const [sides, setSides] = useState({ left: false, right: false });
+  const [sides, setSides] = useState({ left: false, right: false, scrap: 0 });
   useEffect(() => {
     if (!strip) return;
     const update = () => {
-      const next = hiddenSides(strip.scrollLeft, strip.clientWidth, strip.scrollWidth);
-      setSides((now) => (now.left === next.left && now.right === next.right ? now : next));
+      const next = { ...hiddenSides(strip.scrollLeft, strip.clientWidth, strip.scrollWidth), scrap: leftScrap(strip) };
+      setSides((now) => (now.left === next.left && now.right === next.right && now.scrap === next.scrap ? now : next));
     };
     update();
     strip.addEventListener('scroll', update, { passive: true });
@@ -140,9 +162,15 @@ export function ScrollTabsList({
         <div
           aria-hidden
           data-testid="tabs-more-left"
-          // Solid for its first few pixels: when the strip can scroll no
-          // further, a scrap of the tab before can be left at the edge, and
-          // this hides it rather than showing a stray letter.
+          data-covers={hidden.scrap}
+          // Solid over whatever piece of a cut tab is left at the edge (see
+          // leftScrap), then fading: the strip starts on a whole tab, and
+          // the fade still says there is more that way.
+          style={
+            hidden.scrap > 0
+              ? ({ width: hidden.scrap + 40, '--tw-gradient-from-position': `${hidden.scrap + 4}px` } as CSSProperties)
+              : undefined
+          }
           className={cn('pointer-events-none absolute inset-y-0 left-0 w-10 rounded-l-md bg-gradient-to-r from-30% to-transparent', fadeClassName)}
         />
       )}

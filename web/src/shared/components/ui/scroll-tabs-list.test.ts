@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { tabScrollLeft } from './scroll-tabs-list';
+import { leftScrap, tabScrollLeft } from './scroll-tabs-list';
 
 /** A strip of tabs with the given widths, laid out side by side, scrolled to `scrollLeft`. */
 function strip(widths: number[], clientWidth: number, scrollLeft: number) {
@@ -53,5 +53,33 @@ describe('tabScrollLeft', () => {
   it('goes back to the start of a cut tab when the chosen one still fits', () => {
     const { el, tabs } = strip(widths, 250, 90);
     expect(tabScrollLeft(el, tabs[2])).toBe(80);
+  });
+});
+
+describe('leftScrap', () => {
+  const widths = [80, 90, 60, 70, 100];
+  const at = (clientWidth: number, scrollLeft: number) => {
+    const { el } = strip(widths, clientWidth, scrollLeft);
+    Object.defineProperty(el, 'scrollWidth', { value: 400 });
+    return el;
+  };
+
+  it('is nothing when the strip is not scrolled', () => {
+    expect(leftScrap(at(250, 0))).toBe(0);
+  });
+
+  it('is nothing when the edge falls between two tabs', () => {
+    expect(leftScrap(at(320, 80))).toBe(0);
+  });
+
+  // Scrolled as far as it goes to show the last tab: 400 wide in 250, so 150
+  // in, and the 90 wide tab from 80 to 170 shows its last 20.
+  it('is what still shows of a tab the edge cuts', () => {
+    expect(leftScrap(at(250, 150))).toBe(20);
+  });
+
+  // Somebody's finger part way along: the usual fade, nothing covered.
+  it('is nothing while the strip can still scroll on', () => {
+    expect(leftScrap(at(250, 100))).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BarChart3, FolderGit2, Loader2, Plus, Search, X } from 'lucide-react';
+import { BarChart3, FolderGit2, Loader2, Plus, Search } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/shared/components/ui/button';
@@ -70,6 +70,7 @@ import { DisplayMenu } from './DisplayMenu';
 import { FilterChips, FilterMenu, type FilterField } from './FilterMenu';
 import { TaskCard, type BoardTask, type CardMarks } from './TaskCard';
 import { TaskList } from './TaskList';
+import { UpdatedChip } from './UpdatedChip';
 import { ViewsBar } from './ViewsBar';
 import { useSavedViewChanges, useSavedViews } from './useSavedViews';
 
@@ -716,13 +717,15 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
       <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-6">
         {/* A phone has no room for the views beside search, so they have the full width above it. */}
         {!wide && viewsBar}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" data-testid="board-toolbar">
           {wide && <div className="min-w-0 flex-1">{viewsBar}</div>}
           <div className="relative min-w-0 flex-1 md:w-44 md:flex-none xl:w-60">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
               ref={searchRef}
-              placeholder="Search tasks"
+              // A phone's box is a third of the row once the updated button is
+              // beside it, too narrow for "Search tasks", which showed as "Search tasl".
+              placeholder={wide ? 'Search tasks' : 'Search'}
               aria-label="Search tasks"
               {...shortcutHint('search', 'Search tasks')}
               value={searchQuery}
@@ -733,7 +736,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                   setSearchQuery('');
                 }
               }}
-              className="h-9 pl-9"
+              className="h-9 text-ellipsis pl-9"
             />
           </div>
           {(newsCount > 0 || updatedOnly) && (
@@ -952,31 +955,6 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     </div>
   );
 
-}
-
-/**
- * "3 updated": the tasks you have news about, wherever they are, one press
- * away; pressed, the board shows only them until it is pressed again.
- */
-function UpdatedChip({ count, on, onToggle }: { count: number; on: boolean; onToggle: () => void }) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-pressed={on}
-      onClick={onToggle}
-      data-testid="updated-chip"
-      title={on ? 'Show all tasks again' : 'Show only the tasks with news since you last opened them'}
-      className={cn(
-        'h-9 shrink-0 gap-1.5 px-2.5 tabular-nums',
-        on && 'border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200 hover:text-amber-950 dark:border-amber-400/60 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25'
-      )}
-    >
-      <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
-      {count} updated
-      {on && <X className="-mr-0.5 h-3.5 w-3.5" aria-hidden="true" />}
-    </Button>
-  );
 }
 
 /** Loads the next page of a column: how many are left, so a count and what shows never disagree. */
