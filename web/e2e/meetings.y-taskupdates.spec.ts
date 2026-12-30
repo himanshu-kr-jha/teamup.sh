@@ -58,13 +58,12 @@ function toolbarProblems(page: Page): Promise<string[]> {
     ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     if (room < 64) problems.push(`the search box has only ${room}px to type in`);
     if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
-    // The views: every tab shows whole, or what is left of one at the edge is covered.
+    // The views: the strip starts on a whole tab, not a piece of one ("verdue").
     const strip = document.querySelector('[role="tablist"][aria-label="Views"]')!;
     const edge = strip.getBoundingClientRect();
-    const covers = Number(strip.parentElement!.querySelector('[data-testid="tabs-more-left"]')?.getAttribute('data-covers') ?? 0);
     for (const tab of Array.from(strip.children)) {
       const r = tab.getBoundingClientRect();
-      if (r.left < edge.left - 0.5 && r.right > edge.left + 0.5 && r.right - edge.left > covers + 1) problems.push(`${name(tab)} is cut at the left edge`);
+      if (r.left < edge.left - 1 && r.right > edge.left + 1) problems.push(`${name(tab)} is cut at the left edge`);
     }
     return problems;
   });

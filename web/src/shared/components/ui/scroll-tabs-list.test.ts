@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { leftScrap, tabScrollLeft } from './scroll-tabs-list';
+import { endRoom, tabScrollLeft } from './scroll-tabs-list';
 
 /** A strip of tabs with the given widths, laid out side by side, scrolled to `scrollLeft`. */
 function strip(widths: number[], clientWidth: number, scrollLeft: number) {
@@ -56,30 +56,33 @@ describe('tabScrollLeft', () => {
   });
 });
 
-describe('leftScrap', () => {
+describe('endRoom', () => {
+  // 400 of tabs: 80, 90, 60, 70, 100.
   const widths = [80, 90, 60, 70, 100];
-  const at = (clientWidth: number, scrollLeft: number) => {
-    const { el } = strip(widths, clientWidth, scrollLeft);
-    Object.defineProperty(el, 'scrollWidth', { value: 400 });
-    return el;
-  };
 
-  it('is nothing when the strip is not scrolled', () => {
-    expect(leftScrap(at(250, 0))).toBe(0);
+  it('adds nothing to a strip that fits', () => {
+    const { el } = strip(widths, 400, 0);
+    expect(endRoom(el)).toBe(0);
   });
 
-  it('is nothing when the edge falls between two tabs', () => {
-    expect(leftScrap(at(320, 80))).toBe(0);
+  // 250 wide, it stops 150 in, 70 into the 90 wide tab that starts at 80: 20
+  // more and it can stop at 170, where the next tab starts.
+  it('adds what it takes to stop on the next tab edge', () => {
+    const { el } = strip(widths, 250, 0);
+    expect(endRoom(el)).toBe(20);
   });
 
-  // Scrolled as far as it goes to show the last tab: 400 wide in 250, so 150
-  // in, and the 90 wide tab from 80 to 170 shows its last 20.
-  it('is what still shows of a tab the edge cuts', () => {
-    expect(leftScrap(at(250, 150))).toBe(20);
+  it('gives the same answer however far it is scrolled', () => {
+    expect(endRoom(strip(widths, 250, 150).el)).toBe(20);
+    expect(endRoom(strip(widths, 250, 37).el)).toBe(20);
   });
 
-  // Somebody's finger part way along: the usual fade, nothing covered.
-  it('is nothing while the strip can still scroll on', () => {
-    expect(leftScrap(at(250, 100))).toBe(0);
+  it('adds nothing when the strip already stops on an edge', () => {
+    // 320 wide stops 80 in, where the second tab starts.
+    expect(endRoom(strip(widths, 320, 0).el)).toBe(0);
+  });
+
+  it('adds nothing when the last tab is wider than the strip', () => {
+    expect(endRoom(strip([80, 300], 200, 0).el)).toBe(0);
   });
 });
