@@ -19,13 +19,38 @@ import (
 // per lease, renewed every 30 seconds, so a restart or a deploy stops it
 // mid-message and the next start picks it up at its cursor.
 
-// Run works imports until ctx ends, Workers at a time, and sweeps once a day.
+// Run works imports until ctx ends, Workers at a time, builds exports one at
+// a time, and sweeps once a day.
 func (s *Service) Run(ctx context.Context) {
 	n := s.Workers
 	if n <= 0 {
 		n = DefaultWorkers
 	}
+	if !s.Installed() {
+		n = 0
+	}
 	var wg sync.WaitGroup
+	if s.ExportsInstalled() {
+		// One export at a time on the server.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				did, err := s.RunExportOnce(ctx)
+				if err != nil && ctx.Err() == nil {
+					s.logger.Warn().Err(err).Msg("mail export: a run failed")
+				}
+				if did {
+					continue
+				}
+				select {
+				case <-ctx.Done():
+				case <-s.exportWake:
+				case <-time.After(15 * time.Second):
+				}
+			}
+		}()
+	}
 	for range n {
 		wg.Add(1)
 		go func() {
@@ -344,21 +369,36 @@ func (s *Service) progressed(r *run, stateChanged bool) {
 
 // Sweep deletes what is kept only for a while: the problem lists 30 days
 // after their import ended, the stored passwords once Catch up is no longer
-// offered, and the uploaded files of ended imports, or after 7 days at the
-// most (an import still waiting for one then fails, in words).
+// offered, the uploaded files of ended imports, or after 7 days at the
+// most (an import still waiting for one then fails, in words), and the
+// files of exports 7 days after they were ready.
 func (s *Service) Sweep(ctx context.Context) error {
 	now := s.Now()
+	// Every step runs, whatever an earlier one did; what failed is reported.
+	var errs []error
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_problems p USING mail_imports i
 		WHERE p.import_id = i.id AND i.finished_at IS NOT NULL AND i.finished_at < $1`, now.Add(-ProblemsKept)); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_windows WHERE window_start < $1`, now.Add(-2*gmailWindow)); err != nil {
-		return err
+		errs = append(errs, err)
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL
 		WHERE secret IS NOT NULL AND ((state = 'done' AND catch_up_until < $1) OR state = 'cancelled')`, now); err != nil {
-		return err
+		errs = append(errs, err)
 	}
+	if err := s.sweepStaged(ctx, now); err != nil {
+		errs = append(errs, err)
+	}
+	if err := s.sweepExports(ctx); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// sweepStaged fails the imports still waiting for a file after 7 days, and
+// deletes the files of imports that ended.
+func (s *Service) sweepStaged(ctx context.Context, now time.Time) error {
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET state = 'failed', state_reason = $2, lease_until = NULL, resume_at = NULL, finished_at = $1
 		WHERE upload_key IS NOT NULL AND state IN ('queued', 'running', 'paused', 'needs_you') AND created_at < $3`,
 		now, SentenceFileExpired, now.Add(-StagedKept)); err != nil {

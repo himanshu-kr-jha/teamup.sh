@@ -210,6 +210,7 @@ type Service struct {
 	logger  zerolog.Logger
 	hub     Broadcaster
 	notes   Notifier
+	exports ExportStore
 	staging Staging
 
 	// Now is the clock; tests move it.
@@ -238,8 +239,14 @@ type Service struct {
 	limiter *ratelimit.Limiter
 	room    Room
 
-	wake     chan struct{}
-	progress sync.Map // import id -> time of the last progress event
+	wake       chan struct{}
+	exportWake chan struct{}
+	// exportIDPage is how many ids of a folder are asked of the engine at
+	// once (exportIDPageSize when 0), and afterExportIDPage, when set, runs
+	// after each page: test seams.
+	exportIDPage      int
+	afterExportIDPage func(folderPath string)
+	progress          sync.Map // import id -> time of the last progress event
 }
 
 // NewService is the importer over the database, the mailboxes and the
@@ -257,7 +264,7 @@ func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Clien
 	return &Service{
 		db: db, boxes: boxes, engine: engine, secrets: box,
 		logger: zerolog.Nop(), Now: time.Now, Sleep: sleep, Workers: DefaultWorkers,
-		wake: make(chan struct{}, 1),
+		wake: make(chan struct{}, 1), exportWake: make(chan struct{}, 1),
 	}, nil
 }
 

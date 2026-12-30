@@ -79,6 +79,7 @@ type world struct {
 	org    *testsupport.Org
 	now    time.Time
 	imap   *imaptest.Server
+	store  *fakeStore
 	// Mia holds mail.manage; Asha and Ravi have mailboxes.
 	mia, asha, ravi uuid.UUID
 	domainID        uuid.UUID
@@ -109,6 +110,8 @@ func newWorld(t *testing.T) *world {
 	svc.SetBroadcaster(w.hub)
 	svc.SetNotifier(notifications.NewService(w.pool, nil, notifications.Config{}))
 	w.svc = svc
+	w.store = newFakeStore()
+	svc.SetExportStore(w.store)
 	w.org = testsupport.SeedOrg(t, w.pool)
 	w.mia = w.person("Mia Mailadmin", "admin")
 	w.asha = w.person("Asha Patel", "member")

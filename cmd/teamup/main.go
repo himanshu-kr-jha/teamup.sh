@@ -824,6 +824,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailImportService.SetStaging(filesService)
 	// The start screen's estimate says how much room the mailbox has.
 	mailImportService.SetRoom(quotaService)
+	// Download my mail (stage 10): the zip is built straight into the bucket.
+	mailImportService.SetExportStore(filesService)
 	// Writing mail (stage 4): Drive links and Attach from Drive.
 	webmailService.SetDrive(driveService, cfg.BaseURL)
 	// Mail and the rest of TeamUp (stage 6): a task made from a message, a
@@ -1270,7 +1272,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
 	go mailSetup.Run(sweepCtx)
 	go mailboxService.Run(sweepCtx)
-	if mailImportService.Installed() {
+	if mailImportService.Installed() || mailImportService.ExportsInstalled() {
 		go mailImportService.Run(sweepCtx)
 	}
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
