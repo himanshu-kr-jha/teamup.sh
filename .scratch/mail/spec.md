@@ -1683,6 +1683,10 @@ Imported mail is never vouched for, whatever headers it carries: the engine took
 - An IMAP `UIDVALIDITY` that changes means the old cursor is worthless: that folder is read again from the start, and the keys keep it from duplicating.
 - Provider limits pause rather than fail:
   - Gmail: an import stops reading from one Google account at 2,400 MB in a rolling 24 hours (under the 2,500 MB, E-8, leaving room for the person's own phone), shows "Paused by Google's daily limit, continues at 14:05", and resumes then; Gmail's own "bandwidth exceeded" answer also pauses it for 24 hours.
+  - Gmail gives that answer at sign-in too, once the person's own devices used the limit up; it pauses the import the same way and is never shown as a refused app password, which only Google's `[AUTHENTICATIONFAILED]` (or an account that still needs an app password) is.
+    Any other refusal at sign-in, such as too many connections at once, is tried again with the backoff.
+  - The window is kept per Google account, so dots, a `+tag` and googlemail.com in a Gmail address name the same account.
+  - Every start signs in to the old server, so the start screen, counting included, allows 10 sign-ins an hour per person and 10 per old address, and each count that signs in is audited as `mail.import_counted`.
   - Microsoft: 4 requests at once at most per mailbox (E-14); a 429 waits for `Retry-After`, and ten throttled answers in a row pause the import for an hour.
   - Other IMAP: a dropped connection retries with backoff (30 seconds doubling to 30 minutes); 20 failures in a row with no message written in between fail the import with the last error, and Resume tries again.
   - Other IMAP: a server that goes silent for 5 minutes, in either direction, counts as a dropped connection (every read and write carries that deadline, so a slow copy that keeps moving is not cut short); the lease is not renewed past it.

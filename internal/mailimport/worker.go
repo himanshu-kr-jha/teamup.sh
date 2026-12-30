@@ -156,6 +156,8 @@ func (s *Service) runSource(ctx context.Context, r *run) error {
 		return s.runIMAP(ctx, r)
 	case SourceFile:
 		return s.runFile(ctx, r)
+	case SourceGmailPassword:
+		return s.runGmail(ctx, r)
 	default:
 		return &sourceError{state: StateFailed, sentence: SentenceSourceLater}
 	}
@@ -166,6 +168,8 @@ func (s *Service) runSource(ctx context.Context, r *run) error {
 type sourceError struct {
 	state    string
 	sentence string
+	// resumeAt, with StatePaused, is when the worker carries on by itself.
+	resumeAt *time.Time
 }
 
 func (e *sourceError) Error() string { return e.sentence }
@@ -186,7 +190,7 @@ func (s *Service) settleRun(ctx context.Context, r *run, err error) error {
 		name := s.ownerName(ctx, r)
 		return s.leave(ctx, r, StatePaused, SentenceFull(name), nil, true)
 	case errors.As(err, &se):
-		return s.leave(ctx, r, se.state, se.sentence, nil, true)
+		return s.leave(ctx, r, se.state, se.sentence, se.resumeAt, se.resumeAt == nil)
 	default:
 		// Something to try again: back off from 30 seconds to 30 minutes;
 		// after maxFailures in a row with nothing written, give up.
@@ -340,6 +344,9 @@ func (s *Service) Sweep(ctx context.Context) error {
 	now := s.Now()
 	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_problems p USING mail_imports i
 		WHERE p.import_id = i.id AND i.finished_at IS NOT NULL AND i.finished_at < $1`, now.Add(-ProblemsKept)); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM mail_import_windows WHERE window_start < $1`, now.Add(-2*gmailWindow)); err != nil {
 		return err
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE mail_imports SET secret = NULL

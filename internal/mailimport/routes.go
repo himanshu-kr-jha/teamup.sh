@@ -73,6 +73,10 @@ func (h *handler) start(c *gin.Context) {
 		httpx.Error(c, err, "Could not start copying the old mail.")
 		return
 	}
+	if req.DryRun {
+		c.JSON(http.StatusOK, im)
+		return
+	}
 	c.JSON(http.StatusCreated, im)
 }
 
