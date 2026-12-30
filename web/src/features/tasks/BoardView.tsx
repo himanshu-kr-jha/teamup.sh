@@ -180,6 +180,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   // Tasks, which the board used to give no way to find.
   const news = useTaskNews();
   const newsCount = news.size;
+  const [dragging, setDragging] = useState<DragData | null>(null);
+  // News lifts a card to the top of its column, but never while a card is in
+  // somebody's hand: the order they are dropping into holds still until then.
+  const [inOrder, setInOrder] = useState(news);
+  if (!dragging && inOrder !== news) setInOrder(news);
   const updatedOnly = params.get('updated') === '1';
   const setUpdated = (on: boolean) => {
     const next = new URLSearchParams(params);
@@ -372,11 +377,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const loadingMore = waiting && moreOf?.asked === JSON.stringify([showing, shown]) ? moreOf.status : null;
   const tasks = useMemo(() => board?.tasks ?? [], [board]);
   const marks: CardMarks = updatedOnly || view.scope !== 'mine' ? 'own' : filter.mineAs === 'all' ? 'how' : 'none';
-  const order = boardOrder(marks === 'own', display.sort, news);
+  const order = boardOrder(marks === 'own', display.sort, inOrder);
   // News first, as the server pages it, then yours and everybody else's.
   const ordered = (list: BoardTask[]) => {
-    const fresh = list.filter((t) => news.has(t.id));
-    const rest = list.filter((t) => !news.has(t.id));
+    const fresh = list.filter((t) => inOrder.has(t.id));
+    const rest = list.filter((t) => !inOrder.has(t.id));
     const top = (marks === 'own' ? ownFirst(fresh) : fresh).map((task) => ({ task, after: false }));
     return [...top, ...(marks === 'own' ? withEveryoneElse(ownFirst(rest)) : rest.map((task) => ({ task, after: false })))];
   };
@@ -412,7 +417,6 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     }
     updateTaskMutation.mutate({ id, data });
   };
-  const [dragging, setDragging] = useState<DragData | null>(null);
   const draggedTask = dragging ? tasks.find((t) => t.id === dragging.taskId) : undefined;
   const dragData = (task: BoardTask): DragData => ({ taskId: task.id, status: task.status, title: task.title });
   // Dragging changes the status, so it is only for a board in status columns.
@@ -447,7 +451,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     if (groupBy === 'priority') {
       PRIORITIES.forEach((p) => by.set(p, { id: p, title: PRIORITY_WORDS[p], priority: p, items: [], total: 0 }));
     }
-    for (const task of newsFirst(tasks, news)) {
+    for (const task of newsFirst(tasks, inOrder)) {
       if (groupBy === 'assignee') {
         put(task.assigneeId ?? 'nobody', () => (task.assigneeId ? { id: task.assigneeId, title: task.assigneeName ?? 'Somebody', person: { id: task.assigneeId, name: task.assigneeName ?? '' } } : { id: 'nobody', title: 'No assignee' }), task);
       } else if (groupBy === 'project') {
@@ -463,7 +467,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, tasks, groupBy, marks, news]);
+  }, [board, tasks, groupBy, marks, news, inOrder]);
   const loadedAll = STATUSES.every((s) => remainingIn(board, s.id) === 0);
   const total = STATUSES.reduce((n, s) => n + countIn(s.id), 0);
 

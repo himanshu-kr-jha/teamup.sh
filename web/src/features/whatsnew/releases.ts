@@ -33,7 +33,7 @@ export const RELEASES: Release[] = [
       {
         area: 'tasks',
         title: 'Each card says what happened',
-        body: 'A task with news you have not read says so on its card in a few words, such as "Pat commented", "2 new · Status: In Review" or "Assigned to you", with an amber edge, and it moves to the top of its column, even in Done or past Show more. Column headers say how many updated tasks they hold.',
+        body: 'A task with news you have not read says so on its card in a few words, such as "Pat commented", "2 new · Status: In Review" or "Olivia assigned you", with an amber edge, and it moves to the top of its column, even in Done or past Show more. Column headers say how many updated tasks they hold.',
         link: '/tasks',
       },
       {

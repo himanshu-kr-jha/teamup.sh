@@ -62,8 +62,10 @@ function whatHappened(news: TaskNews, name: (full: string) => string): string {
       return actor ? `${actor} commented` : 'New comment';
     case 'task.mention':
       return actor ? `${actor} mentioned you` : 'Mentioned you';
+    // The card already says "Assigned to you" once it is yours, so the news
+    // says who handed it over, or that it is new.
     case 'task.assigned':
-      return 'Assigned to you';
+      return actor ? `${actor} assigned you` : 'Newly assigned to you';
     case 'task.added':
       return actor ? `${actor} added you` : 'Added you';
     case 'task.updated': {

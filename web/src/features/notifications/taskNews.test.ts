@@ -24,7 +24,8 @@ describe('what a card says about its news', () => {
   });
 
   it('says each kind of news in words', () => {
-    expect(newsLabel(news({ type: 'task.assigned', actorName: 'Pat' })).short).toBe('Assigned to you');
+    expect(newsLabel(news({ type: 'task.assigned', actorName: 'Pat Platform' })).short).toBe('Pat assigned you');
+    expect(newsLabel(news({ type: 'task.assigned' })).short).toBe('Newly assigned to you');
     expect(newsLabel(news({ type: 'task.mention', actorName: 'Pat' })).short).toBe('Pat mentioned you');
     expect(newsLabel(news({ type: 'task.mention' })).short).toBe('Mentioned you');
     expect(newsLabel(news({ type: 'task.added', actorName: 'Sam' })).short).toBe('Sam added you');
