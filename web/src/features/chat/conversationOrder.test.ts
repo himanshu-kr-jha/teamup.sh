@@ -1,5 +1,6 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
-import { byRecentActivity, touched } from './conversationOrder';
+import { byRecentActivity, touchConversation, touched } from './conversationOrder';
 
 const design = { id: 'design', createdAt: '2026-11-01T09:00:00Z', lastMessageAt: '2026-11-20T09:00:00Z' };
 const general = { id: 'general', createdAt: '2026-10-01T09:00:00Z', lastMessageAt: '2026-11-27T09:00:00Z' };
@@ -29,5 +30,39 @@ describe('the conversation list order', () => {
     expect(touched(list, 'general', '2026-11-01T00:00:00Z')).toBe(list);
     expect(touched(list, 'nowhere', '2026-11-28T10:00:00Z')).toBe(list);
     expect(touched(list, 'general', 'not a time')).toBe(list);
+  });
+});
+
+// The list is read again when the socket comes up, to catch what was missed.
+// A message that arrives while that read is on its way is newer than what the
+// read will bring back, and must not be lost to it.
+describe('a message that arrives while the list is being read again', () => {
+  it('is not lost to the older answer', async () => {
+    const stale = { data: [{ ...quiet }, { ...general }] };
+    const current = { data: [{ ...quiet, lastMessageAt: '2026-11-28T10:00:00Z' }, { ...general }] };
+    let reads = 0;
+    let answerFirstRead!: () => void;
+    const client = new QueryClient();
+    client.setQueryData(['channels'], stale);
+    const observer = new QueryObserver(client, {
+      queryKey: ['channels'],
+      queryFn: () => {
+        reads++;
+        if (reads === 1) return new Promise<typeof stale>((resolve) => { answerFirstRead = () => resolve(stale); });
+        return Promise.resolve(current);
+      },
+    });
+    const stop = observer.subscribe(() => {});
+    // The read is on its way, and has not yet seen the message.
+    await Promise.resolve();
+    expect(reads).toBe(1);
+
+    touchConversation(client, 'quiet', '2026-11-28T10:00:00Z');
+    answerFirstRead();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const list = (client.getQueryData(['channels']) as typeof stale).data;
+    expect(byRecentActivity(list).map((c) => c.id)).toEqual(['quiet', 'general']);
+    stop();
   });
 });
