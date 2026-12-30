@@ -101,7 +101,7 @@ services:
     # on a new machine. Chainguard still builds it. It publishes only `latest`
     # for free, so this is pinned by digest. The image has no shell, so it has
     # no healthcheck of its own; the app's readiness probe covers object storage.
-    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    image: cgr.dev/chainguard/minio@sha256:5b62269be14f4e592ed31fcf0e12b26e3032f5c47ee944657ef73472c2cecb8c
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     command: server /data

@@ -40,7 +40,7 @@ services:
   minio:
     # The same image as docker-compose.prod.yml, which says why it is not
     # minio/minio. It has no shell, so it has no healthcheck of its own either.
-    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
+    image: cgr.dev/chainguard/minio@sha256:5b62269be14f4e592ed31fcf0e12b26e3032f5c47ee944657ef73472c2cecb8c
     container_name: teamup-minio
     command: server /data --console-address ":9001"
     ports:
