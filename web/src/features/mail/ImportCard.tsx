@@ -313,6 +313,8 @@ function ImportRow({ im }: { im: MailImport }) {
   const canCatchUp = im.state === 'done' && !!im.catchUpUntil && new Date(im.catchUpUntil).getTime() > Date.now();
   const label = notCopiedLabel(im);
   const passwordId = useId();
+  // A copy through the organization's connection reads with its key, never a password.
+  const connected = im.source === 'google_workspace' || im.source === 'microsoft_365';
 
   return (
     <li className="space-y-2 rounded-md border p-3" data-testid="mail-import" data-state={im.state}>
@@ -333,7 +335,7 @@ function ImportRow({ im }: { im: MailImport }) {
           {im.written.toLocaleString('en-US')} copied ({formatBytes(im.bytesWritten)}), {im.duplicates.toLocaleString('en-US')} already here.
         </p>
       )}
-      {im.state === 'needs_you' && (
+      {im.state === 'needs_you' && !connected && (
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1.5">
             <Label htmlFor={passwordId}>{im.source === 'gmail_password' ? 'New app password' : 'New password'}</Label>
@@ -343,7 +345,11 @@ function ImportRow({ im }: { im: MailImport }) {
       )}
       <div className="flex flex-wrap gap-2">
         {(im.state === 'needs_you' || im.state === 'paused' || im.state === 'failed') && (
-          <Button size="sm" disabled={resume.isPending || (im.state === 'needs_you' && password === '')} onClick={() => resume.mutate()}>
+          <Button
+            size="sm"
+            disabled={resume.isPending || (im.state === 'needs_you' && !connected && password === '')}
+            onClick={() => resume.mutate()}
+          >
             Resume
           </Button>
         )}

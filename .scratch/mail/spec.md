@@ -1884,14 +1884,14 @@ All under `/api/mail`, in a new `internal/mailimport` package that uses `interna
 | --- | --- | --- |
 | `GET /import/connections` | `mail.manage` | the organization's connections, never their secrets |
 | `POST /import/connections` | `mail.manage` | `{provider, label, key}` (Google: the JSON key file; Microsoft: `{tenantId, clientId, clientSecret}`); stored encrypted; audited `mail.import_connection_added` |
-| `POST /import/connections/:id/test` | `mail.manage` | `{address}`: signs in as that old address and lists its folders and size, or answers the error in words |
+| `POST /import/connections/:id/test` | `mail.manage` | `{address}`: signs in as that old address and lists its folders and size, or answers the error in words; audited `mail.import_connection_tested` with the old address |
 | `DELETE /import/connections/:id` | `mail.manage` | deletes the secret; running imports through it go to `needs_you`; audited |
-| `POST /imports` | the person, or `mail.manage` | `{mailboxId, source, ...}`: for `gmail_password` and `imap` the address, host, port and password; for a connection `connectionId` and `sourceAddress` (`mail.manage` only); for `file` the finished upload's id; `options`; answers the import with its estimate |
-| `POST /imports/bulk` | `mail.manage` | `{connectionId, people: [{userId, sourceAddress}], options}`: one import per person; the default match is the person's main address, then their old addresses, then their personal email, edited on the screen |
+| `POST /imports` | the person, or `mail.manage` | `{mailboxId, source, ...}`: for `gmail_password` and `imap` the address, host, port and password; for a connection `connectionId` and `sourceAddress` (`mail.manage` only; into the administrator's own mailbox only from one of their own addresses, their sign-in email or an address their mailbox has or had, since reading somebody else's mail needs `mail.access`, owner decision 8); for `file` the finished upload's id; `options`; answers the import with its estimate; 409 while a live import (queued, running, paused or needing somebody) copies the same old address from the same source into the same mailbox |
+| `POST /imports/bulk` | `mail.manage` | `{connectionId, people: [{userId, sourceAddress}], options}`: one import per person, all queued in one transaction or none (a person refused queues nobody); the default match is the person's main address, then their old addresses, then their personal email, edited on the screen; nobody is signed in to at the start, so each run counts its old mailbox first, and when that is more than the mailbox has room for the administrator who started it is notified (owner decision 7) |
 | `GET /imports` | the person; `mail.manage` sees all | the imports into the caller's mailbox; for `mail.manage` every import of the organization, with counts and state only |
 | `GET /imports/:id` | as above | the import, its folders and counts |
 | `GET /imports/:id/problems` | the mailbox's own person only | the problem list |
-| `POST /imports/:id/cancel`, `/resume`, `/catch-up` | whoever may see it | as named; Resume takes `{password}` when the old one failed |
+| `POST /imports/:id/cancel`, `/resume`, `/catch-up` | whoever may see it | as named; Resume takes `{password}` when the old one failed, or `{connectionId}` (`mail.manage`, a connection of the same provider) for a copy whose connection was removed |
 | `POST /imports/uploads`, `.../parts`, `.../complete` | the person | the resumable upload of a file, as Drive's large uploads |
 | `POST /exports` | the person for `own`; `mail.access` for `admin`; the owner for `all` | `{kind, mailboxIds, folders, reason}`; answers the queued export |
 | `GET /exports` | the requester | their exports, newest first |
@@ -1911,7 +1911,7 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
 - **Organization, Mail, "Bring mail from Google or Microsoft"** (`mail.manage`):
   - Connections: add one with the guide above and Test; each shows when it was last checked.
   - "Copy mail for people": a table of the organization's people with mailboxes, each with an old address field filled by the default match and a tick; "Start for 12 people".
-  - The bulk progress: one row per person with their state and counts (never subjects), "Catch up all", "Cancel all".
+  - The bulk progress: one row per person with their state and counts (never subjects), "Resume all" (through the organization's connection of the same provider when a copy's own was removed), "Catch up all", "Cancel all".
   - The coming checklist, as above, with each step's tick or live check.
 - **Settings, Mail, "Download my mail"**: folders to include (all but Spam ticked), "Prepare download", then the ready file with its size, Download and Delete, and "Deleted on 3 January".
 - **Organization, Mail, "Export mailboxes"** (`mail.access`): people and boxes picker, reason, confirm with the sentence; the list of exports with state, size, Download, Delete; the owner sees "Export every mailbox" and the leaving checklist.

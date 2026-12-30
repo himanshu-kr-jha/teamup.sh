@@ -27,6 +27,8 @@ export interface MailImport {
   finishedAt?: string;
   catchUpUntil?: string;
   mine: boolean;
+  /** The organization's connection it reads through; absent once that connection is removed. */
+  connectionId?: string;
   /** On the estimate: how much more the mailbox may hold; absent when it has no limit. */
   freeBytes?: number;
 }

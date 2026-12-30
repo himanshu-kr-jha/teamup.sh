@@ -57,6 +57,11 @@ type Gmail struct {
 	cutoffAt   int64
 	logins     int
 	loginFails int
+	// The organization's connection (slice 10d): tokens it takes for an
+	// address, tokens revoked since, and every SASL string it was given.
+	tokens  map[string]string
+	revoked map[string]bool
+	sasl    []string
 	// refuseLogin, when set, is the text of a NO every LOGIN gets.
 	refuseLogin string
 	// understate reports every RFC822.SIZE as 1.
@@ -269,9 +274,14 @@ func (g *Gmail) serve(c net.Conn, done <-chan struct{}) {
 	say("* OK Gimap ready for requests")
 	var cur *[]gmail
 	authed := false
+	token := ""
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil {
+			return
+		}
+		if token != "" && g.isRevoked(token) {
+			say("* BYE The access token expired.")
 			return
 		}
 		parts := splitArgs(strings.TrimRight(line, "\r\n"))
@@ -303,6 +313,18 @@ func (g *Gmail) serve(c net.Conn, done <-chan struct{}) {
 			}
 			authed = true
 			say("%s OK %s authenticated (Success)", tag, GmailUser)
+		case cmd == "AUTHENTICATE" && len(args) == 2 && strings.EqualFold(args[0], "XOAUTH2"):
+			tok, ok := g.xoauth2(args[1])
+			if !ok {
+				say("+ %s", base64.StdEncoding.EncodeToString([]byte(`{"status":"400","schemes":"Bearer","scope":"https://mail.google.com/"}`)))
+				if _, err := br.ReadString('\n'); err != nil {
+					return
+				}
+				say("%s NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)", tag)
+				continue
+			}
+			authed, token = true, tok
+			say("%s OK authenticated (Success)", tag)
 		case !authed:
 			say("%s BAD Command received in Invalid state.", tag)
 		case cmd == "LIST":
