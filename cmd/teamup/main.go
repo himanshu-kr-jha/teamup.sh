@@ -342,6 +342,13 @@ type Config struct {
 	// clamav-milter as the mail engine reaches it (clamav:7357); empty puts
 	// no milter in front of the engine.
 	ClamavMilter string `env:"TEAMUP_CLAMAV_MILTER"`
+	// clamav-milter as this server reaches it, for the scanner's monitor to
+	// see it answers; empty is TEAMUP_CLAMAV_MILTER, which is the same
+	// address in production (both on the clamav network). It differs only
+	// where the engine and this server see the milter at different places,
+	// as the test services do (the engine at <prefix>-clamav:7357, this
+	// machine at 127.0.0.1:<port>).
+	ClamavMilterCheck string `env:"TEAMUP_CLAMAV_MILTER_CHECK"`
 	// Whether "Turn on mailboxes" waits for both to answer; false only for
 	// the owner's own trial before the server is resized.
 	MailRequireScanner bool `env:"TEAMUP_MAIL_REQUIRE_SCANNER" envDefault:"true"`
@@ -629,7 +636,17 @@ func runServer(cmd *cobra.Command, args []string) error {
 	filesService := files.NewService(cfg.FilesConfig())
 	// The one virus scanner every path uses (stage 11): clamd at
 	// TEAMUP_CLAMD_ADDR, or virusscan.Off without it.
-	virusScanner := virusscan.New(cfg.ClamdAddr)
+	// Its monitor (stage 11d) looks at clamd and the milter every 30 seconds
+	// for the admin card, "Turn on mailboxes" and the alerts, and at once
+	// when a scan finds the scanner not answering, which is why everything
+	// scans through the monitor's scanner.
+	virusMonitor := virusscan.NewMonitor(dbPool, virusscan.New(cfg.ClamdAddr), virusscan.MonitorOptions{
+		Milter: cfg.MilterCheckAddr(),
+		OnError: func(err error) {
+			logger.Warn().Err(err).Msg("the virus scanner's monitor could not look")
+		},
+	})
+	virusScanner := virusMonitor.Scanner()
 	if virusscan.Enabled(virusScanner) {
 		logger.Info().Str("clamd", cfg.ClamdAddr).Msg("Virus scanning is on")
 	}
@@ -826,6 +843,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailSetup.SetNotifier(notificationsService)
 	// An uploaded BIMI logo passes the same virus scanner.
 	mailSetup.SetBIMIScanner(virusScanner)
+	// Mail administrators are told when the scanner stops, comes back or
+	// its signatures are out of date.
+	virusMonitor.SetTell(mailSetup.TellVirusScanning)
 	// The mailboxes (stage 2): a member's is made with them and a leaver's
 	// closed to them in the same transaction.
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
@@ -1272,11 +1292,25 @@ func runServer(cmd *cobra.Command, args []string) error {
 		)
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
+		var listed time.Time
 		for {
 			select {
 			case <-sweepCtx.Done():
 				return
 			case <-ticker.C:
+				// Once a day, the objects under the upload prefixes that no
+				// row holds: uploads never recorded, and staging keys put
+				// again after their file was recorded. It lists the bucket,
+				// so not every hour.
+				if time.Since(listed) >= 24*time.Hour {
+					listed = time.Now()
+					removed, err := filesService.SweepUnheldObjects(sweepCtx, files.UnheldKept)
+					if err != nil {
+						logger.Warn().Err(err).Msg("could not sweep objects nobody holds")
+					} else if removed > 0 {
+						logger.Info().Int("count", removed).Msg("removed stored objects nobody holds")
+					}
+				}
 				removed, err := filesService.SweepAbandonedUploads(sweepCtx, keepFor)
 				if err != nil {
 					logger.Warn().Err(err).Msg("could not sweep abandoned uploads")
@@ -1311,6 +1345,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Meeting reminders. Every replica sweeps, and claiming one is atomic.
 	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
 	go mailSetup.Run(sweepCtx)
+	go virusMonitor.Run(sweepCtx)
 	go mailboxService.Run(sweepCtx)
 	if mailImportService.Installed() || mailImportService.ExportsInstalled() {
 		go mailImportService.Run(sweepCtx)

@@ -20,6 +20,7 @@ import { BimiCard } from './BimiCard';
 import { CheckRow, DnsValueBox, FoundLine } from './dnsParts';
 import { ImportOrgCard } from './ImportOrgCard';
 import { MailboxesCard } from './MailboxesCard';
+import { VirusScanningCard } from './VirusScanningCard';
 import { AliasesCard, SharedInboxesCard, TeamAddressesCard } from './SharedCards';
 import { ADDRESS_PATTERNS, bytesToMB, mbToBytes, needsText, parseDailyCap } from './checks';
 
@@ -69,23 +70,27 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
   if (settings.isError) {
     if (notInstalled(settings.error)) {
       return (
-        <Card className="mx-auto w-full max-w-3xl" data-testid="mail-not-installed">
-          <CardContent className="space-y-2 p-4 sm:p-6">
-            <p className="font-medium">{NOT_INSTALLED}</p>
-            <p className="text-sm text-muted-foreground">
-              Whoever runs this server can install it, as the{' '}
-              <a
-                className="text-primary underline underline-offset-2"
-                href="https://github.com/himanshu-kr-jha/teamup.sh/blob/main/docs/DEPLOYMENT.md#installing-teamup-mail"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                setup guide
-              </a>{' '}
-              says.
-            </p>
-          </CardContent>
-        </Card>
+        <div className="mx-auto w-full max-w-3xl space-y-6">
+          <Card data-testid="mail-not-installed">
+            <CardContent className="space-y-2 p-4 sm:p-6">
+              <p className="font-medium">{NOT_INSTALLED}</p>
+              <p className="text-sm text-muted-foreground">
+                Whoever runs this server can install it, as the{' '}
+                <a
+                  className="text-primary underline underline-offset-2"
+                  href="https://github.com/himanshu-kr-jha/teamup.sh/blob/main/docs/DEPLOYMENT.md#installing-teamup-mail"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  setup guide
+                </a>{' '}
+                says.
+              </p>
+            </CardContent>
+          </Card>
+          {/* The scanner also covers chat and Drive, so its card is here without Mail too. */}
+          <VirusScanningCard />
+        </div>
       );
     }
     return <p className="text-sm text-destructive">{apiErrorMessage(settings.error, 'Could not load the mail settings.')}</p>;
@@ -119,6 +124,7 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
       <SendingCard settings={s} />
       <BimiCard />
       <LimitsCard settings={s} />
+      <VirusScanningCard />
     </div>
   );
 }

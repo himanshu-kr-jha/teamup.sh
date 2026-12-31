@@ -128,6 +128,8 @@ type Service struct {
 	listeners []func(context.Context, []mailhost.Event)
 	// logos are the BIMI logos receivers fetched, kept in memory.
 	logos logoCache
+	// refusals are the sessions whose milter refusals are counted (virus.go).
+	refusals milterSpans
 }
 
 // NewService is mail setup with engine (nil when TeamUp Mail is not

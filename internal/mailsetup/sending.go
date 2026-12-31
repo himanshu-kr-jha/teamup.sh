@@ -336,6 +336,8 @@ func (s *Service) HandleEvents(ctx context.Context, events []mailhost.Event) {
 	for _, fn := range listeners {
 		fn(ctx, events)
 	}
+	// A refusal by the virus scanner's milter is counted (virus.go).
+	s.countMilterRefusals(ctx, events)
 	for _, e := range events {
 		if e.Type != "delivery.dsn-perm-fail" && e.Type != "delivery.dsn-temp-fail" {
 			continue

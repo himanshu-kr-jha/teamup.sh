@@ -16,6 +16,9 @@ import (
 // the engine, and 403 without mail.manage.
 func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	h := &handler{s: s}
+	// The virus scanner covers chat and Drive too, so its card is there on
+	// a server without the mail engine.
+	rg.GET("/mail/virus-scanning", h.virusScanning)
 	g := rg.Group("/mail/admin")
 	g.Use(h.guard)
 	g.GET("/settings", h.settings)

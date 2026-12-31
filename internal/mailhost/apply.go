@@ -299,6 +299,17 @@ var webhookEvents = []string{
 	"smtp.rate-limit-exceeded",
 }
 
+// MilterEvents are the events the webhook also listens for while the virus
+// scanner's milter is in front of the engine (spec, section 11, "Data
+// model"): the milter's refusal names neither the message nor anybody
+// (V-28), so its span's sender and recipients, posted for every session, are
+// what tell TeamUp whose organization's mail it was.
+var MilterEvents = []string{
+	"smtp.mail-from",
+	"smtp.rcpt-to",
+	"milter.action-reply-code",
+}
+
 // keyHeader names, in each event's request, a fingerprint of the key it is
 // signed with. The engine never shows a stored secret again, so this is how
 // Apply knows the key is still the declared one.
@@ -310,9 +321,13 @@ func keyID(secret string) string {
 }
 
 func (c *Client) applyWebhook(ctx context.Context, d Declaration, changed func(string)) error {
+	events := webhookEvents
+	if d.Milter != "" {
+		events = append(append([]string{}, webhookEvents...), MilterEvents...)
+	}
 	want := map[string]any{
 		"enable":            true,
-		"events":            setOf(webhookEvents),
+		"events":            setOf(events),
 		"eventsPolicy":      "include",
 		"httpHeaders":       map[string]string{keyHeader: keyID(d.EventsSecret)},
 		"lossy":             false,
@@ -523,6 +538,20 @@ func (c *Client) AddMilter(ctx context.Context, addr, enable string) (string, er
 		return "", err
 	}
 	return id, c.Reload(ctx)
+}
+
+// AddWebhook makes a webhook posting the given events to url, signed with
+// secret, and answers its id. Apply manages TeamUp's own webhook; this is for
+// tests that listen for events of their own, inside
+// mailtest.WithServerSettings, which takes it away again.
+func (c *Client) AddWebhook(ctx context.Context, url, secret string, events []string) (string, error) {
+	id, _, err := c.create(ctx, "x:WebHook", map[string]any{
+		"url": url, "enable": true, "events": setOf(events), "eventsPolicy": "include",
+		"lossy": false, "discardAfter": 5 * 60 * 1000, "throttle": 1000,
+		"httpAuth": map[string]any{"@type": "Unauthenticated"}, "allowInvalidCerts": false,
+		"signatureKey": map[string]any{"@type": "Value", "secret": secret},
+	}, "")
+	return id, err
 }
 
 func isNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

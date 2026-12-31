@@ -249,10 +249,12 @@ jobs:
       # "How the tests run ClamAV").
       TEAMUP_TEST_CLAMD: 127.0.0.1:55478
       TEAMUP_TEST_CLAMAV_MILTER: clamav:7357
+      # The milter as the runner reaches it, for the scanner's monitor.
+      TEAMUP_TEST_CLAMAV_MILTER_CHECK: 127.0.0.1:55479
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '1303'
+      MIN_EXPECTED_TESTS: '1316'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

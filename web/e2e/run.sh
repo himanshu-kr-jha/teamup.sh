@@ -104,8 +104,13 @@ fi
 if [ -n "${TEAMUP_TEST_CLAMD:-}" ]; then
   export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_VIRUS_SCAN_MAX_BYTES=52428800
 fi
-# "Turn on mailboxes" does not wait for the scanner here: what it reads is what
-# the scanner's monitor last saw, and this server has no milter to look at.
+# "Turn on mailboxes" does not wait for the scanner here. It needs the milter
+# configured (TEAMUP_CLAMAV_MILTER) and seen answering by the scanner's
+# monitor, and this server has no milter, for the reason above: the Go tests
+# that share this engine deliver mail carrying the test virus "before the
+# milter was configured" (Save to Drive, forwarding), which a milter in front
+# of all its mail would refuse. The monitor still looks at clamd, so
+# Organization, Mail, "Virus scanning" shows it working (AV-21).
 if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
   export TEAMUP_MAIL_REQUIRE_SCANNER=false
 fi
