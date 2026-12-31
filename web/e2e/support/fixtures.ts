@@ -49,6 +49,9 @@ const EXPECTED_NOISE = [
   // A person over their storage quota is refused an upload with 413, and the page
   // says why beside where they attach it (Drive stage 1, Q-29).
   /status of 413 .*\/api\//,
+  // An attachment carrying a virus is refused with 422, or with 503 while the
+  // scanner does not answer, and the composer says why on its chip (stage 11).
+  /status of (422|503) .*\/api\/mail\/boxes\/[^/]+\/uploads(\/drive)?$/,
   // Chrome fails whatever is in flight when the machine's network interfaces
   // change, as they do when another test run on the machine starts or stops its
   // containers (each has a Docker network). Nothing the page did; the app asks again.
