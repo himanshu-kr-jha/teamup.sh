@@ -88,7 +88,7 @@ UI (`meetings.y-virus-scan.spec.ts`; the server under test is given `TEAMUP_CLAM
 ## UI: test ids, labels and words
 
 - A refused upload's row (chat, Drive, the composer's chip): `role="alert"` with the sentence, inside the row's `data-testid` as each screen already names it.
-- Organization, Mail card "Virus scanning": `data-testid="virus-scanning"` with `data-state` (`working`, `down`, `off`), the text "Signatures <version>, <date>", and one `data-testid="virus-blocked-<source>"` per count.
+- Organization, Mail card "Virus scanning": `data-testid="virus-scanning"` with `data-state` (`working`, `down`, `off`), the text "Signatures <version>, <date>", and one `data-testid="virus-blocked-<count>"` per count on the card, `<count>` being `mail-in`, `mail-sent`, `imports`, `chat-tasks`, `meetings`, `drive` or `pictures` (seven counts from the nine sources).
 - The download warning: inside the existing risky-download warning (PR #237), `data-testid="virus-unscanned"`.
 
 ## What CI can and cannot prove

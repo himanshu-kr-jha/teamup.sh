@@ -2108,7 +2108,7 @@ A fact that turns out wrong changes this section before code is written.
 | V-21 | The composer's attachments stream through Go into the engine (`webmail.Upload`, `AttachFromDrive`); TeamUp's screens send with `EmailSubmission/set` (`mailhost.Submit`), and TeamUp's own messages with `mailhost.Send`; stage 10 writes with `Upload` and `Email/import` (`mailimport`'s `importOne`). | `internal/webmail/uploads.go`, `internal/mailhost/writing.go`, `internal/mailhost/mail.go`, `internal/mailimport/writer.go` |
 | V-22 | The engine's largest message is 36 MiB (`x:Email.maxMessageSize`, set by `Apply`); an import writes at most 50,000,000 bytes a message (`mailimport.MaxMessageBytes`); a file upload may be up to 5 GiB (`TEAMUP_MAX_UPLOAD_BYTES`). | `internal/mailhost/apply.go`, `internal/mailimport/writer.go`, `cmd/teamup/main.go` |
 
-Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against the pinned engine and the pinned ClamAV before the code depending on it is written:
+Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against the pinned engine and the pinned ClamAV before the code depending on it is written, except the reload time, which is measured at the first install:
 
 - that a JMAP `EmailSubmission` of a message carrying the EICAR string is refused by the milter, and what `EmailSubmission/set` answers for it (V-14 says it passes the milter; the error and its words are not documented);
 - that an `Email/import` of the same message is taken without any milter (V-15 says nothing), which is why Go scans imports itself;
@@ -2126,7 +2126,7 @@ Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against th
 - **Files**: chat and task attachments, meeting files, Drive uploads (simple and multipart), Save to Drive from mail, mail attachments shared to chat, avatars, the logo, call backgrounds and call pictures are scanned after their bytes land and before anybody else can reach them; an infected file is refused with "<file> carries a virus (<name>) and was not added.", and its bytes are deleted.
 - **When the scanner is down**, mail from outside waits at the sender's server (451, retried), uploads are refused with words, and holders of `mail.manage` are told once it has been down 10 minutes.
 - **Organization, Mail, "Virus scanning"** shows whether the scanner answers, its signature version and date, and how many items it blocked in the last 30 days, by where they came from.
-- Mail already in mailboxes and files already stored are not scanned again (owner decision 5 of 30 December).
+- Mail already in mailboxes and files already stored are not scanned again (owner decision 5 of 30 December, and decision 3 of 31 December for files).
 
 ### Design
 
@@ -2137,7 +2137,7 @@ Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against th
   - `_base` rather than the preloaded tag: production's signatures come from the volume `clamav-db` at `/var/lib/clamav`, filled once by `freshclam` at the first start and updated by it after (V-2), and the test setup mounts its own one-line database instead; a preloaded image would carry 110 MB of stale signatures nobody uses.
 - Its own compose profile, `clamav`, separate from `mail`, because it also scans chat and Drive on a server that never turns Mail on; production sets `COMPOSE_PROFILES=mail,clamav` once it is on t3.large (owner decision 4 of 30 December).
 - Its own network, `clamav`, shared only with `app`, the worker service and `stalwart`, and no published port, because `clamd`'s TCP socket has no authentication and accepts `SHUTDOWN` and `RELOAD` from anybody who reaches it (V-7).
-- Memory limit 3 GiB with a 1.5 GiB reservation, under the official minimum of 3 GiB (V-3):
+- Memory limit 3 GiB, which is the official minimum (V-3), with a 1.5 GiB reservation:
   - `ConcurrentDatabaseReload no`, so a reload never holds two databases at once (V-3); scans wait during it instead, see "Timeouts".
   - `freshclam`'s `TestDatabases` stays yes, because a broken download that `clamd` cannot load would otherwise leave it without signatures; its test load is the reason the limit is 3 GiB and not 2 (V-4).
 - Configuration files of TeamUp's own, `scripts/clamav/clamd.conf`, `clamav-milter.conf` and `freshclam.conf`, given to the container as compose `configs` (as Stalwart's `config.json` is):
@@ -2242,7 +2242,7 @@ A small package with no dependency on the rest of TeamUp:
 Organization, Mail, "Virus scanning" (`mail.manage`), also shown when Mail is off, since it covers chat and Drive:
 
 - State: "Working", "Not answering since 14:05", or "Off on this server"; the engine and signature version and the signatures' date, with "Signatures are 4 days old" in red past 3 days.
-- Blocked in the last 30 days, by where it came from: Mail from outside, Mail sent, Imports, Chat and tasks, Meetings, Drive, Pictures; each a count only, never a file name, a subject or a person.
+- Blocked in the last 30 days, by where it came from: Mail from outside (`mail_in`), Mail sent (`mail_out` and `compose` together), Imports (`mail_import`), Chat and tasks (`chat` and `tasks` together), Meetings (`meeting`), Drive (`drive`), Pictures (`picture`); seven counts from the nine sources, each a count only, never a file name, a subject or a person.
 - Phone first, light and dark, as every screen.
 
 ### Data model
@@ -2303,7 +2303,7 @@ The WebSocket gains nothing: the card is read when opened, and the alerts are no
 
 ### Not in stage 11
 
-- Scanning mail already in mailboxes, files already stored, or exports (owner decision 5 of 30 December).
+- Scanning mail already in mailboxes, files already stored, or exports (owner decision 5 of 30 December, and decision 3 of 31 December for files).
 - A quarantine: infected mail is refused at SMTP and an infected file never stored, so nothing waits for an administrator to release it.
 - A private signature mirror; added only if `freshclam` keeps being refused from the server's address.
 - Third-party signature feeds (Sanesecurity and others), scanning of links in mail, and sandboxing of attachments.
@@ -2342,7 +2342,7 @@ UI (`meetings.y-virus-scan.spec.ts`):
 - AV-21 The admin card shows Working, the versions and the date, and the counts rising after AV-19 and AV-20; phone and dark screenshots.
 - AV-22 A file stored with `scan` `too_large` shows "This file was too large to check for viruses." above Download.
 
-### Owner decisions (30 December 2026)
+### Owner decisions on virus scanning (30 December 2026)
 
 1. **Scanner down.** Decided: mail from outside waits (the engine answers 451 and the sending server retries); holders of `mail.manage` are told once it has been down 10 minutes.
 2. **One scanner for everything.** Decided: the same scanner scans chat files, meeting files and Drive uploads; an infected upload is refused with a clear message naming the virus.
