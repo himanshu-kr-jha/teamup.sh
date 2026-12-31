@@ -10,7 +10,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -132,10 +134,15 @@ func TestClamdUnavailable(t *testing.T) {
 			t.Errorf("the timeout ends the wait: %s", took)
 		}
 	})
-	t.Run("size limit", func(t *testing.T) {
+	t.Run("hold past the timeout", func(t *testing.T) {
+		// The whole stream is in, and clamd takes too long to answer.
 		f := virusscantest.NewFakeClamd(t)
-		f.LimitAt(300 << 10)
-		expectUnavailable(t, virusscan.NewClamd(f.Addr(), virusscan.Options{}))
+		f.Hold(5 * time.Second)
+		start := time.Now()
+		expectUnavailable(t, virusscan.NewClamd(f.Addr(), short))
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("the timeout ends the wait: %s", took)
+		}
 	})
 	t.Run("garbled answer", func(t *testing.T) {
 		f := virusscantest.NewFakeClamd(t)
@@ -148,18 +155,140 @@ func TestClamdUnavailable(t *testing.T) {
 			t.Errorf("an answer to PING other than PONG is ErrUnavailable, got %v", err)
 		}
 	})
-	t.Run("cancelled", func(t *testing.T) {
+	// The caller's own deadline or cancellation says so, beside
+	// ErrUnavailable, so a caller does not count it as the scanner down.
+	t.Run("caller's deadline", func(t *testing.T) {
 		f := virusscantest.NewFakeClamd(t)
 		f.Stall(5 * time.Second)
 		c := virusscan.NewClamd(f.Addr(), virusscan.Options{})
 		cx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
 		v, err := c.Scan(cx, bytes.NewReader(data), int64(len(data)))
-		if !errors.Is(err, virusscan.ErrUnavailable) || v.Clean {
-			t.Errorf("a cancelled scan is ErrUnavailable, not clean: %+v %v", v, err)
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, virusscan.ErrUnavailable) || v.Clean {
+			t.Errorf("a scan past the caller's deadline says so, and is not clean: %+v %v", v, err)
+		}
+	})
+	t.Run("caller cancels", func(t *testing.T) {
+		f := virusscantest.NewFakeClamd(t)
+		f.Hold(5 * time.Second)
+		c := virusscan.NewClamd(f.Addr(), virusscan.Options{MaxConcurrent: 1})
+		cx, cancel := context.WithCancel(context.Background())
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			cancel()
+		}()
+		// One scan holds the only turn; the second waits for it.
+		first := make(chan error, 1)
+		go func() {
+			_, err := c.Scan(cx, strings.NewReader("first"), -1)
+			first <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+		v, err := c.Scan(cx, strings.NewReader("second"), -1)
+		if !errors.Is(err, context.Canceled) || v.Clean {
+			t.Errorf("a scan cancelled while waiting for its turn says so: %+v %v", v, err)
+		}
+		if err := <-first; !errors.Is(err, context.Canceled) {
+			t.Errorf("a scan cancelled while clamd works on it says so: %v", err)
+		}
+	})
+	t.Run("an outage is not the caller's", func(t *testing.T) {
+		_, err := scan(t, virusscan.NewClamd(closedAddr(t), short), data)
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("a closed port is not the caller's cancellation: %v", err)
 		}
 	})
 }
+
+// A stream clamd will not take whole (its StreamMaxLength) is ErrTooLarge,
+// not the scanner down; a stream that cannot be read whole is ErrUnreadable,
+// even when its size was not known: a prefix is never scanned as the file.
+func TestClamdRefusesWhatItCannotReadWhole(t *testing.T) {
+	data := bytes.Repeat([]byte("x"), 1<<20)
+	t.Run("clamd's size limit", func(t *testing.T) {
+		f := virusscantest.NewFakeClamd(t)
+		f.LimitAt(300 << 10)
+		v, err := scan(t, virusscan.NewClamd(f.Addr(), virusscan.Options{}), data)
+		if !errors.Is(err, virusscan.ErrTooLarge) || errors.Is(err, virusscan.ErrUnavailable) || v.Clean {
+			t.Errorf("clamd's size limit is ErrTooLarge, not unavailable, not clean: %+v %v", v, err)
+		}
+	})
+	f := virusscantest.NewFakeClamd(t)
+	c := virusscan.NewClamd(f.Addr(), virusscan.Options{})
+	for name, tc := range map[string]struct {
+		r    io.Reader
+		size int64
+	}{
+		"truncated, size unknown": {io.MultiReader(bytes.NewReader(data[:100]), failing{io.ErrUnexpectedEOF}), -1},
+		"broken, size unknown":    {io.MultiReader(bytes.NewReader(data[:100]), failing{errors.New("connection reset")}), -1},
+		"shorter than its size":   {bytes.NewReader(data[:100]), 200},
+		"longer than its size":    {bytes.NewReader(data[:300]), 200},
+	} {
+		v, err := c.Scan(ctx(t), tc.r, tc.size)
+		if !errors.Is(err, virusscan.ErrUnreadable) || errors.Is(err, virusscan.ErrUnavailable) || v.Clean {
+			t.Errorf("%s: ErrUnreadable, not unavailable, not clean: %+v %v", name, v, err)
+		}
+	}
+	for _, s := range f.Streams() {
+		if n := len(s.Chunks); n > 0 && s.Chunks[n-1] == 0 {
+			t.Errorf("an unreadable stream was ended as if whole: %v", s.Chunks)
+		}
+	}
+	// Exactly its size, or read to io.EOF, is scanned.
+	if v, err := c.Scan(ctx(t), bytes.NewReader(data[:200]), 200); err != nil || !v.Clean {
+		t.Errorf("a stream of exactly its size is scanned: %+v %v", v, err)
+	}
+	if v, err := c.Scan(ctx(t), bytes.NewReader(data[:200]), -1); err != nil || !v.Clean {
+		t.Errorf("a stream read to its end is scanned: %+v %v", v, err)
+	}
+}
+
+// Spool copies a slow source to a local file before a scan takes its turn,
+// up to a cap.
+func TestSpool(t *testing.T) {
+	data := bytes.Repeat([]byte("spooled "), 1000)
+	sp, err := virusscan.Spool(t.TempDir(), bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp.Size() != int64(len(data)) {
+		t.Errorf("the spool holds %d bytes, want %d", sp.Size(), len(data))
+	}
+	got, err := io.ReadAll(sp)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Errorf("it reads back from its start: %d bytes, %v", len(got), err)
+	}
+	if _, err := sp.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	f := &virusscantest.Fake{}
+	if v, err := f.Scan(ctx(t), sp, sp.Size()); err != nil || !v.Clean {
+		t.Errorf("and scans: %+v %v", v, err)
+	}
+	name := sp.Name()
+	if err := sp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Close removes the file: %v", err)
+	}
+
+	dir := t.TempDir()
+	if _, err := virusscan.Spool(dir, bytes.NewReader(data), int64(len(data))-1); !errors.Is(err, virusscan.ErrTooLarge) {
+		t.Errorf("past the cap is ErrTooLarge, got %v", err)
+	}
+	if _, err := virusscan.Spool(dir, io.MultiReader(bytes.NewReader(data), failing{io.ErrUnexpectedEOF}), 1<<20); !errors.Is(err, virusscan.ErrUnreadable) {
+		t.Errorf("a source that breaks is ErrUnreadable, got %v", err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("a spool that failed leaves nothing behind: %v", left)
+	}
+}
+
+// failing is a reader that fails with err.
+type failing struct{ err error }
+
+func (f failing) Read([]byte) (int, error) { return 0, f.err }
 
 // One process sends clamd at most four scans at once, matching its MaxThreads.
 func TestClamdAtMostFourAtOnce(t *testing.T) {

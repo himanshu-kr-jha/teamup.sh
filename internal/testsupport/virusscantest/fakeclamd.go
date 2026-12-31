@@ -190,6 +190,14 @@ func (f *FakeClamd) handle(conn net.Conn) {
 		if limit > 0 && total > limit {
 			done()
 			reply("INSTREAM size limit exceeded. ERROR")
+			// As clamd: the answer goes, then the rest of the stream is
+			// read and dropped, so the answer reaches the client rather
+			// than a reset that would hide it.
+			if tc, ok := conn.(*net.TCPConn); ok {
+				_ = tc.CloseWrite()
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_, _ = io.Copy(io.Discard, r)
 			return
 		}
 	}

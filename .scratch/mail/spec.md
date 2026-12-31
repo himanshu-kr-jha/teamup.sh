@@ -2203,17 +2203,29 @@ Found by the fact tests and while building 11a (31 December 2026), against `clam
 
 A small package with no dependency on the rest of TeamUp:
 
-- `Scanner` is an interface, `Scan(ctx, r io.Reader, size int64) (Verdict, error)`, `Ping(ctx) error` and `Version(ctx) (Version, error)`; `Verdict` is `{Clean bool, Signature string}`; `Version` is `{Engine, Database string, Published time.Time}` read from `VERSION` (V-6).
+- `Scanner` is an interface, `Scan(ctx, r io.Reader, size int64) (Verdict, error)`, `Ping(ctx) error` and `Version(ctx) (Version, error)`; `Version` is `{Engine, Database string, Published time.Time}` read from `VERSION` (V-6, V-24), and `ParseVersion` reads it.
+- `Verdict` is `{Clean bool, Signature string, NotScanned bool}`: `Clean` when the scanner looked and found nothing, `Signature` (and `Infected()`) when it found something, `NotScanned` from `Off` alone.
+  `Mark()` is the file's `scan` column after the verdict: `MarkClean` (`clean`), `MarkOff` (`off`), or empty for an infected file, which is never stored; `MarkTooLarge` (`too_large`) is the caller's, for a file it did not send to the scanner for its size.
 - `Clamd` is the real one: a TCP client to `TEAMUP_CLAMD_ADDR` speaking `zINSTREAM`, `zPING` and `zVERSION` (V-6), in 256 KiB chunks, one connection per scan, at most 4 scans at once from one process (a semaphore matching `MaxThreads`).
-- Errors are typed: `ErrUnavailable` (cannot connect, timeout, `INSTREAM size limit exceeded`, an answer it does not understand), so every caller treats "could not scan" the same way and never as clean.
+  A stream ends whole only when its reader answers `io.EOF` itself, at exactly `size` bytes when `size` is known (not -1); any other read error, or a source shorter or longer than `size`, leaves the stream unfinished, so `clamd` never answers for part of a file as if it were the whole.
+- `New(addr)` is `Clamd` with the defaults (`DefaultOptions()`), or `Off` for an empty address; `Enabled` says which.
+- Errors are typed, and none is ever clean:
+  - `ErrUnavailable`: cannot connect, the 3-minute timeout, an answer it does not understand; the scanner is down, and the monitor counts it so; callers answer 503 `scanner_unavailable`.
+  - The caller's own cancellation or deadline is wrapped beside `ErrUnavailable` (`errors.Is(err, context.Canceled)` or `context.DeadlineExceeded`), so a caller checks it first: it is not the scanner being down, and is not counted so.
+  - `ErrTooLarge`: `INSTREAM size limit exceeded` (past `StreamMaxLength`) or past `Spool`'s cap; not the scanner being down either, and not counted so; a file that reaches it was not scanned, so callers refuse it like a file the scanner cannot read (they never send more than `TEAMUP_VIRUS_SCAN_MAX_BYTES`, below `StreamMaxLength`, so it means a bug or a changed setting).
+  - `ErrUnreadable`: the stream could not be read whole (the caller's source failed, or held other than its stated size); the scanner is not to blame; callers answer 400 "The file could not be read. Try uploading it again." and keep nothing.
 - `virusscantest` holds `Fake`, a scanner that answers clean, `FOUND <name>` for any stream containing the EICAR string, or `ErrUnavailable` on demand, with counts of what it was given, for unit tests that do not need a container; and `EICAR()`, which builds the test string at run time from two halves, so the literal string is never committed and no developer's own antivirus deletes a file of the repo.
-- With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers "not scanned", which is how a server without the `clamav` profile runs, and how it ran before stage 11.
+- With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers `NotScanned`, and `Ping` and `Version` `ErrOff`, which is how a server without the `clamav` profile runs, and how it ran before stage 11.
 
 #### Timeouts
 
 - Connect within 5 seconds; then the scan may take up to 3 minutes, because with `ConcurrentDatabaseReload no` `clamd` holds new scans until a reload is done (V-3); a person uploading sees "Checking for viruses" on the file's row meanwhile.
 - The engine's `dataTimeout` and the milter's `ReadTimeout` are 3 minutes for the same reason; a remote SMTP server waits up to 10 minutes for the answer to DATA (RFC 5321, section 4.5.3.2.6), so a reload never turns into a refusal.
 - How long a reload actually takes on t3.large is measured at the first install; if it is longer than a minute, `Checks` is lowered rather than the timeouts raised.
+- `Scan`'s reader is local and fast, a file or memory, never a network stream: a scan holds one of the four turns, and a `clamd` thread, for as long as its reader takes, so a slow browser would hold the scanner for everybody (decided 31 December 2026, in review of 11a).
+  A caller whose bytes arrive over the network (the composer's attachments as they stream from the browser, a picture's request body) copies them first, with `virusscan.Spool(dir, r, limit)`, which writes them to a local file up to a cap (`ErrTooLarge` past it) and answers it rewound, and scans that; `Close` removes it.
+  Files already in the bucket are read through the internal endpoint on the compose network, which counts as local.
+  The app's `/tmp` is a tmpfs in production (the container is read-only), so a spool there is memory: a picture of 2 MB is fine there, and a caller spooling anything large gives a directory on a volume.
 
 #### Files: after the bytes land, before anybody else can reach them
 
