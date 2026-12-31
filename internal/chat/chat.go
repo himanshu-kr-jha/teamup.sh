@@ -1085,10 +1085,17 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
-	if kind, err := s.channelType(ctx, channelID); err != nil {
+	kind, err := s.channelType(ctx, channelID)
+	if err != nil {
 		return nil, err
-	} else if kind == SelfChannelType {
+	}
+	if kind == SelfChannelType {
 		return nil, errSelfChat
+	}
+	// A direct message and a feed conversation are shown with somebody
+	// else's name, so they have none of their own to change.
+	if name != nil && (kind == "dm" || kind == FeedChannelType) {
+		return nil, apperrors.Field(apperrors.CodeValidation, "name", ConversationNameMessage)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {

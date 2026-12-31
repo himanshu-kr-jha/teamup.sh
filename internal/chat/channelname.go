@@ -18,6 +18,10 @@ var channelNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // the browser shows the same words.
 const ChannelNameFormatMessage = "Use lowercase letters, numbers and hyphens, like team-design."
 
+// ConversationNameMessage is what renaming a direct message or a feed
+// conversation is refused with: each is shown with somebody else's name.
+const ConversationNameMessage = "A conversation with a person or a feed is named after them, and cannot be renamed."
+
 // ValidChannelName reports whether name is a channel name the server accepts.
 func ValidChannelName(name string) bool {
 	return len(name) <= MaxChannelNameLength && channelNamePattern.MatchString(name)

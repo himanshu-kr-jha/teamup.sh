@@ -2245,3 +2245,63 @@ func TestAChannelNameMustBeASlug(t *testing.T) {
 		t.Errorf("the new name is kept as sent: %q %v", name, err)
 	}
 }
+
+// Only channels people name can be renamed. A direct message and a person's
+// own chat are shown with a person's name, and a feed conversation with the
+// feed's, so a PATCH that names one is refused; the other settings a PATCH
+// carries still work on a direct message and a feed conversation.
+func TestOnlyANamedChannelCanBeRenamed(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	other := testsupport.SeedUser(t, pool, org, "rename-dm-"+uuid.NewString()[:8]+"@example.test", "member")
+	r := asRoles(t, svc, org.ID, org.OwnerID, "owner")
+
+	dm := sendJSON(t, r, http.MethodPost, "/api/channels/direct", `{"userId":"`+other.String()+`"}`)
+	if dm.Code != http.StatusOK && dm.Code != http.StatusCreated {
+		t.Fatalf("open a direct message: %d %s", dm.Code, dm.Body)
+	}
+	feed, self := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO channels (id, org_id, name, type, created_by, is_private) VALUES
+		  ($1, $3, 'Tekton', 'feed', $4, true), ($2, $3, NULL, 'self', $4, true)
+	`, feed, self, org.ID, org.OwnerID); err != nil {
+		t.Fatalf("seed a feed conversation and a self chat: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO channel_members (channel_id, user_id, role) VALUES ($1, $3, 'member'), ($2, $3, 'owner')
+	`, feed, self, org.OwnerID); err != nil {
+		t.Fatalf("seed their members: %v", err)
+	}
+
+	for _, tc := range []struct {
+		kind string
+		id   uuid.UUID
+	}{{"dm", dm.ID}, {"feed", feed}, {"self", self}} {
+		got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+tc.id.String(), `{"name":"renamed"}`)
+		if got.Code != http.StatusBadRequest {
+			t.Errorf("renaming a %s: want 400, got %d %s", tc.kind, got.Code, got.Body)
+		}
+		if tc.kind != "self" && got.Fields["name"] != ConversationNameMessage {
+			t.Errorf("renaming a %s: fields.name should be %q, got %s", tc.kind, ConversationNameMessage, got.Body)
+		}
+		var name *string
+		if err := pool.QueryRow(ctx, `SELECT name FROM channels WHERE id = $1`, tc.id).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		if name != nil && *name == "renamed" {
+			t.Errorf("a %s was renamed", tc.kind)
+		}
+	}
+
+	// Its other settings still change.
+	for _, tc := range []struct {
+		kind string
+		id   uuid.UUID
+	}{{"dm", dm.ID}, {"feed", feed}} {
+		got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+tc.id.String(), `{"description":"kept"}`)
+		if got.Code != http.StatusOK {
+			t.Errorf("describing a %s: want 200, got %d %s", tc.kind, got.Code, got.Body)
+		}
+	}
+}

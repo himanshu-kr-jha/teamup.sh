@@ -27,7 +27,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import { FeedsTab } from '@/features/feeds/FeedsTab';
 import { ChannelNameField } from './ChannelNameField';
-import { channelNameProblem, finishChannelName } from './channelName';
+import { channelNameProblem, finishChannelName, hasOwnName } from './channelName';
 
 /**
  * The settings button in the channel header did nothing at all, so there was no
@@ -88,7 +88,7 @@ export function ChannelSettingsDialog({
   const managesFeeds = managesMembers && channel?.type !== 'dm' && channel?.type !== 'feed';
   // A channel's name is chosen by people; a conversation with a person or a
   // feed is named after them, so it has none to change.
-  const renames = managesFeeds && channel?.type !== 'self';
+  const renames = managesMembers && hasOwnName(channel?.type);
   const finalName = finishChannelName(newName);
   const renameProblem = channelNameProblem(newName);
   // A file says only who uploaded it; the viewer names them beside the picture.

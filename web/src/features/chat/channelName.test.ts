@@ -6,6 +6,7 @@ import {
   channelNameProblem,
   channelNameSlug,
   finishChannelName,
+  hasOwnName,
   isValidChannelName,
   typeChannelName,
 } from './channelName';
@@ -106,5 +107,12 @@ describe('a name as it is typed', () => {
 
   it('says what the server says about the format', () => {
     expect(CHANNEL_NAME_FORMAT_MESSAGE).toBe('Use lowercase letters, numbers and hyphens, like team-design.');
+  });
+});
+
+describe('a conversation that can be renamed', () => {
+  it('is a channel people named, never a direct message, a feed or your own chat', () => {
+    for (const type of ['group', 'public', 'announcement']) expect(hasOwnName(type)).toBe(true);
+    for (const type of ['dm', 'feed', 'self']) expect(hasOwnName(type)).toBe(false);
   });
 });

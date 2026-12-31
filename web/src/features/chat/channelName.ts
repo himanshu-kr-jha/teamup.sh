@@ -61,3 +61,12 @@ export function channelNameProblem(typed: string): string {
 export function caretAfterTyping(raw: string, caret: number): number {
   return Math.min(typeChannelName(raw.slice(0, caret)).length, typeChannelName(raw).length);
 }
+
+/**
+ * Whether a conversation of this type has a name somebody may change: a
+ * direct message, a feed conversation and a person's own chat are shown with
+ * somebody else's name, and the server refuses to rename them.
+ */
+export function hasOwnName(type: string | undefined): boolean {
+  return type !== 'dm' && type !== 'feed' && type !== 'self';
+}

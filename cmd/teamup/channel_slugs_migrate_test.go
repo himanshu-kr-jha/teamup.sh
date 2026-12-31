@@ -11,7 +11,10 @@ import (
 
 // Migration 0085 turns every channel name people chose into a slug, keeps the
 // names unique in each organization, and leaves alone what is not named by
-// people or not shown any more. Going back gives the old names back.
+// people or not shown any more. A name that is a valid slug already keeps it,
+// even when its channel is newer (c04); "the oldest keeps the plain slug"
+// applies only among names that had to change. Going back gives the old names
+// back.
 func TestChannelSlugsMigrationConvertsNamesOnce(t *testing.T) {
 	const version = 85
 	f := newMigrateFixture(t)
