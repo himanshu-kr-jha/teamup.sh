@@ -54,7 +54,11 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSo
 	}
 
 	id := uuid.New()
-	key := s.store.DriveObjectKey(orgID, id, name)
+	// What a file is shown as is decided by its key's extension, and the
+	// source was checked as what its own key says; the name a file goes by
+	// may have been changed since. So the copy's key keeps the source key's
+	// extension: a text file renamed "notes.pdf" is never shown as a PDF.
+	key := s.store.DriveObjectKey(orgID, id, strings.TrimSuffix(name, path.Ext(name))+path.Ext(src.key))
 	if err := s.store.CopyObject(ctx, src.key, key); err != nil {
 		return nil, err
 	}

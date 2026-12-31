@@ -177,10 +177,26 @@ func (s *Service) removeBytes(ctx context.Context, key string) {
 // the caller must still be able to edit the folder, the stored size must be
 // the declared one, and it must fit their storage, checked under a lock on
 // them. A name already taken in the folder is numbered.
+//
+// Completing the same upload again, after an answer that was lost or at the
+// same moment as another request, answers the item the first made: the item
+// takes the upload's id, so only one is ever written, charged once.
 func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*Item, error) {
 	if err := s.requireActive(ctx, orgID, userID); err != nil {
 		return nil, err
 	}
+	it, err := s.completeUpload(ctx, orgID, userID, id)
+	if err != nil {
+		var done bool
+		if qerr := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drive_items WHERE id = $1 AND org_id = $2 AND created_by = $3)`,
+			id, orgID, userID).Scan(&done); qerr == nil && done {
+			return s.itemFor(ctx, orgID, userID, id)
+		}
+	}
+	return it, err
+}
+
+func (s *Service) completeUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*Item, error) {
 	p, err := s.loadPending(ctx, orgID, userID, id)
 	if err != nil {
 		return nil, err

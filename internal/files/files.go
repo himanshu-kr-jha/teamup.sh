@@ -820,12 +820,30 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	if a, held, err := s.refreshRecorded(ctx, rec); held || err != nil {
 		return a, err
 	}
+	// A staging key already recorded, as its checked copy: the same request
+	// again after an answer that was lost, or a second one at the same time.
+	// It answers that row; nothing is copied, checked or charged twice.
+	if !rec.Copy {
+		if a, err := s.recordedCopyOf(ctx, s.db, rec); a != nil || err != nil {
+			// Bytes put under the staging key again since are nobody's: no
+			// row holds that key.
+			if a != nil {
+				s.removeObject(context.WithoutCancel(ctx), rec.ObjectKey)
+			}
+			return a, err
+		}
+	}
 
 	// The size in the body is a claim, not a measurement — this server never
 	// saw the bytes. Asking storage how big the object actually is makes
 	// size_bytes true, and is also the only proof the upload happened at all.
 	info, err := s.store.StatObject(ctx, s.bucketName, rec.ObjectKey, minio.StatObjectOptions{})
 	if err != nil {
+		// Recorded meanwhile by a request at the same time, which deletes the
+		// staging bytes once its row is written.
+		if a, _ := s.recordedCopyOf(context.WithoutCancel(ctx), s.db, rec); a != nil {
+			return a, nil
+		}
 		s.logger.Warn().Err(err).Str("object", rec.ObjectKey).Msg("recording an object that is not in storage")
 		return nil, apperrors.New(apperrors.CodeBadRequest, "that upload is not in storage")
 	}
@@ -850,6 +868,12 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	if err != nil {
 		if Refused(err) {
 			s.removeObject(ctx, rec.ObjectKey)
+		}
+		// Recorded meanwhile by a request at the same time: its row.
+		if !rec.Copy {
+			if a, _ := s.recordedCopyOf(context.WithoutCancel(ctx), s.db, rec); a != nil {
+				return a, nil
+			}
 		}
 		return nil, err
 	}
@@ -876,6 +900,24 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// One record of a staging key at a time: a second request, at the same
+	// moment, waits here and then finds the first one's row.
+	if !rec.Copy {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, staging); err != nil {
+			drop(false)
+			return nil, fmt.Errorf("record attachment: %w", err)
+		}
+		first, err := s.recordedCopyOf(ctx, tx, AttachmentRecord{OrgID: rec.OrgID, UploadedBy: rec.UploadedBy, ObjectKey: staging})
+		if err != nil {
+			drop(false)
+			return nil, err
+		}
+		if first != nil {
+			_ = tx.Rollback(ctx)
+			drop(false)
+			return first, nil
+		}
+	}
 	if s.quota != nil && countsAgainstQuota(rec.Category) {
 		if err := s.quota.CheckTx(ctx, tx, rec.OrgID, rec.UploadedBy, rec.Filename, rec.SizeBytes); err != nil {
 			_ = tx.Rollback(ctx)
@@ -900,7 +942,9 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		drop(false)
+		// The commit may have gone through all the same: the copy goes only
+		// if no row holds it.
+		s.removeUnrecorded(context.WithoutCancel(ctx), checked.Key)
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	// The staging bytes are done with: what was recorded is the checked copy.
@@ -908,6 +952,35 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		s.removeObject(context.WithoutCancel(ctx), staging)
 	}
 	return &a, nil
+}
+
+// recordedCopyOf is the live row of rec's uploader holding a checked copy of
+// the staging key rec.ObjectKey (CheckStored's checkedKey: the same folder,
+// 20 random characters, a dash, the same name), or nil when there is none.
+func (s *Service) recordedCopyOf(ctx context.Context, q RowQuerier, rec AttachmentRecord) (*Attachment, error) {
+	dir, base := path.Split(rec.ObjectKey)
+	like := escapeLike(dir) + strings.Repeat("_", 20) + "-" + escapeLike(base)
+	var a Attachment
+	err := q.QueryRow(ctx, `
+		SELECT id, org_id, uploaded_by, category, ref_id, object_key,
+		       filename, content_type, size_bytes, created_at, scan
+		FROM attachments
+		WHERE org_id = $1 AND uploaded_by = $2 AND deleted_at IS NULL AND object_key LIKE $3 ESCAPE '\'
+		ORDER BY created_at LIMIT 1`, rec.OrgID, rec.UploadedBy, like).Scan(
+		&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
+		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("record attachment: %w", err)
+	}
+	return &a, nil
+}
+
+// escapeLike makes s match itself in a LIKE pattern escaped with a backslash.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // refreshRecorded answers a record of a key an attachments row already holds
