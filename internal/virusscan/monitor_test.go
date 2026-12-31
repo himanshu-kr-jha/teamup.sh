@@ -321,6 +321,7 @@ func TestMonitorStaleSignatures(t *testing.T) {
 	}
 
 	w.fake.SetVersion(virusscan.Version{Engine: "1.4.7", Database: "28210", Published: w.now.Add(-4 * 24 * time.Hour)})
+	w.now = w.now.Add(time.Minute) // a look of its own: one at the same instant is the same look
 	w.run(m)
 	for _, n := range w.toldEach(staleTitle) {
 		if !strings.Contains(n.body, "27 December 2026") {
@@ -333,6 +334,7 @@ func TestMonitorStaleSignatures(t *testing.T) {
 
 	// Fresh signatures, and later old ones again: told again.
 	w.fake.SetVersion(virusscan.Version{Engine: "1.4.7", Database: "28211", Published: w.now.Add(-time.Hour)})
+	w.now = w.now.Add(time.Minute) // a look of its own: one at the same instant is the same look
 	w.run(m)
 	w.now = w.now.Add(5 * 24 * time.Hour)
 	w.run(m)
@@ -380,7 +382,9 @@ func TestMonitorOneInstance(t *testing.T) {
 	both()
 	w.toldEach(backTitle)
 	w.fake.SetVersion(virusscan.Version{Engine: "1.4.7", Database: "28210", Published: w.now.Add(-5 * 24 * time.Hour)})
+	w.now = w.now.Add(time.Minute) // a look of its own: one at the same instant is the same look
 	both()
+	w.now = w.now.Add(time.Minute) // a look of its own: one at the same instant is the same look
 	both()
 	w.toldEach(staleTitle)
 
