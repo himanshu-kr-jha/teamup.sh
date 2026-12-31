@@ -1,12 +1,12 @@
 # Mail stage 11: the test contract
 
-Status: written with the spec on 30 December 2026, after the owner's five decisions of that day; the spec's seven open questions wait for the owner, and the items below follow its recommendations; no test or code written yet.
+Status: written with the spec on 30 December 2026, after the owner's five decisions of that day; the owner settled the spec's seven open questions on 31 December 2026 as recommended, so the items below stand as written; no test or code written yet.
 Date: 2026-12-30
 Spec: `.scratch/mail/spec.md`, section "11. Virus scanning (stage 11)", criteria AV-1 to AV-22.
 
 Written first on branch `mail-clamav-spec`, on top of stage 10.
 The builder implements to this file; a change to anything here is a change to the tests too.
-An owner's answer that differs from a recommendation changes the item it names before that item is built (open question 1: AV-12, AV-22; question 2: AV-11; question 3: AV-18; question 4: AV-12; question 7: AV-16).
+The owner decisions of 31 December 2026 these items rest on: decision 1 (AV-12, AV-22), 2 (AV-11), 3 (AV-18), 4 (AV-12) and 7 (AV-16).
 
 ## Where the tests are
 
