@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/minio/minio-go/v7"
@@ -150,6 +151,9 @@ func (s *Service) CheckStored(ctx context.Context, f Stored) (Checked, error) {
 	}
 	final := checkedKey(f.Key)
 	if err := s.store.CopyStored(ctx, s.bucketName, f.Key, final); err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return Checked{}, apperrors.New(apperrors.CodeBadRequest, "that upload is not in storage")
+		}
 		s.logger.Warn().Err(err).Str("object", f.Key).Msg("could not copy an upload to check it")
 		return Checked{}, storageTrouble(name)
 	}
@@ -237,7 +241,8 @@ func storageTrouble(name string) error {
 
 // scanFailed answers a scan that gave no verdict, by why; none of them is
 // clean.
-//   - The caller's own cancellation or deadline is that, not the scanner.
+//   - The request's own deadline passing is the scanner not answering in
+//     time, 503 with the sentence; the person going away is just that.
 //   - More than clamd takes is stored too_large, as a file over the limit is
 //     (owner decision 1 of 31 December 2026); the limit is checked first, and
 //     configuration refuses a limit above clamd's, so this is a clamd set
@@ -247,7 +252,14 @@ func storageTrouble(name string) error {
 //   - Anything else is the scanner not answering: 503 with the sentence.
 func (s *Service) scanFailed(ctx context.Context, key, name string, err error) (*string, error) {
 	switch {
-	case ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		// The request's own deadline (httpx.LongWrite) passed while the scan
+		// waited for a turn or ran: the scanner did not answer in time, and
+		// the page asks for the same completion again.
+		s.logger.Warn().Err(err).Str("object", key).Msg("the virus scanner did not answer within the request's time")
+		return nil, ScannerUnavailableError(name)
+	case ctx.Err() != nil:
+		// The person went away: nobody is waiting for an answer.
 		return nil, fmt.Errorf("scan %s: %w", key, err)
 	case errors.Is(err, virusscan.ErrTooLarge):
 		s.logger.Warn().Str("object", key).Msg("clamd took less of an upload than TEAMUP_VIRUS_SCAN_MAX_BYTES; it is stored too_large")
@@ -281,6 +293,11 @@ func Retryable(err error) bool {
 
 func mark(m string) *string { return &m }
 
+// BodyScanTimeout is how long ScanBody waits for the scanner (a picture's
+// request keeps the server's usual 30 seconds); a variable so a test can
+// shorten it.
+var BodyScanTimeout = 20 * time.Second
+
 // ScanBody scans a body Go holds whole, such as a picture, before anything
 // is decoded or saved (.scratch/mail/spec.md, section 11, "Pictures"). A
 // body carrying a virus is CodeInfected, named as name, and counted under
@@ -290,11 +307,17 @@ func ScanBody(ctx context.Context, scanner virusscan.Scanner, db virusscan.Exece
 	if scanner == nil || !virusscan.Enabled(scanner) {
 		return nil
 	}
-	verdict, err := scanner.Scan(ctx, bytes.NewReader(body), int64(len(body)))
+	// Inside the server's usual 30 seconds for these requests: a scanner that
+	// has not answered by then is not answering, and the person is told so.
+	scanCtx, cancel := context.WithTimeout(ctx, BodyScanTimeout)
+	defer cancel()
+	verdict, err := scanner.Scan(scanCtx, bytes.NewReader(body), int64(len(body)))
 	if err != nil {
 		switch {
-		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		case ctx.Err() != nil:
 			return fmt.Errorf("scan a picture: %w", err)
+		case errors.Is(scanCtx.Err(), context.DeadlineExceeded):
+			return ScannerUnavailableError(name)
 		case errors.Is(err, virusscan.ErrUnreadable):
 			return UnreadableError(name, err)
 		case errors.Is(err, virusscan.ErrTooLarge):

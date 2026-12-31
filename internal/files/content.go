@@ -157,7 +157,7 @@ func (s *Service) VerifyContent(ctx context.Context, key, name string, size int6
 	head, err := s.store.ReadHead(ctx, s.bucketName, key, min(size, SniffBytes))
 	if err != nil {
 		s.logger.Warn().Err(err).Str("object", key).Msg("could not read the start of an upload to check it")
-		return apperrors.New(apperrors.CodeUnavailable, name+" could not be checked just now. Try again in a moment.")
+		return storageTrouble(name)
 	}
 	if !ContentMatches(key, head) {
 		s.logger.Warn().Str("event", "file_content_mismatch").Str("object", key).

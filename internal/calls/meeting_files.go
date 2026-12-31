@@ -349,10 +349,17 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 		// The row holds the checked copy from now on, and the staging bytes,
 		// which the browser could still write to, go.
 		if checked.Key != f.key {
-			if _, err := s.db.Exec(ctx, `UPDATE call_message_files SET object_key = $2, scan = $3 WHERE id = $1 AND message_id IS NULL`,
-				f.ID, checked.Key, checked.Mark); err != nil {
+			tag, err := s.db.Exec(ctx, `UPDATE call_message_files SET object_key = $2, scan = $3 WHERE id = $1 AND message_id IS NULL`,
+				f.ID, checked.Key, checked.Mark)
+			if err != nil {
 				s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), checked.Key)
 				return nil, fmt.Errorf("keep a checked meeting file: %w", err)
+			}
+			if tag.RowsAffected() != 1 {
+				// Sent from another tab meanwhile, or thrown away: this copy
+				// is nobody's.
+				s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), checked.Key)
+				return nil, errUnknownChatFile
 			}
 			s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), f.key)
 		}

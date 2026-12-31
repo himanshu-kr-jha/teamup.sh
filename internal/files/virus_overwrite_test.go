@@ -91,10 +91,21 @@ func TestOverwriteAfterRecordServesScannedBytes(t *testing.T) {
 	if rec := w.downloadURL(w.bob, up.ObjectKey); rec.Code != http.StatusNotFound {
 		t.Errorf("the staging key reaches nobody: %d", rec.Code)
 	}
-	// Recording the staging key again is a new upload: checked, and refused.
+	// Recording the staging key again answers the row it was recorded as:
+	// nothing new is recorded, the bytes put there since are thrown away, and
+	// the recorded file is untouched.
 	forged := w.record(w.org.OwnerID, "chat", up.ObjectKey, "photo.png", len(infected))
-	if r := virusRefusalOf(t, forged, http.StatusUnprocessableEntity); r.Code != "INFECTED" {
-		t.Errorf("a forged record of the staging key is checked and refused: %+v", r)
+	expectCode(t, forged, http.StatusCreated)
+	var again Attachment
+	_ = json.Unmarshal(forged.Body.Bytes(), &again)
+	if again.ID != a.ID || again.ObjectKey != a.ObjectKey {
+		t.Errorf("a record of the recorded staging key answers its row: %+v", again)
+	}
+	if n := w.count(`SELECT COUNT(*) FROM attachments WHERE org_id = $1 AND filename = 'photo.png'`, w.org.ID); n != 1 {
+		t.Errorf("one row, not %d", n)
+	}
+	if w.inStorage(up.ObjectKey) {
+		t.Error("the bytes put under the staging key after the record are thrown away")
 	}
 	if got := w.fetch(w.org.OwnerID, a.ObjectKey); !bytes.Equal(got, clean) {
 		t.Errorf("and the recorded file is untouched: %q", got)
