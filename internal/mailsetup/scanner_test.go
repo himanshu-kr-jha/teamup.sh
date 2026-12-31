@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -238,5 +239,205 @@ func TestTurnOnWithoutScannerWhenAllowed(t *testing.T) {
 	}
 	if !w.mailboxesOn() {
 		t.Errorf("mailboxes are on")
+	}
+}
+
+// AV-17: Organization, Mail, "Virus scanning" (spec, section 11, "The admin
+// card"): GET /api/mail/virus-scanning answers what the monitor last saw and
+// the counts of the last 30 days, to holders of mail.manage, on a server with
+// TeamUp Mail or without it.
+
+type cardWorld struct {
+	t       *testing.T
+	pool    *pgxpool.Pool
+	org     *testsupport.Org
+	mia     uuid.UUID
+	sam     uuid.UUID
+	miaMail string
+}
+
+func newCardWorld(t *testing.T) *cardWorld {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	w := &cardWorld{t: t, pool: testsupport.DB(t)}
+	if _, err := w.pool.Exec(context.Background(), `DELETE FROM virus_scanner_state`); err != nil {
+		t.Fatal(err)
+	}
+	w.org = testsupport.SeedOrg(t, w.pool)
+	w.miaMail = "mia-" + uuid.NewString()[:8] + "@example.test"
+	w.mia = testsupport.SeedUser(t, w.pool, w.org, w.miaMail, "admin")
+	w.sam = testsupport.SeedUser(t, w.pool, w.org, "sam-"+uuid.NewString()[:8]+"@example.test", "member")
+	return w
+}
+
+// card asks for the card as who, holding perms, on a server set up as cfg
+// says, without the mail engine: the card is there with Mail not installed.
+func (w *cardWorld) card(cfg mailsetup.Config, who uuid.UUID, perms ...string) (int, []byte) {
+	w.t.Helper()
+	setup, err := mailsetup.NewService(w.pool, nil, cfg, scanSecret)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if perms == nil {
+		perms = []string{}
+	}
+	r := gin.New()
+	api := r.Group("/api")
+	api.Use(func(c *gin.Context) {
+		c.Set("org_id", w.org.ID.String())
+		c.Set("user_id", who.String())
+		c.Set("user_roles", []string{"member"})
+		c.Set("user_permissions", perms)
+		c.Next()
+	})
+	mailsetup.RegisterRoutes(api, setup)
+	req := httptest.NewRequest(http.MethodGet, "/api/mail/virus-scanning", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec.Code, rec.Body.Bytes()
+}
+
+type cardAnswer struct {
+	State           string         `json:"state"`
+	Since           *time.Time     `json:"since"`
+	EngineVersion   string         `json:"engineVersion"`
+	DatabaseVersion string         `json:"databaseVersion"`
+	DatabaseDate    *time.Time     `json:"databaseDate"`
+	MailScanned     bool           `json:"mailScanned"`
+	Blocked         map[string]int `json:"blocked"`
+}
+
+func (w *cardWorld) answer(cfg mailsetup.Config) cardAnswer {
+	w.t.Helper()
+	code, body := w.card(cfg, w.mia, "mail.manage")
+	if code != http.StatusOK {
+		w.t.Fatalf("the card answers 200 to a holder of mail.manage, got %d %s", code, body)
+	}
+	var a cardAnswer
+	if err := json.Unmarshal(body, &a); err != nil {
+		w.t.Fatal(err)
+	}
+	return a
+}
+
+// look writes the monitor's last look, made at checked.
+func (w *cardWorld) look(clamd, milter bool, downSince *time.Time, engine, database *string, date *time.Time, checked time.Time) {
+	w.t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `
+		INSERT INTO virus_scanner_state (id, checked_at, answering, milter_answering, down_since, engine_version, database_version, database_date)
+		VALUES (TRUE, $1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (id) DO UPDATE SET checked_at = $1, answering = $2, milter_answering = $3, down_since = $4,
+		  engine_version = $5, database_version = $6, database_date = $7`,
+		checked, clamd, milter, downSince, engine, database, date); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *cardWorld) block(org uuid.UUID, source string, signature *string, age time.Duration) {
+	w.t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `
+		INSERT INTO virus_blocks (org_id, source, signature, created_at) VALUES ($1, $2, $3, NOW() - make_interval(secs => $4))`,
+		org, source, signature, age.Seconds()); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+var cardConfig = mailsetup.Config{Milter: "clamav:7357", ScannerOn: true}
+
+func TestVirusScanningCard(t *testing.T) {
+	w := newCardWorld(t)
+	engine, database := "1.4.7", "28210"
+	date := time.Date(2026, 12, 30, 6, 26, 32, 0, time.UTC)
+	w.look(true, true, nil, &engine, &database, &date, time.Now())
+	sig := "TeamUp.Test.EICAR.UNOFFICIAL"
+	for _, source := range []string{"mail_in", "mail_out", "mail_import", "compose", "chat", "tasks", "meeting", "drive", "picture"} {
+		w.block(w.org.ID, source, &sig, time.Hour)
+	}
+	w.block(w.org.ID, "chat", &sig, 29*24*time.Hour)
+	// Mail the milter refused has no signature (V-28).
+	w.block(w.org.ID, "mail_in", nil, time.Minute)
+	// A block 31 days old is not counted, nor another organization's.
+	w.block(w.org.ID, "drive", &sig, 31*24*time.Hour)
+	other := testsupport.SeedOrg(t, w.pool)
+	w.block(other.ID, "drive", &sig, time.Hour)
+
+	a := w.answer(cardConfig)
+	if a.State != "working" || a.Since != nil {
+		t.Errorf("both answering a moment ago is working: %q %v", a.State, a.Since)
+	}
+	if a.EngineVersion != "1.4.7" || a.DatabaseVersion != "28210" || a.DatabaseDate == nil || !a.DatabaseDate.Equal(date) {
+		t.Errorf("the versions and the date are what the monitor saw: %q %q %v", a.EngineVersion, a.DatabaseVersion, a.DatabaseDate)
+	}
+	if !a.MailScanned {
+		t.Errorf("a server with the milter scans mail")
+	}
+	want := map[string]int{"mail_in": 2, "mail_out": 1, "mail_import": 1, "compose": 1, "chat": 2, "tasks": 1, "meeting": 1, "drive": 1, "picture": 1}
+	for source, n := range want {
+		if a.Blocked[source] != n {
+			t.Errorf("blocked from %s in 30 days: %d, want %d", source, a.Blocked[source], n)
+		}
+	}
+	if len(a.Blocked) != len(want) {
+		t.Errorf("one count per source, the nine of them: %v", a.Blocked)
+	}
+
+	// Nothing personal: no file name, subject, address or person; not even
+	// the signature of what was blocked.
+	_, body := w.card(cardConfig, w.mia, "mail.manage")
+	for _, secret := range []string{w.mia.String(), w.sam.String(), w.org.OwnerID.String(), w.org.ID.String(), w.miaMail, "@", sig} {
+		if strings.Contains(string(body), secret) {
+			t.Errorf("the card holds %q: %s", secret, body)
+		}
+	}
+}
+
+func TestVirusScanningCardNeedsManage(t *testing.T) {
+	w := newCardWorld(t)
+	w.look(true, true, nil, nil, nil, nil, time.Now())
+	if code, body := w.card(cardConfig, w.sam); code != http.StatusForbidden {
+		t.Errorf("a member without mail.manage gets 403, got %d %s", code, body)
+	}
+	if code, body := w.card(cardConfig, w.sam, "mail.access"); code != http.StatusForbidden {
+		t.Errorf("reading mailboxes is not managing mail: 403, got %d %s", code, body)
+	}
+	// "*" holds everything; and the card is there with Mail not installed,
+	// since the scanner also covers chat and Drive.
+	if code, body := w.card(cardConfig, w.org.OwnerID, "*"); code != http.StatusOK {
+		t.Errorf("the owner, holding *, gets the card, got %d %s", code, body)
+	}
+}
+
+func TestVirusScanningCardStates(t *testing.T) {
+	w := newCardWorld(t)
+	engine := "1.4.7"
+	if a := w.answer(cardConfig); a.State != "down" || a.Since != nil {
+		t.Errorf("before the monitor has looked, the scanner is not seen answering: %q %v", a.State, a.Since)
+	}
+	// The test database: the engine alone, no signature version or date.
+	w.look(true, true, nil, &engine, nil, nil, time.Now())
+	if a := w.answer(cardConfig); a.State != "working" || a.EngineVersion != "1.4.7" || a.DatabaseVersion != "" || a.DatabaseDate != nil {
+		t.Errorf("working, with the engine's version alone: %+v", a)
+	}
+	since := time.Now().Add(-20 * time.Minute).UTC().Truncate(time.Second)
+	w.look(false, true, &since, &engine, nil, nil, time.Now())
+	if a := w.answer(cardConfig); a.State != "down" || a.Since == nil || !a.Since.Equal(since) {
+		t.Errorf("clamd not answering is down, since the monitor first saw it so: %q %v", a.State, a.Since)
+	}
+	w.look(true, false, &since, &engine, nil, nil, time.Now())
+	if a := w.answer(cardConfig); a.State != "down" {
+		t.Errorf("the milter not answering is down: %q", a.State)
+	}
+	// Without a milter on this server only clamd counts, and mail is not scanned.
+	if a := w.answer(mailsetup.Config{ScannerOn: true}); a.State != "working" || a.MailScanned {
+		t.Errorf("a server without the milter: clamd answering is working, and mail is not scanned: %+v", a)
+	}
+	// A monitor that stopped looking says nothing of now.
+	w.look(true, true, nil, &engine, nil, nil, time.Now().Add(-3*time.Minute))
+	if a := w.answer(cardConfig); a.State != "down" {
+		t.Errorf("the monitor's last look 3 minutes old is not working: %q", a.State)
+	}
+	// A server without clamd.
+	if a := w.answer(mailsetup.Config{}); a.State != "off" || a.EngineVersion != "" {
+		t.Errorf("without TEAMUP_CLAMD_ADDR the card says off: %+v", a)
 	}
 }

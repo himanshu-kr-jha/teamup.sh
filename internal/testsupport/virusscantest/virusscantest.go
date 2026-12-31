@@ -26,6 +26,10 @@ import (
 const (
 	EnvClamd  = "TEAMUP_TEST_CLAMD"         // clamd's TCP socket from this machine, such as 127.0.0.1:55478
 	EnvMilter = "TEAMUP_TEST_CLAMAV_MILTER" // clamav-milter as the mail engine reaches it, such as clamav:7357
+	// EnvMilterCheck is clamav-milter as this machine reaches it, such as
+	// 127.0.0.1:55479: the address the scanner's monitor opens
+	// (TEAMUP_CLAMAV_MILTER_CHECK), which the engine's own is not from here.
+	EnvMilterCheck = "TEAMUP_TEST_CLAMAV_MILTER_CHECK"
 )
 
 // Signature is the name clamd gives the EICAR string with the test database
@@ -121,6 +125,17 @@ func Milter(t testing.TB) string {
 	addr := os.Getenv(EnvMilter)
 	if addr == "" {
 		t.Skipf("set %s to put the virus scanner in front of the mail engine (scripts/test-services.sh up)", EnvMilter)
+	}
+	return addr
+}
+
+// MilterCheck is clamav-milter's address as this machine reaches it, for the
+// scanner's monitor, or skips when it is not set.
+func MilterCheck(t testing.TB) string {
+	t.Helper()
+	addr := os.Getenv(EnvMilterCheck)
+	if addr == "" {
+		t.Skipf("set %s to look at the virus scanner's milter (scripts/test-services.sh up)", EnvMilterCheck)
 	}
 	return addr
 }

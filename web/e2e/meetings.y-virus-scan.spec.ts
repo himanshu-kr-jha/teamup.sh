@@ -1,20 +1,20 @@
 import type { Page } from '@playwright/test';
-import type { Api } from './support/api';
+import { Api } from './support/api';
 import { expect, test, followWorkAddresses } from './support/fixtures';
 import { layoutProblems } from './support/layout';
-import { clearMail, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
+import { MAIL_ADMIN, clearMail, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
 
 // Virus scanning, stage 11 (.scratch/mail/spec.md section 11, criteria AV-19 to
 // AV-22; the test ids, labels and words are in .scratch/mail/stage-11-test-contract.md).
 //
-// The server under test is given the test services' ClamAV (web/e2e/run.sh):
-// clamd at TEAMUP_CLAMD_ADDR, which knows one signature, TeamUp.Test.EICAR,
-// and reports it as TeamUp.Test.EICAR.UNOFFICIAL; and clamav-milter, which
-// Apply puts in front of the test mail engine. The files carrying the EICAR
-// test string are made here at run time, from two halves, so no file of the
-// repository holds it.
+// The server under test is given the test services' clamd (web/e2e/run.sh,
+// TEAMUP_CLAMD_ADDR), which knows one signature, TeamUp.Test.EICAR, and
+// reports it as TeamUp.Test.EICAR.UNOFFICIAL; no milter, since Apply would put
+// it in front of the shared test engine for all its mail (the composer's scan
+// is Go's own). The files carrying the EICAR test string are made here at run
+// time, from two halves, so no file of the repository holds it.
 
 const ASHA = { key: 'asha-patel', name: 'Asha Patel', email: 'asha.patel@e2e.test', password: PASSWORD };
 const DOMAIN = `e2e-${Date.now().toString(36)}-virus.test`;
@@ -34,6 +34,13 @@ function crc32(data: Buffer): number {
   }
   return (c ^ 0xffffffff) >>> 0;
 }
+
+/** eicar behind the start of a PNG, so the content check takes it for a picture and only the scanner refuses it. */
+function eicarPng(): Buffer {
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex'), eicar()]);
+}
+
+const SCANNER_DOWN = 'TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes.';
 
 /** A .zip holding eicar.txt, stored rather than deflated. */
 function eicarZip(): Buffer {
@@ -171,5 +178,106 @@ test.describe('Virus scanning in mail', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(360);
     expect((await layoutProblems(phone.page, { phone: true })).problems).toEqual([]);
     await shot(phone.page, 'phone-dark-refused');
+  });
+  test('a file refused while the scanner did not answer offers Retry, which attaches the same file', async ({ as }) => {
+    const subject = `Retry figures ${Date.now().toString(36)}`;
+    const to = `lee-${Date.now().toString(36)}@outside.test`;
+    const laptop = await as(ASHA);
+    // The scanner does not answer the first time the file is sent; the server
+    // answers as it does then. The second time is the real server's.
+    let refused = 0;
+    await laptop.page.route('**/api/mail/boxes/*/uploads', async (route) => {
+      if (route.request().method() === 'POST' && refused === 0) {
+        refused++;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'SCANNER_UNAVAILABLE', error: SCANNER_DOWN, filename: 'figures.csv' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await compose(laptop.page, 'panel');
+    await addRecipient(laptop.page, to);
+    await field(laptop.page, 'Subject').fill(subject);
+    await messageBox(laptop.page).fill('The figures, once the scanner is back.');
+    await attachFile(laptop.page, 'figures.csv', Buffer.from('quarter,total\nQ4,1200\n'), 'text/csv');
+
+    const chip = laptop.page.getByTestId('attachment').filter({ hasText: 'figures.csv' });
+    await expect(chip.getByRole('alert')).toHaveText(SCANNER_DOWN, { timeout: 30_000 });
+    const retry = chip.getByRole('button', { name: 'Retry figures.csv' });
+    await expect(retry).toBeVisible();
+    expect((await layoutProblems(laptop.page)).problems).toEqual([]);
+    await shot(laptop.page, 'laptop-light-retry');
+
+    // Retry sends the same file again, and this time it is taken.
+    await retry.click();
+    await expect(chip.getByRole('alert')).toHaveCount(0, { timeout: 30_000 });
+    await expect(chip.getByTestId('attachment-size')).toBeVisible({ timeout: 30_000 });
+    expect(refused).toBe(1);
+    await laptop.page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(laptop.page.getByText('Sent.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    let caught: Awaited<ReturnType<typeof relayed>> = [];
+    await expect.poll(async () => (caught = await relayed(subject)).length, { message: 'Mailpit caught the message', timeout: 45_000 }).toBe(1);
+    const raw = await (await fetch(`${MAILPIT}/api/v1/message/${caught[0].ID}/raw`)).text();
+    expect(raw).toContain('figures.csv');
+  });
+
+  test('AV-21: Organization, Mail, "Virus scanning" shows Working, the versions and what was blocked, light and dark, laptop and phone', async ({ as }) => {
+    test.setTimeout(180_000);
+    // A chat file and a Drive file carrying the virus, refused, beside the
+    // composer's refusals of AV-20 above: each counted, never named.
+    const asha = await Api.signIn(ASHA.email, ASHA.password);
+    try {
+      const png = eicarPng();
+      const channel = await asha.post('/channels', { type: 'group', name: `virus-card-${Date.now().toString(36)}` });
+      const up = await asha.post('/files/upload-url', { category: 'chat', refId: channel.id, filename: 'eicar.png', contentType: 'image/png', size: png.length });
+      expect((await asha.ctx.put(up.uploadUrl, { data: png, headers: up.headers ?? {} })).ok()).toBe(true);
+      const recorded = await asha.ctx.post('/api/files/record', {
+        data: { category: 'chat', refId: channel.id, objectKey: up.objectKey, filename: 'eicar.png', contentType: 'image/png', size: png.length },
+      });
+      expect(recorded.status()).toBe(422);
+      const root = (await asha.get('/drive/spaces')).myFiles as string;
+      const drive = await asha.post('/drive/uploads', { parentId: root, filename: 'eicar.png', size: png.length, contentType: 'image/png' });
+      expect((await asha.ctx.put(drive.uploadUrl, { data: png, headers: drive.headers ?? {} })).ok()).toBe(true);
+      expect((await asha.ctx.post(`/api/drive/uploads/${drive.uploadId}/complete`)).status()).toBe(422);
+    } finally {
+      await asha.dispose();
+    }
+
+    const looks = [
+      { name: 'laptop-light', options: {}, width: 1280 },
+      { name: 'phone-dark', options: { phone: 'android' as const, width: 360, height: 800, theme: 'dark' as const }, width: 360 },
+    ];
+    for (const look of looks) {
+      const { page } = await as(MAIL_ADMIN, look.options);
+      await page.goto('/admin?tab=mail');
+      const card = page.getByTestId('virus-scanning');
+      // The monitor looks every 30 seconds; the card follows what it saw.
+      await expect(async () => {
+        await page.reload();
+        await expect(card).toHaveAttribute('data-state', 'working', { timeout: 5_000 });
+      }).toPass({ timeout: 90_000 });
+      await card.scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('virus-scanning-state')).toHaveText('Working');
+      await expect(card).toContainText('ClamAV 1.4.7');
+      // The test signature alone has no version or date, which the card says in words of its own.
+      await expect(page.getByTestId('virus-signatures')).toHaveText(/no signature version or date/);
+      await expect(card).toContainText('Mail is not scanned on this server');
+      const count = async (id: string) => Number(await card.getByTestId(`virus-blocked-${id}`).getAttribute('data-count'));
+      for (const id of ['chat-tasks', 'drive', 'mail-sent']) {
+        expect(await count(id), `the ${id} count`).toBeGreaterThanOrEqual(1);
+      }
+      for (const id of ['mail-in', 'imports', 'meetings', 'pictures']) {
+        await expect(card.getByTestId(`virus-blocked-${id}`)).toBeVisible();
+      }
+      expect(await card.textContent()).not.toContain('eicar');
+      const box = (await card.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(look.width);
+      expect((await layoutProblems(page, look.options.phone ? { phone: true } : undefined)).problems).toEqual([]);
+      await card.screenshot({ path: `test-results/virus-scan-card-${look.name}.png` });
+    }
   });
 });
