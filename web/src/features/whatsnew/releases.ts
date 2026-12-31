@@ -28,6 +28,30 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-30-updates',
+    date: '2026-12-30',
+    title: 'Find what changed on your tasks',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Each card says what happened',
+        body: 'A task with news you have not read says so on its card in a few words, such as "Pat commented", "2 new · Status: In Review" or "Olivia assigned you", with an amber edge, and it moves to the top of its column, even in Done or past Show more. Column headers say how many updated tasks they hold.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'Updated, one press away',
+        body: 'The "3 updated" button beside Filter shows only the tasks with news for you, from every view and project, until you press it again. The number on Tasks opens them straight away, and when the view you are in hides some, a line under the filters says how many, with Show them.',
+        link: '/tasks?updated=1',
+      },
+      {
+        area: 'tasks',
+        title: 'New since you last looked',
+        body: 'Opening a task with news draws a line above the comments and changes that came since you last opened it, as a conversation does above unread messages, and lights up for a moment the fields somebody changed, such as the status, the assignee or the due date.',
+      },
+    ],
+  },
+  {
     id: '2026-12-30-mailmove',
     date: '2026-12-30',
     title: 'Bring your old mail in, take your mail out',
@@ -63,6 +87,107 @@ export const RELEASES: Release[] = [
         body: 'People who may read other people’s mail can export a mailbox with a reason, and the owner can export every mailbox. Each export is recorded permanently with who asked, whose mail and why, and the person is not told. The owner also gets a short checklist for leaving TeamUp Mail.',
         link: '/organization?tab=mail',
         permission: 'mail.access',
+      },
+    ],
+  },
+  {
+    id: '2026-12-29-taskviews',
+    date: '2026-12-29',
+    title: 'A calmer task board',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'Views across the top',
+        body: 'The board opens on My tasks, or on My team grouped by person if you manage somebody. Overdue and Blocked show how many there are, and Everything is every task. Set the filters and the display you like and press Save view to keep it under your own name, on every device; a dot on a view says it has changes you have not saved.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'One Filter button, with chips',
+        body: 'Filter (or the F key) holds project, assignee, team, label, priority, due date and status. Each filter that is on shows as a chip you can remove, with Clear all beside them. Pick several projects at once, or No project for tasks in none; the board remembers them, and the address carries them, so you can send a filtered board to somebody. On the Projects page, View tasks opens the board on that project.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'Slimmer cards, and Display',
+        body: 'A card shows its key, title, who has it, when it is due (red when late), its priority and up to two labels. Display (Shift+V) groups the board by status, person, priority or project, sorts it, makes cards compact and chooses what they show. List is now one line per task. Empty columns fold to a thin strip, and when columns do not fit, arrows at the edge scroll to the rest.',
+      },
+      {
+        area: 'tasks',
+        title: 'Reports on their own page',
+        body: 'Overview, By person, Scrum, History and Contribution are under Reports, one click from the board, and use the board\'s words: To Do, In Progress, Blocked and Done. They can be narrowed to projects too.',
+        link: '/tasks/reports',
+      },
+      {
+        area: 'tasks',
+        title: 'Keys for the board',
+        body: 'J and K, or the arrows, move between cards; Enter opens one and Space takes a quick look; M moves it to another column. Press ? for the full list. None of them fire while you are typing.',
+      },
+    ],
+  },
+  {
+    id: '2026-12-29-taskpage',
+    date: '2026-12-29',
+    title: 'A calmer task page, and a quick look from the board',
+    changes: [
+      {
+        area: 'tasks',
+        title: 'The task page in two columns',
+        body: 'A task now reads like a document: its title, description and conversation on the left, and its status, priority, assignee, due date, labels, project, followers and code in one compact panel on the right, each changed where it is shown. A blocked task says what it is waiting for in red at the very top. Comments and history are tabs with their counts, Comments first, and All shows both together.',
+        link: '/tasks',
+      },
+      {
+        area: 'tasks',
+        title: 'What can wait is folded',
+        body: 'An empty field is a small + Add link instead of an empty box. A long description shows its first lines with Show more, a run of changes by one person is one line in History that opens to each, and every fold says how much it holds. On a phone the panel shows status, assignee and due date, with All details for the rest.',
+      },
+      {
+        area: 'tasks',
+        title: 'Quick look, and keys for a task',
+        body: 'Press Space on a card on the board, or choose Quick look in its menu, to open the task beside the board without leaving it; what you change there changes on the board at once, and Esc closes it. On a task or in a quick look, S changes the status, P the priority, A the assignee, D the due date, L adds a label, C writes a comment and E edits the description. Press ? for the list.',
+        link: '/tasks',
+      },
+    ],
+  },
+  {
+    id: '2026-12-29-callself',
+    date: '2026-12-29',
+    title: 'Calls always reach somebody',
+    changes: [
+      {
+        area: 'meetings',
+        title: 'No call with only you in it',
+        body: 'A channel with nobody else in it, and a direct message with somebody who has left, no longer show a Call button, as your own chat never did. Start a call waits until you have chosen somebody. If a call still cannot reach anybody, you are told why instead of sitting in an empty call.',
+        link: '/calls',
+      },
+    ],
+  },
+  {
+    id: '2026-12-28-search',
+    date: '2026-12-28',
+    title: 'Search finds people, a chat with yourself, and formatted tasks',
+    changes: [
+      {
+        area: 'app',
+        title: 'The search at the top finds people and groups',
+        body: 'Type a name in the search box at the top and it lists people, groups, messages, files and tasks, each in its own section. People and groups show from the first letter. Pick a person to open your chat with them, use the arrow keys and Enter to choose, or See all messages for the full search.',
+      },
+      {
+        area: 'chat',
+        title: 'Message yourself',
+        body: 'Your own chat, with your name and (You), is pinned at the top of your conversations. Keep notes, links and files there; search for your name or "you" to find it. Files you send yourself are also in your Drive, in Sent to myself, and count once against your storage. Delete it in the chat, or forever in Drive, and it goes from both.',
+        link: '/chat',
+      },
+      {
+        area: 'tasks',
+        title: 'Formatted task descriptions and comments',
+        body: 'Write **bold**, *italic*, `code`, # headings, - bullets, 1. numbered lists, - [ ] task boxes, > quotes, links and tables in a task description or comment, and it shows formatted instead of with the marks. So do blocked-on notes, meeting minutes, calendar event details, stand-up notes, project descriptions, and leave and attendance notes. While you write, a preview shows how it will look. Previews, search results and notifications show the words without the marks.',
+        link: '/tasks',
+      },
+      {
+        area: 'app',
+        title: 'Faster for big teams',
+        body: 'Your conversations, the search at the top and the task list now answer faster, most of all in organizations with many channels and people.',
       },
     ],
   },

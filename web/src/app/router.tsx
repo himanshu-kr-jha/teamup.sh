@@ -11,6 +11,7 @@ import { ChatPage } from '@/features/chat/ChatPage';
 import { CallsPage } from '@/features/calls/CallsPage';
 import { SearchPage } from '@/features/search/SearchPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
+import { ReportsPage } from '@/features/tasks/ReportsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { ProjectsPage } from '@/features/admin/ProjectsPage';
@@ -154,6 +155,7 @@ export const router = createBrowserRouter([
       { path: 'leave', element: <LeavePage /> },
       { path: 'leave/requests', element: <LeaveRequestsPage /> },
       { path: 'tasks', element: <TasksPage /> },
+      { path: 'tasks/reports', element: <ReportsPage /> },
       { path: 'tasks/:taskId', element: <TaskDetailPage /> },
       { path: 'projects', element: <ProjectsPage /> },
       {

@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
 import { splitMentions, usernameOf, type Mentionable } from './mentions';
 import { RichText } from '@/shared/richText/RichText';
+import type { Flavor } from '@/shared/richText/format';
 
 /** Everybody in the organization, as mentions need them. The same query the rest of the app reads. */
 export function useMentionables(): Array<Mentionable & { avatarUrl?: string }> {
@@ -25,7 +26,18 @@ export function useMentionables(): Array<Mentionable & { avatarUrl?: string }> {
  * names shown as @Name. Naming you stands out more than naming anybody else. Addresses are
  * found first, so an @ inside one, as in medium.com/@name, stays in the link.
  */
-export function MessageText({ content, isOwn }: { content: string; isOwn: boolean }) {
+export function MessageText({
+  content,
+  isOwn,
+  flavor = 'chat',
+  className,
+}: {
+  content: string;
+  isOwn: boolean;
+  /** 'markdown' for a task's comments, which people and agents write in Markdown. */
+  flavor?: Flavor;
+  className?: string;
+}) {
   const people = useMentionables();
   const { user } = useAuth();
   const keys = useTaskKeyPrefixes();
@@ -62,7 +74,7 @@ export function MessageText({ content, isOwn }: { content: string; isOwn: boolea
         <span key={i}>{part.text}</span>
       )
     );
-  return <RichText text={content} onPrimary={isOwn} renderText={withMentions} />;
+  return <RichText text={content} flavor={flavor} onPrimary={isOwn} renderText={withMentions} className={className} />;
 }
 
 type Piece = { text: string } | { text: string; key: string } | { text: string; person: Mentionable };

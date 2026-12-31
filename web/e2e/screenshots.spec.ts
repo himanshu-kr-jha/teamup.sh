@@ -58,7 +58,10 @@ for (const role of ROLES) {
         for (const [id, label] of role.tabs) {
           await openTasks(page, `?tab=${id}`);
           await settleTheme(page, theme);
-          await expect(page.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+          // The board has its own row of views; a report its row of tabs, unless it is the only one.
+          if (id === 'board') await expect(page.getByRole('tablist', { name: 'Views' })).toBeVisible();
+          else if (role.tabs.filter(([t]) => t !== 'board').length > 1) await expect(page.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+          else await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
           // The view has finished loading when its spinner is gone. Not every
           // status: the board keeps one for what a screen reader hears while dragging.
           await expect(page.getByTestId('view-loading')).toHaveCount(0);

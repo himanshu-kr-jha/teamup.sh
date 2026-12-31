@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTaskNews } from '@/features/notifications/unreadTasks';
 import { Button } from '@/shared/components/ui/button';
 import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
@@ -12,8 +14,11 @@ import { DANGER_TEXT } from '../dueDate';
 import { NOTES_MAX_BYTES, notesByteLength } from './logic';
 import { EmptyState, ErrorState, LoadingState, TeamFilter, ViewFrame } from './parts';
 import { ScrumTable } from './ScrumTable';
-import { liveScrumRows, orderOf } from './scrumTableModel';
+import { UpdatedChip } from '../UpdatedChip';
+import { liveScrumRows, onlyUpdated, orderOf, updatedCount } from './scrumTableModel';
 import { useDashboard } from './useDashboard';
+import { ProjectFilter } from './ProjectFilter';
+import { useReportProjects } from './useReportProjects';
 import { useScrumOrder } from './useScrumOrder';
 import { useTabParams } from './useTabParams';
 
@@ -23,7 +28,8 @@ import { useTabParams } from './useTabParams';
  */
 export function ScrumTab() {
   const { team } = useTabParams();
-  const { data, error, refetch } = useDashboard(team, { poll: true });
+  const { keys, ids, ready } = useReportProjects();
+  const { data, error, refetch } = useDashboard(team, { poll: true, projects: ids, enabled: ready });
   // Somebody who answers only for themselves is about to be sent to Overview, and
   // has no order to ask for.
   const {
@@ -37,6 +43,20 @@ export function ScrumTab() {
   });
   const [completing, setCompleting] = useState(false);
   const rows = useMemo(() => (data ? liveScrumRows(data.people, order) : []), [data, order]);
+  // "N updated", as on the board: the tasks in this table with news for you,
+  // and pressed, only those. In the address, so the way back from a task keeps it.
+  const [params, setParams] = useSearchParams();
+  const updatedOnly = params.get('updated') === '1';
+  const news = useTaskNews();
+  const hasNews = (id: string) => news.has(id);
+  const newsCount = updatedCount(rows, hasNews);
+  const shown = updatedOnly ? onlyUpdated(rows, hasNews) : rows;
+  const setUpdated = (on: boolean) => {
+    const next = new URLSearchParams(params);
+    if (on) next.set('updated', '1');
+    else next.delete('updated');
+    setParams(next);
+  };
 
   // Without the order the table would come up in one order and then jump to
   // another, so it waits for it; if it cannot be had, the default order serves.
@@ -55,9 +75,32 @@ export function ScrumTab() {
   return (
     <ViewFrame wide>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <TeamFilter teams={data.teams} />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <ProjectFilter />
+          <TeamFilter teams={data.teams} />
+          {(newsCount > 0 || updatedOnly) && (
+            <div className="flex">
+              <UpdatedChip count={newsCount} on={updatedOnly} onToggle={() => setUpdated(!updatedOnly)} />
+            </div>
+          )}
+        </div>
         {data.people.length > 0 && (
-          <Button size="sm" className="sm:ml-auto" onClick={() => setCompleting(true)}>
+          // A saved scrum records the whole team, so it is not saved from a
+          // table narrowed to some projects or to the updated tasks: that
+          // would look like the record.
+          <Button
+            size="sm"
+            className="sm:ml-auto"
+            onClick={() => setCompleting(true)}
+            disabled={keys.length > 0 || updatedOnly}
+            title={
+              keys.length > 0
+                ? 'A scrum records everybody’s work. Clear the project filter to complete it.'
+                : updatedOnly
+                  ? 'A scrum records everybody’s work. Show all tasks to complete it.'
+                  : undefined
+            }
+          >
             Complete scrum
           </Button>
         )}
@@ -79,7 +122,18 @@ export function ScrumTab() {
                 Could not refresh. This is the last update.
               </p>
             )}
-            {orderError ? (
+            {updatedOnly ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="updated-notice">
+                <span>Only tasks with news for you, in your order.</span>
+                <button
+                  type="button"
+                  className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setUpdated(false)}
+                >
+                  Show all tasks
+                </button>
+              </p>
+            ) : orderError ? (
               <p role="status" className={cn('text-xs', DANGER_TEXT)}>
                 Could not load your order, so this is the usual one.
               </p>
@@ -89,12 +143,27 @@ export function ScrumTab() {
               </p>
             )}
           </div>
-          <ScrumTable
-            rows={rows}
-            caption="Scrum: each person's lead, open tasks and what they finished since the last scrum"
-            onMovePeople={movePeople}
-            onMoveTasks={moveTasks}
-          />
+          {updatedOnly && shown.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground" role="status">
+              You are all caught up: nothing in this table has news for you.
+              <Button variant="outline" size="sm" className="h-7" onClick={() => setUpdated(false)}>
+                Show all tasks
+              </Button>
+            </div>
+          ) : (
+            <ScrumTable
+              rows={shown}
+              caption={
+                updatedOnly
+                  ? 'Scrum: only the tasks with news for you'
+                  : "Scrum: each person's lead, open tasks and what they finished since the last scrum"
+              }
+              // Moving rows of a table missing most of its tasks would save an
+              // order made without them, so the handles wait for the whole table.
+              onMovePeople={updatedOnly ? undefined : movePeople}
+              onMoveTasks={updatedOnly ? undefined : moveTasks}
+            />
+          )}
         </>
       )}
 
@@ -112,8 +181,8 @@ export function ScrumTab() {
 function Totals({ counts }: { counts: TaskCounts }) {
   const parts: { value: number; label: string; warn?: boolean }[] = [
     { value: counts.blocked, label: 'blocked', warn: true },
-    { value: counts.ongoing, label: 'ongoing' },
-    { value: counts.pending, label: 'pending' },
+    { value: counts.ongoing, label: 'in progress' },
+    { value: counts.pending, label: 'to do' },
     { value: counts.addedTo ?? 0, label: 'added to' },
     { value: counts.completed, label: 'done' },
     { value: counts.overdue, label: 'overdue', warn: true },

@@ -98,7 +98,7 @@ test('assigning a task: the assignee is a searchable list, by keyboard', async (
     await expect(page.getByRole('heading', { name: `Search assignee ${stamp}` })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Assign someone' }).click();
-    const box = page.getByRole('combobox', { name: 'Search people' });
+    const box = page.getByRole('combobox', { name: 'Search people', exact: true });
     await expect(box).toBeFocused();
 
     // Nothing: said so, Escape clears it and the list stays open.
@@ -116,7 +116,7 @@ test('assigning a task: the assignee is a searchable list, by keyboard', async (
     await expect(page.getByRole('listbox')).toHaveCount(0);
     const reassign = page.getByRole('combobox', { name: 'Reassign' });
     await expect(reassign).toBeVisible();
-    await expect(reassign.locator('xpath=ancestor::div[contains(@class, "rounded")][1]')).toContainText(PEOPLE.sam.name);
+    await expect(page.getByTestId('prop-assignee')).toContainText(PEOPLE.sam.name);
 
     // Escape with nothing typed closes the list and changes nothing.
     await reassign.click();

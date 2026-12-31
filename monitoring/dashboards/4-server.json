@@ -1,0 +1,904 @@
+{
+  "version": 8,
+  "title": "TeamUp: Server",
+  "description": "The machine: CPU, memory, disk and when it fills, network, and whether the app restarted.",
+  "role": "",
+  "owner": "",
+  "defaultDatetimeDuration": {
+    "type": "relative",
+    "relativeTimePeriod": "6h",
+    "startTime": 0,
+    "endTime": 0
+  },
+  "variables": {
+    "list": [],
+    "showDynamicFilters": false
+  },
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Default",
+      "panels": [
+        {
+          "id": "Panel_ID30",
+          "type": "metric",
+          "title": "CPU busy, %",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "100 * (1 - avg(rate(host_cpu_seconds_total{mode=\"idle\"}[5m])))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 8,
+            "i": 30
+          }
+        },
+        {
+          "id": "Panel_ID31",
+          "type": "metric",
+          "title": "Memory used, %",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "100 * (1 - sum(host_memory_available_bytes) / sum(host_memory_total_bytes))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 48,
+            "y": 0,
+            "w": 48,
+            "h": 8,
+            "i": 31
+          }
+        },
+        {
+          "id": "Panel_ID32",
+          "type": "metric",
+          "title": "Disk used, %",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "max(100 * host_filesystem_used_ratio{mountpoint=\"/\"})",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 48,
+            "h": 8,
+            "i": 32
+          }
+        },
+        {
+          "id": "Panel_ID33",
+          "type": "metric",
+          "title": "App restarts in the last day",
+          "description": "",
+          "config": {
+            "show_legends": false,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 0,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum(changes(process_start_time_seconds[1d]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 144,
+            "y": 0,
+            "w": 48,
+            "h": 8,
+            "i": 33
+          }
+        },
+        {
+          "id": "Panel_ID34",
+          "type": "line",
+          "title": "CPU busy, %",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "100 * (1 - avg by (host) (rate(host_cpu_seconds_total{mode=\"idle\"}[5m])))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            },
+            {
+              "query": "100 * avg by (host) (rate(host_cpu_seconds_total{mode=\"steal\"}[5m]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "stolen {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 8,
+            "w": 96,
+            "h": 18,
+            "i": 34
+          }
+        },
+        {
+          "id": "Panel_ID35",
+          "type": "line",
+          "title": "Memory used, %",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "100 * (1 - host_memory_available_bytes / host_memory_total_bytes)",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 8,
+            "w": 96,
+            "h": 18,
+            "i": 35
+          }
+        },
+        {
+          "id": "Panel_ID36",
+          "type": "line",
+          "title": "Disk used, %",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "percent",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "100 * host_filesystem_used_ratio{mountpoint=\"/\"}",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 26,
+            "w": 96,
+            "h": 18,
+            "i": 36
+          }
+        },
+        {
+          "id": "Panel_ID37",
+          "type": "line",
+          "title": "Disk free now and forecast in 3 days",
+          "description": "The forecast follows the last six hours; below zero, the disk fills within three days.",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "host_filesystem_free_bytes{mountpoint=\"/\"}",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "free {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            },
+            {
+              "query": "predict_linear(host_filesystem_free_bytes{mountpoint=\"/\"}[6h], 3 * 86400)",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "in 3 days {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 26,
+            "w": 96,
+            "h": 18,
+            "i": 37
+          }
+        },
+        {
+          "id": "Panel_ID38",
+          "type": "line",
+          "title": "Load",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "short",
+            "decimals": 2,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "host_load1",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "1 min {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            },
+            {
+              "query": "host_load5",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "5 min {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            },
+            {
+              "query": "host_logical_cpus",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "CPUs {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 44,
+            "w": 96,
+            "h": 18,
+            "i": 38
+          }
+        },
+        {
+          "id": "Panel_ID39",
+          "type": "line",
+          "title": "Network, bytes per second",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (host) (rate(host_network_receive_bytes_total[5m]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "in {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            },
+            {
+              "query": "sum by (host) (rate(host_network_transmit_bytes_total[5m]))",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "out {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 44,
+            "w": 96,
+            "h": 18,
+            "i": 39
+          }
+        },
+        {
+          "id": "Panel_ID40",
+          "type": "line",
+          "title": "App memory (resident), bytes",
+          "description": "",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "process_resident_memory_bytes",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 0,
+            "y": 62,
+            "w": 96,
+            "h": 18,
+            "i": 40
+          }
+        },
+        {
+          "id": "Panel_ID41",
+          "type": "line",
+          "title": "Collector: waiting to send, bytes",
+          "description": "Grows while the monitoring server cannot be reached, and drains when it is back.",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes",
+            "decimals": 1,
+            "line_thickness": 1.5,
+            "show_symbol": false,
+            "line_interpolation": "smooth",
+            "connect_nulls": false,
+            "no_value_replacement": "-",
+            "wrap_table_cells": true,
+            "table_pagination": true,
+            "table_pagination_rows_per_page": 50,
+            "drilldown": [],
+            "mark_line": [],
+            "override_config": []
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (host, component_id) (vector_buffer_size_bytes)",
+              "vrlFunctionQuery": "",
+              "customQuery": true,
+              "fields": {
+                "stream": "",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{component_id} {host}",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100,
+                "time_shift": []
+              }
+            }
+          ],
+          "htmlContent": "",
+          "markdownContent": "",
+          "layout": {
+            "x": 96,
+            "y": 62,
+            "w": 96,
+            "h": 18,
+            "i": 41
+          }
+        }
+      ]
+    }
+  ]
+}

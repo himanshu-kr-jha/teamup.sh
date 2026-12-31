@@ -1,0 +1,28 @@
+{
+  "name": "teamup-restarting",
+  "description": "TeamUp keeps restarting: the app or LiveKit started again twice or more in 15 minutes. A deploy restarts each once.",
+  "stream_type": "metrics",
+  "stream_name": "process_start_time_seconds",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "promql",
+    "promql": "max by (host, service) (changes(process_start_time_seconds[15m]))",
+    "promql_condition": {
+      "column": "value",
+      "operator": ">=",
+      "value": 2
+    },
+    "promql_multi_alert": true
+  },
+  "trigger_condition": {
+    "period": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "operator": ">=",
+    "threshold": 1,
+    "silence": 30
+  },
+  "row_template": "{host}: {service} restarted {value} times",
+  "destinations": [],
+  "enabled": true
+}

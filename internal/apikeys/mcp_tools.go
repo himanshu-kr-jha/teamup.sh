@@ -40,7 +40,7 @@ type listMineInput struct {
 }
 
 type searchInput struct {
-	Query      string `json:"query,omitempty" jsonschema:"Words to find in task titles. Leave it out to list tasks by the other filters."`
+	Query      string `json:"query,omitempty" jsonschema:"Words to find in task titles or keys, every one of them in any order. Leave it out to list tasks by the other filters."`
 	Status     string `json:"status,omitempty" jsonschema:"Only tasks in this status."`
 	ProjectID  string `json:"projectId,omitempty" jsonschema:"Only tasks of this project (its id, from list_projects)."`
 	AssigneeID string `json:"assigneeId,omitempty" jsonschema:"Only tasks assigned to this person (their id, from list_assignable_people or a task)."`
@@ -131,7 +131,7 @@ func addTools(s *mcp.Server, m *MCP) {
 		Name:        "search_tasks",
 		Title:       "Search tasks",
 		Annotations: read,
-		Description: "Finds tasks of the organization whose title contains the query words, optionally narrowed by status, project, assignee or label; with no query it lists by the filters alone. Every member may read every task of the organization. Answers each task's key, title, status, priority, assignee, project, due date and labels. At most 100, 25 by default; narrow the search rather than paging.",
+		Description: "Finds tasks of the organization whose title or key contains every one of the query words, optionally narrowed by status, project, assignee or label; with no query it lists by the filters alone. Every member may read every task of the organization. Answers each task's key, title, status, priority, assignee, project, due date and labels. At most 100, 25 by default; narrow the search rather than paging.",
 		InputSchema: schema[searchInput](map[string][]any{"status": statuses}, limits{"limit": {1, 100}}),
 	}, bounded(m, m.search))
 

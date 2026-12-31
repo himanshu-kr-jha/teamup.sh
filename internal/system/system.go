@@ -27,6 +27,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/teamup/teamup/internal/callname"
+	"github.com/teamup/teamup/internal/observability"
 )
 
 // Thresholds for the warnings. A meeting of 50 is what one 2-CPU server was
@@ -163,7 +164,8 @@ func (s *Service) sample(ctx context.Context) {
 		p.Connections = s.connectionsFrom(counters)
 		finished = &p
 	}
-	if m != s.minute {
+	newMinute := m != s.minute
+	if newMinute {
 		s.minute = m
 		s.minuteCPU, s.minuteStl = nil, nil
 		if cErr == nil {
@@ -173,6 +175,9 @@ func (s *Service) sample(ctx context.Context) {
 	}
 	s.mu.Unlock()
 
+	if newMinute && s.d.DB != nil {
+		s.recordGauges(ctx)
+	}
 	if finished == nil || s.d.Redis == nil {
 		return
 	}
@@ -229,6 +234,37 @@ func pct(part, whole uint64) float64 {
 	}
 	return clampPct(100 * float64(part) / float64(whole))
 }
+
+// recordGauges keeps the calls and backup gauges of /metrics current, once a
+// minute: the monitoring kit alerts on a missed backup from them.
+func (s *Service) recordGauges(ctx context.Context) {
+	var active, people int
+	if err := s.d.DB.QueryRow(ctx, callsAllSQL).Scan(&active, &people); err == nil {
+		observability.SetCalls(active, people)
+	}
+	var lastRun time.Time
+	var lastOK *time.Time
+	var size int64
+	err := s.d.DB.QueryRow(ctx, backupGaugesSQL).Scan(&lastRun, &size, &lastOK)
+	if err == nil {
+		ok := time.Time{}
+		if lastOK != nil {
+			ok = *lastOK
+		}
+		observability.SetBackup(lastRun, ok, size)
+	}
+}
+
+// Calls in progress on the whole server, and the people in them.
+const callsAllSQL = `
+	SELECT (SELECT COUNT(*) FROM calls WHERE status = 'active'), (` + inCallsAllSQL + `)`
+
+// The newest backup, and the newest one that reported no problem: one whose
+// upload to the bucket failed is not a success, one with no bucket is.
+const backupGaugesSQL = `
+	SELECT finished_at, size_bytes,
+	  (SELECT max(finished_at) FROM backup_runs WHERE problem IS NULL AND uploaded IS DISTINCT FROM false)
+	FROM backup_runs ORDER BY finished_at DESC LIMIT 1`
 
 // People in calls: a session that has started and not ended, in a call that
 // is still going. The call's status keeps out a session whose leaving was never

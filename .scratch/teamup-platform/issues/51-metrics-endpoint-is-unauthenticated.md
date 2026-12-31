@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** open
+**Status:** resolved
 
 - [x] Decide the mechanism: bind metrics to a separate port, require auth, or restrict by network policy
 - [x] Ensure the Helm chart's default ingress does not publish it
@@ -41,3 +41,7 @@ The app itself still serves /metrics with no auth to anyone who reaches the port
 2026-12-13: Criteria in .scratch/backend-hardening-dec/spec.md section 3.
 
 2026-12-13, built in the December backend hardening batch (section 3): `/metrics` is served on `TEAMUP_METRICS_ADDR` (default `127.0.0.1:9091`), not on the app port, and the Helm chart scrapes the `metrics` port.
+
+2026-12-29, observability kit: closing.
+Both open points are covered: `cmd/teamup/hardening_test.go` asserts the app port answers 404 for `/metrics` and that it is served on `TEAMUP_METRICS_ADDR`, and a new test asserts an empty `TEAMUP_METRICS_ADDR` keeps the loopback default.
+With monitoring on, `docker-compose.prod.yml` sets `TEAMUP_METRICS_ADDR=0.0.0.0:9091` so the collector can scrape it on the Compose network; no port is published, so it is still not reachable from outside the server.

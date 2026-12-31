@@ -22,6 +22,13 @@ services:
     image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    # JIT compilation off. It is on by default and compiles any query whose
+    # estimated cost passes jit_above_cost; the conversation list and the
+    # message search pass it once an organization has about 800 conversations,
+    # and each call then spent 20 to 200 ms compiling for a 1 ms query (load
+    # test, 28 Dec 2026). The server also turns it off on its own connections
+    # (cmd/teamup/pool.go); this covers psql sessions and anything else.
+    command: ["postgres", "-c", "jit=off"]
     environment:
       POSTGRES_USER: teamup
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -94,7 +101,7 @@ services:
     # on a new machine. Chainguard still builds it. It publishes only `latest`
     # for free, so this is pinned by digest. The image has no shell, so it has
     # no healthcheck of its own; the app's readiness probe covers object storage.
-    image: cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     command: server /data
@@ -117,7 +124,7 @@ services:
           memory: 512M
 
   livekit:
-    image: livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -143,6 +150,11 @@ services:
         redis:
           address: "redis:6379"
           password: "${REDIS_PASSWORD}"
+        prometheus_port: ${TEAMUP_MONITOR_URL:+6789}
+    # prometheus_port, the last line above: LiveKit's Prometheus metrics on
+    # 6789, for the collector (service monitor below) over the compose network
+    # only, when monitoring is on (TEAMUP_MONITOR_URL in .env). Off, it is
+    # empty, which LiveKit reads as no metrics port, as before.
     # 7880, the API and signalling port, is reached only through nginx.
     ports:
       - "7881:7881"
@@ -503,6 +515,15 @@ services:
       # of these still fit inside PostgreSQL's default max_connections of 100.
       TEAMUP_DB_MAX_CONNS: "25"
       TEAMUP_MAX_CALL_PARTICIPANTS: "200"
+      # How hard Go's garbage collector works. By default it runs whenever the
+      # heap has doubled; 200 lets it grow threefold first, which measured 16%
+      # less of the server's own CPU per request (11% counting Postgres) under
+      # load, for about 40 MB more at 500 people. GOMEMLIMIT is the backstop:
+      # nearing 768 MiB it collects as often as it must, whatever GOGC says, so
+      # the heap stays well inside the 2G limit below. 400 bought a few percent
+      # more and doubled the memory, too much for a 4 GB server.
+      GOGC: "200"
+      GOMEMLIMIT: 768MiB
       # Call recording (docs/DEPLOYMENT.md, "Recording"). Off until the
       # livekit-egress service above runs; then each organization still turns
       # it on for itself. One call at a time, for at most three hours.
@@ -515,6 +536,12 @@ services:
       # For the status page; a separate recording server has its own address.
       TEAMUP_RECORDER_HEALTH_URL: ${TEAMUP_RECORDER_HEALTH_URL:-http://livekit-egress:9090/}
       TEAMUP_PORT: "8080"
+      # /metrics listens on loopback inside the container, so nothing else can
+      # read it, unless monitoring is on (TEAMUP_MONITOR_URL in .env): then on
+      # the compose network too, for the collector (service monitor below). It
+      # is never published, and nginx refuses /metrics. Empty means the app's
+      # own default, 127.0.0.1:9091.
+      TEAMUP_METRICS_ADDR: ${TEAMUP_METRICS_ADDR:-${TEAMUP_MONITOR_URL:+0.0.0.0:9091}}
       TEAMUP_ENV: production
       TEAMUP_LOG_LEVEL: info
       # Addresses on private networks the server may reach on an administrator's
@@ -638,6 +665,92 @@ services:
           cpus: '0.1'
           memory: 64M
 
+  # Monitoring (docs/MONITORING.md). Off unless .env names an OpenObserve with
+  # TEAMUP_MONITOR_URL: both services are in the compose profile "monitoring",
+  # which scripts/deploy.sh turns on only then, so a server without it runs
+  # exactly what it ran before.
+  #
+  # The collector never holds the Docker socket. This proxy does, read only,
+  # and answers only the read-only calls that reading container logs needs
+  # (list, inspect, logs, events); anything else, and every POST, is refused.
+  monitor-docker-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CONTAINERS: "1"
+      EVENTS: "1"
+      VERSION: "1"
+      PING: "1"
+      POST: "0"
+      LOG_LEVEL: warning
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+          pids: 64
+
+  # Vector: ships this server's logs, the app's and LiveKit's metrics, the
+  # machine's CPU, memory, disk and network, and the status page as a visitor
+  # sees it, to OpenObserve. monitoring/collector/ holds its configuration.
+  # Its memory is capped, and what it cannot send waits in a capped buffer on
+  # disk, so OpenObserve being away never costs the app anything.
+  monitor:
+    image: timberio/vector:0.64.0-alpine@sha256:27d3b143120b514d456d5bb0efbce544971321cbefe158c57995506fe45608c7
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    # logs-off.yaml in place of logs-on.yaml when TEAMUP_MONITOR_LOGS=off:
+    # metrics and health only, for a customer whose logs stay on their server.
+    command:
+      - --config
+      - /etc/vector/vector.yaml
+      - --config
+      - /etc/vector/logs-${TEAMUP_MONITOR_LOGS:-on}.yaml
+    environment:
+      TEAMUP_MONITOR_URL: ${TEAMUP_MONITOR_URL:-}
+      TEAMUP_MONITOR_ORG: ${TEAMUP_MONITOR_ORG:-}
+      TEAMUP_MONITOR_USER: ${TEAMUP_MONITOR_USER:-}
+      TEAMUP_MONITOR_TOKEN: ${TEAMUP_MONITOR_TOKEN:-}
+      TEAMUP_MONITOR_COMPANY: ${TEAMUP_MONITOR_COMPANY:-}
+      TEAMUP_MONITOR_HOST: ${TEAMUP_MONITOR_HOST:-${TEAMUP_DOMAIN}}
+      TEAMUP_MONITOR_REDACT: ${TEAMUP_MONITOR_REDACT:-off}
+      TEAMUP_MONITOR_PROJECT: ${COMPOSE_PROJECT_NAME}
+      TEAMUP_MONITOR_STATUS_URL: ${TEAMUP_MONITOR_STATUS_URL:-https://${TEAMUP_DOMAIN}/api/status}
+      TEAMUP_MONITOR_STATUS_WGET_FLAGS: ${TEAMUP_MONITOR_STATUS_WGET_FLAGS:-}
+      # Only for a trial monitoring server with a self-signed certificate.
+      TEAMUP_MONITOR_TLS_VERIFY: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+      # The host's own /proc and /sys, for the machine's numbers.
+      PROCFS_ROOT: /host/proc
+      SYSFS_ROOT: /host/sys
+      VECTOR_THREADS: "1"
+      VECTOR_LOG: warn
+      # The configuration names the OpenObserve address and credentials as
+      # ${TEAMUP_MONITOR_...}, which Vector fills in only with this.
+      VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION: "true"
+    volumes:
+      - ./monitoring/collector:/etc/vector:ro
+      - monitor-data:/var/lib/vector
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    tmpfs: [/tmp]
+    depends_on:
+      - monitor-docker-proxy
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+          pids: 128
+        reservations:
+          cpus: '0.05'
+          memory: 64M
 # mail-dns joins the mail engine to its resolver at a fixed address. The
 # small subnet is taken only while the mail profile runs; if it overlaps a
 # network the server already has, set MAIL_DNS_SUBNET and MAIL_DNS_IP (an
@@ -661,6 +774,7 @@ volumes:
   clamav-db:
   # Files waiting to be scanned for viruses (TEAMUP_SCAN_SPOOL_DIR).
   scan-spool:
+  monitor-data:
 
 # Put into the container by Compose from .env when it creates it, so the
 # password still lives in .env alone. A password made as docs/DEPLOYMENT.md

@@ -1,0 +1,4 @@
+# Metrics-only mode (TEAMUP_MONITOR_LOGS=off): loaded in place of
+# logs-on.yaml, and empty on purpose. No container is read, so no log line can
+# leave the server; metrics and health still go (vector.yaml).
+{}

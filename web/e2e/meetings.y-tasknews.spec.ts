@@ -19,6 +19,14 @@ test.describe('task comment files', () => {
     await owner.dispose();
 
     const olivia = await as('owner');
+    // The last file is held on its way up: a comment posted before it arrived
+    // used to go without it, and the file was lost with the closed box.
+    let letGo!: () => void;
+    const released = new Promise<void>((resolve) => (letGo = resolve));
+    await olivia.page.route('**/api/files/upload-url', async (route) => {
+      if (route.request().postDataJSON()?.filename === 'sheet.csv') await released;
+      await route.fallback();
+    });
     await olivia.page.goto(`/tasks/${task.id}`);
     await olivia.page.getByRole('button', { name: 'Add Comment' }).click();
     const png = Buffer.from(
@@ -32,7 +40,13 @@ test.describe('task comment files', () => {
     ]);
     await expect(olivia.page.getByText('shot.png').first()).toBeVisible({ timeout: 30_000 });
     await olivia.page.getByLabel('Comment', { exact: true }).fill('Here they are');
-    await olivia.page.getByRole('button', { name: 'Post comment' }).click();
+    const postButton = olivia.page.getByRole('button', { name: 'Post comment' });
+    await expect(postButton, 'waits for the file still going up').toBeDisabled();
+    // Ctrl+Enter, or Cmd+Enter, waits too.
+    await olivia.page.getByLabel('Comment', { exact: true }).press('ControlOrMeta+Enter');
+    await expect(olivia.page.locator('li', { hasText: 'Here they are' })).toHaveCount(0);
+    letGo();
+    await postButton.click();
     const comment = olivia.page.locator('li', { hasText: 'Here they are' }).first();
     await expect(comment).toBeVisible();
 
@@ -126,13 +140,13 @@ test.describe('task news', () => {
     await marked; // leaving straight away would cancel it
     await openTasks(alice.page, '?tab=board');
     const card = alice.page.getByTestId('task-card').filter({ has: alice.page.getByRole('link', { name: title }), visible: true });
-    await expect(card.getByTestId('task-unread-dot')).toHaveCount(0);
+    await expect(card.getByTestId('task-news')).toHaveCount(0);
     await alice.page.locator('body').click({ position: { x: 5, y: 5 } }); // a page nobody has touched may not play sound
 
     await owner.post(`/tasks/${task.id}/comments`, { content: 'Can you add the numbers?' });
     await owner.dispose();
 
-    await expect(card.getByTestId('task-unread-dot'), 'the task is marked').toBeVisible({ timeout: 10_000 });
+    await expect(card.getByTestId('task-news'), 'the task is marked').toBeVisible({ timeout: 10_000 });
     await expect(alice.page.getByTestId('tasks-unread-badge').first(), 'and so is Tasks').toBeVisible();
     await expect
       .poll(() => alice.page.evaluate(() => (window as unknown as { __sounds: string[] }).__sounds), { message: 'it was heard' })
@@ -154,6 +168,6 @@ test.describe('task news', () => {
     await expect(alice.page.getByRole('heading', { name: title })).toBeVisible();
     await marked;
     await openTasks(alice.page, '?tab=board');
-    await expect(card.getByTestId('task-unread-dot'), 'read once opened').toHaveCount(0, { timeout: 10_000 });
+    await expect(card.getByTestId('task-news'), 'read once opened').toHaveCount(0, { timeout: 10_000 });
   });
 });

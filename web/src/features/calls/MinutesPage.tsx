@@ -175,7 +175,7 @@ function MinutesPageReadable() {
 
             <section>
               <h2 className="mb-2 font-semibold">Summary</h2>
-              <RichText text={m.summary} className="leading-relaxed" />
+              <RichText text={m.summary} flavor="markdown" className="leading-relaxed" />
             </section>
 
             {m.decisions.length > 0 && (
@@ -183,7 +183,9 @@ function MinutesPageReadable() {
                 <h2 className="mb-2 font-semibold">Decisions</h2>
                 <ul className="list-disc space-y-1 pl-5">
                   {m.decisions.map((d, i) => (
-                    <li key={i}>{d}</li>
+                    <li key={i}>
+                      <RichText text={d} flavor="markdown" />
+                    </li>
                   ))}
                 </ul>
               </section>
@@ -196,7 +198,7 @@ function MinutesPageReadable() {
                   {m.actionItems.map((a, i) => (
                     <li key={i} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 p-3">
                       <span className="font-medium">{a.owner}</span>
-                      <span className="min-w-0 flex-1">{a.task}</span>
+                      <RichText text={a.task} flavor="markdown" className="min-w-0 flex-1" />
                       {a.due && <span className="text-sm text-muted-foreground">by {a.due}</span>}
                     </li>
                   ))}

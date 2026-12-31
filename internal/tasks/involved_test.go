@@ -16,18 +16,34 @@ import (
 )
 
 type kindNotifier struct {
-	mu   sync.Mutex
-	sent map[uuid.UUID][]string
+	mu     sync.Mutex
+	sent   map[uuid.UUID][]string
+	bodies map[uuid.UUID][]string
+	data   map[uuid.UUID][]map[string]any
 }
 
-func (k *kindNotifier) Notify(_ context.Context, _, userID uuid.UUID, kind, _, _ string, _ map[string]any) error {
+func (k *kindNotifier) Notify(_ context.Context, _, userID uuid.UUID, kind, _, body string, data map[string]any) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.sent == nil {
 		k.sent = map[uuid.UUID][]string{}
+		k.bodies = map[uuid.UUID][]string{}
+		k.data = map[uuid.UUID][]map[string]any{}
 	}
 	k.sent[userID] = append(k.sent[userID], kind)
+	k.bodies[userID] = append(k.bodies[userID], body)
+	k.data[userID] = append(k.data[userID], data)
 	return nil
+}
+
+// last is what the latest notification to somebody said beyond its words.
+func (k *kindNotifier) last(userID uuid.UUID) map[string]any {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if len(k.data[userID]) == 0 {
+		return nil
+	}
+	return k.data[userID][len(k.data[userID])-1]
 }
 
 func (k *kindNotifier) kinds(userID uuid.UUID) []string {
@@ -40,6 +56,8 @@ func (k *kindNotifier) reset() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.sent = nil
+	k.bodies = nil
+	k.data = nil
 }
 
 func sameKinds(t *testing.T, who string, got []string, want ...string) {
@@ -131,6 +149,20 @@ func TestACommentIsToldToEverybodyOnTheTaskAndAMentionOnlyOnce(t *testing.T) {
 	sameKinds(t, "who was named in it", s.notes.kinds(s.added), "task.mention")
 	sameKinds(t, "the author", s.notes.kinds(s.assignee))
 	sameKinds(t, "somebody not on it", s.notes.kinds(s.other))
+}
+
+func TestACommentWrittenInMarkdownIsToldWithoutItsMarks(t *testing.T) {
+	s := setupInvolved(t)
+	ctx := context.Background()
+	if _, err := s.svc.AddComment(ctx, s.org.ID, s.task, s.assignee, "## Done\n**Wave 1** shipped, see `PLAN.md`", nil); err != nil {
+		t.Fatalf("comment: %v", err)
+	}
+	s.notes.mu.Lock()
+	defer s.notes.mu.Unlock()
+	got := s.notes.bodies[s.owner]
+	if len(got) != 1 || got[0] != "Done\nWave 1 shipped, see PLAN.md" {
+		t.Fatalf("the creator was told %q, want the words without their marks", got)
+	}
 }
 
 func TestSomebodyOnATaskTwiceOverHearsOnce(t *testing.T) {
@@ -233,5 +265,43 @@ func TestANewPullRequestReopensADoneTaskButACommitDoesNot(t *testing.T) {
 	// Opening it again changes nothing.
 	if moved, _ := s.svc.ReopenByCode(ctx, s.org.ID, s.task, "in_progress", "github", nil, "opened #8"); moved {
 		t.Error("an open task was moved again")
+	}
+}
+
+// The board says on a card what happened ("Asha commented", "Status: In
+// review"), so each notification about a task says who did it and what it
+// changed, beside which task it is.
+func TestATaskNotificationSaysWhoDidItAndWhatChanged(t *testing.T) {
+	s := setupInvolved(t)
+	ctx := context.Background()
+	asha := s.svc.personName(ctx, s.assignee)
+	owner := s.svc.personName(ctx, s.owner)
+
+	if _, err := s.svc.UpdateTask(ctx, s.org.ID, s.task, s.assignee, map[string]interface{}{"status": "in_review", "priority": "high"}, true); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	got := s.notes.last(s.owner)
+	if got["taskId"] != s.task.String() || got["actorName"] != asha || got["actorId"] != s.assignee.String() || got["status"] != "in_review" {
+		t.Errorf("update data: %v", got)
+	}
+	if fields, _ := got["fields"].([]string); len(fields) != 2 || fields[0] != "status" || fields[1] != "priority" {
+		t.Errorf("fields: %v", got["fields"])
+	}
+
+	if _, err := s.svc.AddComment(ctx, s.org.ID, s.task, s.assignee, "Draft is up, @carol please look", nil); err != nil {
+		t.Fatalf("comment: %v", err)
+	}
+	if c := s.notes.last(s.owner); c["actorName"] != asha || c["commentId"] == nil || c["taskId"] != s.task.String() {
+		t.Errorf("comment data: %v", c)
+	}
+	if m := s.notes.last(s.added); m["actorName"] != asha || m["taskId"] != s.task.String() {
+		t.Errorf("mention data: %v", m)
+	}
+
+	if _, err := s.svc.UpdateTask(ctx, s.org.ID, s.task, s.owner, map[string]interface{}{"assigneeId": s.other.String()}, true); err != nil {
+		t.Fatalf("reassign: %v", err)
+	}
+	if a := s.notes.last(s.other); a["actorName"] != owner || a["taskId"] != s.task.String() {
+		t.Errorf("assigned data: %v", a)
 	}
 }

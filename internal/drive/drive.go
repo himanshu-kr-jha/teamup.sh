@@ -78,6 +78,9 @@ type Storage interface {
 	// For mail (TeamUp Mail stage 6): writing bytes that pass through this
 	// server, a mail's attachment, under a key.
 	PutStored(ctx context.Context, key string, body io.Reader, size int64, contentType string) (int64, error)
+	// TellRemoved tells the conversation a file of it was removed: a file
+	// sent to yourself, deleted forever in Drive.
+	TellRemoved(ctx context.Context, f files.RemovedFile)
 }
 
 // QuotaChecker is the storage quota's check (internal/quota), the same as

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CircleCheck, Download, LoaderCircle, Share, SquarePlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -114,7 +114,7 @@ export function InstallCard() {
 
 /**
  * A suggestion on a phone to put TeamUp on the home screen, once the welcome
- * tour is over. Put away, it stays away on this device; Settings still has it.
+ * tour is over, in a band of its own just above the bottom navigation. Put away, it stays away on this device; Settings still has it.
  * Not over a call, and not alongside the offer of a new version.
  */
 export function InstallBanner() {
@@ -131,6 +131,19 @@ export function InstallBanner() {
   const show =
     phone && !hidden && (way === 'prompt' || way === 'ios') && !!user?.tourCompletedAt && !activeCall && !joining && !update && !pathname.startsWith('/calls/');
 
+  // Toasts sit above the bottom navigation; while the suggestion is there
+  // too, they sit above it instead of on top of it.
+  const bannerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = bannerRef.current;
+    if (!show || !el) return;
+    const root = document.documentElement;
+    root.style.setProperty('--toast-lift', `${el.offsetHeight}px`);
+    return () => {
+      root.style.removeProperty('--toast-lift');
+    };
+  }, [show]);
+
   const putAway = () => {
     dismissInstall();
     setHidden(true);
@@ -139,16 +152,17 @@ export function InstallBanner() {
   return (
     <>
       {show && (
-        // Centred by the wrapper, not by a transform: the entrance animation
-        // replaces an element's transform while it runs, so a banner centred by
-        // one came in from the right of the screen.
-        <div className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--toast-bottom)+1rem)] z-40 flex justify-center">
-          <div
-            role="region"
-            aria-label="Install TeamUp"
-            data-testid="install-banner"
-            className="pointer-events-auto flex w-full max-w-md animate-in fade-in slide-in-from-bottom-2 items-center gap-3 rounded-xl border bg-card py-2.5 pl-3 pr-2 text-card-foreground shadow-lg"
-          >
+        // In the page's column, between the page and the bottom navigation,
+        // rather than floating over the page: floating, it sat on top of the
+        // chat's composer and the end of every page until it was put away.
+        <div
+          ref={bannerRef}
+          role="region"
+          aria-label="Install TeamUp"
+          data-testid="install-banner"
+          className="flex shrink-0 animate-in fade-in justify-center border-t border-border bg-card px-3 py-2 text-card-foreground"
+        >
+          <div className="flex w-full max-w-md items-center gap-3">
             <img src="/icons/icon-192.png" alt="" className="h-9 w-9 shrink-0 rounded-lg" />
             <div className="min-w-0 flex-1 leading-tight">
               <p className="text-sm font-medium">Get the TeamUp app</p>
@@ -158,7 +172,7 @@ export function InstallBanner() {
               {busy && <LoaderCircle className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               Install
             </Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Not now" onClick={putAway}>
+            <Button size="icon" variant="ghost" className="-mr-1 h-8 w-8 shrink-0" aria-label="Not now" onClick={putAway}>
               <X className="h-4 w-4" />
             </Button>
           </div>

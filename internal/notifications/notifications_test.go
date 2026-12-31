@@ -477,7 +477,7 @@ func TestUnreadTasksAreTheTasksWithSomethingUnreadAndOpeningOneReadsIt(t *testin
 	org := testsupport.SeedOrg(t, pool)
 	live := &recordingBroadcaster{}
 	svc.SetBroadcaster(live)
-	first, second := uuid.New(), uuid.New()
+	first, second := seedTask(t, pool, org, "First"), seedTask(t, pool, org, "Second")
 	for _, n := range []struct {
 		kind string
 		data map[string]any
@@ -523,5 +523,90 @@ func TestUnreadTasksAreTheTasksWithSomethingUnreadAndOpeningOneReadsIt(t *testin
 	}
 	if live.count(org.OwnerID.String()) != before {
 		t.Error("a read that read nothing was announced")
+	}
+}
+
+// seedTask makes a task to be told about: unread news of a task that does not
+// exist is not listed.
+func seedTask(t *testing.T, pool *pgxpool.Pool, org *testsupport.Org, title string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO tasks (org_id, reporter_id, title, status, priority, task_type)
+		VALUES ($1, $2, $3, 'todo', 'medium', 'task') RETURNING id
+	`, org.ID, org.OwnerID, title).Scan(&id); err != nil {
+		t.Fatalf("seed task: %v", err)
+	}
+	return id
+}
+
+// The board says on each card what happened, so the server says, per task, how
+// much is unread, the latest kind, who did it, and what it changed.
+func TestUnreadTaskSummariesSayWhatHappenedAndWhen(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	busy, quiet := seedTask(t, pool, org, "Busy"), seedTask(t, pool, org, "Quiet")
+	gone := seedTask(t, pool, org, "Gone")
+
+	notify := func(task uuid.UUID, kind string, data map[string]any) {
+		t.Helper()
+		data["taskId"] = task.String()
+		if err := svc.Notify(ctx, org.ID, org.OwnerID, kind, "t", "b", data); err != nil {
+			t.Fatalf("notify: %v", err)
+		}
+		// Apart in time, so which is latest is not left to a tie.
+		time.Sleep(5 * time.Millisecond)
+	}
+	notify(busy, "task.updated", map[string]any{"actorName": "Pat", "fields": []string{"status"}, "status": "in_progress"})
+	notify(busy, "task.updated", map[string]any{"actorName": "Pat", "fields": []string{"dueDate", "status"}, "status": "in_review"})
+	notify(busy, "task.comment", map[string]any{"actorName": "Sam"})
+	notify(quiet, "task.assigned", map[string]any{})
+	notify(gone, "task.comment", map[string]any{"actorName": "Sam"})
+	if _, err := pool.Exec(ctx, `UPDATE tasks SET deleted_at = NOW() WHERE id = $1`, gone); err != nil {
+		t.Fatalf("delete task: %v", err)
+	}
+	// Somebody's malformed data does not break the list.
+	if err := svc.Notify(ctx, org.ID, org.OwnerID, "task.comment", "t", "b", map[string]any{"taskId": "not-a-task"}); err != nil {
+		t.Fatalf("notify: %v", err)
+	}
+
+	got, err := svc.UnreadTaskSummaries(ctx, org.OwnerID)
+	if err != nil {
+		t.Fatalf("summaries: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want the two live tasks, newest news first, got %+v", got)
+	}
+	if got[0].TaskID != quiet.String() || got[1].TaskID != busy.String() {
+		t.Errorf("order: got %s then %s", got[0].TaskID, got[1].TaskID)
+	}
+	b := got[1]
+	if b.Count != 3 || b.Type != "task.comment" || b.ActorName != "Sam" {
+		t.Errorf("busy: count %d, type %q, actor %q; want 3, task.comment, Sam", b.Count, b.Type, b.ActorName)
+	}
+	if b.Status != "in_review" {
+		t.Errorf("busy status: got %q, want the latest change's in_review", b.Status)
+	}
+	if strings.Join(b.Fields, ",") != "status,dueDate" && strings.Join(b.Fields, ",") != "dueDate,status" {
+		t.Errorf("busy fields: got %v, want status and dueDate once each", b.Fields)
+	}
+	if !b.Since.Before(b.LatestAt) {
+		t.Errorf("since %v should be before the latest %v", b.Since, b.LatestAt)
+	}
+	q := got[0]
+	if q.Count != 1 || q.Type != "task.assigned" || q.ActorName != "" || q.Status != "" || len(q.Fields) != 0 {
+		t.Errorf("quiet: got %+v", q)
+	}
+
+	ids, err := svc.UnreadTasks(ctx, org.OwnerID)
+	if err != nil || len(ids) != 2 {
+		t.Errorf("ids: got %v, %v", ids, err)
+	}
+
+	// Somebody else's news is theirs.
+	other := testsupport.SeedUser(t, pool, org, "elsewhere@example.test", "member")
+	if theirs, _ := svc.UnreadTaskSummaries(ctx, other); len(theirs) != 0 {
+		t.Errorf("another person sees %v", theirs)
 	}
 }

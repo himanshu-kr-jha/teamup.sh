@@ -52,7 +52,18 @@ export function splitMentions(content: string, people: Mentionable[]): MentionPa
     const person = resolveHandle(match[1], people);
     if (!person) continue;
     const trimmed = match[1].replace(/[._-]+$/, '');
-    const end = at + 1 + trimmed.length;
+    let end = at + 1 + trimmed.length;
+    // "@Alice Archer" written out in full is one mention of her. The handle is
+    // only "@Alice", and the mention is drawn with her whole name, so leaving
+    // " Archer" behind as text showed her surname twice.
+    const name = person.name.trim();
+    if (
+      name.includes(' ') &&
+      content.slice(at + 1, at + 1 + name.length).toLowerCase() === name.toLowerCase() &&
+      !/[A-Za-z0-9_]/.test(content[at + 1 + name.length] ?? '')
+    ) {
+      end = at + 1 + name.length;
+    }
     if (at > last) parts.push({ text: content.slice(last, at) });
     parts.push({ text: content.slice(at, end), person });
     last = end;

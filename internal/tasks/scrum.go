@@ -135,7 +135,7 @@ func (s *Service) SaveScrum(ctx context.Context, orgID, callerID uuid.UUID, isOr
 		return nil, fmt.Errorf("save scrum: %w", err)
 	}
 
-	work, err := loadWork(ctx, tx, orgID, a.ids(), since)
+	work, err := loadWork(ctx, tx, orgID, a.ids(), since, ProjectFilter{})
 	if err != nil {
 		return nil, err
 	}

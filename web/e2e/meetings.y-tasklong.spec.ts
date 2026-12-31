@@ -1,4 +1,3 @@
-import type { Page } from '@playwright/test';
 import { expect, openTasks, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 
@@ -6,8 +5,6 @@ import { apiAs, idOf } from './support/meetings';
 // kept short, with the rest a click away. And labels, which could be removed
 // but never made: typing one makes it, typing it again finds it, and the board
 // can show only the tasks with it.
-
-const card = (page: Page, title: string) => page.getByRole('heading', { name: title }).locator('xpath=ancestor::*[contains(@class,"rounded")][1]');
 
 test.describe('long tasks and labels', () => {
   const made: string[] = [];
@@ -41,17 +38,16 @@ test.describe('long tasks and labels', () => {
     await olivia.page.getByRole('button', { name: 'Show less' }).first().click();
     await expect(comments).toHaveCount(5);
 
-    // History: the latest five changes, and the rest below them on asking.
-    const activity = card(olivia.page, 'Activity');
-    const more = activity.getByRole('button', { name: /^Show \d+ more changes$/ });
-    await expect(more).toBeVisible();
-    const hidden = Number((await more.textContent())!.match(/\d+/)![0]);
-    expect(hidden).toBeGreaterThan(0);
-    const entries = activity.locator('li');
-    await expect(entries).toHaveCount(5);
-    await more.click();
-    await expect(entries).toHaveCount(5 + hidden);
-    await expect(activity.getByRole('button', { name: 'Show less' })).toBeVisible();
+    // History, behind its tab: Olivia's run of changes is one line that opens
+    // to each, so nothing is hidden without saying how much.
+    await olivia.page.getByRole('tab', { name: /^History/ }).click();
+    const history = olivia.page.getByRole('list', { name: 'History' });
+    const run = history.getByTestId('history-entry').filter({ hasText: 'changed priority 7 times' });
+    await expect(run).toHaveCount(1);
+    await run.getByRole('button', { name: '7 changes' }).click();
+    await expect(run.getByRole('list', { name: 'Changes' }).getByRole('listitem')).toHaveCount(7);
+    await run.getByRole('button', { name: 'Hide the changes' }).click();
+    await expect(run.getByRole('list', { name: 'Changes' })).toHaveCount(0);
   });
 
   test('typing a label makes it, typing it again finds it, and the board shows only the tasks with it', async ({ as }) => {
@@ -65,19 +61,22 @@ test.describe('long tasks and labels', () => {
 
     const olivia = await as('owner');
     await olivia.page.goto(`/tasks/${tagged.id}`);
-    const labels = card(olivia.page, 'Labels');
-    await expect(labels).toContainText('Labels sort tasks into kinds');
-    const box = labels.getByLabel('Add a label');
+    await olivia.page.getByRole('button', { name: 'Add labels' }).click();
+    const picker = olivia.page.getByTestId('label-picker');
+    await expect(picker).toContainText('Labels sort tasks into kinds');
+    const box = picker.getByLabel('Add a label');
     await box.fill(name);
-    await labels.getByRole('button', { name: `Make the label “${name}”` }).click();
-    await expect(labels.getByTestId('task-label').filter({ hasText: name })).toBeVisible();
+    await picker.getByRole('button', { name: `Make the label “${name}”` }).click();
+    await expect(olivia.page.getByTestId('task-label').filter({ hasText: name })).toBeVisible();
     await expect(box).toHaveValue('');
+    await box.press('Escape');
 
     // On the other task it is offered, in whatever case it is typed, not made twice.
     await olivia.page.goto(`/tasks/${other.id}`);
-    const box2 = card(olivia.page, 'Labels').getByLabel('Add a label');
+    await olivia.page.getByRole('button', { name: 'Add labels' }).click();
+    const box2 = olivia.page.getByTestId('label-picker').getByLabel('Add a label');
     await box2.fill(name.toUpperCase());
-    await expect(card(olivia.page, 'Labels').getByRole('button', { name: /Make the label/ })).toHaveCount(0);
+    await expect(olivia.page.getByTestId('label-picker').getByRole('button', { name: /Make the label/ })).toHaveCount(0);
     await box2.press('Escape');
     const check = await apiAs('owner');
     const all = (await check.get('/labels')).labels as Array<{ name: string }>;
@@ -88,8 +87,10 @@ test.describe('long tasks and labels', () => {
     await openTasks(olivia.page, '?tab=board');
     await expect(olivia.page.getByText(new RegExp(`(?<!Un)Tagged ${stamp}`)).filter({ visible: true }).first()).toBeVisible();
     await expect(olivia.page.getByText(`Untagged ${stamp}`).filter({ visible: true }).first()).toBeVisible();
-    await olivia.page.getByRole('combobox', { name: 'Filter by label' }).click();
+    await olivia.page.getByTestId('board-filter').click();
+    await olivia.page.getByRole('menuitem', { name: /^Label/ }).click();
     await olivia.page.getByRole('option', { name }).click();
+    await olivia.page.keyboard.press('Escape');
     await expect(olivia.page.getByText(new RegExp(`(?<!Un)Tagged ${stamp}`)).filter({ visible: true }).first()).toBeVisible();
     await expect(olivia.page.getByText(`Untagged ${stamp}`)).toHaveCount(0);
     expect(await olivia.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

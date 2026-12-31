@@ -84,6 +84,8 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     await page.reload();
     await expect(page.getByRole('combobox').filter({ hasText: /^done$/i }).first()).toBeVisible();
     await expect(prs.getByRole('list', { name: 'Reviewers' }).getByText('approved')).toBeVisible();
+    // The history says Bitbucket moved it.
+    await page.getByRole('tab', { name: /^History/ }).click();
     await expect(page.getByText('Bitbucket', { exact: false }).first()).toBeVisible();
     await page.screenshot({ path: 'test-results/bitbucket-task.png' });
 

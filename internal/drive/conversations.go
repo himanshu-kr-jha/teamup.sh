@@ -93,6 +93,7 @@ const (
 	                SELECT u.name FROM channel_members cm JOIN users u ON u.id = cm.user_id
 	                WHERE cm.channel_id = c.id AND cm.user_id <> $2
 	                ORDER BY LOWER(u.name), u.id LIMIT 1), 'somebody')
+	            WHEN c.type = 'self' THEN 'Your own chat'
 	            ELSE COALESCE(NULLIF(BTRIM(c.name), ''), 'A conversation') END,
 	       c.deleted_at IS NULL AND (
 	           EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2)
@@ -102,7 +103,7 @@ const (
 	FROM attachments a
 	JOIN messages m ON m.id = a.message_id
 	JOIN channels c ON c.id = m.channel_id
-	WHERE a.org_id = $1 AND a.uploaded_by = $2 AND a.category = 'chat'
+	WHERE a.org_id = $1 AND a.uploaded_by = $2 AND a.category = 'chat' AND a.drive_item_id IS NULL
 	  AND a.deleted_at IS NULL AND a.removed_at IS NULL AND m.deleted_at IS NULL`
 
 	sentTaskFiles = `

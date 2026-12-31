@@ -94,7 +94,12 @@ func (s *Service) moveByCode(ctx context.Context, orgID, taskID uuid.UUID, to, s
 	if reopening {
 		headline = title + " was reopened, " + strings.ReplaceAll(to, "_", " ")
 	}
-	s.notifyInvolved(ctx, orgID, taskID, "task.updated", headline, why, except...)
+	data := map[string]any{"fields": []string{"status"}, "status": to}
+	if actor != nil {
+		data["actorId"] = actor.String()
+		data["actorName"] = s.personName(ctx, *actor)
+	}
+	s.notifyInvolved(ctx, orgID, taskID, "task.updated", headline, why, data, except...)
 	return true, nil
 }
 

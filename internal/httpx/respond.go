@@ -3,6 +3,7 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,12 +18,23 @@ import (
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
+// StatusClientClosedRequest is what a request the caller cancelled is
+// answered and counted as: nginx's 499, a client error.
+const StatusClientClosedRequest = 499
+
 // Error writes err with the status its code implies. Client errors carry their
 // own message, and the sentence per field when they have one; server errors are
 // replaced by fallback so internal detail - constraint names, driver text -
 // never reaches the caller.
 func Error(c *gin.Context, err error, fallback string) {
 	err = appendOnly(err)
+	// The caller went away (a search box cancelling words since replaced), and
+	// the work stopped with its context: not a server failure, so not a 500 in
+	// the error rate. Nobody reads the answer.
+	if errors.Is(err, context.Canceled) && c.Request.Context().Err() != nil {
+		c.AbortWithStatus(StatusClientClosedRequest)
+		return
+	}
 	status := apperrors.HTTPStatus(err)
 	body := gin.H{"error": apperrors.PublicMessage(err, fallback)}
 	if fields := apperrors.GetFields(err); len(fields) > 0 && status < http.StatusInternalServerError {

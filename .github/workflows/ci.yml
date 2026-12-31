@@ -252,7 +252,9 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      MIN_EXPECTED_TESTS: '1312'
+      # Since main was merged into mail on 31 December 2026 it is mail's 1312
+      # plus the 69 top-level Go tests main added under internal, pkg and cmd.
+      MIN_EXPECTED_TESTS: '1381'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -325,9 +327,9 @@ jobs:
         run: |
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a server /data
+            cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7 server /data
           docker run -d --name livekit -p 7880:7880 \
-            livekit/livekit-server:v1.14.0@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2 --dev --bind 0.0.0.0
+            livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c --dev --bind 0.0.0.0
 
           # The bucket is not created by anything on the boot path, so a
           # readiness probe that checks for it fails against an empty MinIO.

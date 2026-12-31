@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
@@ -569,6 +570,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 
 	// Setup logger
 	observability.Init("teamup", version, cfg.Environment)
+	observability.SetBuildInfo(version)
 	logger := observability.Logger(context.Background())
 
 	logger.Info().
@@ -588,11 +590,16 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Every statement counted and timed for /metrics, and the slow ones logged.
+	poolCfg.ConnConfig.Tracer = &observability.QueryTracer{Logger: logger}
 	dbPool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)
 	if err != nil {
 		return fmt.Errorf("database connect: %w", err)
 	}
 	defer dbPool.Close()
+	if err := observability.RegisterDBPool(prometheus.DefaultRegisterer, dbPool); err != nil {
+		return fmt.Errorf("database pool metrics: %w", err)
+	}
 	logger.Info().
 		Int32("db_max_conns", poolCfg.MaxConns).
 		Int32("db_min_conns", poolCfg.MinConns).
@@ -674,6 +681,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// as an ordinary copy, and a meeting's file is saved into Drive by whoever
 	// may read that meeting's chat. Chat, tasks and calls know nothing of Drive.
 	driveService.SetChat(chatService)
+	// A file sent in your own chat is also a file in your Drive.
+	chatService.SetSelfFiles(driveService)
 	driveService.SetTasks(tasksService)
 	driveService.SetMeetings(callsService)
 	// Deleting a team hands its Drive folder over, in the same transaction.

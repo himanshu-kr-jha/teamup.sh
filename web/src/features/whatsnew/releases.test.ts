@@ -22,7 +22,8 @@ describe("what's new", () => {
 
   // Mail stage 10: bringing old mail in and taking it out.
   it('tells people how to bring old mail in and take it out, and the administrators about the export', () => {
-    const newest = RELEASES[0].changes.filter((c) => c.area === 'mail');
+    // The newest release that speaks of mail: main's own updates may come out the same day.
+    const newest = RELEASES.find((r) => r.changes.some((c) => c.area === 'mail'))!.changes.filter((c) => c.area === 'mail');
     const text = newest.map((c) => `${c.title} ${c.body}`).join(' ');
     expect(text).toMatch(/old mail/i);
     expect(text).toMatch(/Other folders/);

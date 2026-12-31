@@ -1,0 +1,28 @@
+{
+  "teamup-feed-firing": {
+    "body": {
+      "event": "alert.failed",
+      "status": "failure",
+      "project": "__COMPANY__",
+      "environment": "production",
+      "title": "{alert_description}",
+      "text": "{rows}\n\nSince {alert_start_time}, checked {alert_trigger_time_str}. Alert {alert_name}.",
+      "url": "{alert_url}"
+    }
+  },
+  "teamup-feed-recovered": {
+    "body": {
+      "event": "alert.done",
+      "status": "success",
+      "project": "__COMPANY__",
+      "environment": "production",
+      "title": "Recovered: {alert_description}",
+      "text": "Back to normal at {alert_trigger_time_str}. Alert {alert_name}.",
+      "url": "{alert_url}"
+    }
+  },
+  "email": {
+    "title": "[__COMPANY__] {alert_status}: {alert_name}",
+    "body": "<h3>[__COMPANY__] {alert_description}</h3><pre>{rows}</pre><p>Status: {alert_status}. Since {alert_start_time}, checked {alert_trigger_time_str}. Alert {alert_name}.</p><p><a href=\"{alert_url}\">Open in OpenObserve</a></p>"
+  }
+}

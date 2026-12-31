@@ -11,7 +11,7 @@ import { PEOPLE, readState } from './support/people';
 // for these to find it:
 // - a found message carries data-found="true" while highlighted, and takes focus;
 // - "Jump to the newest" is a button above the composer, with a count of what arrived;
-// - the header box's last row is "See all results for “...”";
+// - the header box's last row is "See all messages for “...”";
 // - /search has comboboxes named Channel and Person, inputs labelled From and To,
 //   results in a list named "Search results", "Show more results", "Clear filters",
 //   and on a phone a "Filters" button that opens a dialog (the sheet).
@@ -56,7 +56,7 @@ function countHistoryReads(page: Page, channel: string) {
   return reads;
 }
 
-const searchBox = (page: Page) => page.getByRole('searchbox', { name: 'Search messages and files' });
+const searchBox = (page: Page) => page.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' });
 const found = (scope: Page | Locator, text: string) => scope.locator('[data-found="true"]').filter({ hasText: text });
 const jumpButton = (page: Page) => page.getByRole('button', { name: /Jump to the newest/ });
 const threadPanel = (page: Page) => page.locator('aside').filter({ has: page.getByRole('heading', { name: 'Thread' }) });
@@ -77,7 +77,7 @@ async function choose(page: Page, scope: Page | Locator, name: string, option: s
 /** Types in the header box and picks the message hit holding the text. */
 async function pickHit(page: Page, word: string, text: string) {
   await searchBox(page).fill(word);
-  await page.getByRole('button').filter({ hasText: text }).first().click();
+  await page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'Messages' }).getByRole('option').filter({ hasText: text }).first().click();
 }
 
 test.describe('message search opens the message', () => {
@@ -256,7 +256,7 @@ test.describe('the search page', () => {
     const page = olivia.page;
     await page.goto('/chat');
     await searchBox(page).fill(word);
-    await page.getByRole('button', { name: `See all results for “${word}”` }).click();
+    await page.getByRole('option', { name: `See all messages for “${word}”` }).click();
     await expect(page).toHaveURL(new RegExp(`/search\\?.*q=${word}`));
     await expect(results(page)).toHaveCount(6);
 

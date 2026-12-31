@@ -10,6 +10,11 @@ describe('initials', () => {
     expect(initialsOf('  ')).toBe('?');
     expect(initialsOf(undefined)).toBe('?');
   });
+
+  it('passes over a word that is no name, as in your own chat', () => {
+    expect(initialsOf('Ada Lovelace (You)')).toBe('AL');
+    expect(initialsOf('(You)')).toBe('?');
+  });
 });
 
 describe('a profile picture is the middle square', () => {

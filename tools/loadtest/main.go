@@ -378,7 +378,8 @@ func (u *user) act(ctx context.Context, st *stats) {
 	case r < *sendShare+0.55:
 		_, _ = u.do(ctx, st, "unread count", http.MethodGet, "/api/notifications/unread-count", nil, nil)
 	case r < *sendShare+0.65:
-		_, _ = u.do(ctx, st, "list tasks", http.MethodGet, "/api/tasks", nil, nil)
+		// What the board asks for: one page of each column, with the totals.
+		_, _ = u.do(ctx, st, "list tasks", http.MethodGet, "/api/tasks?limit=50", nil, nil)
 	case r < *sendShare+0.70:
 		_, _ = u.do(ctx, st, "task dashboard", http.MethodGet, "/api/tasks/dashboard", nil, nil)
 	case r < *sendShare+0.74:

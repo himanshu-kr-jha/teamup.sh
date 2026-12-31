@@ -381,7 +381,22 @@ if [ -n "$DOMAIN" ]; then
 fi
 
 echo "== start $(date -u +%T)"
-dc up -d 2>&1 | tail -4
+# Monitoring (docs/MONITORING.md) is on when .env names an OpenObserve: its
+# compose profile is added to whatever .env's COMPOSE_PROFILES already says.
+# Without TEAMUP_MONITOR_URL nothing here differs, except that a collector left
+# running from when it was on is taken away.
+PROFILES="$(sed -n 's/^COMPOSE_PROFILES=//p' .env | tail -1)"
+if grep -qE '^TEAMUP_MONITOR_URL=.+' .env; then
+  PROFILES="${PROFILES:+$PROFILES,}monitoring"
+  echo "== monitoring on"
+  sudo env COMPOSE_PROFILES="$PROFILES" docker compose up -d 2>&1 | tail -4
+else
+  dc up -d 2>&1 | tail -4
+  if [ -n "$(sudo env COMPOSE_PROFILES=monitoring docker compose ps -aq monitor monitor-docker-proxy 2>/dev/null)" ]; then
+    echo "== monitoring off: removing the collector"
+    sudo env COMPOSE_PROFILES=monitoring docker compose rm -sf monitor monitor-docker-proxy >/dev/null 2>&1 || true
+  fi
+fi
 # nginx reads its config once, so it is told to read it again. A reload lets
 # the connections it already has finish, where a restart dropped every call's
 # signalling at once; it falls back to a restart if nginx is not running.

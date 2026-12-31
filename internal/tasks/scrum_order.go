@@ -170,7 +170,7 @@ func (s *Service) SetScrumTaskOrder(ctx context.Context, orgID, callerID uuid.UU
 		// Not found rather than refused, so who is where cannot be probed.
 		return nil, apperrors.ErrNotFound
 	}
-	work, err := loadWork(ctx, s.db, orgID, []uuid.UUID{personID}, time.Now())
+	work, err := loadWork(ctx, s.db, orgID, []uuid.UUID{personID}, time.Now(), ProjectFilter{})
 	if err != nil {
 		return nil, err
 	}

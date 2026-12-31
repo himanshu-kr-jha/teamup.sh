@@ -187,7 +187,7 @@ func (s *Service) AccessLog(ctx context.Context, orgID uuid.UUID, projectID *uui
 		LEFT JOIN users su ON su.id = l.subject_id
 		LEFT JOIN users a ON a.id = l.actor_id
 		WHERE l.org_id = $1 AND ($2::uuid IS NULL OR l.project_id = $2)
-		ORDER BY l.created_at DESC LIMIT $3`, orgID, projectID, limit)
+		ORDER BY l.created_at DESC, l.id DESC LIMIT $3`, orgID, projectID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -203,10 +203,19 @@ func (s *Service) AccessLog(ctx context.Context, orgID uuid.UUID, projectID *uui
 	return out, rows.Err()
 }
 
+// log adds an entry to the organization's access record. Each entry is
+// stamped later than every entry before it in the organization, even by a
+// microsecond, so the record reads in the order things happened: the
+// database's clock alone gives two quick writes the same instant now and then,
+// and a clock stepped back (a virtual machine's is corrected in steps) would
+// put a new entry before older ones. The newest entry is one step down the
+// (org_id, created_at DESC) index.
 func (s *Service) log(ctx context.Context, orgID uuid.UUID, projectID, subjectID, actorID *uuid.UUID, subject, action, detail string) {
 	if _, err := s.db.Exec(ctx, `
-		INSERT INTO project_access_log (org_id, project_id, subject_id, subject, actor_id, action, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`, orgID, projectID, subjectID, subject, actorID, action, detail); err != nil {
+		INSERT INTO project_access_log (org_id, project_id, subject_id, subject, actor_id, action, detail, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, GREATEST(clock_timestamp(),
+			(SELECT max(created_at) + interval '1 microsecond' FROM project_access_log WHERE org_id = $1)))`,
+		orgID, projectID, subjectID, subject, actorID, action, detail); err != nil {
 		s.logger.Warn().Err(err).Msg("could not record access log")
 	}
 }

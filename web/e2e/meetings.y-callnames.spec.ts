@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Session, type SessionOptions } from './support/fixtures';
 import { PEOPLE } from './support/people';
-import { apiAs, idOf, joinCall } from './support/meetings';
+import { apiAs, idOf, joinCall, standbyId } from './support/meetings';
 
 // Calls are named for whoever looks at them (decision 66). A call from a direct
 // message used to be saved with the conversation's name as the caller saw it, so
@@ -215,7 +215,7 @@ test.describe('a guest in the call sees it renamed', () => {
     guestOptions: SessionOptions = {}
   ) {
     const owner = await apiAs('owner');
-    const call = await owner.post('/calls', { title: `Guest rename ${Date.now() % 100_000}`, callType: 'video', invitees: [] });
+    const call = await owner.post('/calls', { title: `Guest rename ${Date.now() % 100_000}`, callType: 'video', invitees: [await standbyId()] });
     const olivia = await as('owner');
     await joinCall(olivia.page, call.id);
     const link = await owner.put(`/calls/${call.id}/guest-link`, { enabled: true });
@@ -260,16 +260,22 @@ test.describe('a guest in the call sees it renamed', () => {
       // leaves first, so that nothing is still reconnecting once the filter has run.
       await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
+      // A reconnect still in flight as the guest leaves can fail a moment later, after
+      // the filter below had already run (29 December, a busy machine): it settles first.
+      await guest.page.waitForTimeout(2_000);
       // Coming back online, LiveKit's client can also be handed the answer to an offer
       // it made before the drop, after it has already settled the connection again; it
       // logs "unable to set answer" and its own promise throws "Called in wrong state:
-      // stable", and the call carries on (CI, 25 December). Only these exact notices go.
+      // stable", and the call carries on (CI, 25 December). And a reconnect it tries while
+      // the guest is still offline fails with "Websocket closed before the connection
+      // opened" before the one that works (1 run in 5 locally, 28 December). Only these
+      // exact notices go.
       guest.problems.splice(
         0,
         guest.problems.length,
         ...guest.problems.filter(
           (p) =>
-            !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected|\[console\] unable to set answer |Failed to set remote answer sdp: Called in wrong state: stable/.test(p)
+            !/ERR_INTERNET_DISCONNECTED|net::ERR_|cannot send signal request before connected|\[console\] unable to set answer |Failed to set remote answer sdp: Called in wrong state: stable|\[console\] Websocket closed before the connection opened /.test(p)
         )
       );
     } finally {

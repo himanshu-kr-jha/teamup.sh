@@ -33,8 +33,8 @@ function Keys({ text }: { text: string }) {
 }
 
 const COLUMNS: ShortcutSection[][] = [
-  ['Anywhere', 'Go to', 'Drive'],
-  ['In a call', 'Tasks', 'Chat', 'Mail'],
+  ['Anywhere', 'Tasks', 'Task board', 'Drive'],
+  ['Go to', 'In a call', 'Chat', 'Mail'],
 ];
 
 function Row({ shortcut }: { shortcut: ShortcutInfo }) {

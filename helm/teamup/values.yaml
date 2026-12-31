@@ -236,6 +236,14 @@ config:
   # default max_connections of 100 for migrations and a psql session.
   dbMaxConns: 25
 
+  # Go's garbage collector. 200 lets the heap grow threefold between
+  # collections instead of twofold: 16% less of the server's CPU per request
+  # under load, for a little more memory. goMemLimit makes it collect as often
+  # as it must near that size; keep it about three quarters of
+  # resources.limits.memory.
+  goGC: 200
+  goMemLimit: 768MiB
+
   # How many people one call may hold: the size of the LiveKit room, and one
   # more than the number of channel members a channel call rings. Not a media
   # limit — LiveKit seats hundreds — but a bound on fan-out, since every invite
@@ -339,6 +347,14 @@ monitoring:
 #
 #   * PostgreSQL 16+, reachable, with the database and role in `databaseURL`
 #     already created. The chart's migration hook creates the schema.
+#     The server turns JIT compilation off on its own connections (it costs
+#     20 to 200 ms a call on the conversation list once an organization has
+#     about 800 conversations), so nothing needs setting on the database for
+#     that. To cover psql and other clients too, run once as its owner:
+#     ALTER DATABASE teamup SET jit = off;
+#     Behind PgBouncer, which refuses startup parameters it does not know,
+#     list `jit` in ignore_startup_parameters and run that ALTER DATABASE, as
+#     PgBouncer then drops the parameter instead of passing it on.
 #   * Redis 7+, reachable at `redisURL`.
 #   * An S3-compatible endpoint at `config.minio.endpoint` with the bucket
 #     `config.minio.bucket` already created — the server does not create it at
