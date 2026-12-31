@@ -727,6 +727,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	wsHub.SetCallInviteDeliverer(callsService)
 	callsService.SetReachability(wsHub)
 	callsService.SetChatRecorder(chatService)
+	// Calls brings back a hidden conversation only if the chat it is given can;
+	// a renamed method would quietly stop that, so the build checks it.
+	var _ interface {
+		ShowDirectMessage(ctx context.Context, orgID, userID, otherID uuid.UUID) error
+	} = chatService
 	// A call has to ring the phone, not only a browser tab that happens to be
 	// open, or somebody with the app closed is simply unreachable.
 	callsService.SetNotifier(notificationsService)

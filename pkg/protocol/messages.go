@@ -260,7 +260,7 @@ type ChatReadReceiptPayload struct {
 type ChatMembershipChangedPayload struct {
 	ChannelID string   `json:"channelId"`
 	UserIDs   []string `json:"userIds"`
-	Action    string   `json:"action"` // "added" | "removed"
+	Action    string   `json:"action"` // "added" | "removed"; to one person's own devices, "hidden" | "shown"
 }
 
 // Presence payloads
