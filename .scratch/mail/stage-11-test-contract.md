@@ -134,4 +134,5 @@ It cannot prove the following, which are checked by hand at the first install on
 - AV-21: `meetings.y-virus-scan.spec.ts`, after AV-20 in the same serial spec: a chat file and a Drive file carrying the virus are refused through the API, then Mia sees "Working", ClamAV 1.4.7, the test signature's own words, "Mail is not scanned on this server", and Chat and tasks, Drive and Mail sent at least 1, the seven test ids, laptop light and phone dark, with screenshots of the card.
   Mail sent is the composer's refusals (`compose`), since the browser tests' server has no milter.
 - The composer chip's Retry: a test in the same spec answers the first upload with the server's 503 `SCANNER_UNAVAILABLE`, sees the sentence and Retry on the chip, presses it, and the same file is attached and sent to Mailpit.
+  Found by it: the scanner's sentence names no file, so a chip refused while the scanner did not answer said nothing of which file it was; the chip now puts the file's name before a sentence that does not hold it ("figures.csv: TeamUp cannot check files ...").
 - The card's words: `web/src/features/mail/admin/virusScanning.test.ts`.

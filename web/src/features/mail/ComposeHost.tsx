@@ -336,6 +336,8 @@ function FileChip({
       >
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
+          {/* A scanner that did not answer says nothing of which file; the chip names it. */}
+          {!refused.includes(name) && <span className="font-medium">{name}: </span>}
           {refused}
         </p>
         {onRetry && (

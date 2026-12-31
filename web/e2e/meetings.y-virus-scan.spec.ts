@@ -205,7 +205,8 @@ test.describe('Virus scanning in mail', () => {
     await attachFile(laptop.page, 'figures.csv', Buffer.from('quarter,total\nQ4,1200\n'), 'text/csv');
 
     const chip = laptop.page.getByTestId('attachment').filter({ hasText: 'figures.csv' });
-    await expect(chip.getByRole('alert')).toHaveText(SCANNER_DOWN, { timeout: 30_000 });
+    // The server's sentence does not name the file, so the chip does.
+    await expect(chip.getByRole('alert')).toHaveText(`figures.csv: ${SCANNER_DOWN}`, { timeout: 30_000 });
     const retry = chip.getByRole('button', { name: 'Retry figures.csv' });
     await expect(retry).toBeVisible();
     expect((await layoutProblems(laptop.page)).problems).toEqual([]);

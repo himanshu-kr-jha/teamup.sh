@@ -97,11 +97,15 @@ func TestRecordingAStagingKeyTwiceMakesOneRow(t *testing.T) {
 	key = w.upload(w.org.OwnerID, "chat", "together.png", data)
 	var wg sync.WaitGroup
 	recs := make([]*httptest.ResponseRecorder, 2)
+	// One router for both, made before they start: making one sets gin's
+	// mode, which two at once would race on.
+	owner := w.as(w.org.OwnerID)
+	body := map[string]any{"category": "chat", "refId": w.ref("chat"), "objectKey": key, "filename": "together.png", "contentType": "image/png", "size": len(data)}
 	for i := range recs {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			recs[i] = w.record(w.org.OwnerID, "chat", key, "together.png", len(data))
+			recs[i] = send(w.t, owner, http.MethodPost, "/api/files/record", body)
 		}(i)
 	}
 	wg.Wait()
