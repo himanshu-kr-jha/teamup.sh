@@ -216,8 +216,15 @@ func TestLiveMultipartUploadResumesAndRecordsTheMeasuredSize(t *testing.T) {
 		t.Errorf("recorded %d bytes, want %d", att.SizeBytes, total)
 	}
 
+	t.Cleanup(func() { _ = core.RemoveObject(ctx, svc.bucketName, att.ObjectKey, minio.RemoveObjectOptions{}) })
+
 	// Independently of anything this package returned: what is actually there?
-	info, err := core.StatObject(ctx, svc.bucketName, up.ObjectKey, minio.StatObjectOptions{})
+	// What was recorded is the checked copy of the assembled object; the key
+	// the parts went up to is gone with the record.
+	if _, err := core.StatObject(ctx, svc.bucketName, up.ObjectKey, minio.StatObjectOptions{}); err == nil {
+		t.Error("the staging key the parts went up to is still in storage")
+	}
+	info, err := core.StatObject(ctx, svc.bucketName, att.ObjectKey, minio.StatObjectOptions{})
 	if err != nil {
 		t.Fatalf("stat the assembled object: %v", err)
 	}
@@ -226,7 +233,7 @@ func TestLiveMultipartUploadResumesAndRecordsTheMeasuredSize(t *testing.T) {
 	}
 
 	// And in the right order, which is the one thing part numbers are for.
-	obj, err := core.Client.GetObject(ctx, svc.bucketName, up.ObjectKey, minio.GetObjectOptions{})
+	obj, err := core.Client.GetObject(ctx, svc.bucketName, att.ObjectKey, minio.GetObjectOptions{})
 	if err != nil {
 		t.Fatalf("get the assembled object: %v", err)
 	}
