@@ -69,13 +69,13 @@ func (f *Fake) Scan(ctx context.Context, r io.Reader, size int64) (virusscan.Ver
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return virusscan.Verdict{}, fmt.Errorf("virusscantest: reading the stream: %w", err)
+		return virusscan.Verdict{}, fmt.Errorf("%w: %w", virusscan.ErrUnreadable, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return virusscan.Verdict{}, fmt.Errorf("%w: %v", virusscan.ErrUnavailable, err)
+		return virusscan.Verdict{}, fmt.Errorf("%w: %w", virusscan.ErrUnavailable, err)
 	}
 	if size >= 0 && int64(len(data)) != size {
-		return virusscan.Verdict{}, fmt.Errorf("virusscantest: read %d of %d bytes", len(data), size)
+		return virusscan.Verdict{}, fmt.Errorf("%w: read %d of %d bytes", virusscan.ErrUnreadable, len(data), size)
 	}
 	f.mu.Lock()
 	f.streams++

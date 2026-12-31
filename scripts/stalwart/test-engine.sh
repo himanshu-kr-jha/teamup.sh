@@ -80,6 +80,31 @@ if running && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$
   say "  $NAME made again, with the bucket's keys"
 fi
 
+# start_or_create starts the stopped container, or makes it with the
+# arguments given. A host port it publishes can be taken for a moment (a
+# passing outgoing connection on a CI runner): that is waited out, about half
+# a minute at most, as scripts/test-services.sh's ensure() does; any other
+# failure ends the run and says why.
+start_or_create() {
+  local attempt out
+  for attempt in 1 2 3 4 5 6; do
+    if docker inspect "$NAME" >/dev/null 2>&1; then
+      out="$(docker start "$NAME" 2>&1 >/dev/null)" && { say "  $NAME started"; return 0; }
+    else
+      out="$(docker run -d --name "$NAME" "$@" 2>&1 >/dev/null)" && { say "  $NAME created"; return 0; }
+    fi
+    case "$out" in
+      *"address already in use"* | *"port is already allocated"* | *"failed to bind"*) ;;
+      *) say "$NAME could not start: $out" >&2; exit 1 ;;
+    esac
+    [ "$attempt" -lt 6 ] || break
+    say "  $NAME: a port it publishes is taken; trying again"
+    sleep $((attempt * 2))
+  done
+  say "$NAME could not start: a port it publishes stays taken (see who holds it with lsof -i or ss -ltnup): $out" >&2
+  exit 1
+}
+
 if running; then
   say "  $NAME already running"
 else
@@ -91,14 +116,13 @@ else
     "$HERE/test-config.json" >"$CONFIG_DIR/config.json"
   chmod 755 "$CONFIG_DIR"
   chmod 644 "$CONFIG_DIR/config.json"
-  docker run -d --name "$NAME" "${network[@]}" --add-host host.docker.internal:host-gateway \
+  start_or_create "${network[@]}" --add-host host.docker.internal:host-gateway \
     -e STALWART_RECOVERY_ADMIN="teamup-engine:$SECRET" \
     -e TEAMUP_BLOB_ACCESS_KEY="$BLOB_KEY" -e TEAMUP_BLOB_SECRET_KEY="$BLOB_SECRET" \
     -v "$CONFIG_DIR/config.json:/etc/stalwart/config.json:ro" \
     -p "127.0.0.1:$HTTP:8080" -p "127.0.0.1:$SMTP:25" -p "127.0.0.1:$SUB:587" \
     -p "127.0.0.1:$SUBS:465" -p "127.0.0.1:$IMAPS:993" \
-    "$IMAGE" >/dev/null
-  say "  $NAME created"
+    "$IMAGE"
 fi
 wait_ready
 

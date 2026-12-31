@@ -3,9 +3,19 @@
 // nothing else in TeamUp.
 //
 // Every caller treats an error the same way: the stream was not scanned, so
-// it is refused or retried, never taken as clean. ErrUnavailable is the
-// scanner not answering; Off is a server without a scanner, whose verdict
-// says NotScanned.
+// it is refused or retried, never taken as clean. Which error says why:
+//
+//   - the caller's own cancellation or deadline: errors.Is(err,
+//     context.Canceled) or context.DeadlineExceeded, beside ErrUnavailable;
+//     not the scanner down, so check it first;
+//   - ErrUnreadable: the stream could not be read whole (the caller's
+//     source failed, or held other than its size); not the scanner's fault;
+//   - ErrTooLarge: more than clamd takes (StreamMaxLength), or than Spool's
+//     cap; not the scanner down either;
+//   - ErrUnavailable otherwise: the scanner could not be reached, took too
+//     long, or answered something this package does not understand.
+//
+// Off is a server without a scanner, whose verdict says NotScanned.
 package virusscan
 
 import (
@@ -76,6 +86,14 @@ type Version struct {
 // could not be reached, took too long, refused the stream (INSTREAM size
 // limit exceeded) or answered something this package does not understand.
 var ErrUnavailable = errors.New("virusscan: the virus scanner is not answering")
+
+// ErrUnreadable is a stream that could not be read whole: its source failed,
+// or ended before or after the size the caller gave. Nothing was scanned.
+var ErrUnreadable = errors.New("virusscan: the file could not be read")
+
+// ErrTooLarge is a stream past clamd's StreamMaxLength ("INSTREAM size limit
+// exceeded"), or past the cap given to Spool. Nothing was scanned.
+var ErrTooLarge = errors.New("virusscan: the file is too large to scan")
 
 // ErrOff is the answer of Off to PING and VERSION.
 var ErrOff = errors.New("virusscan: virus scanning is off on this server")

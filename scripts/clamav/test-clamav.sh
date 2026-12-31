@@ -55,9 +55,9 @@ cp "$HERE"/test-db/* "$CONFIG_DIR/db/"
 chmod 755 "$CONFIG_DIR" "$CONFIG_DIR/db"
 chmod 644 "$CONFIG_DIR"/*.conf "$CONFIG_DIR"/db/*
 
-# A container made from another image, start, configuration or database is made
+# A container made from another image, start, ports, network, configuration or database is made
 # again, so a test never runs against a scanner production does not have.
-VERSION="$(printf %s "$START" | cat - "$HERE/clamd.conf" "$HERE/clamav-milter.conf" "$HERE"/test-db/* | sha256sum | cut -c1-16) $IMAGE"
+VERSION="$(printf '%s\n%s %s\n' "$START" "$CLAMAV_PORTS" "${CLAMAV_NETWORK:-}" | cat - "$HERE/clamd.conf" "$HERE/clamav-milter.conf" "$HERE"/test-db/* | sha256sum | cut -c1-16) $IMAGE"
 if docker inspect "$NAME" >/dev/null 2>&1 &&
   [ "$(docker inspect -f '{{index .Config.Labels "teamup.version"}}' "$NAME" 2>/dev/null)" != "$VERSION" ]; then
   docker rm -f "$NAME" >/dev/null
@@ -67,19 +67,40 @@ fi
 network=()
 [ -n "${CLAMAV_NETWORK:-}" ] && network=(--network "$CLAMAV_NETWORK")
 
+# start_or_create starts the stopped container, or makes it with the
+# arguments given. A host port it publishes can be taken for a moment (a
+# passing outgoing connection on a CI runner): that is waited out, about half
+# a minute at most, as scripts/test-services.sh's ensure() does; any other
+# failure ends the run and says why.
+start_or_create() {
+  local attempt out
+  for attempt in 1 2 3 4 5 6; do
+    if docker inspect "$NAME" >/dev/null 2>&1; then
+      out="$(docker start "$NAME" 2>&1 >/dev/null)" && { say "  $NAME started"; return 0; }
+    else
+      out="$(docker run -d --name "$NAME" "$@" 2>&1 >/dev/null)" && { say "  $NAME created"; return 0; }
+    fi
+    case "$out" in
+      *"address already in use"* | *"port is already allocated"* | *"failed to bind"*) ;;
+      *) say "$NAME could not start: $out" >&2; exit 1 ;;
+    esac
+    [ "$attempt" -lt 6 ] || break
+    say "  $NAME: a port it publishes is taken; trying again"
+    sleep $((attempt * 2))
+  done
+  say "$NAME could not start: a port it publishes stays taken (see who holds it with lsof -i or ss -ltnup): $out" >&2
+  exit 1
+}
+
 if running; then
   say "  $NAME already running"
-elif docker inspect "$NAME" >/dev/null 2>&1; then
-  docker start "$NAME" >/dev/null
-  say "  $NAME started"
 else
-  docker run -d --name "$NAME" "${network[@]}" --label "teamup.version=$VERSION" \
+  start_or_create "${network[@]}" --label "teamup.version=$VERSION" \
     -v "$CONFIG_DIR/clamd.conf:/etc/clamav/clamd.conf:ro" \
     -v "$CONFIG_DIR/clamav-milter.conf:/etc/clamav/clamav-milter.conf:ro" \
     -v "$CONFIG_DIR/db:/var/lib/clamav:ro" \
     -p "127.0.0.1:$CLAMD:3310" -p "127.0.0.1:$MILTER:7357" \
-    --entrypoint /sbin/tini "$IMAGE" -- /bin/sh -c "$START" >/dev/null
-  say "  $NAME created"
+    --entrypoint /sbin/tini "$IMAGE" -- /bin/sh -c "$START"
 fi
 
 # clamd with one signature answers within a second or two.

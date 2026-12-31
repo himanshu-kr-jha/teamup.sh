@@ -63,19 +63,27 @@ func NewClamd(addr string, o Options) *Clamd {
 // Addr is the clamd this client talks to.
 func (c *Clamd) Addr() string { return c.addr }
 
-// errSource is a stream that could not be read: the scanner is not to blame,
-// and the stream was still not scanned.
+// errSource is a stream that could not be read whole: the scanner is not to
+// blame, and the stream was still not scanned. It is ErrUnreadable.
 type errSource struct{ err error }
 
 func (e errSource) Error() string { return "virusscan: reading the stream: " + e.err.Error() }
 func (e errSource) Unwrap() error { return e.err }
 
+// Is makes it ErrUnreadable.
+func (e errSource) Is(target error) bool { return target == ErrUnreadable }
+
 // Scan streams r to clamd with INSTREAM and reads its verdict.
+//
+// r must be local and fast, a file or memory: the scan holds one of the
+// MaxConcurrent turns, and clamd one of its threads, for as long as r takes.
+// A caller with a slow source (a browser's upload, the composer's) spools it
+// first (Spool) and scans the spool.
 func (c *Clamd) Scan(ctx context.Context, r io.Reader, size int64) (Verdict, error) {
 	select {
 	case c.slots <- struct{}{}:
 	case <-ctx.Done():
-		return Verdict{}, fmt.Errorf("%w: waiting for a turn: %v", ErrUnavailable, ctx.Err())
+		return Verdict{}, fmt.Errorf("%w: waiting for a turn: %w", ErrUnavailable, ctx.Err())
 	}
 	defer func() { <-c.slots }()
 
@@ -87,12 +95,19 @@ func (c *Clamd) Scan(ctx context.Context, r io.Reader, size int64) (Verdict, err
 }
 
 // stream writes r as INSTREAM chunks, each led by its length as 4 bytes in
-// network byte order, then the zero-length chunk that ends it.
+// network byte order, then the zero-length chunk that ends it. Only a read
+// that ends in io.EOF itself, at exactly size bytes when size is known, ends
+// the stream; any other error leaves it unfinished, so clamd never answers
+// for a part of the file as if it were the whole.
 func (c *Clamd) stream(w io.Writer, r io.Reader, size int64) error {
+	if size >= 0 {
+		// One byte more than size, to see a source longer than it said.
+		r = io.LimitReader(r, size+1)
+	}
 	buf := make([]byte, 4+c.o.ChunkSize)
 	var sent int64
 	for {
-		n, err := io.ReadFull(r, buf[4:])
+		n, err := fill(r, buf[4:])
 		if n > 0 {
 			binary.BigEndian.PutUint32(buf[:4], uint32(n)) //nolint:gosec // n is at most ChunkSize
 			if _, werr := w.Write(buf[:4+n]); werr != nil {
@@ -100,7 +115,7 @@ func (c *Clamd) stream(w io.Writer, r io.Reader, size int64) error {
 			}
 			sent += int64(n)
 		}
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if err == io.EOF { //nolint:errorlint // only io.EOF itself ends a stream whole
 			break
 		}
 		if err != nil {
@@ -108,10 +123,35 @@ func (c *Clamd) stream(w io.Writer, r io.Reader, size int64) error {
 		}
 	}
 	if size >= 0 && sent != size {
-		return errSource{fmt.Errorf("read %d of %d bytes", sent, size)}
+		return errSource{fmt.Errorf("read %d bytes of a stream of %d", sent, size)}
 	}
 	_, err := w.Write([]byte{0, 0, 0, 0})
 	return err
+}
+
+// fill reads into p until it is full or r fails. It answers nil with a full
+// p, and otherwise what r answered, io.EOF only for r's own end.
+func fill(r io.Reader, p []byte) (int, error) {
+	n := 0
+	for n < len(p) {
+		m, err := r.Read(p[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+		if m == 0 {
+			// A reader that answers nothing, again and again, is broken.
+			m, err = r.Read(p[n:])
+			n += m
+			if err != nil {
+				return n, err
+			}
+			if m == 0 {
+				return n, io.ErrNoProgress
+			}
+		}
+	}
+	return n, nil
 }
 
 // Ping says whether clamd answers PONG.
@@ -144,11 +184,15 @@ const maxReply = 4 << 10
 
 // command sends one null-terminated command (z<name>), then body, and reads
 // the answer up to its terminating NUL. Anything that goes wrong on the way
-// is ErrUnavailable, but for a stream body that could not be read.
+// is ErrUnavailable, wrapping the caller's ctx.Err() when that is why, but
+// for a stream body that could not be read (ErrUnreadable).
 func (c *Clamd) command(ctx context.Context, name string, body func(io.Writer) error) (string, error) {
 	dialer := net.Dialer{Timeout: c.o.ConnectTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", c.addr)
 	if err != nil {
+		if cerr := callerErr(ctx); cerr != nil {
+			return "", fmt.Errorf("%w: reaching clamd: %w", ErrUnavailable, cerr)
+		}
 		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()
@@ -177,28 +221,45 @@ func (c *Clamd) command(ctx context.Context, name string, body func(io.Writer) e
 	// the stream is still being written: its answer says why.
 	reply, rerr := bufio.NewReaderSize(io.LimitReader(conn, maxReply), 512).ReadString(0)
 	reply = strings.TrimSpace(strings.TrimRight(reply, "\x00"))
+	cerr := callerErr(ctx)
 	switch {
 	case reply != "" && (rerr == nil || errors.Is(rerr, io.EOF)):
 		if werr != nil && !strings.Contains(reply, "ERROR") {
 			return "", fmt.Errorf("%w: sending %s: %v", ErrUnavailable, name, werr)
 		}
 		return reply, nil
+	case cerr != nil:
+		return "", fmt.Errorf("%w: %s: %w", ErrUnavailable, name, cerr)
 	case werr != nil:
 		return "", fmt.Errorf("%w: sending %s: %v", ErrUnavailable, name, werr)
-	case ctx.Err() != nil:
-		return "", fmt.Errorf("%w: %s: %v", ErrUnavailable, name, ctx.Err())
 	case rerr != nil && !errors.Is(rerr, io.EOF):
 		return "", fmt.Errorf("%w: reading the answer to %s: %v", ErrUnavailable, name, rerr)
 	}
 	return "", fmt.Errorf("%w: %s answered nothing", ErrUnavailable, name)
 }
 
+// callerErr is the caller's cancellation or deadline, if that is what ended
+// the command: the connection's deadline is the caller's when that comes
+// first, and can fire a moment before the context says so.
+func callerErr(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 // parseScan reads INSTREAM's answer: "stream: OK" or "stream: <name> FOUND";
-// anything else, "INSTREAM size limit exceeded. ERROR" among them, is
+// "INSTREAM size limit exceeded. ERROR" is ErrTooLarge; anything else is
 // ErrUnavailable.
 func parseScan(reply string) (Verdict, error) {
 	if reply == "stream: OK" {
 		return Verdict{Clean: true}, nil
+	}
+	if strings.HasPrefix(reply, "INSTREAM size limit exceeded") {
+		return Verdict{}, fmt.Errorf("%w: %s", ErrTooLarge, clip(reply))
 	}
 	if rest, ok := strings.CutPrefix(reply, "stream: "); ok {
 		if name, ok := strings.CutSuffix(rest, " FOUND"); ok && name != "" && !strings.ContainsAny(name, " \t") {
