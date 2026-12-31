@@ -152,13 +152,13 @@ func CleanupDomain(t testing.TB, c *mailhost.Client, name string) {
 
 // collections are the engine's objects a server-wide change makes; whatever
 // of them a test made is removed afterwards.
-var collections = []string{"x:WebHook", "x:MtaInboundThrottle", "x:MtaRoute", "x:Certificate"}
+var collections = []string{"x:WebHook", "x:MtaInboundThrottle", "x:MtaRoute", "x:Certificate", "x:MtaMilter"}
 
 // WithServerSettings runs fn holding the lock on the engine's server-wide
 // settings, and puts them back afterwards: the singletons Apply and SetRelay
 // change, the engine's DNS resolver and the spam scores and lists Apply
-// declares, and any webhook, throttle, route, certificate or trusted domain
-// fn made.
+// declares, and any webhook, throttle, route, certificate, milter or trusted
+// domain fn made.
 //
 // The lock is a Postgres advisory lock on the test server's maintenance
 // database, which every test package shares (each package's own database
