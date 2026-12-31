@@ -27,6 +27,7 @@ import (
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/mailsetup"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
 )
@@ -71,7 +72,10 @@ type Service struct {
 	baseURL     string
 	// guestReplies records guests' answers to TeamUp meetings (stage 7).
 	guestReplies GuestReplies
-	logger       zerolog.Logger
+	// scanner scans the composer's attachments as they are added (stage
+	// 11); nil scans nothing.
+	scanner virusscan.Scanner
+	logger  zerolog.Logger
 	// Now is the clock; the notifications' 5 minutes count by it.
 	Now func() time.Time
 

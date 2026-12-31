@@ -16,6 +16,24 @@ export interface AttachItem {
   uploading: boolean;
   /** Kept so a refusal can offer the file as a Drive link instead. */
   file?: File;
+  /**
+   * The server's sentence for a file it would not take: a virus found in it, or the scanner not
+   * answering. The chip stays, saying so, until it is removed; it is never part of the message.
+   */
+  refused?: string;
+}
+
+/** The server's sentence when it refused a file for a virus, or for a scanner that does not answer; null otherwise. */
+export function virusRefusal(err: unknown): string | null {
+  if (!axios.isAxiosError(err)) return null;
+  const data = err.response?.data as { code?: string; error?: string } | undefined;
+  if ((data?.code === 'INFECTED' || data?.code === 'SCANNER_UNAVAILABLE') && data.error) return data.error;
+  return null;
+}
+
+/** The attachments that are, or will be, part of the message: not the refused ones. */
+export function keptAttachments(items: AttachItem[]): AttachItem[] {
+  return items.filter((a) => !a.refused);
 }
 
 /** One message being written: a panel on a laptop, a screen on a phone. */

@@ -93,6 +93,15 @@ if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
   # "Test sending" greets at Mailpit's SMTP, so it says open here.
   export TEAMUP_MAIL_PORT25_PROBE="127.0.0.1:${E2E_MAILPIT_SMTP_PORT:?}"
 fi
+# The test services' virus scanner (.scratch/mail/spec.md, section 11): clamd
+# from this machine, and the milter as the engine reaches it, which Apply puts
+# in front of the engine. "Turn on mailboxes" does not wait for them: what it
+# reads is what the scanner's monitor last saw, and the server under test
+# cannot reach the milter's address on the services' network to look.
+if [ -n "${TEAMUP_TEST_CLAMD:-}" ] && [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
+  export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_CLAMAV_MILTER="${TEAMUP_TEST_CLAMAV_MILTER:-}"
+  export TEAMUP_MAIL_REQUIRE_SCANNER=false
+fi
 
 cd "$ROOT"
 "$ROOT/bin/teamup" migrate up

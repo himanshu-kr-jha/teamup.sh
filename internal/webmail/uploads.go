@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"path"
@@ -104,7 +105,21 @@ func (s *Service) Upload(ctx context.Context, orgID, userID, boxID uuid.UUID, na
 		return nil, files.MismatchError(name, len(head) == 0, "added")
 	}
 	typ := typeOf(name, said)
-	stream := &capped{r: buf, left: w.maxAttach}
+	var from io.Reader = buf
+	if s.scanning() {
+		// Kept on this server first, then scanned, and only a clean file
+		// goes on to the engine (spec, section 11).
+		sp, err := spool(buf, name, w.maxAttach)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = sp.Close() }()
+		if err := s.scanSpooled(ctx, orgID, name, sp); err != nil {
+			return nil, err
+		}
+		from = sp
+	}
+	stream := &capped{r: from, left: w.maxAttach}
 	up, err := s.engine.Upload(ctx, w.opened.EngineID, stream, typ)
 	if err != nil {
 		if stream.over {
@@ -141,7 +156,24 @@ func (s *Service) AttachFromDrive(ctx context.Context, orgID, userID, boxID, ite
 	}
 	defer func() { _ = body.Close() }()
 	typ := typeOf(f.Name, f.ContentType)
-	stream := &capped{r: body, left: w.maxAttach}
+	var from io.Reader = body
+	if s.scanning() {
+		// A Drive file stored before stage 11 was never scanned: it is
+		// now, from a copy on this server, before the engine has it.
+		sp, err := spool(body, f.Name, w.maxAttach)
+		if err != nil {
+			if apperrors.GetCode(err) == apperrors.CodeBadRequest {
+				return nil, fmt.Errorf("webmail: copy a Drive file to scan it: %w", err)
+			}
+			return nil, err
+		}
+		defer func() { _ = sp.Close() }()
+		if err := s.scanSpooled(ctx, orgID, f.Name, sp); err != nil {
+			return nil, err
+		}
+		from = sp
+	}
+	stream := &capped{r: from, left: w.maxAttach}
 	up, err := s.engine.Upload(ctx, w.opened.EngineID, stream, typ)
 	if err != nil {
 		if stream.over {

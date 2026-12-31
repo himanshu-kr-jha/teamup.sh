@@ -555,6 +555,9 @@ services:
       # it: clamd, which scans uploads, and the milter the engine is given.
       TEAMUP_CLAMD_ADDR: ${TEAMUP_CLAMD_ADDR:-}
       TEAMUP_CLAMAV_MILTER: ${TEAMUP_CLAMAV_MILTER:-}
+      # "Turn on mailboxes" waits for both to answer; false only for the
+      # owner's own trial before the server is resized (spec, section 11).
+      TEAMUP_MAIL_REQUIRE_SCANNER: ${TEAMUP_MAIL_REQUIRE_SCANNER:-true}
     # The compose network, and clamav, where the virus scanner is.
     networks:
       default:

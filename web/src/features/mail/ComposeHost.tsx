@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, HardDrive, LinkHorizontal, LoaderCircle, Maximize2, Minimize2, Minus, Paperclip, Send, Trash, X } from 'lucide-react';
+import { ArrowLeft, Check, HardDrive, LinkHorizontal, LoaderCircle, Maximize2, Minimize2, Minus, Paperclip, Send, ShieldAlert, Trash, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -30,7 +30,21 @@ import {
   type TooBig,
 } from './compose';
 import { composeApi } from './composeApi';
-import { autosave, bindKept, closeMessage, discardMessage, hasUnsaved, saveDraft, saveOnLeave, sendMessage, useCompose, type AttachItem, type ComposeWin } from './composeStore';
+import {
+  autosave,
+  bindKept,
+  closeMessage,
+  discardMessage,
+  hasUnsaved,
+  keptAttachments,
+  saveDraft,
+  saveOnLeave,
+  sendMessage,
+  useCompose,
+  virusRefusal,
+  type AttachItem,
+  type ComposeWin,
+} from './composeStore';
 import { mailHref } from './list';
 import { refreshMail } from './moves';
 import { MAIL_KEYS, mailError, useMailBoxes } from './readApi';
@@ -88,6 +102,14 @@ function useMessageActions(w: ComposeWin) {
         // timed save: until then the engine holds it for nobody.
         void saveDraft(key);
       } catch (err) {
+        // A virus found, or a scanner that does not answer: said on the file's own chip.
+        const refused = virusRefusal(err);
+        if (refused) {
+          patch(key, (cur) => ({
+            attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, uploading: false, progress: 0, refused } : a)),
+          }));
+          return;
+        }
         const words = mailError(err, `Could not attach ${file.name}.`);
         const name = tooBigName(words);
         patch(key, (cur) => ({
@@ -106,7 +128,7 @@ function useMessageActions(w: ComposeWin) {
     (files: File[]) => {
       const cur = now();
       if (!cur || files.length === 0) return;
-      const already = attachmentsTotal(cur.attachments);
+      const already = attachmentsTotal(keptAttachments(cur.attachments));
       const { fit, offered } = splitByLimit(already, files, cur.limit);
       const items: AttachItem[] = fit.map((f) => ({
         key: newKey('att'),
@@ -141,7 +163,7 @@ function useMessageActions(w: ComposeWin) {
     async (items: Array<{ id: string; name: string; sizeBytes: number }>) => {
       const cur = now();
       if (!cur) return;
-      const already = attachmentsTotal(cur.attachments);
+      const already = attachmentsTotal(keptAttachments(cur.attachments));
       const { fit, offered } = splitByLimit(
         already,
         items.map((i) => ({ ...i, size: i.sizeBytes })),
@@ -163,7 +185,29 @@ function useMessageActions(w: ComposeWin) {
       patch(key, { error: '' });
       try {
         for (const item of fit) {
-          const done = await composeApi.attachFromDrive(box, item.id);
+          let done: Awaited<ReturnType<typeof composeApi.attachFromDrive>>;
+          try {
+            done = await composeApi.attachFromDrive(box, item.id);
+          } catch (err) {
+            const refused = virusRefusal(err);
+            if (!refused) throw err;
+            // Said on the file's own chip, and the other files still come.
+            patch(key, (c) => ({
+              attachments: [
+                ...c.attachments,
+                {
+                  key: newKey('att'),
+                  name: item.name,
+                  size: item.size,
+                  type: 'application/octet-stream',
+                  progress: 0,
+                  uploading: false,
+                  refused,
+                },
+              ],
+            }));
+            continue;
+          }
           edit(key, (c) => ({
             attachments: [
               ...c.attachments,
@@ -247,7 +291,48 @@ function useMessageActions(w: ComposeWin) {
   };
 }
 
-function FileChip({ icon, name, size, onRemove, progress, testid }: { icon: ReactNode; name: string; size?: number; onRemove?: () => void; progress?: number; testid: string }) {
+function FileChip({
+  icon,
+  name,
+  size,
+  onRemove,
+  progress,
+  testid,
+  refused,
+}: {
+  icon: ReactNode;
+  name: string;
+  size?: number;
+  onRemove?: () => void;
+  progress?: number;
+  testid: string;
+  refused?: string;
+}) {
+  if (refused) {
+    // The server would not take it: its sentence in place of the chip, the whole row wide, until it is removed.
+    return (
+      <li
+        data-testid={testid}
+        data-refused="true"
+        className="flex w-full min-w-0 items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 py-1.5 pl-2 pr-1 text-sm"
+      >
+        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+        <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
+          {refused}
+        </p>
+        {onRemove && (
+          <button
+            type="button"
+            aria-label={`Remove ${name}`}
+            onClick={onRemove}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </li>
+    );
+  }
   return (
     <li data-testid={testid} className="relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-muted/50 py-1 pl-2 pr-1 text-sm">
       <span className="shrink-0 text-muted-foreground">{icon}</span>
@@ -278,7 +363,7 @@ function FileChip({ icon, name, size, onRemove, progress, testid }: { icon: Reac
 
 /** The files and links on a message, what they weigh, and what to do about a file that is too big. */
 function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof useMessageActions> }) {
-  const total = attachmentsTotal(w.attachments);
+  const total = attachmentsTotal(keptAttachments(w.attachments));
   const offer = actions.offerFromSentence();
   const hasFiles = w.attachments.length + w.links.length > 0;
   if (!hasFiles && w.tooBig.length === 0 && !offer) return null;
@@ -294,6 +379,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
               name={a.name}
               size={a.size}
               progress={a.uploading ? a.progress : undefined}
+              refused={a.refused}
               onRemove={() => actions.removeAttachment(a.key)}
             />
           ))}
@@ -302,7 +388,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
           ))}
         </ul>
       )}
-      {w.attachments.length > 0 && (
+      {keptAttachments(w.attachments).length > 0 && (
         <p className="text-xs text-muted-foreground" data-testid="attachment-size">
           {sizeSum(total, w.limit)}
         </p>

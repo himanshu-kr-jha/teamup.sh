@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"reflect"
 	"strconv"
 )
@@ -58,6 +59,11 @@ type Declaration struct {
 	// with an optional port (TEAMUP_MAIL_ENGINE_DNS), so DNS blocklists,
 	// which refuse public resolvers, answer it; empty leaves the engine's own.
 	DNSResolver string
+	// Milter is clamav-milter's address as the engine reaches it, host:port
+	// (TEAMUP_CLAMAV_MILTER, clamav:7357 in production): the engine hands it
+	// every message at DATA, from outside, from mail apps and over JMAP
+	// (spec, section 11). Empty takes every milter away.
+	Milter string
 }
 
 // DefaultDeclaration is the spec's: 36 MB messages (25 MB of attachments
@@ -189,6 +195,9 @@ func (c *Client) Apply(ctx context.Context, d Declaration) (ApplyResult, error) 
 		if err := c.applyDNSResolver(ctx, d.DNSResolver, changed); err != nil {
 			return res, err
 		}
+	}
+	if err := c.applyMilter(ctx, d.Milter, changed); err != nil {
+		return res, err
 	}
 
 	if len(res.Changed) > 0 {
@@ -416,6 +425,102 @@ func (c *Client) applyBlobStore(ctx context.Context, b BlobStore, res *ApplyResu
 	res.Changed = append(res.Changed, "x:BlobStore")
 	res.RestartNeeded = true
 	return c.update(ctx, "x:BlobStore", "singleton", want)
+}
+
+// applyMilter puts clamav-milter in front of the engine at DATA, for every
+// listener and for JMAP (enable true), or takes every milter away when addr
+// is empty. A milter that cannot be reached, or errs, answers 451 4.3.5
+// (tempFailOnError), so mail waits at the sender rather than going
+// unscanned. The timeouts are long enough for clamd to finish loading new
+// signatures (spec, "Timeouts").
+func (c *Client) applyMilter(ctx context.Context, addr string, changed func(string)) error {
+	var list []map[string]any
+	if err := c.getInto(ctx, "x:MtaMilter", map[string]any{"ids": nil}, &list); err != nil {
+		return fmt.Errorf("read the milters: %w", err)
+	}
+	var drop []string
+	keep := ""
+	var want map[string]any
+	if addr != "" {
+		host, p, err := net.SplitHostPort(addr)
+		if err != nil {
+			return fmt.Errorf("the milter's address %q is not host:port: %w", addr, err)
+		}
+		port, err := strconv.Atoi(p)
+		if err != nil || port <= 0 || port > 65535 {
+			return fmt.Errorf("the milter's address %q has no port", addr)
+		}
+		want = milterObject(host, port, "true")
+	}
+	for _, m := range list {
+		id := fmt.Sprint(m["id"])
+		if want != nil && keep == "" && same(m["host"], want["host"]) && same(m["port"], want["port"]) {
+			keep = id
+			patch := map[string]any{}
+			for k, v := range want {
+				if !same(m[k], v) {
+					patch[k] = v
+				}
+			}
+			if len(patch) > 0 {
+				changed("x:MtaMilter")
+				if err := c.update(ctx, "x:MtaMilter", id, patch); err != nil {
+					return fmt.Errorf("set the milter: %w", err)
+				}
+			}
+			continue
+		}
+		drop = append(drop, id)
+	}
+	if len(drop) > 0 {
+		changed("x:MtaMilter")
+		if err := c.destroy(ctx, "x:MtaMilter", drop, ""); err != nil {
+			return fmt.Errorf("take a milter away: %w", err)
+		}
+	}
+	if want != nil && keep == "" {
+		changed("x:MtaMilter")
+		if _, _, err := c.create(ctx, "x:MtaMilter", want, ""); err != nil {
+			return fmt.Errorf("put the virus scanner in front of the engine: %w", err)
+		}
+	}
+	return nil
+}
+
+// milterObject is the x:MtaMilter TeamUp makes, for the mail enable (an
+// engine expression) says.
+func milterObject(host string, port int, enable string) map[string]any {
+	return map[string]any{
+		"host":            host,
+		"port":            port,
+		"enable":          map[string]any{"match": map[string]any{}, "else": enable},
+		"stages":          map[string]bool{"data": true},
+		"tempFailOnError": true,
+		"connectTimeout":  10000,
+		"commandTimeout":  30000,
+		"dataTimeout":     180000,
+	}
+}
+
+// AddMilter puts a milter at addr (host:port) in front of the engine for the
+// mail enable says, an engine expression such as
+// "sender_domain == 'example.org'", and answers its id. Apply manages the
+// production milter itself; this is for tests that scope one to their own
+// mail, inside mailtest.WithServerSettings, which takes it away again.
+func (c *Client) AddMilter(ctx context.Context, addr, enable string) (string, error) {
+	host, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("the milter's address %q is not host:port: %w", addr, err)
+	}
+	port, err := strconv.Atoi(p)
+	if err != nil {
+		return "", fmt.Errorf("the milter's address %q has no port", addr)
+	}
+	id, _, err := c.create(ctx, "x:MtaMilter", milterObject(host, port, enable), "")
+	if err != nil {
+		return "", err
+	}
+	return id, c.Reload(ctx)
 }
 
 func isNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

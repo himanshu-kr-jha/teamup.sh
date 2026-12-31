@@ -62,11 +62,13 @@ type Import struct {
 	Duplicates    int        `json:"duplicates"`
 	TooLarge      int        `json:"tooLarge"`
 	Unreadable    int        `json:"unreadable"`
-	BytesWritten  int64      `json:"bytesWritten"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	StartedAt     *time.Time `json:"startedAt,omitempty"`
-	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
-	CatchUpUntil  *time.Time `json:"catchUpUntil,omitempty"`
+	// Infected counts the messages the virus scanner refused (stage 11).
+	Infected     int        `json:"infected"`
+	BytesWritten int64      `json:"bytesWritten"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	StartedAt    *time.Time `json:"startedAt,omitempty"`
+	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+	CatchUpUntil *time.Time `json:"catchUpUntil,omitempty"`
 	// ConnectionID is the organization's connection it reads through.
 	ConnectionID *uuid.UUID `json:"connectionId,omitempty"`
 	// Mine is whether it is the caller's own mailbox (who sees problems).
@@ -96,6 +98,10 @@ type Problem struct {
 	ReceivedAt *time.Time `json:"receivedAt,omitempty"`
 	Size       int64      `json:"size"`
 	Subject    string     `json:"subject"`
+	// Signature is the virus found, for reason infected.
+	Signature string `json:"signature,omitempty"`
+	// Sentence is what the report says of it, for reason infected.
+	Sentence string `json:"sentence,omitempty"`
 }
 
 var errImportNotFound = apperrors.New(apperrors.CodeNotFound, SentenceNotFound)
@@ -416,7 +422,7 @@ func refusal(err error) error {
 
 const importColumns = `i.id, i.mailbox_id, i.source, COALESCE(i.source_address, ''), COALESCE(i.imap_host, ''), COALESCE(i.imap_port, 0),
 	i.options, i.state, COALESCE(i.state_reason, ''), i.resume_at, COALESCE(i.estimate_count, 0), COALESCE(i.estimate_bytes, 0),
-	i.found, i.written, i.duplicates, i.too_large, i.unreadable, i.bytes_written, i.created_at, i.started_at, i.finished_at,
+	i.found, i.written, i.duplicates, i.too_large, i.unreadable, i.infected, i.bytes_written, i.created_at, i.started_at, i.finished_at,
 	i.catch_up_until, mb.user_id, i.started_by, i.secret IS NOT NULL, i.connection_id`
 
 func scanImport(row pgx.Row, callerID uuid.UUID) (*Import, error) {
@@ -424,7 +430,7 @@ func scanImport(row pgx.Row, callerID uuid.UUID) (*Import, error) {
 	var opts []byte
 	var owner *uuid.UUID
 	if err := row.Scan(&im.ID, &im.MailboxID, &im.Source, &im.SourceAddress, &im.Host, &im.Port, &opts, &im.State, &im.Sentence,
-		&im.ResumeAt, &im.EstimateCount, &im.EstimateBytes, &im.Found, &im.Written, &im.Duplicates, &im.TooLarge, &im.Unreadable,
+		&im.ResumeAt, &im.EstimateCount, &im.EstimateBytes, &im.Found, &im.Written, &im.Duplicates, &im.TooLarge, &im.Unreadable, &im.Infected,
 		&im.BytesWritten, &im.CreatedAt, &im.StartedAt, &im.FinishedAt, &im.CatchUpUntil, &owner, &im.startedBy, &im.hasSecret, &im.ConnectionID); err != nil {
 		return nil, err
 	}
@@ -455,7 +461,7 @@ func sentenceOf(im *Import) string {
 		of := max(im.Found, im.EstimateCount)
 		return "Copying, " + grouped(im.Written) + " of " + grouped(of)
 	case StateDone:
-		return doneSentence(im.TooLarge + im.Unreadable)
+		return doneSentence(im.TooLarge + im.Unreadable + im.Infected)
 	case StateCancelled:
 		return "Cancelled, " + grouped(im.Written) + " messages copied"
 	}
@@ -548,7 +554,7 @@ func (s *Service) Problems(ctx context.Context, orgID, callerID uuid.UUID, manag
 	if !im.Mine {
 		return nil, errImportNotFound
 	}
-	rows, err := s.db.Query(ctx, `SELECT reason, folder, received_at, COALESCE(size, 0), COALESCE(subject, '')
+	rows, err := s.db.Query(ctx, `SELECT reason, folder, received_at, COALESCE(size, 0), COALESCE(subject, ''), COALESCE(signature, '')
 		FROM mail_import_problems WHERE import_id = $1 ORDER BY created_at, id`, id)
 	if err != nil {
 		return nil, err
@@ -557,8 +563,11 @@ func (s *Service) Problems(ctx context.Context, orgID, callerID uuid.UUID, manag
 	out := []Problem{}
 	for rows.Next() {
 		var p Problem
-		if err := rows.Scan(&p.Reason, &p.Folder, &p.ReceivedAt, &p.Size, &p.Subject); err != nil {
+		if err := rows.Scan(&p.Reason, &p.Folder, &p.ReceivedAt, &p.Size, &p.Subject, &p.Signature); err != nil {
 			return nil, err
+		}
+		if p.Reason == ProblemInfected {
+			p.Sentence = InfectedSentence(p.Signature)
 		}
 		out = append(out, p)
 	}

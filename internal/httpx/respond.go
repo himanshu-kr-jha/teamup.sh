@@ -47,6 +47,16 @@ func Error(c *gin.Context, err error, fallback string) {
 			body["filename"] = v
 		}
 	}
+	// A virus found, or a scanner that does not answer, is said in place
+	// too, on the file it names when it names one.
+	if code := apperrors.GetCode(err); code == apperrors.CodeInfected || code == apperrors.CodeScannerUnavailable {
+		body["code"] = code
+		for _, k := range []string{"filename", "signature"} {
+			if v, ok := apperrors.GetDetails(err)[k]; ok {
+				body[k] = v
+			}
+		}
+	}
 	c.JSON(status, body)
 }
 

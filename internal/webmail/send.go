@@ -246,6 +246,11 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 			if me != nil && me.Type == "forbiddenFrom" {
 				return nil, &refusedSend{apperrors.New(apperrors.CodeForbidden, "You cannot send from "+from+".")}
 			}
+			// The virus scanner in front of the engine refused it, or did
+			// not answer: the draft stays, with words (spec, section 11).
+			if words := s.sendRefusal(ctx, w, d, me); words != nil {
+				return nil, &refusedSend{words}
+			}
 			return nil, &refusedSend{engineErr(err, errDraftNotFound)}
 		}
 		// The engine did not answer: whether it took the message is not

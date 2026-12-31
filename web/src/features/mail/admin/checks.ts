@@ -78,7 +78,11 @@ export function isRecoveryNeed(need: string): boolean {
 
 export function needsText(needs: string[] | undefined): string {
   if (!needs || needs.length === 0) return '';
-  return `Needs: ${needs.join(', ')}`;
+  // A need the server words as a whole sentence ("Virus scanning must be working first.") is said as it is.
+  const items = needs.filter((n) => !n.endsWith('.'));
+  const sentences = needs.filter((n) => n.endsWith('.'));
+  if (sentences.length === 0) return `Needs: ${items.join(', ')}`;
+  return [...(items.length > 0 ? [`Needs: ${items.join(', ')}.`] : []), ...sentences].join(' ');
 }
 
 /** One DNS record to publish: its type, its name and its value. */
