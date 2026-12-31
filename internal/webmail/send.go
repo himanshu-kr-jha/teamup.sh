@@ -248,7 +248,7 @@ func (s *Service) submit(ctx context.Context, w *author, d *mailhost.Draft, from
 			}
 			// The virus scanner in front of the engine refused it, or did
 			// not answer: the draft stays, with words (spec, section 11).
-			if words := s.sendRefusal(ctx, w, d, me); words != nil {
+			if words := s.sendRefusal(ctx, w, d.Attachments, me); words != nil {
 				return nil, &refusedSend{words}
 			}
 			return nil, &refusedSend{engineErr(err, errDraftNotFound)}

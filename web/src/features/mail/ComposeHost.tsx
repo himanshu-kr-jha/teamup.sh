@@ -106,7 +106,7 @@ function useMessageActions(w: ComposeWin) {
         const refused = virusRefusal(err);
         if (refused) {
           patch(key, (cur) => ({
-            attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, uploading: false, progress: 0, refused } : a)),
+            attachments: cur.attachments.map((a) => (a.key === item.key ? { ...a, uploading: false, progress: 0, refused: refused.words, retry: refused.retry } : a)),
           }));
           return;
         }
@@ -202,7 +202,9 @@ function useMessageActions(w: ComposeWin) {
                   type: 'application/octet-stream',
                   progress: 0,
                   uploading: false,
-                  refused,
+                  refused: refused.words,
+                  retry: refused.retry,
+                  driveItemId: item.id,
                 },
               ],
             }));
@@ -240,6 +242,19 @@ function useMessageActions(w: ComposeWin) {
     edit(key, (c) => ({
       attachments: c.attachments.filter((a) => a.key !== id),
     }));
+  /** Tries again a file refused while the scanner did not answer: the same file, or the same Drive file. */
+  const retryAttachment = (id: string) => {
+    const a = now()?.attachments.find((x) => x.key === id);
+    if (!a) return;
+    if (a.file) {
+      const item: AttachItem = { ...a, uploading: true, progress: 0, refused: undefined, retry: undefined };
+      patch(key, (c) => ({ attachments: c.attachments.map((x) => (x.key === id ? item : x)) }));
+      void upload(item, a.file);
+    } else if (a.driveItemId) {
+      patch(key, (c) => ({ attachments: c.attachments.filter((x) => x.key !== id) }));
+      void attachDrive([{ id: a.driveItemId, name: a.name, sizeBytes: a.size }]);
+    }
+  };
   const removeLink = (itemId: string) => edit(key, (c) => ({ links: c.links.filter((l) => l.id !== itemId) }));
   const dropTooBig = (id: string) => patch(key, (c) => ({ tooBig: c.tooBig.filter((t) => t.id !== id) }));
 
@@ -284,6 +299,7 @@ function useMessageActions(w: ComposeWin) {
     attach,
     attachDrive,
     removeAttachment,
+    retryAttachment,
     removeLink,
     dropTooBig,
     asLink,
@@ -299,6 +315,7 @@ function FileChip({
   progress,
   testid,
   refused,
+  onRetry,
 }: {
   icon: ReactNode;
   name: string;
@@ -307,6 +324,7 @@ function FileChip({
   progress?: number;
   testid: string;
   refused?: string;
+  onRetry?: () => void;
 }) {
   if (refused) {
     // The server would not take it: its sentence in place of the chip, the whole row wide, until it is removed.
@@ -320,6 +338,11 @@ function FileChip({
         <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
           {refused}
         </p>
+        {onRetry && (
+          <Button type="button" size="sm" variant="ghost" className="h-6 shrink-0 px-2" aria-label={`Retry ${name}`} onClick={onRetry}>
+            Retry
+          </Button>
+        )}
         {onRemove && (
           <button
             type="button"
@@ -380,6 +403,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
               size={a.size}
               progress={a.uploading ? a.progress : undefined}
               refused={a.refused}
+              onRetry={a.refused && a.retry && (a.file || a.driveItemId) ? () => actions.retryAttachment(a.key) : undefined}
               onRemove={() => actions.removeAttachment(a.key)}
             />
           ))}

@@ -109,7 +109,7 @@ func (s *Service) Upload(ctx context.Context, orgID, userID, boxID uuid.UUID, na
 	if s.scanning() {
 		// Kept on this server first, then scanned, and only a clean file
 		// goes on to the engine (spec, section 11).
-		sp, err := spool(buf, name, w.maxAttach)
+		sp, err := s.spool(ctx, buf, name, w.maxAttach)
 		if err != nil {
 			return nil, err
 		}
@@ -160,10 +160,12 @@ func (s *Service) AttachFromDrive(ctx context.Context, orgID, userID, boxID, ite
 	if s.scanning() {
 		// A Drive file stored before stage 11 was never scanned: it is
 		// now, from a copy on this server, before the engine has it.
-		sp, err := spool(body, f.Name, w.maxAttach)
+		sp, err := s.spool(ctx, body, f.Name, w.maxAttach)
 		if err != nil {
 			if apperrors.GetCode(err) == apperrors.CodeBadRequest {
-				return nil, fmt.Errorf("webmail: copy a Drive file to scan it: %w", err)
+				// The bucket broke off, not the person: a server error, and
+				// deliberately not wrapped, so it is not answered as theirs.
+				return nil, fmt.Errorf("webmail: copy a Drive file to scan it: %v", err)
 			}
 			return nil, err
 		}

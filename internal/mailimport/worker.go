@@ -221,15 +221,11 @@ func (s *Service) settleRun(ctx context.Context, r *run, err error) error {
 		name := s.ownerName(ctx, r)
 		return s.leave(ctx, r, StatePaused, SentenceFull(name), nil, true)
 	case errors.Is(err, errScannerDown):
-		// Waits for the scanner with the import's backoff, however long it
-		// takes: never given up on and nobody told, since nobody can do
-		// anything about it but the operator, whom the monitor tells.
-		failures := r.failures + 1
-		wait := min(30*time.Second<<min(failures-1, 6), 30*time.Minute)
-		at := s.Now().Add(wait)
-		if _, e := s.db.Exec(ctx, `UPDATE mail_imports SET failures = $2 WHERE id = $1`, r.id, failures); e != nil {
-			return e
-		}
+		// Waits for the scanner however long it takes, trying again every
+		// minute: a failed scan costs only a refused connection. It never
+		// counts toward the failures that end an import, and nobody is told,
+		// since only the operator can act, whom the monitor tells.
+		at := s.Now().Add(ScannerRetry)
 		return s.leave(ctx, r, StatePaused, SentenceScannerDown, &at, false)
 	case errors.As(err, &se):
 		return s.leave(ctx, r, se.state, se.sentence, se.resumeAt, se.resumeAt == nil)

@@ -65,6 +65,10 @@ const (
 // answer; it carries on by itself once it does (spec, section 11).
 const SentenceScannerDown = "Paused: TeamUp cannot check mail for viruses right now; continues by itself."
 
+// ScannerRetry is how soon an import paused for the virus scanner tries
+// again.
+const ScannerRetry = time.Minute
+
 // InfectedSentence is what the report says of an infected message.
 func InfectedSentence(signature string) string {
 	return "Not copied: it carries a virus (" + signature + ")."

@@ -472,16 +472,18 @@ func (c *Client) applyMilter(ctx context.Context, addr string, changed func(stri
 		}
 		drop = append(drop, id)
 	}
-	if len(drop) > 0 {
-		changed("x:MtaMilter")
-		if err := c.destroy(ctx, "x:MtaMilter", drop, ""); err != nil {
-			return fmt.Errorf("take a milter away: %w", err)
-		}
-	}
+	// Ours first, then the others away: if anything fails between, the
+	// engine is left with a milter too many rather than none.
 	if want != nil && keep == "" {
 		changed("x:MtaMilter")
 		if _, _, err := c.create(ctx, "x:MtaMilter", want, ""); err != nil {
 			return fmt.Errorf("put the virus scanner in front of the engine: %w", err)
+		}
+	}
+	if len(drop) > 0 {
+		changed("x:MtaMilter")
+		if err := c.destroy(ctx, "x:MtaMilter", drop, ""); err != nil {
+			return fmt.Errorf("take a milter away: %w", err)
 		}
 	}
 	return nil

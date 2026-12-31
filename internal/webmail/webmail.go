@@ -75,7 +75,13 @@ type Service struct {
 	// scanner scans the composer's attachments as they are added (stage
 	// 11); nil scans nothing.
 	scanner virusscan.Scanner
-	logger  zerolog.Logger
+	// spoolDir is where attachments are copied to be scanned, and spools
+	// the places for them (SetSpool); milterOn says the engine has the
+	// virus scanner's milter in front of it (SetMilter).
+	spoolDir string
+	spools   chan struct{}
+	milterOn bool
+	logger   zerolog.Logger
 	// Now is the clock; the notifications' 5 minutes count by it.
 	Now func() time.Time
 
@@ -93,7 +99,8 @@ type Service struct {
 // NewService is the mail screens over the engine (nil on a server without
 // TeamUp Mail, where every route answers 404).
 func NewService(db *pgxpool.Pool, boxes *mailbox.Service, engine *mailhost.Client) *Service {
-	s := &Service{db: db, boxes: boxes, engine: engine, logger: zerolog.Nop(), Now: time.Now, notified: map[string]time.Time{}}
+	s := &Service{db: db, boxes: boxes, engine: engine, logger: zerolog.Nop(), Now: time.Now, notified: map[string]time.Time{},
+		spools: make(chan struct{}, DefaultSpools)}
 	if boxes != nil {
 		s.senders = boxes
 	}
