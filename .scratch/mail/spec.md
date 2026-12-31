@@ -2172,6 +2172,7 @@ Found by the fact tests and while building 11a (31 December 2026), against `clam
   - `freshclam.conf`: `Checks 4` (every 6 hours), the official mirror, `TestDatabases yes`; see owner decision 5 of 31 December.
     The service also sets `FRESHCLAM_CHECKS=4`, because the image's start script passes its own `--checks`, which wins over the file (V-25).
 - `freshclam` from an AWS address may be rate limited (V-9); a 429 or a 403 shows on the admin card as "Signatures could not be updated since <date>", and signatures more than 3 days old alert like a stopped scanner (see "When the scanner is down").
+  **Built in 11d:** TeamUp cannot see `freshclam`'s answers (they stay in the container's log), so the card says how old the signatures are instead, "Signatures are 4 days old" in red past 3 days, which is what a refused download leads to.
   A private mirror (`cvdupdate`, `PrivateMirror`) is the documented answer if it keeps happening, and is not built now.
 
 #### Which path is scanned where
@@ -2293,6 +2294,9 @@ Built so in 11c (31 December 2026), where the build settled what the bullets abo
 - A refused picture is named "That picture" ("That photo" for a check-in, "That logo" for a BIMI logo), since none of the requests carries a file name: "That picture carries a virus (<name>) and was not added."
 - **Found:** a single-PUT chat or task upload that is never recorded (the page closed, or a 503 nobody retried) has no sweep: the hourly sweep deletes `attachments` rows without a message, and an object with no row is never listed.
   Since 11c such bytes reach nobody (the guard above), so this is wasted space, not exposure; a sweep of the bucket by prefix and age is left for later.
+  **Built in 11d:** a daily sweep (`files.Service.SweepUnheldObjects`, driven by the hourly job once every 24 hours, since it lists the bucket) lists `org-<id>/chat/`, `tasks/`, `meetings/` and `drive/` of every organization and removes, 500 keys at a time, each object older than 24 hours (`files.UnheldKept`) that no row names: `attachments` (`object_key` and `thumbnail_key`), `drive_items`, `drive_uploads`, `call_message_files`, `multipart_uploads`, `mail_imports.upload_key`, `mail_exports` and `call_recordings`.
+  It also removes a staging key put again after its file was recorded, since the row holds the checked copy.
+  Recordings, avatars (a user's old `avatar_url` can name one), mail imports (kept 7 days, swept by their own rows), exports and the engine's `mail/` are never listed.
 
 #### Too large or encrypted
 
@@ -2317,6 +2321,14 @@ Built so in 11c (31 December 2026), where the build settled what the bullets abo
 - Mail apps get a 4xx and say the message could not be sent; TeamUp's screens keep the draft and say so (table above).
 - Imports pause as "Paused: TeamUp cannot check mail for viruses right now; continues by itself.", tried again with the import's backoff, and never write a message unscanned.
 - Uploads are refused with words (owner decision 2 of 31 December).
+- **Built in 11d:** `virusscan.Monitor` (`RunOnce` and `Run`) looks every 30 seconds: `PING` and `VERSION` within 10 seconds, then opens the milter's port within 10 seconds, and writes `virus_scanner_state` at every look, so `checked_at` is never more than about 40 seconds old while the server runs.
+  "Down" is clamd not answering, or the milter not answering on a server that has one; `down_since` is the first look that found it so.
+  The notices are decided under `pg_advisory_xact_lock` in the transaction that writes the row, and sent before it commits, so two servers on one database send each once, and a notice that could not be sent is tried again at the next look.
+  "Virus scanning is working again" goes only to those told it had stopped, with "It was down from 14:05 to 15:10."; an outage shorter than 10 minutes tells nobody either way.
+  "Virus signatures are out of date" goes once per stale run, and again after signatures have been fresh in between; a `VERSION` without a date (the test signature alone) is never stale.
+  Every organization's holders of `mail.manage` are told, since the scanner is the server's, each in the organization's own time zone (its owner's); kind `mail.virus_scanning`, opening `/admin?tab=mail`.
+  Everything scans through `Monitor.Scanner()`, which makes the monitor look at once (at most every 5 seconds) when a scan answers `ErrUnavailable` other than for the caller's own cancellation; that is how "every scan that answers ErrUnavailable also counts".
+  The same loop deletes `virus_blocks` rows over a year old once a day (`PruneBlocks`).
 
 #### Mail on needs the scanner
 
@@ -2328,6 +2340,9 @@ Built so in 11c (31 December 2026), where the build settled what the bullets abo
   "Last saw both answer" is `virus_scanner_state.answering` and `milter_answering`, both true, with `checked_at` less than 2 minutes old (`mailsetup.ScannerSeenWithin`): a monitor that stopped looking says nothing of now; no row, or an older one, is "not seen", so until 11d's monitor writes the row a server with the requirement on cannot turn mailboxes on.
   **For 11d:** the monitor must write `checked_at` at least every minute (it looks every 30 seconds), or turning mailboxes on is refused while everything answers.
   The browser tests' server runs with `TEAMUP_MAIL_REQUIRE_SCANNER=false` for that reason, and with no milter at all: Apply would put one in front of the shared test engine for all its mail, over the milters the Go tests scope to their own, and no browser test of 11b needs it (the composer's scan is Go's); 11d's monitor also needs an address of the milter it can reach, since the engine's (`<prefix>-clamav:7357`) cannot be opened from the server under test, on the machine itself.
+  **Built in 11d:** the monitor opens `TEAMUP_CLAMAV_MILTER_CHECK`, the milter as this server reaches it, or `TEAMUP_CLAMAV_MILTER` when it is empty, as in production, where the app and the engine share the `clamav` network; the server refuses to start with it set without `TEAMUP_CLAMAV_MILTER`, or set to anything but a host and port.
+  The test services set `TEAMUP_TEST_CLAMAV_MILTER_CHECK` to the milter's published port (`127.0.0.1:55479` in CI), which `TestMonitorSeesTheTestScanner` opens.
+  The browser tests' server keeps `TEAMUP_MAIL_REQUIRE_SCANNER=false`: turning mailboxes on needs `TEAMUP_CLAMAV_MILTER` set, and with it Apply puts an unscoped milter in front of the test engine the Go tests share, whose tests deliver mail carrying the test virus "before the milter was configured" (Save to Drive, forwarding, AV-8 and AV-13) and would have it refused; the monitor still looks at clamd there, so the card shows it working.
 
 #### Imports
 
@@ -2343,6 +2358,10 @@ Organization, Mail, "Virus scanning" (`mail.manage`), also shown when Mail is of
 - State: "Working", "Not answering since 14:05", or "Off on this server"; the engine and signature version and the signatures' date, with "Signatures are 4 days old" in red past 3 days.
 - Blocked in the last 30 days, by where it came from: Mail from outside (`mail_in`), Mail sent (`mail_out` and `compose` together), Imports (`mail_import`), Chat and tasks (`chat` and `tasks` together), Meetings (`meeting`), Drive (`drive`), Pictures (`picture`); seven counts from the nine sources, each a count only, never a file name, a subject or a person.
 - Phone first, light and dark, as every screen.
+- **Built in 11d:** `GET /api/mail/virus-scanning` is mounted outside `/mail/admin`, so it answers on a server without the mail engine too; it adds `mailScanned` (the milter is set), and the card then says "Mail is not scanned on this server: no virus scanner is in front of the mail engine." when it is not.
+  "Working" is what "Turn on mailboxes" asks for, less the milter on a server without one: a look under 2 minutes old that saw both answer.
+  With no official signatures loaded (`VERSION` gives the engine alone, as with the test signature, V-24) the card says "None of ClamAV's own signatures are loaded, so there is no signature version or date to show." in place of "Signatures <version>, <date>".
+  The card is the last on Organization, Mail, and on a server without the engine it is under "TeamUp Mail is not installed on this server."
 
 ### Data model
 
@@ -2391,6 +2410,10 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 - `mail_in` and `mail_out` rows come from the engine's webhook event for a milter rejection, matched to the organization by the recipient's or the sender's domain (proven by AV-1; if the engine sends no such event, those two counts are left off the card, which says "Mail refused at the server is not counted").
   **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0096), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
   Stage 11d chooses between listening for those (a post for every message the server handles, kept only long enough to match a refusal's span) and leaving the two counts off the card with the sentence above; 11a builds neither.
+  **Built in 11d: the listening.** While `TEAMUP_CLAMAV_MILTER` is set, Apply adds `smtp.mail-from`, `smtp.rcpt-to` and `milter.action-reply-code` to the webhook's events (`mailhost.MilterEvents`), and takes them away with the milter.
+  The server keeps each session's sender and recipients in memory for 15 minutes, at most 20,000 sessions, and writes nothing of them but the count: a refusal whose sender is on an organization's proved domain is one `mail_out` of it (mail apps, TeamUp's screens, TeamUp's own messages), otherwise each organization with a recipient counts one `mail_in`; a refusal posted before its session's addresses is counted when they come, and one transaction's refusal once.
+  A message from outside that only claims an organization's domain as its sender is counted as that organization's `mail_out`, since the events do not say which listener took it (V-28); 11b's refused sends from TeamUp's screens are counted here, once, as `mail_out`.
+  The cost is one post a second at most (the webhook's `throttle`) carrying every session's addresses, which is small beside the mail itself; leaving the counts off would have left the card without the one source most viruses come from.
 - `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off` and "This file was too large to check for viruses." for `too_large`.
   **Owner decision of 31 December 2026:** NULL, a file stored before stage 11, shows no "not checked" warning; only the files TeamUp itself could not scan (`too_large`, `off`) do.
   The line is above Download in Drive's previews and the picture, PDF, audio and video viewers (`data-testid="virus-unscanned"`), and in the risky-download question when the file is also a program or a script.

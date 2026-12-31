@@ -181,6 +181,10 @@ A deploy does not turn it on; these settings in `.env` do, together with `COMPOS
 - `TEAMUP_CLAMD_ADDR=clamav:3310`: the scanner every upload, attachment and imported message goes through; empty stores files unscanned, as before.
 - `TEAMUP_CLAMAV_MILTER=clamav:7357`: put in front of the mail engine, so mail from outside and mail sent is scanned too; empty puts none.
   The server refuses to start with either set to something that is not a host and port, and warns when the milter is set without the scanner.
+- `TEAMUP_CLAMAV_MILTER_CHECK`, empty by default: where the server itself opens the milter's port to see that it answers.
+  Empty is `TEAMUP_CLAMAV_MILTER`, which is right whenever the server and the mail engine reach the milter at the same address, as in production; it is set only where they do not, as in the test services.
+- The server looks at the scanner and the milter every 30 seconds; if either has not answered for 10 minutes, everybody holding mail.manage is told once, and once more when it answers again, and once when its signatures are more than 3 days old.
+  Organization, Mail, "Virus scanning" shows what it last saw and what was blocked in the last 30 days.
 - `TEAMUP_MAIL_REQUIRE_SCANNER`, true by default: "Turn on mailboxes" is refused until the scanner and the milter answer.
   The owner's trial server sets it to `false` until it is resized; every customer's keeps it true.
 - `TEAMUP_SCAN_SPOOL_DIR`: where files are copied to be scanned; `docker-compose.prod.yml` sets it to the `scan-spool` volume, because `/tmp` in the container is memory.
