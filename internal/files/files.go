@@ -23,6 +23,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/rs/zerolog"
 	"github.com/teamup/teamup/internal/storagecreds"
+	"github.com/teamup/teamup/internal/virusscan"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -71,6 +72,9 @@ type objectStore interface {
 	BucketExists(ctx context.Context, bucket string) (bool, error)
 	// ReadHead is the first n bytes of an object, read with one ranged GET.
 	ReadHead(ctx context.Context, bucket, object string, n int64) ([]byte, error)
+	// CopyStored copies an object to another key inside the bucket, of any
+	// size the bucket holds.
+	CopyStored(ctx context.Context, bucket, src, dst string) error
 }
 
 type Service struct {
@@ -98,6 +102,10 @@ type Service struct {
 	// driveAccess is Drive's rule for who may still upload into a folder;
 	// without it every Drive upload in parts is refused.
 	driveAccess DriveAccess
+	// scanner is the virus scanner stored files pass (virus.go); nil is
+	// virusscan.Off. scanMaxBytes is the largest file sent to it.
+	scanner      virusscan.Scanner
+	scanMaxBytes int64
 	// removalListeners are told when a sender removes a file they sent.
 	removalMu        sync.Mutex
 	removalListeners []RemovalListener
@@ -417,17 +425,18 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 	}
 	// A file that was deleted, or whose message was, is gone for everybody,
 	// even somebody who kept its key from before; so is one its sender removed.
-	var gone, removed bool
+	var recorded, gone, removed bool
 	if s.db == nil {
 		return "", apperrors.New(apperrors.CodeUnavailable, "the database is not configured")
 	}
 	if err := s.db.QueryRow(ctx, `
 		SELECT
+			EXISTS (SELECT 1 FROM attachments WHERE object_key = $1),
 			EXISTS (
 				SELECT 1 FROM attachments a LEFT JOIN messages m ON m.id = a.message_id
 				WHERE a.object_key = $1 AND (a.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)),
 			EXISTS (SELECT 1 FROM attachments WHERE object_key = $1 AND removed_at IS NOT NULL)
-	`, objectKey).Scan(&gone, &removed); err != nil {
+	`, objectKey).Scan(&recorded, &gone, &removed); err != nil {
 		return "", fmt.Errorf("check file: %w", err)
 	}
 	if removed {
@@ -436,12 +445,37 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 	if gone {
 		return "", apperrors.New(apperrors.CodeNotFound, "that file was deleted")
 	}
+	// Only a recorded file is handed out: recording is where it is checked
+	// for viruses, so bytes put under a key and never recorded (still being
+	// scanned, refused, or never finished) reach nobody, its uploader
+	// included (.scratch/mail/spec.md, section 11, V-19). A recording is the
+	// calls service's, which keeps its own rows.
+	if !recorded && !isRecordingKey(objectKey) {
+		return "", apperrors.New(apperrors.CodeNotFound, "file not found")
+	}
 
 	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, servingParams(objectKey, filename, inline))
 	if err != nil {
 		return "", fmt.Errorf("presign download: %w", err)
 	}
 	return presigned.String(), nil
+}
+
+// isRecordingKey says the key is a call recording's (org-<id>/recordings/...).
+func isRecordingKey(objectKey string) bool {
+	parts := strings.Split(objectKey, "/")
+	return len(parts) == 4 && parts[1] == "recordings"
+}
+
+// blockSource is what a refused file of category is counted under.
+func blockSource(category string) string {
+	switch category {
+	case "tasks":
+		return virusscan.SourceTasks
+	case "avatars":
+		return virusscan.SourcePicture
+	}
+	return virusscan.SourceChat
 }
 
 // CopyObject copies a stored file to a new key inside the bucket, without it
@@ -707,6 +741,11 @@ type AttachmentRecord struct {
 	Filename    string    `json:"filename"`
 	ContentType string    `json:"contentType"`
 	SizeBytes   int64     `json:"sizeBytes"`
+	// Copy is a file copied from one already stored, such as a Drive file
+	// sent into chat: it keeps that file's Mark and is not scanned again. A
+	// client can never say so.
+	Copy bool    `json:"-"`
+	Mark *string `json:"-"`
 }
 
 // Attachment is a stored file as it is handed back to a client.
@@ -721,6 +760,9 @@ type Attachment struct {
 	ContentType string    `json:"contentType"`
 	SizeBytes   int64     `json:"sizeBytes"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// null for a file from before stage 11.
+	Scan *string `json:"scan"`
 	// Removed is a file its sender took away. It is listed in its place, as
 	// {id, removed: true} and nothing else, so nobody learns its name, size
 	// or key afterwards.
@@ -764,14 +806,44 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		return nil, apperrors.New(apperrors.CodeForbidden, "access denied")
 	}
 
-	// The size in the body is a claim, not a measurement — this server never
-	// saw the bytes. Asking storage how big the object actually is makes
-	// size_bytes true, and is also the only proof the upload happened at all.
 	if s.store == nil {
 		return nil, apperrors.New(apperrors.CodeUnavailable, "object storage is not configured")
 	}
+	if s.db == nil {
+		return nil, apperrors.New(apperrors.CodeUnavailable, "the database is not configured")
+	}
+
+	// A key a row already holds is a recorded file. Its uploader recording it
+	// again refreshes the row's words and nothing else: it is not checked or
+	// scanned again, so recording in a loop cannot hold the scanner's turns.
+	// Anybody else touches nothing, its bytes least of all.
+	if a, held, err := s.refreshRecorded(ctx, rec); held || err != nil {
+		return a, err
+	}
+	// A staging key already recorded, as its checked copy: the same request
+	// again after an answer that was lost, or a second one at the same time.
+	// It answers that row; nothing is copied, checked or charged twice.
+	if !rec.Copy {
+		if a, err := s.recordedCopyOf(ctx, s.db, rec); a != nil || err != nil {
+			// Bytes put under the staging key again since are nobody's: no
+			// row holds that key.
+			if a != nil {
+				s.removeObject(context.WithoutCancel(ctx), rec.ObjectKey)
+			}
+			return a, err
+		}
+	}
+
+	// The size in the body is a claim, not a measurement — this server never
+	// saw the bytes. Asking storage how big the object actually is makes
+	// size_bytes true, and is also the only proof the upload happened at all.
 	info, err := s.store.StatObject(ctx, s.bucketName, rec.ObjectKey, minio.StatObjectOptions{})
 	if err != nil {
+		// Recorded meanwhile by a request at the same time, which deletes the
+		// staging bytes once its row is written.
+		if a, _ := s.recordedCopyOf(context.WithoutCancel(ctx), s.db, rec); a != nil {
+			return a, nil
+		}
 		s.logger.Warn().Err(err).Str("object", rec.ObjectKey).Msg("recording an object that is not in storage")
 		return nil, apperrors.New(apperrors.CodeBadRequest, "that upload is not in storage")
 	}
@@ -784,13 +856,38 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	}
 	rec.SizeBytes = info.Size
 
-	// A file shown in place has to really be what its name says. One that is
-	// not is removed: nobody may be shown it, and nobody could reach it.
-	if err := s.VerifyContent(ctx, rec.ObjectKey, rec.Filename, info.Size, "sent"); err != nil {
-		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+	// What is recorded is a checked copy under a key nobody was given a URL
+	// for (CheckStored): it really is what its name says, and it carries no
+	// virus. One refused is removed, staging bytes and all: nobody may be
+	// shown it, and nobody could reach it. One that could not be looked at
+	// just now stays at its staging key for the same request again.
+	checked, err := s.CheckStored(ctx, Stored{
+		OrgID: rec.OrgID, Key: rec.ObjectKey, Name: rec.Filename, Size: info.Size,
+		Outcome: "sent", Source: blockSource(rec.Category), Copy: rec.Copy, Mark: rec.Mark,
+	})
+	if err != nil {
+		if Refused(err) {
 			s.removeObject(ctx, rec.ObjectKey)
 		}
+		// Recorded meanwhile by a request at the same time: its row.
+		if !rec.Copy {
+			if a, _ := s.recordedCopyOf(context.WithoutCancel(ctx), s.db, rec); a != nil {
+				return a, nil
+			}
+		}
 		return nil, err
+	}
+	staging := rec.ObjectKey
+	rec.ObjectKey = checked.Key
+	// Anything that keeps the row from being written leaves nobody able to
+	// reach the checked copy, so it goes; the staging bytes go with a refusal.
+	drop := func(refused bool) {
+		if checked.Key != staging {
+			s.removeObject(context.WithoutCancel(ctx), checked.Key)
+		}
+		if refused {
+			s.removeObject(context.WithoutCancel(ctx), staging)
+		}
 	}
 
 	// The stored size is checked against the uploader's storage inside the
@@ -799,55 +896,121 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	// does not fit is removed: nobody could ever reach it.
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
+		drop(false)
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if s.quota != nil && countsAgainstQuota(rec.Category) {
-		var known bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE object_key = $1)`, rec.ObjectKey).Scan(&known); err != nil {
+	// One record of a staging key at a time: a second request, at the same
+	// moment, waits here and then finds the first one's row.
+	if !rec.Copy {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, staging); err != nil {
+			drop(false)
 			return nil, fmt.Errorf("record attachment: %w", err)
 		}
-		// Recording the same object again refreshes its row; it already counts.
-		if !known {
-			if err := s.quota.CheckTx(ctx, tx, rec.OrgID, rec.UploadedBy, rec.Filename, rec.SizeBytes); err != nil {
-				_ = tx.Rollback(ctx)
-				s.removeObject(ctx, rec.ObjectKey)
-				return nil, err
-			}
+		first, err := s.recordedCopyOf(ctx, tx, AttachmentRecord{OrgID: rec.OrgID, UploadedBy: rec.UploadedBy, ObjectKey: staging})
+		if err != nil {
+			drop(false)
+			return nil, err
+		}
+		if first != nil {
+			_ = tx.Rollback(ctx)
+			drop(false)
+			return first, nil
+		}
+	}
+	if s.quota != nil && countsAgainstQuota(rec.Category) {
+		if err := s.quota.CheckTx(ctx, tx, rec.OrgID, rec.UploadedBy, rec.Filename, rec.SizeBytes); err != nil {
+			_ = tx.Rollback(ctx)
+			drop(true)
+			return nil, err
 		}
 	}
 
 	var a Attachment
 	err = tx.QueryRow(ctx, `
 		INSERT INTO attachments (id, org_id, uploaded_by, category, ref_id, object_key,
-		                         filename, content_type, size_bytes, created_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW())
-		ON CONFLICT (object_key) DO UPDATE
-		SET filename = EXCLUDED.filename, content_type = EXCLUDED.content_type,
-		    size_bytes = EXCLUDED.size_bytes
-		-- Only the original uploader may refresh their own record. Without
-		-- this, re-recording an object key seen in a listing let anyone rename
-		-- another member's file or move it out of the channel it belongs to.
-		WHERE attachments.org_id = EXCLUDED.org_id
-		  AND attachments.uploaded_by = EXCLUDED.uploaded_by
-		  AND attachments.deleted_at IS NULL
+		                         filename, content_type, size_bytes, created_at, scan)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9)
 		RETURNING id, org_id, uploaded_by, category, ref_id, object_key,
-		          filename, content_type, size_bytes, created_at
+		          filename, content_type, size_bytes, created_at, scan
 	`, rec.OrgID, rec.UploadedBy, rec.Category, rec.RefID, rec.ObjectKey,
-		rec.Filename, rec.ContentType, rec.SizeBytes).Scan(
+		rec.Filename, rec.ContentType, rec.SizeBytes, checked.Mark).Scan(
 		&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
-		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt)
+		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan)
 	if err != nil {
-		if err == pgx.ErrNoRows {
-			// The conflicting row belongs to somebody else.
-			return nil, apperrors.New(apperrors.CodeForbidden, "access denied")
-		}
+		drop(false)
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
+		// The commit may have gone through all the same: the copy goes only
+		// if no row holds it.
+		s.removeUnrecorded(context.WithoutCancel(ctx), checked.Key)
+		return nil, fmt.Errorf("record attachment: %w", err)
+	}
+	// The staging bytes are done with: what was recorded is the checked copy.
+	if checked.Key != staging {
+		s.removeObject(context.WithoutCancel(ctx), staging)
+	}
+	return &a, nil
+}
+
+// recordedCopyOf is the live row of rec's uploader holding a checked copy of
+// the staging key rec.ObjectKey (CheckStored's checkedKey: the same folder,
+// 20 random characters, a dash, the same name), or nil when there is none.
+func (s *Service) recordedCopyOf(ctx context.Context, q RowQuerier, rec AttachmentRecord) (*Attachment, error) {
+	dir, base := path.Split(rec.ObjectKey)
+	like := escapeLike(dir) + strings.Repeat("_", 20) + "-" + escapeLike(base)
+	var a Attachment
+	err := q.QueryRow(ctx, `
+		SELECT id, org_id, uploaded_by, category, ref_id, object_key,
+		       filename, content_type, size_bytes, created_at, scan
+		FROM attachments
+		WHERE org_id = $1 AND uploaded_by = $2 AND deleted_at IS NULL AND object_key LIKE $3 ESCAPE '\'
+		ORDER BY created_at LIMIT 1`, rec.OrgID, rec.UploadedBy, like).Scan(
+		&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
+		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, fmt.Errorf("record attachment: %w", err)
 	}
 	return &a, nil
+}
+
+// escapeLike makes s match itself in a LIKE pattern escaped with a backslash.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// refreshRecorded answers a record of a key an attachments row already holds
+// (held): the uploader's own live row, with its words refreshed and nothing
+// checked again, or 403 for anybody else and for a deleted file. Nothing in
+// storage is touched either way.
+func (s *Service) refreshRecorded(ctx context.Context, rec AttachmentRecord) (*Attachment, bool, error) {
+	var a Attachment
+	err := s.db.QueryRow(ctx, `
+		UPDATE attachments SET filename = $4, content_type = $5
+		WHERE object_key = $1 AND org_id = $2 AND uploaded_by = $3 AND deleted_at IS NULL
+		RETURNING id, org_id, uploaded_by, category, ref_id, object_key,
+		          filename, content_type, size_bytes, created_at, scan`,
+		rec.ObjectKey, rec.OrgID, rec.UploadedBy, rec.Filename, rec.ContentType).Scan(
+		&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
+		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan)
+	if err == nil {
+		return &a, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, true, fmt.Errorf("record attachment: %w", err)
+	}
+	var someoneElses bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE object_key = $1)`, rec.ObjectKey).Scan(&someoneElses); err != nil {
+		return nil, true, fmt.Errorf("record attachment: %w", err)
+	}
+	if someoneElses {
+		return nil, true, apperrors.New(apperrors.CodeForbidden, "access denied")
+	}
+	return nil, false, nil
 }
 
 // ListAttachments returns the files hanging off one parent. A file its sender
@@ -855,7 +1018,7 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category, refID string) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id, org_id, uploaded_by, category, ref_id, object_key,
-		       filename, content_type, size_bytes, created_at, removed_at IS NOT NULL
+		       filename, content_type, size_bytes, created_at, scan, removed_at IS NOT NULL
 		FROM attachments
 		WHERE org_id = $1 AND category = $2 AND ref_id = $3 AND deleted_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = attachments.message_id AND m.deleted_at IS NOT NULL)
@@ -870,7 +1033,7 @@ func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category
 	for rows.Next() {
 		var a Attachment
 		if err := rows.Scan(&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
-			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Removed); err != nil {
+			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan attachment: %w", err)
 		}
 		if a.Removed {

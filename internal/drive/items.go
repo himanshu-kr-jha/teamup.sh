@@ -35,6 +35,9 @@ type Item struct {
 	// HandedOverFrom is the person whose Drive this came from when they were
 	// deactivated, with their name; null for everything else.
 	HandedOverFrom *Named `json:"handedOverFrom"`
+	// Scan is what the virus scanner said of a file: clean, too_large or
+	// off; null for a folder and for a file from before stage 11.
+	Scan *string `json:"scan"`
 }
 
 // Crumb is one folder on the way to an item.
@@ -74,6 +77,8 @@ type row struct {
 	// HandedOverFrom is the deactivated person whose Drive this came from.
 	HandedOverFrom     *uuid.UUID
 	HandedOverFromName string
+	// Scan is the file's scan mark (migration 0096).
+	Scan *string
 	// granted is the most the caller's grants, link access and teams give
 	// them on the item, through it or any folder above it (a rank, 0 for
 	// nothing), once resolved for them; see access.go.
@@ -93,7 +98,7 @@ const rowColumns = `
 	COALESCE(o.name, ''), COALESCE(ub.name, ''), COALESCE(tb.name, ''),
 	EXISTS (SELECT 1 FROM drive_grants g WHERE g.item_id = i.id),
 	i.handed_over_from_team, COALESCE(hot.name, ''),
-	i.handed_over_from, COALESCE(hof.name, '')`
+	i.handed_over_from, COALESCE(hof.name, ''), i.scan`
 
 const rowFrom = `
 	FROM drive_items i
@@ -110,7 +115,7 @@ func (it *row) dest() []any {
 		&it.TrashedAt, &it.TrashedBy, &it.TrashRootID, &it.TrashedFromID,
 		&it.OwnerName, &it.UpdatedByName, &it.TrashedByName, &it.HasGrants,
 		&it.HandedOverFromTeam, &it.HandedOverFromTeamName,
-		&it.HandedOverFrom, &it.HandedOverFromName}
+		&it.HandedOverFrom, &it.HandedOverFromName, &it.Scan}
 }
 
 func scanRow(r pgx.Row) (*row, error) {
@@ -193,6 +198,7 @@ func (it *row) item(userID uuid.UUID) Item {
 		Shared:        it.HasGrants || it.LinkAccess == linkViewer,
 		LinkAccess:    it.LinkAccess,
 		TrashedAt:     it.TrashedAt,
+		Scan:          it.Scan,
 	}
 	if it.HandedOverFromTeam != nil {
 		out.HandedOverFromTeam = &Named{ID: *it.HandedOverFromTeam, Name: it.HandedOverFromTeamName}

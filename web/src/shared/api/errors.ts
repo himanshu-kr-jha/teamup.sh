@@ -9,7 +9,7 @@ import { AxiosError } from 'axios';
  * replaced with the caller's fallback rather than echoed back.
  */
 export function apiErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
-  const axiosErr = err as AxiosError<{ error?: string; missingSteps?: number[] }>;
+  const axiosErr = err as AxiosError<{ error?: string; code?: string; missingSteps?: number[] }>;
 
   if (!axiosErr?.isAxiosError) {
     return err instanceof Error && err.message ? err.message : fallback;
@@ -23,6 +23,11 @@ export function apiErrorMessage(err: unknown, fallback = 'Something went wrong. 
   const status = axiosErr.response.status;
   const message = axiosErr.response.data?.error;
 
+  // A virus scanner that does not answer is a server condition, but its
+  // words are for the person whose file waits on it.
+  if (status === 503 && message && axiosErr.response.data?.code === 'SCANNER_UNAVAILABLE') {
+    return message;
+  }
   if (status >= 500 || !message) {
     return fallback;
   }

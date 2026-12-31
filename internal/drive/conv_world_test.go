@@ -102,9 +102,11 @@ func (w *convWorld) uploadAttachment(who uuid.UUID, category, refID, name string
 	})
 	expectCode(w.t, rec, http.StatusCreated, "POST /files/record "+name)
 	att := decode[struct {
-		ID uuid.UUID `json:"id"`
+		ID        uuid.UUID `json:"id"`
+		ObjectKey string    `json:"objectKey"`
 	}](w.t, rec)
-	return att.ID, up.ObjectKey
+	// What was recorded: a checked copy beside the key the bytes went up to.
+	return att.ID, att.ObjectKey
 }
 
 // sentFile is a file somebody sent in a conversation.

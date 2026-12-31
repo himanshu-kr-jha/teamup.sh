@@ -196,6 +196,9 @@ type Attachment struct {
 	SizeBytes    int64   `json:"sizeBytes,omitempty"`
 	ObjectKey    string  `json:"objectKey,omitempty"`
 	ThumbnailKey *string `json:"thumbnailKey,omitempty"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// absent for a file from before stage 11. A forwarded copy keeps it.
+	Scan *string `json:"scan,omitempty"`
 	// Removed is a file its sender took away. It keeps its place among the
 	// message's files as {id, removed: true}, with nothing else.
 	Removed bool `json:"removed,omitempty"`
@@ -1870,7 +1873,7 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 
 	rows, err := s.db.Query(ctx, `
 		SELECT message_id, id, filename, content_type, size_bytes, object_key, thumbnail_key,
-		       removed_at IS NOT NULL
+		       scan, removed_at IS NOT NULL
 		FROM attachments a
 		WHERE a.message_id = ANY($1) AND a.deleted_at IS NULL
 		  -- A message deleted before its files went with it still hides them.
@@ -1886,7 +1889,7 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 		var messageID uuid.UUID
 		var a Attachment
 		if err := rows.Scan(&messageID, &a.ID, &a.Filename, &a.ContentType,
-			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Removed); err != nil {
+			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Scan, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan message attachment: %w", err)
 		}
 		// A file its sender removed keeps its place and nothing else.
@@ -2083,7 +2086,7 @@ func (s *Service) bindAttachments(ctx context.Context, msg *Message, attachmentI
 		  AND ref_id = $4
 		  AND message_id IS NULL
 		  AND deleted_at IS NULL
-		RETURNING id, filename, content_type, size_bytes, object_key, thumbnail_key
+		RETURNING id, filename, content_type, size_bytes, object_key, thumbnail_key, scan
 	`, msg.ID, attachmentIDs, msg.UserID, msg.ChannelID.String())
 	if err != nil {
 		return fmt.Errorf("bind attachments: %w", err)
@@ -2094,7 +2097,7 @@ func (s *Service) bindAttachments(ctx context.Context, msg *Message, attachmentI
 	for rows.Next() {
 		var a Attachment
 		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes,
-			&a.ObjectKey, &a.ThumbnailKey); err != nil {
+			&a.ObjectKey, &a.ThumbnailKey, &a.Scan); err != nil {
 			return fmt.Errorf("scan bound attachment: %w", err)
 		}
 		msg.Attachments = append(msg.Attachments, a)

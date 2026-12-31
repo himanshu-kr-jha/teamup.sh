@@ -153,7 +153,8 @@ func TestRecordingAFakePictureRefusesItAndRemovesIt(t *testing.T) {
 	if got := apperrors.GetMessage(err); got != "holiday.png is not really a PNG image, so it was not sent." {
 		t.Errorf("the refusal says %q", got)
 	}
-	if len(store.removed) != 1 || store.removed[0] != key {
+	// Its staging key, and the copy it was checked as.
+	if len(store.removed) != 2 || store.removed[1] != key {
 		t.Errorf("the fake was not removed from storage: %v", store.removed)
 	}
 	var n int

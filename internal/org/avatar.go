@@ -64,7 +64,17 @@ func (h *Handler) SetAvatar(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "That picture is too large, or the request is not valid."})
 		return
 	}
-	data, kind, problem := parseAvatar(req.Image)
+	// Scanned for viruses as soon as its bytes are out of the data URL, before
+	// anything else reads them.
+	data, problem := decodeAvatar(req.Image)
+	if problem != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": problem})
+		return
+	}
+	if !h.scanPicture(c, orgID, data) {
+		return
+	}
+	kind, problem := avatarKind(data)
 	if problem != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 		return
@@ -161,27 +171,33 @@ func (h *Handler) GetAvatar(c *gin.Context) {
 	c.Data(http.StatusOK, kind, data)
 }
 
-func parseAvatar(dataURL string) ([]byte, string, string) {
+// decodeAvatar is a data URL's bytes, or why there are none it takes.
+func decodeAvatar(dataURL string) ([]byte, string) {
 	rest, ok := strings.CutPrefix(dataURL, "data:")
 	if !ok {
-		return nil, "", "The picture must be an image."
+		return nil, "The picture must be an image."
 	}
 	meta, payload, ok := strings.Cut(rest, ",")
 	if !ok || !strings.HasSuffix(meta, ";base64") {
-		return nil, "", "The picture must be an image."
+		return nil, "The picture must be an image."
 	}
 	raw, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(raw) == 0 {
-		return nil, "", "The picture could not be read."
+		return nil, "The picture could not be read."
 	}
 	if len(raw) > MaxAvatarBytes {
-		return nil, "", "The picture must be 512 KB or smaller."
+		return nil, "The picture must be 512 KB or smaller."
 	}
+	return raw, ""
+}
+
+// avatarKind is what a picture's bytes are, when it is a kind avatars take.
+func avatarKind(raw []byte) (string, string) {
 	kind := http.DetectContentType(raw)
 	if !avatarTypes[kind] {
-		return nil, "", "The picture must be a PNG, JPEG or WebP image."
+		return "", "The picture must be a PNG, JPEG or WebP image."
 	}
-	return raw, kind, ""
+	return kind, ""
 }
 
 // maxAvatarURL is long enough for any real image link, and short enough that

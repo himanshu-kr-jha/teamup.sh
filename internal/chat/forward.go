@@ -197,10 +197,10 @@ func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUI
 	msg.Attachments = []Attachment{}
 	for _, c := range copies {
 		if err := s.db.QueryRow(ctx, `
-			INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id)
-			VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8)
+			INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id, scan)
+			VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id
-		`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID).Scan(&c.ID); err != nil {
+		`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID, c.Scan).Scan(&c.ID); err != nil {
 			return nil, fmt.Errorf("record forwarded file: %w", err)
 		}
 		msg.Attachments = append(msg.Attachments, c)
@@ -235,7 +235,7 @@ func (s *Service) checkForwardFits(ctx context.Context, orgID, userID uuid.UUID,
 
 func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, filename, content_type, size_bytes, object_key, thumbnail_key
+		SELECT id, filename, content_type, size_bytes, object_key, thumbnail_key, scan
 		FROM attachments WHERE message_id = $1 AND deleted_at IS NULL
 		  -- A file its sender removed is not there to copy.
 		  AND removed_at IS NULL
@@ -248,7 +248,7 @@ func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Atta
 	var out []Attachment
 	for rows.Next() {
 		var a Attachment
-		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey); err != nil {
+		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Scan); err != nil {
 			return nil, fmt.Errorf("scan file to forward: %w", err)
 		}
 		out = append(out, a)

@@ -99,6 +99,15 @@ func (c Config) Validate() error {
 	if c.MaxUploadBytes <= 0 {
 		report("TEAMUP_MAX_UPLOAD_BYTES must be a positive number of bytes, got %d", c.MaxUploadBytes)
 	}
+	if c.VirusScanMaxBytes <= 0 {
+		report("TEAMUP_VIRUS_SCAN_MAX_BYTES must be a positive number of bytes, got %d", c.VirusScanMaxBytes)
+	}
+	// clamd takes no stream past its StreamMaxLength (260M in
+	// scripts/clamav/clamd.conf); a larger limit would send files it refuses.
+	if c.VirusScanMaxBytes > clamdStreamMaxLength {
+		report("TEAMUP_VIRUS_SCAN_MAX_BYTES (%d) is above clamd's StreamMaxLength (%d bytes, 260M); files that large could not be scanned",
+			c.VirusScanMaxBytes, clamdStreamMaxLength)
+	}
 	if c.MultipartThresholdBytes <= 0 {
 		report("TEAMUP_MULTIPART_THRESHOLD_BYTES must be a positive number of bytes, got %d", c.MultipartThresholdBytes)
 	}
@@ -293,3 +302,7 @@ func checkWSOrigin(origin string, production bool) error {
 	}
 	return nil
 }
+
+// clamdStreamMaxLength is clamd's StreamMaxLength in scripts/clamav/clamd.conf,
+// 260M: the most TEAMUP_VIRUS_SCAN_MAX_BYTES may be.
+const clamdStreamMaxLength = 260 << 20

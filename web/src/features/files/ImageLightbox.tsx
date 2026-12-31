@@ -6,6 +6,7 @@ import { cn } from '@/shared/utils/cn';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
 import { useRiskyDownload } from './RiskyDownload';
+import { VirusUnscanned } from './VirusUnscanned';
 import { galleryPosition, positionLabel, swipeStep, toFetch, type GalleryImage } from './gallery';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
@@ -152,7 +153,8 @@ export function ImageLightbox({
         downloadAttachment(image.objectKey, image.filename, links).catch((err) =>
           toast.error(apiErrorMessage(err, 'Could not download that file.'))
         ),
-      image.downloadFrom ?? image.sender
+      image.downloadFrom ?? image.sender,
+      image.scan
     );
 
   const step = (to: string | null) => (e: MouseEvent) => {
@@ -212,6 +214,8 @@ export function ImageLightbox({
                   <X className="h-4 w-4" />
                 </Button>
               </div>
+
+              <VirusUnscanned scan={image.scan} onDark className="px-3 pb-1" />
 
               {/* Said once the picture changes, without taking over from what is being read. */}
               <p className="sr-only" aria-live="polite" aria-atomic="true">

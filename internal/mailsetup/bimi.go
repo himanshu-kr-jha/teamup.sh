@@ -18,6 +18,8 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/teamup/teamup/internal/audit"
+	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -153,6 +155,10 @@ func cleanCertificateURL(raw string) (string, error) {
 	return v, nil
 }
 
+// SetBIMIScanner is the virus scanner an uploaded BIMI logo passes; without
+// one it passes unscanned, as on a server with no scanner.
+func (s *Service) SetBIMIScanner(scanner virusscan.Scanner) { s.bimiScanner = scanner }
+
 // SetBIMI saves a domain's logo and certificate address, and checks the
 // record at once.
 func (s *Service) SetBIMI(ctx context.Context, orgID, actor, id uuid.UUID, in BIMIInput) (*Domain, error) {
@@ -172,6 +178,11 @@ func (s *Service) SetBIMI(ctx context.Context, orgID, actor, id uuid.UUID, in BI
 	}
 	var svg []byte
 	if in.SVG != nil {
+		// Scanned for viruses before anything reads it
+		// (.scratch/mail/spec.md, section 11).
+		if err := files.ScanBody(ctx, s.bimiScanner, s.db, orgID, virusscan.SourcePicture, "That logo", []byte(*in.SVG)); err != nil {
+			return nil, err
+		}
 		// Kept without the byte order mark some editors put first.
 		if svg, err = CleanBIMILogo([]byte(*in.SVG)); err != nil {
 			return nil, err

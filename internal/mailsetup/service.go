@@ -30,6 +30,7 @@ import (
 	"github.com/teamup/teamup/internal/audit"
 	"github.com/teamup/teamup/internal/mailhost"
 	"github.com/teamup/teamup/internal/secretbox"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -100,6 +101,8 @@ type Service struct {
 	logger   zerolog.Logger
 	// Now is the clock; the recheck tests set it.
 	Now func() time.Time
+	// bimiScanner is the virus scanner an uploaded BIMI logo passes.
+	bimiScanner virusscan.Scanner
 
 	// moreNeeds is what the mailboxes add to what turning on needs.
 	moreNeeds func(ctx context.Context, orgID uuid.UUID) ([]string, error)

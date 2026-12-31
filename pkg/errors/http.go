@@ -50,6 +50,8 @@ func PublicMessage(err error, fallback string) string {
 	if !errors.As(err, &appErr) {
 		return fallback
 	}
+	// A scanner that does not answer is a server condition, but its words are
+	// for the person whose upload waits on it.
 	if HTTPStatus(err) >= http.StatusInternalServerError && appErr.Code != CodeScannerUnavailable {
 		return fallback
 	}

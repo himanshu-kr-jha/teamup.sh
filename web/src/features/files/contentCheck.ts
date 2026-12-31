@@ -136,13 +136,17 @@ export async function assertContentMatches(file: File, outcome: 'sent' | 'added'
 }
 
 /**
- * The words for a file refused for not being what its name says, by this
- * browser or by the server (code FILE_MISMATCH), or null for any other failure.
+ * The words for a file refused for what it is, by this browser or by the
+ * server, and thrown away: not what its name says (code FILE_MISMATCH, kind
+ * mismatch), or carrying a virus (code INFECTED, kind virus). Null for any
+ * other failure, a virus scanner that does not answer among them: that file
+ * is kept for another try.
  */
-export function contentRefusal(err: unknown): { filename: string; message: string } | null {
-  if (err instanceof ContentMismatchError) return { filename: err.filename, message: err.message };
+export function contentRefusal(err: unknown): { filename: string; message: string; kind: 'mismatch' | 'virus' } | null {
+  if (err instanceof ContentMismatchError) return { filename: err.filename, message: err.message, kind: 'mismatch' };
   const e = err as AxiosError<{ code?: string; error?: string; filename?: string }>;
   const data = e?.response?.data;
-  if (data?.code === 'FILE_MISMATCH' && data.error) return { filename: data.filename ?? '', message: data.error };
+  if (data?.code === 'FILE_MISMATCH' && data.error) return { filename: data.filename ?? '', message: data.error, kind: 'mismatch' };
+  if (data?.code === 'INFECTED' && data.error) return { filename: data.filename ?? '', message: data.error, kind: 'virus' };
   return null;
 }

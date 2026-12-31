@@ -25,6 +25,7 @@ import (
 	"github.com/teamup/teamup/internal/auth"
 	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/secretbox"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -49,6 +50,9 @@ type Service struct {
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
 	// Seals secret settings at rest; nil stores them plain. See config_seal.go.
 	configBox *secretbox.Box
+	// The virus scanner pictures pass; nil passes them unscanned. See
+	// pictures_scan.go.
+	scanner virusscan.Scanner
 }
 
 type Organization struct {

@@ -106,6 +106,7 @@ function asItem(f: ConversationFile): DriveItem {
     deletesOn: null,
     handedOverFromTeam: null,
     handedOverFrom: null,
+    scan: f.scan ?? null,
   };
 }
 
@@ -159,7 +160,8 @@ export function ConversationsPage() {
     risky.guard(
       f.name,
       () => downloadAttachment(f.id, f.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.'))),
-      false
+      false,
+      f.scan ?? null
     );
 
   const saveToMyFiles = async (f: ConversationFile) => {

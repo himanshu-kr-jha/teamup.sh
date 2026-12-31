@@ -23,6 +23,7 @@ import (
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/testsupport"
+	"github.com/teamup/teamup/internal/virusscan"
 )
 
 // fileStore stands in for object storage. A presigned upload is only a
@@ -71,13 +72,18 @@ func (f *fileStore) StoredSize(_ context.Context, key string) (int64, error) {
 	return n, nil
 }
 
-func (f *fileStore) VerifyContent(_ context.Context, key, name string, size int64, outcome string) error {
+// CheckStored refuses the keys the fake knows are not what their name says,
+// and lets the rest through under their own key, marked clean; the real
+// check, copy and scan are proven against the real files service in
+// meeting_files_virus_test.go.
+func (f *fileStore) CheckStored(_ context.Context, s files.Stored) (files.Checked, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fakes[key] {
-		return files.MismatchError(name, false, outcome)
+	if f.fakes[s.Key] {
+		return files.Checked{}, files.MismatchError(s.Name, false, s.Outcome)
 	}
-	return nil
+	clean := virusscan.MarkClean
+	return files.Checked{Key: s.Key, Mark: &clean}, nil
 }
 
 // landFake is one upload arriving with bytes that are not what its name says.

@@ -35,7 +35,7 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.POST("/items/restore", h.restore)
 	g.POST("/items/delete-forever", h.deleteForever)
 	g.POST("/uploads", h.askUpload)
-	g.POST("/uploads/:id/complete", h.completeUpload)
+	g.POST("/uploads/:id/complete", httpx.LongWrite(httpx.ScanDeadline), h.completeUpload)
 	g.DELETE("/uploads/:id", h.discardUpload)
 	g.GET("/trash", h.trashList)
 	g.POST("/trash/empty", h.emptyTrash)

@@ -22,6 +22,7 @@ import { useFileLinks } from './fileLinks';
 import { humanSize } from './size';
 import { VoicePlayer } from './VoicePlayer';
 import { VideoNotePlayer } from './VideoNotePlayer';
+import type { ScanMark } from './risky';
 
 /**
  * A file as a conversation lists it. A file its sender removed comes back as
@@ -34,6 +35,8 @@ export interface Attachment {
   contentType?: string;
   sizeBytes?: number;
   removed?: boolean;
+  /** What the virus scanner said of it; absent for a file from before scanning began. */
+  scan?: ScanMark;
 }
 
 export { humanSize };
@@ -89,6 +92,7 @@ export function AttachmentChip({
     filename: attachment.filename ?? '',
     contentType: attachment.contentType ?? '',
     sizeBytes: attachment.sizeBytes ?? 0,
+    scan: attachment.scan ?? null,
   };
   // Where the menu sits: over a picture's top-right corner, as its Download
   // does; on a phone over the end of a file's chip, so the name keeps the
@@ -158,6 +162,7 @@ interface StoredFile {
   filename: string;
   contentType: string;
   sizeBytes: number;
+  scan: ScanMark;
 }
 
 /** Where a file's menu button sits against the file. */
@@ -231,7 +236,8 @@ function FileMenu({
                   downloadAttachment(file.objectKey, file.filename, links).catch((err) =>
                     toast.error(apiErrorMessage(err, 'Could not download that file.'))
                   ),
-                from
+                from,
+                file.scan
               );
             }}
           >
@@ -321,6 +327,7 @@ function StoredFileBody({
           sender: from?.name,
           sentAt: from?.at,
           downloadFrom: from?.mine ? false : from?.name,
+          scan: attachment.scan,
         }
       : null,
     anchor
@@ -335,7 +342,8 @@ function StoredFileBody({
         downloadAttachment(attachment.objectKey, attachment.filename, links).catch((err) =>
           toast.error(apiErrorMessage(err, 'Could not download that file.'))
         ),
-      from?.mine ? false : from?.name
+      from?.mine ? false : from?.name,
+      attachment.scan
     );
 
   // A picture is fetched as soon as it is on screen: showing a button that
@@ -360,7 +368,7 @@ function StoredFileBody({
   const open = async () => {
     // Read where it was sent, rather than downloaded to be read somewhere else.
     if (isPdf) {
-      setReading({ objectKey: attachment.objectKey, filename: attachment.filename });
+      setReading({ objectKey: attachment.objectKey, filename: attachment.filename, scan: attachment.scan });
       return;
     }
     // A picture opens at once and fetches what it needs inside the viewer.
@@ -369,7 +377,7 @@ function StoredFileBody({
       return;
     }
     // A program or a script is saved only once its warning has been read.
-    guard(attachment.filename, () => void saveWithSpinner(), from?.mine ? false : from?.name);
+    guard(attachment.filename, () => void saveWithSpinner(), from?.mine ? false : from?.name, attachment.scan);
   };
 
   const saveWithSpinner = async () => {

@@ -889,6 +889,8 @@ export interface MeetingChatFile {
   sizeBytes: number;
   /** Taken back by its sender: the server sends only the id, and nothing can open it. */
   removed?: boolean;
+  /** What the virus scanner said of it; absent for a file from before scanning began. */
+  scan?: 'clean' | 'too_large' | 'off' | null;
 }
 
 /** A meeting's chat, and the largest file it takes (0: files cannot be shared on this server). */

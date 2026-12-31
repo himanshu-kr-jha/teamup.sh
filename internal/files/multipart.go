@@ -399,6 +399,15 @@ func (s *Service) MultipartStatus(ctx context.Context, orgID, userID, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	// Assembled by a completion the scanner could not finish: every part is
+	// there, as one object, and the page has only to finish it again.
+	if s.assembled(ctx, up) {
+		all := make([]UploadedPart, 0, up.PartCount)
+		for n := 1; n <= up.PartCount; n++ {
+			all = append(all, UploadedPart{PartNumber: n, Size: partLength(up.TotalBytes, up.PartSize, up.PartCount, n)})
+		}
+		return &MultipartStatus{Upload: *up, Uploaded: all}, nil
+	}
 	landed, err := s.landedParts(ctx, up)
 	if err != nil {
 		return nil, err
@@ -482,6 +491,12 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		SizeBytes:   size,
 	})
 	if err != nil {
+		// A file the scanner could not look at stays, assembled, with its
+		// upload record, for the same completion again; the sweep reclaims it
+		// if nobody comes back (owner decision 2 of 31 December 2026).
+		if Retryable(err) {
+			return nil, err
+		}
 		// An object with no row is unreachable and would never be reclaimed.
 		s.removeObject(ctx, up.ObjectKey)
 		s.dropUploadRecord(ctx, up.ID)
@@ -501,6 +516,12 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 // plan, and answers the size storage then holds, which is exactly the size
 // that was declared or the object is removed.
 func (s *Service) assemble(ctx context.Context, up *MultipartUpload) (int64, error) {
+	// Assembled by an earlier completion that could not finish (the virus
+	// scanner did not answer): the object is there, whole, and the parts are
+	// gone. Before assembly there is no object under the key at all.
+	if s.assembled(ctx, up) {
+		return up.TotalBytes, nil
+	}
 	landed, err := s.landedParts(ctx, up)
 	if err != nil {
 		return 0, err
@@ -568,6 +589,11 @@ func (s *Service) AbortMultipart(ctx context.Context, orgID, userID, id uuid.UUI
 		return err
 	}
 	s.abortQuietly(ctx, up.ObjectKey, up.storageUploadID)
+	// Assembled by a completion the scanner could not finish: the object is
+	// nobody's once the upload is given up, unless a row holds it.
+	if up.Category != MailImportCategory && up.Category != DriveCategory {
+		s.removeUnrecorded(ctx, up.ObjectKey)
+	}
 	return s.forgetUpload(ctx, up.ID)
 }
 
@@ -655,6 +681,12 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 		// attachment row and must not be touched.
 		if l.unfinished {
 			s.abortQuietly(ctx, l.objectKey, l.uploadID)
+			// One assembled by a completion the scanner could not finish
+			// is an object nobody recorded: it goes, unless a row holds it
+			// after all (recorded, then not marked complete).
+			if l.category != MailImportCategory && l.category != DriveCategory {
+				s.removeUnrecorded(ctx, l.objectKey)
+			}
 		} else if l.category == MailImportCategory {
 			// Except a mail import's file nobody started an import with:
 			// it is a copy of mail outside the engine, and goes.
@@ -662,6 +694,25 @@ func (s *Service) SweepAbandonedMultipartUploads(ctx context.Context, olderThan 
 		}
 	}
 	return len(found), nil
+}
+
+// assembled says the upload's parts were already put together into its
+// object, whole, by a completion that could not finish.
+func (s *Service) assembled(ctx context.Context, up *MultipartUpload) bool {
+	if s.store == nil {
+		return false
+	}
+	info, err := s.store.StatObject(ctx, s.bucketName, up.ObjectKey, minio.StatObjectOptions{})
+	return err == nil && info.Size == up.TotalBytes
+}
+
+// removeUnrecorded deletes the object under key when no attachment holds it.
+func (s *Service) removeUnrecorded(ctx context.Context, key string) {
+	var held bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE object_key = $1)`, key).Scan(&held); err != nil || held {
+		return
+	}
+	s.removeObject(ctx, key)
 }
 
 // abortQuietly reclaims parts, best effort. An upload storage has already

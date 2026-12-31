@@ -13,9 +13,9 @@ import (
 // internal/webmail/API-stage6.md has their shapes.
 
 func registerTogether(g *gin.RouterGroup, h *handler) {
-	g.POST("/boxes/:box/messages/:id/task", h.makeTask)
-	g.POST("/boxes/:box/messages/:id/share", h.share)
-	g.POST("/boxes/:box/messages/:id/attachments/save", h.saveToDrive)
+	g.POST("/boxes/:box/messages/:id/task", httpx.LongWrite(httpx.ScanDeadline), h.makeTask)
+	g.POST("/boxes/:box/messages/:id/share", httpx.LongWrite(httpx.ScanDeadline), h.share)
+	g.POST("/boxes/:box/messages/:id/attachments/save", httpx.LongWrite(httpx.ScanDeadline), h.saveToDrive)
 }
 
 func (h *handler) makeTask(c *gin.Context) {

@@ -197,6 +197,9 @@ type Config struct {
 	// parts. Also what the reverse proxy's client_max_body_size has to cover,
 	// since above it no single request is ever larger than one part.
 	MultipartThresholdBytes int64 `env:"TEAMUP_MULTIPART_THRESHOLD_BYTES" envDefault:"16777216"`
+	// The largest file sent to the scanner; a larger one is stored marked
+	// "too_large" (owner decision 4 of 31 December 2026: 256 MiB).
+	VirusScanMaxBytes int64 `env:"TEAMUP_VIRUS_SCAN_MAX_BYTES" envDefault:"268435456"`
 
 	// LiveKit
 	LiveKitURL       string `env:"TEAMUP_LIVEKIT_URL,required"`
@@ -633,6 +636,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if cfg.ClamavMilter != "" && cfg.ClamdAddr == "" {
 		logger.Warn().Str("milter", cfg.ClamavMilter).Msg("TEAMUP_CLAMAV_MILTER is set without TEAMUP_CLAMD_ADDR: mail passes the milter, but uploads, the composer and imports are not scanned")
 	}
+	// Files, pictures, check-in photos and BIMI logos pass the same scanner.
+	filesService.SetScanner(virusScanner, cfg.VirusScanMaxBytes)
+	orgService.SetScanner(virusScanner)
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
@@ -678,6 +684,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	orgService.SetStorageUsage(quotaService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
+	// A check-in's photo passes the same virus scanner.
+	fieldWorkService.SetScanner(virusScanner)
 	presenceService.SetLeave(leaveService)
 	wizardService := wizard.NewService(dbPool, redisClient, &authCfg, logger)
 
@@ -816,6 +824,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	mailSetup.SetNotifier(notificationsService)
+	// An uploaded BIMI logo passes the same virus scanner.
+	mailSetup.SetBIMIScanner(virusScanner)
 	// The mailboxes (stage 2): a member's is made with them and a leaver's
 	// closed to them in the same transaction.
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)

@@ -110,6 +110,9 @@ func (h *Handler) AddCallPicture(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "That picture is too large: the most is 2 MB."})
 		return
 	}
+	if !h.scanPicture(c, orgID, raw) {
+		return
+	}
 	pic, problem := prepareCallPicture(raw)
 	if problem != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": problem})
