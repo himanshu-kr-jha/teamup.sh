@@ -138,3 +138,37 @@ func TestImportPausesWhileScannerDown(t *testing.T) {
 		t.Errorf("each message was scanned once, got %d", fake.Streams())
 	}
 }
+
+// AV-14: waiting for the scanner never counts toward the failures that end
+// an import: past maxFailures waits, it is still paused, its failures are
+// still 0, and with the scanner back it finishes.
+func TestScannerWaitsNeverFailImport(t *testing.T) {
+	w := newWorld(t)
+	fake := &virusscantest.Fake{}
+	fake.Down(true)
+	w.svc.SetScanner(fake)
+	w.fill("INBOX", "Patient", 2)
+	im := w.startIMAP(w.asha, Options{})
+	w.drain()
+	got := w.row(im.ID)
+	for i := range maxFailures + 5 {
+		if got.State != StatePaused || got.Sentence != SentenceScannerDown || got.ResumeAt == nil {
+			t.Fatalf("wait %d: still paused for the scanner: %+v", i, got)
+		}
+		if d := got.ResumeAt.Sub(w.now); d != ScannerRetry {
+			t.Errorf("wait %d: tried again in %v, want %v", i, d, ScannerRetry)
+		}
+		w.now = got.ResumeAt.Add(time.Second)
+		w.drain()
+		got = w.row(im.ID)
+	}
+	if n := w.count(`SELECT failures FROM mail_imports WHERE id = $1`, im.ID); n != 0 {
+		t.Errorf("the scanner's waits are not failures: %d", n)
+	}
+	fake.Down(false)
+	w.now = got.ResumeAt.Add(time.Second)
+	w.drain()
+	if got = w.row(im.ID); got.State != StateDone || got.Written != 2 {
+		t.Fatalf("with the scanner back it finishes: %+v", got)
+	}
+}

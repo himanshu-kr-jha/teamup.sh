@@ -49,9 +49,6 @@ const EXPECTED_NOISE = [
   // A person over their storage quota is refused an upload with 413, and the page
   // says why beside where they attach it (Drive stage 1, Q-29).
   /status of 413 .*\/api\//,
-  // An attachment carrying a virus is refused with 422, or with 503 while the
-  // scanner does not answer, and the composer says why on its chip (stage 11).
-  /status of (422|503) .*\/api\/mail\/boxes\/[^/]+\/uploads(\/drive)?$/,
   // Chrome fails whatever is in flight when the machine's network interfaces
   // change, as they do when another test run on the machine starts or stops its
   // containers (each has a Docker network). Nothing the page did; the app asks again.
@@ -118,6 +115,8 @@ const EXPECTED_NOISE = [
 const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh)\b/;
 // A sign-in refused, which the browser logs too; expected only as often as Session.expectedRefusals says.
 const REFUSED_SIGN_IN = /status of 401 .*\/api\/auth\/login\b/;
+// An attachment refused for a virus, or while the scanner does not answer; expected only in the virus spec.
+const VIRUS_REFUSED = /status of (422|503) .*\/api\/mail\/boxes\/[^/]+\/uploads(\/drive)?\)$/;
 
 /**
  * With mailboxes on (mail stage 9) a person signs in with their work address,
@@ -273,18 +272,23 @@ async function closeLikeATab(session: Session) {
 export const test = base.extend<{
   as: (who: PersonKey | Person, options?: SessionOptions) => Promise<Session>;
 }>({
-  as: async ({ browser }, use) => {
+  as: async ({ browser }, use, testInfo) => {
     const sessions: Session[] = [];
     await use(async (who, options) => {
       const session = await openSession(browser, who, options);
       sessions.push(session);
       return session;
     });
+    // The virus scanning spec uploads files carrying a virus on purpose: the
+    // composer's upload is refused with 422 (or 503 with the scanner down),
+    // which the browser logs, and the chip says why (stage 11).
+    const virusSpec = testInfo.file.endsWith('meetings.y-virus-scan.spec.ts');
     const all = sessions.flatMap((s) => {
       // Each refusal followed on purpose logged one 401 for the login.
       let refusals = s.expectedRefusals;
       return s.problems
         .filter((p) => !(REFUSED_SIGN_IN.test(p) && refusals-- > 0))
+        .filter((p) => !(virusSpec && VIRUS_REFUSED.test(p)))
         .map((p) => `${s.who}: ${p}`);
     });
     await Promise.all(sessions.map(closeLikeATab));

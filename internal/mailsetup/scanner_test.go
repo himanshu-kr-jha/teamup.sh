@@ -197,7 +197,18 @@ func TestTurnOnNeedsScanner(t *testing.T) {
 		}
 	}
 
-	// Both answered when the monitor last looked: mailboxes go on.
+	// Both answered, but the monitor last looked three minutes ago: it says
+	// nothing of now, so still refused.
+	w.saw(true, true)
+	if _, err := w.pool.Exec(context.Background(), `UPDATE virus_scanner_state SET checked_at = NOW() - interval '3 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	_, stale := w.services(required(true, "clamav:7357"))
+	if code, words := w.turnOn(stale); code != http.StatusConflict || words != mailsetup.SentenceScannerNeeded {
+		t.Errorf("with the monitor's last look 3 minutes old, turning on answers 409 %q, got %d %q", mailsetup.SentenceScannerNeeded, code, words)
+	}
+
+	// Both answered when the monitor last looked, a moment ago: mailboxes go on.
 	w.saw(true, true)
 	setup, boxes := w.services(required(true, "clamav:7357"))
 	needs, err := setup.MailboxesNeeds(context.Background(), w.org.ID, false)
