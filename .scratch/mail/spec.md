@@ -89,7 +89,7 @@ The builder of stage 1 checks each against the pinned version; a fact that turns
 | S-14 | Outbound throttles (`MtaOutboundThrottle`, keyed on sender and others) delay mail over the limit rather than refusing it; inbound and submission throttles can key on `authenticatedAs` and refuse. A `Relay` route sends through a smarthost (host, port, TLS, authentication). | D:mta/outbound/rate-limit/, D:mta/inbound/rate-limit/, D:mta/outbound/routing/ |
 | S-15 | Enterprise-only (paid SEL licence): multi-tenancy, SCIM, the AI spam classifier, restoring deleted items and accounts, stored metrics and traces, sharded stores, branding; the Compliance add-on (retention, legal hold, eDiscovery, journaling, access auditing) is sold separately. Free: webhooks, MTA-STS, DANE, ACME, milter, MTA hooks. Pricing starts at 2 euros per mailbox per year with a minimum of 25. | D:server/enterprise/, https://stalw.art/compare/, https://stalw.art/pricing/ |
 | S-16 | No official minimum memory is stated; the default limits add up to about 2.4 GiB on a 2 GiB host, about 1.45 GiB when the large-account caches stay empty, and idle use is well below the limits; the limits follow the container's memory limit and can be lowered (`maxBufferedMemory`, the caches). | D:install/requirements/, D:performance/memory/ |
-| S-17 | Stalwart has no built-in virus scanner and no direct clamd client; ClamAV is reached through a milter or MTA hooks, which the docs show at the DATA stage. | D:mta/filter/milter/ |
+| S-17 | Stalwart has no built-in virus scanner and no direct clamd client; ClamAV is reached through a milter or MTA hooks, which the docs show at the DATA stage (read again for stage 11 on 30 December 2026, section 11, V-12 to V-17). | D:mta/filter/milter/ |
 | S-18 | Default listeners are 25, 465, 993, 995, 4190, 443 and 8080; there is no default listener on 587 or 143, so 587 is added in the configuration. A first start with no configuration serves only a setup wizard on 8080; a declarative plan applied with `stalwart-cli apply` sets a server up without it. | D:server/listener/, D:configuration/bootstrap-mode, D:management/cli/ |
 | S-19 | The Community edition is AGPL-3.0; Stalwart states that running it unmodified triggers no source-disclosure duty. Development is now private, with source published for each release. | https://stalw.art/open-source/, https://stalw.art/legal/license/, https://github.com/stalwartlabs/stalwart/releases/tag/v1.0.0 |
 
@@ -327,8 +327,9 @@ The mailbox counts against the person's one quota, shared with Drive (ADR 0004 l
 - **Spam**: Stalwart's spam filter puts spam in each person's Spam folder; mail in Spam is deleted after 30 days; "Report spam" and "Not spam" in TeamUp's screens move the mail and train the filter for that account, as moving it in a mail app does.
   Administrators never see anybody's Spam; audited access (stage 8) leaves Spam out.
   Stalwart's classifier waits for 100 spam and 100 ham samples before it classifies (S-13); until then its rules, blocklists and greylisting still work, and the setup screen says so.
-- **Viruses**: the proposal says attachments are scanned by ClamAV in its own container; on 19 December the owner deferred ClamAV because it needs 1.2 to 1.5 GB of memory, which the production server does not have.
-  The owner decided it on 20 December 2026: not in the trial, required before any customer turns mailboxes on (owner decision 3).
+- **Viruses**: ClamAV in its own container scans mail from outside and mail going out through `clamav-milter` at the engine's DATA stage, and Go scans imports, the composer's attachments and every chat, meeting, Drive and picture upload; this is stage 11 (section 11), settled by the owner on 30 December 2026 (owner decisions 1 to 5 of 30 December).
+  On 19 December the owner deferred ClamAV because it needs more memory than the production server has, and on 20 December made it required before any customer turns mailboxes on (owner decision 3); on 30 December the owner decided the server moves to t3.large (8 GB) first.
+  Mail already in mailboxes is not scanned again.
   What every stage does regardless: mail screens never open an attachment in place except pictures, PDFs, audio and video whose bytes match their names (`files.ContentMatches`), everything else downloads under its own name, and the risky-download warning of PR #237 applies to mail attachments as it does to chat files.
 - **HTML mail**: Go cleans every HTML body with an allow-list sanitizer before it leaves the server (no scripts, no forms, no event attributes, no `<style>` that reaches outside the message), and the web shows it inside a sandboxed `iframe` with a strict CSP.
   Pictures from outside are not loaded until the person presses "Show pictures" for that mail, because a loaded picture tells the sender the mail was opened; pictures attached to the mail show at once.
@@ -353,6 +354,7 @@ The mailbox counts against the person's one quota, shared with Drive (ADR 0004 l
 | 8 | | `mailbox`, `org`, `audit` |
 | 9 | | `auth`, `mailbox`, `org`, `mail`, `notetaker` |
 | 10 | `mailimport` | `mailhost` (receivedAt on import, the export reads), `mailbox` (`PurposeImport`, `PurposeExport`, Other folders), `webmail` (Other folders), `files` (the `mail_import` upload category), `cmd/teamup` (the import worker, the daily sweep) |
+| 11 | `virusscan` | `mailhost` (the milter in `Apply`), `mailimport` (scan before writing), `webmail` (the composer, sending), `files` (`CheckStored`, the download guard), `drive`, `calls` (meeting files), `org` (pictures), `mailsetup` (Turn on mailboxes, the admin card), `cmd/teamup` (the monitor), compose, scripts, CI |
 
 ---
 
@@ -1946,7 +1948,7 @@ Live progress goes over the existing WebSocket as `mail.import {id, state, found
   Google's and Microsoft's hosts are fixed in code.
 - **Untrusted input**: imported messages are shown exactly as received mail is (clean HTML, sandboxed, pictures from outside not loaded); a file is parsed as a stream with limits: 50,000,000 bytes a message, 1,000,000 messages and 50 GB a file, a .zip's entries checked against their declared sizes and a compression ratio of 100 to 1, each entry and all of them together (a zip bomb stops with "This file is not a mail archive TeamUp can read."); a .zip's central directory at most 256 MB and 1,065,536 entries, read from its end record before it is parsed; `manifest.json` at most 64 MiB (about 400,000 messages), and a split manifest at most 4 parts of that size and 256 MiB in all (see Export), each decoded as a stream, with at most 64 folders and 32 keywords a message; at most 10,000 folders a file, their names without control characters, "." or "..";
   a file past 1,000,000 messages stops with "This file holds more than 1,000,000 messages, the most TeamUp reads from one file; split it and upload the parts."; nothing in a file is executed or opened as anything but mail.
-- **Viruses**: as for arriving mail, ClamAV is not there yet (owner decision 3 of 20 December): imported attachments get the same download rules and warnings as every mail attachment; when ClamAV arrives, imports pass through it as delivery does.
+- **Viruses**: imported attachments get the same download rules and warnings as every mail attachment; from stage 11, the writer scans each message before it is written, because `Email/import` passes no milter, and an infected one is skipped and listed with reason `infected` (section 11, "Imports"); mail imported before stage 11 is not scanned again (owner decision 5 of 30 December).
 - **Imported mail never acts**: no forward, no automatic reply, no calendar intake (stage 7 reads only arrivals), no task or notification per message (IE-1, IE-5).
 - **Export of others** is audited access by another name: `mail.access`, a reason, the append-only trail, the owner's mailbox excluded, the file only to the requester, expiring; Make a task and the rest are not involved.
 - **Audit rows**: `mail.import_connection_added`, `mail.import_connection_removed`, `mail.import_started`, `mail.import_cancelled`, `mail.import_finished` (counts), `mail.exported` (own) and `mail.export_downloaded` (own, each press of Download), and in the permanent trail `mail_access.exported` and `mail_access.export_downloaded`.
@@ -2064,6 +2066,331 @@ Size L (about 2,500 lines of production code, tests not counted), in six PRs int
 6. **10f, admin export**: `mail.access`, the permanent trail, "Export every mailbox", the leaving checklist (S).
 
 10a comes first because every source ends in it; 10b and 10c can then be built in parallel; 10d needs 10b's IMAP and 10a; 10e needs nothing but 10a's worker; 10f needs 10e and stage 8.
+
+---
+
+## 11. Virus scanning (stage 11)
+
+Owner's intent (19 and 20 December 2026, settled on 30 December 2026): every attachment and file that enters or leaves TeamUp from now on is scanned by ClamAV, and mail is not offered to any customer before it is.
+Stage 11 runs ClamAV in its own container, puts it in front of the mail engine for everything that passes through SMTP, and has Go scan everything else (imports, the composer's attachments, chat, task, meeting and Drive files, and pictures) before anybody else can reach it.
+It is useful alone: an organization that never turns Mail on still has every chat, meeting and Drive upload scanned.
+Status: written on 30 December 2026 with the owner's five decisions below; the owner settled its seven open questions on 31 December 2026.
+
+### Facts this section relies on
+
+Read on 30 December 2026 from each project's own pages and from TeamUp's code on `mail` at 811cbde8.
+`C:` stands for `https://docs.clamav.net/`, `T:` for `https://raw.githubusercontent.com/Cisco-Talos/clamav/main/etc/`, and `D:` for `https://stalw.art/docs/` as above.
+The ClamAV sample configuration files were read on the `main` branch, not on the 1.4.7 tag; the builder checks each default again against the pinned image, as for the other facts.
+A fact that turns out wrong changes this section before code is written.
+
+| # | Fact | Source |
+| --- | --- | --- |
+| V-1 | The newest release is ClamAV 1.5.5, published with 1.4.7 on 18 November 2026 as security patches; 1.4 is the Long Term Support release, supported until 15 August 2027, with signature downloads allowed until 15 August 2028. | https://github.com/Cisco-Talos/clamav/releases, https://blog.clamav.net/, C:faq/faq-eol.html |
+| V-2 | The official image is `clamav/clamav`; a `<version>` tag is "preloaded with signature databases", a `<version>_base` tag has none; the container runs `clamd` and `freshclam` by default, and `clamav-milter` only with `CLAMAV_NO_MILTERD=false`; `CLAMAV_NO_FRESHCLAMD=true` stops `freshclam`; signatures live in `/var/lib/clamav`, and without a volume there every new container downloads the whole set again; `clamd` listens on TCP 3310 and the milter on 7357. `clamav/clamav:1.4.7_base` is the index `sha256:6a9f4d117ac4a9714276effa0ef72e9569c70960c3c97a290d891832f02685c7` (read with `docker buildx imagetools inspect` on 30 December 2026). | C:manual/Installing/Docker.html, https://hub.docker.com/r/clamav/clamav/tags |
+| V-3 | Memory: "Minimum: 3 GiB, Preferred: 4 GiB" for the container; ClamAV "uses upwards of 1.2 GiB of RAM simply to load the signature definitions" and "upwards of 2.4 GiB of RAM for a short period each day" while it loads new ones; `ConcurrentDatabaseReload` defaults to yes, and with it set to no "`clamd` will block any new scans until reload is complete". | C:manual/Installing/Docker.html, T:clamd.conf.sample |
+| V-4 | `freshclam`'s `TestDatabases` defaults to yes, and "This feature uses a lot of RAM" (it loads a new database to test it before `clamd` reloads). | T:freshclam.conf.sample |
+| V-5 | `clamd`'s limits default to `StreamMaxLength` 100M, `MaxScanSize` 400M, `MaxFileSize` 100M, `MaxRecursion` 17, `MaxFiles` 10000 and `MaxScanTime` 120000 ms; "Technical design limitations prevent ClamAV from scanning files greater than 2 GB"; `AlertExceedsMax` and `AlertEncrypted`, `AlertEncryptedArchive` and `AlertEncryptedDoc` default to no; with `AlertExceedsMax` yes, files past a limit are "flagged with the virus name starting with "Heuristics.Limits.Exceeded""; for `clamscan`, files past the size limit are "skipped and assumed clean". | T:clamd.conf.sample, C:manual/Usage/Scanning.html |
+| V-6 | The `clamd` protocol: `zINSTREAM\0`, then chunks each led by "a 4-byte unsigned length in network byte order", ended by a zero-length chunk; past `StreamMaxLength` "clamd will reply with INSTREAM size limit exceeded and close the connection"; answers read `stream: OK` or `stream: <name> FOUND`; `PING` answers `PONG`; `VERSION` "prints the ClamAV program and database version" (the docs give no example of its format). | C:manual/Usage/ClamdProtocol.html, https://linux.die.net/man/8/clamd |
+| V-7 | "`clamd` does not currently protect or authenticate traffic coming over the TCP socket." | C:manual/Usage/Scanning.html |
+| V-8 | `clamav-milter`: `ClamdSocket` is mandatory; `OnClean` defaults to Accept, `OnInfected` to Quarantine and `OnFail` to Defer, which returns "a temporary failure message (4xx)" on "no scanners available, network timeouts" and the like; Reject answers 5xx; `RejectMsg` replaces `%v` with the virus name; `AddHeader` defaults to no; `MaxFileSize` defaults to 25M and must be "lower or equal than StreamMaxLength". | T:clamav-milter.conf.sample |
+| V-9 | `freshclam` checks 12 times a day by default, but the image's `FRESHCLAM_CHECKS` defaults to once a day; a 429 means "you are rate limited", a 403 that you are blocked; users on "Amazon AWS, Google Cloud Computing, ... will most likely be rate limited"; FreshClam and cvdupdate are "the two supported methods", and `freshclam.conf` has `PrivateMirror`. | T:freshclam.conf.sample, C:manual/Installing/Docker.html, C:faq/faq-freshclam.html |
+| V-10 | The signature files were 85 MiB (`main.cvd`), 22 MiB (`daily.cvd`) and 275 KiB (`bytecode.cvd`) in December 2025. | https://blog.clamav.net/2025/12/clamav-signature-retirement.html |
+| V-11 | `clamd` loads its signatures from `DatabaseDirectory`, so a directory holding one file of TeamUp's own is a whole database; `sigtool --md5` makes an `.hdb` hash signature, but "hash-based signatures shall not be used for text files", which the EICAR string is. | C:manual/Signatures.html, C:manual/Signatures/HashSignatures.html |
+| V-12 | Stalwart's `MtaMilter` object: `host`, `port` (default 11332), `useTls`, `allowInvalidCerts`, `enable` (an expression, default true), `stages` (default `{"data": true}`), `connectTimeout` and `commandTimeout` (30000), `dataTimeout` (60000), `tempFailOnError` (default true), `protocolVersion` (default `v6`). | D:ref/object/mta-milter/ |
+| V-13 | With `tempFailOnError` on, a milter that cannot be reached, times out or errs is answered "451 4.3.5 Unable to accept message at this time."; with it off, "the milter is skipped and the message is accepted without it". | D:mta/filter/milter/ |
+| V-14 | Milters "run for every SMTP session, including authenticated submissions, and for messages submitted over JMAP"; a JMAP `EmailSubmission` is handed "to its own SMTP submission pipeline, inside the server. Everything that applies to SMTP submission therefore applies to JMAP as well", milters included. | D:mta/filter/, D:email/jmap/mail/ |
+| V-15 | `Email/import` checks "the same message limits as messages received over SMTP"; the docs say nothing of milters or MTA hooks on `Email/import` or on IMAP `APPEND`. | D:email/jmap/mail/, D:email/imap/ |
+| V-16 | MTA hooks (an HTTP call per stage) also answer 451 on error with `tempFailOnError`, run after the milters at DATA, and can accept, reject, discard or quarantine (`X-Quarantine: true`). | D:mta/filter/mtahooks/ |
+| V-17 | At DATA the engine applies its size and header limits before any milter. | D:mta/inbound/data/ |
+| V-18 | Every upload is finished through `files.Service.VerifyContent`: the generic record and multipart routes (`RecordAttachment`, which `CompleteMultipart`, mail-to-chat and Drive-to-chat also call), meeting files at send (`calls/meeting_files.go`), Drive's `CompleteUpload` (`drive/uploads.go`) and Save to Drive from mail (`drive/mail.go`). | `internal/files/files.go`, `internal/files/multipart.go`, `internal/calls/meeting_files.go`, `internal/drive/uploads.go`, `internal/drive/mail.go`, `internal/webmail/together.go`, `internal/drive/send.go` |
+| V-19 | `GenerateDownloadURL` checks the caller's access to the key's parent and refuses a deleted or removed file, but does not ask for an `attachments` row: an object in the bucket that was never recorded can be downloaded by anybody with access to its channel or task who knows its key (the key's 12 random hex characters are known only to the uploader until the file is posted). | `internal/files/files.go` (`GenerateDownloadURL`, `validateObjectAccess`, `buildObjectKey`) |
+| V-20 | Avatars, the organization's logo, call backgrounds and call pictures arrive as request bodies to Go of at most 2 MB (`/users/:id/avatar`, branding, call backgrounds and pictures), not through the files service. | `internal/org/routes.go`, `internal/org/branding.go`, `internal/org/call_backgrounds.go`, `internal/org/call_pictures.go` |
+| V-21 | The composer's attachments stream through Go into the engine (`webmail.Upload`, `AttachFromDrive`); TeamUp's screens send with `EmailSubmission/set` (`mailhost.Submit`), and TeamUp's own messages with `mailhost.Send`; stage 10 writes with `Upload` and `Email/import` (`mailimport`'s `importOne`). | `internal/webmail/uploads.go`, `internal/mailhost/writing.go`, `internal/mailhost/mail.go`, `internal/mailimport/writer.go` |
+| V-22 | The engine's largest message is 36 MiB (`x:Email.maxMessageSize`, set by `Apply`); an import writes at most 50,000,000 bytes a message (`mailimport.MaxMessageBytes`); a file upload may be up to 5 GiB (`TEAMUP_MAX_UPLOAD_BYTES`). | `internal/mailhost/apply.go`, `internal/mailimport/writer.go`, `cmd/teamup/main.go` |
+
+Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against the pinned engine and the pinned ClamAV before the code depending on it is written, except the reload time, which is measured at the first install:
+
+- that a JMAP `EmailSubmission` of a message carrying the EICAR string is refused by the milter, and what `EmailSubmission/set` answers for it (V-14 says it passes the milter; the error and its words are not documented);
+- that an `Email/import` of the same message is taken without any milter (V-15 says nothing), which is why Go scans imports itself;
+- that the engine's webhook (S-11) carries an event when a milter rejects a message, with the milter's reply text, so TeamUp can count what the milter blocked;
+- that `clamd` starts from the image with `CLAMAV_NO_FRESHCLAMD=true` and only TeamUp's one-line test database, and finds the EICAR string in a plain file, in a .zip and in a base64 attachment of a message;
+- the exact format of the `VERSION` answer (believed to be `ClamAV 1.4.7/<database version>/<date>`), from which TeamUp reads the signature version and date;
+- that the engine drops an uploaded blob no message refers to, so an attachment refused after its bytes reached the engine leaves nothing behind;
+- how long a reload of the full database blocks scans on the production server with `ConcurrentDatabaseReload no` (measured at the first install, not in CI).
+
+### What it does
+
+- **Mail from outside** is scanned by `clamav-milter` at the engine's DATA stage; a message carrying a virus is refused at SMTP with `550 5.7.1` naming the virus, so the sending server tells its sender, and nothing reaches the mailbox.
+- **Mail going out** from mail apps over 587 and 465, from TeamUp's screens and from TeamUp's own messages passes the same milter (V-14); the composer also scans each attachment as it is added, so a person hears at once which file carries what.
+- **Imports** (stage 10) scan every message before it is written; an infected one is skipped and listed in the person's report with the virus's name.
+- **Files**: chat and task attachments, meeting files, Drive uploads (simple and multipart), Save to Drive from mail, mail attachments shared to chat, avatars, the logo, call backgrounds and call pictures are scanned after their bytes land and before anybody else can reach them; an infected file is refused with "<file> carries a virus (<name>) and was not added.", and its bytes are deleted.
+- **When the scanner is down**, mail from outside waits at the sender's server (451, retried), uploads are refused with words, and holders of `mail.manage` are told once it has been down 10 minutes.
+- **Organization, Mail, "Virus scanning"** shows whether the scanner answers, its signature version and date, and how many items it blocked in the last 30 days, by where they came from.
+- Mail already in mailboxes and files already stored are not scanned again (owner decision 5 of 30 December, and decision 3 of 31 December for files).
+
+### Design
+
+#### The scanner
+
+- One container, `clamav`, from `clamav/clamav:1.4.7_base@sha256:6a9f4d117ac4a9714276effa0ef72e9569c70960c3c97a290d891832f02685c7` (V-1, V-2), pinned like every other image in `docker-compose.prod.yml`; it runs `clamd`, `freshclam` and `clamav-milter` (`CLAMAV_NO_MILTERD=false`).
+  - 1.4 rather than 1.5: 1.4 is the LTS line with fixes until August 2027 (V-1), and the monthly bump that moves Stalwart (owner decision 4 of 20 December) moves ClamAV to the newest 1.4 patch in the same PR.
+  - `_base` rather than the preloaded tag: production's signatures come from the volume `clamav-db` at `/var/lib/clamav`, filled once by `freshclam` at the first start and updated by it after (V-2), and the test setup mounts its own one-line database instead; a preloaded image would carry 110 MB of stale signatures nobody uses.
+- Its own compose profile, `clamav`, separate from `mail`, because it also scans chat and Drive on a server that never turns Mail on; production sets `COMPOSE_PROFILES=mail,clamav` once it is on t3.large (owner decision 4 of 30 December).
+- Its own network, `clamav`, shared only with `app`, the worker service and `stalwart`, and no published port, because `clamd`'s TCP socket has no authentication and accepts `SHUTDOWN` and `RELOAD` from anybody who reaches it (V-7).
+- Memory limit 3 GiB, which is the official minimum (V-3), with a 1.5 GiB reservation:
+  - `ConcurrentDatabaseReload no`, so a reload never holds two databases at once (V-3); scans wait during it instead, see "Timeouts".
+  - `freshclam`'s `TestDatabases` stays yes, because a broken download that `clamd` cannot load would otherwise leave it without signatures; its test load is the reason the limit is 3 GiB and not 2 (V-4).
+- Configuration files of TeamUp's own, `scripts/clamav/clamd.conf`, `clamav-milter.conf` and `freshclam.conf`, given to the container as compose `configs` (as Stalwart's `config.json` is):
+  - `clamd.conf`: `TCPSocket 3310`, `StreamMaxLength 260M`, `MaxFileSize 260M`, `MaxScanSize 1024M`, `MaxRecursion 17`, `MaxFiles 10000`, `MaxScanTime 120000`, `AlertExceedsMax no`, `AlertEncrypted no`, `AlertEncryptedArchive no`, `AlertEncryptedDoc no`, `ConcurrentDatabaseReload no`, `MaxThreads 4`, `ReadTimeout 180`.
+    `StreamMaxLength` is above both the 50,000,000 bytes of an import and the 256 MiB TeamUp scans of a file (see "Too large or encrypted"), so no stream TeamUp sends is cut short.
+  - `clamav-milter.conf`: `MilterSocket inet:7357`, `ClamdSocket tcp:127.0.0.1:3310`, `OnClean Accept`, `OnInfected Reject`, `OnFail Defer`, `RejectMsg "Message refused: it carries a virus (%v)."`, `AddHeader Replace`, `MaxFileSize 40M`, `ReadTimeout 180`.
+    `OnInfected` is changed from its default Quarantine (V-8), because TeamUp has no quarantine to show anybody; `MaxFileSize` is raised from its default 25M (V-8), which is below the engine's 36 MiB largest message (V-22) and would let a large message through unscanned.
+  - `freshclam.conf`: `Checks 4` (every 6 hours), the official mirror, `TestDatabases yes`; see owner decision 5 of 31 December.
+- `freshclam` from an AWS address may be rate limited (V-9); a 429 or a 403 shows on the admin card as "Signatures could not be updated since <date>", and signatures more than 3 days old alert like a stopped scanner (see "When the scanner is down").
+  A private mirror (`cvdupdate`, `PrivateMirror`) is the documented answer if it keeps happening, and is not built now.
+
+#### Which path is scanned where
+
+| Path | Scanned by | When | Infected | Scanner down |
+| --- | --- | --- | --- | --- |
+| Mail from outside (port 25) | `clamav-milter` through the engine's `MtaMilter` | DATA, before the engine answers | `550 5.7.1 Message refused: it carries a virus (<name>).` | `451 4.3.5`, the sender's server retries (owner decision 1 of 30 December) |
+| Mail apps sending (587, 465) | the same milter | DATA | the same 550, which the app shows | 451 from the milter (V-13) or 4xx from `clamav-milter` (`OnFail Defer`, V-8) |
+| TeamUp's screens sending, TeamUp's own messages, stage 7's invitations | the same milter, through `EmailSubmission` (V-14, proven by AV-2) | at `EmailSubmission/set` | refused; the draft stays, with "Not sent: <attachment> carries a virus (<name>)." | refused; the draft stays, with "Not sent: TeamUp cannot check mail for viruses right now. Your message is in Drafts; try again in a few minutes." |
+| The composer's attachments (upload, from Drive) | Go, `INSTREAM`, while the bytes stream to the engine | as each is added | refused at once, naming the file and the virus | refused at once, with words |
+| Imports (stage 10) | Go, `INSTREAM` of the whole message | before `Upload` | skipped, listed with reason `infected` and the virus's name | the import pauses and continues by itself |
+| Chat, task, meeting and Drive files, Save to Drive, mail to chat | Go, `INSTREAM` read from the bucket | at the one finishing check every path already passes (V-18) | refused, bytes deleted, no row | refused with words, the bytes kept for a retry until the upload's usual sweep |
+| Avatars, the logo, call backgrounds and pictures | Go, `INSTREAM` of the body in memory | before anything is saved | refused | refused |
+| Exports (stage 10), call recordings, Drive zips | not scanned | | | |
+
+- Exports are built from mail already in the engine, recordings by the server itself, and Drive's zips from files already scanned; none is an upload.
+- Mail already in mailboxes is not scanned again, and neither is an export of it (owner decision 5 of 30 December); but an attachment of such mail copied into Drive or chat is a new file there and is scanned then, like any other.
+- The milter's `enable` is left at true, so it covers every listener and JMAP; the docs' example limits it to `listener == 'smtp'`, which would leave mail apps and TeamUp's screens unscanned against owner decision 3 of 30 December.
+- `Apply` writes the `MtaMilter` object (V-12) when `TEAMUP_CLAMAV_MILTER` is set (`clamav:7357` in production): `stages {"data": true}`, `tempFailOnError true`, `connectTimeout 10000`, `commandTimeout 30000`, `dataTimeout 180000`, and removes it when the setting is empty.
+
+#### Why Go scans imports and the composer itself
+
+- `Email/import` passes no milter (V-15, proven by AV-3), so stage 10's writer must scan before it writes; there is no other place.
+- The composer's attachments would be caught at sending by the milter, but then the person learns only that the whole message was refused; scanning as each file is added names the file at the moment they can do something about it.
+  The bytes already stream through Go (V-21), so Go tees them into `clamd` at the same time, adding no wait beyond the scan's own; a refused file's blob is left unreferenced in the engine, which drops it (proven by AV-4).
+- A forward or a reply that keeps an old message's attachments is not scanned again by Go; the milter catches it at sending.
+
+#### `internal/virusscan`
+
+A small package with no dependency on the rest of TeamUp:
+
+- `Scanner` is an interface, `Scan(ctx, r io.Reader, size int64) (Verdict, error)`, `Ping(ctx) error` and `Version(ctx) (Version, error)`; `Verdict` is `{Clean bool, Signature string}`; `Version` is `{Engine, Database string, Published time.Time}` read from `VERSION` (V-6).
+- `Clamd` is the real one: a TCP client to `TEAMUP_CLAMD_ADDR` speaking `zINSTREAM`, `zPING` and `zVERSION` (V-6), in 256 KiB chunks, one connection per scan, at most 4 scans at once from one process (a semaphore matching `MaxThreads`).
+- Errors are typed: `ErrUnavailable` (cannot connect, timeout, `INSTREAM size limit exceeded`, an answer it does not understand), so every caller treats "could not scan" the same way and never as clean.
+- `virusscantest` holds `Fake`, a scanner that answers clean, `FOUND <name>` for any stream containing the EICAR string, or `ErrUnavailable` on demand, with counts of what it was given, for unit tests that do not need a container; and `EICAR()`, which builds the test string at run time from two halves, so the literal string is never committed and no developer's own antivirus deletes a file of the repo.
+- With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers "not scanned", which is how a server without the `clamav` profile runs, and how it ran before stage 11.
+
+#### Timeouts
+
+- Connect within 5 seconds; then the scan may take up to 3 minutes, because with `ConcurrentDatabaseReload no` `clamd` holds new scans until a reload is done (V-3); a person uploading sees "Checking for viruses" on the file's row meanwhile.
+- The engine's `dataTimeout` and the milter's `ReadTimeout` are 3 minutes for the same reason; a remote SMTP server waits up to 10 minutes for the answer to DATA (RFC 5321, section 4.5.3.2.6), so a reload never turns into a refusal.
+- How long a reload actually takes on t3.large is measured at the first install; if it is longer than a minute, `Checks` is lowered rather than the timeouts raised.
+
+#### Files: after the bytes land, before anybody else can reach them
+
+- Every finishing path already calls one check after the bytes are in the bucket and before a row anybody else can see is written (V-18): Drive's `drive_uploads`, the multipart `multipart_uploads`, a meeting file's row before it is sent (`message_id` NULL) and a chat or task object before its `attachments` row are all states only the uploader can reach.
+  Stage 11 adds the scan to that check, renamed `files.Service.CheckStored` (content, then viruses), so no path can finish without it; Go reads the object from the bucket through the internal endpoint and streams it to `clamd`.
+- One gap is closed with it: `GenerateDownloadURL` now asks for a live `attachments` row for a `chat`, `tasks` or `exports` key, so an object that was never recorded, such as one whose scan is still running or was refused, cannot be downloaded by somebody who learns its key (V-19).
+- Clean: the row is written as today, with `scan` set to `clean`.
+- Infected: the bytes are deleted, no row is written, the upload record is dropped, and the caller gets 422 with "<file> carries a virus (<name>) and was not added." (`apperrors.CodeInfected`); the web shows it in the file's row and as a toast; a blocked item is counted (see "Data model").
+- Scanner unavailable: 503 with "TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes."; the bytes stay where they are for a retry of the same completion, and the existing sweeps (24 hours, or 7 days for a mail import's file) remove them if nobody retries (owner decision 2 of 31 December).
+- Pictures (V-20) are scanned from the body Go already holds, before they are decoded or saved.
+
+#### Too large or encrypted
+
+**Owner decision 1 of 31 December:** pass and mark.
+
+- A file over 256 MiB (`TEAMUP_VIRUS_SCAN_MAX_BYTES`) is not sent to `clamd`; it is kept with `scan` `too_large`, and the existing risky-download warning (PR #237) says "This file was too large to check for viruses." above its Download button.
+  ClamAV cannot scan past 2 GB at all (V-5), files may be 5 GiB (V-22), and a 2-vCPU server cannot spend minutes per upload; nearly every document, picture and installer people send is far below 256 MiB.
+- Mail never reaches that size: the engine's largest message is 36 MiB and an import's 50,000,000 bytes (V-22), both inside every limit above.
+- Encrypted archives and documents, and content past `clamd`'s inner limits (`MaxScanSize`, `MaxRecursion`, `MaxFiles`), are passed as `clamd` scans what it can see; `AlertEncrypted*` and `AlertExceedsMax` stay no.
+  **This differs from the agreed direction:** they cannot be marked for mail, because `clamd`'s `Alert*` settings are one setting for every client, and with them on `clamav-milter` would reject every encrypted .zip and every message past a limit as infected (`Heuristics.Encrypted.*`, `Heuristics.Limits.Exceeded.*`, V-5, V-8), with no way to accept and mark instead.
+  Marking them in mail needs Stalwart's MTA hooks (V-16) calling Go instead of `clamav-milter`, which then decides per result; that is the second choice under owner decision 1 of 31 December.
+- A file whose scan stopped at an inner limit is therefore stored as `clean`, as `clamd` answered; the mark is for what TeamUp itself did not send to the scanner.
+
+#### When the scanner is down
+
+- A monitor in the Go server (one instance at a time, under a Postgres advisory lock) sends `PING` and `VERSION` to `clamd` and opens the milter's port every 30 seconds, and every scan that answers `ErrUnavailable` also counts; it keeps `virus_scanner_state`.
+- Down for 10 minutes: every holder of `mail.manage` (as `mailsetup`'s `mailAdmins` finds them, which includes roles with `*`) gets one notification, "Virus scanning has stopped", body "Mail from outside is waiting at the senders' servers and uploads are refused until it answers again. Down since 14:05.", opening Organization, Mail (owner decision 1 of 30 December).
+  Once it answers again, one more, "Virus scanning is working again", so nobody wonders.
+  One outage notifies once, however long it lasts.
+- Signatures more than 3 days old (from `VERSION`'s date) notify the same people once, "Virus signatures are out of date", because a scanner with old signatures passes new viruses while looking healthy.
+- Mail from outside waits at the sender's server, which retries for days (451 from the engine or 4xx from the milter, V-8, V-13); a short outage loses nothing and tells nobody outside.
+- Mail apps get a 4xx and say the message could not be sent; TeamUp's screens keep the draft and say so (table above).
+- Imports pause as "Paused: TeamUp cannot check mail for viruses right now; continues by itself.", tried again with the import's backoff, and never write a message unscanned.
+- Uploads are refused with words (owner decision 2 of 31 December).
+
+#### Mail on needs the scanner
+
+- "Turn on mailboxes" (stage 2) is disabled, with "Virus scanning must be working first." as its description, unless `TEAMUP_CLAMAV_MILTER` and `TEAMUP_CLAMD_ADDR` are set and the monitor last saw both answer.
+  So no organization's mail runs unscanned on a server that has the profile off, and the production server moves to t3.large before the scanner can be on (owner decision 4 of 30 December).
+- An organization that already has mailboxes on when the scanner later stops keeps them on; mail waits and the administrators are told, as above.
+- The `test.cognecto.com` trial is the owner's own, before any customer, so the owner may switch the requirement off there with `TEAMUP_MAIL_REQUIRE_SCANNER=false` until the server is resized; the setting does not exist on the setup screen, only in `.env`, and the card says "Virus scanning is off on this server." in red.
+
+#### Imports
+
+- The writer (stage 10, "How a message is written") scans the raw message before step 3's `Upload`, after its key shows it is not already in the mailbox, so a duplicate costs no scan.
+- Infected: not written, counted in `mail_imports.infected`, and listed in `mail_import_problems` with reason `infected` and the signature's name; the report says "Not copied: it carries a virus (<name>)."; the key is not recorded, so a later import of the same source finds it again and skips it again.
+- A Takeout or .mbox file is not scanned whole: each message in it is, as it is read, which also keeps a 50 GB file from ever reaching `clamd`.
+
+#### The admin card
+
+Organization, Mail, "Virus scanning" (`mail.manage`), also shown when Mail is off, since it covers chat and Drive:
+
+- State: "Working", "Not answering since 14:05", or "Off on this server"; the engine and signature version and the signatures' date, with "Signatures are 4 days old" in red past 3 days.
+- Blocked in the last 30 days, by where it came from: Mail from outside (`mail_in`), Mail sent (`mail_out` and `compose` together), Imports (`mail_import`), Chat and tasks (`chat` and `tasks` together), Meetings (`meeting`), Drive (`drive`), Pictures (`picture`); seven counts from the nine sources, each a count only, never a file name, a subject or a person.
+- Phone first, light and dark, as every screen.
+
+### Data model
+
+Migration `0096_virus_scanning` (the next free number on `mail` after 0095; a stage that merges first takes it and this one the next):
+
+```sql
+-- One row for the server: what the monitor last saw.
+CREATE TABLE virus_scanner_state (
+    id                 BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    checked_at         TIMESTAMPTZ,
+    answering          BOOLEAN NOT NULL DEFAULT FALSE,
+    milter_answering   BOOLEAN NOT NULL DEFAULT FALSE,
+    down_since         TIMESTAMPTZ,
+    told_down_at       TIMESTAMPTZ,          -- the 10-minute notice of this outage
+    engine_version     VARCHAR(40),
+    database_version   VARCHAR(40),
+    database_date      TIMESTAMPTZ,
+    told_stale_at      TIMESTAMPTZ
+);
+
+-- A count of what was blocked, never what it was: no name, subject or person.
+CREATE TABLE virus_blocks (
+    id          BIGSERIAL PRIMARY KEY,
+    org_id      UUID REFERENCES organizations(id) ON DELETE CASCADE,
+    source      VARCHAR(20) NOT NULL CHECK (source IN
+                ('mail_in', 'mail_out', 'mail_import', 'compose', 'chat', 'tasks', 'meeting', 'drive', 'picture')),
+    signature   VARCHAR(200) NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX virus_blocks_org_time ON virus_blocks (org_id, created_at);
+
+-- What the scanner said of a stored file. NULL is a file from before stage 11.
+ALTER TABLE attachments ADD COLUMN scan VARCHAR(10) CHECK (scan IN ('clean', 'too_large', 'off'));
+ALTER TABLE drive_items ADD COLUMN scan VARCHAR(10) CHECK (scan IN ('clean', 'too_large', 'off'));
+ALTER TABLE call_message_files ADD COLUMN scan VARCHAR(10) CHECK (scan IN ('clean', 'too_large', 'off'));
+
+ALTER TABLE mail_imports ADD COLUMN infected INT NOT NULL DEFAULT 0;
+ALTER TABLE mail_import_problems DROP CONSTRAINT mail_import_problems_reason_check;
+ALTER TABLE mail_import_problems ADD CONSTRAINT mail_import_problems_reason_check
+    CHECK (reason IN ('too_large', 'unreadable', 'refused', 'infected'));
+ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
+```
+
+- `virus_blocks` rows older than a year go in the daily sweep; the card reads 30 days.
+- `mail_in` and `mail_out` rows come from the engine's webhook event for a milter rejection, matched to the organization by the recipient's or the sender's domain (proven by AV-1; if the engine sends no such event, those two counts are left off the card, which says "Mail refused at the server is not counted").
+- `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off`, `too_large` and NULL alike, worded for each.
+- Rows from before stage 11 keep NULL and are not scanned (owner decision 5 of 30 December, extended to files; owner decision 3 of 31 December).
+
+### API
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/mail/virus-scanning` | `mail.manage` | `{state, since, engineVersion, databaseVersion, databaseDate, blocked: {mail_in, mail_out, mail_import, compose, chat, tasks, meeting, drive, picture}}` for the last 30 days |
+
+Every route that finishes an upload answers 422 with code `infected` and the sentence, or 503 with code `scanner_unavailable` and the sentence; the web shows each in place.
+The WebSocket gains nothing: the card is read when opened, and the alerts are notifications.
+
+### Not in stage 11
+
+- Scanning mail already in mailboxes, files already stored, or exports (owner decision 5 of 30 December, and decision 3 of 31 December for files).
+- A quarantine: infected mail is refused at SMTP and an infected file never stored, so nothing waits for an administrator to release it.
+- A private signature mirror; added only if `freshclam` keeps being refused from the server's address.
+- Third-party signature feeds (Sanesecurity and others), scanning of links in mail, and sandboxing of attachments.
+- Marks for encrypted or over-limit content inside mail (owner decision 1 of 31 December, second choice).
+
+### Acceptance criteria
+
+Facts (`internal/mailhost`, `internal/virusscan`, against the pinned engine and ClamAV):
+
+- AV-1 A message carrying the EICAR string sent to the engine on port 25 is refused at DATA with 550 naming the signature; a clean one is delivered with `clamav-milter`'s header; the webhook's event for the rejection is recorded (or its absence, which changes the counts as the data model says).
+- AV-2 The same message submitted over 465 and through JMAP `EmailSubmission/set` is refused; what `EmailSubmission/set` answers is recorded and turned into the sentence.
+- AV-3 The same message written with `Upload` and `Email/import` is taken, unscanned.
+- AV-4 With the milter's address pointing at a closed port, mail on port 25 is answered `451 4.3.5`; a refused attachment's blob is gone from the engine afterwards; `clamd` started with only the test database answers `PONG`, a `VERSION` TeamUp parses, and `FOUND` for EICAR in a plain file, a .zip and a base64 attachment.
+
+Backend:
+
+- AV-5 `virusscan.Clamd` streams `INSTREAM` in chunks and reads `OK` and `FOUND <name>`; `PING`, `VERSION`; a closed port, a timeout, `INSTREAM size limit exceeded` and a garbled answer are each `ErrUnavailable`, never clean; no more than 4 scans run at once.
+- AV-6 `Apply` writes the `MtaMilter` object with the settings above when `TEAMUP_CLAMAV_MILTER` is set and removes it when it is empty; the milter's `enable` is true.
+- AV-7 A chat or task file carrying EICAR, through the single upload and through multipart, is refused with the sentence naming it and the virus, its object is gone from MinIO, no row is written, and one `virus_blocks` row has the source and signature only; a clean one is recorded with `scan` `clean`.
+- AV-8 A Drive upload, simple and multipart, a meeting file at send, Save to Drive from mail and a mail attachment shared to chat are each refused the same way when they carry EICAR.
+- AV-9 An avatar, a logo, a call background and a call picture carrying EICAR are refused and nothing is saved.
+- AV-10 A key that was uploaded but never recorded cannot be downloaded through `/files/download-url`, by its uploader or anybody else, while recorded files, forwarded files and removed files behave as before.
+- AV-11 With the scanner unavailable, every finishing path answers 503 with the sentence and keeps the bytes; the same completion retried once the scanner answers finishes.
+- AV-12 A file over `TEAMUP_VIRUS_SCAN_MAX_BYTES` is stored with `scan` `too_large` without being sent to the scanner; with the scanner off, files are stored with `scan` `off`.
+- AV-13 The composer refuses an attachment carrying EICAR, uploaded or from Drive, naming the file and the virus; a forward keeping an infected attachment is refused at sending and stays a draft with the sentence; with the milter unreachable, sending is refused and the draft kept.
+- AV-14 An import of a source with an infected message among clean ones writes the clean ones, counts `infected` 1 and lists it with reason `infected` and the signature; with the scanner unavailable the import pauses with the sentence and finishes once it answers, writing nothing unscanned.
+- AV-15 The monitor notifies every holder of `mail.manage` once after 10 minutes down (not at 9), once when it answers again, and once when signatures are more than 3 days old; a second instance sends nothing twice.
+- AV-16 "Turn on mailboxes" is refused while the scanner is not configured or not answering, unless `TEAMUP_MAIL_REQUIRE_SCANNER=false`.
+- AV-17 `GET /api/mail/virus-scanning` answers the state, versions, date and counts to `mail.manage`, 403 to anybody else, and holds no file name, subject or person.
+- AV-18 Files and mail stored before stage 11 are not scanned: no scan runs on reading, downloading, forwarding or exporting them, and their `scan` stays NULL.
+
+UI (`meetings.y-virus-scan.spec.ts`):
+
+- AV-19 A file carrying EICAR dropped into a chat and into Drive shows "<file> carries a virus (<name>) and was not added." in place, and nothing is posted or listed.
+- AV-20 An attachment carrying EICAR added in the composer is refused with the sentence, and the message can still be sent without it.
+- AV-21 The admin card shows Working, the versions and the date, and the counts rising after AV-19 and AV-20; phone and dark screenshots.
+- AV-22 A file stored with `scan` `too_large` shows "This file was too large to check for viruses." above Download.
+
+### Owner decisions on virus scanning (30 December 2026)
+
+1. **Scanner down.** Decided: mail from outside waits (the engine answers 451 and the sending server retries); holders of `mail.manage` are told once it has been down 10 minutes.
+2. **One scanner for everything.** Decided: the same scanner scans chat files, meeting files and Drive uploads; an infected upload is refused with a clear message naming the virus.
+   Covered here, from the code (V-18, V-20): chat and task attachments (single and multipart), meeting files, Drive (simple and multipart), Save to Drive from mail, mail attachments shared to chat, avatars, the logo, call backgrounds and call pictures; not covered, as they are not uploads: call recordings, stage 10's exports and Drive's zips.
+3. **Outgoing mail.** Decided: scanned too, from mail apps over 587 and 465 and from TeamUp's own screens.
+4. **Server size.** Decided: production moves from t3.medium (4 GB) to t3.large (8 GB) before any customer turns Mail on, at the owner's go at the time.
+5. **What is not scanned again.** Decided: mail already in mailboxes is not re-scanned; only new mail and new imports are.
+
+### Owner decisions (31 December 2026)
+
+The owner accepted every recommendation as written on 31 December 2026; each is now a decision of the owner, cited in this section as "owner decision N of 31 December".
+
+1. **Encrypted and over-limit content.** Decided: pass; mark only files over 256 MiB (and files stored while the scanner is off), with the risky-download warning; encrypted content passes unmarked, because `clamav-milter` cannot accept and mark it (see "Too large or encrypted").
+   Second choice: replace `clamav-milter` with Stalwart's MTA hooks calling Go, which can mark encrypted mail with a header and the screens a warning, at the price of inbound mail depending on the TeamUp server being up (a deploy would 451 mail for its seconds) and the whole message travelling as JSON to Go.
+   Third choice: block encrypted archives and documents outright (`AlertEncrypted* yes`), which stops some malware and some honest password-protected files.
+2. **Uploads while the scanner is down.** Decided: refuse with words, as the table says, so nothing unscanned is ever stored once scanning is on.
+   The other choice is to store the file as `off` and let it be downloaded with the warning; it keeps people working through an outage but lets a virus in while it lasts.
+3. **Files already stored.** Decided: not scanned, as mail is not (owner decision 5 of 30 December), because a full pass over the bucket would compete with calls on 2 vCPUs for hours and the files were already shared.
+   A one-off background pass can be added later if the owner wants it.
+4. **The scan limit for files.** Decided: 256 MiB (`TEAMUP_VIRUS_SCAN_MAX_BYTES`), larger files stored and marked.
+5. **How often signatures are fetched.** Decided: every 6 hours (`Checks 4`), because each new database blocks scans while `clamd` reloads it (V-3) and an AWS address risks rate limiting (V-9); ClamAV's default is every 2 hours.
+6. **Infected mail from outside.** Decided: refused at SMTP with the virus's name, so the sender hears of it and the recipient never does; the other choice, accepting it into a quarantine an administrator can release, needs a quarantine and screens this stage does not build.
+7. **The trial before the resize.** Decided: the `test.cognecto.com` trial may run with `TEAMUP_MAIL_REQUIRE_SCANNER=false` until the server is t3.large, as owner decision 3 of 20 December already allows; every customer needs the scanner.
+
+### What the owner must approve or set up
+
+- The resize to t3.large (owner decision 4 of 30 December), and then `COMPOSE_PROFILES=mail,clamav`, `TEAMUP_CLAMD_ADDR=clamav:3310` and `TEAMUP_CLAMAV_MILTER=clamav:7357` in `.env`.
+
+### How the tests run ClamAV
+
+- No test downloads the real signatures: they are about 110 MB (V-10), CI runners share cloud addresses that `freshclam`'s mirror rate limits (V-9), and the tests need only one signature.
+- `scripts/clamav/test-db/teamup-test.ndb` holds one body signature, `TeamUp.Test.EICAR`, matching the EICAR string (an `.ndb`, since hash signatures are not for text, V-11); AV-4 proves `clamd` loads it alone and finds the string in a file, a .zip and a message.
+- **Locally**: `scripts/test-services.sh up` starts `<prefix>-clamav` from the same pinned image with `CLAMAV_NO_FRESHCLAMD=true`, `CLAMAV_NO_MILTERD=false`, the test database mounted read-only at `/var/lib/clamav` and the production configuration files with only `DatabaseDirectory` changed, on the Stalwart network, with `clamd` published on `+78` and the milter on `+79`; `scripts/stalwart/test-engine.sh` gives the test engine the milter at `<prefix>-clamav:7357`.
+- **CI**: the Go job's step "Start the mail engine and Mailpit" starts the ClamAV container first, on `mailnet`, waits for `PONG`, and passes the milter's address to `test-engine.sh`; the job's `env:` gains `TEAMUP_TEST_CLAMD` (the published `clamd` port); the browser-test job uses `scripts/test-services.sh up`, as now.
+  `clamd` with one signature loads in a second or two and uses tens of MB, so neither job waits or needs a larger runner.
+- A test that needs `clamd` calls `virusscantest.Clamd(t)`, which skips when `TEAMUP_TEST_CLAMD` is unset (and CI's guard turns that into a failure); tests that only need a verdict use `virusscantest.Fake`.
+- Server-wide engine settings (the milter's address, for AV-4's closed port) are changed only inside `mailtest.WithServerSettings`, as every other one.
+
+### Size and order of work
+
+Size M (about 1,200 lines of production code, tests not counted), in four PRs into `mail`, each test-first and passing `make check`:
+
+1. **11a, the scanner**: the container, its configuration, the test database, test services and CI, `internal/virusscan` with `Fake`, the fact tests AV-1 to AV-4 and AV-5, migration 0096 (S).
+2. **11b, mail**: `Apply`'s milter (AV-6), the composer and sending (AV-13, AV-20), imports (AV-14), "Turn on mailboxes" (AV-16) (S).
+3. **11c, files**: `CheckStored` on every path, the download guard, pictures, the `scan` mark and its warning (AV-7 to AV-12, AV-18, AV-19, AV-22) (M).
+4. **11d, watching it**: the monitor, the alerts, the counts and the admin card (AV-15, AV-17, AV-21) (S).
+
+11a comes first; 11b and 11c can then be built in parallel; 11d needs the counts both write.
 
 ---
 
@@ -2231,6 +2558,7 @@ Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over
 | 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0086 | M | 3 (5 for read-only views) |
 | 9 | Signing in with the work address, the personal email as the recovery email, notices, the Add member work address | 0087 | M | 2 |
 | 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | next free (after 0088) | L | 2 (3 for Other folders, 8 for admin export) |
+| 11 | Virus scanning with ClamAV: the container, `clamav-milter` for SMTP and JMAP sending, Go's scan of imports, the composer, chat, meeting, Drive and picture uploads, the alert, the admin card | 0096 | M | 4 (10 for imports) |
 
 Why this order:
 
@@ -2242,6 +2570,7 @@ Why this order:
 - Stages 6 and 7 are the reasons Mail is inside TeamUp rather than beside it, and need the screens; they can be built in parallel once 4 is merged.
 - Stage 8 last, because until it ships nobody can read another person's mail at all, which is the safe default, and leavers' mail is kept.
 - Stage 10 after the others, because bringing old mail in is only worth it once people can live in TeamUp Mail, and its admin export is stage 8's power carried further; it is needed before cognecto.com moves (Rollout, step 4).
+- Stage 11 last, because it needs the 8 GB server and every path it scans (the composer of stage 4, the imports of stage 10) to exist; it is required before any customer turns mailboxes on.
 
 ## Rollout
 
@@ -2280,9 +2609,11 @@ The code ships with Mail off, so every stage can merge and deploy before any of 
    Docker's published ports bypass ufw, so the security group is the real gate.
 4. **A relay, if port 25 stays blocked**: Amazon SES in ap-south-1 (an account, `test.cognecto.com` verified there, SMTP credentials, and a production-access request, since SES starts in a sandbox that sends only to verified addresses) or Postmark (an account and a server token).
    Inbound mail never goes through the relay, and AWS does not block inbound port 25.
-5. **Server size**: none needed for stages 1 to 8 without ClamAV.
+5. **Server size**: none needed for stages 1 to 10 without ClamAV.
    Stalwart runs with a 768 MB limit and its caches set to fit (S-16), inside the about 2.4 GB free; the trial's few mailboxes use far less.
-   ClamAV needs 1.2 to 1.5 GB more, which does not fit beside calls with no swap; ClamAV waits until after the trial (owner decision 3), and then the server moves from t3.medium (4 GB) to t3.large (8 GB, about double the price).
+   ClamAV needs at least 1.2 GiB to hold its signatures and up to 2.4 GiB while it loads new ones; ClamAV's own guidance is 3 GiB minimum and 4 GiB preferred for its container (section 11, V-3), which does not fit beside calls with no swap.
+   Stage 11 sets the container's limit to 3 GiB with `ConcurrentDatabaseReload no`.
+   **Owner decision 4 of 30 December 2026:** production moves from t3.medium (4 GB) to t3.large (8 GB, about double the price) before any customer turns Mail on, at the owner's go at the time; the `clamav` compose profile is switched on after the resize.
 6. **The certificate for `mail.cognecto.com`**: certbot issues it next to `teamup.cognecto.com` (`docs/DEPLOYMENT.md`, step 6), and its renewal hook also copies it to where Stalwart reads it and asks Stalwart to reload.
 7. **DNS records in Wix**: the A record `mail.cognecto.com`, and the five trial records listed under Rollout; the setup screen shows the exact values with a live check for each.
    A 2048-bit RSA DKIM key is longer than 255 characters, so it is entered as one value Wix splits; the DKIM check reads it back, so a wrong split shows red rather than failing quietly.
@@ -2340,6 +2671,7 @@ Decisions 6 and 7 were given with stage 2.
 1. The trial runs on `test.cognecto.com`; cognecto.com's MX stays on Google until the trial has proved itself, and moving it is adding a second domain and switching its MX (see Rollout).
 2. The owner approved this spec, and with it these points from "Decided here": the daily cap is for the organization, not per person (6); a full mailbox refuses new mail (4); on a phone Mail replaces Settings in the bottom bar (8); TeamUp keeps no copy of mail, so ADR 0005 is accepted (2).
 3. ClamAV is not part of the trial: the `test.cognecto.com` trial runs with the attachment rules every stage has, ClamAV comes later through `clamav-milter` as its own small stage, and it is required before any customer turns mailboxes on, on a server with 8 GB.
+   That stage is stage 11 (section 11), specified on 30 December 2026 with the owner's decisions 1 to 5 of that day: mail from outside waits while the scanner is down, the same scanner scans chat, meeting and Drive uploads, outgoing mail is scanned too, the server moves to t3.large before any customer turns Mail on, and mail already in mailboxes is not scanned again.
 4. Stalwart is pinned to one minor version and moved to the newest minor in a monthly PR that runs the whole mail suite (S-1, S-19).
    The engine choice (ADR 0002) is reopened only if a release breaks TeamUp twice.
 5. The trial is the owner plus two or three volunteers, each using a mail app and the TeamUp screens, for at least two weeks before cognecto.com moves (from owner decision 7, for all the stages together rather than per stage).
@@ -2351,3 +2683,5 @@ Decisions 6 and 7 were given with stage 2.
 None remain: the owner settled the last two on 20 December 2026 (owner decisions 4 and 5).
 
 Stage 10's fifteen decisions were settled by the owner on 27 December 2026, each as recommended (section 10, "Owner decisions (27 December 2026)"), and two more on 30 December 2026 ("Owner decisions (30 December 2026)"); none remain open.
+
+Stage 11's seven questions were settled by the owner on 31 December 2026, each as recommended (section 11, "Owner decisions (31 December 2026)"); none remain open.
