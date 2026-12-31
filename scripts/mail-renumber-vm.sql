@@ -1,38 +1,49 @@
--- RECOVERY, if the renumbered build was deployed before this ran: its
--- migrate step, at version 96, tried the new 0097_mail_import_connections,
--- whose table the old 0093 had made already, failed, and left the database
--- dirty at version 97 with nothing of 0097 applied. Then either run
---   teamup migrate force 96
--- and this script, or run this script alone: it also accepts version 97
--- dirty when mail_import_connections is there, and puts it back to 96 clean
--- first, inside the same transaction. Then deploy (or run migrate up) again.
---
 -- Moves a database that ran mail's OLD migration numbers onto the renumbered
 -- ones. Only for a server that ran the long-lived mail branch before
--- 31 December 2026 (the test VM): there golang-migrate's schema_migrations
--- says version 96, which was 0096_virus_scanning, and main's 0080 to 0084
--- were never applied, because mail had used those numbers for its own.
+-- 31 December 2026 (the test VM). There main's 0080 to 0084 were never
+-- applied, because mail had used those numbers for its own.
 --
--- After the renumbering, mail's sixteen migrations are 0085 to 0100 under the
--- same names (0080_mail_domains is 0085_mail_domains, ..., 0096_virus_scanning
--- is 0100_virus_scanning; .scratch/mail/spec.md, "Stages"). Such a database
--- already has every one of them, so all it lacks is main's five. This applies
--- their up migrations exactly as main ships them, then records version 100,
--- so `teamup migrate up` has nothing left to do and every later migration
--- applies as usual.
+-- The renumbering (.scratch/mail/spec.md, "Stages"): mail's migrations keep
+-- their names and order and follow main's 0084.
 --
--- Run it once, by hand, before deploying the renumbered build, with the app
--- stopped (or nobody using it), for example:
+--   old 0080_mail_domains ... 0091_mail_import_gmail_window  ->  new 0085 ... 0096
+--   old 0093_mail_import_connections ... 0096_virus_scanning ->  new 0097 ... 0100
+--   old 0097_attachments_thumbnail_key (stage 11d)           ->  new 0101
+--
+-- Before, schema_migrations (golang-migrate: one row, version and dirty) is
+-- one of these, and nothing of main's 0080 to 0084 is there:
+--
+--   96 clean   mail's old numbers up to 0096_virus_scanning;
+--   97 clean   the same and stage 11d's old 0097_attachments_thumbnail_key;
+--   97 dirty   old 96, then the renumbered build's migrate step ran first and
+--              stopped on the new 0097_mail_import_connections, whose table
+--              the old 0093 made already (nothing of it was applied);
+--   98 dirty   old 97, then the renumbered build's migrate step ran first and
+--              stopped on the new 0098_mail_export, whose table the old 0094
+--              made already (nothing of it was applied).
+--
+-- After, it is at 100 clean: main's 0080 to 0084 applied here, as main ships
+-- them, and mail's new 0085 to 0100, which the database already has under
+-- their old numbers. Then `teamup migrate up` (the next deploy does it)
+-- applies 0101_attachments_thumbnail_key, whose CREATE INDEX IF NOT EXISTS
+-- changes nothing where the old 0097 made the index already, and the
+-- database is at 101 clean with nothing left over.
+--
+-- Run it once, by hand, with the app stopped (or nobody using it), before
+-- the renumbered build is deployed, or after, if that build was deployed
+-- first and left the database dirty as above, for example:
 --
 --   docker compose exec -T postgres \
 --     psql -U teamup -d teamup -v ON_ERROR_STOP=1 -f - < scripts/mail-renumber-vm.sql
 --
--- It is one transaction: it refuses (and changes nothing) unless the database
--- is at version 96 and clean (or 97 and dirty, as above), so running it
--- twice, or on a server that never ran mail's old numbers (production is at
--- 84 or below), does nothing.
--- None of the five uses CREATE INDEX CONCURRENTLY, so all of it fits in the
--- one transaction; on the test VM's small tables the indexes build in seconds.
+-- then deploy (or run `teamup migrate up`). Forcing by hand (`teamup migrate
+-- force 96` or `force 97`) is never needed first, but does no harm.
+--
+-- It is one transaction, and it refuses (and changes nothing) for any other
+-- state: running it twice, or on a server that never ran mail's old numbers
+-- (production is at 84 or below), does nothing. None of the five uses CREATE
+-- INDEX CONCURRENTLY, so all of it fits in the one transaction; on the test
+-- VM's small tables the indexes build in seconds.
 --
 -- Never run it on production or on any database migrated from main alone.
 
@@ -42,23 +53,21 @@ DO $$
 DECLARE
     v BIGINT;
     d BOOLEAN;
+    thumbnails BOOLEAN := to_regclass('public.attachments_thumbnail_key') IS NOT NULL;
 BEGIN
     SELECT version, dirty INTO v, d FROM schema_migrations;
-    -- The renumbered build's migrate step ran first and stopped on the new
-    -- 0097, whose table (mail_import_connections, the old 0093) is there
-    -- already: nothing of it was applied, so this is the old 96.
-    IF v = 97 AND d AND to_regclass('public.mail_import_connections') IS NOT NULL THEN
-        UPDATE schema_migrations SET version = 96, dirty = false;
-        v := 96;
-        d := false;
+    -- Mail's old 0096 made virus_blocks, and main's 0083 makes task_views: the
+    -- database this is for has the first and not the second.
+    IF to_regclass('public.virus_blocks') IS NULL OR to_regclass('public.task_views') IS NOT NULL THEN
+        RAISE EXCEPTION 'version % (dirty %): not a database that ran mail''s old numbers and none of main''s 0080 to 0084, or one moved already', v, d;
     END IF;
-    IF v IS DISTINCT FROM 96 OR d IS DISTINCT FROM false THEN
-        RAISE EXCEPTION 'schema_migrations is at version % (dirty %), not 96 and clean: this database did not run mail''s old numbers, or was moved already', v, d;
-    END IF;
-    -- Mail's old 0096 made virus_blocks; a database without it is not the one
-    -- this is for.
-    IF to_regclass('public.virus_blocks') IS NULL THEN
-        RAISE EXCEPTION 'version 96 but no virus_blocks table: not a database that ran mail''s 0096_virus_scanning';
+    IF NOT (
+        (v = 96 AND NOT d)
+        OR (v = 97 AND NOT d AND thumbnails)
+        OR (v = 97 AND d AND NOT thumbnails AND to_regclass('public.mail_import_connections') IS NOT NULL)
+        OR (v = 98 AND d AND thumbnails AND to_regclass('public.mail_exports') IS NOT NULL)
+    ) THEN
+        RAISE EXCEPTION 'schema_migrations is at version % (dirty %), not one of 96 clean, 97 clean, 97 dirty or 98 dirty from mail''s old numbers', v, d;
     END IF;
 END
 $$;
@@ -229,8 +238,8 @@ CREATE INDEX IF NOT EXISTS idx_tasks_key_trgm
     WITH (fastupdate = off) WHERE deleted_at IS NULL;
 
 -- ============================================================================
--- Mail's sixteen migrations, already applied under their old numbers, are
--- 0085 to 0100 now; the last of them is the version the database is at.
+-- Mail's migrations, already applied under their old numbers, are 0085 to
+-- 0100 now. 0101 is left to `teamup migrate up`.
 -- ============================================================================
 
 UPDATE schema_migrations SET version = 100, dirty = false;
