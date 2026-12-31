@@ -286,11 +286,13 @@ services:
     configs:
       - source: stalwart-config
         target: /etc/stalwart/config.json
-    # The compose network for Postgres, the app and the bucket, and mail-dns,
-    # where the engine asks unbound (below) for every DNS answer.
+    # The compose network for Postgres, the app and the bucket, mail-dns,
+    # where the engine asks unbound (below) for every DNS answer, and clamav,
+    # where it reaches the virus scanner's milter.
     networks:
       default:
       mail-dns:
+      clamav:
     volumes:
       - stalwart-data:/var/lib/stalwart
       # The mail host's certificate, which certbot's renewal hook copies here
@@ -356,6 +358,66 @@ services:
           pids: 64
         reservations:
           memory: 32M
+
+  # The virus scanner (.scratch/mail/spec.md, section 11): clamd, which the
+  # app asks about every upload, and clamav-milter, which the mail engine
+  # puts in front of every message at DATA. In its own compose profile,
+  # "clamav", apart from "mail", because it scans chat and Drive on a server
+  # that never turns mail on; a plain `docker compose up -d` (and so `make
+  # deploy`) never starts it. It needs 3 GiB, the official minimum, so it
+  # waits for the server's move to t3.large (owner decision 4 of 30 December
+  # 2026); then COMPOSE_PROFILES=mail,clamav, TEAMUP_CLAMD_ADDR=clamav:3310
+  # and TEAMUP_CLAMAV_MILTER=clamav:7357 in .env.
+  #
+  # Only the app and the engine reach it, on the network clamav, and nothing
+  # is published: clamd's socket has no authentication and takes SHUTDOWN
+  # from anybody who reaches it. The network is not internal, because
+  # freshclam fetches signatures from database.clamav.net.
+  #
+  # The _base image has no signatures; the image's start script fills the
+  # volume clamav-db once, at the first start (about 110 MB), and freshclam
+  # updates it after. That start script passes --checks from FRESHCLAM_CHECKS
+  # (its default 1), which overrides Checks in freshclam.conf, so both say 4:
+  # every 6 hours (owner decision 5 of 31 December 2026).
+  clamav:
+    image: clamav/clamav:1.4.7_base@sha256:6a9f4d117ac4a9714276effa0ef72e9569c70960c3c97a290d891832f02685c7
+    profiles: ["clamav"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CLAMAV_NO_MILTERD: "false"
+      FRESHCLAM_CHECKS: "4"
+    configs:
+      - source: clamd-conf
+        target: /etc/clamav/clamd.conf
+      - source: clamav-milter-conf
+        target: /etc/clamav/clamav-milter.conf
+      - source: freshclam-conf
+        target: /etc/clamav/freshclam.conf
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks:
+      - clamav
+    healthcheck:
+      # The image's own check: clamd answers PONG on 3310. The first start
+      # downloads and loads the whole database first.
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          # "Minimum: 3 GiB": about 1.2 GiB to hold the signatures, and
+          # freshclam's test load of a new database beside them.
+          # ConcurrentDatabaseReload no keeps clamd from holding a second.
+          memory: 3G
+          pids: 256
+        reservations:
+          cpus: '0.25'
+          memory: 1536M
 
   # Applies pending migrations and exits. The server does not migrate on its
   # own, and on an empty database it exits at once, so it waits for this.
@@ -489,6 +551,14 @@ services:
       TEAMUP_MAIL_BLOB_URL: ${MAIL_BLOB_URL:-http://minio:9000}
       TEAMUP_MAIL_BLOB_BUCKET: ${FILES_BUCKET:-teamup-files}
       TEAMUP_MAIL_BLOB_REGION: ${FILES_REGION:-us-east-1}
+      # The virus scanner (the clamav service above), empty until .env names
+      # it: clamd, which scans uploads, and the milter the engine is given.
+      TEAMUP_CLAMD_ADDR: ${TEAMUP_CLAMD_ADDR:-}
+      TEAMUP_CLAMAV_MILTER: ${TEAMUP_CLAMAV_MILTER:-}
+    # The compose network, and clamav, where the virus scanner is.
+    networks:
+      default:
+      clamav:
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -566,6 +636,8 @@ networks:
     ipam:
       config:
         - subnet: ${MAIL_DNS_SUBNET:-10.53.53.48/29}
+  # The virus scanner's, shared with the app and the engine alone.
+  clamav:
 
 volumes:
   postgres-data:
@@ -573,6 +645,9 @@ volumes:
   minio-data:
   egress-tmp:
   stalwart-data:
+  # The virus scanner's signatures, kept so a new container does not fetch
+  # them all again.
+  clamav-db:
 
 # Put into the container by Compose from .env when it creates it, so the
 # password still lives in .env alone. A password made as docs/DEPLOYMENT.md
@@ -594,6 +669,14 @@ configs:
       server:
           msg-cache-size: 16m
           rrset-cache-size: 32m
+  # The virus scanner's configuration, TeamUp's own (scripts/clamav), which
+  # the tests run as well.
+  clamd-conf:
+    file: ./scripts/clamav/clamd.conf
+  clamav-milter-conf:
+    file: ./scripts/clamav/clamav-milter.conf
+  freshclam-conf:
+    file: ./scripts/clamav/freshclam.conf
   # Makes the engine's role and database when missing, and keeps the role out
   # of TeamUp's own database. Safe to run on every start.
   stalwart-db:
