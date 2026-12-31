@@ -324,3 +324,28 @@ func TestTaskDateIsInTheMakersTimeZone(t *testing.T) {
 		t.Errorf("the first line ends %q: %q", want, first)
 	}
 }
+
+// A task's description is Markdown, and a mail is plain text: the first line's
+// subject and the mail's words, when the form sends none, are escaped so they
+// show as the sender wrote them, and the sender's address still links.
+func TestTaskFromMailEscapesMarkdownInTheSubjectAndTheText(t *testing.T) {
+	w := newWorld(t)
+	w.withTogether()
+	tag := uuid.NewString()[:8]
+	subject := "*Urgent* fix_this | now " + tag
+	e := w.deliver(w.asha, "with-attachment.eml", mailtest.EML{Subject: subject, MessageID: "<" + uuid.NewString() + "@outside.test>"})
+
+	task := w.makeTask(w.asha, e.ID, TaskBody{})
+	first, rest, _ := strings.Cut(task.Description, "\n")
+	want := `From mail: \*Urgent\* fix\_this \| now ` + tag + ", sent by Carol Mendes carol@client.test on "
+	if !strings.HasPrefix(first, want) {
+		t.Errorf("the first line is escaped: %q, want it to start %q", first, want)
+	}
+	if !strings.Contains(rest, "The site report is attached as a PDF.") {
+		t.Errorf("the mail's words are below it: %q", task.Description)
+	}
+	// The title is not Markdown, and stays the subject as it was.
+	if task.Title != subject {
+		t.Errorf("the title: %q, want %q", task.Title, subject)
+	}
+}
