@@ -2191,12 +2191,20 @@ Found by the fact tests and while building 11a (31 December 2026), against `clam
 - Mail already in mailboxes is not scanned again, and neither is an export of it (owner decision 5 of 30 December); but an attachment of such mail copied into Drive or chat is a new file there and is scanned then, like any other.
 - The milter's `enable` is left at true, so it covers every listener and JMAP; the docs' example limits it to `listener == 'smtp'`, which would leave mail apps and TeamUp's screens unscanned against owner decision 3 of 30 December.
 - `Apply` writes the `MtaMilter` object (V-12) when `TEAMUP_CLAMAV_MILTER` is set (`clamav:7357` in production): `stages {"data": true}`, `tempFailOnError true`, `connectTimeout 10000`, `commandTimeout 30000`, `dataTimeout 180000`, and removes it when the setting is empty.
+  **Built in 11b:** Apply keeps the one milter at the declared host and port, patching what differs, and removes every other `x:MtaMilter`; with the setting empty it removes them all, so a milter made by hand does not survive an Apply (every 10 minutes).
+  `enable` reads back as `{"match": {}, "else": "true"}`.
+- **Built in 11b, sending:** `EmailSubmission/set`'s `forbiddenToSend` is read by its description: `Server rejected DATA: 550 5.7.1 Message refused: it carries a virus (<name>).` is 422 `INFECTED` with "Not sent: <attachment> carries a virus (<name>)."; `Server rejected DATA: 451 4.3.5` is 503 `SCANNER_UNAVAILABLE` with "Not sent: TeamUp cannot check mail for viruses right now. ..." (proven by AV-13, which settles V-27's "seen by hand").
+  The milter does not say which attachment: the only one is named; with several, Go scans each of the draft's attachments then to find it, and says "an attachment" when it cannot tell.
+  Either way the draft stays, the copy made for sending is deleted, and the place under the daily cap is given back.
+  11b writes no `virus_blocks` row for a refused send: that is a `mail_out` the engine's webhook also reports, and 11d decides how `mail_out` is counted, so it is not counted twice.
 
 #### Why Go scans imports and the composer itself
 
 - `Email/import` passes no milter (V-15, proven by AV-3), so stage 10's writer must scan before it writes; there is no other place.
 - The composer's attachments would be caught at sending by the milter, but then the person learns only that the whole message was refused; scanning as each file is added names the file at the moment they can do something about it.
   The bytes already stream through Go (V-21), so Go tees them into `clamd` at the same time, adding no wait beyond the scan's own; a refused file's blob is left unreferenced in the engine, which drops it (proven by AV-4).
+  **Built in 11b:** not a tee. A tee would hold one of the 4 scan slots for as long as the person's upload takes, so Go copies each attachment to a local file first (`virusscan.Spool`, at most the organization's attachment limit), scans that, and only a clean file goes on to the engine; a refused file never reaches the engine at all, so no blob is left to wait out its hour (V-31).
+  Attach from Drive does the same with the Drive file's bytes, which is what catches a file stored in Drive before stage 11.
 - A forward or a reply that keeps an old message's attachments is not scanned again by Go; the milter catches it at sending.
 
 #### `internal/virusscan`
@@ -2267,12 +2275,16 @@ A small package with no dependency on the rest of TeamUp:
   So no organization's mail runs unscanned on a server that has the profile off, and the production server moves to t3.large before the scanner can be on (owner decision 4 of 30 December).
 - An organization that already has mailboxes on when the scanner later stops keeps them on; mail waits and the administrators are told, as above.
 - The `test.cognecto.com` trial is the owner's own, before any customer, so the owner may switch the requirement off there with `TEAMUP_MAIL_REQUIRE_SCANNER=false` until the server is resized; the setting does not exist on the setup screen, only in `.env`, and the card says "Virus scanning is off on this server." in red.
+- **Built in 11b:** `POST /api/mail/admin/mailboxes/turn-on` answers 409 with the sentence before anything else is checked (`mailsetup.ScannerNeeded`), and the needs list the card and the preview show ends with the sentence itself, which the card says as a sentence of its own after "Needs: ...".
+  "Last saw both answer" is `virus_scanner_state.answering` and `milter_answering`, both true; no row is "not seen", so until 11d's monitor writes the row a server with the requirement on cannot turn mailboxes on.
+  The browser tests' server runs with `TEAMUP_MAIL_REQUIRE_SCANNER=false` for that reason, and because the milter's address is the engine's (`<prefix>-clamav:7357`), which the server under test, on the machine itself, cannot open; 11d's monitor needs an address of the milter it can reach for its check.
 
 #### Imports
 
 - The writer (stage 10, "How a message is written") scans the raw message before step 3's `Upload`, after its key shows it is not already in the mailbox, so a duplicate costs no scan.
 - Infected: not written, counted in `mail_imports.infected`, and listed in `mail_import_problems` with reason `infected` and the signature's name; the report says "Not copied: it carries a virus (<name>)."; the key is not recorded, so a later import of the same source finds it again and skips it again.
 - A Takeout or .mbox file is not scanned whole: each message in it is, as it is read, which also keeps a 50 GB file from ever reaching `clamd`.
+- **Built in 11b:** each blocked message also writes a `virus_blocks` row, `mail_import`; while the scanner does not answer, the import is paused with the sentence and tried again with the import's backoff (30 seconds doubling to 30 minutes), never failed for it, and nobody is notified, since only the operator can act and the monitor tells them.
 
 #### The admin card
 
@@ -2339,6 +2351,7 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 | `GET /api/mail/virus-scanning` | `mail.manage` | `{state, since, engineVersion, databaseVersion, databaseDate, blocked: {mail_in, mail_out, mail_import, compose, chat, tasks, meeting, drive, picture}}` for the last 30 days |
 
 Every route that finishes an upload answers 422 with code `infected` and the sentence, or 503 with code `scanner_unavailable` and the sentence; the web shows each in place.
+**Built in 11b:** the codes are `apperrors.CodeInfected` (`"INFECTED"`) and `apperrors.CodeScannerUnavailable` (`"SCANNER_UNAVAILABLE"`), spelt like `FILE_MISMATCH`; `httpx.Error` sends `code`, `filename` and `signature` with them, and passes the 503's sentence through rather than the fallback it gives every other server error.
 The WebSocket gains nothing: the card is read when opened, and the alerts are notifications.
 
 ### Not in stage 11
