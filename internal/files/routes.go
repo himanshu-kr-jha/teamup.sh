@@ -24,7 +24,8 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/files/upload-url", h.GetUploadURL)
 	rg.GET("/files/limits", h.UploadLimits)
 	rg.GET("/files/download-url", h.GetDownloadURL)
-	rg.POST("/files/record", h.RecordAttachment)
+	// Finishing an upload scans it, which may outlast the usual 30 seconds.
+	rg.POST("/files/record", httpx.LongWrite(httpx.ScanDeadline), h.RecordAttachment)
 	rg.GET("/files", h.ListAttachments)
 	rg.DELETE("/files/:id", h.DiscardUpload)
 	rg.POST("/files/:id/remove", h.RemoveSentFile)
@@ -40,7 +41,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.GET("/files/multipart", h.ListResumableUploads)
 	rg.GET("/files/multipart/:id", auth.CarrySession, h.MultipartStatus)
 	rg.POST("/files/multipart/:id/parts", auth.CarrySession, h.SignParts)
-	rg.POST("/files/multipart/:id/complete", auth.CarrySession, h.CompleteMultipart)
+	rg.POST("/files/multipart/:id/complete", auth.CarrySession, httpx.LongWrite(httpx.ScanDeadline), h.CompleteMultipart)
 	rg.DELETE("/files/multipart/:id", auth.CarrySession, h.AbortMultipart)
 }
 

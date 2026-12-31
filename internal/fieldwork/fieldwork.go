@@ -26,6 +26,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog/log"
 
+	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -45,7 +47,14 @@ type Service struct {
 	db    *pgxpool.Pool
 	clock func() time.Time
 	geo   *Geocoder
+	// scanner is the virus scanner a check-in's photo passes; nil passes it
+	// unscanned, as on a server with no scanner.
+	scanner virusscan.Scanner
 }
+
+// SetScanner is the virus scanner check-in photos pass
+// (.scratch/mail/spec.md, section 11).
+func (s *Service) SetScanner(scanner virusscan.Scanner) { s.scanner = scanner }
 
 func NewService(db *pgxpool.Pool) *Service {
 	return &Service{db: db, clock: time.Now}
@@ -159,27 +168,33 @@ type Checkin struct {
 
 func badRequest(message string) error { return apperrors.New(apperrors.CodeBadRequest, message) }
 
-func parsePhoto(dataURL string) ([]byte, string, error) {
+// decodePhoto is a data URL's bytes, or why there are none a check-in takes.
+func decodePhoto(dataURL string) ([]byte, error) {
 	rest, ok := strings.CutPrefix(dataURL, "data:")
 	if !ok {
-		return nil, "", badRequest("the photo must be an image")
+		return nil, badRequest("the photo must be an image")
 	}
 	meta, payload, ok := strings.Cut(rest, ",")
 	if !ok || !strings.HasSuffix(meta, ";base64") {
-		return nil, "", badRequest("the photo must be an image")
+		return nil, badRequest("the photo must be an image")
 	}
 	raw, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(raw) == 0 {
-		return nil, "", badRequest("the photo could not be read")
+		return nil, badRequest("the photo could not be read")
 	}
 	if len(raw) > MaxPhotoBytes {
-		return nil, "", badRequest("the photo must be 2 MB or smaller")
+		return nil, badRequest("the photo must be 2 MB or smaller")
 	}
+	return raw, nil
+}
+
+// photoKind is what a photo's bytes are, when it is a kind check-ins take.
+func photoKind(raw []byte) (string, error) {
 	kind := http.DetectContentType(raw)
 	if !photoTypes[kind] {
-		return nil, "", badRequest("the photo must be a JPEG, PNG or WebP image")
+		return "", badRequest("the photo must be a JPEG, PNG or WebP image")
 	}
-	return raw, kind, nil
+	return kind, nil
 }
 
 // today is the person's date as they sent it, when it is within a day of the
@@ -216,7 +231,16 @@ func (s *Service) CheckIn(ctx context.Context, orgID, userID uuid.UUID, in Input
 	if len(note) > 500 {
 		return nil, badRequest("keep the note under 500 characters")
 	}
-	photo, kind, err := parsePhoto(in.Photo)
+	// Scanned for viruses as soon as its bytes are out of the data URL,
+	// before anything else reads them.
+	photo, err := decodePhoto(in.Photo)
+	if err != nil {
+		return nil, err
+	}
+	if err := files.ScanBody(ctx, s.scanner, s.db, orgID, files.BlockPicture, "That photo", photo); err != nil {
+		return nil, err
+	}
+	kind, err := photoKind(photo)
 	if err != nil {
 		return nil, err
 	}

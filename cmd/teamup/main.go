@@ -667,6 +667,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	orgService.SetStorageUsage(quotaService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
+	// A check-in's photo passes the same virus scanner.
+	fieldWorkService.SetScanner(scanner)
 	presenceService.SetLeave(leaveService)
 	wizardService := wizard.NewService(dbPool, redisClient, &authCfg, logger)
 
@@ -805,6 +807,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	mailSetup.SetNotifier(notificationsService)
+	// An uploaded BIMI logo passes the same virus scanner.
+	mailSetup.SetBIMIScanner(scanner)
 	// The mailboxes (stage 2): a member's is made with them and a leaver's
 	// closed to them in the same transaction.
 	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)

@@ -3,6 +3,7 @@ import { api, type MultipartUpload } from '@/shared/api/client';
 import { putBlob, sendMissingParts, uploadLimits } from '@/features/files/useUpload';
 import { humanSize } from '@/features/files/size';
 import { assertContentMatches } from '@/features/files/contentCheck';
+import { finishWhileScannerDown } from '@/features/files/scannerRetry';
 import type { ScanMark } from '@/features/files/risky';
 
 /** A file or folder as /api/drive answers it. */
@@ -157,6 +158,8 @@ export interface ConversationFile {
   taskId: string | null;
   commentId: string | null;
   callId: string | null;
+  /** What the virus scanner said of it; null for a file from before scanning began. */
+  scan?: ScanMark;
 }
 
 /** A message a send from Drive posted, in chat's own shape. */
@@ -360,6 +363,8 @@ export async function uploadToDrive(
     );
   }
   if (opts.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const { data } = await driveApi.completeUpload(up.uploadId);
+  // Finishing scans the file for viruses; while the scanner does not answer,
+  // the same completion is asked for again rather than the file sent again.
+  const { data } = await finishWhileScannerDown(() => driveApi.completeUpload(up.uploadId));
   return data;
 }

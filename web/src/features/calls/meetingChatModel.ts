@@ -23,6 +23,7 @@ function fileFrom(raw: unknown): MeetingChatFile | null {
     filename: f.filename,
     contentType: typeof f.contentType === 'string' ? f.contentType : '',
     sizeBytes: typeof f.sizeBytes === 'number' ? f.sizeBytes : 0,
+    scan: f.scan === 'clean' || f.scan === 'too_large' || f.scan === 'off' ? f.scan : null,
   };
 }
 

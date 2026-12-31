@@ -43,10 +43,11 @@ type MeetingFileStore interface {
 	PresignMeetingFileUpload(ctx context.Context, key string, size int64, contentType string) (url string, headers map[string]string, expiresAt time.Time, err error)
 	// StoredSize is how large what is at key really is; an error if nothing is.
 	StoredSize(ctx context.Context, key string) (int64, error)
-	// CheckStored refuses a file shown in place that is not what its name
-	// says, and one carrying a virus (files.Refused), and answers its scan
-	// mark; while the scanner does not answer the bytes stay for a retry.
-	CheckStored(ctx context.Context, f files.Stored) (*string, error)
+	// CheckStored checks a copy of the staging key under a key nobody was
+	// given a URL for, and answers that key and its scan mark. A refused file
+	// (files.Refused) is the caller's to throw away; while the scanner does
+	// not answer the staging bytes stay for a retry.
+	CheckStored(ctx context.Context, f files.Stored) (files.Checked, error)
 	// PresignMeetingFileRead is a link to read key for expiry, shown in place
 	// when inline and safe to, and otherwise downloaded under filename.
 	PresignMeetingFileRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
@@ -287,7 +288,7 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 		want = append(want, id)
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT id, object_key, filename, content_type FROM call_message_files
+		SELECT id, object_key, filename, content_type, scan FROM call_message_files
 		WHERE id = ANY($1) AND call_id = $2 AND org_id = $3 AND message_id IS NULL
 		  AND (uploaded_by_user = $4 OR uploaded_by_guest = $5)
 	`, want, call.ID, call.OrgID, from.userID, from.guestID)
@@ -297,7 +298,7 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 	found := map[uuid.UUID]pendingFile{}
 	for rows.Next() {
 		var f pendingFile
-		if err := rows.Scan(&f.ID, &f.key, &f.Filename, &f.ContentType); err != nil {
+		if err := rows.Scan(&f.ID, &f.key, &f.Filename, &f.ContentType, &f.Scan); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("find files to send: %w", err)
 		}
@@ -328,7 +329,14 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 		// Shown in place only if it really is what its name says, and never
 		// carrying a virus; one refused is thrown away, since nobody may ever
 		// open it. One the scanner could not look at waits for the next send.
-		scan, err := s.meetingFiles.CheckStored(ctx, files.Stored{
+		f.SizeBytes = size
+		// Checked already, by a send that did not go through: its row holds
+		// the checked copy, which no browser can write to.
+		if f.Scan != nil {
+			out = append(out, f)
+			continue
+		}
+		checked, err := s.meetingFiles.CheckStored(ctx, files.Stored{
 			OrgID: call.OrgID, Key: f.key, Name: f.Filename, Size: size, Outcome: "sent", Source: files.BlockMeeting,
 		})
 		if err != nil {
@@ -337,8 +345,18 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 			}
 			return nil, err
 		}
-		f.Scan = scan
-		f.SizeBytes = size
+		// The row holds the checked copy from now on, and the staging bytes,
+		// which the browser could still write to, go.
+		if checked.Key != f.key {
+			if _, err := s.db.Exec(ctx, `UPDATE call_message_files SET object_key = $2, scan = $3 WHERE id = $1 AND message_id IS NULL`,
+				f.ID, checked.Key, checked.Mark); err != nil {
+				s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), checked.Key)
+				return nil, fmt.Errorf("keep a checked meeting file: %w", err)
+			}
+			s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), f.key)
+		}
+		f.key = checked.Key
+		f.Scan = checked.Mark
 		out = append(out, f)
 	}
 	return out, nil

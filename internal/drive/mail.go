@@ -95,7 +95,7 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 	// A file shown in place has to be what its name says, and no file may
 	// carry a virus, as for an upload. Nobody can retry this one: the bytes
 	// came from the engine, and go whatever the reason.
-	scan, err := s.store.CheckStored(ctx, files.Stored{
+	checked, err := s.store.CheckStored(ctx, files.Stored{
 		OrgID: orgID, Key: key, Name: name, Size: stored, Outcome: "saved", Source: files.BlockDrive,
 	})
 	if err != nil {
@@ -121,13 +121,16 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
 			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			id, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, free,
-			userID, key, truncate(contentTypeOr(contentType), 128), stored, scan); err != nil {
+			userID, checked.Key, truncate(contentTypeOr(contentType), 128), stored, checked.Mark); err != nil {
 			return fmt.Errorf("drive: record a file saved from mail: %w", err)
 		}
 		return nil
 	})
+	// The bytes as written are done with either way: the item holds the
+	// checked copy, or nothing does.
+	s.removeBytes(ctx, key)
 	if err != nil {
-		s.removeBytes(ctx, key)
+		s.removeBytes(ctx, checked.Key)
 		return nil, err
 	}
 	return s.itemFor(ctx, orgID, userID, id)

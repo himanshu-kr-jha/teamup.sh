@@ -213,10 +213,11 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		s.throwAway(ctx, p)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "That upload is not the size it said it would be.")
 	}
-	// A file shown in place has to really be what its name says, and no file
-	// may carry a virus; one refused goes, bytes and all. A check that could
-	// not be made (the scanner not answering) is left to retry.
-	scan, err := s.store.CheckStored(ctx, files.Stored{
+	// What is recorded is a checked copy under a key the browser never had a
+	// URL for: it really is what its name says, and carries no virus. One
+	// refused goes, bytes and all. A check that could not be made (the
+	// scanner not answering) is left to retry, the staging bytes kept.
+	checked, err := s.store.CheckStored(ctx, files.Stored{
 		OrgID: orgID, Key: p.ObjectKey, Name: p.Name, Size: size, Outcome: "added", Source: files.BlockDrive,
 	})
 	if err != nil {
@@ -245,7 +246,7 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
 			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			p.ID, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, name,
-			userID, p.ObjectKey, p.ContentType, size, scan); err != nil {
+			userID, checked.Key, p.ContentType, size, checked.Mark); err != nil {
 			return fmt.Errorf("drive: record file: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM drive_uploads WHERE id = $1`, p.ID); err != nil {
@@ -254,13 +255,16 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		return nil
 	})
 	if err != nil {
-		// Refused (the quota, or the folder gone meanwhile): nobody could ever
-		// reach these bytes, so they go.
+		// Nobody can reach the checked copy without its item. Refused (the
+		// quota, or the folder gone meanwhile): the staging bytes go too.
+		s.removeBytes(ctx, checked.Key)
 		if apperrors.HTTPStatus(err) < 500 {
 			s.throwAway(ctx, p)
 		}
 		return nil, err
 	}
+	// The staging bytes are done with: the item holds the checked copy.
+	s.removeBytes(ctx, p.ObjectKey)
 	return s.itemFor(ctx, orgID, userID, p.ID)
 }
 

@@ -177,13 +177,19 @@ func (h *Handler) UpdateBranding(c *gin.Context) {
 		if *req.Logo == "" {
 			next.Logo, next.LogoType = "", ""
 		} else {
-			kind, data, problem := parseLogo(*req.Logo)
+			// Scanned for viruses as soon as its bytes are out of the data
+			// URL, before anything else reads them.
+			raw, problem := decodeLogo(*req.Logo)
 			if problem != "" {
 				c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 				return
 			}
-			raw, _ := base64.StdEncoding.DecodeString(data)
 			if !h.scanPicture(c, orgID, raw) {
+				return
+			}
+			kind, data, problem := logoOf(raw)
+			if problem != "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 				return
 			}
 			next.Logo, next.LogoType = data, kind
@@ -200,25 +206,31 @@ func (h *Handler) UpdateBranding(c *gin.Context) {
 	c.JSON(http.StatusOK, view)
 }
 
-// parseLogo checks a data URL is a picture of an accepted kind and size, by its
-// bytes rather than by what it says it is.
-func parseLogo(dataURL string) (kind, data, problem string) {
+// decodeLogo is a data URL's bytes, or why there are none it takes; logoOf
+// then checks they are a picture of an accepted kind, by the bytes rather
+// than by what the URL says.
+func decodeLogo(dataURL string) ([]byte, string) {
 	const prefix = "data:"
 	rest, ok := strings.CutPrefix(dataURL, prefix)
 	if !ok {
-		return "", "", "The logo must be a picture."
+		return nil, "The logo must be a picture."
 	}
 	meta, payload, ok := strings.Cut(rest, ",")
 	if !ok || !strings.HasSuffix(meta, ";base64") {
-		return "", "", "The logo must be a picture."
+		return nil, "The logo must be a picture."
 	}
 	raw, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(raw) == 0 {
-		return "", "", "The logo could not be read."
+		return nil, "The logo could not be read."
 	}
 	if len(raw) > MaxLogoBytes {
-		return "", "", "The logo must be 512 KB or smaller."
+		return nil, "The logo must be 512 KB or smaller."
 	}
+	return raw, ""
+}
+
+// logoOf is a logo's kind, by its bytes, and the bytes as they are kept.
+func logoOf(raw []byte) (kind, data, problem string) {
 	sniffed := http.DetectContentType(raw)
 	if !logoTypes[sniffed] {
 		return "", "", "The logo must be a PNG, JPEG, WebP or GIF picture."

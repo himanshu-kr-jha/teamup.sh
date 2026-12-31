@@ -95,10 +95,11 @@ if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
 fi
 # The virus scanner, the test services' clamd with the one test signature
 # (.scratch/mail/spec.md, section 11, "How the tests run ClamAV"): every
-# upload is scanned, and a file over 1 MiB is stored marked too large, so
-# the browser tests see both without moving gigabytes.
+# upload is scanned. A file over 50 MiB is stored marked too large; that is
+# above every file the other specs send (the largest is 40 MiB), so only
+# meetings.y-virus-files.spec.ts, with a file just over it, sees the mark.
 if [ -n "${TEAMUP_TEST_CLAMD:-}" ]; then
-  export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_VIRUS_SCAN_MAX_BYTES=1048576
+  export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_VIRUS_SCAN_MAX_BYTES=52428800
 fi
 
 cd "$ROOT"

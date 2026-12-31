@@ -184,3 +184,10 @@ func (m minioObjects) ReadHead(ctx context.Context, bucket, object string, n int
 	defer func() { _ = obj.Close() }()
 	return io.ReadAll(io.LimitReader(obj, n))
 }
+
+// CopyStored copies an object inside the bucket. ComposeObject copies in
+// parts past the 5 GiB a single copy takes, so every upload's size works.
+func (m minioObjects) CopyStored(ctx context.Context, bucket, src, dst string) error {
+	_, err := m.ComposeObject(ctx, minio.CopyDestOptions{Bucket: bucket, Object: dst}, minio.CopySrcOptions{Bucket: bucket, Object: src})
+	return err
+}

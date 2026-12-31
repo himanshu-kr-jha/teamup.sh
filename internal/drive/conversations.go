@@ -71,6 +71,9 @@ type ConversationFile struct {
 	TaskID        *uuid.UUID `json:"taskId"`
 	CommentID     *uuid.UUID `json:"commentId"`
 	CallID        *uuid.UUID `json:"callId"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// null for a file from before stage 11.
+	Scan *string `json:"scan"`
 
 	objectKey string
 }
@@ -95,7 +98,7 @@ const (
 	           EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2)
 	           OR (c.type IN ('public', 'announcement') AND NOT EXISTS (
 	               SELECT 1 FROM channel_departures d WHERE d.channel_id = c.id AND d.user_id = $2))),
-	       c.id, m.id, NULL::uuid, NULL::uuid, NULL::uuid, a.object_key
+	       c.id, m.id, NULL::uuid, NULL::uuid, NULL::uuid, a.object_key, a.scan
 	FROM attachments a
 	JOIN messages m ON m.id = a.message_id
 	JOIN channels c ON c.id = m.channel_id
@@ -106,7 +109,7 @@ const (
 	SELECT a.id, 'tasks', a.filename, a.size_bytes, a.content_type, COALESCE(tc.created_at, a.created_at, NOW()),
 	       COALESCE(NULLIF(BTRIM(t.title), ''), 'A task'),
 	       t.deleted_at IS NULL,
-	       NULL::uuid, NULL::uuid, t.id, tc.id, NULL::uuid, a.object_key
+	       NULL::uuid, NULL::uuid, t.id, tc.id, NULL::uuid, a.object_key, a.scan
 	FROM attachments a
 	JOIN task_comments tc ON tc.id = a.comment_id
 	JOIN tasks t ON t.id = tc.task_id AND t.org_id = a.org_id
@@ -119,7 +122,7 @@ const (
 	SELECT f.id, 'meetings', f.filename, f.size_bytes, f.content_type, COALESCE(cm.created_at, f.created_at),
 	       'Meeting',
 	       COALESCE(ca.created_by = $2, false) OR EXISTS (SELECT 1 FROM call_participants p WHERE p.call_id = ca.id AND p.user_id = $2),
-	       NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, ca.id, f.object_key
+	       NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, ca.id, f.object_key, f.scan
 	FROM call_message_files f
 	JOIN call_messages cm ON cm.id = f.message_id
 	JOIN calls ca ON ca.id = f.call_id AND ca.org_id = f.org_id
@@ -185,7 +188,7 @@ func (s *Service) sentFiles(ctx context.Context, orgID, userID uuid.UUID, kind s
 	// The sources' own columns repeat names (a.id, c.id, m.id), so the
 	// subquery names its columns, or "s.id" would be ambiguous.
 	sql = `SELECT * FROM (` + sql + `) s(id, kind, name, size_bytes, content_type, sent_at, sent_where, can_open_source,
-		channel_id, message_id, task_id, comment_id, call_id, object_key)`
+		channel_id, message_id, task_id, comment_id, call_id, object_key, scan)`
 	args := []any{orgID, userID}
 	if id != nil {
 		sql += ` WHERE s.id = $3`
@@ -200,7 +203,7 @@ func (s *Service) sentFiles(ctx context.Context, orgID, userID uuid.UUID, kind s
 	for rows.Next() {
 		var f ConversationFile
 		if err := rows.Scan(&f.ID, &f.Kind, &f.Name, &f.SizeBytes, &f.ContentType, &f.SentAt, &f.Where, &f.CanOpenSource,
-			&f.ChannelID, &f.MessageID, &f.TaskID, &f.CommentID, &f.CallID, &f.objectKey); err != nil {
+			&f.ChannelID, &f.MessageID, &f.TaskID, &f.CommentID, &f.CallID, &f.objectKey, &f.Scan); err != nil {
 			return nil, fmt.Errorf("drive: list sent files: %w", err)
 		}
 		out = append(out, f)

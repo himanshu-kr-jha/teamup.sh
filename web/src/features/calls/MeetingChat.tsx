@@ -877,7 +877,7 @@ function ChatFiles({
           attachment={
             f.removed
               ? { id: f.id, removed: true }
-              : { id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes }
+              : { id: f.id, objectKey: f.id, filename: f.filename, contentType: f.contentType, sizeBytes: f.sizeBytes, scan: f.scan ?? null }
           }
           onRemove={onRemove && !f.removed ? () => onRemove(f.id) : undefined}
           saveTo={member && !f.removed ? { kind: 'meetings', id: f.id } : undefined}

@@ -27,9 +27,10 @@ const (
 	// carries a virus (<name>) and was not added." Its Details carry filename
 	// and signature.
 	CodeInfected = "INFECTED"
-	// CodeScannerUnavailable refuses a file while the virus scanner does not
-	// answer; the same request can be made again once it does. Its message is
-	// a sentence for a person, though the status is 503.
+	// CodeScannerUnavailable refuses a file whose check for viruses could not
+	// be made just now: the scanner, or the storage it reads the file from,
+	// did not answer. The same request can be made again. Its message is a
+	// sentence for a person, though the status is 503.
 	CodeScannerUnavailable = "SCANNER_UNAVAILABLE"
 )
 
