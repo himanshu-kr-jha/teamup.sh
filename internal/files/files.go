@@ -106,6 +106,15 @@ type Service struct {
 	// virusscan.Off. scanMaxBytes is the largest file sent to it.
 	scanner      virusscan.Scanner
 	scanMaxBytes int64
+	// sweepBatch is how many keys the sweep of unheld objects checks at a
+	// time (sweep.go); zero is its default.
+	sweepBatch int
+	// sweepMode is TEAMUP_SWEEP_UNHELD (empty is log); sweepMax and
+	// sweepShare are the cap on one run, zero for UnheldMoveMax and
+	// UnheldMoveShare.
+	sweepMode  string
+	sweepMax   int
+	sweepShare float64
 	// removalListeners are told when a sender removes a file they sent.
 	removalMu        sync.Mutex
 	removalListeners []RemovalListener
@@ -834,7 +843,7 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		}
 	}
 
-	// The size in the body is a claim, not a measurement — this server never
+	// The size in the body is a claim, not a measurement; this server never
 	// saw the bytes. Asking storage how big the object actually is makes
 	// size_bytes true, and is also the only proof the upload happened at all.
 	info, err := s.store.StatObject(ctx, s.bucketName, rec.ObjectKey, minio.StatObjectOptions{})

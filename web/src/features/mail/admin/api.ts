@@ -2,6 +2,7 @@ import { api } from '@/shared/api/client';
 import type { DnsCheck } from './checks';
 import type { GrantInput, GrantRole } from '../shared';
 import type { AccessEntry } from '../access';
+import type { VirusScanning } from './virusScanning';
 
 /** GET /mail/admin/settings. */
 export interface MailSettings {
@@ -72,6 +73,8 @@ export interface BimiView {
 
 export const mailAdminApi = {
   settings: () => api.get<MailSettings>('/mail/admin/settings'),
+  /** The virus scanner's card, there with TeamUp Mail installed or not. */
+  virusScanning: () => api.get<VirusScanning>('/mail/virus-scanning'),
   setLimits: (data: { addressPattern: string; dailySendLimit: number; maxAttachmentBytes: number }) =>
     api.put<MailSettings>('/mail/admin/settings', data),
   port25: () => api.post<{ state: 'open' | 'blocked'; checkedAt: string }>('/mail/admin/port25-test'),

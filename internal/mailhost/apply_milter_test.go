@@ -38,6 +38,34 @@ func milters(t *testing.T, c *mailhost.Client) []map[string]any {
 	return out
 }
 
+// webhookEvents is the events the webhook posting to url listens for.
+func webhookEvents(t *testing.T, c *mailhost.Client, url string) map[string]bool {
+	t.Helper()
+	ids, err := c.ObjectIDs(ctx(t), "x:WebHook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		h, err := c.Object(ctx(t), "x:WebHook", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h["url"] != url {
+			continue
+		}
+		out := map[string]bool{}
+		if events, ok := h["events"].(map[string]any); ok {
+			for e, on := range events {
+				if on == true {
+					out[e] = true
+				}
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 func TestApplyWritesMilter(t *testing.T) {
 	c := mailtest.Engine(t)
 	addr := virusscantest.Milter(t)
@@ -53,6 +81,7 @@ func TestApplyWritesMilter(t *testing.T) {
 		// Taken away before anything is checked, so other packages' mail
 		// meets it for as short a time as can be.
 		after := milters(t, c)
+		listening := webhookEvents(t, c, d.EventsURL)
 		off := declaration()
 		if _, rerr := c.Apply(ctx(t), off); rerr != nil {
 			t.Fatalf("take the milter away again: %v", rerr)
@@ -80,6 +109,24 @@ func TestApplyWritesMilter(t *testing.T) {
 		for k, v := range want {
 			if !mailhost.Same(m[k], v) {
 				t.Errorf("the milter's %s is %v, want %v", k, m[k], v)
+			}
+		}
+
+		// With the milter, the engine also tells TeamUp of each refusal and
+		// of the addresses of every session, which is how a refusal is
+		// counted for its organization (spec, "Data model", stage 11d).
+		for _, e := range mailhost.MilterEvents {
+			if !listening[e] {
+				t.Errorf("with the milter, the webhook listens for %s: %v", e, listening)
+			}
+		}
+		if without := webhookEvents(t, c, d.EventsURL); len(without) == 0 {
+			t.Errorf("the webhook is still there without the milter")
+		} else {
+			for _, e := range mailhost.MilterEvents {
+				if without[e] {
+					t.Errorf("without the milter, the webhook does not listen for %s", e)
+				}
 			}
 		}
 

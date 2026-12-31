@@ -1,0 +1,5 @@
+{
+  "code": "SCANNER_UNAVAILABLE",
+  "error": "TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes.",
+  "filename": "figures.csv"
+}
