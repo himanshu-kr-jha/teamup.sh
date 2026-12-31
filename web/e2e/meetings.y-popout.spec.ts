@@ -16,6 +16,22 @@ async function popOut(page: Page): Promise<Page> {
   return pip;
 }
 
+// Pressing a button in the floating window that closes it: the window can be
+// gone before Playwright hears back from the click, which it then reports as
+// "Target page, context or browser has been closed". The close is what the
+// test waits for, so only that one error is let through.
+async function clickToClose(pip: Page, name: string) {
+  await Promise.all([
+    pip.waitForEvent('close'),
+    pip
+      .getByRole('button', { name })
+      .click()
+      .catch((err: unknown) => {
+        if (!String(err).includes('has been closed')) throw err;
+      }),
+  ]);
+}
+
 async function allGone(api: Awaited<ReturnType<typeof apiAs>>, callId: string) {
   await expect
     .poll(async () => (await api.get(`/calls/${callId}`)).status, { message: 'the call to be over', timeout: 60_000 })
@@ -75,13 +91,13 @@ test.describe('the call in its own floating window', () => {
     await expect(olivia.page.getByTestId('call-window')).toHaveCount(0);
     await expect(inTab(olivia.page)).toBeVisible();
     // Expand in the floating window brings the whole call back to the tab.
-    await Promise.all([pip.waitForEvent('close'), pip.getByRole('button', { name: 'Expand the call' }).click()]);
+    await clickToClose(pip, 'Expand the call');
     await expect(olivia.page).toHaveURL(new RegExp(`/calls/${call.id}`));
     await expect(olivia.page.getByRole('button', { name: 'Minimise the call' })).toBeVisible();
 
     // Leaving from the floating window leaves the call, and the window goes with it.
     pip = await popOut(olivia.page);
-    await Promise.all([pip.waitForEvent('close'), pip.getByRole('button', { name: 'Leave the call' }).click()]);
+    await clickToClose(pip, 'Leave the call');
     await expect(inTab(olivia.page)).toHaveCount(0);
     await expect(alice.page.getByText('Olivia Owner', { exact: true })).toHaveCount(0, { timeout: 20_000 });
     await alice.page.getByRole('button', { name: 'Leave the call' }).first().click();
@@ -113,7 +129,7 @@ test.describe('the call in its own floating window', () => {
     await expect(pip.getByTestId('call-popout')).toBeVisible();
     await expect(inTab(olivia.page)).toBeVisible();
 
-    await Promise.all([pip.waitForEvent('close'), pip.getByRole('button', { name: 'Leave the call' }).click()]);
+    await clickToClose(pip, 'Leave the call');
     await expect.poll(() => olivia.page.evaluate(() => (window as any).__enterPip)).toBeNull();
     await allGone(owner, call.id);
     await owner.dispose();
