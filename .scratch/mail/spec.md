@@ -1786,7 +1786,7 @@ A person with an app password needs nothing from anybody: Google Account, Securi
 
 ### Data model
 
-Migration `00NN_mail_import_export`, the next free number when stage 10 merges (0092 went to stage 9 and 0093 to sender pictures and BIMI):
+Stage 10's tables, below as one script, were built as five migrations after 0092 (stage 9), 0093 (sender pictures and BIMI) and 0094 (hide guest list): `0095_mail_import`, `0096_mail_import_gmail_window`, `0097_mail_import_connections`, `0098_mail_export` and `0099_mail_import_state_changed` (numbers as renumbered on 31 December 2026; see "Stages"):
 
 ```sql
 CREATE TABLE mail_import_connections (
@@ -2631,7 +2631,7 @@ UI (`meetings.y-mail-senders.spec.ts`, vitest in `senders.test.ts` and `admin/bi
 10. The BIMI row's notice in the daily recheck is sent like the other records', since a logo that stops showing is worth knowing about.
 11. "At least two colours" (B-4) is not checked.
 12. The card's words say Apple Mail needs a VMC (not "a VMC or CMC"), following B-7.
-13. The migration takes 0093, the next free number on `mail`; stage 10 takes the next free number when it merges, as "Stages" says.
+13. The migration is `0093_mail_bimi` (the next free number on `mail` when it merged, 0088 before the renumbering of 31 December 2026); stage 10 took the numbers after it, 0095 to 0099, as "Stages" says.
 14. The SVG allowlist also takes `<style>`, `style=` and `xlink:href` to `#id`, which the profile's schema leaves out, because design programs write them; each is checked so it can load nothing.
 15. DMARC's pct=100 is asked of reject as well as quarantine, as Google asks.
 16. Stage 3's rule changes with this section: only the topmost Authentication-Results stamped with the mail host's name vouches for a sender, for notifications, trusted pictures and invitations as for pictures.

@@ -1,3 +1,12 @@
+-- RECOVERY, if the renumbered build was deployed before this ran: its
+-- migrate step, at version 96, tried the new 0097_mail_import_connections,
+-- whose table the old 0093 had made already, failed, and left the database
+-- dirty at version 97 with nothing of 0097 applied. Then either run
+--   teamup migrate force 96
+-- and this script, or run this script alone: it also accepts version 97
+-- dirty when mail_import_connections is there, and puts it back to 96 clean
+-- first, inside the same transaction. Then deploy (or run migrate up) again.
+--
 -- Moves a database that ran mail's OLD migration numbers onto the renumbered
 -- ones. Only for a server that ran the long-lived mail branch before
 -- 31 December 2026 (the test VM): there golang-migrate's schema_migrations
@@ -19,8 +28,9 @@
 --     psql -U teamup -d teamup -v ON_ERROR_STOP=1 -f - < scripts/mail-renumber-vm.sql
 --
 -- It is one transaction: it refuses (and changes nothing) unless the database
--- is at version 96 and clean, so running it twice, or on a server that never
--- ran mail's old numbers (production is at 84 or below), does nothing.
+-- is at version 96 and clean (or 97 and dirty, as above), so running it
+-- twice, or on a server that never ran mail's old numbers (production is at
+-- 84 or below), does nothing.
 -- None of the five uses CREATE INDEX CONCURRENTLY, so all of it fits in the
 -- one transaction; on the test VM's small tables the indexes build in seconds.
 --
@@ -34,6 +44,14 @@ DECLARE
     d BOOLEAN;
 BEGIN
     SELECT version, dirty INTO v, d FROM schema_migrations;
+    -- The renumbered build's migrate step ran first and stopped on the new
+    -- 0097, whose table (mail_import_connections, the old 0093) is there
+    -- already: nothing of it was applied, so this is the old 96.
+    IF v = 97 AND d AND to_regclass('public.mail_import_connections') IS NOT NULL THEN
+        UPDATE schema_migrations SET version = 96, dirty = false;
+        v := 96;
+        d := false;
+    END IF;
     IF v IS DISTINCT FROM 96 OR d IS DISTINCT FROM false THEN
         RAISE EXCEPTION 'schema_migrations is at version % (dirty %), not 96 and clean: this database did not run mail''s old numbers, or was moved already', v, d;
     END IF;
