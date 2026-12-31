@@ -183,6 +183,10 @@ A deploy does not turn it on; these settings in `.env` do, together with `COMPOS
   The server refuses to start with either set to something that is not a host and port, and warns when the milter is set without the scanner.
 - `TEAMUP_CLAMAV_MILTER_CHECK`, empty by default: where the server itself opens the milter's port to see that it answers.
   Empty is `TEAMUP_CLAMAV_MILTER`, which is right whenever the server and the mail engine reach the milter at the same address, as in production; it is set only where they do not, as in the test services.
+- `TEAMUP_SWEEP_UNHELD`, `log` by default: what the daily sweep does with stored files no record holds (uploads never finished, and old upload keys written again).
+  `log` names each in the server's log and touches nothing; `move` moves each to `trash/` in the bucket, where it is deleted after 30 days; `off` does nothing.
+  Start with `log`, read a few days of "an object nobody holds" lines, and switch to `move` only when every one named is truly nobody's.
+  A run that would move more than 1000 files, or more than a tenth of what it listed (as a database restored from an old copy would make it), moves nothing and says so in the log.
 - The server looks at the scanner and the milter every 30 seconds; if either has not answered for 10 minutes, everybody holding mail.manage is told once, and once more when it answers again, and once when its signatures are more than 3 days old.
   Organization, Mail, "Virus scanning" shows what it last saw and what was blocked in the last 30 days.
 - `TEAMUP_MAIL_REQUIRE_SCANNER`, true by default: "Turn on mailboxes" is refused until the scanner and the milter answer.
