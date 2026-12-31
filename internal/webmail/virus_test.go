@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"os"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -89,13 +91,29 @@ func TestComposerRefusesInfectedAttachment(t *testing.T) {
 	fake := &virusscantest.Fake{}
 	fake.Down(true)
 	w.svc.SetScanner(fake)
-	rec = w.upload(w.asha, mailtest.Attachment{Name: "notes.txt", Data: []byte("Still nothing.\n")})
+	rec = w.upload(w.asha, mailtest.Attachment{Name: "figures.csv", Data: []byte("quarter,total\nQ4,1200\n")})
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("with the scanner down the upload answered %d, want 503: %s", rec.Code, rec.Body)
 	}
 	r = readRefusal(t, rec.Body.Bytes())
 	if r.Error != SentenceFileScannerDown || r.Code != apperrors.CodeScannerUnavailable {
 		t.Errorf("the refusal is %+v, want %q", r, SentenceFileScannerDown)
+	}
+	// The browser test of the composer's Retry answers with this same body
+	// (web/e2e/fixtures/mail-upload-scanner-down.json), so it is the server's.
+	fixture, err := os.ReadFile("../../web/e2e/fixtures/mail-upload-scanner-down.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want503, got503 map[string]any
+	if err := json.Unmarshal(fixture, &want503); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got503); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got503, want503) {
+		t.Errorf("the 503 is\n %v\nand the browser test's fixture\n %v", got503, want503)
 	}
 	if n := w.blocks("compose", virusscantest.Signature); n != 1 {
 		t.Errorf("a scanner that is down blocks nothing: %d blocks", n)

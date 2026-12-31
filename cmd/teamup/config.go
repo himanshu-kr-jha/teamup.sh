@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/teamup/teamup/internal/files"
 )
 
 // minAuthSecretLength is what separates a key from a password somebody typed.
@@ -133,6 +135,19 @@ func (c Config) Validate() error {
 	if c.ClamavMilter != "" {
 		if err := checkAddr(c.ClamavMilter); err != nil {
 			report("TEAMUP_CLAMAV_MILTER %v (such as clamav:7357)", err)
+		}
+	}
+	switch c.SweepUnheld {
+	case "", files.SweepUnheldOff, files.SweepUnheldLog, files.SweepUnheldMove:
+	default:
+		report("TEAMUP_SWEEP_UNHELD is %q; it is off, log or move", c.SweepUnheld)
+	}
+	if c.ClamavMilterCheck != "" {
+		if err := checkAddr(c.ClamavMilterCheck); err != nil {
+			report("TEAMUP_CLAMAV_MILTER_CHECK %v (such as 127.0.0.1:7357)", err)
+		}
+		if c.ClamavMilter == "" {
+			report("TEAMUP_CLAMAV_MILTER_CHECK is set without TEAMUP_CLAMAV_MILTER: there is no milter in front of the mail engine to look at")
 		}
 	}
 	// The port only matters when there is a host to send mail to.
@@ -306,3 +321,16 @@ func checkWSOrigin(origin string, production bool) error {
 // clamdStreamMaxLength is clamd's StreamMaxLength in scripts/clamav/clamd.conf,
 // 260M: the most TEAMUP_VIRUS_SCAN_MAX_BYTES may be.
 const clamdStreamMaxLength = 260 << 20
+
+// MilterCheckAddr is where the virus scanner's monitor opens clamav-milter's
+// port: TEAMUP_CLAMAV_MILTER_CHECK, else TEAMUP_CLAMAV_MILTER; empty on a
+// server without the milter.
+func (c *Config) MilterCheckAddr() string {
+	if c.ClamavMilter == "" {
+		return ""
+	}
+	if c.ClamavMilterCheck != "" {
+		return c.ClamavMilterCheck
+	}
+	return c.ClamavMilter
+}
