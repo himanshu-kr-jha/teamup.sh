@@ -49,6 +49,7 @@ func outsideDomain() string {
 // is scanned where"). Only inside WithServerSettings, which removes it.
 func scopedMilter(t *testing.T, c *mailhost.Client, addr string, senderDomains ...string) string {
 	t.Helper()
+	dropLeftoverMilters(t, c)
 	host, p, err := net.SplitHostPort(addr)
 	if err != nil {
 		t.Fatalf("the milter's address %q: %v", addr, err)
@@ -79,6 +80,24 @@ func scopedMilter(t *testing.T, c *mailhost.Client, addr string, senderDomains .
 		t.Fatal(err)
 	}
 	return id
+}
+
+// dropLeftoverMilters removes, once a test holds the settings lock, any
+// milter a test that died before its cleanup left on the engine: no test
+// engine has a milter of its own.
+func dropLeftoverMilters(t *testing.T, c *mailhost.Client) {
+	t.Helper()
+	ids, err := c.ObjectIDs(ctx(t), "x:MtaMilter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	t.Logf("removing %d milters a test left behind", len(ids))
+	if err := c.Destroy(ctx(t), "x:MtaMilter", ids); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func dropMilter(t *testing.T, c *mailhost.Client, id string) {
@@ -368,9 +387,10 @@ func TestFactMilterRefusesJMAPSubmission(t *testing.T) {
 	})
 }
 
-// AV-3: Email/import passes no milter, even one that scans everything: the
-// message carrying EICAR is in the account, unchanged, with no
-// X-Virus-Scanned. So TeamUp scans imports itself.
+// AV-3: Email/import passes no milter, even one that scans the very sender
+// of the message: the message carrying EICAR is in the account, unchanged,
+// with no X-Virus-Scanned. So TeamUp scans imports itself. (Run on 31
+// December 2026 with the milter on for everything too: the same.)
 func TestFactImportPassesNoMilter(t *testing.T) {
 	c := mailtest.Engine(t)
 	milter := virusscantest.Milter(t)
@@ -378,17 +398,20 @@ func TestFactImportPassesNoMilter(t *testing.T) {
 		d := mailtest.Domain(t, c)
 		a, boxes := factAccount(t, c, d, "avimport")
 		to := "avimport@" + d.Name
-		id := scopedMilter(t, c, milter)
+		// One sender domain for the control and the imported message alike:
+		// were Email/import to pass milters, this one would scan it.
+		from := "bob@" + outsideDomain()
+		id := scopedMilter(t, c, milter, domainOf(from))
 		defer dropMilter(t, c, id)
 
-		// Control: the milter is live for everything while the import runs.
+		// Control: the milter is live for this sender while the import runs.
 		clean := "clean " + mailtest.Name()
-		mailtest.DeliverMsg(t, mailtest.Msg{From: "bob@" + outsideDomain(), To: to, Subject: clean, Verdict: mailtest.Ham})
+		mailtest.DeliverMsg(t, mailtest.Msg{From: from, To: to, Subject: clean, Verdict: mailtest.Ham})
 		if got := headerOf(deliveredWith(t, c, a.ID, clean), "X-Virus-Scanned"); got == "" {
 			t.Fatalf("the milter is live: a delivered message has no X-Virus-Scanned")
 		}
 
-		raw := virusMsg(outsider("old"), to, "imported virus "+mailtest.Name()).Raw()
+		raw := virusMsg(from, to, "imported virus "+mailtest.Name()).Raw()
 		made := importOld(t, c, a.ID, raw, []string{boxes["inbox"]}, nil)
 		heads, err := c.EmailHeads(ctx(t), a.ID, []string{made.ID})
 		if err != nil || len(heads) != 1 {
@@ -445,7 +468,10 @@ func TestFactRefusedBlobIsDropped(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ttl, _ := jm["uploadTtl"].(float64)
+		ttl, ok := jm["uploadTtl"].(float64)
+		if !ok {
+			t.Fatalf("the engine's upload TTL: %v", jm["uploadTtl"])
+		}
 		if ttl != 3600000 {
 			t.Errorf("an upload lasts an hour (uploadTtl 3600000 ms), got %v", jm["uploadTtl"])
 		}
@@ -470,7 +496,7 @@ func TestFactRefusedBlobIsDropped(t *testing.T) {
 				return
 			}
 			restored = true
-			if err := c.SetSingleton(context.Background(), "x:Jmap", map[string]any{"uploadTtl": 3600000}); err != nil {
+			if err := c.SetSingleton(context.Background(), "x:Jmap", map[string]any{"uploadTtl": ttl}); err != nil {
 				t.Errorf("put the engine's upload TTL back: %v", err)
 			}
 		}
