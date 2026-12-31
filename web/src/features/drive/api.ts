@@ -3,6 +3,7 @@ import { api, type MultipartUpload } from '@/shared/api/client';
 import { putBlob, sendMissingParts, uploadLimits } from '@/features/files/useUpload';
 import { humanSize } from '@/features/files/size';
 import { assertContentMatches } from '@/features/files/contentCheck';
+import type { ScanMark } from '@/features/files/risky';
 
 /** A file or folder as /api/drive answers it. */
 export interface DriveItem {
@@ -25,6 +26,8 @@ export interface DriveItem {
   handedOverFromTeam: Named | null;
   /** The person who left whose Drive this came from, with their name. */
   handedOverFrom: Named | null;
+  /** What the virus scanner said of a file; null for a folder, or a file from before scanning began. */
+  scan?: ScanMark;
 }
 
 export type DriveRole = 'owner' | 'editor' | 'viewer';

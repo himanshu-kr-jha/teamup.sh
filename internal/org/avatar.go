@@ -69,6 +69,9 @@ func (h *Handler) SetAvatar(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 		return
 	}
+	if !h.scanPicture(c, orgID, data) {
+		return
+	}
 	address := avatarAddress(userID, data)
 	ctx := c.Request.Context()
 	tx, err := h.service.db.Begin(ctx)

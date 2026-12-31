@@ -23,6 +23,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/rs/zerolog"
 	"github.com/teamup/teamup/internal/storagecreds"
+	"github.com/teamup/teamup/internal/virusscan"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -98,6 +99,10 @@ type Service struct {
 	// driveAccess is Drive's rule for who may still upload into a folder;
 	// without it every Drive upload in parts is refused.
 	driveAccess DriveAccess
+	// scanner is the virus scanner stored files pass (virus.go); nil is
+	// virusscan.Off. scanMaxBytes is the largest file sent to it.
+	scanner      virusscan.Scanner
+	scanMaxBytes int64
 	// removalListeners are told when a sender removes a file they sent.
 	removalMu        sync.Mutex
 	removalListeners []RemovalListener
@@ -417,17 +422,18 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 	}
 	// A file that was deleted, or whose message was, is gone for everybody,
 	// even somebody who kept its key from before; so is one its sender removed.
-	var gone, removed bool
+	var recorded, gone, removed bool
 	if s.db == nil {
 		return "", apperrors.New(apperrors.CodeUnavailable, "the database is not configured")
 	}
 	if err := s.db.QueryRow(ctx, `
 		SELECT
+			EXISTS (SELECT 1 FROM attachments WHERE object_key = $1),
 			EXISTS (
 				SELECT 1 FROM attachments a LEFT JOIN messages m ON m.id = a.message_id
 				WHERE a.object_key = $1 AND (a.deleted_at IS NOT NULL OR m.deleted_at IS NOT NULL)),
 			EXISTS (SELECT 1 FROM attachments WHERE object_key = $1 AND removed_at IS NOT NULL)
-	`, objectKey).Scan(&gone, &removed); err != nil {
+	`, objectKey).Scan(&recorded, &gone, &removed); err != nil {
 		return "", fmt.Errorf("check file: %w", err)
 	}
 	if removed {
@@ -436,12 +442,37 @@ func (s *Service) GenerateDownloadURL(ctx context.Context, orgID, userID, object
 	if gone {
 		return "", apperrors.New(apperrors.CodeNotFound, "that file was deleted")
 	}
+	// Only a recorded file is handed out: recording is where it is checked
+	// for viruses, so bytes put under a key and never recorded (still being
+	// scanned, refused, or never finished) reach nobody, its uploader
+	// included (.scratch/mail/spec.md, section 11, V-19). A recording is the
+	// calls service's, which keeps its own rows.
+	if !recorded && !isRecordingKey(objectKey) {
+		return "", apperrors.New(apperrors.CodeNotFound, "file not found")
+	}
 
 	presigned, err := s.presigner.PresignedGetObject(ctx, s.bucketName, objectKey, 1*time.Hour, servingParams(objectKey, filename, inline))
 	if err != nil {
 		return "", fmt.Errorf("presign download: %w", err)
 	}
 	return presigned.String(), nil
+}
+
+// isRecordingKey says the key is a call recording's (org-<id>/recordings/...).
+func isRecordingKey(objectKey string) bool {
+	parts := strings.Split(objectKey, "/")
+	return len(parts) == 4 && parts[1] == "recordings"
+}
+
+// blockSource is what a refused file of category is counted under.
+func blockSource(category string) string {
+	switch category {
+	case "tasks":
+		return BlockTasks
+	case "avatars":
+		return BlockPicture
+	}
+	return BlockChat
 }
 
 // CopyObject copies a stored file to a new key inside the bucket, without it
@@ -707,6 +738,11 @@ type AttachmentRecord struct {
 	Filename    string    `json:"filename"`
 	ContentType string    `json:"contentType"`
 	SizeBytes   int64     `json:"sizeBytes"`
+	// Copy is a file copied from one already stored, such as a Drive file
+	// sent into chat: it keeps that file's Mark and is not scanned again. A
+	// client can never say so.
+	Copy bool    `json:"-"`
+	Mark *string `json:"-"`
 }
 
 // Attachment is a stored file as it is handed back to a client.
@@ -721,6 +757,9 @@ type Attachment struct {
 	ContentType string    `json:"contentType"`
 	SizeBytes   int64     `json:"sizeBytes"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// null for a file from before stage 11.
+	Scan *string `json:"scan"`
 	// Removed is a file its sender took away. It is listed in its place, as
 	// {id, removed: true} and nothing else, so nobody learns its name, size
 	// or key afterwards.
@@ -784,10 +823,16 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	}
 	rec.SizeBytes = info.Size
 
-	// A file shown in place has to really be what its name says. One that is
-	// not is removed: nobody may be shown it, and nobody could reach it.
-	if err := s.VerifyContent(ctx, rec.ObjectKey, rec.Filename, info.Size, "sent"); err != nil {
-		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+	// A file shown in place has to really be what its name says, and no file
+	// may carry a virus. One refused is removed: nobody may be shown it, and
+	// nobody could reach it. One the scanner could not look at stays for the
+	// same request again.
+	scan, err := s.CheckStored(ctx, Stored{
+		OrgID: rec.OrgID, Key: rec.ObjectKey, Name: rec.Filename, Size: info.Size,
+		Outcome: "sent", Source: blockSource(rec.Category), Copy: rec.Copy, Mark: rec.Mark,
+	})
+	if err != nil {
+		if Refused(err) {
 			s.removeObject(ctx, rec.ObjectKey)
 		}
 		return nil, err
@@ -820,11 +865,11 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 	var a Attachment
 	err = tx.QueryRow(ctx, `
 		INSERT INTO attachments (id, org_id, uploaded_by, category, ref_id, object_key,
-		                         filename, content_type, size_bytes, created_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW())
+		                         filename, content_type, size_bytes, created_at, scan)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, NOW(), $9)
 		ON CONFLICT (object_key) DO UPDATE
 		SET filename = EXCLUDED.filename, content_type = EXCLUDED.content_type,
-		    size_bytes = EXCLUDED.size_bytes
+		    size_bytes = EXCLUDED.size_bytes, scan = EXCLUDED.scan
 		-- Only the original uploader may refresh their own record. Without
 		-- this, re-recording an object key seen in a listing let anyone rename
 		-- another member's file or move it out of the channel it belongs to.
@@ -832,11 +877,11 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 		  AND attachments.uploaded_by = EXCLUDED.uploaded_by
 		  AND attachments.deleted_at IS NULL
 		RETURNING id, org_id, uploaded_by, category, ref_id, object_key,
-		          filename, content_type, size_bytes, created_at
+		          filename, content_type, size_bytes, created_at, scan
 	`, rec.OrgID, rec.UploadedBy, rec.Category, rec.RefID, rec.ObjectKey,
-		rec.Filename, rec.ContentType, rec.SizeBytes).Scan(
+		rec.Filename, rec.ContentType, rec.SizeBytes, scan).Scan(
 		&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
-		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt)
+		&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			// The conflicting row belongs to somebody else.
@@ -855,7 +900,7 @@ func (s *Service) RecordAttachment(ctx context.Context, rec AttachmentRecord) (*
 func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category, refID string) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id, org_id, uploaded_by, category, ref_id, object_key,
-		       filename, content_type, size_bytes, created_at, removed_at IS NOT NULL
+		       filename, content_type, size_bytes, created_at, scan, removed_at IS NOT NULL
 		FROM attachments
 		WHERE org_id = $1 AND category = $2 AND ref_id = $3 AND deleted_at IS NULL
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = attachments.message_id AND m.deleted_at IS NOT NULL)
@@ -870,7 +915,7 @@ func (s *Service) ListAttachments(ctx context.Context, orgID uuid.UUID, category
 	for rows.Next() {
 		var a Attachment
 		if err := rows.Scan(&a.ID, &a.OrgID, &a.UploadedBy, &a.Category, &a.RefID, &a.ObjectKey,
-			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Removed); err != nil {
+			&a.Filename, &a.ContentType, &a.SizeBytes, &a.CreatedAt, &a.Scan, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan attachment: %w", err)
 		}
 		if a.Removed {

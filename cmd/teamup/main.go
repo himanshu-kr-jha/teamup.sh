@@ -53,6 +53,7 @@ import (
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
 	"github.com/teamup/teamup/internal/tasks"
+	"github.com/teamup/teamup/internal/virusscan"
 	"github.com/teamup/teamup/internal/webmail"
 	"github.com/teamup/teamup/internal/websocket"
 	"github.com/teamup/teamup/internal/wizard"
@@ -196,6 +197,13 @@ type Config struct {
 	// parts. Also what the reverse proxy's client_max_body_size has to cover,
 	// since above it no single request is ever larger than one part.
 	MultipartThresholdBytes int64 `env:"TEAMUP_MULTIPART_THRESHOLD_BYTES" envDefault:"16777216"`
+	// The virus scanner, clamd's TCP socket (clamav:3310 in production);
+	// empty is no scanner, and files are stored marked "off"
+	// (.scratch/mail/spec.md, section 11).
+	ClamdAddr string `env:"TEAMUP_CLAMD_ADDR"`
+	// The largest file sent to the scanner; a larger one is stored marked
+	// "too_large" (owner decision 4 of 31 December 2026: 256 MiB).
+	VirusScanMaxBytes int64 `env:"TEAMUP_VIRUS_SCAN_MAX_BYTES" envDefault:"268435456"`
 
 	// LiveKit
 	LiveKitURL       string `env:"TEAMUP_LIVEKIT_URL,required"`
@@ -609,6 +617,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	chatService := chat.NewService(dbPool, redisClient)
 	callsService := calls.NewService(dbPool, cfg.CallsConfig())
 	filesService := files.NewService(cfg.FilesConfig())
+	// One virus scanner for everything stored: files and pictures here,
+	// mail beside it.
+	scanner := virusscan.New(cfg.ClamdAddr)
+	filesService.SetScanner(scanner, cfg.VirusScanMaxBytes)
+	orgService.SetScanner(scanner)
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)

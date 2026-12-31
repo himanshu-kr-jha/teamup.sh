@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
-import { FileExclamationPoint, HardDrive, X } from 'lucide-react';
+import { FileExclamationPoint, HardDrive, ShieldExclamationPoint, X } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
 
 /**
  * Where an upload was tried, why it was refused, in the server's own words:
- * it did not fit, with the way to the person's storage, or (`kind` mismatch)
- * the file is not what its name says.
+ * it did not fit, with the way to the person's storage, (`kind` mismatch)
+ * the file is not what its name says, or (`kind` virus) it carries a virus.
  */
 export function UploadRefusal({
   text,
@@ -16,9 +16,9 @@ export function UploadRefusal({
   text: string;
   onDismiss?: () => void;
   className?: string;
-  kind?: 'quota' | 'mismatch';
+  kind?: 'quota' | 'mismatch' | 'virus';
 }) {
-  const Icon = kind === 'mismatch' ? FileExclamationPoint : HardDrive;
+  const Icon = kind === 'virus' ? ShieldExclamationPoint : kind === 'mismatch' ? FileExclamationPoint : HardDrive;
   return (
     <div
       role="alert"

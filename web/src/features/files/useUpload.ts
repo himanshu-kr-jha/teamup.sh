@@ -7,7 +7,7 @@ import { assertContentMatches, contentRefusal } from './contentCheck';
 import { humanSize } from './size';
 
 /** Why an upload was refused where it was tried: storage is full, or the file is not what its name says. */
-export type RefusalKind = 'quota' | 'mismatch';
+export type RefusalKind = 'quota' | 'mismatch' | 'virus';
 
 export interface UploadedFile {
   /** The attachment row's id — what binds the file to a message when sent. */
@@ -183,7 +183,7 @@ export function useUpload(category: string, refId: string) {
         refuse(full, 'quota');
         refreshStorage(queryClient);
       } else if (fake) {
-        refuse(fake.message, 'mismatch');
+        refuse(fake.message, fake.kind);
       } else {
         setError(apiErrorMessage(err, 'Could not upload that file.'));
       }

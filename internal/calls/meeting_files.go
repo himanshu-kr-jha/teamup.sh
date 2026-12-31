@@ -43,9 +43,10 @@ type MeetingFileStore interface {
 	PresignMeetingFileUpload(ctx context.Context, key string, size int64, contentType string) (url string, headers map[string]string, expiresAt time.Time, err error)
 	// StoredSize is how large what is at key really is; an error if nothing is.
 	StoredSize(ctx context.Context, key string) (int64, error)
-	// VerifyContent refuses, with apperrors.CodeFileMismatch, a file shown in
-	// place that is not what its name says.
-	VerifyContent(ctx context.Context, key, name string, size int64, outcome string) error
+	// CheckStored refuses a file shown in place that is not what its name
+	// says, and one carrying a virus (files.Refused), and answers its scan
+	// mark; while the scanner does not answer the bytes stay for a retry.
+	CheckStored(ctx context.Context, f files.Stored) (*string, error)
 	// PresignMeetingFileRead is a link to read key for expiry, shown in place
 	// when inline and safe to, and otherwise downloaded under filename.
 	PresignMeetingFileRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
@@ -93,6 +94,9 @@ type ChatFile struct {
 	Filename    string    `json:"filename,omitempty"`
 	ContentType string    `json:"contentType,omitempty"`
 	SizeBytes   int64     `json:"sizeBytes,omitempty"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// absent for a file from before stage 11.
+	Scan *string `json:"scan,omitempty"`
 	// Removed is a file its sender took away. It keeps its place in its
 	// message as {id, removed: true}, with nothing else.
 	Removed bool `json:"removed,omitempty"`
@@ -321,14 +325,19 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 			s.discardChatFile(ctx, f.ID, f.key)
 			return nil, tooLarge(f.Filename, size, limit)
 		}
-		// Shown in place only if it really is what its name says; one that is
-		// not is thrown away, since nobody may ever open it.
-		if err := s.meetingFiles.VerifyContent(ctx, f.key, f.Filename, size, "sent"); err != nil {
-			if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+		// Shown in place only if it really is what its name says, and never
+		// carrying a virus; one refused is thrown away, since nobody may ever
+		// open it. One the scanner could not look at waits for the next send.
+		scan, err := s.meetingFiles.CheckStored(ctx, files.Stored{
+			OrgID: call.OrgID, Key: f.key, Name: f.Filename, Size: size, Outcome: "sent", Source: files.BlockMeeting,
+		})
+		if err != nil {
+			if files.Refused(err) {
 				s.discardChatFile(ctx, f.ID, f.key)
 			}
 			return nil, err
 		}
+		f.Scan = scan
 		f.SizeBytes = size
 		out = append(out, f)
 	}
@@ -346,9 +355,9 @@ func attachChatFiles(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, fs []p
 			}
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE call_message_files SET message_id = $2, position = $3, size_bytes = $4
+			UPDATE call_message_files SET message_id = $2, position = $3, size_bytes = $4, scan = $5
 			WHERE id = $1 AND message_id IS NULL
-		`, f.ID, messageID, i, f.SizeBytes)
+		`, f.ID, messageID, i, f.SizeBytes, f.Scan)
 		if err != nil {
 			return fmt.Errorf("attach a file to its message: %w", err)
 		}
@@ -371,7 +380,7 @@ func (s *Service) discardChatFile(ctx context.Context, id uuid.UUID, key string)
 // filesOf is the files of a call's messages, by message, in the order sent.
 func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID][]ChatFile, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT message_id, id, filename, content_type, size_bytes, removed_at IS NOT NULL FROM call_message_files
+		SELECT message_id, id, filename, content_type, size_bytes, scan, removed_at IS NOT NULL FROM call_message_files
 		WHERE call_id = $1 AND message_id IS NOT NULL
 		ORDER BY message_id, position
 	`, callID)
@@ -383,7 +392,7 @@ func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID]
 	for rows.Next() {
 		var msg uuid.UUID
 		var f ChatFile
-		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes, &f.Removed); err != nil {
+		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes, &f.Scan, &f.Removed); err != nil {
 			return nil, fmt.Errorf("read meeting files: %w", err)
 		}
 		if f.Removed {

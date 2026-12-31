@@ -58,9 +58,11 @@ type Storage interface {
 	AssembleDriveMultipart(ctx context.Context, orgID, userID, id uuid.UUID) (int64, error)
 	AbortDriveMultipart(ctx context.Context, orgID, id uuid.UUID)
 	StoredSize(ctx context.Context, key string) (int64, error)
-	// VerifyContent refuses, with apperrors.CodeFileMismatch, a file shown in
-	// place that is not what its name says; the caller deletes it.
-	VerifyContent(ctx context.Context, key, name string, size int64, outcome string) error
+	// CheckStored refuses a file shown in place that is not what its name
+	// says, and one carrying a virus (files.Refused; the caller deletes it),
+	// and answers the file's scan mark; files.CodeScannerUnavailable leaves
+	// the bytes for a retry.
+	CheckStored(ctx context.Context, f files.Stored) (*string, error)
 	PresignDriveRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
 	DeleteStored(ctx context.Context, key string) error
 	OpenStored(ctx context.Context, key string) (io.ReadCloser, error)

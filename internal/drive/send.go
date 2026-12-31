@@ -201,6 +201,10 @@ func (s *Service) copyInto(ctx context.Context, orgID, userID uuid.UUID, items [
 			Filename:    it.Name,
 			ContentType: it.ContentType,
 			SizeBytes:   it.SizeBytes,
+			// A copy of a Drive file keeps its scan mark; it is not
+			// scanned again.
+			Copy: true,
+			Mark: it.Scan,
 		})
 		if err != nil {
 			s.removeBytes(ctx, key)

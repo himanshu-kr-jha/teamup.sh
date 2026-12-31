@@ -41,8 +41,10 @@ func Error(c *gin.Context, err error, fallback string) {
 	}
 	// A file refused for not being what its name says is named, so the page
 	// can put the words on that file rather than on the whole upload.
-	if apperrors.GetCode(err) == apperrors.CodeFileMismatch {
-		body["code"] = apperrors.CodeFileMismatch
+	// So is one refused for a virus, or while the scanner does not answer.
+	switch code := apperrors.GetCode(err); code {
+	case apperrors.CodeFileMismatch, apperrors.CodeInfected, apperrors.CodeScannerUnavailable:
+		body["code"] = code
 		if v, ok := apperrors.GetDetails(err)["filename"]; ok {
 			body["filename"] = v
 		}

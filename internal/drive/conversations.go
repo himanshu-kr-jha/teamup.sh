@@ -283,6 +283,8 @@ type source struct {
 	contentType string
 	size        int64
 	removed     bool
+	// scan is the file's scan mark, which its copy in Drive keeps.
+	scan *string
 }
 
 // openSource reads a file in a conversation that the caller may open where
@@ -295,7 +297,7 @@ func (s *Service) openSource(ctx context.Context, orgID, userID uuid.UUID, kind 
 	case KindChat, KindTasks:
 		var ref string
 		err := s.db.QueryRow(ctx, `
-			SELECT a.object_key, a.filename, a.content_type, a.size_bytes, a.ref_id, a.removed_at IS NOT NULL
+			SELECT a.object_key, a.filename, a.content_type, a.size_bytes, a.ref_id, a.removed_at IS NOT NULL, a.scan
 			FROM attachments a
 			LEFT JOIN messages m ON m.id = a.message_id
 			LEFT JOIN tasks t ON a.category = 'tasks' AND t.org_id = a.org_id AND t.id::text = a.ref_id
@@ -303,7 +305,7 @@ func (s *Service) openSource(ctx context.Context, orgID, userID uuid.UUID, kind 
 			  AND (a.message_id IS NOT NULL OR a.comment_id IS NOT NULL)
 			  AND (m.id IS NULL OR m.deleted_at IS NULL)
 			  AND (a.category <> 'tasks' OR (t.id IS NOT NULL AND t.deleted_at IS NULL))`,
-			id, orgID, kind).Scan(&src.key, &src.name, &src.contentType, &src.size, &ref, &src.removed)
+			id, orgID, kind).Scan(&src.key, &src.name, &src.contentType, &src.size, &ref, &src.removed, &src.scan)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNotFound
 		}
@@ -319,10 +321,10 @@ func (s *Service) openSource(ctx context.Context, orgID, userID uuid.UUID, kind 
 	case KindMeetings:
 		var call uuid.UUID
 		err := s.db.QueryRow(ctx, `
-			SELECT object_key, filename, content_type, size_bytes, call_id, removed_at IS NOT NULL
+			SELECT object_key, filename, content_type, size_bytes, call_id, removed_at IS NOT NULL, scan
 			FROM call_message_files
 			WHERE id = $1 AND org_id = $2 AND message_id IS NOT NULL`, id, orgID).
-			Scan(&src.key, &src.name, &src.contentType, &src.size, &call, &src.removed)
+			Scan(&src.key, &src.name, &src.contentType, &src.size, &call, &src.removed, &src.scan)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errNotFound
 		}

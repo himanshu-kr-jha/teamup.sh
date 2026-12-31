@@ -5,6 +5,8 @@
  * Kept free of React so the order and the stepping can be tested on their own.
  */
 
+import type { ScanMark } from './risky';
+
 /** One picture the viewer can show. */
 export interface GalleryImage {
   /** Unique among the place's pictures: the same file sent twice is two pictures. */
@@ -23,6 +25,8 @@ export interface GalleryImage {
    * owner, `false` for the viewer's own file, or unset to name the sender.
    */
   downloadFrom?: string | false;
+  /** What the virus scanner said of it, when the place knows. */
+  scan?: ScanMark;
 }
 
 /** Where a picture sits among its place's pictures, and the ones either side. */

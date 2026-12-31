@@ -96,3 +96,22 @@ export function riskyWarning(filename: string, from?: string | null | false): st
   const who = from?.trim() ? from.trim() : 'whoever sent it';
   return `${filename} is ${kind.one}. ${kind.many} can harm your computer. Only open it if you trust ${who} and expected this file.`;
 }
+
+/**
+ * What the virus scanner said of a stored file (its scan mark): clean,
+ * too_large (not sent to the scanner for its size), off (stored while the
+ * server had no scanner), or null for a file from before scanning began.
+ */
+export type ScanMark = 'clean' | 'too_large' | 'off' | null;
+
+/**
+ * The sentence said above a file's Download when it was not checked for
+ * viruses, or null when it was, or is from before scanning began (owner
+ * decision 1 of 31 December 2026 marks only the files TeamUp did not send to
+ * the scanner).
+ */
+export function unscannedWarning(scan: ScanMark | undefined): string | null {
+  if (scan === 'too_large') return 'This file was too large to check for viruses.';
+  if (scan === 'off') return 'This file was not checked for viruses.';
+  return null;
+}

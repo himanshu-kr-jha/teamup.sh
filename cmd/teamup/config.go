@@ -99,6 +99,14 @@ func (c Config) Validate() error {
 	if c.MaxUploadBytes <= 0 {
 		report("TEAMUP_MAX_UPLOAD_BYTES must be a positive number of bytes, got %d", c.MaxUploadBytes)
 	}
+	if c.VirusScanMaxBytes <= 0 {
+		report("TEAMUP_VIRUS_SCAN_MAX_BYTES must be a positive number of bytes, got %d", c.VirusScanMaxBytes)
+	}
+	if c.ClamdAddr != "" {
+		if err := checkHostPort(c.ClamdAddr); err != nil {
+			report("TEAMUP_CLAMD_ADDR %v", err)
+		}
+	}
 	if c.MultipartThresholdBytes <= 0 {
 		report("TEAMUP_MULTIPART_THRESHOLD_BYTES must be a positive number of bytes, got %d", c.MultipartThresholdBytes)
 	}

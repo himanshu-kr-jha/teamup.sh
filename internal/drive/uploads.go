@@ -196,6 +196,12 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		if err != nil {
 			return nil, err
 		}
+		// Assembled, its parts are one object: a retry of this completion
+		// (the scanner not answering) finds it as a single upload's.
+		if _, err := s.db.Exec(ctx, `UPDATE drive_uploads SET multipart_id = NULL WHERE id = $1`, p.ID); err != nil {
+			return nil, fmt.Errorf("drive: note an assembled upload: %w", err)
+		}
+		p.MultipartID = nil
 	} else {
 		size, err = s.store.StoredSize(ctx, p.ObjectKey)
 		if err != nil {
@@ -207,10 +213,14 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		s.throwAway(ctx, p)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "That upload is not the size it said it would be.")
 	}
-	// A file shown in place has to really be what its name says; one that is
-	// not goes, bytes and all. A check that could not be made is left to retry.
-	if err := s.store.VerifyContent(ctx, p.ObjectKey, p.Name, size, "added"); err != nil {
-		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+	// A file shown in place has to really be what its name says, and no file
+	// may carry a virus; one refused goes, bytes and all. A check that could
+	// not be made (the scanner not answering) is left to retry.
+	scan, err := s.store.CheckStored(ctx, files.Stored{
+		OrgID: orgID, Key: p.ObjectKey, Name: p.Name, Size: size, Outcome: "added", Source: files.BlockDrive,
+	})
+	if err != nil {
+		if files.Refused(err) {
 			s.throwAway(ctx, p)
 		}
 		return nil, err
@@ -232,10 +242,10 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
-			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			p.ID, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, name,
-			userID, p.ObjectKey, p.ContentType, size); err != nil {
+			userID, p.ObjectKey, p.ContentType, size, scan); err != nil {
 			return fmt.Errorf("drive: record file: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM drive_uploads WHERE id = $1`, p.ID); err != nil {

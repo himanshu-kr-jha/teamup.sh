@@ -11,6 +11,7 @@ import { useToast } from '@/shared/hooks/useToast';
 import { downloadAttachment } from '@/features/files/download';
 import { useFileLinks } from '@/features/files/fileLinks';
 import { useRiskyDownload } from '@/features/files/RiskyDownload';
+import { VirusUnscanned } from '@/features/files/VirusUnscanned';
 import type { DriveItem } from './api';
 import { picturesOf, viewerFor } from './drive';
 
@@ -41,7 +42,8 @@ function useDownload() {
     risky.guard(
       item.name,
       () => downloadAttachment(item.id, item.name, links).catch((err) => toast.error(apiErrorMessage(err, 'Could not download that file.'))),
-      item.role === 'owner' ? false : item.ownerName
+      item.role === 'owner' ? false : item.ownerName,
+      item.scan
     );
   return { download, element: risky.element };
 }
@@ -77,6 +79,7 @@ function MediaViewer({ item, kind, onClose }: { item: DriveItem; kind: 'audio' |
           <X className="h-4 w-4" />
         </Button>
       </div>
+      <VirusUnscanned scan={item.scan} onDark className="px-3 pb-1" />
       <div className="flex min-h-0 flex-1 items-center justify-center p-4" onClick={onClose}>
         {isError ? (
           <p className="text-sm text-white/90">This file could not be opened.</p>
@@ -103,6 +106,7 @@ function FilePanel({ item, onClose }: { item: DriveItem; onClose: () => void }) 
           <DialogTitle className="break-anywhere pr-6">{item.name}</DialogTitle>
           <DialogDescription>This kind of file is not shown here. Download it to open it.</DialogDescription>
         </DialogHeader>
+        <VirusUnscanned scan={item.scan} />
         <div data-testid="drive-file-panel" className="flex min-w-0 items-start gap-3">
           <FileIcon className="mt-0.5 h-8 w-8 shrink-0 text-muted-foreground" aria-hidden="true" />
           <dl className="min-w-0 flex-1 space-y-1 text-sm">
@@ -158,6 +162,7 @@ function PictureViewer({
       sender: p.updatedByName || p.ownerName,
       sentAt: p.updatedAt,
       downloadFrom: p.role === 'owner' ? (false as const) : p.ownerName,
+      scan: p.scan,
     }));
   }, [siblings, item]);
 
@@ -177,7 +182,7 @@ export function FileViewer({
   onGo: (id: string) => void;
 }) {
   const viewer = viewerFor(item.name);
-  const pdf = useMemo(() => ({ objectKey: item.id, filename: item.name }), [item.id, item.name]);
+  const pdf = useMemo(() => ({ objectKey: item.id, filename: item.name, scan: item.scan }), [item.id, item.name, item.scan]);
   switch (viewer) {
     case 'image':
       return <PictureViewer item={item} siblings={siblings} onClose={onClose} onGo={onGo} />;

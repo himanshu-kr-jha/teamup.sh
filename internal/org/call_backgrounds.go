@@ -184,6 +184,9 @@ func (h *Handler) SetCallBackground(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "That picture is too large: the most is 2 MB."})
 		return
 	}
+	if !h.scanPicture(c, orgID, raw) {
+		return
+	}
 	bg, problem := parseCallBackground(raw)
 	if problem != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": problem})

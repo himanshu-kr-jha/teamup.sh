@@ -182,6 +182,10 @@ func (h *Handler) UpdateBranding(c *gin.Context) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": problem})
 				return
 			}
+			raw, _ := base64.StdEncoding.DecodeString(data)
+			if !h.scanPicture(c, orgID, raw) {
+				return
+			}
 			next.Logo, next.LogoType = data, kind
 		}
 	}

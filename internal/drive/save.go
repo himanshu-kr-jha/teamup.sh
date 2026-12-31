@@ -74,10 +74,10 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSo
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
-			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			id, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, free,
-			userID, key, truncate(src.contentType, 128), src.size); err != nil {
+			userID, key, truncate(src.contentType, 128), src.size, src.scan); err != nil {
 			return fmt.Errorf("drive: record saved file: %w", err)
 		}
 		return nil

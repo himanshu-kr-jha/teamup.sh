@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/teamup/teamup/internal/files"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -91,8 +92,13 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 	if err != nil {
 		return nil, err
 	}
-	// A file shown in place has to be what its name says, as an upload does.
-	if err := s.store.VerifyContent(ctx, key, name, stored, "saved"); err != nil {
+	// A file shown in place has to be what its name says, and no file may
+	// carry a virus, as for an upload. Nobody can retry this one: the bytes
+	// came from the engine, and go whatever the reason.
+	scan, err := s.store.CheckStored(ctx, files.Stored{
+		OrgID: orgID, Key: key, Name: name, Size: stored, Outcome: "saved", Source: files.BlockDrive,
+	})
+	if err != nil {
 		s.removeBytes(ctx, key)
 		return nil, err
 	}
@@ -112,10 +118,10 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
-			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			id, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, free,
-			userID, key, truncate(contentTypeOr(contentType), 128), stored); err != nil {
+			userID, key, truncate(contentTypeOr(contentType), 128), stored, scan); err != nil {
 			return fmt.Errorf("drive: record a file saved from mail: %w", err)
 		}
 		return nil

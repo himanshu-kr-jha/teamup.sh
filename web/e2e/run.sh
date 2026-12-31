@@ -93,6 +93,13 @@ if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
   # "Test sending" greets at Mailpit's SMTP, so it says open here.
   export TEAMUP_MAIL_PORT25_PROBE="127.0.0.1:${E2E_MAILPIT_SMTP_PORT:?}"
 fi
+# The virus scanner, the test services' clamd with the one test signature
+# (.scratch/mail/spec.md, section 11, "How the tests run ClamAV"): every
+# upload is scanned, and a file over 1 MiB is stored marked too large, so
+# the browser tests see both without moving gigabytes.
+if [ -n "${TEAMUP_TEST_CLAMD:-}" ]; then
+  export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_VIRUS_SCAN_MAX_BYTES=1048576
+fi
 
 cd "$ROOT"
 "$ROOT/bin/teamup" migrate up
