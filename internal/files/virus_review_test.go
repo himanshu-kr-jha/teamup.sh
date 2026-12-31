@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/minio/minio-go/v7"
 
 	"github.com/teamup/teamup/internal/virusscan"
@@ -95,17 +96,19 @@ func TestRecordingAStagingKeyTwiceMakesOneRow(t *testing.T) {
 	}
 
 	key = w.upload(w.org.OwnerID, "chat", "together.png", data)
+	// The routers are made before the two requests go, as a server's is:
+	// making one sets gin's mode, which is not for two goroutines at once.
+	routers := []*gin.Engine{w.as(w.org.OwnerID), w.as(w.org.OwnerID)}
 	var wg sync.WaitGroup
 	recs := make([]*httptest.ResponseRecorder, 2)
-	// One router for both, made before they start: making one sets gin's
-	// mode, which two at once would race on.
-	owner := w.as(w.org.OwnerID)
-	body := map[string]any{"category": "chat", "refId": w.ref("chat"), "objectKey": key, "filename": "together.png", "contentType": "image/png", "size": len(data)}
 	for i := range recs {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			recs[i] = send(w.t, owner, http.MethodPost, "/api/files/record", body)
+			recs[i] = send(t, routers[i], http.MethodPost, "/api/files/record", map[string]any{
+				"category": "chat", "refId": w.channel.String(), "objectKey": key, "filename": "together.png",
+				"contentType": "image/png", "size": len(data),
+			})
 		}(i)
 	}
 	wg.Wait()
