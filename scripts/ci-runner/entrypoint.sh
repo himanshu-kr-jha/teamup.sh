@@ -12,7 +12,7 @@ if [ ! -f /actions-runner/.runner ]; then
   cp -a /opt/runner-dist/. /actions-runner/
   cd /actions-runner
   ./config.sh --unattended --url "$RUNNER_URL" --token "$RUNNER_TOKEN" \
-    --name "$RUNNER_NAME" --labels teamup-msi --no-default-labels --replace --work _work
+    --name "$RUNNER_NAME" --labels teamup-msi --replace --work _work
 fi
 cd /actions-runner
 # Leftovers from a job that was cut off: containers and networks it made.
