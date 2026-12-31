@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '@/shared/api/errors';
 import { describe, expect, it } from 'vitest';
 import { AxiosError, AxiosHeaders } from 'axios';
 import {
@@ -115,6 +116,7 @@ describe('contentRefusal', () => {
     expect(contentRefusal(new ContentMismatchError('a.png', 'a.png is not really a PNG image, so it was not sent.'))).toEqual({
       filename: 'a.png',
       message: 'a.png is not really a PNG image, so it was not sent.',
+      kind: 'mismatch',
     });
     const server = new AxiosError('422', 'ERR_BAD_REQUEST', undefined, undefined, {
       status: 422,
@@ -123,8 +125,34 @@ describe('contentRefusal', () => {
       config: { headers: new AxiosHeaders() },
       data: { code: 'FILE_MISMATCH', error: 'b.pdf is not really a PDF document, so it was not added.', filename: 'b.pdf' },
     });
-    expect(contentRefusal(server)).toEqual({ filename: 'b.pdf', message: 'b.pdf is not really a PDF document, so it was not added.' });
+    expect(contentRefusal(server)).toEqual({ filename: 'b.pdf', message: 'b.pdf is not really a PDF document, so it was not added.', kind: 'mismatch' });
     expect(contentRefusal(new Error('network'))).toBeNull();
     expect(contentRefusal(null)).toBeNull();
+  });
+
+  // Stage 11: a file carrying a virus is refused and thrown away like a fake;
+  // one the scanner could not look at is kept for another try, so it is not.
+  const answer = (status: number, data: object) =>
+    new AxiosError(String(status), 'ERR_BAD_REQUEST', undefined, undefined, {
+      status,
+      statusText: '',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data,
+    });
+  it('reads a virus refusal as its own kind', () => {
+    const words = 'eicar.png carries a virus (TeamUp.Test.EICAR.UNOFFICIAL) and was not added.';
+    expect(contentRefusal(answer(422, { code: 'INFECTED', error: words, filename: 'eicar.png' }))).toEqual({
+      filename: 'eicar.png',
+      message: words,
+      kind: 'virus',
+    });
+  });
+  it('leaves a scanner that does not answer to the ordinary error, in its own words', () => {
+    const words = 'TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes.';
+    const down = answer(503, { code: 'SCANNER_UNAVAILABLE', error: words, filename: 'a.png' });
+    expect(contentRefusal(down)).toBeNull();
+    expect(apiErrorMessage(down, 'fallback')).toBe(words);
+    expect(apiErrorMessage(answer(503, { error: 'internal detail' }), 'fallback')).toBe('fallback');
   });
 });

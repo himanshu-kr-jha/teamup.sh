@@ -23,6 +23,8 @@ import (
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/testsupport"
+	"github.com/teamup/teamup/internal/testsupport/virusscantest"
+	"github.com/teamup/teamup/internal/virusscan"
 )
 
 // fileStore stands in for object storage. A presigned upload is only a
@@ -36,6 +38,11 @@ type fileStore struct {
 	removed  []string
 	// fakes are the keys whose bytes are not what their name says.
 	fakes map[string]bool
+	// infected are the keys whose bytes carry a virus; scannerDown is the
+	// virus scanner not answering; scans counts the files checked for one.
+	infected    map[string]bool
+	scannerDown bool
+	scans       int
 }
 
 type fileRead struct {
@@ -71,13 +78,36 @@ func (f *fileStore) StoredSize(_ context.Context, key string) (int64, error) {
 	return n, nil
 }
 
-func (f *fileStore) VerifyContent(_ context.Context, key, name string, size int64, outcome string) error {
+func (f *fileStore) CheckStored(_ context.Context, s files.Stored) (*string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fakes[key] {
-		return files.MismatchError(name, false, outcome)
+	if f.fakes[s.Key] {
+		return nil, files.MismatchError(s.Name, false, s.Outcome)
 	}
-	return nil
+	if f.scannerDown {
+		return nil, files.ScannerUnavailableError(s.Name)
+	}
+	f.scans++
+	if f.infected[s.Key] {
+		return nil, files.InfectedError(s.Name, virusscantest.Signature)
+	}
+	clean := virusscan.MarkClean
+	return &clean, nil
+}
+
+// landInfected is one upload arriving with bytes that carry a virus.
+func (f *fileStore) landInfected(urlOrKey string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.infected == nil {
+		f.infected = map[string]bool{}
+	}
+	for k, n := range f.declared {
+		if strings.Contains(urlOrKey, k) {
+			f.stored[k] = n
+			f.infected[k] = true
+		}
+	}
 }
 
 // landFake is one upload arriving with bytes that are not what its name says.

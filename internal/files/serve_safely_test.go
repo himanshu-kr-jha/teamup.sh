@@ -31,6 +31,14 @@ func uploadAs(t *testing.T, svc *Service, req UploadRequest, body []byte, sentTy
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT: %d", resp.StatusCode)
 	}
+	// Only a recorded file is handed out; recorded as it is, unchecked, so
+	// what is served is what the uploader sent.
+	if _, err := svc.db.Exec(context.Background(), `
+		INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, req.OrgID, req.UserID, req.Category, req.RefID, up.ObjectKey,
+		req.Filename, sentType, req.Size); err != nil {
+		t.Fatalf("record: %v", err)
+	}
 	return up.ObjectKey
 }
 

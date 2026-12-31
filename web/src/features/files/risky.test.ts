@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RISKY_EXTENSIONS, isRisky, riskyKind, riskyWarning } from './risky';
+import { RISKY_EXTENSIONS, isRisky, riskyKind, riskyWarning, unscannedWarning } from './risky';
 
 describe('the risky list', () => {
   it('holds every program, script, installer and macro document the owner named', () => {
@@ -70,5 +70,18 @@ describe('riskyWarning', () => {
 
   it('is null for a file that is not risky', () => {
     expect(riskyWarning('photo.png', 'Ann')).toBeNull();
+  });
+});
+
+// Stage 11 (owner decision 1 of 31 December 2026): only a file TeamUp did not
+// send to the virus scanner is marked; a clean one and one from before
+// scanning began say nothing.
+describe('the unscanned warning', () => {
+  it('says why a file was not checked, and nothing otherwise', () => {
+    expect(unscannedWarning('too_large')).toBe('This file was too large to check for viruses.');
+    expect(unscannedWarning('off')).toBe('This file was not checked for viruses.');
+    expect(unscannedWarning('clean')).toBeNull();
+    expect(unscannedWarning(null)).toBeNull();
+    expect(unscannedWarning(undefined)).toBeNull();
   });
 });
