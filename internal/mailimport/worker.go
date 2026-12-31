@@ -220,6 +220,13 @@ func (s *Service) settleRun(ctx context.Context, r *run, err error) error {
 	case errors.Is(err, errFull):
 		name := s.ownerName(ctx, r)
 		return s.leave(ctx, r, StatePaused, SentenceFull(name), nil, true)
+	case errors.Is(err, errScannerDown):
+		// Waits for the scanner however long it takes, trying again every
+		// minute: a failed scan costs only a refused connection. It never
+		// counts toward the failures that end an import, and nobody is told,
+		// since only the operator can act, whom the monitor tells.
+		at := s.Now().Add(ScannerRetry)
+		return s.leave(ctx, r, StatePaused, SentenceScannerDown, &at, false)
 	case errors.As(err, &se):
 		return s.leave(ctx, r, se.state, se.sentence, se.resumeAt, se.resumeAt == nil)
 	default:
@@ -281,12 +288,12 @@ func (s *Service) ending(ctx context.Context, r *run, state, sentence string, re
 // finish marks a run that read its whole source done, with its report.
 func (s *Service) finish(ctx context.Context, r *run) error {
 	now := s.Now()
-	var found, written, dup, large, bad int
+	var found, written, dup, large, bad, infected int
 	err := s.db.QueryRow(ctx, `UPDATE mail_imports SET state = 'done', state_reason = NULL, lease_until = NULL, resume_at = NULL,
 			finished_at = $2, state_changed_at = $2, catch_up_until = CASE WHEN source = 'file' THEN NULL ELSE COALESCE(catch_up_until, $3) END
 		WHERE id = $1 AND state = 'running'
-		RETURNING found, written, duplicates, too_large, unreadable`, r.id, now, now.Add(CatchUpWindow)).
-		Scan(&found, &written, &dup, &large, &bad)
+		RETURNING found, written, duplicates, too_large, unreadable, infected`, r.id, now, now.Add(CatchUpWindow)).
+		Scan(&found, &written, &dup, &large, &bad, &infected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -300,13 +307,13 @@ func (s *Service) finish(ctx context.Context, r *run) error {
 	id := r.id
 	if err := audit.Write(ctx, s.db, audit.Entry{OrgID: r.orgID, ActorID: actor, Action: "mail.import_finished",
 		ResourceType: "mail", ResourceID: &id, New: map[string]any{"importId": r.id, "found": found, "written": written,
-			"duplicates": dup, "tooLarge": large, "unreadable": bad}}); err != nil {
+			"duplicates": dup, "tooLarge": large, "unreadable": bad, "infected": infected}}); err != nil {
 		return err
 	}
 	s.dropStaged(ctx, r.id)
 	r.found, r.written = found, written
 	s.progressed(r, true)
-	body := doneSentence(large + bad)
+	body := doneSentence(large + bad + infected)
 	s.notify(ctx, r, "Your old mail is in TeamUp", fmt.Sprintf("%s: %d messages copied.", body, written))
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -96,7 +97,7 @@ func (s *Service) SaveFromMail(ctx context.Context, orgID, userID, parentID uuid
 	// carry a virus, as for an upload. Nobody can retry this one: the bytes
 	// came from the engine, and go whatever the reason.
 	checked, err := s.store.CheckStored(ctx, files.Stored{
-		OrgID: orgID, Key: key, Name: name, Size: stored, Outcome: "saved", Source: files.BlockDrive,
+		OrgID: orgID, Key: key, Name: name, Size: stored, Outcome: "saved", Source: virusscan.SourceDrive,
 	})
 	if err != nil {
 		s.removeBytes(ctx, key)

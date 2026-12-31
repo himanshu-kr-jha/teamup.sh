@@ -180,7 +180,7 @@ func (s *Service) SetBIMI(ctx context.Context, orgID, actor, id uuid.UUID, in BI
 	if in.SVG != nil {
 		// Scanned for viruses before anything reads it
 		// (.scratch/mail/spec.md, section 11).
-		if err := files.ScanBody(ctx, s.bimiScanner, s.db, orgID, files.BlockPicture, "That logo", []byte(*in.SVG)); err != nil {
+		if err := files.ScanBody(ctx, s.bimiScanner, s.db, orgID, virusscan.SourcePicture, "That logo", []byte(*in.SVG)); err != nil {
 			return nil, err
 		}
 		// Kept without the byte order mark some editors put first.

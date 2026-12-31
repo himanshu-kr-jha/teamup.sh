@@ -93,13 +93,21 @@ if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
   # "Test sending" greets at Mailpit's SMTP, so it says open here.
   export TEAMUP_MAIL_PORT25_PROBE="127.0.0.1:${E2E_MAILPIT_SMTP_PORT:?}"
 fi
-# The virus scanner, the test services' clamd with the one test signature
-# (.scratch/mail/spec.md, section 11, "How the tests run ClamAV"): every
-# upload is scanned. A file over 50 MiB is stored marked too large; that is
-# above every file the other specs send (the largest is 40 MiB), so only
-# meetings.y-virus-files.spec.ts, with a file just over it, sees the mark.
+# The test services' virus scanner (.scratch/mail/spec.md, section 11): clamd
+# from this machine, which scans every upload and the composer's attachments.
+# A file over 50 MiB is stored marked too large; that is above every file the
+# other specs send (the largest is 40 MiB), so only
+# meetings.y-virus-files.spec.ts, with a file just over it, sees the mark. No
+# milter: Apply would put one in front of the shared test engine for all its
+# mail, over the milters the Go tests scope to their own; no browser test
+# needs it.
 if [ -n "${TEAMUP_TEST_CLAMD:-}" ]; then
   export TEAMUP_CLAMD_ADDR="$TEAMUP_TEST_CLAMD" TEAMUP_VIRUS_SCAN_MAX_BYTES=52428800
+fi
+# "Turn on mailboxes" does not wait for the scanner here: what it reads is what
+# the scanner's monitor last saw, and this server has no milter to look at.
+if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
+  export TEAMUP_MAIL_REQUIRE_SCANNER=false
 fi
 
 cd "$ROOT"

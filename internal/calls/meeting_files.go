@@ -29,6 +29,7 @@ import (
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/httpx"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -337,7 +338,7 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 			continue
 		}
 		checked, err := s.meetingFiles.CheckStored(ctx, files.Stored{
-			OrgID: call.OrgID, Key: f.key, Name: f.Filename, Size: size, Outcome: "sent", Source: files.BlockMeeting,
+			OrgID: call.OrgID, Key: f.key, Name: f.Filename, Size: size, Outcome: "sent", Source: virusscan.SourceMeeting,
 		})
 		if err != nil {
 			if files.Refused(err) {

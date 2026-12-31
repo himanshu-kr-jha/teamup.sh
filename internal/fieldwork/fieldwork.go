@@ -237,7 +237,7 @@ func (s *Service) CheckIn(ctx context.Context, orgID, userID uuid.UUID, in Input
 	if err != nil {
 		return nil, err
 	}
-	if err := files.ScanBody(ctx, s.scanner, s.db, orgID, files.BlockPicture, "That photo", photo); err != nil {
+	if err := files.ScanBody(ctx, s.scanner, s.db, orgID, virusscan.SourcePicture, "That photo", photo); err != nil {
 		return nil, err
 	}
 	kind, err := photoKind(photo)

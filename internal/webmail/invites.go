@@ -769,6 +769,11 @@ func (s *Service) sendRaw(ctx context.Context, w *author, userID uuid.UUID, from
 			if derr := s.engine.DestroyEmails(ctx, w.opened.EngineID, []string{made.ID}); derr != nil {
 				s.logger.Warn().Err(derr).Msg("mail: could not delete a copy the engine did not send")
 			}
+			// The virus scanner in front of the engine refused it or did
+			// not answer: said in its words (spec, section 11).
+			if words := s.sendRefusal(ctx, w, nil, me); words != nil {
+				return &notSent{words}
+			}
 			return &notSent{engineErr(err, errMessageNotFound)}
 		}
 		// The engine did not answer: whether it sent is not known.

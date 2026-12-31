@@ -28,6 +28,7 @@ import (
 	"github.com/teamup/teamup/internal/quota"
 	"github.com/teamup/teamup/internal/ratelimit"
 	"github.com/teamup/teamup/internal/secretbox"
+	"github.com/teamup/teamup/internal/virusscan"
 	"github.com/teamup/teamup/pkg/protocol"
 )
 
@@ -55,7 +56,23 @@ const (
 const (
 	ProblemTooLarge   = "too_large"
 	ProblemUnreadable = "unreadable"
+	// ProblemInfected is a message the virus scanner found a virus in
+	// (stage 11): never written, and found again by a later import.
+	ProblemInfected = "infected"
 )
+
+// SentenceScannerDown pauses an import while the virus scanner does not
+// answer; it carries on by itself once it does (spec, section 11).
+const SentenceScannerDown = "Paused: TeamUp cannot check mail for viruses right now; continues by itself."
+
+// ScannerRetry is how soon an import paused for the virus scanner tries
+// again.
+const ScannerRetry = time.Minute
+
+// InfectedSentence is what the report says of an infected message.
+func InfectedSentence(signature string) string {
+	return "Not copied: it carries a virus (" + signature + ")."
+}
 
 // Limits and windows (the spec's "Limits").
 const (
@@ -247,6 +264,8 @@ type Service struct {
 	// mailbox may still hold. Either may be nil.
 	limiter *ratelimit.Limiter
 	room    Room
+	// scanner scans each message before it is written; nil scans nothing.
+	scanner virusscan.Scanner
 
 	wake       chan struct{}
 	exportWake chan struct{}
@@ -312,6 +331,11 @@ func (s *Service) SetRoom(r Room) { s.room = r }
 // SetAfterEngine sets the test hook that runs between the engine's answer
 // and the record of a message.
 func (s *Service) SetAfterEngine(fn func(importID uuid.UUID, n int) error) { s.afterEngine = fn }
+
+// SetScanner sets the virus scanner every message goes through before it is
+// written (stage 11); nil or virusscan.Off writes without scanning, as a
+// server without one.
+func (s *Service) SetScanner(sc virusscan.Scanner) { s.scanner = sc }
 
 // Installed says whether the engine is there to import into, and the
 // server's secret to keep the old side's passwords with.

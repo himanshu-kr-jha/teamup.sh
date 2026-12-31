@@ -72,6 +72,17 @@ type Config struct {
 	// SiteURL is TeamUp's own address (TEAMUP_BASE_URL), where the BIMI
 	// logos are served.
 	SiteURL string
+	// Milter is clamav-milter's address as the engine reaches it
+	// (TEAMUP_CLAMAV_MILTER, clamav:7357 in production): Apply puts it in
+	// front of the engine; empty takes it away (spec, section 11).
+	Milter string
+	// ScannerOn says this server has clamd (TEAMUP_CLAMD_ADDR set).
+	ScannerOn bool
+	// RequireScanner keeps "Turn on mailboxes" refused until the virus
+	// scanner and the milter are set and were last seen answering
+	// (TEAMUP_MAIL_REQUIRE_SCANNER, true in production). The zero value
+	// asks for nothing, as the tests that are not about the scanner want.
+	RequireScanner bool
 }
 
 // Notifier tells people something; *notifications.Service satisfies it.

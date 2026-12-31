@@ -471,11 +471,11 @@ func isRecordingKey(objectKey string) bool {
 func blockSource(category string) string {
 	switch category {
 	case "tasks":
-		return BlockTasks
+		return virusscan.SourceTasks
 	case "avatars":
-		return BlockPicture
+		return virusscan.SourcePicture
 	}
-	return BlockChat
+	return virusscan.SourceChat
 }
 
 // CopyObject copies a stored file to a new key inside the bucket, without it

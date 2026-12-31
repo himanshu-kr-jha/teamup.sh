@@ -26,7 +26,7 @@ func (s *Service) SetScanner(scanner virusscan.Scanner) { s.scanner = scanner }
 // returning false, when it carries a virus (422) or the scanner does not
 // answer (503); nothing is saved then.
 func (h *Handler) scanPicture(c *gin.Context, orgID uuid.UUID, raw []byte) bool {
-	err := files.ScanBody(c.Request.Context(), h.service.scanner, h.service.db, orgID, files.BlockPicture, pictureName, raw)
+	err := files.ScanBody(c.Request.Context(), h.service.scanner, h.service.db, orgID, virusscan.SourcePicture, pictureName, raw)
 	if err != nil {
 		httpx.Error(c, err, files.ScannerUnavailableSentence)
 		return false

@@ -23,14 +23,14 @@ const (
 	// CodeFileMismatch refuses a file shown in place whose bytes are not what
 	// its name says: a ".png" that is not a PNG. Its Details carry filename.
 	CodeFileMismatch = "FILE_MISMATCH"
-	// CodeInfected refuses a file the virus scanner found a virus in: "<file>
-	// carries a virus (<name>) and was not added." Its Details carry filename
-	// and signature.
+	// CodeInfected refuses a file or a message the virus scanner found a
+	// virus in (422). Its Details carry filename and signature.
 	CodeInfected = "INFECTED"
-	// CodeScannerUnavailable refuses a file whose check for viruses could not
-	// be made just now: the scanner, or the storage it reads the file from,
-	// did not answer. The same request can be made again. Its message is a
-	// sentence for a person, though the status is 503.
+	// CodeScannerUnavailable refuses a file or a message whose check for
+	// viruses could not be made just now (503): the scanner, or the storage
+	// it reads a file from, did not answer, and the same request can be made
+	// again. Its sentence is meant for the person, so it is sent as it is
+	// although the status is a server's.
 	CodeScannerUnavailable = "SCANNER_UNAVAILABLE"
 )
 

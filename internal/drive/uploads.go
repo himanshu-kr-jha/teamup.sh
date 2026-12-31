@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -218,7 +219,7 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 	// refused goes, bytes and all. A check that could not be made (the
 	// scanner not answering) is left to retry, the staging bytes kept.
 	checked, err := s.store.CheckStored(ctx, files.Stored{
-		OrgID: orgID, Key: p.ObjectKey, Name: p.Name, Size: size, Outcome: "added", Source: files.BlockDrive,
+		OrgID: orgID, Key: p.ObjectKey, Name: p.Name, Size: size, Outcome: "added", Source: virusscan.SourceDrive,
 	})
 	if err != nil {
 		if files.Refused(err) {

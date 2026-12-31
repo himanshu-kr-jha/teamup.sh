@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/minio/minio-go/v7"
 
 	"github.com/teamup/teamup/internal/virusscan"
@@ -25,16 +24,6 @@ import (
 // DefaultVirusScanMaxBytes is the largest file sent to the scanner (owner
 // decision 4 of 31 December 2026); a larger one is stored marked too_large.
 const DefaultVirusScanMaxBytes int64 = 256 << 20
-
-// The sources a blocked item is counted under (virus_blocks.source) for the
-// paths this package and its callers finish.
-const (
-	BlockChat    = "chat"
-	BlockTasks   = "tasks"
-	BlockMeeting = "meeting"
-	BlockDrive   = "drive"
-	BlockPicture = "picture"
-)
 
 // ScannerUnavailableSentence is the refusal of a file while the scanner does
 // not answer.
@@ -108,7 +97,7 @@ type Stored struct {
 	// Outcome is what does not happen to a file that is not what its name
 	// says: "sent", "added", "saved".
 	Outcome string
-	// Source is what a blocked file is counted under: BlockChat and the rest.
+	// Source is what a blocked file is counted under: virusscan.SourceChat and the rest.
 	Source string
 	// Copy is a file copied from one already stored, under a key no browser
 	// ever had a URL for: it keeps that file's Mark and is not scanned again
@@ -212,7 +201,7 @@ func (s *Service) checkCopy(ctx context.Context, f Stored, key, name string) (*s
 			Str("signature", verdict.Signature).Msg("an upload carries a virus; its bytes are deleted")
 		s.removeObject(context.WithoutCancel(ctx), f.Key)
 		if s.db != nil {
-			if err := RecordBlock(context.WithoutCancel(ctx), s.db, f.OrgID, f.Source, verdict.Signature); err != nil {
+			if err := virusscan.RecordBlock(context.WithoutCancel(ctx), s.db, f.OrgID, f.Source, verdict.Signature); err != nil {
 				s.logger.Warn().Err(err).Msg("could not count a blocked upload")
 			}
 		}
@@ -292,39 +281,12 @@ func Retryable(err error) bool {
 
 func mark(m string) *string { return &m }
 
-// Execer is what RecordBlock writes with: a pool, a connection or a
-// transaction.
-type Execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-// RecordBlock counts one blocked item of the organization's, by where it came
-// from and the signature found (empty when not known). It holds no name, key
-// or person (.scratch/mail/spec.md, section 11, "Data model").
-func RecordBlock(ctx context.Context, db Execer, orgID uuid.UUID, source, signature string) error {
-	var org *uuid.UUID
-	if orgID != uuid.Nil {
-		org = &orgID
-	}
-	var sig *string
-	if signature != "" {
-		if len(signature) > 200 {
-			signature = signature[:200]
-		}
-		sig = &signature
-	}
-	if _, err := db.Exec(ctx, `INSERT INTO virus_blocks (org_id, source, signature) VALUES ($1, $2, $3)`, org, source, sig); err != nil {
-		return fmt.Errorf("count a blocked item: %w", err)
-	}
-	return nil
-}
-
 // ScanBody scans a body Go holds whole, such as a picture, before anything
 // is decoded or saved (.scratch/mail/spec.md, section 11, "Pictures"). A
 // body carrying a virus is CodeInfected, named as name, and counted under
 // source for the organization; a scanner that does not answer is
 // CodeScannerUnavailable. With no scanner it passes.
-func ScanBody(ctx context.Context, scanner virusscan.Scanner, db Execer, orgID uuid.UUID, source, name string, body []byte) error {
+func ScanBody(ctx context.Context, scanner virusscan.Scanner, db virusscan.Execer, orgID uuid.UUID, source, name string, body []byte) error {
 	if scanner == nil || !virusscan.Enabled(scanner) {
 		return nil
 	}
@@ -345,7 +307,7 @@ func ScanBody(ctx context.Context, scanner virusscan.Scanner, db Execer, orgID u
 	}
 	if verdict.Infected() {
 		if db != nil {
-			_ = RecordBlock(context.WithoutCancel(ctx), db, orgID, source, verdict.Signature)
+			_ = virusscan.RecordBlock(context.WithoutCancel(ctx), db, orgID, source, verdict.Signature)
 		}
 		return InfectedError(name, verdict.Signature)
 	}

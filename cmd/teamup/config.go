@@ -108,11 +108,6 @@ func (c Config) Validate() error {
 		report("TEAMUP_VIRUS_SCAN_MAX_BYTES (%d) is above clamd's StreamMaxLength (%d bytes, 260M); files that large could not be scanned",
 			c.VirusScanMaxBytes, clamdStreamMaxLength)
 	}
-	if c.ClamdAddr != "" {
-		if err := checkHostPort(c.ClamdAddr); err != nil {
-			report("TEAMUP_CLAMD_ADDR %v", err)
-		}
-	}
 	if c.MultipartThresholdBytes <= 0 {
 		report("TEAMUP_MULTIPART_THRESHOLD_BYTES must be a positive number of bytes, got %d", c.MultipartThresholdBytes)
 	}
@@ -126,6 +121,19 @@ func (c Config) Validate() error {
 
 	if err := checkPort(c.Port); err != nil {
 		report("TEAMUP_PORT %v", err)
+	}
+	// The virus scanner's addresses (stage 11): a malformed one would only
+	// show as every upload refused, or the engine answering every message
+	// 451, so it stops the boot here.
+	if c.ClamdAddr != "" {
+		if err := checkAddr(c.ClamdAddr); err != nil {
+			report("TEAMUP_CLAMD_ADDR %v (such as clamav:3310)", err)
+		}
+	}
+	if c.ClamavMilter != "" {
+		if err := checkAddr(c.ClamavMilter); err != nil {
+			report("TEAMUP_CLAMAV_MILTER %v (such as clamav:7357)", err)
+		}
 	}
 	// The port only matters when there is a host to send mail to.
 	if c.SMTPHost != "" && (c.SMTPPort < 1 || c.SMTPPort > 65535) {
@@ -209,6 +217,21 @@ func checkWebURL(raw string, schemes ...string) error {
 // bare host with an optional port — a scheme makes it fail with "Endpoint url
 // cannot have fully qualified paths", which says nothing about which setting
 // is at fault or that TEAMUP_MINIO_SECURE is where the scheme belongs.
+// checkAddr checks a host and port both given, as a TCP client dials them.
+func checkAddr(raw string) error {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(raw))
+	if err != nil {
+		return fmt.Errorf("%q is not a host and port: %v", raw, err)
+	}
+	if host == "" {
+		return fmt.Errorf("%q has no host", raw)
+	}
+	if err := checkPort(port); err != nil {
+		return fmt.Errorf("%q: port %v", raw, err)
+	}
+	return nil
+}
+
 func checkHostPort(raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return fmt.Errorf("is empty")

@@ -22,6 +22,8 @@ export interface MailImport {
   duplicates: number;
   tooLarge: number;
   unreadable: number;
+  /** Messages the virus scanner refused (stage 11); absent from a server before it. */
+  infected?: number;
   bytesWritten: number;
   createdAt: string;
   finishedAt?: string;
@@ -35,11 +37,20 @@ export interface MailImport {
 
 /** A message an import did not write. */
 export interface ImportProblem {
-  reason: 'too_large' | 'unreadable' | 'refused';
+  reason: 'too_large' | 'unreadable' | 'refused' | 'infected';
   folder: string;
   receivedAt?: string;
   size: number;
   subject: string;
+  /** For an infected message: the virus, and the server's "Not copied: it carries a virus (<name>)." */
+  signature?: string;
+  sentence?: string;
+}
+
+/** What the report says of a message that was not copied. */
+export function problemWords(p: ImportProblem): string {
+  if (p.reason === 'infected') return p.sentence || `Not copied: it carries a virus (${p.signature ?? 'unknown'}).`;
+  return p.reason === 'too_large' ? 'too large to copy' : 'could not be read';
 }
 
 /** "About 4,210 messages, 3.1 GB." as the start screen says it. */
@@ -138,8 +149,8 @@ export function importIsLive(state: ImportState): boolean {
 }
 
 /** "Show 3 messages not copied", or null when every message was copied. */
-export function notCopiedLabel(im: Pick<MailImport, 'tooLarge' | 'unreadable'>): string | null {
-  const n = im.tooLarge + im.unreadable;
+export function notCopiedLabel(im: Pick<MailImport, 'tooLarge' | 'unreadable' | 'infected'>): string | null {
+  const n = im.tooLarge + im.unreadable + (im.infected ?? 0);
   if (n === 0) return null;
   return `Show ${n} ${n === 1 ? 'message' : 'messages'} not copied`;
 }
