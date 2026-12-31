@@ -315,7 +315,11 @@ export function parseInline(line: string, flavor: Flavor = 'chat'): Inline[] {
       }
     }
   };
-  const special = [...line.matchAll(MD_LINK), ...line.matchAll(CODE_SPAN)].sort((a, b) => a.index! - b.index!);
+  // In Markdown a \` or \[ is the character itself, so it opens no code and no link.
+  const escaped = (i: number) => flavor === 'markdown' && (line.slice(0, i).match(/\\*$/)?.[0].length ?? 0) % 2 === 1;
+  const special = [...line.matchAll(MD_LINK), ...line.matchAll(CODE_SPAN)]
+    .filter((m) => !escaped(m.index!))
+    .sort((a, b) => a.index! - b.index!);
   let at = 0;
   for (const m of special) {
     if (m.index! < at) continue;
@@ -457,6 +461,36 @@ function emphasis(tokens: Token[], from: number, to: number, marks: Mark[]): Inl
   }
   flush();
   return out;
+}
+
+/** The characters that mark something up inside a line of Markdown. */
+const INLINE_MARKS = /[\\*_~`[\]|]/g;
+
+/** Something a word links to as it stands: an address, a web address, an email address. */
+const LINK_LIKE = (word: string) => word.includes('@') || /^https?:\/\//i.test(word) || ADDRESS_LIKE.test(word);
+
+/**
+ * Plain text, such as a mail's, written so Markdown shows it as it is: every
+ * mark escaped with a backslash, and a line that would start a heading, a
+ * quote, a list, a rule, a table or a block of code made an ordinary line.
+ * Addresses are left as they are, so they still link.
+ */
+export function escapeMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => {
+      const out = line
+        .split(/(\s+)/)
+        .map((word) => (/^\s*$/.test(word) || LINK_LIKE(word) ? word : word.replace(INLINE_MARKS, '\\$&')))
+        .join('');
+      // What is left to mean something is at the start of the line: a heading, a quote, a
+      // list item, a rule or a table's dividing line, a numbered item.
+      const block = /^(\s*)(#|>|-|\+(?=\s|$)|:(?=-))/.exec(out) ?? /^(\s*\d{1,4})([.)])/.exec(out);
+      if (block) return `${block[1]}\\${block[2]}${out.slice(block[0].length)}`;
+      return out;
+    })
+    .join('\n');
 }
 
 // ---------------------------------------------------------------------------

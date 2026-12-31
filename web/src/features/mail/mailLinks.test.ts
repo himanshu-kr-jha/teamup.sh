@@ -6,8 +6,10 @@ import {
   parseMailCard,
   sourceOf,
   taskDescription,
+  taskFormDescription,
   taskTitle,
 } from './mailLinks';
+import { parseBlocks, plainText, toHtml } from '@/shared/richText/format';
 
 // TeamUp Mail stage 6, mail and the rest of TeamUp
 // (.scratch/mail/spec.md section 6; .scratch/mail/stage-6-test-contract.md).
@@ -97,6 +99,35 @@ describe('a task made from a mail', () => {
   it('keeps the message below the first line, cut at the size a description can hold', () => {
     const d = taskDescription({ ...base, text: 'y'.repeat(20000) });
     expect(d.length).toBeLessThanOrEqual(10000);
+  });
+
+  // A task's description is Markdown; a mail is plain text, and shows as the sender wrote it.
+  it("fills the form with the mail's text escaped, so Markdown shows it as it is", () => {
+    const text = [
+      '# Not a heading',
+      '> not a quote',
+      '- not a list',
+      '* nor this',
+      '1. nor a numbered item',
+      '---',
+      'a | b',
+      '--|--',
+      'Keep **these** stars, _these_ lines, ~~this~~ and `this`, and [this](https://example.com/x) as they are.',
+      '```',
+      'not code',
+      '```',
+      'See https://example.com/a_b about snake_case.',
+    ].join('\n');
+    const description = taskFormDescription({ text });
+    const html = toHtml(parseBlocks(description, 'markdown'));
+    for (const tag of ['<h', '<blockquote', '<ul', '<ol', '<li', '<table', '<pre', '<strong', '<em', '<del', '<code']) {
+      expect(html).not.toContain(tag);
+    }
+    expect(html).not.toContain('>this</a>');
+    // The address alone still links.
+    expect(html).toContain('href="https://example.com/a_b"');
+    // And the words are the sender's, every character of them.
+    expect(plainText(description, 'markdown')).toBe(text);
   });
 });
 

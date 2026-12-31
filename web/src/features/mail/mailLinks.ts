@@ -4,6 +4,7 @@
  * where a task's source opens. Pure: no React, no requests.
  */
 import { format, parseISO } from 'date-fns';
+import { escapeMarkdown } from '@/shared/richText/format';
 import { mailHref, stripTags, subjectLine, type FolderKey, type MailMessage, type Person } from './list';
 
 /** The most characters of text a chat card keeps before its "..."; the server holds the same number. */
@@ -29,6 +30,16 @@ export function messageText(m: Pick<MailMessage, 'text' | 'html'>): string {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * What the task form's description starts as for a task made from a mail: the
+ * message's text, written so that a task's description, which is Markdown,
+ * shows it as the sender wrote it rather than reading its stars, hashes and
+ * dashes as formatting.
+ */
+export function taskFormDescription(m: Pick<MailMessage, 'text' | 'html'>): string {
+  return escapeMarkdown(messageText(m));
 }
 
 /**
