@@ -28,6 +28,7 @@ import {
   importProgress,
   importStateTone,
   notCopiedLabel,
+  problemWords,
   PRESETS,
   uploadLine,
   type ImportProblem,
@@ -579,7 +580,7 @@ function Problems({ id }: { id: string }) {
           <span className="text-muted-foreground">
             {' '}
             - {p.folder}, {p.receivedAt ? new Date(p.receivedAt).toLocaleDateString() : 'no date'}, {formatBytes(p.size)},{' '}
-            {p.reason === 'too_large' ? 'too large to copy' : 'could not be read'}
+            {problemWords(p)}
           </span>
         </li>
       ))}

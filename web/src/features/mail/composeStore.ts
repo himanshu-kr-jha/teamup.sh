@@ -16,6 +16,28 @@ export interface AttachItem {
   uploading: boolean;
   /** Kept so a refusal can offer the file as a Drive link instead. */
   file?: File;
+  /**
+   * The server's sentence for a file it would not take: a virus found in it, or the scanner not
+   * answering. The chip stays, saying so, until it is removed; it is never part of the message.
+   */
+  refused?: string;
+  /** A refusal for a scanner that does not answer, which the same file may get past later: the chip offers Retry. */
+  retry?: boolean;
+  /** The Drive file it was copied from, to try it again. */
+  driveItemId?: string;
+}
+
+/** The server's words when it refused a file for a virus, or for a scanner that does not answer (retry); null otherwise. */
+export function virusRefusal(err: unknown): { words: string; retry: boolean } | null {
+  if (!axios.isAxiosError(err)) return null;
+  const data = err.response?.data as { code?: string; error?: string } | undefined;
+  if ((data?.code === 'INFECTED' || data?.code === 'SCANNER_UNAVAILABLE') && data.error) return { words: data.error, retry: data.code === 'SCANNER_UNAVAILABLE' };
+  return null;
+}
+
+/** The attachments that are, or will be, part of the message: not the refused ones. */
+export function keptAttachments(items: AttachItem[]): AttachItem[] {
+  return items.filter((a) => !a.refused);
 }
 
 /** One message being written: a panel on a laptop, a screen on a phone. */
@@ -162,7 +184,7 @@ const win = (key: string) => useCompose.getState().windows.find((w) => w.key ===
 export function winBlank(w: ComposeWin): boolean {
   return isBlank({
     ...w,
-    files: w.attachments.length + w.links.length + w.tooBig.length,
+    files: keptAttachments(w.attachments).length + w.links.length + w.tooBig.length,
   });
 }
 
@@ -255,7 +277,7 @@ export function autosave(key: string): void {
   const w = win(key);
   if (!w || w.sending || w.saving) return;
   const since = Date.now() - (lastSaved.get(key) ?? 0);
-  if (!autosaveDue(w.attachments.length, since)) return;
+  if (!autosaveDue(keptAttachments(w.attachments).length, since)) return;
   void saveDraft(key);
 }
 

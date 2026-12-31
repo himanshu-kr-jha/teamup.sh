@@ -9,6 +9,7 @@ import {
   importStateTone,
   notCopiedLabel,
   PRESETS,
+  problemWords,
   roomLine,
   uploadLine,
   type MailImport,
@@ -73,6 +74,11 @@ describe('importStateTone and notCopiedLabel', () => {
     expect(notCopiedLabel(im)).toBe('Show 1 message not copied');
     expect(notCopiedLabel({ tooLarge: 1, unreadable: 2 } as MailImport)).toBe('Show 3 messages not copied');
     expect(notCopiedLabel({ tooLarge: 0, unreadable: 0 } as MailImport)).toBeNull();
+    // AV-14: a message the virus scanner refused is one not copied too.
+    expect(notCopiedLabel({ tooLarge: 0, unreadable: 0, infected: 1 } as MailImport)).toBe('Show 1 message not copied');
+    expect(problemWords({ reason: 'infected', folder: 'INBOX', size: 1, subject: 'x', signature: 'Win.Test', sentence: 'Not copied: it carries a virus (Win.Test).' })).toBe(
+      'Not copied: it carries a virus (Win.Test).'
+    );
   });
 });
 

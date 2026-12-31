@@ -53,6 +53,7 @@ import (
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
 	"github.com/teamup/teamup/internal/tasks"
+	"github.com/teamup/teamup/internal/virusscan"
 	"github.com/teamup/teamup/internal/webmail"
 	"github.com/teamup/teamup/internal/websocket"
 	"github.com/teamup/teamup/internal/wizard"
@@ -330,6 +331,20 @@ type Config struct {
 	MailBlobRegion string `env:"TEAMUP_MAIL_BLOB_REGION" envDefault:"us-east-1"`
 	MailBlobBucket string `env:"TEAMUP_MAIL_BLOB_BUCKET"`
 	MailBlobPrefix string `env:"TEAMUP_MAIL_BLOB_PREFIX" envDefault:"mail/"`
+
+	// Virus scanning (.scratch/mail/spec.md, section 11). clamd's address
+	// (clamav:3310 in production); empty is a server without a scanner,
+	// which stores what it is given as it did before.
+	ClamdAddr string `env:"TEAMUP_CLAMD_ADDR"`
+	// clamav-milter as the mail engine reaches it (clamav:7357); empty puts
+	// no milter in front of the engine.
+	ClamavMilter string `env:"TEAMUP_CLAMAV_MILTER"`
+	// Whether "Turn on mailboxes" waits for both to answer; false only for
+	// the owner's own trial before the server is resized.
+	MailRequireScanner bool `env:"TEAMUP_MAIL_REQUIRE_SCANNER" envDefault:"true"`
+	// Where files are copied to be scanned: a directory on a disk volume in
+	// production, since /tmp there is memory; empty is the system's own.
+	ScanSpoolDir string `env:"TEAMUP_SCAN_SPOOL_DIR"`
 
 	// Web Push (VAPID)
 	VAPIDPublicKey  string `env:"TEAMUP_VAPID_PUBLIC_KEY"`
@@ -609,6 +624,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 	chatService := chat.NewService(dbPool, redisClient)
 	callsService := calls.NewService(dbPool, cfg.CallsConfig())
 	filesService := files.NewService(cfg.FilesConfig())
+	// The one virus scanner every path uses (stage 11): clamd at
+	// TEAMUP_CLAMD_ADDR, or virusscan.Off without it.
+	virusScanner := virusscan.New(cfg.ClamdAddr)
+	if virusscan.Enabled(virusScanner) {
+		logger.Info().Str("clamd", cfg.ClamdAddr).Msg("Virus scanning is on")
+	}
+	if cfg.ClamavMilter != "" && cfg.ClamdAddr == "" {
+		logger.Warn().Str("milter", cfg.ClamavMilter).Msg("TEAMUP_CLAMAV_MILTER is set without TEAMUP_CLAMD_ADDR: mail passes the milter, but uploads, the composer and imports are not scanned")
+	}
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
@@ -812,6 +836,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 	webmailService.SetBroadcaster(wsHub)
 	webmailService.SetNotifier(notificationsService)
 	webmailService.Listen(mailSetup)
+	// The composer's attachments are scanned as they are added (stage 11).
+	webmailService.SetScanner(virusScanner)
+	webmailService.SetSpool(cfg.ScanSpoolDir, webmail.DefaultSpools)
+	webmailService.SetMilter(cfg.ClamavMilter != "")
 	// Old mail brought in (stage 10): the imports' routes and worker.
 	mailImportService, err := mailimport.NewService(dbPool, mailboxService, mailSetup.Engine(), cfg.AuthSecret)
 	if err != nil {
@@ -821,6 +849,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	mailImportService.SetBroadcaster(wsHub)
 	mailImportService.SetNotifier(notificationsService)
 	mailImportService.Workers = cfg.MailImportWorkers
+	// Every imported message is scanned before it is written (stage 11).
+	mailImportService.SetScanner(virusScanner)
 	mailImportService.SetStaging(filesService)
 	// The start screen's estimate says how much room the mailbox has.
 	mailImportService.SetRoom(quotaService)
@@ -1615,6 +1645,11 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 		Blobs:        mailBlobs(cfg),
 		EngineDNS:    cfg.MailEngineDNS,
 		SiteURL:      cfg.BaseURL,
+		// Mail is scanned by clamav-milter in front of the engine, and is
+		// turned on only once it and clamd answer (stage 11).
+		Milter:         cfg.ClamavMilter,
+		ScannerOn:      cfg.ClamdAddr != "",
+		RequireScanner: cfg.MailRequireScanner,
 	}, cfg.AuthSecret)
 	if err != nil {
 		return nil, err

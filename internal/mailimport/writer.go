@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/virusscan"
 )
 
 // The writer every source ends in (the spec's "How a message is written").
@@ -37,6 +39,8 @@ type message struct {
 	subject string
 	// unreadable is a message the source would not give, listed as such.
 	unreadable bool
+	// signature is the virus the scanner found in it (outInfected).
+	signature string
 }
 
 // outcome is what the writer did with a message.
@@ -47,6 +51,7 @@ const (
 	outDuplicate
 	outTooLarge
 	outUnreadable
+	outInfected
 )
 
 // errFull is the engine refusing a message because the mailbox is full.
@@ -59,6 +64,10 @@ var errStopped = errors.New("mailimport: the import stopped")
 // errAbandon leaves the run where it is, its lease to run out, as a crash
 // would.
 var errAbandon = errors.New("mailimport: the run was abandoned")
+
+// errScannerDown is the virus scanner not answering: the import pauses and
+// carries on by itself, never writing a message unscanned.
+var errScannerDown = errors.New("mailimport: the virus scanner is not answering")
 
 // write writes one message into the run's mailbox and records it with its
 // cursor. It answers errFull for a full mailbox (nothing recorded),
@@ -108,6 +117,22 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 			return s.commit(ctx, r, m, outWritten, id)
 		}
 	}
+	// Scanned after the key shows it is new, so a duplicate costs no scan,
+	// and before the engine has a byte of it: Email/import passes no milter
+	// (spec, section 11, "Imports").
+	if sig, err := s.scan(ctx, m); err != nil {
+		s.forget(ctx, r, key)
+		return err
+	} else if sig != "" {
+		// Not recorded as written: a later import finds it again and
+		// skips it again.
+		s.forget(ctx, r, key)
+		if err := virusscan.RecordBlock(context.WithoutCancel(ctx), s.db, r.orgID, virusscan.SourceMailImport, sig); err != nil {
+			s.logger.Warn().Err(err).Msg("mail import: could not count a blocked message")
+		}
+		m.signature = sig
+		return s.commit(ctx, r, m, outInfected, "")
+	}
 	if s.beforeEngine != nil {
 		s.beforeEngine(r.id)
 	}
@@ -130,6 +155,27 @@ func (s *Service) write(ctx context.Context, r *run, m message) error {
 		}
 	}
 	return s.commit(ctx, r, m, outWritten, id)
+}
+
+// scan says what virus the message carries, "" for none (or no scanner),
+// or errScannerDown. The message is already in memory, so the scanner reads
+// it at its own pace.
+func (s *Service) scan(ctx context.Context, m message) (string, error) {
+	if s.scanner == nil || !virusscan.Enabled(s.scanner) {
+		return "", nil
+	}
+	v, err := s.scanner.Scan(ctx, bytes.NewReader(m.raw), int64(len(m.raw)))
+	switch {
+	case err == nil:
+		return v.Signature, nil
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		// The run is ending: as any other stop, not the scanner's fault.
+		return "", err
+	case errors.Is(err, virusscan.ErrUnavailable) && !errors.Is(err, virusscan.ErrTooLarge) && !errors.Is(err, virusscan.ErrUnreadable):
+		s.logger.Warn().Err(err).Msg("mail import: the virus scanner did not answer")
+		return "", errScannerDown
+	}
+	return "", fmt.Errorf("mailimport: scan a message: %w", err)
 }
 
 // lockKey holds a transaction's advisory lock on a message's key in a
@@ -260,17 +306,20 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 			return err
 		}
 	}
-	written, dup, large, bad, bytesW := 0, 0, 0, 0, int64(0)
+	written, dup, large, bad, infected, bytesW := 0, 0, 0, 0, 0, int64(0)
 	switch o {
 	case outWritten:
 		written, bytesW = 1, int64(len(m.raw))
 	case outDuplicate:
 		dup = 1
-	case outTooLarge, outUnreadable:
+	case outTooLarge, outUnreadable, outInfected:
 		reason := ProblemTooLarge
-		if o == outUnreadable {
+		switch o {
+		case outUnreadable:
 			reason, bad = ProblemUnreadable, 1
-		} else {
+		case outInfected:
+			reason, infected = ProblemInfected, 1
+		default:
 			large = 1
 		}
 		subject := m.subject
@@ -282,8 +331,12 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 			t := m.receivedAt
 			at = &t
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mail_import_problems (import_id, reason, folder, received_at, size, subject, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, r.id, reason, m.folder, at, m.size, cut(subject, subjectKept), s.Now()); err != nil {
+		var sig *string
+		if m.signature != "" {
+			sig = &m.signature
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO mail_import_problems (import_id, reason, folder, received_at, size, subject, created_at, signature)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, r.id, reason, m.folder, at, m.size, cut(subject, subjectKept), s.Now(), sig); err != nil {
 			return err
 		}
 	}
@@ -294,8 +347,8 @@ func (s *Service) commit(ctx context.Context, r *run, m message, o outcome, emai
 	}
 	var state string
 	if err := tx.QueryRow(ctx, `UPDATE mail_imports SET found = found + 1, written = written + $2, duplicates = duplicates + $3,
-			too_large = too_large + $4, unreadable = unreadable + $5, bytes_written = bytes_written + $6, failures = 0
-		WHERE id = $1 RETURNING state, found, written`, r.id, written, dup, large, bad, bytesW).Scan(&state, &r.found, &r.written); err != nil {
+			too_large = too_large + $4, unreadable = unreadable + $5, bytes_written = bytes_written + $6, infected = infected + $7, failures = 0
+		WHERE id = $1 RETURNING state, found, written`, r.id, written, dup, large, bad, bytesW, infected).Scan(&state, &r.found, &r.written); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

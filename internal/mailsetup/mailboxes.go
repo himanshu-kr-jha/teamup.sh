@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // What the mailboxes of stage 2 (internal/mailbox) need of mail setup: the
@@ -95,8 +97,24 @@ const NeedBlobStore = "mail storage in the bucket (restart the mail server once)
 // MailboxesNeeds is what is missing before mailboxes can be turned on: a
 // proved primary domain the engine has, its checks other than MX green, and
 // the engine keeping mail in the bucket. With fresh, the primary domain's
-// checks are run now rather than read as they were last stored.
+// checks are run now rather than read as they were last stored. While virus
+// scanning is required and not working, SentenceScannerNeeded is the last
+// need, a sentence of its own.
 func (s *Service) MailboxesNeeds(ctx context.Context, orgID uuid.UUID, fresh bool) ([]string, error) {
+	needs, err := s.mailboxesNeeds(ctx, orgID, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ScannerNeeded(ctx); err != nil {
+		if apperrors.GetCode(err) != apperrors.CodeConflict {
+			return nil, err
+		}
+		needs = append(needs, SentenceScannerNeeded)
+	}
+	return needs, nil
+}
+
+func (s *Service) mailboxesNeeds(ctx context.Context, orgID uuid.UUID, fresh bool) ([]string, error) {
 	if !s.Installed() {
 		return nil, errNotInstalled
 	}

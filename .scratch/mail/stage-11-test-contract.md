@@ -74,6 +74,7 @@ Backend:
 - AV-18 `TestOldFilesNotScanned`, `TestOldMailNotScanned`: a file recorded before the scanner was configured (its `scan` NULL) is downloaded, forwarded to another channel and exported with `Fake`'s count staying 0, and its `scan` stays NULL; reading, downloading an attachment of and exporting a message delivered before the milter was configured gives `Fake` nothing.
 
 UI (`meetings.y-virus-scan.spec.ts`; the server under test is given `TEAMUP_CLAMD_ADDR` and `TEAMUP_CLAMAV_MILTER` for the test services' ClamAV, and writes `eicar.png` and `eicar.zip` at run time):
+Built in 11b: the server under test is given `TEAMUP_CLAMD_ADDR` alone, and `TEAMUP_MAIL_REQUIRE_SCANNER=false`, since a milter Apply writes would scan all of the shared test engine's mail over the Go tests' scoped ones (spec, "Mail on needs the scanner"); an item that needs the milter in the browser tests (AV-21's Mail sent count) gives it a milter of its own, scoped.
 
 - AV-19 Dropping `eicar.png` into a channel shows "eicar.png carries a virus (TeamUp.Test.EICAR) and was not added." in the file's row and no message is posted; uploading it to Drive shows the same in the upload panel and the folder lists nothing new.
 - AV-20 In the composer, attaching `eicar.zip` shows the sentence in place of the attachment chip; removing it and sending delivers the message to Mailpit without it.

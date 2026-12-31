@@ -173,6 +173,18 @@ Turning it on is a step on the server, after the owner approves the infrastructu
 The engine (Stalwart) is pinned by tag and digest, and moves to a new minor only in a pull request that runs the whole mail suite against it.
 CI's Go job runs that suite against the same image, started by `scripts/stalwart/test-engine.sh`, as `scripts/test-services.sh up` does locally.
 
+### Virus scanning
+
+ClamAV runs in its own compose profile, `clamav`, which needs the server resized to t3.large first (`.scratch/mail/spec.md`, section 11).
+A deploy does not turn it on; these settings in `.env` do, together with `COMPOSE_PROFILES=mail,clamav`:
+
+- `TEAMUP_CLAMD_ADDR=clamav:3310`: the scanner every upload, attachment and imported message goes through; empty stores files unscanned, as before.
+- `TEAMUP_CLAMAV_MILTER=clamav:7357`: put in front of the mail engine, so mail from outside and mail sent is scanned too; empty puts none.
+  The server refuses to start with either set to something that is not a host and port, and warns when the milter is set without the scanner.
+- `TEAMUP_MAIL_REQUIRE_SCANNER`, true by default: "Turn on mailboxes" is refused until the scanner and the milter answer.
+  The owner's trial server sets it to `false` until it is resized; every customer's keeps it true.
+- `TEAMUP_SCAN_SPOOL_DIR`: where files are copied to be scanned; `docker-compose.prod.yml` sets it to the `scan-spool` volume, because `/tmp` in the container is memory.
+
 ## Telling TeamUp about a deploy
 
 A feed turns what a script reports into a card in a channel, a person's feed or a team's.

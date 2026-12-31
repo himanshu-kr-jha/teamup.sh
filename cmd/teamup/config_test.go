@@ -201,6 +201,8 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 		{"livekit URL with no host", func(c *Config) { c.LiveKitURL = "ws://" }, "TEAMUP_LIVEKIT_URL"},
 		{"livekit URL with no scheme", func(c *Config) { c.LiveKitURL = "livekit:7880" }, "TEAMUP_LIVEKIT_URL"},
 		{"port that is not a number", func(c *Config) { c.Port = "http" }, "TEAMUP_PORT"},
+		{"a virus scanner address with no port", func(c *Config) { c.ClamdAddr = "clamav" }, "TEAMUP_CLAMD_ADDR"},
+		{"a milter address with a port out of range", func(c *Config) { c.ClamavMilter = "clamav:73570" }, "TEAMUP_CLAMAV_MILTER"},
 		{"port out of range", func(c *Config) { c.Port = "70000" }, "TEAMUP_PORT"},
 		{"smtp port out of range", func(c *Config) { c.SMTPHost = "smtp.example.com"; c.SMTPPort = 70000 }, "TEAMUP_SMTP_PORT"},
 		{"auth secret too short to be a key", func(c *Config) { c.AuthSecret = "changeme" }, "TEAMUP_AUTH_SECRET"},

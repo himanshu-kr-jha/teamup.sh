@@ -468,6 +468,7 @@ func (s *Service) Declaration(ctx context.Context) (mailhost.Declaration, error)
 	d.CertFile, d.KeyFile = s.cfg.CertFile, s.cfg.KeyFile
 	d.Blobs = s.cfg.Blobs
 	d.DNSResolver = s.cfg.EngineDNS
+	d.Milter = s.cfg.Milter
 	// Every domain the engine has, and the mail host name: the spam filter
 	// never counts a link to one of them against a message.
 	rows, err := s.db.Query(ctx, `SELECT name FROM mail_domains WHERE removed_at IS NULL AND engine_id IS NOT NULL ORDER BY name`)

@@ -58,6 +58,11 @@ describe('the noreply@ switch', () => {
     expect(needsText([])).toBe('');
     expect(needsText(undefined)).toBe('');
   });
+
+  it('AV-16: says the virus scanner need as a sentence of its own', () => {
+    expect(needsText(['SPF', 'Virus scanning must be working first.'])).toBe('Needs: SPF. Virus scanning must be working first.');
+    expect(needsText(['Virus scanning must be working first.'])).toBe('Virus scanning must be working first.');
+  });
 });
 
 describe('DNS values', () => {

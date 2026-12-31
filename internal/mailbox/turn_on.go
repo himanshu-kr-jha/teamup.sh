@@ -220,6 +220,10 @@ func (s *Service) TurnOn(ctx context.Context, orgID, actor uuid.UUID, overrides 
 	if !s.Installed() {
 		return 0, errNotInstalled
 	}
+	// Mail is never turned on unscanned (spec, section 11).
+	if err := s.setup.ScannerNeeded(ctx); err != nil {
+		return 0, err
+	}
 	needs, err := s.needs(ctx, orgID, true)
 	if err != nil {
 		return 0, err
