@@ -151,11 +151,18 @@ func (f *FakeClamd) handle(conn net.Conn) {
 	f.active++
 	f.mostOnce = max(f.mostOnce, f.active)
 	f.mu.Unlock()
-	defer func() {
-		f.mu.Lock()
-		f.active--
-		f.mu.Unlock()
-	}()
+	// A stream stops counting before its answer is written: the client
+	// lets the next scan go as soon as it reads the answer, which can be
+	// before this goroutine runs again.
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			f.mu.Lock()
+			f.active--
+			f.mu.Unlock()
+		})
+	}
+	defer done()
 	record := func(n int, data []byte) {
 		f.mu.Lock()
 		s := &f.streams[idx]
@@ -181,10 +188,12 @@ func (f *FakeClamd) handle(conn net.Conn) {
 		record(n, data)
 		total += n
 		if limit > 0 && total > limit {
+			done()
 			reply("INSTREAM size limit exceeded. ERROR")
 			return
 		}
 	}
 	f.wait(hold)
+	done()
 	reply(answer)
 }
