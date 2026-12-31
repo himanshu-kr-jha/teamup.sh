@@ -4,7 +4,7 @@
 -- the meeting, for a recurring one on its series, as its guest link and its
 -- invitations are.
 --
--- 0089, not 0088: mail-sender-pictures takes 0088 (0088_mail_bimi), and
--- stage 10 planned 0088 too and moves past both.
+-- 0094, not 0093: mail-sender-pictures takes 0093 (0093_mail_bimi), and
+-- stage 10 planned 0093 too and moves past both.
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS hide_guest_list BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE meeting_series ADD COLUMN IF NOT EXISTS hide_guest_list BOOLEAN NOT NULL DEFAULT FALSE;

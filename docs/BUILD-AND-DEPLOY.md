@@ -186,7 +186,7 @@ A deploy does not turn it on; these settings in `.env` do, together with `COMPOS
 - `TEAMUP_SCAN_SPOOL_DIR`: where files are copied to be scanned; `docker-compose.prod.yml` sets it to the `scan-spool` volume, because `/tmp` in the container is memory.
 - `TEAMUP_VIRUS_SCAN_MAX_BYTES`, 256 MiB by default: a larger file is stored unscanned, with "This file was too large to check for viruses." above its Download; the server refuses to start with it above clamd's `StreamMaxLength` (260M).
 
-Deploy the version with migration 0096 (the first with virus scanning) when nobody is uploading.
+Deploy the version with migration 0100 (the first with virus scanning) when nobody is uploading.
 From then on a file is recorded as a checked copy that no upload URL can write to.
 A file the old version recorded in the 15 minutes before is recorded at the key its upload URL wrote to, which that URL can still write to until it expires, and keeps a NULL scan mark, as every file from before stage 11 does.
 

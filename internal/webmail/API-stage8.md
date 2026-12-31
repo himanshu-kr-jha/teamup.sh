@@ -86,7 +86,7 @@ It is read through the usual routes, which then:
 A task made from one of the person's messages does not open the mail for the actor (its "From a mail" line says they cannot open it).
 Once `until` has passed every route answers 404 for that mailbox, and the list leaves it out.
 
-Every `mail_access` audit row is append-only: the database refuses to change or delete it (migration 0086), so a person with such rows cannot be deleted for good, nor an organization.
+Every `mail_access` audit row is append-only: the database refuses to change or delete it (migration 0091), so a person with such rows cannot be deleted for good, nor an organization.
 A route that would do either answers 409 with "This holds a permanent record of reading somebody's mail, which cannot be changed or deleted. Ask the server's operator.".
 
 ## Leavers

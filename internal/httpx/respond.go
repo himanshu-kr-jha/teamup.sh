@@ -62,7 +62,7 @@ func Error(c *gin.Context, err error, fallback string) {
 
 // SentenceAppendOnly answers a change the database refused because it would
 // change or delete the record of somebody reading another person's mail
-// (migration 0086): deleting an organization or a person that has such rows.
+// (migration 0091): deleting an organization or a person that has such rows.
 const SentenceAppendOnly = "This holds a permanent record of reading somebody's mail, which cannot be changed or deleted. Ask the server's operator."
 
 // appendOnly turns the database's refusal to change or delete a mail access
