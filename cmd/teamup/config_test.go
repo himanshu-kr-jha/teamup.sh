@@ -204,6 +204,7 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 		{"a virus scanner address with no port", func(c *Config) { c.ClamdAddr = "clamav" }, "TEAMUP_CLAMD_ADDR"},
 		{"a milter address with a port out of range", func(c *Config) { c.ClamavMilter = "clamav:73570" }, "TEAMUP_CLAMAV_MILTER"},
 		{"a milter check address with no port", func(c *Config) { c.ClamavMilter = "clamav:7357"; c.ClamavMilterCheck = "127.0.0.1" }, "TEAMUP_CLAMAV_MILTER_CHECK"},
+		{"a sweep mode it does not know", func(c *Config) { c.SweepUnheld = "delete" }, "TEAMUP_SWEEP_UNHELD"},
 		{"a milter check address without a milter", func(c *Config) { c.ClamavMilterCheck = "127.0.0.1:7357" }, "TEAMUP_CLAMAV_MILTER_CHECK"},
 		{"port out of range", func(c *Config) { c.Port = "70000" }, "TEAMUP_PORT"},
 		{"smtp port out of range", func(c *Config) { c.SMTPHost = "smtp.example.com"; c.SMTPPort = 70000 }, "TEAMUP_SMTP_PORT"},

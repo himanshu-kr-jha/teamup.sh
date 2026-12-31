@@ -76,6 +76,8 @@ func TestMilterRefusalsCountedBySpan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clock := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	setup.Now = func() time.Time { return clock }
 	ctx := context.Background()
 	refused := func(span uint64) mailhost.Event {
 		return event("milter.action-reply-code", span, map[string]string{"name": "MtaMilter with id b", "queueId": "1"})
@@ -140,6 +142,19 @@ func TestMilterRefusalsCountedBySpan(t *testing.T) {
 	if in1, in2 := blocks(t, pool, one.ID, "mail_in"), blocks(t, pool, two.ID, "mail_in"); in1 != 1 || in2 != 3 {
 		t.Errorf("only the refused message of a session counts, once: %d %d, want 1 3", in1, in2)
 	}
+	// A refusal whose session named only its sender waits for a recipient,
+	// and is counted by its sender alone a minute later.
+	setup.HandleEvents(ctx, []mailhost.Event{refused(base + 7)})
+	setup.HandleEvents(ctx, []mailhost.Event{event("smtp.mail-from", base+7, map[string]string{"from": "ann@" + d1})})
+	if out1 := blocks(t, pool, one.ID, "mail_out"); out1 != 1 {
+		t.Errorf("a refusal with its sender alone waits for a recipient, got %d mail_out", out1)
+	}
+	clock = clock.Add(2 * time.Minute)
+	setup.HandleEvents(ctx, nil)
+	if out1 := blocks(t, pool, one.ID, "mail_out"); out1 != 2 {
+		t.Errorf("a minute later it is counted by its sender: %d mail_out, want 2", out1)
+	}
+
 	var signed int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM virus_blocks WHERE signature IS NOT NULL AND org_id IN ($1, $2)`, one.ID, two.ID).Scan(&signed); err != nil {
 		t.Fatal(err)
@@ -164,14 +179,15 @@ func TestMilterRefusalsCountedBySpan(t *testing.T) {
 }
 
 // The real engine, with the test services' milter in front of it for this
-// test's own senders, refuses a message from outside and one sent over 465;
-// its events, posted to the service as the webhook Apply declares them,
-// count one mail_in and one mail_out.
+// test's own senders, refuses a message from outside to one organization and
+// one sent over 465 by another; its events, posted to the service as the
+// webhook Apply declares them, count mail_in for the first and mail_out for
+// the second, and nothing else.
 func TestMilterRefusalsCounted(t *testing.T) {
 	c := mailtest.Engine(t)
 	milter := virusscantest.Milter(t)
 	pool := testsupport.DB(t)
-	org := testsupport.SeedOrg(t, pool)
+	org, sender := testsupport.SeedOrg(t, pool), testsupport.SeedOrg(t, pool)
 	setup, err := mailsetup.NewService(pool, nil, mailsetup.Config{Milter: milter, ScannerOn: true}, scanSecret)
 	if err != nil {
 		t.Fatal(err)
@@ -183,20 +199,25 @@ func TestMilterRefusalsCounted(t *testing.T) {
 		if _, err := c.AddWebhook(ctx, h.URL, secret, mailhost.MilterEvents); err != nil {
 			t.Fatalf("make a webhook for the milter's events: %v", err)
 		}
+		account := func(d *mailhost.Domain, local string) (*mailhost.Account, string) {
+			a, err := c.CreateAccount(ctx, mailhost.Account{Name: local + "-" + uuid.NewString()[:8], DomainID: d.ID, Aliases: []mailhost.Alias{{Name: local, DomainID: d.ID}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a, local + "@" + d.Name
+		}
 		d := mailtest.Domain(t, c)
 		ownDomain(t, pool, org.ID, d.Name)
-		local := "avcount"
-		a, err := c.CreateAccount(ctx, mailhost.Account{Name: "avcount-" + uuid.NewString()[:8], DomainID: d.ID, Aliases: []mailhost.Alias{{Name: local, DomainID: d.ID}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		me := local + "@" + d.Name
-		pw, err := c.CreateAppPassword(ctx, a.ID, "virus counts")
+		_, me := account(d, "avcount")
+		sd := mailtest.Domain(t, c)
+		ownDomain(t, pool, sender.ID, sd.Name)
+		sa, them := account(sd, "avsend")
+		pw, err := c.CreateAppPassword(ctx, sa.ID, "virus counts")
 		if err != nil {
 			t.Fatal(err)
 		}
 		outside := fmt.Sprintf("v%08x.outside.test", rand.Uint32())
-		if _, err := c.AddMilter(ctx, milter, "sender_domain == '"+outside+"' || sender_domain == '"+d.Name+"'"); err != nil {
+		if _, err := c.AddMilter(ctx, milter, "sender_domain == '"+outside+"' || sender_domain == '"+sd.Name+"'"); err != nil {
 			t.Fatal(err)
 		}
 		virus := func(from, to string) mailtest.Msg {
@@ -205,7 +226,7 @@ func TestMilterRefusalsCounted(t *testing.T) {
 		}
 		// The webhook is live only some seconds after it is made, so the
 		// message is sent again every ten seconds until one is counted.
-		counted := func(source string, send func() error) {
+		counted := func(whose uuid.UUID, source string, send func() error) {
 			t.Helper()
 			deadline := time.Now().Add(2 * time.Minute)
 			for {
@@ -214,7 +235,7 @@ func TestMilterRefusalsCounted(t *testing.T) {
 				}
 				wait := time.Now().Add(10 * time.Second)
 				for time.Now().Before(wait) {
-					if blocks(t, pool, org.ID, source) > 0 {
+					if blocks(t, pool, whose, source) > 0 {
 						return
 					}
 					time.Sleep(300 * time.Millisecond)
@@ -224,12 +245,18 @@ func TestMilterRefusalsCounted(t *testing.T) {
 				}
 			}
 		}
-		counted("mail_in", func() error { return mailtest.Send(t, virus("bob@"+outside, me)) })
-		if n := blocks(t, pool, org.ID, "mail_out"); n != 0 {
-			t.Errorf("mail from outside is not mail_out, got %d", n)
-		}
-		counted("mail_out", func() error {
-			return mailtest.SubmitMsg(t, me, pw.Secret, virus(me, "far@"+outside))
+		counted(org.ID, "mail_in", func() error { return mailtest.Send(t, virus("bob@"+outside, me)) })
+		counted(sender.ID, "mail_out", func() error {
+			return mailtest.SubmitMsg(t, them, pw.Secret, virus(them, "far@"+outside))
 		})
+		// Each organization has its one source, and nothing else.
+		var other int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM virus_blocks
+			WHERE (org_id = $1 AND source <> 'mail_in') OR (org_id = $2 AND source <> 'mail_out')`, org.ID, sender.ID).Scan(&other); err != nil {
+			t.Fatal(err)
+		}
+		if other != 0 {
+			t.Errorf("mail from outside is only mail_in and mail sent only mail_out: %d other counts", other)
+		}
 	})
 }

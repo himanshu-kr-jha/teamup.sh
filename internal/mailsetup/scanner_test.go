@@ -304,6 +304,9 @@ type cardAnswer struct {
 	DatabaseVersion string         `json:"databaseVersion"`
 	DatabaseDate    *time.Time     `json:"databaseDate"`
 	MailScanned     bool           `json:"mailScanned"`
+	CheckedAt       *time.Time     `json:"checkedAt"`
+	NotChecked      bool           `json:"notChecked"`
+	TimeZone        string         `json:"timeZone"`
 	Blocked         map[string]int `json:"blocked"`
 }
 
@@ -410,8 +413,15 @@ func TestVirusScanningCardNeedsManage(t *testing.T) {
 func TestVirusScanningCardStates(t *testing.T) {
 	w := newCardWorld(t)
 	engine := "1.4.7"
-	if a := w.answer(cardConfig); a.State != "down" || a.Since != nil {
-		t.Errorf("before the monitor has looked, the scanner is not seen answering: %q %v", a.State, a.Since)
+	if a := w.answer(cardConfig); a.State != "down" || a.Since != nil || !a.NotChecked || a.CheckedAt != nil {
+		t.Errorf("before the monitor has looked, the scanner is not seen answering, and not checked: %+v", a)
+	}
+	// Times are shown in the organization's time zone, its owner's.
+	if _, err := w.pool.Exec(context.Background(), `UPDATE users SET timezone = 'Asia/Kolkata' WHERE id = $1`, w.org.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	if a := w.answer(cardConfig); a.TimeZone != "Asia/Kolkata" {
+		t.Errorf("the card names the organization's time zone: %q", a.TimeZone)
 	}
 	// The test database: the engine alone, no signature version or date.
 	w.look(true, true, nil, &engine, nil, nil, time.Now())
@@ -420,8 +430,8 @@ func TestVirusScanningCardStates(t *testing.T) {
 	}
 	since := time.Now().Add(-20 * time.Minute).UTC().Truncate(time.Second)
 	w.look(false, true, &since, &engine, nil, nil, time.Now())
-	if a := w.answer(cardConfig); a.State != "down" || a.Since == nil || !a.Since.Equal(since) {
-		t.Errorf("clamd not answering is down, since the monitor first saw it so: %q %v", a.State, a.Since)
+	if a := w.answer(cardConfig); a.State != "down" || a.Since == nil || !a.Since.Equal(since) || a.NotChecked {
+		t.Errorf("clamd not answering is down, since the monitor first saw it so, at a look a moment ago: %+v", a)
 	}
 	w.look(true, false, &since, &engine, nil, nil, time.Now())
 	if a := w.answer(cardConfig); a.State != "down" {
@@ -432,9 +442,10 @@ func TestVirusScanningCardStates(t *testing.T) {
 		t.Errorf("a server without the milter: clamd answering is working, and mail is not scanned: %+v", a)
 	}
 	// A monitor that stopped looking says nothing of now.
-	w.look(true, true, nil, &engine, nil, nil, time.Now().Add(-3*time.Minute))
-	if a := w.answer(cardConfig); a.State != "down" {
-		t.Errorf("the monitor's last look 3 minutes old is not working: %q", a.State)
+	old := time.Now().Add(-3 * time.Minute).UTC().Truncate(time.Second)
+	w.look(true, true, nil, &engine, nil, nil, old)
+	if a := w.answer(cardConfig); a.State != "down" || !a.NotChecked || a.CheckedAt == nil || !a.CheckedAt.Equal(old) {
+		t.Errorf("the monitor's last look 3 minutes old is not working, and says when it was: %+v", a)
 	}
 	// A server without clamd.
 	if a := w.answer(mailsetup.Config{}); a.State != "off" || a.EngineVersion != "" {

@@ -502,3 +502,43 @@ func TestFailedScanWakesTheMonitor(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// failingFor is the notifications service, failing for one organization.
+type failingFor struct {
+	*notifications.Service
+	org uuid.UUID
+}
+
+func (f failingFor) NotifyMany(ctx context.Context, orgID uuid.UUID, users []uuid.UUID, kind, title, body string, data map[string]any) error {
+	if orgID == f.org {
+		return errors.New("the notifications table is not answering for this organization")
+	}
+	return f.Service.NotifyMany(ctx, orgID, users, kind, title, body, data)
+}
+
+// An organization that cannot be told does not stop the others being told,
+// and nobody is told twice for it at the next looks: the state is written
+// before anybody is told.
+func TestMonitorTellsPastAFailingOrganization(t *testing.T) {
+	w := newMonitorWorld(t)
+	broken := testsupport.SeedOrg(t, w.pool)
+	w.setup.SetNotifier(failingFor{Service: notifications.NewService(w.pool, nil, notifications.Config{}), org: broken.ID})
+	m := w.monitor()
+	w.fake.Down(true)
+	w.run(m)
+	w.now = w.now.Add(10 * time.Minute)
+	w.run(m)
+	w.toldEach(stoppedTitle)
+	for range 3 {
+		w.now = w.now.Add(30 * time.Second)
+		w.run(m)
+	}
+	w.toldEach(stoppedTitle)
+	var brokenTold int
+	if err := w.pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE org_id = $1`, broken.ID).Scan(&brokenTold); err != nil {
+		t.Fatal(err)
+	}
+	if brokenTold != 0 {
+		t.Errorf("the organization that could not be told has nothing, got %d", brokenTold)
+	}
+}

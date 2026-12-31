@@ -4,13 +4,19 @@ import { blockedCounts, signatureWords, staleWords, stateWords } from './virusSc
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 
 describe('stateWords', () => {
-  const now = at(2026, 12, 31, 15, 0);
-  it('says working, off, and not answering since when', () => {
-    expect(stateWords({ state: 'working', since: null }, now)).toBe('Working');
-    expect(stateWords({ state: 'off', since: null }, now)).toBe('Virus scanning is off on this server.');
-    expect(stateWords({ state: 'down', since: at(2026, 12, 31, 14, 5).toISOString() }, now)).toBe('Not answering since 14:05');
-    expect(stateWords({ state: 'down', since: at(2026, 12, 30, 23, 40).toISOString() }, now)).toBe('Not answering since 30 December, 23:40');
-    expect(stateWords({ state: 'down', since: null }, now)).toBe('Not answering');
+  const now = new Date('2026-12-31T15:00:00Z');
+  const base = { since: null, checkedAt: null, notChecked: false, timeZone: 'UTC' };
+  it('says working, off, and not answering since when, in the organization’s time zone', () => {
+    expect(stateWords({ ...base, state: 'working' }, now)).toBe('Working');
+    expect(stateWords({ ...base, state: 'off' }, now)).toBe('Off on this server');
+    expect(stateWords({ ...base, state: 'down', since: '2026-12-31T14:05:00Z' }, now)).toBe('Not answering since 14:05');
+    expect(stateWords({ ...base, state: 'down', since: '2026-12-31T14:05:00Z', timeZone: 'Asia/Kolkata' }, now)).toBe('Not answering since 19:35');
+    expect(stateWords({ ...base, state: 'down', since: '2026-12-30T23:40:00Z' }, now)).toBe('Not answering since 30 December, 23:40');
+    expect(stateWords({ ...base, state: 'down' }, now)).toBe('Not answering');
+  });
+  it('says the scanner was not checked, rather than not answering, when the last look is old', () => {
+    expect(stateWords({ ...base, state: 'down', notChecked: true, checkedAt: '2026-12-31T14:50:00Z' }, now)).toBe('Not checked since 14:50');
+    expect(stateWords({ ...base, state: 'down', notChecked: true }, now)).toBe('Not checked yet');
   });
 });
 

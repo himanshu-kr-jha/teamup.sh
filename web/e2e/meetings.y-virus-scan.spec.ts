@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { Api } from './support/api';
 import { expect, test, followWorkAddresses } from './support/fixtures';
@@ -40,7 +41,9 @@ function eicarPng(): Buffer {
   return Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex'), eicar()]);
 }
 
-const SCANNER_DOWN = 'TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes.';
+/** The server's own 503 for figures.csv while the scanner does not answer; internal/webmail's test asserts it is. */
+const SCANNER_DOWN_BODY = readFileSync(new URL('./fixtures/mail-upload-scanner-down.json', import.meta.url), 'utf8');
+const SCANNER_DOWN = (JSON.parse(SCANNER_DOWN_BODY) as { error: string }).error;
 
 /** A .zip holding eicar.txt, stored rather than deflated. */
 function eicarZip(): Buffer {
@@ -189,11 +192,7 @@ test.describe('Virus scanning in mail', () => {
     await laptop.page.route('**/api/mail/boxes/*/uploads', async (route) => {
       if (route.request().method() === 'POST' && refused === 0) {
         refused++;
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 'SCANNER_UNAVAILABLE', error: SCANNER_DOWN, filename: 'figures.csv' }),
-        });
+        await route.fulfill({ status: 503, contentType: 'application/json', body: SCANNER_DOWN_BODY });
         return;
       }
       await route.continue();
@@ -230,10 +229,16 @@ test.describe('Virus scanning in mail', () => {
 
   test('AV-21: Organization, Mail, "Virus scanning" shows Working, the versions and what was blocked, light and dark, laptop and phone', async ({ as }) => {
     test.setTimeout(180_000);
-    // A chat file and a Drive file carrying the virus, refused, beside the
-    // composer's refusals of AV-20 above: each counted, never named.
+    // A file carrying the virus refused by the composer, in chat and in
+    // Drive: each counted, never named. Made here, so this test does not
+    // depend on the ones before it.
     const asha = await Api.signIn(ASHA.email, ASHA.password);
     try {
+      const box = ((await asha.get('/mail/boxes')).boxes as Array<{ id: string; kind: string }>).find((b) => b.kind === 'personal')!.id;
+      const attached = await asha.ctx.post(`/api/mail/boxes/${box}/uploads`, {
+        multipart: { file: { name: 'eicar.zip', mimeType: 'application/zip', buffer: eicarZip() } },
+      });
+      expect(attached.status()).toBe(422);
       const png = eicarPng();
       const channel = await asha.post('/channels', { type: 'group', name: `virus-card-${Date.now().toString(36)}` });
       const up = await asha.post('/files/upload-url', { category: 'chat', refId: channel.id, filename: 'eicar.png', contentType: 'image/png', size: png.length });
