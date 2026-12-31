@@ -2237,6 +2237,22 @@ A small package with no dependency on the rest of TeamUp:
 - Scanner unavailable: 503 with "TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes."; the bytes stay where they are for a retry of the same completion, and the existing sweeps (24 hours, or 7 days for a mail import's file) remove them if nobody retries (owner decision 2 of 31 December).
 - Pictures (V-20) are scanned from the body Go already holds, before they are decoded or saved.
 
+Built so in 11c (31 December 2026), where the build settled what the bullets above left open:
+
+- The error codes are `INFECTED` and `SCANNER_UNAVAILABLE`, in capitals as `FILE_MISMATCH` and `QUOTA_EXCEEDED` already are; each answer carries `code`, `error` (the sentence) and `filename`.
+  A 503 with `SCANNER_UNAVAILABLE` keeps its sentence, though every other 5xx answers a generic one.
+- The download guard covers every key `/files/download-url` hands out but a recording's, not only `chat`, `tasks` and `exports`: an `avatars` key can be uploaded through `/files/upload-url` too, and a recording is the calls service's, which keeps its own rows.
+  Meeting files and Drive files were already reached only through their own rows (`message_id` set, a `drive_items` row), so they needed no change.
+- A copy keeps the mark of the file it copies and is not scanned again: a chat file forwarded, a Drive file sent into chat or onto a task, a conversation's file saved into Drive (owner decision 3 of 31 December, so a file from before stage 11 stays NULL wherever it is copied).
+  `AttachmentRecord.Copy` and `Mark` say so from Go only; a client's request cannot.
+  A mail's attachment shared into chat or saved into Drive is new bytes and is scanned.
+- A scan that gives no verdict is never clean: the caller's own cancellation is that; `virusscan.ErrTooLarge` (only possible if `clamd`'s `StreamMaxLength` is set below `TEAMUP_VIRUS_SCAN_MAX_BYTES`) stores the file `too_large`, as the limit does; `virusscan.ErrUnreadable` (the object could not be read whole from the bucket) is 400 "<file> could not be read to check it for viruses. Try again in a moment.", and the bytes stay; anything else is the 503 above.
+- A retry after a 503 finds the same state: a multipart upload already assembled is found whole under its key (before assembly nothing is there), and a Drive upload in parts forgets its `multipart_id` once assembled, so its retry reads the one object.
+  The multipart sweep removes an assembled object of an upload nobody finished, unless an `attachments` row holds it.
+- A refused picture is named "That picture", since none of the four requests carries a file name: "That picture carries a virus (<name>) and was not added."
+- **Found:** a single-PUT chat or task upload that is never recorded (the page closed, or a 503 nobody retried) has no sweep: the hourly sweep deletes `attachments` rows without a message, and an object with no row is never listed.
+  Since 11c such bytes reach nobody (the guard above), so this is wasted space, not exposure; a sweep of the bucket by prefix and age is left for later.
+
 #### Too large or encrypted
 
 **Owner decision 1 of 31 December:** pass and mark.
@@ -2329,7 +2345,9 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 - `mail_in` and `mail_out` rows come from the engine's webhook event for a milter rejection, matched to the organization by the recipient's or the sender's domain (proven by AV-1; if the engine sends no such event, those two counts are left off the card, which says "Mail refused at the server is not counted").
   **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0096), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
   Stage 11d chooses between listening for those (a post for every message the server handles, kept only long enough to match a refusal's span) and leaving the two counts off the card with the sentence above; 11a builds neither.
-- `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off`, `too_large` and NULL alike, worded for each.
+- `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off` and "This file was too large to check for viruses." for `too_large`.
+  **Changed in 11c:** NULL, a file from before stage 11, shows no warning, as owner decision 1 of 31 December marks only the files TeamUp itself did not send to the scanner; a warning on every file stored before the scanner came would say the same of everything and so nothing.
+  The line is above Download in Drive's previews and the picture, PDF, audio and video viewers (`data-testid="virus-unscanned"`), and in the risky-download question when the file is also a program or a script.
 - Rows from before stage 11 keep NULL and are not scanned (owner decision 5 of 30 December, extended to files; owner decision 3 of 31 December).
 
 ### API
@@ -2338,7 +2356,8 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 | --- | --- | --- |
 | `GET /api/mail/virus-scanning` | `mail.manage` | `{state, since, engineVersion, databaseVersion, databaseDate, blocked: {mail_in, mail_out, mail_import, compose, chat, tasks, meeting, drive, picture}}` for the last 30 days |
 
-Every route that finishes an upload answers 422 with code `infected` and the sentence, or 503 with code `scanner_unavailable` and the sentence; the web shows each in place.
+Every route that finishes an upload answers 422 with code `INFECTED` and the sentence, or 503 with code `SCANNER_UNAVAILABLE` and the sentence; the web shows each in place.
+Every file a page is told about carries `scan` (`clean`, `too_large`, `off`, or null): attachments, Drive items and meeting files.
 The WebSocket gains nothing: the card is read when opened, and the alerts are notifications.
 
 ### Not in stage 11

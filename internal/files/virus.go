@@ -147,16 +147,11 @@ func (s *Service) CheckStored(ctx context.Context, f Stored) (*string, error) {
 		return nil, apperrors.New(apperrors.CodeUnavailable, name+" could not be checked just now. Try again in a moment.")
 	}
 	defer func() { _ = body.Close() }()
+	// The object is read from storage on the internal network, a local and
+	// fast source, so no spool is needed before the scan takes its turn.
 	verdict, err := scanner.Scan(ctx, body, f.Size)
 	if err != nil {
-		if errors.Is(err, virusscan.ErrUnavailable) {
-			s.logger.Warn().Err(err).Str("object", f.Key).Msg("the virus scanner did not answer for an upload")
-			return nil, ScannerUnavailableError(name)
-		}
-		// The stream could not be read from storage: nobody's fault but the
-		// moment's, and the file was not scanned.
-		s.logger.Warn().Err(err).Str("object", f.Key).Msg("could not scan an upload")
-		return nil, apperrors.New(apperrors.CodeUnavailable, name+" could not be checked just now. Try again in a moment.")
+		return s.scanFailed(ctx, f.Key, name, err)
 	}
 	if verdict.Infected() {
 		s.logger.Warn().Str("event", "file_infected").Str("object", f.Key).
@@ -175,6 +170,50 @@ func (s *Service) CheckStored(ctx context.Context, f Stored) (*string, error) {
 	// Neither clean nor infected nor unscanned is a scanner this package
 	// does not understand: not clean.
 	return nil, ScannerUnavailableError(name)
+}
+
+// scanFailed answers a scan that gave no verdict, by why; none of them is
+// clean, and none throws the bytes away.
+//   - The caller's own cancellation or deadline is that, not the scanner.
+//   - More than clamd takes is stored too_large, as a file over the limit is
+//     (owner decision 1 of 31 December 2026); the limit is checked first, so
+//     only a clamd set lower than TeamUp's limit gets here.
+//   - A stored object that could not be read whole is 400, "could not be
+//     read", for another try.
+//   - Anything else is the scanner not answering: 503 with the sentence.
+func (s *Service) scanFailed(ctx context.Context, key, name string, err error) (*string, error) {
+	switch {
+	case ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
+		return nil, fmt.Errorf("scan %s: %w", key, err)
+	case errors.Is(err, virusscan.ErrTooLarge):
+		s.logger.Warn().Str("object", key).Msg("clamd took less of an upload than TEAMUP_VIRUS_SCAN_MAX_BYTES; it is stored too_large")
+		return mark(virusscan.MarkTooLarge), nil
+	case errors.Is(err, virusscan.ErrUnreadable):
+		s.logger.Warn().Err(err).Str("object", key).Msg("could not read an upload whole to scan it")
+		return nil, UnreadableError(name, err)
+	}
+	s.logger.Warn().Err(err).Str("object", key).Msg("the virus scanner did not answer for an upload")
+	return nil, ScannerUnavailableError(name)
+}
+
+// UnreadableError is a stored file that could not be read whole to scan it:
+// nothing was scanned, and the same request may be made again.
+func UnreadableError(name string, cause error) error {
+	return &apperrors.AppError{
+		Code:    apperrors.CodeBadRequest,
+		Message: name + " could not be read to check it for viruses. Try again in a moment.",
+		Details: map[string]any{"filename": name},
+		Cause:   cause,
+	}
+}
+
+// Retryable is a file refused for a moment's trouble, whose bytes and
+// upload record stay for the same completion again: the scanner not
+// answering, storage not answering, a file that could not be read whole,
+// or the request itself going away.
+func Retryable(err error) bool {
+	return apperrors.IsCode(err, apperrors.CodeScannerUnavailable) || apperrors.IsCode(err, apperrors.CodeUnavailable) ||
+		errors.Is(err, virusscan.ErrUnreadable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func mark(m string) *string { return &m }
@@ -217,6 +256,14 @@ func ScanBody(ctx context.Context, scanner virusscan.Scanner, db Execer, orgID u
 	}
 	verdict, err := scanner.Scan(ctx, bytes.NewReader(body), int64(len(body)))
 	if err != nil {
+		switch {
+		case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+			return fmt.Errorf("scan a picture: %w", err)
+		case errors.Is(err, virusscan.ErrUnreadable):
+			return UnreadableError(name, err)
+		}
+		// A picture is at most 2 MB, far inside what clamd takes, so a
+		// refusal for its size is a scanner set wrongly: not clean either.
 		return ScannerUnavailableError(name)
 	}
 	if verdict.Infected() {

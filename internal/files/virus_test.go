@@ -11,7 +11,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -493,4 +495,46 @@ func pngWith(rest string) []byte {
 	png := virusscantest.EICARPNG()
 	head := png[:len(png)-len(virusscantest.EICAR())]
 	return append(append([]byte{}, head...), rest...)
+}
+
+// failingScanner answers every scan with err, as clamd does for a stream too
+// large for it, a stream that could not be read whole, or something odd.
+type failingScanner struct{ err error }
+
+func (f failingScanner) Scan(_ context.Context, r io.Reader, _ int64) (virusscan.Verdict, error) {
+	_, _ = io.Copy(io.Discard, r)
+	return virusscan.Verdict{}, f.err
+}
+func (f failingScanner) Ping(context.Context) error { return f.err }
+func (f failingScanner) Version(context.Context) (virusscan.Version, error) {
+	return virusscan.Version{}, f.err
+}
+
+// No scan that gives no verdict is taken as clean: clamd's size limit marks
+// the file too_large, as TeamUp's own limit does; a stream that could not be
+// read whole is 400 and keeps the bytes; anything else is the scanner down.
+func TestScanFailuresAreNeverClean(t *testing.T) {
+	w := newVirusWorld(t, nil)
+	data := pngWith("limits")
+
+	w.svc.SetScanner(failingScanner{fmt.Errorf("%w: INSTREAM size limit exceeded", virusscan.ErrTooLarge)}, 0)
+	key := w.upload(w.org.OwnerID, "chat", "big.png", data)
+	expectCode(t, w.record(w.org.OwnerID, "chat", key, "big.png", len(data)), http.StatusCreated)
+	wantMark(t, "a file clamd would not take", w.scanOf(key), "too_large")
+
+	w.svc.SetScanner(failingScanner{fmt.Errorf("%w: read 3 of 9 bytes", virusscan.ErrUnreadable)}, 0)
+	key = w.upload(w.org.OwnerID, "chat", "torn.png", data)
+	expectCode(t, w.record(w.org.OwnerID, "chat", key, "torn.png", len(data)), http.StatusBadRequest)
+	if !w.inStorage(key) || w.count(`SELECT COUNT(*) FROM attachments WHERE object_key = $1`, key) != 0 {
+		t.Error("a file that could not be read whole stays, unrecorded")
+	}
+
+	w.svc.SetScanner(failingScanner{errors.New("something odd")}, 0)
+	key = w.upload(w.org.OwnerID, "chat", "odd.png", data)
+	if r := virusRefusalOf(t, w.record(w.org.OwnerID, "chat", key, "odd.png", len(data)), http.StatusServiceUnavailable); r.Code != "SCANNER_UNAVAILABLE" {
+		t.Errorf("an error it does not know is the scanner down: %+v", r)
+	}
+	if len(w.blocks()) != 0 {
+		t.Error("nothing is counted")
+	}
 }

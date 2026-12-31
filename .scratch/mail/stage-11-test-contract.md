@@ -18,14 +18,16 @@ The owner decisions of 31 December 2026 these items rest on: decision 1 (AV-12, 
 | `internal/virusscan/clamd_test.go` | AV-5 |
 | `internal/mailhost/apply_milter_test.go` | AV-6 |
 | `internal/files/virus_test.go` | AV-7, AV-10, AV-11, AV-12, AV-18 |
-| `internal/drive/virus_test.go` | AV-8 (Drive simple and multipart, Save to Drive from mail) |
-| `internal/calls/meeting_files_virus_test.go` | AV-8 (meeting files) |
-| `internal/webmail/virus_test.go` | AV-8 (mail to chat), AV-13 |
+| `internal/drive/virus_test.go` | AV-8 (Drive simple and multipart, Save to Drive from mail), AV-11 and AV-12 for Drive, copies keeping their mark |
+| `internal/calls/meeting_files_virus_test.go` | AV-8 and AV-11 (meeting files) |
+| `internal/webmail/virus_chat_test.go` | AV-8 (mail to chat), built in 11c in a file of its own |
+| `internal/webmail/virus_test.go` | AV-13 |
 | `internal/org/pictures_virus_test.go` | AV-9 |
 | `internal/mailimport/virus_test.go` | AV-14 |
 | `internal/virusscan/monitor_test.go` | AV-15 |
 | `internal/mailsetup/scanner_test.go` | AV-16, AV-17 |
-| `web/e2e/meetings.y-virus-scan.spec.ts` | AV-19 to AV-22 |
+| `web/e2e/meetings.y-virus-files.spec.ts` | AV-19 and AV-22, built in 11c in a spec of its own |
+| `web/e2e/meetings.y-virus-scan.spec.ts` | AV-20 and AV-21 |
 
 ## Fakes and fixtures the tests use
 
@@ -85,7 +87,7 @@ UI (`meetings.y-virus-scan.spec.ts`; the server under test is given `TEAMUP_CLAM
 - Settings: `TEAMUP_CLAMD_ADDR` (`clamav:3310` in production, empty is off), `TEAMUP_CLAMAV_MILTER` (`clamav:7357`, empty writes no milter), `TEAMUP_VIRUS_SCAN_MAX_BYTES` (268435456), `TEAMUP_MAIL_REQUIRE_SCANNER` (true); for tests `TEAMUP_TEST_CLAMD`.
 - Test service ports: `+78` `clamd`, `+79` the milter, in `web/e2e/test-services.env` as `E2E_CLAMD_PORT` and `E2E_CLAMAV_MILTER_PORT`, container `<prefix>-clamav`.
 - The test signature: `TeamUp.Test.EICAR` in `scripts/clamav/test-db/teamup-test.ndb`.
-- Error codes: `infected` (422) and `scanner_unavailable` (503), in `pkg/errors` beside `file_mismatch`.
+- Error codes: `INFECTED` (422) and `SCANNER_UNAVAILABLE` (503), in `pkg/errors` beside `FILE_MISMATCH`, in capitals as it is.
 - Sentences: "<file> carries a virus (<name>) and was not added."; "TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes."; "Not sent: <attachment> carries a virus (<name>)."; "Not sent: TeamUp cannot check mail for viruses right now. Your message is in Drafts; try again in a few minutes."; "Paused: TeamUp cannot check mail for viruses right now; continues by itself."; "Not copied: it carries a virus (<name>)."; "Virus scanning must be working first."; "This file was too large to check for viruses."; "This file was not checked for viruses."; the milter's "Message refused: it carries a virus (%v)."
 - Notifications (kind `mail.virus_scanning`, opening `/admin?tab=mail`): "Virus scanning has stopped", "Virus scanning is working again", "Virus signatures are out of date".
 - `virus_blocks.source` values: `mail_in`, `mail_out`, `mail_import`, `compose`, `chat`, `tasks`, `meeting`, `drive`, `picture`.
@@ -106,3 +108,15 @@ It cannot prove the following, which are checked by hand at the first install on
 - whether `freshclam` from the Mumbai Elastic IP is rate limited, and how often;
 - a real virus sample rather than EICAR (the owner may send one EICAR test mail from Gmail, which Gmail itself may refuse to send);
 - how scans share the 2 vCPUs with a live call (one call while a 200 MB Drive file uploads, CPU and call quality noted, in the load test's style).
+
+## Built in 11c (31 December 2026)
+
+- AV-7: `TestChatFileWithVirusRefused` (the real `clamd`; a task's file too), `TestMultipartFileWithVirusRefused`, `TestCleanFileMarkedClean`, `TestBlockCountsNothingPersonal`, and `TestRecordCannotSkipTheScan` (a request cannot claim its file is a copy).
+- AV-8: `TestDriveUploadWithVirusRefused` (the real `clamd`), `TestDriveMultipartWithVirusRefused`, `TestSaveToDriveWithVirusRefused` (Save to Drive called with the attachment's bytes, as the mail engine streams them), `TestMeetingFileWithVirusRefused` (the calls service's own fake store, which answers as `CheckStored` does), `TestMailToChatWithVirusRefused`.
+- AV-9: `TestAvatarWithVirusRefused` (the real `clamd`), `TestLogoWithVirusRefused`, `TestCallBackgroundWithVirusRefused`, `TestCallPictureWithVirusRefused`.
+- AV-10: `TestUnrecordedKeyNotDownloadable`, `TestRecordedFilesStillDownload`.
+- AV-11: `TestScannerDownRefusesUploads`, `TestRetryAfterScannerReturns`, `TestDriveCompletionWhileScannerDown` (simple and in parts), `TestMeetingFileWhileScannerDown`, `TestPictureWhileScannerDown`; and `TestScanFailuresAreNeverClean` for clamd's size limit, a stream not read whole, and an error nobody knows.
+- AV-12: `TestTooLargeFileMarked`, `TestScannerOffFileMarked`, `TestDriveTooLargeFileMarked`.
+- AV-18: `TestOldFilesNotScanned` (downloaded and copied, `Fake` given nothing, `scan` NULL), `TestCopiesKeepTheirMark` (Drive into chat, chat into Drive), and `TestMailToChatWithVirusRefused` (reading and downloading a mail's attachment scans nothing).
+- AV-19 and AV-22: `meetings.y-virus-files.spec.ts`, with phone and dark screenshots of both; `web/e2e/run.sh` gives the server under test `TEAMUP_CLAMD_ADDR` from `TEAMUP_TEST_CLAMD` and `TEAMUP_VIRUS_SCAN_MAX_BYTES` of 1 MiB for every spec.
+- The words AV-22 expects show for `too_large` and `off` only, not for NULL (spec, "Data model", changed in 11c).

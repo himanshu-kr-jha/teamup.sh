@@ -485,7 +485,7 @@ func (s *Service) CompleteMultipart(ctx context.Context, orgID, userID, id uuid.
 		// A file the scanner could not look at stays, assembled, with its
 		// upload record, for the same completion again; the sweep reclaims it
 		// if nobody comes back (owner decision 2 of 31 December 2026).
-		if retryable(err) {
+		if Retryable(err) {
 			return nil, err
 		}
 		// An object with no row is unreachable and would never be reclaimed.
@@ -691,12 +691,6 @@ func (s *Service) removeUnrecorded(ctx context.Context, key string) {
 		return
 	}
 	s.removeObject(ctx, key)
-}
-
-// retryable is a completion refused for a moment's trouble: the scanner or
-// storage did not answer. The same completion may be made again.
-func retryable(err error) bool {
-	return apperrors.IsCode(err, apperrors.CodeScannerUnavailable) || apperrors.IsCode(err, apperrors.CodeUnavailable)
 }
 
 // abortQuietly reclaims parts, best effort. An upload storage has already
