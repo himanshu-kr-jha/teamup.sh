@@ -58,10 +58,12 @@ func ScannerUnavailableError(name string) error {
 	}
 }
 
-// Refused says a stored file was refused for what it is, not for a moment's
-// trouble: not what its name says, or carrying a virus. Its bytes go.
+// Refused says a stored file was refused and is not to be kept: not what
+// its name says, carrying a virus, or not readable whole to be scanned. Its
+// bytes go, with its upload record.
 func Refused(err error) bool {
-	return apperrors.IsCode(err, apperrors.CodeFileMismatch) || apperrors.IsCode(err, apperrors.CodeInfected)
+	return apperrors.IsCode(err, apperrors.CodeFileMismatch) || apperrors.IsCode(err, apperrors.CodeInfected) ||
+		errors.Is(err, virusscan.ErrUnreadable)
 }
 
 // SetScanner is the virus scanner stored files pass, and the largest file
@@ -178,8 +180,8 @@ func (s *Service) CheckStored(ctx context.Context, f Stored) (*string, error) {
 //   - More than clamd takes is stored too_large, as a file over the limit is
 //     (owner decision 1 of 31 December 2026); the limit is checked first, so
 //     only a clamd set lower than TeamUp's limit gets here.
-//   - A stored object that could not be read whole is 400, "could not be
-//     read", for another try.
+//   - A stored object that could not be read whole is 400, "The file could
+//     not be read. Try uploading it again.", and nothing of it is kept.
 //   - Anything else is the scanner not answering: 503 with the sentence.
 func (s *Service) scanFailed(ctx context.Context, key, name string, err error) (*string, error) {
 	switch {
@@ -189,19 +191,20 @@ func (s *Service) scanFailed(ctx context.Context, key, name string, err error) (
 		s.logger.Warn().Str("object", key).Msg("clamd took less of an upload than TEAMUP_VIRUS_SCAN_MAX_BYTES; it is stored too_large")
 		return mark(virusscan.MarkTooLarge), nil
 	case errors.Is(err, virusscan.ErrUnreadable):
-		s.logger.Warn().Err(err).Str("object", key).Msg("could not read an upload whole to scan it")
+		s.logger.Warn().Err(err).Str("object", key).Msg("could not read an upload whole to scan it; its bytes are deleted")
+		s.removeObject(context.WithoutCancel(ctx), key)
 		return nil, UnreadableError(name, err)
 	}
 	s.logger.Warn().Err(err).Str("object", key).Msg("the virus scanner did not answer for an upload")
 	return nil, ScannerUnavailableError(name)
 }
 
-// UnreadableError is a stored file that could not be read whole to scan it:
-// nothing was scanned, and the same request may be made again.
+// UnreadableError is a file that could not be read whole to scan it:
+// nothing was scanned, nothing of it is kept, and it is to be uploaded again.
 func UnreadableError(name string, cause error) error {
 	return &apperrors.AppError{
 		Code:    apperrors.CodeBadRequest,
-		Message: name + " could not be read to check it for viruses. Try again in a moment.",
+		Message: "The file could not be read. Try uploading it again.",
 		Details: map[string]any{"filename": name},
 		Cause:   cause,
 	}
@@ -209,11 +212,10 @@ func UnreadableError(name string, cause error) error {
 
 // Retryable is a file refused for a moment's trouble, whose bytes and
 // upload record stay for the same completion again: the scanner not
-// answering, storage not answering, a file that could not be read whole,
-// or the request itself going away.
+// answering, storage not answering, or the request itself going away.
 func Retryable(err error) bool {
 	return apperrors.IsCode(err, apperrors.CodeScannerUnavailable) || apperrors.IsCode(err, apperrors.CodeUnavailable) ||
-		errors.Is(err, virusscan.ErrUnreadable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func mark(m string) *string { return &m }

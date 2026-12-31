@@ -110,6 +110,10 @@ const EXPECTED_NOISE = [
   // meetings.y-recording.spec.ts starts a recording with the recorder stopped on purpose (503),
   // and a second start on a call already recorded is refused with 409; the page says why.
   /status of (503|409) .*\/api\/calls\/[^/]+\/record/,
+  // meetings.y-virus-files.spec.ts uploads a file carrying the test virus on purpose: finishing
+  // it is refused with 422 (INFECTED), and the page says so on the file (.scratch/mail/spec.md,
+  // section 11).
+  /status of 422 .*\/api\/(files\/record|files\/multipart\/[^/]+\/complete|drive\/uploads\/[^/]+\/complete)$/,
 ];
 // Asking "who am I?" before signing in is answered 401 by design, and the browser logs every 401.
 const SIGNED_OUT_PROBES = /status of 401 .*\/api\/auth\/(me|refresh)\b/;

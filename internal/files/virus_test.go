@@ -512,7 +512,8 @@ func (f failingScanner) Version(context.Context) (virusscan.Version, error) {
 
 // No scan that gives no verdict is taken as clean: clamd's size limit marks
 // the file too_large, as TeamUp's own limit does; a stream that could not be
-// read whole is 400 and keeps the bytes; anything else is the scanner down.
+// read whole is 400 and nothing of it is kept; anything else is the scanner
+// down.
 func TestScanFailuresAreNeverClean(t *testing.T) {
 	w := newVirusWorld(t, nil)
 	data := pngWith("limits")
@@ -524,9 +525,15 @@ func TestScanFailuresAreNeverClean(t *testing.T) {
 
 	w.svc.SetScanner(failingScanner{fmt.Errorf("%w: read 3 of 9 bytes", virusscan.ErrUnreadable)}, 0)
 	key = w.upload(w.org.OwnerID, "chat", "torn.png", data)
-	expectCode(t, w.record(w.org.OwnerID, "chat", key, "torn.png", len(data)), http.StatusBadRequest)
-	if !w.inStorage(key) || w.count(`SELECT COUNT(*) FROM attachments WHERE object_key = $1`, key) != 0 {
-		t.Error("a file that could not be read whole stays, unrecorded")
+	rec := w.record(w.org.OwnerID, "chat", key, "torn.png", len(data))
+	expectCode(t, rec, http.StatusBadRequest)
+	var body struct{ Error string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Error != "The file could not be read. Try uploading it again." {
+		t.Errorf("the words: %q", body.Error)
+	}
+	if w.inStorage(key) || w.count(`SELECT COUNT(*) FROM attachments WHERE object_key = $1`, key) != 0 {
+		t.Error("nothing of a file that could not be read whole is kept")
 	}
 
 	w.svc.SetScanner(failingScanner{errors.New("something odd")}, 0)
