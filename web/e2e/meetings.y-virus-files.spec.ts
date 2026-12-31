@@ -8,7 +8,9 @@ import { PASSWORD, type Person } from './support/people';
 // TeamUp Mail stage 11c, virus scanning of files (.scratch/mail/spec.md,
 // section 11; .scratch/mail/stage-11-test-contract.md, AV-19 and AV-22). The
 // server under test is given the test services' clamd (TEAMUP_CLAMD_ADDR) and
-// a scan limit of 1 MiB (TEAMUP_VIRUS_SCAN_MAX_BYTES), by web/e2e/run.sh.
+// a scan limit of 50 MiB (TEAMUP_VIRUS_SCAN_MAX_BYTES), by web/e2e/run.sh:
+// above every file the other specs send, so only this spec's own big file is
+// over it.
 // The mail and admin card items (AV-20, AV-21) are stages 11b and 11d, in a
 // spec of their own, so the stages merge without a conflict.
 
@@ -101,12 +103,19 @@ test.describe('Virus scanning of files', () => {
   test('AV-22: a Drive file too large to scan says so above its Download', async ({ as }) => {
     const ann = await newPerson('Ann');
     const root = await myFiles(ann.api);
-    // Over the 1 MiB the server under test scans.
-    const big = Buffer.alloc(2 << 20, 7);
+    // Just over the 50 MiB the server under test scans, so it goes up in
+    // parts, as the page sends a file that large.
+    const big = Buffer.alloc((50 << 20) + 4096, 7);
     const up = await ann.api.post('/drive/uploads', { parentId: root, filename: 'archive.bin', size: big.length, contentType: 'application/octet-stream' });
-    expect(up.multipart ?? null).toBeNull();
-    const put = await ann.api.ctx.put(up.uploadUrl, { data: big, headers: up.headers });
-    expect(put.ok()).toBe(true);
+    expect(up.multipart).toBeTruthy();
+    const signed = await ann.api.post(`/files/multipart/${up.multipart.id}/parts`, { partNumbers: [] });
+    let offset = 0;
+    for (const part of signed.parts as Array<{ url: string; contentLength: number }>) {
+      const put = await ann.api.ctx.put(part.url, { data: big.subarray(offset, offset + part.contentLength) });
+      expect(put.ok()).toBe(true);
+      offset += part.contentLength;
+    }
+    expect(offset).toBe(big.length);
     const done = await ann.api.ctx.post(`/api/drive/uploads/${up.uploadId}/complete`);
     expect(done.status()).toBe(201);
     expect((await done.json()).scan).toBe('too_large');

@@ -16,6 +16,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -116,10 +118,26 @@ func (w *virusWorld) count(sql string, args ...any) int {
 	return n
 }
 
+// recordedKey is the key the file put at key was recorded under: the
+// checked copy beside it (its folder, 20 random characters, a dash, its
+// name), or key itself for a row written as it is.
+func (w *virusWorld) recordedKey(key string) string {
+	w.t.Helper()
+	dir, base := path.Split(key)
+	var got string
+	if err := w.pool.QueryRow(context.Background(), `
+		SELECT object_key FROM attachments WHERE object_key = $1 OR object_key LIKE $2 ORDER BY created_at DESC LIMIT 1`,
+		key, dir+strings.Repeat("_", 20)+"-"+base).Scan(&got); err != nil {
+		w.t.Fatalf("the recorded key of %s: %v", key, err)
+	}
+	return got
+}
+
+// scanOf is the scan mark of the file put at key, as recorded.
 func (w *virusWorld) scanOf(key string) *string {
 	w.t.Helper()
 	var scan *string
-	if err := w.pool.QueryRow(context.Background(), `SELECT scan FROM attachments WHERE object_key = $1`, key).Scan(&scan); err != nil {
+	if err := w.pool.QueryRow(context.Background(), `SELECT scan FROM attachments WHERE object_key = $1`, w.recordedKey(key)).Scan(&scan); err != nil {
 		w.t.Fatalf("read the scan of %s: %v", key, err)
 	}
 	return scan
@@ -313,7 +331,7 @@ func TestUnrecordedKeyNotDownloadable(t *testing.T) {
 	}
 }
 
-// AV-10: recorded, forwarded and task files download as before; a removed
+// AV-10: recorded and task files download as before; a removed
 // file is still "File removed by the sender".
 func TestRecordedFilesStillDownload(t *testing.T) {
 	w := newVirusWorld(t, nil)
@@ -322,30 +340,21 @@ func TestRecordedFilesStillDownload(t *testing.T) {
 	key := w.upload(w.org.OwnerID, "chat", "photo.png", data)
 	expectCode(t, w.record(w.org.OwnerID, "chat", key, "photo.png", len(data)), http.StatusCreated)
 	for _, who := range []uuid.UUID{w.org.OwnerID, w.bob} {
-		expectCode(t, w.downloadURL(who, key), http.StatusOK)
+		expectCode(t, w.downloadURL(who, w.recordedKey(key)), http.StatusOK)
 	}
 
-	// Forwarded into another channel, as chat does: copied, a row of its own.
-	other := testsupport.SeedChannel(t, w.pool, w.org, "other", w.org.OwnerID, w.bob)
-	fwd := fmt.Sprintf("org-%s/chat/%s/%s-photo.png", w.org.ID, other, uuid.NewString()[:8])
-	if err := w.svc.CopyObject(ctx, key, fwd); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = w.core.RemoveObject(ctx, w.svc.bucketName, fwd, minio.RemoveObjectOptions{}) })
-	if _, err := w.pool.Exec(ctx, `INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, scan)
-		VALUES ($1, $2, 'chat', $3, $4, 'photo.png', 'image/png', $5, 'clean')`, w.org.ID, w.org.OwnerID, other.String(), fwd, len(data)); err != nil {
-		t.Fatal(err)
-	}
-	expectCode(t, w.downloadURL(w.bob, fwd), http.StatusOK)
+	// A forwarded file, through chat's own forward, is in internal/drive's
+	// TestForwardedFileStillDownloads, where chat is wired in.
 
 	taskKey := w.upload(w.org.OwnerID, "tasks", "plan.png", data)
 	expectCode(t, w.record(w.org.OwnerID, "tasks", taskKey, "plan.png", len(data)), http.StatusCreated)
-	expectCode(t, w.downloadURL(w.bob, taskKey), http.StatusOK)
+	expectCode(t, w.downloadURL(w.bob, w.recordedKey(taskKey)), http.StatusOK)
 
-	if _, err := w.pool.Exec(ctx, `UPDATE attachments SET removed_at = NOW() WHERE object_key = $1`, key); err != nil {
+	recorded := w.recordedKey(key)
+	if _, err := w.pool.Exec(ctx, `UPDATE attachments SET removed_at = NOW() WHERE object_key = $1`, recorded); err != nil {
 		t.Fatal(err)
 	}
-	rec := w.downloadURL(w.bob, key)
+	rec := w.downloadURL(w.bob, recorded)
 	expectCode(t, rec, http.StatusNotFound)
 	var body struct{ Error string }
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
@@ -404,11 +413,14 @@ func TestRetryAfterScannerReturns(t *testing.T) {
 	wantMark(t, "the single upload", w.scanOf(key), "clean")
 	rec := w.complete(w.org.OwnerID, up.ID)
 	expectCode(t, rec, http.StatusCreated)
-	wantMark(t, "the multipart upload", w.scanOf(up.ObjectKey), "clean")
+	var done Attachment
+	_ = json.Unmarshal(rec.Body.Bytes(), &done)
+	wantMark(t, "the multipart upload", done.Scan, "clean")
+	wantMark(t, "its row", w.scanOf(up.ObjectKey), "clean")
 	if n := w.count(`SELECT COUNT(*) FROM multipart_uploads WHERE id = $1 AND completed_at IS NOT NULL`, up.ID); n != 1 {
 		t.Errorf("the upload is complete: %d", n)
 	}
-	expectCode(t, w.downloadURL(w.bob, up.ObjectKey), http.StatusOK)
+	expectCode(t, w.downloadURL(w.bob, done.ObjectKey), http.StatusOK)
 }
 
 // AV-12: a file over the scan limit is stored too_large without being sent
@@ -511,9 +523,9 @@ func (f failingScanner) Version(context.Context) (virusscan.Version, error) {
 }
 
 // No scan that gives no verdict is taken as clean: clamd's size limit marks
-// the file too_large, as TeamUp's own limit does; a stream that could not be
-// read whole is 400 and nothing of it is kept; anything else is the scanner
-// down.
+// the file too_large, as TeamUp's own limit does; a stored copy that could
+// not be read whole is storage trouble, retried; anything else is the
+// scanner down.
 func TestScanFailuresAreNeverClean(t *testing.T) {
 	w := newVirusWorld(t, nil)
 	data := pngWith("limits")
@@ -523,17 +535,16 @@ func TestScanFailuresAreNeverClean(t *testing.T) {
 	expectCode(t, w.record(w.org.OwnerID, "chat", key, "big.png", len(data)), http.StatusCreated)
 	wantMark(t, "a file clamd would not take", w.scanOf(key), "too_large")
 
+	// The copy, measured at its size, not read whole is storage trouble: the
+	// same completion is asked for again, the staging bytes kept.
 	w.svc.SetScanner(failingScanner{fmt.Errorf("%w: read 3 of 9 bytes", virusscan.ErrUnreadable)}, 0)
 	key = w.upload(w.org.OwnerID, "chat", "torn.png", data)
-	rec := w.record(w.org.OwnerID, "chat", key, "torn.png", len(data))
-	expectCode(t, rec, http.StatusBadRequest)
-	var body struct{ Error string }
-	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	if body.Error != "The file could not be read. Try uploading it again." {
-		t.Errorf("the words: %q", body.Error)
+	if r := virusRefusalOf(t, w.record(w.org.OwnerID, "chat", key, "torn.png", len(data)), http.StatusServiceUnavailable); r.Code != "SCANNER_UNAVAILABLE" ||
+		r.Error != "torn.png could not be checked just now. Try again in a moment." {
+		t.Errorf("a storage read that failed is retried, in words of its own: %+v", r)
 	}
-	if w.inStorage(key) || w.count(`SELECT COUNT(*) FROM attachments WHERE object_key = $1`, key) != 0 {
-		t.Error("nothing of a file that could not be read whole is kept")
+	if !w.inStorage(key) || w.count(`SELECT COUNT(*) FROM attachments WHERE object_key LIKE $1`, "%torn.png") != 0 {
+		t.Error("its staging bytes stay, and nothing is recorded")
 	}
 
 	w.svc.SetScanner(failingScanner{errors.New("something odd")}, 0)

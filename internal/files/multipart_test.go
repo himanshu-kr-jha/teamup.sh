@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,6 +86,25 @@ func (f *fakeStorage) RemoveObject(_ context.Context, _, object string, _ minio.
 }
 
 func (f *fakeStorage) BucketExists(context.Context, string) (bool, error) { return true, nil }
+
+// CopyStored copies an object inside the bucket: its size, what it starts
+// with, and any size storage is scripted to report for it.
+func (f *fakeStorage) CopyStored(_ context.Context, _, src, dst string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	size, ok := f.objects[src]
+	if !ok {
+		return minio.ErrorResponse{Code: "NoSuchKey", StatusCode: 404}
+	}
+	f.objects[dst] = size
+	if s, ok := f.statSizes[src]; ok {
+		f.statSizes[dst] = s
+	}
+	if body, ok := f.heads[src]; ok {
+		f.heads[dst] = body
+	}
+	return nil
+}
 
 func (f *fakeStorage) ReadHead(_ context.Context, _, object string, n int64) ([]byte, error) {
 	f.mu.Lock()
@@ -646,13 +666,15 @@ func TestCompletingRecordsTheAttachmentWithTheMeasuredSize(t *testing.T) {
 	if att.SizeBytes != total {
 		t.Errorf("recorded %d bytes, want the %d that are actually stored", att.SizeBytes, total)
 	}
-	if att.ObjectKey != up.ObjectKey {
-		t.Errorf("recorded object key %q, want %q", att.ObjectKey, up.ObjectKey)
+	// What is recorded is the checked copy beside it, never the key the
+	// browser could still write to.
+	if att.ObjectKey == up.ObjectKey || path.Dir(att.ObjectKey) != path.Dir(up.ObjectKey) || !strings.HasSuffix(att.ObjectKey, path.Base(up.ObjectKey)) {
+		t.Errorf("recorded object key %q, want a checked copy of %q beside it", att.ObjectKey, up.ObjectKey)
 	}
 
 	// The row is real, and the upload is finished rather than left resumable.
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM attachments WHERE object_key = $1`, up.ObjectKey).Scan(&n); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM attachments WHERE object_key = $1`, att.ObjectKey).Scan(&n); err != nil {
 		t.Fatalf("count attachments: %v", err)
 	}
 	if n != 1 {

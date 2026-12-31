@@ -307,7 +307,10 @@ func TestQ13OfTwoUploadsThatEachFitOnlyTheFirstRecordedStays(t *testing.T) {
 		w.land(up.ObjectKey, 600)
 	}
 
-	expectCode(t, w.record(w.ann, "chat", w.channel.String(), keys[0], "half-0.bin", 600), http.StatusCreated)
+	first := w.record(w.ann, "chat", w.channel.String(), keys[0], "half-0.bin", 600)
+	expectCode(t, first, http.StatusCreated)
+	var kept Attachment
+	_ = json.Unmarshal(first.Body.Bytes(), &kept)
 	b := refusalOf(t, w.record(w.ann, "chat", w.channel.String(), keys[1], "half-1.bin", 600))
 	if !strings.HasPrefix(b.Error, "half-1.bin is 600 bytes, and you have 400 bytes of your 1000 bytes left.") {
 		t.Errorf("Q-13: the same words as at the start: %q", b.Error)
@@ -315,7 +318,7 @@ func TestQ13OfTwoUploadsThatEachFitOnlyTheFirstRecordedStays(t *testing.T) {
 	if !w.wasRemoved(keys[1]) {
 		t.Errorf("Q-13: the refused object is removed from the bucket")
 	}
-	if w.wasRemoved(keys[0]) {
+	if w.wasRemoved(kept.ObjectKey) {
 		t.Errorf("Q-13: the first stays")
 	}
 	if n := w.count(`SELECT COUNT(*) FROM attachments WHERE object_key = $1`, keys[1]); n != 0 {

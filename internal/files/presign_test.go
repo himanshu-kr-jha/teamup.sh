@@ -26,7 +26,7 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) StatObject(_ context.Context, _, object string, _ minio.StatObjectOptions) (minio.ObjectInfo, error) {
-	if f.missing {
+	if f.missing || f.gone(object) {
 		return minio.ObjectInfo{}, minio.ErrorResponse{Code: "NoSuchKey", StatusCode: 404}
 	}
 	return minio.ObjectInfo{Key: object, Size: f.size}, nil
@@ -38,6 +38,27 @@ func (f *fakeStore) RemoveObject(_ context.Context, _, object string, _ minio.Re
 }
 
 func (f *fakeStore) BucketExists(_ context.Context, _ string) (bool, error) { return true, nil }
+
+// gone says an object was removed: nothing is there any more.
+func (f *fakeStore) gone(object string) bool {
+	for _, k := range f.removed {
+		if k == object {
+			return true
+		}
+	}
+	return false
+}
+
+// CopyStored copies what an object starts with; its size is scripted anyway.
+func (f *fakeStore) CopyStored(_ context.Context, _, src, dst string) error {
+	if f.missing || f.gone(src) {
+		return minio.ErrorResponse{Code: "NoSuchKey", StatusCode: 404}
+	}
+	if body, ok := f.heads[src]; ok {
+		f.heads[dst] = body
+	}
+	return nil
+}
 
 func (f *fakeStore) ReadHead(_ context.Context, _, object string, n int64) ([]byte, error) {
 	return headOf(f.heads, object, n), nil

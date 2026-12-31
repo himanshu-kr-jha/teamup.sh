@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/teamup/teamup/internal/testsupport"
+	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
 // accessService builds a Service with a database and a scripted object store.
@@ -285,21 +286,29 @@ func TestRecordingAnAttachmentTwiceUpdatesRatherThanDuplicating(t *testing.T) {
 		Category: "chat", RefID: channel.String(), ObjectKey: key,
 		Filename: "notes.pdf", ContentType: "application/pdf", SizeBytes: 1,
 	}
-	if _, err := svc.RecordAttachment(ctx, rec); err != nil {
+	first, err := svc.RecordAttachment(ctx, rec)
+	if err != nil {
 		t.Fatalf("first: %v", err)
 	}
-	// The object grew in storage; re-recording must pick that up.
-	svc.store = &fakeStore{size: 4096}
-	if _, err := svc.RecordAttachment(ctx, rec); err != nil {
+	// Recording the recorded file again refreshes its words; its bytes, a
+	// checked copy nobody can write to, are not measured or checked again
+	// (.scratch/mail/spec.md, section 11).
+	rec.ObjectKey = first.ObjectKey
+	rec.Filename = "notes (final).pdf"
+	second, err := svc.RecordAttachment(ctx, rec)
+	if err != nil {
 		t.Fatalf("second: %v", err)
+	}
+	if second.ID != first.ID {
+		t.Errorf("the same row: %s then %s", first.ID, second.ID)
 	}
 
 	listed, _ := svc.ListAttachments(ctx, org.ID, "chat", channel.String())
 	if len(listed) != 1 {
 		t.Fatalf("object key is unique, so re-recording must update: got %d", len(listed))
 	}
-	if listed[0].SizeBytes != 4096 {
-		t.Errorf("re-recording should refresh the metadata, got %d", listed[0].SizeBytes)
+	if listed[0].Filename != "notes (final).pdf" || listed[0].SizeBytes != first.SizeBytes {
+		t.Errorf("re-recording refreshes the words and keeps the size: %+v", listed[0])
 	}
 }
 
@@ -392,15 +401,21 @@ func TestRecordAttachmentCannotHijackSomeoneElsesUpload(t *testing.T) {
 		Category: "chat", RefID: channel.String(), ObjectKey: key,
 		Filename: "salaries.xlsx", ContentType: "application/vnd.ms-excel", SizeBytes: 100,
 	}
-	if _, err := svc.RecordAttachment(ctx, rec); err != nil {
+	owned, err := svc.RecordAttachment(ctx, rec)
+	if err != nil {
 		t.Fatalf("owner records: %v", err)
 	}
 
-	// Another member of the same channel re-records the same object key.
+	// Another member of the same channel re-records the same object, by the
+	// key it was put at and by the key it was recorded under.
 	rec.UploadedBy = thief
 	rec.Filename = "harmless.txt"
 	if _, err := svc.RecordAttachment(ctx, rec); err == nil {
-		t.Fatal("re-recording another member's object must be refused")
+		t.Fatal("re-recording another member's upload must be refused")
+	}
+	rec.ObjectKey = owned.ObjectKey
+	if _, err := svc.RecordAttachment(ctx, rec); !apperrors.IsCode(err, apperrors.CodeForbidden) {
+		t.Fatalf("re-recording another member's recorded object must be refused: %v", err)
 	}
 
 	listed, _ := svc.ListAttachments(ctx, org.ID, "chat", channel.String())

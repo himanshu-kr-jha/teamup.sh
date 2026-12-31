@@ -23,7 +23,6 @@ import (
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/testsupport"
-	"github.com/teamup/teamup/internal/testsupport/virusscantest"
 	"github.com/teamup/teamup/internal/virusscan"
 )
 
@@ -38,11 +37,6 @@ type fileStore struct {
 	removed  []string
 	// fakes are the keys whose bytes are not what their name says.
 	fakes map[string]bool
-	// infected are the keys whose bytes carry a virus; scannerDown is the
-	// virus scanner not answering; scans counts the files checked for one.
-	infected    map[string]bool
-	scannerDown bool
-	scans       int
 }
 
 type fileRead struct {
@@ -78,36 +72,18 @@ func (f *fileStore) StoredSize(_ context.Context, key string) (int64, error) {
 	return n, nil
 }
 
-func (f *fileStore) CheckStored(_ context.Context, s files.Stored) (*string, error) {
+// CheckStored refuses the keys the fake knows are not what their name says,
+// and lets the rest through under their own key, marked clean; the real
+// check, copy and scan are proven against the real files service in
+// meeting_files_virus_test.go.
+func (f *fileStore) CheckStored(_ context.Context, s files.Stored) (files.Checked, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fakes[s.Key] {
-		return nil, files.MismatchError(s.Name, false, s.Outcome)
-	}
-	if f.scannerDown {
-		return nil, files.ScannerUnavailableError(s.Name)
-	}
-	f.scans++
-	if f.infected[s.Key] {
-		return nil, files.InfectedError(s.Name, virusscantest.Signature)
+		return files.Checked{}, files.MismatchError(s.Name, false, s.Outcome)
 	}
 	clean := virusscan.MarkClean
-	return &clean, nil
-}
-
-// landInfected is one upload arriving with bytes that carry a virus.
-func (f *fileStore) landInfected(urlOrKey string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.infected == nil {
-		f.infected = map[string]bool{}
-	}
-	for k, n := range f.declared {
-		if strings.Contains(urlOrKey, k) {
-			f.stored[k] = n
-			f.infected[k] = true
-		}
-	}
+	return files.Checked{Key: s.Key, Mark: &clean}, nil
 }
 
 // landFake is one upload arriving with bytes that are not what its name says.

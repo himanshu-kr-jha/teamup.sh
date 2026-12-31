@@ -204,6 +204,11 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 		{"port out of range", func(c *Config) { c.Port = "70000" }, "TEAMUP_PORT"},
 		{"smtp port out of range", func(c *Config) { c.SMTPHost = "smtp.example.com"; c.SMTPPort = 70000 }, "TEAMUP_SMTP_PORT"},
 		{"auth secret too short to be a key", func(c *Config) { c.AuthSecret = "changeme" }, "TEAMUP_AUTH_SECRET"},
+		// The virus scanner (.scratch/mail/spec.md, section 11): no limit
+		// past what clamd takes, and an address that can be dialled.
+		{"a scan limit above clamd's StreamMaxLength", func(c *Config) { c.VirusScanMaxBytes = 260<<20 + 1 }, "TEAMUP_VIRUS_SCAN_MAX_BYTES"},
+		{"a scan limit of nothing", func(c *Config) { c.VirusScanMaxBytes = 0 }, "TEAMUP_VIRUS_SCAN_MAX_BYTES"},
+		{"a clamd address with no port", func(c *Config) { c.ClamdAddr = "clamav" }, "TEAMUP_CLAMD_ADDR"},
 		{"insecure cookies in production", func(c *Config) {
 			c.Environment = "production"
 			c.InsecureCookies = true
