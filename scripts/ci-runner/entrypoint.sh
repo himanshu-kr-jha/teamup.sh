@@ -2,6 +2,9 @@
 # Starts this runner's own Docker engine, registers the runner once (the
 # registration is kept in /actions-runner, a volume), and runs it.
 set -euo pipefail
+# A runner stopped by `docker stop` leaves the engine's pid files behind, and
+# the engine refuses to start again while they are there.
+rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid /run/containerd/containerd.pid
 dockerd --host=unix:///var/run/docker.sock --storage-driver=overlay2 >/var/log/dockerd.log 2>&1 &
 for i in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 docker info >/dev/null
