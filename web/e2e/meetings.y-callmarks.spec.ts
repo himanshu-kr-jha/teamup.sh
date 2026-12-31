@@ -21,6 +21,13 @@ test.describe('calls that did not happen', () => {
     await caller.page.goto(`/chat/${toAlice.id}`);
     await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
     await expect(caller.page.getByText(`${PEOPLE.alice.name} is in another call or meeting.`, { exact: true })).toBeVisible({ timeout: 20_000 });
+    // Busy is settled as the call is made, so the word that it did not happen comes
+    // with the call itself, in whatever order the page is opening it. Wait on where
+    // the caller ends up, which is what that order must not change.
+    await expect(caller.page, 'the caller is put back in the conversation, not left on the call that is over').toHaveURL(
+      new RegExp(`/chat/${toAlice.id}$`),
+      { timeout: 20_000 }
+    );
     const busy = caller.page.locator('[data-testid="call-event"][data-kind="busy"]').last();
     await expect(busy, 'the caller is back in the conversation, which says so').toContainText('Busy, in another call or meeting', {
       timeout: 20_000,

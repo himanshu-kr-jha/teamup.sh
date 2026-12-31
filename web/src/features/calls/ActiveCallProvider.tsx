@@ -36,6 +36,7 @@ import { CallLogDialog } from './CallLogDialog';
 import { RecMark, RecordButton, RecordingNotice, RecordingProvider } from './Recording';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
+import { createMissedCalls } from './missedCalls';
 import { BURST_WINDOW_MS, createJoinTracker, joinedMessage } from './joinPing';
 import {
   Globe,
@@ -343,7 +344,7 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
   // a slow connection the person called can decline before the call page has
   // even appeared, and that word, dropped as being about some other call, left
   // the caller to join a call already over and sit in it until it gave up.
-  const missedEarlyRef = useRef(new Map<string, string>());
+  const missedRef = useRef(createMissedCalls());
 
   // Into the call, or, when you are in it already from another device, first asked
   // how this one joins. A reload is not asked: it goes back in as it was.
@@ -383,10 +384,9 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
     async (callId: string, options?: JoinOptions, resumed?: boolean) => {
       setFailure(null);
       latestCallIdRef.current = callId;
-      const missedIn = missedEarlyRef.current.get(callId);
+      const missedIn = missedRef.current.take(callId);
       if (missedIn) {
         // Over before it opened here: back to the conversation, which says why.
-        missedEarlyRef.current.delete(callId);
         navigate(`/chat/${missedIn}`, { replace: true });
         return;
       }
@@ -410,6 +410,14 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
         );
       } catch (err) {
         const why = classifyJoinError(err);
+        // Over because it did not happen (turned down, or busy: that is over as it
+        // is made), and the word saying so came while this was asking: the
+        // conversation, not a page saying the call has ended.
+        const missedAfter = why.kind === 'over' ? missedRef.current.take(callId) : undefined;
+        if (missedAfter) {
+          if (window.location.pathname === `/calls/${callId}`) navigate(`/chat/${missedAfter}`, { replace: true });
+          return;
+        }
         setFailure(why);
         // Off the call's own page nothing else would say that coming back did not work.
         if (resumed && window.location.pathname !== `/calls/${callId}`) {
@@ -530,11 +538,11 @@ export function ActiveCallProvider({ children }: { children: ReactNode }) {
       // to pull them off another call, off joining one, or off whatever they moved on to.
       if (activeCallIdRef.current && activeCallIdRef.current !== payload.callId) return;
       const waitingOnIt = latestCallIdRef.current === payload.callId || window.location.pathname === `/calls/${payload.callId}`;
+      // Kept either way. Waiting on it, the page may still be about to ask to join
+      // a call that is already over, and what it is told then is this word.
+      missedRef.current.note(payload.callId, payload.channelId);
       if (!waitingOnIt) {
         // Perhaps a call this tab is only now opening; kept for when it does.
-        const early = missedEarlyRef.current;
-        early.set(payload.callId, payload.channelId);
-        if (early.size > 20) early.delete(early.keys().next().value as string);
         // Busy is decided as the call is made, so it is always about one just placed.
         if (payload.reason === 'busy' || payload.reason === 'on_leave') sayBusy(payload.callId, payload.name, payload.reason);
         return;
