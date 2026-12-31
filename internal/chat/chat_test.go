@@ -2003,10 +2003,10 @@ func TestAChannelNameIsUniqueInItsOrganization(t *testing.T) {
 	owner := asMember(t, svc, org.ID.String(), org.OwnerID.String())
 	anybody := asMember(t, svc, org.ID.String(), member.String())
 
-	if got := createNamed(t, owner, "group", "Design"); got.Code != http.StatusCreated {
-		t.Fatalf("the first Design: got %d %s", got.Code, got.Body)
+	if got := createNamed(t, owner, "group", "design"); got.Code != http.StatusCreated {
+		t.Fatalf("the first design: got %d %s", got.Code, got.Body)
 	}
-	for _, name := range []string{"design", " Design ", "DESIGN"} {
+	for _, name := range []string{"design", " design "} {
 		got := createNamed(t, anybody, "group", name)
 		if got.Code != http.StatusConflict {
 			t.Errorf("creating %q: want 409, got %d %s", name, got.Code, got.Body)
@@ -2021,22 +2021,22 @@ func TestAChannelNameIsUniqueInItsOrganization(t *testing.T) {
 	}
 
 	// Renaming another channel onto the name is refused the same way.
-	mine := createNamed(t, anybody, "group", "Marketing")
+	mine := createNamed(t, anybody, "group", "marketing")
 	if mine.Code != http.StatusCreated {
-		t.Fatalf("create Marketing: %d %s", mine.Code, mine.Body)
+		t.Fatalf("create marketing: %d %s", mine.Code, mine.Body)
 	}
-	got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"DESIGN"}`)
+	got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"design"}`)
 	if got.Code != http.StatusConflict || got.Fields["name"] == "" {
-		t.Errorf("renaming onto DESIGN: want 409 with fields.name, got %d %s", got.Code, got.Body)
+		t.Errorf("renaming onto design: want 409 with fields.name, got %d %s", got.Code, got.Body)
 	}
-	// Renaming a channel to its own name in another case is not a clash with itself.
+	// Sending a channel its own name is not a clash with itself.
 	if got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"marketing"}`); got.Code != http.StatusOK {
-		t.Errorf("renaming Marketing to marketing: want 200, got %d %s", got.Code, got.Body)
+		t.Errorf("renaming marketing to marketing: want 200, got %d %s", got.Code, got.Body)
 	}
 
 	// Another organization has its own names.
-	if got := createNamed(t, asMember(t, svc, other.ID.String(), other.OwnerID.String()), "group", "Design"); got.Code != http.StatusCreated {
-		t.Errorf("Design in another organization: want 201, got %d %s", got.Code, got.Body)
+	if got := createNamed(t, asMember(t, svc, other.ID.String(), other.OwnerID.String()), "group", "design"); got.Code != http.StatusCreated {
+		t.Errorf("design in another organization: want 201, got %d %s", got.Code, got.Body)
 	}
 }
 
@@ -2047,9 +2047,9 @@ func TestATakenPrivateNameSaysOnlyThatItIsTaken(t *testing.T) {
 	org := testsupport.SeedOrg(t, pool)
 	outsider := testsupport.SeedUser(t, pool, org, "outside-payroll-"+uuid.NewString()[:8]+"@example.test", "member")
 
-	payroll := "Payroll"
+	payroll := "payroll"
 	if _, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &payroll, "group", nil, nil); err != nil {
-		t.Fatalf("create Payroll: %v", err)
+		t.Fatalf("create payroll: %v", err)
 	}
 	var ownerName string
 	if err := pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, org.OwnerID).Scan(&ownerName); err != nil {
@@ -2159,16 +2159,16 @@ func TestTwoPeopleCreatingTheSameNameAtOnceGetOneChannel(t *testing.T) {
 	}
 }
 
-// Channels that already share a name are left alone: resending a channel's own
-// name (or only its spacing and case) is not a rename, so it is not refused.
+// Channels that already share a name, or have one from before the slug rule,
+// are left alone: resending a channel's own name (with spaces around it) is
+// not a rename, so it is not refused.
 func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
 
-	first, second := "Design", "Other"
-	a, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &first, "group", nil, nil)
-	if err != nil {
+	first, second := "design", "other"
+	if _, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &first, "group", nil, nil); err != nil {
 		t.Fatalf("create a: %v", err)
 	}
 	b, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &second, "group", nil, nil)
@@ -2176,18 +2176,26 @@ func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 		t.Fatalf("create b: %v", err)
 	}
 	// Old data: b now shares a's name.
-	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'Design' WHERE id = $1`, b.ID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'design' WHERE id = $1`, b.ID); err != nil {
 		t.Fatalf("seed duplicate: %v", err)
 	}
 
-	same := "  Design "
+	same := "  design "
 	desc := "about design"
 	if _, err := svc.UpdateChannel(ctx, org.ID, b.ID, &same, &desc, nil); err != nil {
 		t.Fatalf("resending its own name should pass: %v", err)
 	}
+	// An old name that is not a slug may be sent back too.
+	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'Old Design' WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("seed an old name: %v", err)
+	}
+	old := "Old Design"
+	if _, err := svc.UpdateChannel(ctx, org.ID, b.ID, &old, &desc, nil); err != nil {
+		t.Fatalf("resending its own old name should pass: %v", err)
+	}
 	// A real rename onto another channel's name is still refused.
 	other := "design"
-	third := "Third"
+	third := "third"
 	c, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &third, "group", nil, nil)
 	if err != nil {
 		t.Fatalf("create c: %v", err)
@@ -2195,5 +2203,45 @@ func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 	if _, err := svc.UpdateChannel(ctx, org.ID, c.ID, &other, nil, nil); err == nil {
 		t.Error("renaming onto a taken name should be refused")
 	}
-	_ = a
+}
+
+// A channel's name is a slug like team-design. The server refuses anything
+// else, on create and on rename, and converts nothing: the browser does that
+// as the name is typed.
+func TestAChannelNameMustBeASlug(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	r := asRoles(t, svc, org.ID, org.OwnerID, "owner")
+
+	for _, name := range []string{"Team Design", "team design", "Team-design", "team_design", "team--design", "-team", "team-", "café", "#general", "टीम"} {
+		got := createNamed(t, r, "group", name)
+		if got.Code != http.StatusBadRequest || got.Fields["name"] != ChannelNameFormatMessage {
+			t.Errorf("creating %q: want 400 with %q, got %d %s", name, ChannelNameFormatMessage, got.Code, got.Body)
+		}
+	}
+	if ChannelNameFormatMessage != "Use lowercase letters, numbers and hyphens, like team-design." {
+		t.Errorf("the browser shows the same words: %q", ChannelNameFormatMessage)
+	}
+	for _, name := range []string{"team-design", "proj-q4-launch", "help-it", "2026"} {
+		if got := createNamed(t, r, "public", name); got.Code != http.StatusCreated {
+			t.Errorf("creating %q: want 201, got %d %s", name, got.Code, got.Body)
+		}
+	}
+
+	mine := createNamed(t, r, "group", "launch")
+	if mine.Code != http.StatusCreated {
+		t.Fatalf("create launch: %d %s", mine.Code, mine.Body)
+	}
+	got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"Big Launch"}`)
+	if got.Code != http.StatusBadRequest || got.Fields["name"] != ChannelNameFormatMessage {
+		t.Errorf("renaming to Big Launch: want 400 with the format message, got %d %s", got.Code, got.Body)
+	}
+	got = sendJSON(t, r, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"big-launch"}`)
+	if got.Code != http.StatusOK {
+		t.Errorf("renaming to big-launch: want 200, got %d %s", got.Code, got.Body)
+	}
+	var name string
+	if err := pool.QueryRow(context.Background(), `SELECT name FROM channels WHERE id = $1`, mine.ID).Scan(&name); err != nil || name != "big-launch" {
+		t.Errorf("the new name is kept as sent: %q %v", name, err)
+	}
 }

@@ -26,6 +26,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-31-channels',
+    date: '2026-12-31',
+    title: 'Channel names like team-design',
+    changes: [
+      {
+        area: 'chat',
+        title: 'One way to write a channel name',
+        body: 'Channel names are now lowercase letters, numbers and hyphens, like team-design, proj-q4-launch or help-it, as in Slack. Type a name any way you like when you make or rename a channel: capitals become lowercase and spaces become hyphens as you type, and the line under the box says what it will be called.',
+        link: '/chat',
+      },
+      {
+        area: 'chat',
+        title: 'Existing channels were renamed to match',
+        body: 'A channel called "Team Design" is now #team-design. If two names came out the same, the older channel kept it and the newer one got -2 at the end. A name with no letters a-z or digits, such as one only in Hindi or emoji, became #channel. Channel admins can rename a channel from its settings, with the pencil beside its name.',
+      },
+    ],
+  },
+  {
     id: '2026-12-30-updates',
     date: '2026-12-30',
     title: 'Find what changed on your tasks',

@@ -57,8 +57,9 @@ test.describe('field errors from the server', () => {
     const page = olivia.page;
     const dialog = await openNewChannel(page);
     const name = dialog.getByLabel('Name');
-    // The seeded channel is e2e-room; names are compared ignoring case.
+    // The seeded channel is e2e-room; the box lowercases what is typed.
     await name.fill('E2E-Room');
+    await expect(name).toHaveValue('e2e-room');
     await dialog.getByRole('button', { name: 'Create channel' }).click();
 
     await expect(dialog).toBeVisible();

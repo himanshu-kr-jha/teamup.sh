@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, X } from 'lucide-react';
+import { Pencil, UserPlus, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,8 @@ import { formatRelativeTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import { FeedsTab } from '@/features/feeds/FeedsTab';
+import { ChannelNameField } from './ChannelNameField';
+import { channelNameProblem, finishChannelName } from './channelName';
 
 /**
  * The settings button in the channel header did nothing at all, so there was no
@@ -44,6 +46,8 @@ export function ChannelSettingsDialog({
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState('');
 
   const { data: membersData, isLoading: membersLoading } = useQuery({
     queryKey: ['channel-members', channelId],
@@ -82,6 +86,11 @@ export function ChannelSettingsDialog({
   // manage the channel manage them. A conversation with a person, or a feed's
   // own read-only one, takes none.
   const managesFeeds = managesMembers && channel?.type !== 'dm' && channel?.type !== 'feed';
+  // A channel's name is chosen by people; a conversation with a person or a
+  // feed is named after them, so it has none to change.
+  const renames = managesFeeds && channel?.type !== 'self';
+  const finalName = finishChannelName(newName);
+  const renameProblem = channelNameProblem(newName);
   // A file says only who uploaded it; the viewer names them beside the picture.
   const uploader = (id: string | undefined) =>
     members.find((m: any) => m.userId === id)?.name ?? orgUsers.find((u: any) => u.id === id)?.name;
@@ -105,7 +114,25 @@ export function ChannelSettingsDialog({
       <Dialog open={!!channel} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{channel?.name ?? 'Channel'}</DialogTitle>
+            <div className="flex min-w-0 items-center gap-1 pr-6">
+              <DialogTitle className="min-w-0 truncate">{channel?.name ?? 'Channel'}</DialogTitle>
+              {renames && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label="Rename the channel"
+                  title="Rename the channel"
+                  onClick={() => {
+                    setNewName(channel?.name ?? '');
+                    setRenaming(true);
+                  }}
+                >
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
             <DialogDescription>
               {channel?.type === 'announcement'
                 ? 'Everyone in the organization sees this channel. Only administrators can post.'
@@ -193,6 +220,25 @@ export function ChannelSettingsDialog({
           </Tabs>
         </DialogContent>
       </Dialog>
+
+      <FormDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        title="Rename channel"
+        description="Use lowercase letters, numbers and hyphens. Everyone in the channel sees the new name."
+        submitLabel="Rename"
+        disabledReason={
+          renameProblem ||
+          (!finalName ? 'Give the channel a name' : finalName === channel?.name ? 'That is its name now' : undefined)
+        }
+        onSubmit={async () => {
+          await channelsApi.update(channelId!, { name: finalName });
+          await queryClient.invalidateQueries({ queryKey: ['channels'] });
+          toast.success(`Renamed to #${finalName}.`);
+        }}
+      >
+        <ChannelNameField value={newName} onChange={setNewName} outcome="Will be renamed to" autoFocus />
+      </FormDialog>
 
       <FormDialog
         open={adding}
