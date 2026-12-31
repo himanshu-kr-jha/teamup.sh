@@ -2145,7 +2145,7 @@ Found by the fact tests and while building 11a (31 December 2026), against `clam
 - **Mail from outside** is scanned by `clamav-milter` at the engine's DATA stage; a message carrying a virus is refused at SMTP with `550 5.7.1` naming the virus, so the sending server tells its sender, and nothing reaches the mailbox.
 - **Mail going out** from mail apps over 587 and 465, from TeamUp's screens and from TeamUp's own messages passes the same milter (V-14); the composer also scans each attachment as it is added, so a person hears at once which file carries what.
 - **Imports** (stage 10) scan every message before it is written; an infected one is skipped and listed in the person's report with the virus's name.
-- **Files**: chat and task attachments, meeting files, Drive uploads (simple and multipart), Save to Drive from mail, mail attachments shared to chat, avatars, the logo, call backgrounds and call pictures are scanned after their bytes land and before anybody else can reach them; an infected file is refused with "<file> carries a virus (<name>) and was not added.", and its bytes are deleted.
+- **Files**: chat and task attachments, meeting files, Drive uploads (simple and multipart), Save to Drive from mail, mail attachments shared to chat, avatars, the logo, call backgrounds, call pictures, field-work photos and BIMI logos are scanned after their bytes land and before anybody else can reach them; an infected file is refused with "<file> carries a virus (<name>) and was not added.", and its bytes are deleted.
 - **When the scanner is down**, mail from outside waits at the sender's server (451, retried), uploads are refused with words, and holders of `mail.manage` are told once it has been down 10 minutes.
 - **Organization, Mail, "Virus scanning"** shows whether the scanner answers, its signature version and date, and how many items it blocked in the last 30 days, by where they came from.
 - Mail already in mailboxes and files already stored are not scanned again (owner decision 5 of 30 December, and decision 3 of 31 December for files).
@@ -2210,9 +2210,11 @@ A small package with no dependency on the rest of TeamUp:
   A stream ends whole only when its reader answers `io.EOF` itself, at exactly `size` bytes when `size` is known (not -1); any other read error, or a source shorter or longer than `size`, leaves the stream unfinished, so `clamd` never answers for part of a file as if it were the whole.
 - `New(addr)` is `Clamd` with the defaults (`DefaultOptions()`), or `Off` for an empty address; `Enabled` says which.
 - Errors are typed, and none is ever clean:
-  - `ErrUnavailable`: cannot connect, the 3-minute timeout, an answer it does not understand; the scanner is down, and the monitor counts it so; callers answer 503 `scanner_unavailable`.
+  - `ErrUnavailable`: cannot connect, the 3-minute timeout, an answer it does not understand; the scanner is down, and the monitor counts it so; callers answer 503 `SCANNER_UNAVAILABLE`.
   - The caller's own cancellation or deadline is wrapped beside `ErrUnavailable` (`errors.Is(err, context.Canceled)` or `context.DeadlineExceeded`), so a caller checks it first: it is not the scanner being down, and is not counted so.
-  - `ErrTooLarge`: `INSTREAM size limit exceeded` (past `StreamMaxLength`) or past `Spool`'s cap; not the scanner being down either, and not counted so; a file that reaches it was not scanned, so callers refuse it like a file the scanner cannot read (they never send more than `TEAMUP_VIRUS_SCAN_MAX_BYTES`, below `StreamMaxLength`, so it means a bug or a changed setting).
+  - `ErrTooLarge`: `INSTREAM size limit exceeded` (past `StreamMaxLength`) or past `Spool`'s cap; not the scanner being down either, and not counted so; nothing was scanned.
+    A stored file that reaches it is kept marked `too_large`, as a file over `TEAMUP_VIRUS_SCAN_MAX_BYTES` is (owner decision 1 of 31 December); configuration refuses a `TEAMUP_VIRUS_SCAN_MAX_BYTES` above `StreamMaxLength` (260M), so it means a `clamd` set lower than TeamUp.
+    A body Go holds whole (a picture of at most 2 MB) that reaches it is refused for its size, "<file> is too large to check for viruses.", never kept.
   - `ErrUnreadable`: the stream could not be read whole (the caller's source failed, or held other than its stated size); the scanner is not to blame; callers answer 400 "The file could not be read. Try uploading it again." and keep nothing.
 - `virusscantest` holds `Fake`, a scanner that answers clean, `FOUND <name>` for any stream containing the EICAR string, or `ErrUnavailable` on demand, with counts of what it was given, for unit tests that do not need a container; and `EICAR()`, which builds the test string at run time from two halves, so the literal string is never committed and no developer's own antivirus deletes a file of the repo.
 - With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers `NotScanned`, and `Ping` and `Version` `ErrOff`, which is how a server without the `clamav` profile runs, and how it ran before stage 11.
@@ -2235,7 +2237,30 @@ A small package with no dependency on the rest of TeamUp:
 - Clean: the row is written as today, with `scan` set to `clean`.
 - Infected: the bytes are deleted, no row is written, the upload record is dropped, and the caller gets 422 with "<file> carries a virus (<name>) and was not added." (`apperrors.CodeInfected`); the web shows it in the file's row and as a toast; a blocked item is counted (see "Data model").
 - Scanner unavailable: 503 with "TeamUp cannot check files for viruses right now, so it is not taking this file. Try again in a few minutes."; the bytes stay where they are for a retry of the same completion, and the existing sweeps (24 hours, or 7 days for a mail import's file) remove them if nobody retries (owner decision 2 of 31 December).
-- Pictures (V-20) are scanned from the body Go already holds, before they are decoded or saved.
+- Pictures (V-20) are scanned from the body Go already holds, before they are decoded or saved: avatars, the logo, call backgrounds and call pictures, and since the 11c review (coordinator's decision of 31 December) a field-work check-in's photo and a domain's uploaded BIMI logo, all counted under `picture`.
+  The bytes are taken out of the data URL (base64), its length checked, and then scanned, before anything sniffs, parses or decodes them.
+
+#### Files: what is recorded is a checked copy
+
+Found in review of 11c (31 December 2026), and decided by the coordinator (option a):
+
+- A presigned PUT stays valid for its whole life (15 minutes for chat, task, meeting and Drive uploads) and signs only the length, so whoever was given one can put other bytes of the same length under its key at any time, after any check of it; S3 cannot take a URL back.
+  Recording that key would serve, forward and copy whatever was put last, marked clean.
+- So the key a browser was given (the staging key) is never recorded.
+  `CheckStored` copies it inside the bucket (`ComposeObject`, which copies in parts past the 5 GiB a single copy takes) to a key of its own in the same folder, `<random 20 characters>-<the staging key's name>`, which nobody was ever given a URL for, and checks that copy: its size is the one measured (other bytes put meanwhile are refused, 400 "The file could not be read. Try uploading it again.", nothing kept), it really is what its name says, and it carries no virus.
+  The caller records the copy's key and deletes the staging key once its record is written.
+- Every completion records a checked copy: a chat or task file (`/files/record`), a multipart upload (`/files/multipart/:id/complete`, which records through the same code), a Drive upload simple and in parts (the `drive_items` row), a meeting file at send (its `call_message_files` row is pointed at the copy, with its mark, as soon as it is checked, so a send that fails later does not check it again), Save to Drive from mail and a mail shared to chat (their bytes were written by Go under a key nobody had a URL for; they are checked the same way, for one way through).
+  Copies made by Go from a recorded file (forward, Drive to chat, a conversation's file saved into Drive) are under keys nobody had a URL for, and keep the mark of what they copy.
+- A retry after a 503 is idempotent: the staging key is kept on every moment's trouble, and its copy deleted, so the same completion copies and checks again; a meeting file's row already pointing at its checked copy is sent without checking it again.
+- The staging key is never downloadable: `/files/download-url` hands out only a key an `attachments` row holds, meeting files and Drive files are reached only through their rows.
+  A browser that puts bytes under its old URL after the record writes an object nobody can reach (wasted space until a sweep of the bucket exists, see "Found" below); recording that key again is a new upload, checked from the start.
+- A key a row already holds is a recorded file: recording it again is its uploader refreshing the row's words, without a copy, a check or a scan (so recording in a loop cannot hold the scanner's turns), and anybody else gets 403 with nothing touched; no refusal ever deletes a key a row holds.
+
+#### Timeouts of the requests that finish an upload
+
+- `/files/record`, `/files/multipart/:id/complete`, `/drive/uploads/:id/complete`, a meeting's send (member and guest), and mail's share, make a task and Save to Drive lift the server's 30-second write deadline to 4 minutes (`httpx.LongWrite(httpx.ScanDeadline)`), as mail's upload does, since a scan may take the scanner's 3 minutes; nginx waits 300 seconds for an answer.
+- While the scanner does not answer, the page asks for the same completion again after 5, 15 and 30 seconds (`finishWhileScannerDown`), rather than sending the file again under a new key, and then shows the sentence.
+  A copy that could not be read back from storage is the same code, `SCANNER_UNAVAILABLE`, with words of its own, "<file> could not be checked just now. Try again in a moment.", so it is retried the same way.
 
 Built so in 11c (31 December 2026), where the build settled what the bullets above left open:
 
@@ -2246,10 +2271,10 @@ Built so in 11c (31 December 2026), where the build settled what the bullets abo
 - A copy keeps the mark of the file it copies and is not scanned again: a chat file forwarded, a Drive file sent into chat or onto a task, a conversation's file saved into Drive (owner decision 3 of 31 December, so a file from before stage 11 stays NULL wherever it is copied).
   `AttachmentRecord.Copy` and `Mark` say so from Go only; a client's request cannot.
   A mail's attachment shared into chat or saved into Drive is new bytes and is scanned.
-- A scan that gives no verdict is never clean: the caller's own cancellation is that; `virusscan.ErrTooLarge` (only possible if `clamd`'s `StreamMaxLength` is set below `TEAMUP_VIRUS_SCAN_MAX_BYTES`) stores the file `too_large`, as the limit does; `virusscan.ErrUnreadable` (the object could not be read whole from the bucket) is 400 "The file could not be read. Try uploading it again.", and nothing of it is kept; anything else is the 503 above.
-- A retry after a 503 finds the same state: a multipart upload already assembled is found whole under its key (before assembly nothing is there), and a Drive upload in parts forgets its `multipart_id` once assembled, so its retry reads the one object.
+- A scan that gives no verdict is never clean: the caller's own cancellation is that; `virusscan.ErrTooLarge` (only possible if `clamd`'s `StreamMaxLength` is set below `TEAMUP_VIRUS_SCAN_MAX_BYTES`) stores the file `too_large`, as the limit does; the checked copy, already measured at its size, not read whole from the bucket is storage trouble, retried with words of its own; anything else is the 503 above.
+- A retry after a 503 finds the same state: a multipart upload already assembled is found whole under its staging key (before assembly nothing is there), and a Drive upload in parts loses its `multipart_id` once assembled (the foreign key sets it NULL), so its retry reads the one object.
   The multipart sweep removes an assembled object of an upload nobody finished, unless an `attachments` row holds it.
-- A refused picture is named "That picture", since none of the four requests carries a file name: "That picture carries a virus (<name>) and was not added."
+- A refused picture is named "That picture" ("That photo" for a check-in, "That logo" for a BIMI logo), since none of the requests carries a file name: "That picture carries a virus (<name>) and was not added."
 - **Found:** a single-PUT chat or task upload that is never recorded (the page closed, or a 503 nobody retried) has no sweep: the hourly sweep deletes `attachments` rows without a message, and an object with no row is never listed.
   Since 11c such bytes reach nobody (the guard above), so this is wasted space, not exposure; a sweep of the bucket by prefix and age is left for later.
 
@@ -2346,7 +2371,7 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
   **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0096), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
   Stage 11d chooses between listening for those (a post for every message the server handles, kept only long enough to match a refusal's span) and leaving the two counts off the card with the sentence above; 11a builds neither.
 - `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off` and "This file was too large to check for viruses." for `too_large`.
-  **Changed in 11c:** NULL, a file from before stage 11, shows no warning, as owner decision 1 of 31 December marks only the files TeamUp itself did not send to the scanner; a warning on every file stored before the scanner came would say the same of everything and so nothing.
+  **Owner decision of 31 December 2026:** NULL, a file stored before stage 11, shows no "not checked" warning; only the files TeamUp itself could not scan (`too_large`, `off`) do.
   The line is above Download in Drive's previews and the picture, PDF, audio and video viewers (`data-testid="virus-unscanned"`), and in the risky-download question when the file is also a program or a script.
 - Rows from before stage 11 keep NULL and are not scanned (owner decision 5 of 30 December, extended to files; owner decision 3 of 31 December).
 
