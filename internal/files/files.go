@@ -109,6 +109,12 @@ type Service struct {
 	// sweepBatch is how many keys the sweep of unheld objects checks at a
 	// time (sweep.go); zero is its default.
 	sweepBatch int
+	// sweepMode is TEAMUP_SWEEP_UNHELD (empty is log); sweepMax and
+	// sweepShare are the cap on one run, zero for UnheldMoveMax and
+	// UnheldMoveShare.
+	sweepMode  string
+	sweepMax   int
+	sweepShare float64
 	// removalListeners are told when a sender removes a file they sent.
 	removalMu        sync.Mutex
 	removalListeners []RemovalListener

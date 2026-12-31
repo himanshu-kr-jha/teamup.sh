@@ -315,6 +315,7 @@ function FileChip({
   progress,
   testid,
   refused,
+  scannerDown,
   onRetry,
 }: {
   icon: ReactNode;
@@ -324,6 +325,8 @@ function FileChip({
   progress?: number;
   testid: string;
   refused?: string;
+  /** The refusal was SCANNER_UNAVAILABLE, whose sentence names no file. */
+  scannerDown?: boolean;
   onRetry?: () => void;
 }) {
   if (refused) {
@@ -336,8 +339,8 @@ function FileChip({
       >
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
-          {/* A scanner that did not answer says nothing of which file; the chip names it. */}
-          {!refused.includes(name) && <span className="font-medium">{name}: </span>}
+          {/* A scanner that did not answer (SCANNER_UNAVAILABLE) says nothing of which file; the chip names it. */}
+          {scannerDown && <span className="font-medium">{name}: </span>}
           {refused}
         </p>
         {onRetry && (
@@ -405,6 +408,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
               size={a.size}
               progress={a.uploading ? a.progress : undefined}
               refused={a.refused}
+              scannerDown={!!a.refused && !!a.retry}
               onRetry={a.refused && a.retry && (a.file || a.driveItemId) ? () => actions.retryAttachment(a.key) : undefined}
               onRemove={() => actions.removeAttachment(a.key)}
             />

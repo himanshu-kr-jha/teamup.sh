@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, differenceInDays, format, parseISO } from 'date-fns';
+import { differenceInDays, format, parseISO } from 'date-fns';
 
 /** GET /mail/virus-scanning: Organization, Mail, "Virus scanning" (.scratch/mail/spec.md, section 11, "The admin card"). */
 export interface VirusScanning {
@@ -11,6 +11,11 @@ export interface VirusScanning {
   databaseDate: string | null;
   /** The milter is in front of the mail engine, so mail from outside and mail sent are scanned and counted. */
   mailScanned: boolean;
+  /** The monitor's last look; notChecked says it is too old to say anything of now, or there is none. */
+  checkedAt: string | null;
+  notChecked: boolean;
+  /** The organization's time zone, which times are shown in, as the alerts do. */
+  timeZone: string;
   /** Blocked in the last 30 days, by source. */
   blocked: Record<string, number>;
 }
@@ -20,15 +25,35 @@ export const VIRUS_SCANNING_KEY = ['mail', 'virus-scanning'] as const;
 /** Signatures older than this are out of date, as the monitor's alert says. */
 const STALE_DAYS = 3;
 
-/** The state line: "Working", "Not answering since 14:05", or that scanning is off. */
-export function stateWords(v: Pick<VirusScanning, 'state' | 'since'>, now: Date = new Date()): string {
+/** A moment in the organization's time zone: "14:05" today there, "30 December, 23:40" before. */
+function whenIn(iso: string, timeZone: string, now: Date): string | null {
+  const at = parseISO(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  let zone = timeZone || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone });
+  } catch {
+    zone = 'UTC';
+  }
+  const day = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric' }).format(d);
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  if (day(at) === day(now)) return clock;
+  return `${new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'long' }).format(at)}, ${clock}`;
+}
+
+/** The state line: "Working", "Not answering since 14:05", "Not checked since 14:05", or "Off on this server". */
+export function stateWords(
+  v: Pick<VirusScanning, 'state' | 'since' | 'checkedAt' | 'notChecked' | 'timeZone'>,
+  now: Date = new Date()
+): string {
   if (v.state === 'working') return 'Working';
-  if (v.state === 'off') return 'Virus scanning is off on this server.';
-  if (!v.since) return 'Not answering';
-  const since = parseISO(v.since);
-  if (Number.isNaN(since.getTime())) return 'Not answering';
-  const sameDay = differenceInCalendarDays(now, since) === 0;
-  return `Not answering since ${format(since, sameDay ? 'HH:mm' : 'd MMMM, HH:mm')}`;
+  if (v.state === 'off') return 'Off on this server';
+  if (v.notChecked) {
+    const at = v.checkedAt ? whenIn(v.checkedAt, v.timeZone, now) : null;
+    return at ? `Not checked since ${at}` : 'Not checked yet';
+  }
+  const since = v.since ? whenIn(v.since, v.timeZone, now) : null;
+  return since ? `Not answering since ${since}` : 'Not answering';
 }
 
 /** "Signatures 28210, 13 December 2026", or words of their own when clamd gives no version or date. */

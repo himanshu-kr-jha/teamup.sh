@@ -561,6 +561,8 @@ services:
       # Where files are copied to be scanned: the scan-spool volume, on disk,
       # since /tmp here is memory inside the container's limit.
       TEAMUP_SCAN_SPOOL_DIR: /var/lib/teamup/scan-spool
+      # What the daily sweep does with stored objects no row holds: log, then move.
+      TEAMUP_SWEEP_UNHELD: ${TEAMUP_SWEEP_UNHELD:-log}
     # The one writable place on disk: copies waiting to be scanned, each
     # removed once scanned (the image makes the directory, owned by the
     # server's user, which the volume takes on when first made).

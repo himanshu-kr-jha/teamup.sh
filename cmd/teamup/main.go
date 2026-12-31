@@ -355,6 +355,9 @@ type Config struct {
 	// Where files are copied to be scanned: a directory on a disk volume in
 	// production, since /tmp there is memory; empty is the system's own.
 	ScanSpoolDir string `env:"TEAMUP_SCAN_SPOOL_DIR"`
+	// What the daily sweep does with stored objects no row holds: off, log
+	// (name each, touch nothing) or move (to trash/, deleted 30 days later).
+	SweepUnheld string `env:"TEAMUP_SWEEP_UNHELD" envDefault:"log"`
 
 	// Web Push (VAPID)
 	VAPIDPublicKey  string `env:"TEAMUP_VAPID_PUBLIC_KEY"`
@@ -1292,25 +1295,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 		)
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
-		var listed time.Time
 		for {
 			select {
 			case <-sweepCtx.Done():
 				return
 			case <-ticker.C:
-				// Once a day, the objects under the upload prefixes that no
-				// row holds: uploads never recorded, and staging keys put
-				// again after their file was recorded. It lists the bucket,
-				// so not every hour.
-				if time.Since(listed) >= 24*time.Hour {
-					listed = time.Now()
-					removed, err := filesService.SweepUnheldObjects(sweepCtx, files.UnheldKept)
-					if err != nil {
-						logger.Warn().Err(err).Msg("could not sweep objects nobody holds")
-					} else if removed > 0 {
-						logger.Info().Int("count", removed).Msg("removed stored objects nobody holds")
-					}
-				}
 				removed, err := filesService.SweepAbandonedUploads(sweepCtx, keepFor)
 				if err != nil {
 					logger.Warn().Err(err).Msg("could not sweep abandoned uploads")
@@ -1338,6 +1327,30 @@ func runServer(cmd *cobra.Command, args []string) error {
 				} else if removed > 0 {
 					logger.Info().Int("count", removed).Msg("deleted forever what was in Drive's trash for 30 days")
 				}
+			}
+		}
+	}()
+
+	// Once a day, the objects under the upload prefixes that no row holds:
+	// uploads never recorded, and staging keys put again after their file
+	// was recorded. It lists the bucket, so it has its own goroutine, and
+	// does with them what TEAMUP_SWEEP_UNHELD says (log by default).
+	filesService.SetUnheldSweep(cfg.SweepUnheld)
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sweepCtx.Done():
+				return
+			case <-ticker.C:
+				rep, err := filesService.SweepUnheldObjects(sweepCtx, files.UnheldKept)
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not sweep objects nobody holds")
+					continue
+				}
+				logger.Info().Str("mode", cfg.SweepUnheld).Int("listed", rep.Listed).Int("unheld", rep.Unheld).Int("moved", rep.Moved).
+					Bool("stopped", rep.Stopped).Int("trash_deleted", rep.TrashDeleted).Msg("swept objects nobody holds")
 			}
 		}
 	}()

@@ -2,6 +2,7 @@ package mailsetup
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,7 +47,9 @@ func VirusScanningMessage(n virusscan.Notice, loc *time.Location) (title, body s
 
 // TellVirusScanning tells every holder of mail.manage, in every organization
 // on the server, what the scanner's monitor found; the scanner is the
-// server's, so it is every organization's.
+// server's, so it is every organization's. Those told are the holders now,
+// including for "working again". It answers nil unless it cannot list the
+// organizations: an organization it could not tell is logged.
 func (s *Service) TellVirusScanning(ctx context.Context, n virusscan.Notice) error {
 	if s.notifier == nil {
 		return nil
@@ -59,18 +62,18 @@ func (s *Service) TellVirusScanning(ctx context.Context, n virusscan.Notice) err
 	if err != nil {
 		return err
 	}
+	// One organization that cannot be told is logged and passed over: the
+	// notice is sent once, so it is never sent again to everybody else.
 	for _, org := range orgs {
 		admins, err := s.mailAdmins(ctx, org)
+		if err == nil && len(admins) > 0 {
+			title, body := VirusScanningMessage(n, s.orgZone(ctx, org))
+			err = s.notifier.NotifyMany(ctx, org, admins, VirusNotificationKind, title, body,
+				map[string]any{"url": "/admin?tab=mail"})
+		}
 		if err != nil {
-			return err
-		}
-		if len(admins) == 0 {
-			continue
-		}
-		title, body := VirusScanningMessage(n, s.orgZone(ctx, org))
-		if err := s.notifier.NotifyMany(ctx, org, admins, VirusNotificationKind, title, body,
-			map[string]any{"url": "/admin?tab=mail"}); err != nil {
-			return err
+			s.logger.Warn().Err(err).Str("org", org.String()).Str("notice", n.Kind).
+				Msg("mail: could not tell an organization's mail administrators about virus scanning")
 		}
 	}
 	return nil
@@ -96,8 +99,16 @@ type VirusScanning struct {
 	// MailScanned says the milter is in front of the mail engine
 	// (TEAMUP_CLAMAV_MILTER), so mail from outside and mail sent are
 	// scanned and counted.
-	MailScanned bool           `json:"mailScanned"`
-	Blocked     map[string]int `json:"blocked"`
+	MailScanned bool `json:"mailScanned"`
+	// CheckedAt is the monitor's last look; NotChecked says it is too old to
+	// say anything of now (or there is none), so the card says "Not checked
+	// since" rather than "Not answering".
+	CheckedAt  *time.Time `json:"checkedAt"`
+	NotChecked bool       `json:"notChecked"`
+	// TimeZone is the organization's, which the card shows times in, as the
+	// alerts do.
+	TimeZone string         `json:"timeZone"`
+	Blocked  map[string]int `json:"blocked"`
 }
 
 // BlockedWindow is how far back the card counts.
@@ -110,7 +121,8 @@ var blockSources = []string{
 
 // VirusScanningCard is the card for orgID.
 func (s *Service) VirusScanningCard(ctx context.Context, orgID uuid.UUID) (*VirusScanning, error) {
-	out := &VirusScanning{State: ScannerOff, MailScanned: s.cfg.Milter != "", Blocked: map[string]int{}}
+	out := &VirusScanning{State: ScannerOff, MailScanned: s.cfg.Milter != "", Blocked: map[string]int{},
+		TimeZone: s.orgZone(ctx, orgID).String()}
 	for _, src := range blockSources {
 		out.Blocked[src] = 0
 	}
@@ -137,25 +149,26 @@ func (s *Service) VirusScanningCard(ctx context.Context, orgID uuid.UUID) (*Viru
 	if !s.cfg.ScannerOn {
 		return out, nil
 	}
-	out.State = ScannerDown
+	out.State, out.NotChecked = ScannerDown, true
 	var (
-		working          bool
+		working, seen    bool
 		engine, database *string
 	)
 	// Working is what "Turn on mailboxes" asks for, less the milter on a
 	// server without one: both answering at a look under 2 minutes old.
 	err = s.db.QueryRow(ctx, `
-		SELECT answering AND (milter_answering OR NOT $1) AND COALESCE(checked_at > NOW() - make_interval(secs => $2), FALSE),
-		       down_since, engine_version, database_version, database_date
+		SELECT answering AND (milter_answering OR NOT $1), COALESCE(checked_at > NOW() - make_interval(secs => $2), FALSE),
+		       checked_at, down_since, engine_version, database_version, database_date
 		FROM virus_scanner_state`, out.MailScanned, ScannerSeenWithin.Seconds()).
-		Scan(&working, &out.Since, &engine, &database, &out.DatabaseDate)
+		Scan(&working, &seen, &out.CheckedAt, &out.Since, &engine, &database, &out.DatabaseDate)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return out, nil
 	case err != nil:
 		return nil, err
 	}
-	if working {
+	out.NotChecked = !seen
+	if working && seen {
 		out.State, out.Since = ScannerWorking, nil
 	}
 	if engine != nil {
@@ -201,44 +214,88 @@ const (
 	// engine's DATA timeout and the webhook's batching together.
 	spanKept = 15 * time.Minute
 	// spansKept bounds the memory a flood of sessions can take; past it the
-	// oldest go first.
+	// least recently seen go first.
 	spansKept = 20000
+	// earlyKept bounds the refusals waiting for their session's addresses.
+	earlyKept = 2000
+	// recipientsKept is the most recipients kept of one message: enough to
+	// find every organization in any honest message.
+	recipientsKept = 100
+	// earlySettle is how long a refusal posted before any recipient of its
+	// session waits for one before it is counted by its sender alone.
+	earlySettle = time.Minute
 )
+
+// The counts assume one server receives the engine's webhook (it posts to
+// one address): another server would see only some of a session's events.
 
 type mailSpan struct {
 	from    string
 	to      []string
-	seen    time.Time
 	counted bool // this transaction's refusal is counted
+}
+
+// lru is a map whose least recently touched entries go first, past its
+// size or once older than spanKept; every operation is O(1) but pruning,
+// which is O(what it removes).
+type lru[V any] struct {
+	size  int
+	order *list.List // front: most recently touched
+	items map[string]*list.Element
+}
+
+type lruEntry[V any] struct {
+	key string
+	val V
+	at  time.Time
+}
+
+func newLRU[V any](size int) *lru[V] {
+	return &lru[V]{size: size, order: list.New(), items: map[string]*list.Element{}}
+}
+
+func (l *lru[V]) get(key string) (V, bool) {
+	if e, ok := l.items[key]; ok {
+		return e.Value.(*lruEntry[V]).val, true
+	}
+	var zero V
+	return zero, false
+}
+
+// put sets key, touched at now, and drops the least recently touched past
+// the size.
+func (l *lru[V]) put(key string, val V, now time.Time) {
+	if e, ok := l.items[key]; ok {
+		ent := e.Value.(*lruEntry[V])
+		ent.val, ent.at = val, now
+		l.order.MoveToFront(e)
+		return
+	}
+	l.items[key] = l.order.PushFront(&lruEntry[V]{key: key, val: val, at: now})
+	for l.order.Len() > l.size {
+		l.remove(l.order.Back().Value.(*lruEntry[V]).key)
+	}
+}
+
+func (l *lru[V]) remove(key string) {
+	if e, ok := l.items[key]; ok {
+		l.order.Remove(e)
+		delete(l.items, key)
+	}
+}
+
+// prune drops what was last touched before before.
+func (l *lru[V]) prune(before time.Time) {
+	for e := l.order.Back(); e != nil && e.Value.(*lruEntry[V]).at.Before(before); e = l.order.Back() {
+		l.remove(e.Value.(*lruEntry[V]).key)
+	}
 }
 
 type milterSpans struct {
 	mu    sync.Mutex
-	spans map[string]*mailSpan
-	// early are refusals posted before their span's addresses.
-	early map[string]time.Time
-}
-
-func (m *milterSpans) prune(now time.Time) {
-	for id, sp := range m.spans {
-		if now.Sub(sp.seen) > spanKept {
-			delete(m.spans, id)
-		}
-	}
-	for id, at := range m.early {
-		if now.Sub(at) > spanKept {
-			delete(m.early, id)
-		}
-	}
-	for len(m.spans) > spansKept {
-		var oldest string
-		for id, sp := range m.spans {
-			if oldest == "" || sp.seen.Before(m.spans[oldest].seen) {
-				oldest = id
-			}
-		}
-		delete(m.spans, oldest)
-	}
+	spans *lru[*mailSpan]
+	// early are refusals posted before their span's addresses, by when.
+	early *lru[time.Time]
 }
 
 // eventFields is an event's top-level data as strings, numbers kept exact (a
@@ -272,10 +329,16 @@ func (s *Service) countMilterRefusals(ctx context.Context, events []mailhost.Eve
 	m := &s.refusals
 	m.mu.Lock()
 	if m.spans == nil {
-		m.spans, m.early = map[string]*mailSpan{}, map[string]time.Time{}
+		m.spans, m.early = newLRU[*mailSpan](spansKept), newLRU[time.Time](earlyKept)
 	}
-	m.prune(now)
-	touched := map[string]bool{}
+	m.spans.prune(now.Add(-spanKept))
+	m.early.prune(now.Add(-spanKept))
+	settle := func(id string, sp *mailSpan) {
+		if !sp.counted {
+			sp.counted = true
+			due = append(due, *sp)
+		}
+	}
 	for _, e := range events {
 		switch e.Type {
 		case "smtp.mail-from", "smtp.rcpt-to", "milter.action-reply-code":
@@ -287,39 +350,44 @@ func (s *Service) countMilterRefusals(ctx context.Context, events []mailhost.Eve
 		if id == "" {
 			continue
 		}
-		sp := m.spans[id]
+		sp, _ := m.spans.get(id)
 		switch e.Type {
 		case "smtp.mail-from":
 			// A new transaction of the session.
-			sp = &mailSpan{from: f["from"], seen: now}
-			m.spans[id] = sp
-			touched[id] = true
+			m.spans.put(id, &mailSpan{from: f["from"]}, now)
 		case "smtp.rcpt-to":
 			if sp == nil {
 				sp = &mailSpan{}
-				m.spans[id] = sp
 			}
-			sp.to, sp.seen = append(sp.to, f["to"]), now
-			touched[id] = true
+			if len(sp.to) < recipientsKept {
+				sp.to = append(sp.to, f["to"])
+			}
+			m.spans.put(id, sp, now)
 		case "milter.action-reply-code":
-			if sp == nil || (sp.from == "" && len(sp.to) == 0) {
-				m.early[id] = now
+			if sp == nil || len(sp.to) == 0 {
+				if _, waiting := m.early.get(id); !waiting {
+					m.early.put(id, now, now)
+				}
 				continue
 			}
-			if !sp.counted {
-				sp.counted = true
-				due = append(due, *sp)
-			}
+			settle(id, sp)
 		}
 	}
-	for id := range touched {
-		if _, ok := m.early[id]; ok {
-			delete(m.early, id)
-			if sp := m.spans[id]; !sp.counted {
-				sp.counted = true
-				due = append(due, *sp)
-			}
+	// A refusal posted before its session's addresses is counted once a
+	// recipient has come, or by its sender alone once it has waited long
+	// enough for one.
+	var settled []string
+	for e := m.early.order.Front(); e != nil; e = e.Next() {
+		ent := e.Value.(*lruEntry[time.Time])
+		sp, ok := m.spans.get(ent.key)
+		if !ok || (len(sp.to) == 0 && (sp.from == "" || now.Sub(ent.val) < earlySettle)) {
+			continue
 		}
+		settle(ent.key, sp)
+		settled = append(settled, ent.key)
+	}
+	for _, id := range settled {
+		m.early.remove(id)
 	}
 	m.mu.Unlock()
 	for _, sp := range due {

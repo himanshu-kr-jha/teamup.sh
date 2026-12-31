@@ -2,8 +2,8 @@ package files
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,13 +18,41 @@ import (
 // retried), and a staging key put again under its old URL after its file was
 // recorded, since what is recorded is a checked copy under a key of its own.
 // Neither is reachable by anybody (the download guard), so they are only
-// wasted space; this sweep lists the upload prefixes and removes what no row
-// holds and is older than UnheldKept.
+// wasted space.
+//
+// What the sweep does with them is TEAMUP_SWEEP_UNHELD: off; log (the
+// default), which names each and touches nothing; or move, which moves each
+// to trash/<its key>, where it is deleted 30 days later. A database restored
+// from a copy would make every file recorded after the copy look unheld, so
+// nothing is ever deleted at once, and a run that would move more than
+// UnheldMoveMax objects, or more than UnheldMoveShare of what it listed,
+// stops and moves nothing.
 
-// UnheldKept is how old an object nobody holds must be before it is removed:
-// the 24 hours every upload's sweep keeps it, so an upload on its way to
-// being recorded is never touched.
+// The sweep's modes (TEAMUP_SWEEP_UNHELD).
+const (
+	SweepUnheldOff  = "off"
+	SweepUnheldLog  = "log"
+	SweepUnheldMove = "move"
+)
+
+// UnheldKept is how old an object nobody holds must be before the sweep
+// names it: the 24 hours every upload's sweep keeps it, so an upload on its
+// way to being recorded is never touched.
 const UnheldKept = 24 * time.Hour
+
+// TrashPrefix is where the sweep moves what it takes; nothing that hands out
+// a file reads under it (parseObjectKey wants org-<id>/ first).
+const TrashPrefix = "trash/"
+
+// TrashKept is how long a moved object stays in trash/ before it is deleted.
+const TrashKept = 30 * 24 * time.Hour
+
+// The cap on one run: more than this many objects to move, or more than this
+// share of what it listed, and it moves nothing.
+const (
+	UnheldMoveMax   = 1000
+	UnheldMoveShare = 0.10
+)
 
 // sweptCategories are the upload prefixes the sweep lists: the ones a
 // browser puts bytes under and whose holders are all rows. Recordings are
@@ -33,113 +61,222 @@ const UnheldKept = 24 * time.Hour
 // written by the server; none of them is listed.
 var sweptCategories = []string{"chat", "tasks", MeetingFilesCategory, DriveCategory}
 
-// defaultSweepBatch is how many keys are checked and removed at a time.
+// UnheldHolders is every column that names an object in the bucket: a key in
+// any of them is held, and never swept. A new column holding object keys is
+// added here (TestEveryObjectKeyColumnHoldsItsObjects reads the schema).
+var UnheldHolders = []struct{ Table, Column string }{
+	{"attachments", "object_key"},
+	{"attachments", "thumbnail_key"},
+	{"drive_items", "object_key"},
+	{"drive_uploads", "object_key"},
+	{"call_message_files", "object_key"},
+	{"multipart_uploads", "object_key"},
+	{"mail_imports", "upload_key"},
+	{"mail_exports", "object_key"},
+	{"call_recordings", "object_key"},
+}
+
+// unheldQuery answers those of $1 no holder names.
+var unheldQuery = func() string {
+	var b strings.Builder
+	b.WriteString("SELECT k FROM unnest($1::text[]) AS k WHERE TRUE")
+	for _, h := range UnheldHolders {
+		fmt.Fprintf(&b, "\n  AND NOT EXISTS (SELECT 1 FROM %s WHERE %s = k)", h.Table, h.Column)
+	}
+	return b.String()
+}()
+
+// defaultSweepBatch is how many keys are checked against the holders at a time.
 const defaultSweepBatch = 500
 
-// SweepUnheldObjects removes, in every organization, the objects under the
-// upload prefixes older than olderThan that no row holds, and answers how
-// many.
-func (s *Service) SweepUnheldObjects(ctx context.Context, olderThan time.Duration) (int, error) {
-	if s.db == nil || s.internal == nil {
-		return 0, nil
+// SetUnheldSweep sets what the sweep does with unheld objects
+// (TEAMUP_SWEEP_UNHELD); empty is log.
+func (s *Service) SetUnheldSweep(mode string) { s.sweepMode = mode }
+
+// SweepReport is what one run of the sweep found and did.
+type SweepReport struct {
+	Listed int // objects under the swept prefixes
+	Unheld int // of them, old enough and held by no row
+	Moved  int // moved to trash/ (move only)
+	// Stopped says the run would have moved more than the cap allows, and
+	// moved nothing.
+	Stopped bool
+	// TrashDeleted is how many objects 30 days in trash/ were deleted.
+	TrashDeleted int
+}
+
+type unheldObject struct {
+	key      string
+	size     int64
+	modified time.Time
+}
+
+// SweepUnheldObjects looks for objects nobody holds in every organization,
+// older than olderThan, and does with them what TEAMUP_SWEEP_UNHELD says.
+func (s *Service) SweepUnheldObjects(ctx context.Context, olderThan time.Duration) (SweepReport, error) {
+	if s.db == nil || s.internal == nil || s.sweepMode == SweepUnheldOff {
+		return SweepReport{}, nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT id FROM organizations`)
 	if err != nil {
-		return 0, fmt.Errorf("sweep unheld objects: %w", err)
+		return SweepReport{}, fmt.Errorf("sweep unheld objects: %w", err)
 	}
 	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
-		return 0, fmt.Errorf("sweep unheld objects: %w", err)
+		return SweepReport{}, fmt.Errorf("sweep unheld objects: %w", err)
 	}
-	before := time.Now().Add(-olderThan)
-	total := 0
-	var errs []error
-	for _, org := range orgs {
-		n, err := s.sweepUnheldIn(ctx, org, before)
-		total += n
-		if err != nil {
-			if ctx.Err() != nil {
-				return total, err
-			}
-			errs = append(errs, err)
-		}
-	}
-	return total, errors.Join(errs...)
+	now := time.Now()
+	return s.sweepUnheld(ctx, orgs, now.Add(-olderThan), now.Add(-TrashKept))
 }
 
-// sweepUnheldIn removes the organization's unheld objects last written
-// before before.
-func (s *Service) sweepUnheldIn(ctx context.Context, orgID uuid.UUID, before time.Time) (int, error) {
+// sweepUnheld sweeps the organizations' objects last written before
+// before, and in move mode deletes what went to trash/ before trashBefore.
+// Nothing moves until every organization was listed and checked: a failed
+// list or holder query moves nothing.
+func (s *Service) sweepUnheld(ctx context.Context, orgs []uuid.UUID, before, trashBefore time.Time) (SweepReport, error) {
+	var rep SweepReport
 	size := s.sweepBatch
 	if size <= 0 {
 		size = defaultSweepBatch
 	}
-	removed := 0
-	for _, category := range sweptCategories {
-		prefix := fmt.Sprintf("org-%s/%s/", orgID, category)
-		var batch []string
-		flush := func() error {
-			n, err := s.removeUnheld(ctx, batch)
-			removed += n
-			batch = batch[:0]
-			return err
+	maxMove, share := s.sweepMax, s.sweepShare
+	if maxMove <= 0 {
+		maxMove = UnheldMoveMax
+	}
+	if share <= 0 {
+		share = UnheldMoveShare
+	}
+	var unheld []unheldObject
+	var batch []unheldObject
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
 		}
-		for obj := range s.internal.ListObjects(ctx, s.bucketName, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
-			if obj.Err != nil {
-				return removed, fmt.Errorf("list %s: %w", prefix, obj.Err)
-			}
-			if !obj.LastModified.Before(before) {
-				continue
-			}
-			batch = append(batch, obj.Key)
-			if len(batch) >= size {
-				if err := flush(); err != nil {
-					return removed, err
+		found, err := s.unheldOf(ctx, batch)
+		batch = batch[:0]
+		unheld = append(unheld, found...)
+		return err
+	}
+	for _, org := range orgs {
+		for _, category := range sweptCategories {
+			prefix := fmt.Sprintf("org-%s/%s/", org, category)
+			// Its own context, so leaving the listing early stops it.
+			lctx, stop := context.WithCancel(ctx)
+			for obj := range s.internal.ListObjects(lctx, s.bucketName, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+				if obj.Err != nil {
+					stop()
+					return rep, fmt.Errorf("list %s: %w", prefix, obj.Err)
+				}
+				rep.Listed++
+				// An object storage did not date is not known to be old.
+				if obj.LastModified.IsZero() || !obj.LastModified.Before(before) {
+					continue
+				}
+				batch = append(batch, unheldObject{key: obj.Key, size: obj.Size, modified: obj.LastModified})
+				if len(batch) >= size {
+					if err := flush(); err != nil {
+						stop()
+						return rep, err
+					}
+				}
+				if len(unheld) > maxMove {
+					break
 				}
 			}
-		}
-		if len(batch) > 0 {
+			stop()
 			if err := flush(); err != nil {
-				return removed, err
+				return rep, err
 			}
 		}
 	}
-	return removed, nil
+	rep.Unheld = len(unheld)
+	if s.sweepMode == SweepUnheldMove {
+		if len(unheld) > maxMove || float64(len(unheld)) > share*float64(rep.Listed) {
+			rep.Stopped = true
+			s.logger.Warn().Int("unheld", len(unheld)).Int("listed", rep.Listed).Int("max", maxMove).Float64("share", share).
+				Msg("the sweep of unheld objects found more than it may move at once, and moved nothing; check that the database is not an old copy")
+		} else {
+			for _, o := range unheld {
+				if err := s.moveToTrash(ctx, o); err != nil {
+					if ctx.Err() != nil {
+						return rep, err
+					}
+					s.logger.Warn().Err(err).Str("object", o.key).Msg("could not move an object nobody holds to trash/")
+					continue
+				}
+				rep.Moved++
+			}
+		}
+		n, err := s.purgeTrash(ctx, trashBefore)
+		rep.TrashDeleted = n
+		if err != nil {
+			return rep, err
+		}
+		return rep, nil
+	}
+	for _, o := range unheld {
+		s.logger.Info().Str("object", o.key).Int64("size", o.size).Time("last_modified", o.modified).
+			Msg("an object nobody holds (TEAMUP_SWEEP_UNHELD=log: left where it is)")
+	}
+	return rep, nil
 }
 
-// removeUnheld removes those of keys no row holds, and answers how many.
-func (s *Service) removeUnheld(ctx context.Context, keys []string) (int, error) {
-	if len(keys) == 0 {
-		return 0, nil
+// unheldOf is those of objects no row holds.
+func (s *Service) unheldOf(ctx context.Context, objects []unheldObject) ([]unheldObject, error) {
+	keys := make([]string, len(objects))
+	for i, o := range objects {
+		keys[i] = o.key
 	}
-	// Every row that names an object in the bucket. The prefixes swept are
-	// only ever held by the first five; the rest are named too, so a key a
-	// row holds is never removed whatever moved it.
-	rows, err := s.db.Query(ctx, `
-		SELECT k FROM unnest($1::text[]) AS k
-		WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM attachments WHERE thumbnail_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM drive_items WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM drive_uploads WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM call_message_files WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM multipart_uploads WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM mail_imports WHERE upload_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM mail_exports WHERE object_key = k)
-		  AND NOT EXISTS (SELECT 1 FROM call_recordings WHERE object_key = k)`, keys)
+	rows, err := s.db.Query(ctx, unheldQuery, keys)
 	if err != nil {
-		return 0, fmt.Errorf("find unheld objects: %w", err)
+		return nil, fmt.Errorf("find unheld objects: %w", err)
 	}
-	unheld, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return 0, fmt.Errorf("find unheld objects: %w", err)
+		return nil, fmt.Errorf("find unheld objects: %w", err)
 	}
+	set := make(map[string]bool, len(found))
+	for _, k := range found {
+		set[k] = true
+	}
+	var out []unheldObject
+	for _, o := range objects {
+		if set[o.key] {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// moveToTrash copies o to trash/<its key> and removes it.
+func (s *Service) moveToTrash(ctx context.Context, o unheldObject) error {
+	dst := TrashPrefix + o.key
+	if err := s.store.CopyStored(ctx, s.bucketName, o.key, dst); err != nil {
+		return fmt.Errorf("copy to %s: %w", dst, err)
+	}
+	if err := s.store.RemoveObject(ctx, s.bucketName, o.key, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("remove after copying to %s: %w", dst, err)
+	}
+	s.logger.Info().Str("object", o.key).Int64("size", o.size).Time("last_modified", o.modified).Str("moved_to", dst).
+		Msg("moved an object nobody holds to trash/")
+	return nil
+}
+
+// purgeTrash deletes what was moved to trash/ before before.
+func (s *Service) purgeTrash(ctx context.Context, before time.Time) (int, error) {
 	n := 0
-	for _, key := range unheld {
-		if err := s.store.RemoveObject(ctx, s.bucketName, key, minio.RemoveObjectOptions{}); err != nil {
+	for obj := range s.internal.ListObjects(ctx, s.bucketName, minio.ListObjectsOptions{Prefix: TrashPrefix, Recursive: true}) {
+		if obj.Err != nil {
+			return n, fmt.Errorf("list %s: %w", TrashPrefix, obj.Err)
+		}
+		if obj.LastModified.IsZero() || !obj.LastModified.Before(before) {
+			continue
+		}
+		if err := s.store.RemoveObject(ctx, s.bucketName, obj.Key, minio.RemoveObjectOptions{}); err != nil {
 			if ctx.Err() != nil {
 				return n, err
 			}
-			s.logger.Warn().Err(err).Str("object", key).Msg("could not remove an object nobody holds")
+			s.logger.Warn().Err(err).Str("object", obj.Key).Msg("could not delete an object 30 days in trash/")
 			continue
 		}
 		n++

@@ -27,7 +27,7 @@ export function VirusScanningCard() {
   const stale = v ? staleWords(v) : null;
 
   return (
-    <Card aria-labelledby={titleId}>
+    <Card role="region" aria-labelledby={titleId}>
       <CardHeader className="p-4 sm:p-6">
         <CardTitle id={titleId} className="flex items-center gap-2 text-xl">
           <ShieldCheck className="h-5 w-5" aria-hidden="true" />

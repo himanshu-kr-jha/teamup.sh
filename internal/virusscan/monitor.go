@@ -159,31 +159,63 @@ func (m *Monitor) look(ctx context.Context) look {
 
 // RunOnce looks once, writes what it saw, and tells what is to be told. A
 // server without a scanner has nothing to look at.
+//
+// The state is the server's one scanner, shared by every server on the
+// database: a look is written only when it is newer than the one stored,
+// and what is to be told is decided in the same transaction and told after
+// it commits, so each notice goes out once whatever happens to the telling.
 func (m *Monitor) RunOnce(ctx context.Context) error {
 	if !Enabled(m.scanner) {
 		return nil
 	}
+	// A look never outlasts two turns, however the database or the scanner hangs.
+	ctx, cancel := context.WithTimeout(ctx, 2*m.o.Every)
+	defer cancel()
 	saw := m.look(ctx)
-	now := m.o.Now()
-	tx, err := m.db.Begin(ctx)
+	notices, err := m.write(ctx, saw, m.o.Now())
 	if err != nil {
 		return err
 	}
+	var failed []error
+	if m.o.Tell != nil {
+		for _, n := range notices {
+			if err := m.o.Tell(ctx, n); err != nil {
+				failed = append(failed, fmt.Errorf("tell that virus scanning is %s: %w", n.Kind, err))
+			}
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// write keeps what the look saw and answers what is to be told.
+func (m *Monitor) write(ctx context.Context, saw look, now time.Time) ([]Notice, error) {
+	tx, err := m.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// Another server's look that hangs holding the lock is not waited for long.
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO virus_scanner_state (id) VALUES (TRUE) ON CONFLICT (id) DO NOTHING`); err != nil {
-		return err
+		return nil, err
 	}
 	var (
-		downSince, toldDown, published, toldStale *time.Time
-		engine, database                          *string
+		checked, downSince, toldDown, published, toldStale *time.Time
+		engine, database                                   *string
 	)
 	if err := tx.QueryRow(ctx, `
-		SELECT down_since, told_down_at, engine_version, database_version, database_date, told_stale_at
-		FROM virus_scanner_state FOR UPDATE`).Scan(&downSince, &toldDown, &engine, &database, &published, &toldStale); err != nil {
-		return err
+		SELECT checked_at, down_since, told_down_at, engine_version, database_version, database_date, told_stale_at
+		FROM virus_scanner_state FOR UPDATE`).Scan(&checked, &downSince, &toldDown, &engine, &database, &published, &toldStale); err != nil {
+		return nil, err
+	}
+	// Another server already wrote a look as new as this one.
+	if checked != nil && !checked.Before(now) {
+		return nil, nil
 	}
 
 	var notices []Notice
@@ -217,23 +249,16 @@ func (m *Monitor) RunOnce(ctx context.Context) error {
 			toldStale = nil
 		}
 	}
-	// Told before the state is written: a notice that could not be sent is
-	// tried again at the next look, and the lock keeps another server from
-	// sending it meanwhile.
-	if m.o.Tell != nil {
-		for _, n := range notices {
-			if err := m.o.Tell(ctx, n); err != nil {
-				return fmt.Errorf("tell that virus scanning is %s: %w", n.Kind, err)
-			}
-		}
-	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE virus_scanner_state SET checked_at = $1, answering = $2, milter_answering = $3, down_since = $4,
 		       told_down_at = $5, engine_version = $6, database_version = $7, database_date = $8, told_stale_at = $9`,
 		now, saw.clamd, saw.milter, downSince, toldDown, engine, database, published, toldStale); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return notices, nil
 }
 
 func orNil(s string) *string {

@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/teamup/teamup/internal/files"
 )
 
 // minAuthSecretLength is what separates a key from a password somebody typed.
@@ -134,6 +136,11 @@ func (c Config) Validate() error {
 		if err := checkAddr(c.ClamavMilter); err != nil {
 			report("TEAMUP_CLAMAV_MILTER %v (such as clamav:7357)", err)
 		}
+	}
+	switch c.SweepUnheld {
+	case "", files.SweepUnheldOff, files.SweepUnheldLog, files.SweepUnheldMove:
+	default:
+		report("TEAMUP_SWEEP_UNHELD is %q; it is off, log or move", c.SweepUnheld)
 	}
 	if c.ClamavMilterCheck != "" {
 		if err := checkAddr(c.ClamavMilterCheck); err != nil {
