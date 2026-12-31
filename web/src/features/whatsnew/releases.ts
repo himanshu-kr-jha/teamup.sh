@@ -26,6 +26,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2026-12-31-hide',
+    date: '2026-12-31',
+    title: 'Hide a conversation',
+    changes: [
+      {
+        area: 'chat',
+        title: 'Tidy your list of people',
+        body: 'Point at a conversation with somebody, or with a feed, and press ⋯ beside it, or right-click it, then Hide conversation. It leaves your list and nothing else changes: the messages stay, and the other person sees no difference. It comes back by itself the moment anything new is said in it, or when you open that person again from search or their profile, or call them. Changed your mind? Press Undo.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-12-30-updates',
     date: '2026-12-30',
     title: 'Find what changed on your tasks',

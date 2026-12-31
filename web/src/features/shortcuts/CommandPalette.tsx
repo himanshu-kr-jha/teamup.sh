@@ -135,7 +135,8 @@ function Palette({ onDone }: { onDone: () => void }) {
 
     const term = query.trim();
     if (!term) {
-      const unread = channels.filter((c) => c.unreadCount > 0).slice(0, PER_GROUP).map((c) => channelItem(c, 'Unread'));
+      // A conversation somebody hid is not offered as unread; searching still finds it.
+      const unread = channels.filter((c) => c.unreadCount > 0 && !c.hidden).slice(0, PER_GROUP).map((c) => channelItem(c, 'Unread'));
       return [...unread, ...pages];
     }
 

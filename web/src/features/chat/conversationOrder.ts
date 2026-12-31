@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { shownByMessage, type Hideable } from './hidden';
 
 /**
  * The conversation list puts the ones in use first: the latest message on top,
@@ -6,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
  * counts from when it was made, so a new one is found at the top.
  */
 
-interface Ordered {
+interface Ordered extends Hideable {
   id: string;
   createdAt?: string;
   lastMessageAt?: string | null;
@@ -32,10 +33,15 @@ export function touched<T extends Ordered>(list: T[], channelId: string, at: str
   let changed = false;
   const next = list.map((c) => {
     if (c.id !== channelId) return c;
+    // Something new said in a conversation somebody hid brings it back.
+    const shown = shownByMessage(c, when);
     const now = c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0;
-    if (now >= when) return c;
+    if (now >= when) {
+      if (shown !== c) changed = true;
+      return shown;
+    }
     changed = true;
-    return { ...c, lastMessageAt: new Date(when).toISOString() };
+    return { ...shown, lastMessageAt: new Date(when).toISOString() };
   });
   return changed ? next : list;
 }
