@@ -215,7 +215,10 @@ test.describe('Virus scanning in mail', () => {
     // Retry sends the same file again, and this time it is taken.
     await retry.click();
     await expect(chip.getByRole('alert')).toHaveCount(0, { timeout: 30_000 });
-    await expect(chip.getByTestId('attachment-size')).toBeVisible({ timeout: 30_000 });
+    // An ordinary chip again: no Retry, its upload finished, and counted in the message's size.
+    await expect(chip.getByRole('button', { name: 'Retry figures.csv' })).toHaveCount(0);
+    await expect(chip.locator('.animate-spin')).toHaveCount(0, { timeout: 30_000 });
+    await expect(laptop.page.getByTestId('attachment-size')).toBeVisible();
     expect(refused).toBe(1);
     await laptop.page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(laptop.page.getByText('Sent.', { exact: true })).toBeVisible({ timeout: 30_000 });
