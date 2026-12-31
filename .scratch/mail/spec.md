@@ -2108,15 +2108,37 @@ A fact that turns out wrong changes this section before code is written.
 | V-21 | The composer's attachments stream through Go into the engine (`webmail.Upload`, `AttachFromDrive`); TeamUp's screens send with `EmailSubmission/set` (`mailhost.Submit`), and TeamUp's own messages with `mailhost.Send`; stage 10 writes with `Upload` and `Email/import` (`mailimport`'s `importOne`). | `internal/webmail/uploads.go`, `internal/mailhost/writing.go`, `internal/mailhost/mail.go`, `internal/mailimport/writer.go` |
 | V-22 | The engine's largest message is 36 MiB (`x:Email.maxMessageSize`, set by `Apply`); an import writes at most 50,000,000 bytes a message (`mailimport.MaxMessageBytes`); a file upload may be up to 5 GiB (`TEAMUP_MAX_UPLOAD_BYTES`). | `internal/mailhost/apply.go`, `internal/mailimport/writer.go`, `cmd/teamup/main.go` |
 
-Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against the pinned engine and the pinned ClamAV before the code depending on it is written, except the reload time, which is measured at the first install:
+Not confirmed when this section was written, and each proven by a stage 11 fact test (AV-1 to AV-4) against the pinned engine and the pinned ClamAV before the code depending on it is written, except the reload time, which is measured at the first install.
+Stage 11a ran them on 31 December 2026; what each found is written after it, and in V-23 to V-31 below:
 
 - that a JMAP `EmailSubmission` of a message carrying the EICAR string is refused by the milter, and what `EmailSubmission/set` answers for it (V-14 says it passes the milter; the error and its words are not documented);
+  **Found (AV-2):** refused; `notCreated` with `type` `forbiddenToSend` and `description` "Server rejected DATA: 550 5.7.1 Message refused: it carries a virus (<name>).", and the draft stays (V-27).
 - that an `Email/import` of the same message is taken without any milter (V-15 says nothing), which is why Go scans imports itself;
+  **Found (AV-3):** taken, byte for byte, without `X-Virus-Scanned`, even with the milter's `enable` true for everything (V-29).
 - that the engine's webhook (S-11) carries an event when a milter rejects a message, with the milter's reply text, so TeamUp can count what the milter blocked;
+  **Found (AV-1): only in part.** The engine posts `milter.action-reply-code`, naming the milter object, but without the reply text, the recipient or the sender (V-28); see "Data model" for what that changes.
 - that `clamd` starts from the image with `CLAMAV_NO_FRESHCLAMD=true` and only TeamUp's one-line test database, and finds the EICAR string in a plain file, in a .zip and in a base64 attachment of a message;
+  **Found (AV-4): not as written.** The image's start script downloads the whole official database whenever `/var/lib/clamav` has no `main.cvd`, whatever `CLAMAV_NO_FRESHCLAMD` says, and cannot start on a read-only database directory (V-25); the test container therefore runs `clamd` and the milter with a command of its own (see "How the tests run ClamAV").
+  So started, `clamd` loads the one signature alone and finds the string in all three, named `TeamUp.Test.EICAR.UNOFFICIAL`, not `TeamUp.Test.EICAR` (V-23).
 - the exact format of the `VERSION` answer (believed to be `ClamAV 1.4.7/<database version>/<date>`), from which TeamUp reads the signature version and date;
+  **Found (AV-4):** `ClamAV 1.4.7/28210/Sun Dec 13 06:26:32 2026` with the official database, the date in C's `ctime` form in the container's UTC; but only `ClamAV 1.4.7` with the test database alone, which has no version or date (V-24).
 - that the engine drops an uploaded blob no message refers to, so an attachment refused after its bytes reached the engine leaves nothing behind;
+  **Found (AV-4):** yes, once the upload's time to live has passed: `x:Jmap` `uploadTtl`, an hour, fixed when the blob is uploaded; an `AccountMaintenance` purge does not drop it sooner (V-31).
 - how long a reload of the full database blocks scans on the production server with `ConcurrentDatabaseReload no` (measured at the first install, not in CI).
+
+Found by the fact tests and while building 11a (31 December 2026), against `clamav/clamav:1.4.7_base` at the digest above and the pinned engine:
+
+| # | Fact | Source |
+| --- | --- | --- |
+| V-23 | `clamd` adds `.UNOFFICIAL` to the name of every signature that is not from ClamAV's own signed databases, in every answer and so in the milter's refusal: the test signature `TeamUp.Test.EICAR` is reported as `TeamUp.Test.EICAR.UNOFFICIAL`, and every sentence and count in this section and in the test contract that names the test signature names it so. | AV-4, AV-1 |
+| V-24 | `VERSION` answers `ClamAV 1.4.7/28210/Sun Dec 13 06:26:32 2026` with the official database (read from the preloaded `clamav/clamav:1.4.7` image), and `ClamAV 1.4.7` alone with no official database loaded, as in the tests; the date is C's `ctime` form in the container's time zone, UTC in the image (`TZ=Etc/UTC`). | AV-4, `virusscan.ParseVersion` |
+| V-25 | The image's start script (`/init`): changes the owner of `/var/lib/clamav` (refused on a read-only mount, which stops it); downloads the whole official database when `main.cvd` is missing, whatever `CLAMAV_NO_FRESHCLAMD` says; waits for `clamd`'s local socket (`/tmp/clamd.sock` or `/run/clamav/clamd.sock`) before it starts the milter, so `clamd.conf` keeps `LocalSocket /tmp/clamd.sock` beside `TCPSocket 3310`; and starts `freshclam` with `--checks` from `FRESHCLAM_CHECKS` (default 1), which overrides `Checks` in `freshclam.conf`, so production sets `FRESHCLAM_CHECKS=4` too. With the official database, `clamd` used about 950 MiB after loading. | the image's `/init` and `clamdcheck.sh`, read 31 December 2026 |
+| V-26 | With the milter in front, a message carrying EICAR is answered at DATA on port 25 and on 465 with `550 5.7.1 Message refused: it carries a virus (TeamUp.Test.EICAR.UNOFFICIAL).`; a clean one is delivered with `X-Virus-Scanned: clamav-milter 1.4.7 at <host>`. | AV-1, AV-2 |
+| V-27 | `EmailSubmission/set` of a draft carrying EICAR answers `notCreated` with `type` `forbiddenToSend` and `description` `Server rejected DATA: 550 5.7.1 Message refused: it carries a virus (TeamUp.Test.EICAR.UNOFFICIAL).`; the draft stays where it was. Seen by hand, for 11b to prove in AV-13: with the milter unreachable the same call answers `forbiddenToSend` too, with `Server rejected DATA: 451 4.3.5 Unable to accept message at this time.`, so the code after "Server rejected DATA:" tells a virus from a scanner that is down. | AV-2 |
+| V-28 | A milter's refusal posts `milter.action-reply-code`, whose data is `spanId`, `queueId`, `name` ("MtaMilter with id <id>"), `elapsed` (on CI exactly these four; on a laptop also the listener, local port and remote address); it holds no reply text, signature, recipient or sender. The same span's `smtp.rcpt-to` (posted for every recipient of every session) and `smtp.mail-from` name them; a JMAP submission's refusal posts the same events without a listener. | AV-1 (`TestFactMilterRejectEvent`, which listens for every event) |
+| V-29 | `Email/import` passes no milter, even one whose `enable` is true for everything: the message is kept byte for byte, without `X-Virus-Scanned`. | AV-3 |
+| V-30 | With the milter's address pointing at a closed port, port 25 answers `451 4.3.5 Unable to accept message at this time.`, as V-13 says, and delivers once the milter answers again. | AV-4 |
+| V-31 | An upload no message refers to stays for `x:Jmap` `uploadTtl` (3,600,000 ms, an hour), fixed when it is uploaded; then a download answers 404 and `Email/import` `blobNotFound`. An `AccountMaintenance` purge does not drop it sooner; the bytes themselves go at the engine's daily blob cleanup (`x:DataRetention` `blobCleanupSchedule`, 04:00). The `MtaMilter` object reads back with `connectTimeout` 30000 by default, as V-12 says, and its `enable` takes an expression such as `sender_domain == 'example.org'`, which the fact tests use to keep the milter to their own mail. | AV-4, AV-1 |
 
 ### What it does
 
@@ -2136,16 +2158,19 @@ Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against th
   - 1.4 rather than 1.5: 1.4 is the LTS line with fixes until August 2027 (V-1), and the monthly bump that moves Stalwart (owner decision 4 of 20 December) moves ClamAV to the newest 1.4 patch in the same PR.
   - `_base` rather than the preloaded tag: production's signatures come from the volume `clamav-db` at `/var/lib/clamav`, filled once by `freshclam` at the first start and updated by it after (V-2), and the test setup mounts its own one-line database instead; a preloaded image would carry 110 MB of stale signatures nobody uses.
 - Its own compose profile, `clamav`, separate from `mail`, because it also scans chat and Drive on a server that never turns Mail on; production sets `COMPOSE_PROFILES=mail,clamav` once it is on t3.large (owner decision 4 of 30 December).
-- Its own network, `clamav`, shared only with `app`, the worker service and `stalwart`, and no published port, because `clamd`'s TCP socket has no authentication and accepts `SHUTDOWN` and `RELOAD` from anybody who reaches it (V-7).
+- Its own network, `clamav`, shared only with `app` and `stalwart`, and no published port, because `clamd`'s TCP socket has no authentication and accepts `SHUTDOWN` and `RELOAD` from anybody who reaches it (V-7).
+  The compose file has no separate worker service; the Go server is `teamup`.
+  The network is not `internal`, because `freshclam` fetches signatures from the official mirror.
 - Memory limit 3 GiB, which is the official minimum (V-3), with a 1.5 GiB reservation:
   - `ConcurrentDatabaseReload no`, so a reload never holds two databases at once (V-3); scans wait during it instead, see "Timeouts".
   - `freshclam`'s `TestDatabases` stays yes, because a broken download that `clamd` cannot load would otherwise leave it without signatures; its test load is the reason the limit is 3 GiB and not 2 (V-4).
 - Configuration files of TeamUp's own, `scripts/clamav/clamd.conf`, `clamav-milter.conf` and `freshclam.conf`, given to the container as compose `configs` (as Stalwart's `config.json` is):
-  - `clamd.conf`: `TCPSocket 3310`, `StreamMaxLength 260M`, `MaxFileSize 260M`, `MaxScanSize 1024M`, `MaxRecursion 17`, `MaxFiles 10000`, `MaxScanTime 120000`, `AlertExceedsMax no`, `AlertEncrypted no`, `AlertEncryptedArchive no`, `AlertEncryptedDoc no`, `ConcurrentDatabaseReload no`, `MaxThreads 4`, `ReadTimeout 180`.
+  - `clamd.conf`: `TCPSocket 3310` (and `LocalSocket /tmp/clamd.sock`, which the image's start script waits for, V-25), `StreamMaxLength 260M`, `MaxFileSize 260M`, `MaxScanSize 1024M`, `MaxRecursion 17`, `MaxFiles 10000`, `MaxScanTime 120000`, `AlertExceedsMax no`, `AlertEncrypted no`, `AlertEncryptedArchive no`, `AlertEncryptedDoc no`, `ConcurrentDatabaseReload no`, `MaxThreads 4`, `ReadTimeout 180`.
     `StreamMaxLength` is above both the 50,000,000 bytes of an import and the 256 MiB TeamUp scans of a file (see "Too large or encrypted"), so no stream TeamUp sends is cut short.
   - `clamav-milter.conf`: `MilterSocket inet:7357`, `ClamdSocket tcp:127.0.0.1:3310`, `OnClean Accept`, `OnInfected Reject`, `OnFail Defer`, `RejectMsg "Message refused: it carries a virus (%v)."`, `AddHeader Replace`, `MaxFileSize 40M`, `ReadTimeout 180`.
     `OnInfected` is changed from its default Quarantine (V-8), because TeamUp has no quarantine to show anybody; `MaxFileSize` is raised from its default 25M (V-8), which is below the engine's 36 MiB largest message (V-22) and would let a large message through unscanned.
   - `freshclam.conf`: `Checks 4` (every 6 hours), the official mirror, `TestDatabases yes`; see owner decision 5 of 31 December.
+    The service also sets `FRESHCLAM_CHECKS=4`, because the image's start script passes its own `--checks`, which wins over the file (V-25).
 - `freshclam` from an AWS address may be rate limited (V-9); a 429 or a 403 shows on the admin card as "Signatures could not be updated since <date>", and signatures more than 3 days old alert like a stopped scanner (see "When the scanner is down").
   A private mirror (`cvdupdate`, `PrivateMirror`) is the documented answer if it keeps happening, and is not built now.
 
@@ -2178,17 +2203,29 @@ Not confirmed, and each proven by a stage 11 fact test (AV-1 to AV-4) against th
 
 A small package with no dependency on the rest of TeamUp:
 
-- `Scanner` is an interface, `Scan(ctx, r io.Reader, size int64) (Verdict, error)`, `Ping(ctx) error` and `Version(ctx) (Version, error)`; `Verdict` is `{Clean bool, Signature string}`; `Version` is `{Engine, Database string, Published time.Time}` read from `VERSION` (V-6).
+- `Scanner` is an interface, `Scan(ctx, r io.Reader, size int64) (Verdict, error)`, `Ping(ctx) error` and `Version(ctx) (Version, error)`; `Version` is `{Engine, Database string, Published time.Time}` read from `VERSION` (V-6, V-24), and `ParseVersion` reads it.
+- `Verdict` is `{Clean bool, Signature string, NotScanned bool}`: `Clean` when the scanner looked and found nothing, `Signature` (and `Infected()`) when it found something, `NotScanned` from `Off` alone.
+  `Mark()` is the file's `scan` column after the verdict: `MarkClean` (`clean`), `MarkOff` (`off`), or empty for an infected file, which is never stored; `MarkTooLarge` (`too_large`) is the caller's, for a file it did not send to the scanner for its size.
 - `Clamd` is the real one: a TCP client to `TEAMUP_CLAMD_ADDR` speaking `zINSTREAM`, `zPING` and `zVERSION` (V-6), in 256 KiB chunks, one connection per scan, at most 4 scans at once from one process (a semaphore matching `MaxThreads`).
-- Errors are typed: `ErrUnavailable` (cannot connect, timeout, `INSTREAM size limit exceeded`, an answer it does not understand), so every caller treats "could not scan" the same way and never as clean.
+  A stream ends whole only when its reader answers `io.EOF` itself, at exactly `size` bytes when `size` is known (not -1); any other read error, or a source shorter or longer than `size`, leaves the stream unfinished, so `clamd` never answers for part of a file as if it were the whole.
+- `New(addr)` is `Clamd` with the defaults (`DefaultOptions()`), or `Off` for an empty address; `Enabled` says which.
+- Errors are typed, and none is ever clean:
+  - `ErrUnavailable`: cannot connect, the 3-minute timeout, an answer it does not understand; the scanner is down, and the monitor counts it so; callers answer 503 `scanner_unavailable`.
+  - The caller's own cancellation or deadline is wrapped beside `ErrUnavailable` (`errors.Is(err, context.Canceled)` or `context.DeadlineExceeded`), so a caller checks it first: it is not the scanner being down, and is not counted so.
+  - `ErrTooLarge`: `INSTREAM size limit exceeded` (past `StreamMaxLength`) or past `Spool`'s cap; not the scanner being down either, and not counted so; a file that reaches it was not scanned, so callers refuse it like a file the scanner cannot read (they never send more than `TEAMUP_VIRUS_SCAN_MAX_BYTES`, below `StreamMaxLength`, so it means a bug or a changed setting).
+  - `ErrUnreadable`: the stream could not be read whole (the caller's source failed, or held other than its stated size); the scanner is not to blame; callers answer 400 "The file could not be read. Try uploading it again." and keep nothing.
 - `virusscantest` holds `Fake`, a scanner that answers clean, `FOUND <name>` for any stream containing the EICAR string, or `ErrUnavailable` on demand, with counts of what it was given, for unit tests that do not need a container; and `EICAR()`, which builds the test string at run time from two halves, so the literal string is never committed and no developer's own antivirus deletes a file of the repo.
-- With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers "not scanned", which is how a server without the `clamav` profile runs, and how it ran before stage 11.
+- With `TEAMUP_CLAMD_ADDR` empty, `virusscan.Off` is used: every scan answers `NotScanned`, and `Ping` and `Version` `ErrOff`, which is how a server without the `clamav` profile runs, and how it ran before stage 11.
 
 #### Timeouts
 
 - Connect within 5 seconds; then the scan may take up to 3 minutes, because with `ConcurrentDatabaseReload no` `clamd` holds new scans until a reload is done (V-3); a person uploading sees "Checking for viruses" on the file's row meanwhile.
 - The engine's `dataTimeout` and the milter's `ReadTimeout` are 3 minutes for the same reason; a remote SMTP server waits up to 10 minutes for the answer to DATA (RFC 5321, section 4.5.3.2.6), so a reload never turns into a refusal.
 - How long a reload actually takes on t3.large is measured at the first install; if it is longer than a minute, `Checks` is lowered rather than the timeouts raised.
+- `Scan`'s reader is local and fast, a file or memory, never a network stream: a scan holds one of the four turns, and a `clamd` thread, for as long as its reader takes, so a slow browser would hold the scanner for everybody (decided 31 December 2026, in review of 11a).
+  A caller whose bytes arrive over the network (the composer's attachments as they stream from the browser, a picture's request body) copies them first, with `virusscan.Spool(dir, r, limit)`, which writes them to a local file up to a cap (`ErrTooLarge` past it) and answers it rewound, and scans that; `Close` removes it.
+  Files already in the bucket are read through the internal endpoint on the compose network, which counts as local.
+  The app's `/tmp` is a tmpfs in production (the container is read-only), so a spool there is memory: a picture of 2 MB is fine there, and a caller spooling anything large gives a directory on a volume.
 
 #### Files: after the bytes land, before anybody else can reach them
 
@@ -2265,12 +2302,13 @@ CREATE TABLE virus_scanner_state (
 );
 
 -- A count of what was blocked, never what it was: no name, subject or person.
+-- The signature is NULL for mail the milter refused (V-28).
 CREATE TABLE virus_blocks (
     id          BIGSERIAL PRIMARY KEY,
     org_id      UUID REFERENCES organizations(id) ON DELETE CASCADE,
     source      VARCHAR(20) NOT NULL CHECK (source IN
                 ('mail_in', 'mail_out', 'mail_import', 'compose', 'chat', 'tasks', 'meeting', 'drive', 'picture')),
-    signature   VARCHAR(200) NOT NULL,
+    signature   VARCHAR(200),
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX virus_blocks_org_time ON virus_blocks (org_id, created_at);
@@ -2289,6 +2327,8 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 
 - `virus_blocks` rows older than a year go in the daily sweep; the card reads 30 days.
 - `mail_in` and `mail_out` rows come from the engine's webhook event for a milter rejection, matched to the organization by the recipient's or the sender's domain (proven by AV-1; if the engine sends no such event, those two counts are left off the card, which says "Mail refused at the server is not counted").
+  **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0096), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
+  Stage 11d chooses between listening for those (a post for every message the server handles, kept only long enough to match a refusal's span) and leaving the two counts off the card with the sentence above; 11a builds neither.
 - `scan` `off` is a file stored while the server has no scanner; the download warning says "This file was not checked for viruses." for `off`, `too_large` and NULL alike, worded for each.
 - Rows from before stage 11 keep NULL and are not scanned (owner decision 5 of 30 December, extended to files; owner decision 3 of 31 December).
 
@@ -2375,10 +2415,15 @@ The owner accepted every recommendation as written on 31 December 2026; each is 
 
 - No test downloads the real signatures: they are about 110 MB (V-10), CI runners share cloud addresses that `freshclam`'s mirror rate limits (V-9), and the tests need only one signature.
 - `scripts/clamav/test-db/teamup-test.ndb` holds one body signature, `TeamUp.Test.EICAR`, matching the EICAR string (an `.ndb`, since hash signatures are not for text, V-11); AV-4 proves `clamd` loads it alone and finds the string in a file, a .zip and a message.
-- **Locally**: `scripts/test-services.sh up` starts `<prefix>-clamav` from the same pinned image with `CLAMAV_NO_FRESHCLAMD=true`, `CLAMAV_NO_MILTERD=false`, the test database mounted read-only at `/var/lib/clamav` and the production configuration files with only `DatabaseDirectory` changed, on the Stalwart network, with `clamd` published on `+78` and the milter on `+79`; `scripts/stalwart/test-engine.sh` gives the test engine the milter at `<prefix>-clamav:7357`.
-- **CI**: the Go job's step "Start the mail engine and Mailpit" starts the ClamAV container first, on `mailnet`, waits for `PONG`, and passes the milter's address to `test-engine.sh`; the job's `env:` gains `TEAMUP_TEST_CLAMD` (the published `clamd` port); the browser-test job uses `scripts/test-services.sh up`, as now.
+- **Locally**: `scripts/test-services.sh up` starts `<prefix>-clamav` through `scripts/clamav/test-clamav.sh`, from the same pinned image, with the test database mounted read-only at `/var/lib/clamav` and the production configuration files unchanged (`DatabaseDirectory` is already `/var/lib/clamav`), on the services' network, with `clamd` published on `+78` and the milter on `+79`.
+  Built in 11a (V-25): the container runs `clamd` and then `clamav-milter` with a command of its own instead of the image's start script, which would download the official database and cannot start on a read-only database directory; `CLAMAV_NO_FRESHCLAMD` and `CLAMAV_NO_MILTERD` are then not needed, as nothing starts `freshclam`.
+- **The milter is not given to the test engine for good.** `scripts/stalwart/test-engine.sh` is unchanged: a test that wants the milter in front of the engine makes the `MtaMilter` object inside `mailtest.WithServerSettings`, which removes it afterwards, at the address `TEAMUP_TEST_CLAMAV_MILTER` names (`<prefix>-clamav:7357`, or `clamav:7357` in CI).
+  Built so in 11a because a milter for the whole engine would be removed by every `Apply` without `TEAMUP_CLAMAV_MILTER` (AV-6), and a test pointing it at a closed port (AV-4, AV-13) would refuse other packages' mail at the same moment; the fact tests also scope its `enable` to their own sender domains (V-31), except AV-3, which needs it on for everything for a few seconds.
+- **CI**: the Go job's step "Start the mail engine and Mailpit" starts the ClamAV container first, on `mailnet`, through the same script, which waits for `PONG` and the milter's port; the job's `env:` gains `TEAMUP_TEST_CLAMD` (the published `clamd` port, `127.0.0.1:55478`) and `TEAMUP_TEST_CLAMAV_MILTER` (`clamav:7357`); the browser-test job uses `scripts/test-services.sh up`, as now.
   `clamd` with one signature loads in a second or two and uses tens of MB, so neither job waits or needs a larger runner.
 - A test that needs `clamd` calls `virusscantest.Clamd(t)`, which skips when `TEAMUP_TEST_CLAMD` is unset (and CI's guard turns that into a failure); tests that only need a verdict use `virusscantest.Fake`.
+  `Fake` answers `TeamUp.Test.EICAR.UNOFFICIAL` (`virusscantest.Signature`), as the real `clamd` does (V-23), for the string as it is, in a stored .zip, behind a PNG header and in a base64 attachment.
+- With the test database alone, `VERSION` has no database version or date (V-24), so a browser test of the admin card (AV-21) sees the engine version only; 11d shows that case in words of its own rather than an empty "Signatures" line.
 - Server-wide engine settings (the milter's address, for AV-4's closed port) are changed only inside `mailtest.WithServerSettings`, as every other one.
 
 ### Size and order of work

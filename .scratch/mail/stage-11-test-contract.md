@@ -1,6 +1,8 @@
 # Mail stage 11: the test contract
 
-Status: written with the spec on 30 December 2026, after the owner's five decisions of that day; the owner settled the spec's seven open questions on 31 December 2026 as recommended, so the items below stand as written; no test or code written yet.
+Status: written with the spec on 30 December 2026, after the owner's five decisions of that day; the owner settled the spec's seven open questions on 31 December 2026 as recommended, so the items below stand as written.
+Stage 11a (31 December 2026) wrote AV-1 to AV-5; what the fact tests found is in the spec, V-23 to V-31.
+Two findings change words below for every later item: `clamd` reports the test signature as `TeamUp.Test.EICAR.UNOFFICIAL` (V-23), so wherever an item says `TeamUp.Test.EICAR` as a verdict, a sentence or a count's signature, the test expects `TeamUp.Test.EICAR.UNOFFICIAL` (`virusscantest.Signature`); and the test `clamd` answers `VERSION` with the engine alone, `ClamAV 1.4.7`, no database version or date (V-24).
 Date: 2026-12-30
 Spec: `.scratch/mail/spec.md`, section "11. Virus scanning (stage 11)", criteria AV-1 to AV-22.
 
@@ -34,6 +36,7 @@ The owner decisions of 31 December 2026 these items rest on: decision 1 (AV-12, 
   Fixtures made at test time from it: `eicar.txt`, `eicar.zip` (the string inside a .zip), `eicar.png` (the string behind a valid PNG header, so the content check passes and only the scanner refuses it), and a message with it as a base64 attachment (`mailtest.Msg` with `Attach`).
 - **`virusscantest.FakeClamd`**: an in-process TCP server speaking the `clamd` protocol, for AV-5's answers the real one cannot be made to give on demand (a stall, a garbled reply, `INSTREAM size limit exceeded` at a chosen byte, a slow `PONG`).
 - **The milter's closed port**: AV-4 points the engine's `MtaMilter` at a port nothing listens on, inside `mailtest.WithServerSettings`, and puts it back.
+- **The milter itself**: a test makes the `MtaMilter` object at `TEAMUP_TEST_CLAMAV_MILTER` inside `mailtest.WithServerSettings`, which removes it; the test engine has no milter otherwise (spec, "How the tests run ClamAV").
 
 ## How the Go tests run
 
@@ -47,9 +50,11 @@ Blocked counts are read from `virus_blocks` directly; objects from MinIO directl
 Facts (`internal/mailhost/clamav_facts_test.go`; if any fails, the spec changes before anything else is built):
 
 - AV-1 `TestFactMilterRefusesVirusFromOutside`, `TestFactMilterPassesCleanMail`, `TestFactMilterRejectEvent`: a message with the EICAR attachment sent to the test engine's port 25 is answered at DATA with a 550 whose text contains `TeamUp.Test.EICAR`, and no message is in the recipient's account; a clean one is delivered with an `X-Virus-Scanned` header; the hook port receives an event for the rejection within 5 seconds, and the test records its name and fields (if none arrives, the test asserts that and the spec's data model drops the `mail_in` and `mail_out` counts).
+  Built: the event is `milter.action-reply-code` without the reply or any address (V-28); the test listens for every event and waits up to two minutes, nudging, as the other webhook facts do, since the webhook is live only some seconds after it is made.
 - AV-2 `TestFactMilterRefusesSubmission`, `TestFactMilterRefusesJMAPSubmission`: the same message submitted over 465 by an account with an app password is answered 550; the same message made a draft and sent with `EmailSubmission/set` is not created, and the test records the error's `type` and `description` that `webmail` turns into "Not sent: <attachment> carries a virus (<name>)."; Mailpit receives nothing.
 - AV-3 `TestFactImportPassesNoMilter`: the same message written with `Upload` and `Email/import` is in the account, unchanged, without `X-Virus-Scanned`.
 - AV-4 `TestFactMilterUnreachableTempFails`, `TestFactRefusedBlobIsDropped`, `TestFactTestDatabase`: with the `MtaMilter` pointed at a closed port, a clean message to port 25 is answered `451 4.3.5`, and after the setting is restored it is delivered; a blob uploaded and never put in a message is answered `blobNotFound` once the engine has had its purge run (`AccountMaintenance`), or the test records how long it stays; `clamd` answers `PONG`, a `VERSION` that `virusscan.ParseVersion` reads into engine `1.4.7`, a database version and a date, and `FOUND TeamUp.Test.EICAR` for `eicar.txt`, `eicar.zip` and the message.
+  Built: the purge does not drop the blob; its upload's time to live does (an hour, `x:Jmap` `uploadTtl`), so the test uploads one blob with the TTL lowered to 10 seconds for that upload alone and waits for it to go (V-31); `VERSION` reads as engine `1.4.7` with no database version or date, which is what the test database gives (V-24).
 
 Backend:
 

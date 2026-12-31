@@ -267,6 +267,10 @@ up() {
   on_network "$PREFIX-mailpit"
   on_network "$PREFIX-minio"
   stalwart_database
+  # The virus scanner, on the same network, where the engine reaches its
+  # milter as $PREFIX-clamav:7357 when a test puts it in front of the engine.
+  CLAMAV_CONTAINER="$E2E_CLAMAV_CONTAINER" CLAMAV_NETWORK="$NETWORK" \
+    CLAMAV_PORTS="$E2E_CLAMD_PORT $E2E_CLAMAV_MILTER_PORT" "$ROOT/scripts/clamav/test-clamav.sh"
   STALWART_CONTAINER="$PREFIX-stalwart" STALWART_NETWORK="$NETWORK" \
     STALWART_PG_HOST="$PREFIX-pg" STALWART_PG_PORT=5432 STALWART_RELAY="$PREFIX-mailpit:1025" \
     STALWART_SECRET="$TEAMUP_TEST_STALWART_SECRET" \
@@ -284,7 +288,7 @@ up() {
 }
 
 status() {
-  for s in pg:$E2E_PG_SERVICE_PORT redis:$E2E_REDIS_SERVICE_PORT minio:$E2E_MINIO_SERVICE_PORT livekit:$E2E_LIVEKIT_SERVICE_PORT mailpit:$E2E_MAILPIT_API_PORT stalwart:$E2E_STALWART_HTTP_PORT; do
+  for s in pg:$E2E_PG_SERVICE_PORT redis:$E2E_REDIS_SERVICE_PORT minio:$E2E_MINIO_SERVICE_PORT livekit:$E2E_LIVEKIT_SERVICE_PORT mailpit:$E2E_MAILPIT_API_PORT stalwart:$E2E_STALWART_HTTP_PORT clamav:$E2E_CLAMD_PORT; do
     name="$PREFIX-${s%%:*}"
     if running "$name"; then state="running"; else state="not running"; fi
     printf '  %-26s %-12s 127.0.0.1:%s\n' "$name" "$state" "${s##*:}"
@@ -295,7 +299,7 @@ status() {
 
 down() {
   say "Removing the test services"
-  for s in egress stalwart pg redis minio livekit mailpit; do
+  for s in egress stalwart clamav pg redis minio livekit mailpit; do
     docker rm -f "$PREFIX-$s" >/dev/null 2>&1 && say "  $PREFIX-$s removed" || true
   done
   docker network rm "$NETWORK" >/dev/null 2>&1 || true

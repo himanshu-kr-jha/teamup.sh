@@ -3,6 +3,7 @@ package mailtest
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -41,6 +42,15 @@ type Msg struct {
 	Verdict string
 	// Size pads the body to about this many bytes.
 	Size int
+	// Attach makes it multipart/mixed, each file a base64 attachment after
+	// the text, as mail carries files.
+	Attach []Attachment
+}
+
+// Raw is the message as it is handed to the engine.
+func (m Msg) Raw() []byte {
+	_, b := m.bytes()
+	return b
 }
 
 func (m Msg) bytes() (string, []byte) {
@@ -55,10 +65,27 @@ func (m Msg) bytes() (string, []byte) {
 	if m.Verdict != "" {
 		fmt.Fprintf(&b, "X-Teamup-Test: %s\r\n", m.Verdict)
 	}
+	const boundary = "teamup-test-part"
+	if len(m.Attach) > 0 {
+		fmt.Fprintf(&b, "Content-Type: multipart/mixed; boundary=%q\r\n\r\n--%s\r\n", boundary, boundary)
+	}
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\nHello from outside.\r\n")
 	line := strings.Repeat("x", 76) + "\r\n"
 	for b.Len() < m.Size {
 		b.WriteString(line)
+	}
+	for _, a := range m.Attach {
+		fmt.Fprintf(&b, "--%s\r\nContent-Type: application/octet-stream; name=%q\r\n", boundary, a.Name)
+		fmt.Fprintf(&b, "Content-Disposition: attachment; filename=%q\r\nContent-Transfer-Encoding: base64\r\n\r\n", a.Name)
+		enc := base64.StdEncoding.EncodeToString(a.Data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc + "\r\n")
+	}
+	if len(m.Attach) > 0 {
+		fmt.Fprintf(&b, "--%s--\r\n", boundary)
 	}
 	return from, []byte(b.String())
 }
@@ -113,6 +140,22 @@ func DeliverMsg(t testing.TB, m Msg) {
 // refusal, if any.
 func Submit(t testing.TB, user, password, from, to, subject string) error {
 	t.Helper()
+	body := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%08x@teamup.test>\r\n\r\nHello.\r\n",
+		from, to, subject, time.Now().UTC().Format(time.RFC1123Z), rand.Uint32())
+	return submit(t, user, password, from, to, []byte(body))
+}
+
+// SubmitMsg hands m in over submission with TLS (465) as a mail app does,
+// signed in as user, from m.From to m.To, and answers the engine's refusal,
+// if any.
+func SubmitMsg(t testing.TB, user, password string, m Msg) error {
+	t.Helper()
+	from, body := m.bytes()
+	return submit(t, user, password, from, m.To, body)
+}
+
+func submit(t testing.TB, user, password, from, to string, body []byte) error {
+	t.Helper()
 	e := Environment(t)
 	if e.Submission == "" {
 		t.Skipf("set %s to hand mail to the engine's submission", EnvSubmission)
@@ -143,9 +186,7 @@ func Submit(t testing.TB, user, password, from, to, subject string) error {
 	if err != nil {
 		return err
 	}
-	body := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%08x@teamup.test>\r\n\r\nHello.\r\n",
-		from, to, subject, time.Now().UTC().Format(time.RFC1123Z), rand.Uint32())
-	if _, err := w.Write([]byte(body)); err != nil {
+	if _, err := w.Write(body); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {

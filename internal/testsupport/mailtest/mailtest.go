@@ -152,13 +152,13 @@ func CleanupDomain(t testing.TB, c *mailhost.Client, name string) {
 
 // collections are the engine's objects a server-wide change makes; whatever
 // of them a test made is removed afterwards.
-var collections = []string{"x:WebHook", "x:MtaInboundThrottle", "x:MtaRoute", "x:Certificate"}
+var collections = []string{"x:WebHook", "x:MtaInboundThrottle", "x:MtaRoute", "x:Certificate", "x:MtaMilter"}
 
 // WithServerSettings runs fn holding the lock on the engine's server-wide
 // settings, and puts them back afterwards: the singletons Apply and SetRelay
-// change, the engine's DNS resolver and the spam scores and lists Apply
-// declares, and any webhook, throttle, route, certificate or trusted domain
-// fn made.
+// change and the upload TTL, the engine's DNS resolver and the spam scores and lists Apply
+// declares, and any webhook, throttle, route, certificate, milter or trusted
+// domain fn made.
 //
 // The lock is a Postgres advisory lock on the test server's maintenance
 // database, which every test package shares (each package's own database
@@ -180,6 +180,14 @@ func WithServerSettings(t testing.TB, c *mailhost.Client, fn func()) {
 			keep[f] = have[f]
 		}
 		saved[typ] = keep
+	}
+	// The upload TTL, which a stage 11 fact test lowers for one upload.
+	jm, err := c.Singleton(ctx, "x:Jmap")
+	if err != nil {
+		t.Fatalf("read x:Jmap: %v", err)
+	}
+	if _, touched := saved["x:Jmap"]; !touched {
+		saved["x:Jmap"] = map[string]any{"uploadTtl": jm["uploadTtl"]}
 	}
 	resolver, err := c.Singleton(ctx, "x:DnsResolver")
 	if err != nil {
