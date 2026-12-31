@@ -2271,10 +2271,18 @@ Found in review of 11c (31 December 2026), and decided by the coordinator (optio
 - The staging key is never downloadable: `/files/download-url` hands out only a key an `attachments` row holds, meeting files and Drive files are reached only through their rows.
   A browser that puts bytes under its old URL after the record writes an object nobody can reach (wasted space until a sweep of the bucket exists, see "Found" below); recording that key again is a new upload, checked from the start.
 - A key a row already holds is a recorded file: recording it again is its uploader refreshing the row's words, without a copy, a check or a scan (so recording in a loop cannot hold the scanner's turns), and anybody else gets 403 with nothing touched; no refusal ever deletes a key a row holds.
+- A staging key recorded twice, again after an answer that was lost or twice at the same moment, is one row, charged once (second review of 11c, without a migration): the row holding a checked copy of it is found by the copy's key (the same folder and name after 20 characters), before anything is copied and again inside the transaction that writes the row, under an advisory lock on the staging key; bytes put under the staging key since are thrown away.
+  A Drive upload completed twice answers the item the first made, since the item takes the upload's id.
+  A commit that fails deletes its copy only if no row holds it.
+- A copy of a staging key with nothing under it is 400 "that upload is not in storage"; a copy or a content check that storage could not answer is the retried 503 with words of its own.
+- A multipart upload assembled by a completion that could not finish reports every part uploaded, and giving it up deletes its object unless a row holds it.
+- Save to Drive of a conversation's file keeps the source key's extension in the copy's key, whatever the file is called now, so a renamed text file is never shown in place as a PDF.
 
 #### Timeouts of the requests that finish an upload
 
 - `/files/record`, `/files/multipart/:id/complete`, `/drive/uploads/:id/complete`, a meeting's send (member and guest), and mail's share, make a task and Save to Drive lift the server's 30-second write deadline to 4 minutes (`httpx.LongWrite(httpx.ScanDeadline)`), as mail's upload does, since a scan may take the scanner's 3 minutes; nginx waits 300 seconds for an answer.
+  `LongWrite` also gives the request's context a deadline 15 seconds before its write deadline, so a request that waits longer (for a scanner turn, or scanning several files in a row) stops in time to answer 503 `SCANNER_UNAVAILABLE` with the sentence, which the page retries, rather than the proxy answering 504.
+- Pictures, check-in photos and BIMI logos keep the server's 30 seconds; their scan gives up after 20 seconds (`files.BodyScanTimeout`) with the same 503.
 - While the scanner does not answer, the page asks for the same completion again after 5, 15 and 30 seconds (`finishWhileScannerDown`), rather than sending the file again under a new key, and then shows the sentence.
   A copy that could not be read back from storage is the same code, `SCANNER_UNAVAILABLE`, with words of its own, "<file> could not be checked just now. Try again in a moment.", so it is retried the same way.
 
