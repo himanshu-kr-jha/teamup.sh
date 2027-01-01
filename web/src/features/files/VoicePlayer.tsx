@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Download, LoaderCircle, Pause, Play } from 'lucide-react';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { BARS, clock, madeUpPeaks, nextSpeed, peaksOf, whenDurationKnown } from './media';
 
@@ -132,11 +133,11 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
       data-testid="voice-message"
     >
       <audio ref={audio} src={src} preload="metadata" data-voice aria-label={filename} />
-      <button
+      <Button
         type="button"
         onClick={toggle}
         aria-label={playing ? 'Pause the voice message' : 'Play the voice message'}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-95"
+        className="size-9 rounded-full px-0 shadow-sm transition-transform hover:scale-105 hover:bg-primary active:translate-y-0 active:scale-95"
       >
         {waiting ? (
           <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -145,7 +146,7 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
         ) : (
           <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
         )}
-      </button>
+      </Button>
 
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <div
@@ -182,24 +183,26 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
       </span>
 
       <span className="flex shrink-0 flex-col items-center gap-0.5">
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => setSpeed((s) => nextSpeed(s))}
           aria-label={`Playback speed ${speed} times; change it`}
           title="Playback speed"
-          className="min-w-[2.25rem] rounded-full bg-muted px-1.5 py-0.5 text-caption font-semibold tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="h-auto min-w-[2.25rem] rounded-full bg-muted px-1.5 py-0.5 text-caption font-semibold tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           {speed}×
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="ghost"
           onClick={onDownload}
           aria-label={`Download ${filename}`}
           title="Download"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="size-6 px-0 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5"
         >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+          <Download aria-hidden="true" />
+        </Button>
       </span>
     </span>
   );

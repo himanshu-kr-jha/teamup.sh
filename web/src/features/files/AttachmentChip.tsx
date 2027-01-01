@@ -171,7 +171,7 @@ type MenuPlacement = 'beside' | 'phone-inside' | 'image';
 const MENU_PLACEMENT: Record<MenuPlacement, string> = {
   beside: 'self-center',
   // Beside the chip on a laptop; over its end on a phone, inside its border.
-  'phone-inside': 'self-center max-sm:absolute max-sm:right-1 max-sm:top-1/2 max-sm:-translate-y-1/2',
+  'phone-inside': 'self-center max-sm:absolute max-sm:right-1 max-sm:top-1/2 max-sm:-translate-y-1/2 max-sm:active:-translate-y-1/2',
   // Over the picture's top-right corner, where its Download also sits.
   image: 'absolute right-1.5 top-1.5 bg-black/60 text-white hover:bg-black/75 hover:text-white',
 };
@@ -214,18 +214,19 @@ function FileMenu({
       {/* Not modal: a confirmation opened from it must not inherit a page that ignores the pointer. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <button
+          <Button
             type="button"
+            variant="ghost"
             aria-label={`More actions for ${file.filename}`}
             title="More actions"
             className={cn(
-              'flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+              'size-7 px-0 opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/chip:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
               placement === 'image' ? '' : 'bg-background/80 text-muted-foreground hover:bg-accent hover:text-foreground',
               MENU_PLACEMENT[placement]
             )}
           >
-            <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <EllipsisVertical aria-hidden="true" />
+          </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem
@@ -418,10 +419,11 @@ function StoredFileBody({
   if (isImage && thumbnail) {
     return (
       <span className="group/attachment relative inline-block max-w-full">
-        <button
+        <Button
           ref={anchor}
+          variant="ghost"
           onClick={open}
-          className="group/image relative overflow-hidden rounded-lg border border-border"
+          className="group/image h-auto overflow-hidden rounded-lg border border-border p-0 hover:bg-transparent"
           aria-label={`Open ${attachment.filename}`}
         >
           <img
@@ -430,31 +432,34 @@ function StoredFileBody({
             className="max-h-48 min-h-24 min-w-24 max-w-full bg-muted object-contain"
           />
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover/image:bg-black/20" />
-        </button>
+        </Button>
         {/* Saving it without opening it first, as for any other file. */}
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={download}
           aria-label={`Download ${attachment.filename}`}
           title="Download"
-          className="absolute right-10 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-white opacity-0 transition-opacity hover:bg-black/75 focus:opacity-100 group-hover/attachment:opacity-100 group-hover/chip:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute right-10 top-1.5 size-7 bg-black/60 px-0 text-white opacity-0 transition-opacity hover:bg-black/75 hover:text-white focus:opacity-100 group-hover/attachment:opacity-100 group-hover/chip:opacity-100 [@media(hover:none)]:opacity-100 [&_svg]:size-3.5"
         >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+          <Download aria-hidden="true" />
+        </Button>
       </span>
     );
   }
 
   const row = (
-    <button
+    <Button
       ref={isImage ? anchor : undefined}
+      variant="ghost"
       onClick={open}
       disabled={busy}
-      className={
+      className={cn(
+        'h-auto min-w-0 justify-start font-normal disabled:opacity-100',
         isPdf
-          ? 'flex min-w-0 items-center gap-2 py-2 pl-3 pr-2 text-left text-sm hover:bg-accent'
-          : 'flex max-w-full items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm text-foreground hover:bg-accent'
-      }
+          ? 'rounded-none py-2 pl-3 pr-2 text-left text-sm hover:bg-accent'
+          : 'max-w-full rounded-lg border border-border bg-background px-3 py-2 text-left text-sm text-foreground hover:bg-accent'
+      )}
       aria-label={isPdf ? `Open ${attachment.filename}` : undefined}
     >
       {busy ? (
@@ -467,8 +472,8 @@ function StoredFileBody({
       <span className="max-w-40 truncate max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-anywhere">{attachment.filename}</span>
       <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden">{humanSize(attachment.sizeBytes)}</span>
       {/* A hint that a click saves it; on a phone the name needs the room more. */}
-      {!isPdf && <Download className="h-3.5 w-3.5 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />}
-    </button>
+      {!isPdf && <Download className="!size-3.5 shrink-0 text-muted-foreground max-sm:hidden" aria-hidden="true" />}
+    </Button>
   );
 
   if (isPdf) {
@@ -476,15 +481,16 @@ function StoredFileBody({
       <>
         <span className="flex max-w-full items-stretch overflow-hidden rounded-lg border border-border bg-background text-foreground">
           {row}
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={download}
             aria-label={`Download ${attachment.filename}`}
             title="Download"
-            className="flex items-center border-l border-border px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden"
+            className="h-auto rounded-none border-l border-border px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground max-sm:hidden [&_svg]:size-3.5"
           >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <Download aria-hidden="true" />
+          </Button>
         </span>
         <PdfViewer file={reading} onClose={() => setReading(null)} />
       </>
