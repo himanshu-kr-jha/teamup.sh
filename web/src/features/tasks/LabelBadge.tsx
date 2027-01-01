@@ -14,7 +14,7 @@ export function LabelBadge({ name, color, className, children }: { name: string;
       )}
       data-testid="task-label"
     >
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color || '#6366f1' }} aria-hidden="true" />
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color || 'hsl(var(--muted-foreground))' }} aria-hidden="true" />
       <span className="truncate">{name}</span>
       {children}
     </span>

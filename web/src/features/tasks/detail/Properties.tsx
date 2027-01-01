@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@teamup/ui/button';
 import { useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, ChevronDown, ChevronUp, Lock, X } from 'lucide-react';
@@ -26,7 +27,7 @@ import {
   PropertyRow,
   STATUSES,
   STATUS_LABEL,
-  StatusDot,
+  StatusMark,
   TASK_TYPES,
   TYPE_LABEL,
   type Priority,
@@ -187,15 +188,16 @@ export function Properties({
         </>
       )}
       {foldable && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => onExpandedChange?.(!expanded)}
           aria-expanded={expanded}
-          className="-mx-1 mt-1 flex h-8 w-[calc(100%+0.5rem)] items-center justify-center gap-1 rounded-md text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="-mx-1 mt-1 w-[calc(100%+0.5rem)] gap-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
         >
           {expanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
           {expanded ? 'Fewer details' : `All details (${hiddenCount} more)`}
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -222,7 +224,7 @@ function StatusValue({
     <Select value={status} onValueChange={(v) => onChange(v as Status)} open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className={GHOST_VALUE} aria-label="Status" {...shortcutHint('task.status', 'Change the status')}>
         <span className="flex min-w-0 items-center gap-2">
-          <StatusDot status={status} />
+          <StatusMark status={status} />
           <span className="truncate">{STATUS_LABEL[status]}</span>
         </span>
       </SelectTrigger>
@@ -230,7 +232,7 @@ function StatusValue({
         {STATUSES.map((s) => (
           <SelectItem key={s} value={s}>
             <span className="flex items-center gap-2">
-              <StatusDot status={s} />
+              <StatusMark status={s} />
               {STATUS_LABEL[s]}
             </span>
           </SelectItem>
@@ -392,7 +394,7 @@ function DueValue({
       <Calendar className={cn('h-3.5 w-3.5 shrink-0', !label?.overdue && 'text-muted-foreground')} aria-hidden="true" />
       <span data-testid="due-date" className="whitespace-nowrap">{formatDate(dueDate)}</span>
       {label?.overdue && (
-        <span className="rounded bg-red-50 px-1.5 py-px text-caption font-medium dark:bg-red-950/40" data-testid="due-date-overdue">
+        <span className="rounded bg-destructive-subtle px-1.5 py-px text-caption font-medium" data-testid="due-date-overdue">
           Overdue
         </span>
       )}
@@ -409,31 +411,30 @@ function DueValue({
   return (
     <div className="relative flex min-w-0 items-center gap-0.5" data-shortcut="due">
       {dueDate ? (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           onClick={pick}
           disabled={saving}
-          className={cn(GHOST_VALUE, label?.overdue && DANGER_TEXT)}
+          className={cn(GHOST_VALUE, 'active:translate-y-0', label?.overdue && DANGER_TEXT)}
           {...shortcutHint('task.due', 'Change the due date')}
         >
           {shown}
-        </button>
+        </Button>
       ) : (
         <AddLink onClick={pick} disabled={saving} {...shortcutHint('task.due', 'Add a due date')}>
           Add due date
         </AddLink>
       )}
       {dueDate && (
-        <button
-          type="button"
-          aria-label="Remove due date"
-          title="Remove due date"
+        <IconButton
+          size="sm"
+          label="Remove due date"
           disabled={saving}
           onClick={() => onChange(null)}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-60 hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:opacity-100"
+          className="size-6 shrink-0 text-muted-foreground opacity-60 hover:text-foreground hover:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5"
         >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+          <X aria-hidden="true" />
+        </IconButton>
       )}
       <input
         ref={input}
@@ -472,14 +473,15 @@ function BlockedValue({ task, mayChange, onBlock }: { task: TaskDetail; mayChang
         </p>
       </div>
       {mayChange && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={onBlock}
-          className="mt-1 h-6 shrink-0 rounded px-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="mt-1 h-6 shrink-0 px-1.5 text-xs text-muted-foreground hover:text-foreground"
           aria-label="Change what it is blocked on"
         >
           Edit
-        </button>
+        </Button>
       )}
     </div>
   );

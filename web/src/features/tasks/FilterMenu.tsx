@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import type { BoardFilter, Chip } from './boardState';
@@ -157,19 +157,19 @@ export function FilterMenu({
             {fields.map((f) => {
               const now = current(f);
               return (
-                <button
+                <Button
                   key={f.key}
-                  type="button"
+                  variant="ghost"
                   role="menuitem"
                   data-filter-item
-                  className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal focus-visible:bg-accent focus-visible:ring-0 focus-visible:ring-offset-0"
                   onClick={() => pickField(f.key)}
                   aria-label={now ? `${f.label}: ${f.multi && /^\d+$/.test(now) ? `${now} chosen` : now}` : f.label}
                 >
                   <span className="flex-1">{f.label}</span>
                   {now && <span className="max-w-[8rem] truncate text-xs text-muted-foreground">{f.multi && /^\d+$/.test(now) ? `${now} chosen` : now}</span>}
                   <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -274,19 +274,19 @@ export function FilterChips({ chips, onRemove, onClear, children }: { chips: Chi
       {chips.map((chip) => (
         <span
           key={chip.key}
-          className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-muted/60 pl-2 pr-0.5 text-xs"
+          className="inline-flex h-7 max-w-full items-center gap-1 rounded-full bg-primary-subtle pl-2.5 pr-0.5 text-xs text-primary-subtle-foreground"
           data-testid="filter-chip"
         >
-          <span className="shrink-0 text-muted-foreground">{chip.label}:</span>
-          <span className="min-w-0 truncate font-medium">{chip.value}</span>
-          <button
-            type="button"
-            className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Remove ${chip.label.toLowerCase()} filter`}
+          <span className="shrink-0">{chip.label}:</span>
+          <span className="min-w-0 truncate font-semibold">{chip.value}</span>
+          <IconButton
+            size="sm"
+            label={`Remove ${chip.label.toLowerCase()} filter`}
+            className="ml-0.5 size-6 shrink-0 rounded-full text-primary-subtle-foreground hover:bg-background/60 [&_svg]:size-3.5"
             onClick={() => onRemove(chip)}
           >
-            <X className="h-3.5 w-3.5" aria-hidden />
-          </button>
+            <X aria-hidden />
+          </IconButton>
         </span>
       ))}
       <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={onClear}>

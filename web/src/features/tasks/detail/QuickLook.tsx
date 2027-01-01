@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -116,9 +117,9 @@ function QuickLookPanel({
       {isError && byKey ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="font-medium">There is no task {peek.toUpperCase()}.</p>
-          <button type="button" onClick={onClose} className="text-sm text-primary hover:underline">
+          <Button variant="outline" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       ) : taskId ? (
         <TaskBody key={taskId} taskId={taskId} variant="peek" onClose={onClose} peekHref={(t) => href(t)} />

@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { Input } from '@teamup/ui/input';
@@ -110,9 +111,9 @@ export function ContributionTab() {
                   >
                     <td className="w-full max-w-0 truncate py-2 pl-3 pr-1 sm:px-3">
                       {/* The row is the big target; this is the one a keyboard reaches. */}
-                      <button
-                        type="button"
-                        className="flex max-w-full items-center gap-2 text-left hover:underline"
+                      <Button
+                        variant="ghost"
+                        className="h-auto max-w-full justify-start gap-2 px-0 py-0 text-left font-normal hover:bg-transparent hover:underline"
                         onClick={(e) => {
                           e.stopPropagation();
                           update({ person: row.userId });
@@ -122,7 +123,7 @@ export function ContributionTab() {
                         <span className="truncate" title={row.name}>
                           {row.name}
                         </span>
-                      </button>
+                      </Button>
                     </td>
                     {COLUMNS.map((column) => (
                       <td

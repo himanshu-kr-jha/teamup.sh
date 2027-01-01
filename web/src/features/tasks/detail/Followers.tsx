@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@teamup/ui/button';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellRing, Plus, X } from 'lucide-react';
@@ -71,15 +72,14 @@ export function FollowersValue({ taskId }: { taskId: string }) {
                 <PersonAvatar userId={w.userId} name={w.name} className="h-5 w-5" fallbackClassName="text-tiny" decorative />
                 <span className="truncate">{w.userId === user?.id ? `${w.name} (you)` : w.name}</span>
               </span>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
                 onClick={() => remove(w.userId)}
-                aria-label={`Remove ${w.name}`}
-                title={`Remove ${w.name}`}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/follower:opacity-100 [@media(hover:none)]:opacity-100"
+                label={`Remove ${w.name}`}
+                className="size-6 shrink-0 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/follower:opacity-100 [@media(hover:none)]:opacity-100 [&_svg]:size-3.5"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+                <X aria-hidden="true" />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -90,28 +90,30 @@ export function FollowersValue({ taskId }: { taskId: string }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-1">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setAdding(true)}
-          className="-ml-2 inline-flex h-8 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="-ml-2 gap-1 px-2 font-normal text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <Plus aria-hidden="true" />
           Add
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={toggle}
           aria-pressed={following}
           aria-label={following ? 'Stop following' : 'Follow this task'}
           title={following ? 'Stop following: you will no longer be told of changes' : 'Follow this task: be told of every change'}
           className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm hover:bg-accent',
+            'gap-1.5 px-2 font-normal [&_svg]:size-3.5',
             following ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
           )}
         >
           {following ? <BellRing className="h-3.5 w-3.5" aria-hidden="true" /> : <Bell className="h-3.5 w-3.5" aria-hidden="true" />}
           {following ? 'Following' : 'Follow'}
-        </button>
+        </Button>
       </div>
 
       <FormDialog

@@ -18,6 +18,9 @@ import { MINE_WORDS, ownKinds, type Mine } from './boardFilters';
 import { PRIORITY_WORDS, STATUSES, type BoardDisplay, type CardField, type Priority } from './boardState';
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
+import { PriorityIcon } from './PriorityIcon';
+
+export { PriorityIcon };
 
 export interface BoardTask {
   id: string;
@@ -54,14 +57,6 @@ export interface BoardTask {
  */
 export type CardMarks = 'own' | 'how' | 'none';
 
-/** A priority as a coloured dot, so it reads at a glance without another pill. */
-export const PRIORITY_DOT: Record<Priority, string> = {
-  urgent: 'bg-red-500',
-  high: 'bg-orange-500',
-  medium: 'bg-blue-500',
-  low: 'bg-gray-400 dark:bg-gray-500',
-};
-
 export function PriorityMark({ priority, className, word = true }: { priority: Priority; className?: string; word?: boolean }) {
   return (
     <span
@@ -69,7 +64,7 @@ export function PriorityMark({ priority, className, word = true }: { priority: P
       title={word ? undefined : `${PRIORITY_WORDS[priority]} priority`}
       data-testid="task-priority"
     >
-      <span className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[priority])} aria-hidden />
+      <PriorityIcon priority={priority} />
       {word ? PRIORITY_WORDS[priority] : <span className="sr-only">{PRIORITY_WORDS[priority]} priority</span>}
     </span>
   );
@@ -216,7 +211,7 @@ export function TaskCard({
 
   const keyLine: ReactNode = (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      {task.key && <span className="shrink-0 font-mono">{task.key}</span>}
+      {task.key && <span className="shrink-0 tabular-nums">{task.key}</span>}
       {locked && (
         <span className="inline-flex shrink-0" title="You cannot change this task">
           <Lock className="h-3 w-3" aria-hidden />
@@ -241,7 +236,7 @@ export function TaskCard({
       >
         <div className="flex min-w-0 items-center gap-2">
           {priority}
-          {task.key && <span className="shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>}
+          {task.key && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{task.key}</span>}
           {title}
           <TaskNewsMark taskId={task.id} className="max-w-[8.5rem] shrink-0" />
           <span className="ml-auto flex shrink-0 items-center gap-2">
@@ -273,7 +268,7 @@ export function TaskCard({
             task={task}
             onUpdate={onUpdate}
            
-            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:[@media(hover:hover)]:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
           />
         </span>
       </div>
@@ -308,6 +303,81 @@ export function TaskCard({
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+const PRIORITY_TEXT: Record<Priority, string> = {
+  urgent: 'text-destructive',
+  high: 'text-warning',
+  medium: 'text-muted-foreground',
+  low: 'text-muted-foreground',
+};
+
+/**
+ * A task on a phone, as a row of the list rather than a card: the title,
+ * then its priority in words, key and due date on one line, the assignee's
+ * picture on the right and the menu a thumb can reach.
+ */
+export function PhoneTaskRow({
+  task,
+  onUpdate,
+  marks = 'none',
+  presence,
+  display,
+}: {
+  task: BoardTask;
+  onUpdate: (data: { id: string; data: { status: string } }) => void;
+  marks?: CardMarks;
+  presence?: ReturnType<typeof usePresence>;
+  display: Pick<BoardDisplay, 'size' | 'fields'>;
+}) {
+  const has = (f: CardField) => display.fields.includes(f);
+  const own = marks === 'own' ? ownKinds(task.mine) : [];
+  const how: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
+  const due = has('due') ? dueLabel(task) : null;
+  const assignee = presence?.personOf(task.assigneeId);
+  const news = useHasNews(task.id);
+  return (
+    <div
+      data-testid="task-card"
+      data-task-id={task.id}
+      className={cn('group flex min-h-[3.75rem] items-center gap-3 border-b border-border bg-background px-1 py-2.5', own.length > 0 && OWN_CARD, news && 'bg-warning-subtle/40')}
+    >
+      <div className="min-w-0 flex-1">
+        <TaskNewsMark taskId={task.id} className="mb-1 flex w-fit" />
+        <Link
+          to={`/tasks/${task.id}`}
+          tabIndex={-1}
+          onKeyDown={(e) => e.stopPropagation()}
+          className="line-clamp-2 break-anywhere text-body font-medium leading-snug"
+        >
+          {task.title}
+        </Link>
+        <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground" data-testid="task-meta">
+          {has('priority') && (
+            <span className={cn('font-semibold', PRIORITY_TEXT[task.priority])} data-testid="task-priority">
+              {PRIORITY_WORDS[task.priority]}
+            </span>
+          )}
+          {task.key && <span className="tabular-nums">{task.key}</span>}
+          {due && (
+            <span className={cn('whitespace-nowrap tabular-nums', due.overdue && DANGER_TEXT)} data-testid="task-due">
+              {due.text}
+            </span>
+          )}
+          {how.length > 0 && <span data-testid="task-mine">{how.map((m) => MINE_WORDS[m]).join(', ')}</span>}
+        </p>
+        {task.status === 'blocked' && <BlockedLine task={task} className="mt-0.5 line-clamp-1" />}
+      </div>
+      {has('assignee') && task.assigneeName && (
+        <span className="relative inline-flex shrink-0" title={task.assigneeName} data-testid="task-assignee">
+          <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
+          <span className="sr-only">Assigned to {task.assigneeName}</span>
+          {assignee && <PresenceDot status={assignee.status} note={assignee.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-background" />}
+        </span>
+      )}
+      <TaskActions task={task} onUpdate={onUpdate} className="size-9" />
     </div>
   );
 }

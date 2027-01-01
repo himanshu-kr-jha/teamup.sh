@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, GitBranch, KeyRound, LoaderCircle } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { accessApi, integrationsApi, type ProjectAccess, type ProjectRepo, type TaskBranch } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -36,10 +36,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
+    <IconButton
+      size="sm"
+      label={label}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -49,10 +48,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
           toast.error('Could not copy. Select it and copy it instead.');
         }
       }}
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+      className="size-6 shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
     >
-      {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-    </button>
+      {copied ? <Check className="text-success" aria-hidden="true" /> : <Copy aria-hidden="true" />}
+    </IconButton>
   );
 }
 

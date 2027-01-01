@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, EllipsisVertical, FileText, Link2, Maximize2, Pencil, Trash2, X } from 'lucide-react';
+import { ChevronLeft, EllipsisVertical, FileText, Link2, Maximize2, Pencil, SearchX, Trash2, X } from 'lucide-react';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { TaskPageSkeleton } from '../TasksSkeleton';
 import { tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { useToast } from '@teamup/ui/use-toast';
@@ -20,7 +22,7 @@ import { BlockerStrip } from './BlockerStrip';
 import { Conversation, type ConversationHandle } from './Conversation';
 import { Description, stillEditing } from './Description';
 import { FOLDED_PROPERTIES, Properties, type ShortcutProperty } from './Properties';
-import { Kbd } from './parts';
+import { Kbd, TaskCrumb } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
 import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
 
@@ -52,7 +54,7 @@ export function TaskBody({
     return (
       <div className="flex h-full flex-col">
         <BodyHeader variant={variant} onClose={onClose} />
-        <p className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</p>
+        <TaskPageSkeleton />
       </div>
     );
   }
@@ -60,7 +62,25 @@ export function TaskBody({
     return (
       <div className="flex h-full flex-col">
         <BodyHeader variant={variant} onClose={onClose} />
-        <p className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Task not found</p>
+        <div role="alert" className="flex flex-1 items-center justify-center">
+          <EmptyState
+            icon={<SearchX />}
+            title="Task not found"
+            actions={
+              variant === 'peek' ? (
+                <Button variant="outline" onClick={onClose}>
+                  Close
+                </Button>
+              ) : (
+                <Button asChild variant="outline">
+                  <Link to="/tasks">Back to tasks</Link>
+                </Button>
+              )
+            }
+          >
+            It may have been deleted, or it is in a project you cannot see.
+          </EmptyState>
+        </div>
       </div>
     );
   }
@@ -179,6 +199,14 @@ function LoadedBody({
     else if (leaving) setEditing(null);
   };
 
+  const copyLink = () => {
+    const url = `${window.location.origin}/tasks/${task.key ?? task.id}`;
+    navigator.clipboard.writeText(url).then(
+      () => toast.success('Link copied.'),
+      () => toast.error('Could not copy the link.')
+    );
+  };
+
   const linkTo = peekHref ?? ((t: { id: string }) => `/tasks/${t.id}`);
   const blocker =
     task.status === 'blocked' ? (
@@ -187,10 +215,12 @@ function LoadedBody({
 
   const titleBlock = (
     <div className="min-w-0">
+      {/* The page says where the task lives in its header; the quick look, over the board, above the title. */}
+      {variant === 'peek' && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="mb-1.5" />}
       {editing !== null ? (
         <Input
           defaultValue={task.title}
-          className={cn('h-auto py-1 font-bold', variant === 'peek' ? 'text-xl' : 'text-2xl')}
+          className={cn('h-auto py-1 font-semibold', variant === 'peek' ? 'text-section' : 'text-page')}
           autoFocus={editing === 'title'}
           data-task-edit="title"
           aria-label="Title"
@@ -205,8 +235,8 @@ function LoadedBody({
       ) : (
         <h1
           className={cn(
-            'break-anywhere font-bold leading-tight tracking-tight',
-            variant === 'peek' ? 'text-xl' : 'text-2xl',
+            'break-anywhere font-semibold leading-tight',
+            variant === 'peek' ? 'text-section' : 'text-page',
             mayChange && 'cursor-text'
           )}
           onClick={() => {
@@ -216,14 +246,6 @@ function LoadedBody({
         >
           {task.title}
         </h1>
-      )}
-      {task.key && (
-        <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium" data-testid="task-key">
-            {task.key}
-          </span>
-          {task.projectName && <span>{task.projectName}</span>}
-        </p>
       )}
     </div>
   );
@@ -313,12 +335,13 @@ function LoadedBody({
         variant={variant}
         onClose={onClose}
         task={task}
+        onCopyLink={copyLink}
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Task actions">
-                <EllipsisVertical className="h-5 w-5" />
-              </Button>
+              <IconButton label="Task actions">
+                <EllipsisVertical aria-hidden="true" />
+              </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
@@ -357,15 +380,7 @@ function LoadedBody({
                   </DropdownMenuItem>
                 </>
               )}
-              <DropdownMenuItem
-                onSelect={() => {
-                  const url = `${window.location.origin}/tasks/${task.key ?? task.id}`;
-                  navigator.clipboard.writeText(url).then(
-                    () => toast.success('Link copied.'),
-                    () => toast.error('Could not copy the link.')
-                  );
-                }}
-              >
+              <DropdownMenuItem onSelect={copyLink}>
                 <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
                 Copy link
               </DropdownMenuItem>
@@ -406,11 +421,13 @@ function BodyHeader({
   onClose,
   task,
   actions,
+  onCopyLink,
 }: {
   variant: TaskBodyVariant;
   onClose?: () => void;
   task?: TaskDetail;
   actions?: ReactNode;
+  onCopyLink?: () => void;
 }) {
   const navigate = useNavigate();
   if (variant === 'peek') {
@@ -437,11 +454,19 @@ function BodyHeader({
     );
   }
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-2 md:px-4">
-      <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Back" onClick={() => navigate(-1)}>
-        <ChevronLeft className="h-5 w-5" />
-      </Button>
-      {actions}
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2 md:px-4">
+      <IconButton label="Back" onClick={() => navigate(-1)}>
+        <ChevronLeft aria-hidden="true" />
+      </IconButton>
+      {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1" />}
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        {task && onCopyLink && (
+          <IconButton label="Copy link" onClick={onCopyLink}>
+            <Link2 aria-hidden="true" />
+          </IconButton>
+        )}
+        {actions}
+      </div>
     </div>
   );
 }

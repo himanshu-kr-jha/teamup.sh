@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderInput } from 'lucide-react';
@@ -60,16 +61,17 @@ export function ProjectValue({
         <PlainValue className="justify-between gap-1">
           <span className="truncate" data-testid="task-project">{projectName}</span>
           {elsewhere.length > 0 && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={open}
               title="Move to another project"
               aria-label="Move to another project"
-              className="inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="h-6 shrink-0 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
             >
-              <FolderInput className="h-3.5 w-3.5" aria-hidden="true" />
+              <FolderInput aria-hidden="true" />
               Move
-            </button>
+            </Button>
           )}
         </PlainValue>
       ) : (

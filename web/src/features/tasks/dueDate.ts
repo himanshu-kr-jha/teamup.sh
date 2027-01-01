@@ -1,5 +1,5 @@
 /** The destructive token is too dark to read as text on the dark theme's background. */
-export const DANGER_TEXT = 'text-red-600 dark:text-red-400';
+export const DANGER_TEXT = 'text-destructive';
 
 interface DueFacts {
   status: string;

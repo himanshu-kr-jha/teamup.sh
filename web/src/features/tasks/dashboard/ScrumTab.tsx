@@ -125,13 +125,9 @@ export function ScrumTab() {
             {updatedOnly ? (
               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" role="status" data-testid="updated-notice">
                 <span>Only tasks with news for you, in your order.</span>
-                <button
-                  type="button"
-                  className="rounded-sm font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => setUpdated(false)}
-                >
+                <Button variant="link" size="sm" className="text-xs font-medium text-foreground" onClick={() => setUpdated(false)}>
                   Show all tasks
-                </button>
+                </Button>
               </p>
             ) : orderError ? (
               <p role="status" className={cn('text-xs', DANGER_TEXT)}>

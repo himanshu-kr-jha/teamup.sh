@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -53,14 +54,15 @@ export function LabelsValue({
         Add labels
       </AddLink>
     ) : (
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         aria-label="Add labels"
         {...shortcutHint('task.labels', 'Add a label')}
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="size-6 shrink-0 rounded-full border border-dashed border-border text-muted-foreground hover:border-solid hover:text-foreground [&_svg]:size-3.5"
       >
-        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
+        <Plus aria-hidden="true" />
+      </Button>
     );
 
   const picker = (
@@ -79,14 +81,14 @@ export function LabelsValue({
           {labels.map((l) => (
             <li key={l.id} className="flex max-w-full">
               <LabelBadge name={l.name} color={l.color}>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
                   onClick={() => detach(l.id)}
                   aria-label={`Remove ${l.name}`}
-                  className="-mr-1 rounded-full px-1 leading-none text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="-mr-1 h-auto rounded-full px-1 py-0 leading-none text-muted-foreground hover:text-foreground focus-visible:ring-offset-0"
                 >
                   ×
-                </button>
+                </Button>
               </LabelBadge>
             </li>
           ))}
@@ -173,28 +175,28 @@ function LabelPicker({ taskId, labels, onAdded }: { taskId: string; labels: Labe
         <ul aria-label="Labels to add" className="max-h-60 overflow-y-auto">
           {suggestions.map((l) => (
             <li key={l.id}>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+              <Button
+                variant="ghost"
+                className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal"
                 onClick={() => void attach(l.id)}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: l.color }} aria-hidden="true" />
                 <span className="truncate">{l.name}</span>
-              </button>
+              </Button>
             </li>
           ))}
           {offerNew && (
             <li>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+              <Button
+                variant="ghost"
+                className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal [&_svg]:size-3.5"
                 onClick={() => void addTyped()}
               >
                 <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 truncate">
                   Make the label <span className="font-medium">&ldquo;{name}&rdquo;</span>
                 </span>
-              </button>
+              </Button>
             </li>
           )}
         </ul>

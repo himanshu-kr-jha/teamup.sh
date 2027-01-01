@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { Link } from 'react-router-dom';
 import { OctagonAlert } from 'lucide-react';
 import { RichText } from '@/shared/richText/RichText';
@@ -27,7 +28,7 @@ export function BlockerStrip({
     <section
       aria-label="Blocked on"
       data-testid="task-blocked-on"
-      className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 dark:border-red-900/60 dark:bg-red-950/30"
+      className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive-subtle px-3 py-2.5"
     >
       <OctagonAlert className={cn('mt-0.5 h-4 w-4 shrink-0', DANGER_TEXT)} aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1 text-sm">
@@ -60,13 +61,9 @@ export function BlockerStrip({
         )}
       </div>
       {mayChange && (
-        <button
-          type="button"
-          onClick={onChange}
-          className="h-7 shrink-0 rounded-md border border-red-200 bg-background/70 px-2.5 text-xs font-medium hover:bg-background dark:border-red-900/60"
-        >
+        <Button variant="outline" size="sm" onClick={onChange} className="h-7 shrink-0 border-destructive/30 bg-background/70 px-2.5 text-xs shadow-none hover:bg-background">
           {note ? 'Change' : 'Say why'}
-        </button>
+        </Button>
       )}
     </section>
   );
