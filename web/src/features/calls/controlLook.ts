@@ -42,3 +42,11 @@ export function tileFrameClass({ speaking, presenting }: { speaking: boolean; pr
 /** The name at the bottom left of a tile, on a chip of its own so it reads over any video. */
 export const NAME_CHIP =
   'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-caption font-medium text-foreground backdrop-blur-sm';
+
+/**
+ * The narrow half of a microphone or camera pill that opens the list of devices.
+ * LiveKit's menu button takes these over its own look. Under a finger (a tablet;
+ * a phone has it in More) it is a full 44 px wide.
+ */
+export const DEVICE_MENU_CLASS =
+  '!h-12 !w-8 coarse:!w-11 !min-w-0 !rounded-l-none !rounded-r-full !bg-transparent !p-0 !text-current shadow-none hover:!bg-foreground/10 focus-visible:!outline-none focus-visible:!ring-2 focus-visible:!ring-ring after:!hidden [&_svg]:size-4';

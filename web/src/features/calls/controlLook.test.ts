@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAME_CHIP, controlClass, tileFrameClass } from './controlLook';
+import { DEVICE_MENU_CLASS, NAME_CHIP, controlClass, tileFrameClass } from './controlLook';
 
 // Round one, ticket 09: one control bar under the call. Every button in it is
 // the same round shape, big enough for a finger, and its colour says its state
@@ -41,6 +41,14 @@ describe('a button in the call control bar', () => {
     for (const tone of ['normal', 'off', 'active', 'raised'] as const) {
       expect(controlClass(tone)).toMatch(/\bsize-12\b/);
     }
+  });
+});
+
+describe('the chevron for choosing a microphone or camera', () => {
+  it('is narrow under a mouse but a full 44 px wide under a finger, on a tablet too', () => {
+    expect(DEVICE_MENU_CLASS).toMatch(/!h-12\b/);
+    expect(DEVICE_MENU_CLASS).toMatch(/!w-8\b/);
+    expect(DEVICE_MENU_CLASS).toMatch(/coarse:!w-11\b/);
   });
 });
 

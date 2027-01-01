@@ -6,7 +6,7 @@ import { useToast } from '@teamup/ui/use-toast';
 import { Button } from '@teamup/ui/button';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { MoreItem, PhoneMoreControls } from './CallBar';
-import { controlClass, type ControlTone } from './controlLook';
+import { DEVICE_MENU_CLASS, controlClass, type ControlTone } from './controlLook';
 import { BackgroundPicker } from './BackgroundPicker';
 import { MicrophoneMenu } from './NoiseControls';
 import { useMeetingChatPanel } from './MeetingChat';
@@ -127,10 +127,6 @@ function OwnVoice() {
   return <SpeakingBars participant={localParticipant} speaking={speaking} muted={false} bare always size="md" className="-ml-1 h-5" />;
 }
 
-/** The narrow half of a pill that opens the list of devices. LiveKit's menu button takes these over its own look. */
-export const DEVICE_MENU_CLASS =
-  '!h-12 !w-8 !min-w-0 !rounded-l-none !rounded-r-full !bg-transparent !p-0 !text-current shadow-none hover:!bg-foreground/10 focus-visible:!outline-none focus-visible:!ring-2 focus-visible:!ring-ring after:!hidden [&_svg]:size-4';
-
 /**
  * A microphone or camera with the list of devices beside it, as one pill: the
  * toggle, then a narrow chevron. The pill takes the toggle's colour, so a camera
@@ -218,7 +214,8 @@ export function CallControls({ children, more }: { children?: ReactNode; more?: 
 }
 
 /** A device menu as a whole round button of its own, in the More sheet. */
-const SHEET_MENU_CLASS = `${DEVICE_MENU_CLASS} !size-12 !rounded-full !bg-secondary [&_svg]:!size-5`;
+// A whole circle there, so not the chevron's wider width under a finger.
+const SHEET_MENU_CLASS = `${DEVICE_MENU_CLASS.replace('coarse:!w-11 ', '')} !size-12 !rounded-full !bg-secondary [&_svg]:!size-5`;
 
 /** A phone, where the controls have one row: below Tailwind's sm. */
 const PHONE = '(max-width: 639px)';
