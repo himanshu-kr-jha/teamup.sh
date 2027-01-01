@@ -166,7 +166,7 @@ function Row({
         aria-current={active ? 'true' : undefined}
         onClick={() => onOpen(c.id)}
         className={cn(
-          'h-9 min-w-0 flex-1 justify-start gap-2.5 rounded-md px-2.5 text-small font-normal hover:bg-transparent hover:text-current focus-visible:ring-inset focus-visible:ring-offset-0',
+          'h-9 min-w-0 flex-1 justify-start gap-2.5 rounded-md px-2.5 text-small font-normal coarse:h-11 hover:bg-transparent hover:text-current focus-visible:ring-inset focus-visible:ring-offset-0',
           hideable && 'pr-1'
         )}
       >

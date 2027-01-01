@@ -76,7 +76,8 @@ for (const width of WIDTHS) {
       const s = await seed();
       const phone = width < 768;
       const sfx = `${width}-${theme}`;
-      const { page } = await as('owner', { width, height: phone ? 780 : 860, theme });
+      // A phone is a touch screen: no hover, and the message's actions in sight.
+      const { page } = await as('owner', { width, height: phone ? 780 : 860, theme, ...(phone ? { phone: 'android' as const } : {}) });
 
       await page.goto('/chat');
       await expect(page.getByRole('heading', { name: 'Chat', level: 1 })).toBeVisible();
@@ -109,6 +110,14 @@ for (const width of WIDTHS) {
       await page.goto(`/chat/${s.dm}`);
       await expect(page.getByText('Will do', { exact: false })).toBeVisible();
       await shot(page, `dm-${sfx}`, phone);
+      if (!phone) {
+        await page.locator('[data-message-id]', { hasText: 'Start without me' }).hover();
+        await shot(page, `dm-hover-${sfx}`, phone);
+      } else {
+        await page.locator('[data-message-id]', { hasText: 'Start without me' }).getByRole('button', { name: 'Message actions' }).click();
+        await shot(page, `dm-actions-${sfx}`, phone);
+        await page.keyboard.press('Escape');
+      }
 
       await page.goto(`/chat/${s.empty}`);
       await expect(page.getByText('No messages yet')).toBeVisible();
