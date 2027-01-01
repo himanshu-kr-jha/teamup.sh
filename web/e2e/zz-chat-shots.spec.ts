@@ -47,8 +47,9 @@ async function seed() {
     empty = (await owner.post('/channels', { type: 'group', name: 'quiet-corner' })).id as string;
   }
   const dm = (await owner.post('/channels/direct', { userId: idOf('alice') })).id as string;
-  const dmDay = (await owner.get(`/channels/${dm}/messages?unit=day`)) as { messages?: unknown[] };
-  if (!dmDay.messages?.length) {
+  // Other specs may have written in this conversation already: the shots need their own turns.
+  const dmDay = (await owner.get(`/channels/${dm}/messages?unit=day`)) as { messages?: { content?: string }[] };
+  if (!dmDay.messages?.some((m) => m.content?.startsWith('Will do'))) {
     await alice.post(`/channels/${dm}/messages`, { content: 'Are you joining the 4 o’clock?', tempId: `d-${Date.now()}` });
     await owner.post(`/channels/${dm}/messages`, { content: 'Yes, a few minutes late.', tempId: `d2-${Date.now()}` });
     await owner.post(`/channels/${dm}/messages`, { content: 'Start without me if I am not there by five past.', tempId: `d3-${Date.now()}` });
