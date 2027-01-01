@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useConnectionState, useLocalParticipant, useMediaDeviceSelect, useRoomContext } from '@livekit/components-react';
 import { ConnectionState, TrackEvent, type LocalAudioTrack } from 'livekit-client';
-import { Check } from 'lucide-react';
+import { Check, ChevronUp } from 'lucide-react';
+import { Button } from '@teamup/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -189,7 +190,7 @@ export function NoiseSwitch({ status, className }: { status: NoiseStatus; classN
  * The menu beside the microphone button in a call: which microphone, and noise
  * cancellation. LiveKit's own device menu has no room for anything else.
  */
-export function MicrophoneMenu({ label }: { label: string }) {
+export function MicrophoneMenu({ label, className, icon }: { label: string; className?: string; icon?: ReactNode }) {
   const room = useRoomContext();
   const track = useMicTrack();
   const status = useCallNoiseStatus();
@@ -206,13 +207,9 @@ export function MicrophoneMenu({ label }: { label: string }) {
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="lk-button lk-button-menu"
-          aria-label={label}
-          title={label}
-          data-noise-cancellation={status}
-        />
+        <Button type="button" variant="ghost" className={className} aria-label={label} title={label} data-noise-cancellation={status}>
+          {icon ?? <ChevronUp aria-hidden="true" />}
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-72 max-w-[calc(100vw-1rem)] p-1">
         <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">Microphone</DropdownMenuLabel>

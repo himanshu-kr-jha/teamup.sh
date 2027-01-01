@@ -14,6 +14,8 @@ import { useToast } from '@teamup/ui/use-toast';
 import { PERMS, can } from '@/shared/permissions';
 import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
+import { Button } from '@teamup/ui/button';
+import { controlClass } from './controlLook';
 import {
   LOOKS,
   applyCameraEffects,
@@ -215,9 +217,10 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={!supported}>
-        <button
+        <Button
           type="button"
-          className={variant === 'call' ? 'lk-button' : previewButtonClass(on)}
+          variant={variant === 'call' ? 'secondary' : 'ghost'}
+          className={variant === 'call' ? controlClass(on ? 'active' : 'normal') : previewButtonClass(on)}
           aria-label={label}
           title={label}
           aria-pressed={on}
@@ -225,7 +228,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
           data-testid="background-effects"
         >
           {busy ? <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
-        </button>
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side="top"

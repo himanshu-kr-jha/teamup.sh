@@ -28,7 +28,8 @@ import { guestApi, type GuestMeeting } from "@/shared/api/client";
 import { apiErrorMessage } from "@/shared/api/errors";
 import { BlockedAudioPrompt, liveKitURL, useToastsAbove } from "./ActiveCallProvider";
 import { CallStage } from "./CallStage";
-import { HandsProvider } from "./Hands";
+import { HandsInBar, HandsProvider } from "./Hands";
+import { CallBar } from "./CallBar";
 import { CallControls, CallShortcuts, ShareUnavailableNote } from "./CallControls";
 import { ShortcutsProvider } from "@/shared/shortcuts/ShortcutsProvider";
 import {
@@ -399,7 +400,7 @@ function GuestRoom({
         else onLeft("lost");
       }}
       onError={(err) => setProblem(err.message)}
-      className="flex h-viewport flex-col bg-background text-foreground"
+      className="dark flex h-viewport flex-col bg-background text-foreground"
     >
       <LowConnectionProvider
         storageKey={`guest.${joined.link}`}
@@ -449,10 +450,12 @@ function GuestRoom({
               <CallStage callId="" compact={false} asGuest />
             </StageWithChat>
           </div>
-          <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 border-t border-border p-2 sm:p-3">
-            <CallControls>
-              <MeetingChatButton />
-            </CallControls>
+          <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5 sm:pb-4">
+            <CallBar status={<HandsInBar />}>
+              <CallControls>
+                <MeetingChatButton />
+              </CallControls>
+            </CallBar>
             <ShareUnavailableNote />
           </div>
         </HandsProvider>

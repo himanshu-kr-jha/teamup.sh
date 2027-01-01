@@ -38,6 +38,7 @@ import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
 import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { controlClass } from './controlLook';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import {
   MAX_CHAT_MESSAGE,
@@ -276,16 +277,17 @@ export function MeetingChatButton() {
   const { open, setOpen, unread } = chat;
   const label = open ? 'Close the chat' : unread ? `Open the chat, ${unread} new` : 'Open the chat';
   return (
-    <button
+    <Button
       type="button"
-      className="lk-button relative"
+      variant="secondary"
+      className={controlClass(open ? 'active' : 'normal')}
       aria-label={label}
       aria-pressed={open}
       {...shortcutHint('call.chat', open ? 'Close the chat' : 'Chat with everyone')}
       onClick={() => setOpen(!open)}
       data-testid="meeting-chat-button"
     >
-      <MessageSquareText className="h-5 w-5" aria-hidden="true" />
+      <MessageSquareText aria-hidden="true" />
       {unread > 0 && !open && (
         <span
           className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold leading-none text-primary-foreground"
@@ -295,7 +297,7 @@ export function MeetingChatButton() {
           {countLabel(unread)}
         </span>
       )}
-    </button>
+    </Button>
   );
 }
 
