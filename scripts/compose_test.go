@@ -355,3 +355,31 @@ func TestAnEmptyFilesKeyReachesTheAppEmpty(t *testing.T) {
 		}
 	}
 }
+
+// Web push. Production signed every push with the built-in subject because
+// compose passed no TEAMUP_VAPID_* at all, and Apple refused it. The subject
+// and keys now reach the app from .env, each optional: an empty one means the
+// app's own choice (the subject from TEAMUP_BASE_URL, the wizard's keys), so a
+// .env with none of these lines changes nothing.
+func TestWebPushSettingsReachTheAppAndAreOptional(t *testing.T) {
+	c, _ := readCompose(t, "../docker-compose.prod.yml")
+	e := env(c.Services["teamup"])
+	for name, want := range map[string]string{
+		"TEAMUP_VAPID_SUBJECT":     "${VAPID_SUBJECT:-}",
+		"TEAMUP_VAPID_PUBLIC_KEY":  "${VAPID_PUBLIC_KEY:-}",
+		"TEAMUP_VAPID_PRIVATE_KEY": "${VAPID_PRIVATE_KEY:-}",
+	} {
+		if e[name] != want {
+			t.Errorf("%s = %q, want %q", name, e[name], want)
+		}
+	}
+	for _, doc := range []string{"../.env.example", "../docs/DEPLOYMENT.md"} {
+		raw, err := os.ReadFile(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "VAPID_SUBJECT") {
+			t.Errorf("%s does not say how to set the web push subject", doc)
+		}
+	}
+}

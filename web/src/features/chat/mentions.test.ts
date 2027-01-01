@@ -23,6 +23,18 @@ describe('mentions', () => {
     );
   });
 
+  it('takes a full name written after the @ as one mention, so the surname is not shown twice', () => {
+    // Written by hand, "@Alice Archer" was cut after "@Alice", drawn as
+    // "@Alice Archer", and then followed by the "Archer" that was left over.
+    const show = (text: string) =>
+      splitMentions(text, people).map((p) => ('person' in p ? `[${p.person.name}]` : p.text)).join('');
+    expect(show('@Alice Archer can we ship it?')).toBe('[Alice Archer] can we ship it?');
+    expect(show('ask @alice archer.')).toBe('ask [Alice Archer].');
+    // What the picker writes is unchanged, and a different word after the handle stays text.
+    expect(show('@alice Archers win')).toBe('[Alice Archer] Archers win');
+    expect(show('@alice can you look')).toBe('[Alice Archer] can you look');
+  });
+
   it('finds the @-word being typed', () => {
     expect(mentionQuery('hello @al', 9)).toEqual({ query: 'al', start: 6 });
     expect(mentionQuery('@', 1)).toEqual({ query: '', start: 0 });

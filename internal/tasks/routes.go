@@ -2,8 +2,11 @@ package tasks
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +30,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	h := NewHandler(service)
 
 	rg.GET("/tasks", h.ListTasks)
+	rg.GET("/tasks/find", h.FindTasks)
 	rg.GET("/tasks/managed-teams", h.ManagedTeams)
 	rg.GET("/tasks/assignable-users", h.AssignableUsers)
 	rg.GET("/tasks/dashboard", h.Dashboard)
@@ -55,6 +59,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/scrums/order/tasks/:personId", h.SetScrumTaskOrder)
 	rg.GET("/scrums/:id", h.GetScrum)
 	registerProjectRoutes(rg, h)
+	registerViewRoutes(rg, h)
 }
 
 type caller struct {
@@ -115,7 +120,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	if !ok {
 		return
 	}
-	projectID, ok := optionalQueryUUID(c, "projectId")
+	projects, ok := readProjectFilter(c, h.service, cl.OrgID)
 	if !ok {
 		return
 	}
@@ -130,7 +135,7 @@ func (h *Handler) ListTasks(c *gin.Context) {
 	filters := Filters{
 		Status:     c.Query("status"),
 		AssigneeID: assigneeID,
-		ProjectID:  projectID,
+		Projects:   projects,
 		LabelID:    labelID,
 		Search:     c.Query("search"),
 		TeamID:     teamID,
@@ -163,12 +168,141 @@ func (h *Handler) ListTasks(c *gin.Context) {
 		return
 	}
 
+	if !readListFilters(c, &filters) {
+		return
+	}
+
+	// limit asks for the board: that many tasks of each status, with every
+	// status's total. Without it the answer is what it always was, every task
+	// up to the cap, for the scripts and API keys that read it that way.
+	page, paged, ok := readBoardPage(c)
+	if !ok {
+		return
+	}
+	if paged {
+		board, err := h.service.ListBoard(c.Request.Context(), cl.OrgID, filters, page)
+		if err != nil {
+			httpx.Error(c, err, "failed to list tasks")
+			return
+		}
+		c.JSON(http.StatusOK, board)
+		return
+	}
+
 	tasks, err := h.service.ListTasks(c.Request.Context(), cl.OrgID, filters)
 	if err != nil {
 		httpx.Error(c, err, "failed to list tasks")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"tasks": tasks})
+}
+
+// readListFilters reads the board's own filters, answering 400 for one it
+// cannot read rather than quietly listing more than was asked for.
+func readListFilters(c *gin.Context, f *Filters) bool {
+	switch c.Query("updated") {
+	case "":
+	case "1", "true":
+		// Only what the caller has unread news about: whose news is always the
+		// caller's own, never somebody named in the request.
+		f.Updated = true
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid updated"})
+		return false
+	}
+	switch sort := c.Query("sort"); sort {
+	case "", SortManual:
+	case SortPriority, SortDue, SortUpdated, SortCreated:
+		f.Sort = sort
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid sort"})
+		return false
+	}
+	if p := c.Query("priority"); p != "" {
+		if !allowedPriorities[p] {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid priority"})
+			return false
+		}
+		f.Priority = p
+	}
+	switch due := c.Query("due"); due {
+	case "":
+	case DueOverdue, DueNone:
+		f.Due = due
+	case DueWeek:
+		// The end of the caller's week is in their time zone, which only their
+		// browser knows, so it says when that is.
+		by, err := time.Parse(time.RFC3339, c.Query("dueBy"))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "due=week needs dueBy, an RFC 3339 time"})
+			return false
+		}
+		f.Due, f.DueBy = due, by
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid due"})
+		return false
+	}
+	return true
+}
+
+// readBoardPage reads limit, limit.<status> and include. paged is false when
+// none of them was given.
+func readBoardPage(c *gin.Context) (page BoardPage, paged bool, ok bool) {
+	bad := func(msg string) (BoardPage, bool, bool) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return BoardPage{}, false, false
+	}
+	size := func(v string) (int, bool) {
+		n, err := strconv.Atoi(v)
+		return n, err == nil && n >= 1 && n <= MaxBoardPage
+	}
+	query := c.Request.URL.Query()
+	raw, limited := query["limit"]
+	for key, values := range query {
+		status, isFor := strings.CutPrefix(key, "limit.")
+		if !isFor {
+			continue
+		}
+		if !limited {
+			return bad("limit." + status + " needs limit")
+		}
+		if !slices.Contains(boardStatuses, status) {
+			return bad("invalid " + key)
+		}
+		n, good := size(values[0])
+		if !good {
+			return bad(fmt.Sprintf("%s must be from 1 to %d", key, MaxBoardPage))
+		}
+		if page.For == nil {
+			page.For = map[string]int{}
+		}
+		page.For[status] = n
+	}
+	if include := c.Query("include"); include != "" {
+		if !limited {
+			return bad("include needs limit")
+		}
+		ids := strings.Split(include, ",")
+		if len(ids) > MaxBoardIncluded {
+			return bad(fmt.Sprintf("include at most %d tasks", MaxBoardIncluded))
+		}
+		for _, id := range ids {
+			parsed, err := uuid.Parse(strings.TrimSpace(id))
+			if err != nil {
+				return bad("invalid include")
+			}
+			page.Include = append(page.Include, parsed)
+		}
+	}
+	if !limited {
+		return BoardPage{}, false, true
+	}
+	n, good := size(raw[0])
+	if !good {
+		return bad(fmt.Sprintf("limit must be from 1 to %d", MaxBoardPage))
+	}
+	page.PerStatus = n
+	return page, true, true
 }
 
 // ManagedTeams answers with the teams the caller runs and who is on them, so

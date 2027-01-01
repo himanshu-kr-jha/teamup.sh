@@ -705,6 +705,11 @@ Call recording with the role has not been verified.
 LiveKit Egress uploads recordings with the key the app hands it, and with an empty one it is left to find credentials of its own, which has not been tested.
 Keep a key on a server that records; recording is off unless `TEAMUP_RECORDING_ENABLED` is set.
 
+## Monitoring
+
+Logs, metrics, health and alerts for every company's server, sent to one self-hosted OpenObserve, are ready to switch on and off by default.
+[MONITORING.md](MONITORING.md) has the day-one steps.
+
 ## Security checklist
 
 Each item here is true of this code, and most were checked against the running stack.
@@ -716,6 +721,7 @@ Each item here is true of this code, and most were checked against the running s
       It is served on its own address, `TEAMUP_METRICS_ADDR`, which is `127.0.0.1:9091` inside the container and so reachable by nobody.
       The shipped `nginx.conf` also answers 404 for `/metrics` and for the readiness endpoints, which name internal hosts and the version, and the app's own port is not published.
       To scrape it, run Prometheus on the compose network, set `TEAMUP_METRICS_ADDR=0.0.0.0:9091` for the `teamup` service, and use `http://teamup:9091/metrics`.
+      The monitoring kit ([MONITORING.md](MONITORING.md)) does exactly that when `TEAMUP_MONITOR_URL` is set, with no port published.
 - [ ] **Use password sign-in.**
       Sign-in through Google, Microsoft or a custom provider was removed until single sign-on is rebuilt, so there is nothing to configure and the login page offers passwords only.
 - [ ] **Know how login is rate limited.**
@@ -1171,6 +1177,27 @@ TeamUp never moves mail between buckets: once mailboxes hold mail, the bucket st
 The engine is pinned by tag and digest.
 It moves to a new minor version only in a monthly pull request that runs the whole mail suite against it, never by hand on the server (owner decision 4).
 
+### Web push
+
+Phones and closed browsers are reached through their vendor's push service (Apple, Google's FCM, Mozilla, Microsoft), and every push is signed with a key pair and a contact address, the subject.
+The setup wizard generates the key pair and stores it with the organization, so a normal install needs no push settings at all.
+
+The subject is `https://TEAMUP_DOMAIN` unless `.env` says otherwise.
+To give the push services an email address instead, add `VAPID_SUBJECT=mailto:someone@your-domain` to `.env` and run `docker compose up -d`.
+Apple's push service refuses a push whose subject is not a real address, so the server will not start in production with a subject on `.local`, `localhost`, `.test`, `.invalid` or an `example.com` domain, or one that is neither `mailto:` nor `https://`.
+Earlier versions signed every push as `mailto:admin@teamup.local`, sent as `mailto:mailto:admin@teamup.local`, and Apple refused all of them.
+iPhones and Macs that had turned push on start receiving it once the server is upgraded, with nothing to do on the device, because their subscription depends on the key and not on the subject.
+The server logs the subject it uses once at start-up, as `vapid_subject`.
+
+`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env` are used only when the wizard stored no keys; the stored keys win.
+Do not change the keys of a server people already use: every existing subscription was made for the old public key, and the push services refuse it signed with another.
+Each browser notices the new key the next time TeamUp opens, and subscribes again by itself.
+
+A refusal is logged as `push refused by the push service`, with the status, the push host, the start of the device's address and the push service's own `reason`.
+A `404` or `410` means the device unsubscribed, and its subscription is removed at once.
+A `403` from FCM or Mozilla on a device that never gets through, while other devices on the same push service do, means the subscription was made with an earlier key; after three in a row it is removed.
+Apple's `BadJwtToken` is about what the server signed, usually the subject, and never removes a subscription.
+
 ### Trying it on a local network
 
 For a phone or a second laptop on your own network, you do not need any of this.
@@ -1344,4 +1371,5 @@ These are all things that were hit while testing this guide, except the last thr
 | "Login failed" for everybody, from one office | The login burst of 50 has been used up from one address, or nginx sees everybody as one address. See the [checklist](#security-checklist). It refills at one attempt every 6 seconds. |
 | Sign-in returns to the login page | The session cookie was discarded, because the site is on plain HTTP. |
 | A call connects but nobody hears anything | UDP 7882 is not open, or LiveKit advertises an address nobody can reach. `docker compose logs livekit \| grep -i nodeIP` shows what it settled on. |
+| No push reaches iPhones, and the log says `push refused` with `BadJwtToken` | The subject is one Apple refuses. See [Web push](#web-push). |
 | Nothing arrives without a refresh | The WebSocket is not connecting. Check that a proxy in front of nginx, if any, passes `Upgrade` and `Connection` on `/ws`. |

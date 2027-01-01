@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { channelsApi } from '@/shared/api/client';
+import { isHidden } from './hidden';
 
 /**
  * How many conversations have something you have not read: the number on the
@@ -9,8 +10,10 @@ import { channelsApi } from '@/shared/api/client';
  * The same query as the chat page's channel list, so the two never disagree,
  * and ChatNotifications keeps it moving from wherever you are.
  */
-export function unreadChatCount(channels: Array<{ unreadCount?: number }> | undefined): number {
-  return (channels ?? []).filter((c) => (c.unreadCount ?? 0) > 0).length;
+export function unreadChatCount(channels: Array<{ unreadCount?: number; hidden?: boolean }> | undefined): number {
+  // A conversation somebody hid is out of sight, so it raises no number they
+  // cannot find; it comes back, badge and all, when something new arrives.
+  return (channels ?? []).filter((c) => (c.unreadCount ?? 0) > 0 && !isHidden(c)).length;
 }
 
 export function useUnreadChatCount(): number {
@@ -18,7 +21,7 @@ export function useUnreadChatCount(): number {
     queryKey: ['channels'],
     queryFn: () => channelsApi.list(),
   });
-  return unreadChatCount(data?.data as Array<{ unreadCount?: number }> | undefined);
+  return unreadChatCount(data?.data as Array<{ unreadCount?: number; hidden?: boolean }> | undefined);
 }
 
 /** "9+" past nine, as the badges on each conversation already say. */

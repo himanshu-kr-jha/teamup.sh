@@ -199,6 +199,18 @@ func (c Config) Validate() error {
 		}
 	}
 
+	// A base URL that is not https is refused above, and the subject it would
+	// have given is no news on top of that.
+	if production && c.vapidSubjectSource() != "development default" {
+		if err := checkVAPIDSubject(c.VAPIDSubjectInUse(), strings.TrimSpace(c.VAPIDSubject) != ""); err != nil {
+			if strings.TrimSpace(c.VAPIDSubject) == "" {
+				report("TEAMUP_VAPID_SUBJECT is not set, so web push would sign as %q, taken from TEAMUP_BASE_URL, and %v; set TEAMUP_VAPID_SUBJECT to mailto:someone@your-domain", c.VAPIDSubjectInUse(), err)
+			} else {
+				report("TEAMUP_VAPID_SUBJECT %q %v; use mailto:someone@your-domain or your https:// address, or leave it empty to use TEAMUP_BASE_URL", c.VAPIDSubject, err)
+			}
+		}
+	}
+
 	if c.InsecureCookies && c.Environment == "production" {
 		problems = append(problems,
 			"TEAMUP_INSECURE_COOKIES=true drops the Secure flag from session cookies, which sends them in the clear; it cannot be used with TEAMUP_ENV=production")
@@ -333,4 +345,86 @@ func (c *Config) MilterCheckAddr() string {
 		return c.ClamavMilterCheck
 	}
 	return c.ClamavMilter
+}
+
+// devVAPIDSubject is the subject when there is no https address to use, as on
+// a developer's http://localhost. Apple's push service refuses it, which only
+// matters to somebody testing on an iPhone; they can set TEAMUP_VAPID_SUBJECT.
+const devVAPIDSubject = "mailto:admin@teamup.local"
+
+// VAPIDSubjectInUse is the contact every web push is signed with: the one set,
+// or else the origin people reach TeamUp at. Push services want a way to reach
+// whoever is sending, and Apple's refuses a push whose subject is not a real
+// mailto: or https:// address. Production signed every push as
+// mailto:admin@teamup.local for want of one, and no iPhone ever got a push.
+func (c Config) VAPIDSubjectInUse() string {
+	if subject := strings.TrimSpace(c.VAPIDSubject); subject != "" {
+		return subject
+	}
+	u, err := url.Parse(strings.TrimSpace(c.BaseURL))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return devVAPIDSubject
+	}
+	return "https://" + u.Host
+}
+
+func (c Config) vapidSubjectSource() string {
+	if strings.TrimSpace(c.VAPIDSubject) != "" {
+		return "TEAMUP_VAPID_SUBJECT"
+	}
+	if c.VAPIDSubjectInUse() == devVAPIDSubject {
+		return "development default"
+	}
+	return "TEAMUP_BASE_URL"
+}
+
+// checkVAPIDSubject requires a subject a push service will take: mailto: with
+// an address on a real domain, or an https:// URL on a real host. Names that
+// never resolve on the internet (.local, localhost, .test, .invalid) and
+// loopback addresses are refused. The documentation domains example.com, .org
+// and .net are refused only in a subject somebody wrote: one derived from
+// TEAMUP_BASE_URL is the address the server is already reached at.
+func checkVAPIDSubject(subject string, written bool) error {
+	var host string
+	switch {
+	case strings.HasPrefix(subject, "mailto:"):
+		address := strings.TrimPrefix(subject, "mailto:")
+		local, domain, ok := strings.Cut(address, "@")
+		if !ok || local == "" || domain == "" || strings.ContainsAny(address, " /?") {
+			return fmt.Errorf("is not mailto: followed by an email address")
+		}
+		host = domain
+	case strings.HasPrefix(subject, "https://"):
+		u, err := url.Parse(subject)
+		if err != nil || u.Hostname() == "" {
+			return fmt.Errorf("is not an https URL with a host")
+		}
+		host = u.Hostname()
+	default:
+		return fmt.Errorf("must start with mailto: or https://")
+	}
+
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsUnspecified() {
+			return fmt.Errorf("names this machine, which no push service can reach anybody at")
+		}
+		return nil
+	}
+	if !strings.Contains(host, ".") {
+		return fmt.Errorf("has no real domain (%q), which Apple's push service refuses", host)
+	}
+	for _, private := range []string{"local", "localhost", "test", "invalid"} {
+		if host == private || strings.HasSuffix(host, "."+private) {
+			return fmt.Errorf("is on %q, a name that does not exist outside a private network, which Apple's push service refuses", host)
+		}
+	}
+	if written {
+		for _, placeholder := range []string{"example.com", "example.org", "example.net"} {
+			if host == placeholder || strings.HasSuffix(host, "."+placeholder) {
+				return fmt.Errorf("is on %s, a placeholder domain nobody can be reached at", placeholder)
+			}
+		}
+	}
+	return nil
 }

@@ -7,7 +7,8 @@ import { createTaskInUi, expect, localDay, openTasks, signIn, tabNames, test, ti
 // order (one worker). A failure does not stop the ones after it: each says what
 // it needs from the earlier ones in its name.
 
-const SIX_TABS = ['Overview', 'By person', 'Scrum', 'History', 'Contribution', 'Board'];
+// The reports. The board has its own page since the owner's choice D (29 December 2026).
+const FIVE_TABS = ['Overview', 'By person', 'Scrum', 'History', 'Contribution'];
 
 /** One person's row in the scrum table (live or saved). */
 const scrumCard = (page: Page, name: string): Locator =>
@@ -26,12 +27,13 @@ async function pickOption(page: Page, trigger: Locator, option: string) {
 }
 
 test.describe('1. employee sees only their own work', () => {
-  test('Alice: two tabs, her tasks, nobody else', async ({ as }) => {
+  test('Alice: Overview alone, her tasks, nobody else', async ({ as }) => {
     const { page } = await as('alice');
     await openTasks(page, '?tab=overview');
 
-    await expect(tabNames(page)).toHaveText(['Overview', 'Board']);
-    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    // One report, so no row of tabs: just its page.
+    await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Reports' })).toHaveCount(0);
 
     // Seeded for Alice: two todo, one in progress, one blocked.
     await expect(page.getByRole('link', { name: TASKS.aliceSpec })).toBeVisible();
@@ -49,15 +51,16 @@ test.describe('1. employee sees only their own work', () => {
     await expect(page.getByLabel('Filter by team')).toHaveCount(0);
   });
 
-  test('Alice: a deep link to the scrum tab falls back to the Board', async ({ as }) => {
+  test('Alice: a deep link to the scrum tab falls back to Overview', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/tasks?tab=scrum');
-    await expect(tabNames(page)).toHaveText(['Overview', 'Board']);
-    await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page).toHaveURL(/\/tasks\/reports\?tab=scrum/);
+    await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete scrum' })).toHaveCount(0);
     for (const tab of ['person', 'history', 'contribution']) {
       await page.goto(`/tasks?tab=${tab}`);
-      await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('tablist', { name: 'Reports' })).toHaveCount(0);
     }
   });
 
@@ -101,7 +104,7 @@ test.describe('2. manager sees the people on their teams', () => {
   test('Mia: six tabs; Alice, Ann and Pat but not Sam', async ({ as }) => {
     const { page } = await as('mia');
     await openTasks(page, '?tab=overview');
-    await expect(tabNames(page)).toHaveText(SIX_TABS);
+    await expect(tabNames(page)).toHaveText(FIVE_TABS);
 
     await expect(overviewRow(page, 'Alice Archer')).toBeVisible();
     await expect(overviewRow(page, 'Ann Idle')).toBeVisible();
@@ -222,7 +225,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     expect((await saved).ok()).toBe(true);
 
     await openTasks(alice.page, '?tab=overview');
-    await expect(alice.page.getByRole('heading', { name: /^Completed/ })).toBeVisible();
+    await expect(alice.page.getByRole('heading', { name: /^Done/ })).toBeVisible();
     expect((await tileCounts(alice.page)).completed).toBe(1);
     // An employee's completed work is the last 7 days, whatever scrums exist.
     await expect(alice.page.getByText(/last 7 days/i).first()).toBeVisible();
@@ -328,7 +331,7 @@ test.describe('5b. contribution', () => {
     const { page } = await as('mia');
     await openTasks(page, '?tab=contribution');
     const row = page.getByRole('row', { name: /^Alice Archer/ });
-    // Completed, Involved, Added to, Open. One finished; she is also involved in everything that was live.
+    // Done, Involved, Added to, Open. One finished; she is also involved in everything that was live.
     await expect(row.getByRole('cell').nth(1)).toHaveText('1');
     const involved = Number(await row.getByRole('cell').nth(2).innerText());
     const open = Number(await row.getByRole('cell').nth(4).innerText());
@@ -338,7 +341,7 @@ test.describe('5b. contribution', () => {
 
     await row.getByRole('button', { name: 'Alice Archer' }).click();
     const dialog = page.getByRole('dialog');
-    const completed = dialog.locator('section', { has: page.getByRole('heading', { name: /^Completed/ }) });
+    const completed = dialog.locator('section', { has: page.getByRole('heading', { name: /^Done/ }) });
     await expect(completed).toContainText(TASKS.aliceReport);
     await expect(completed.getByRole('heading')).toContainText('1');
     await page.keyboard.press('Escape');
@@ -366,7 +369,7 @@ test.describe('6. owner sees the whole organization', () => {
   test('org view with the team filter', async ({ as }) => {
     const { page } = await as('owner');
     await openTasks(page, '?tab=overview');
-    await expect(tabNames(page)).toHaveText(SIX_TABS);
+    await expect(tabNames(page)).toHaveText(FIVE_TABS);
     for (const name of ['Alice Archer', 'Ann Idle', 'Pat Platform', 'Sam Sales']) {
       await expect(overviewRow(page, name)).toBeVisible();
     }
@@ -421,27 +424,27 @@ test.describe('7. board', () => {
   test('a Blocked task is in the Blocked column; list and board states work', async ({ as }) => {
     const { page } = await as('alice');
     await openTasks(page, '?tab=board');
-    const blockedColumn = page.locator('div.w-72', { has: page.getByText(/^Blocked\s*\d*$/) });
+    const blockedColumn = page.getByRole('region', { name: 'Blocked' });
     await expect(blockedColumn).toContainText(TASKS.aliceBlocked);
     await expect(blockedColumn.locator('span.tabular-nums').first()).toHaveText('1');
-    const columnTitles = page.locator('div.w-72 > div:first-child');
-    await expect(columnTitles).toHaveText([/To Do/, /In Progress/, /In Review/, /Blocked/, /Done/]);
+    const columns = page.locator('[data-board-column]');
+    await expect(columns).toHaveText([/To Do/, /In Progress/, /In Review/, /Blocked/, /Done/]);
 
-    const layout = page.getByRole('group', { name: 'Layout' });
-    const board = layout.getByRole('button', { name: 'board' });
-    const list = layout.getByRole('button', { name: 'list' });
-    await expect(board).toHaveAttribute('aria-pressed', 'true');
-    await expect(list).toHaveAttribute('aria-pressed', 'false');
+    const layout = page.getByRole('radiogroup', { name: 'Layout' });
+    const board = layout.getByRole('radio', { name: 'board' });
+    const list = layout.getByRole('radio', { name: 'list' });
+    await expect(board).toHaveAttribute('aria-checked', 'true');
+    await expect(list).toHaveAttribute('aria-checked', 'false');
 
     await list.click();
-    await expect(list).toHaveAttribute('aria-pressed', 'true');
-    await expect(board).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('div.w-72')).toHaveCount(0);
+    await expect(list).toHaveAttribute('aria-checked', 'true');
+    await expect(board).toHaveAttribute('aria-checked', 'false');
+    await expect(columns).toHaveCount(0);
     await expect(page.getByRole('link', { name: TASKS.aliceBlocked })).toBeVisible();
 
     await board.click();
-    await expect(board).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('div.w-72')).toHaveCount(5);
+    await expect(board).toHaveAttribute('aria-checked', 'true');
+    await expect(columns).toHaveCount(5);
   });
 
   test('the phone board has a Blocked pill', async ({ as }) => {
@@ -575,7 +578,7 @@ test.describe('8. audit items that never met a real browser', () => {
     // Mia is not told when somebody else's task is created, so only focus can show it to her.
     const mia = await as('mia');
     await openTasks(mia.page, '?tab=board');
-    await mia.page.getByRole('tab', { name: 'Team tasks' }).click();
+    await mia.page.getByRole('tab', { name: /^My team/ }).click();
     await expect(mia.page.getByRole('link', { name: TASKS.patPipeline })).toBeVisible();
 
     const title = `Pat board focus ${Date.now()}`;
@@ -591,7 +594,8 @@ test.describe('8. audit items that never met a real browser', () => {
     await expect(mia.page.getByRole('link', { name: title })).toBeVisible({ timeout: 5_000 });
 
     // The overview too.
-    await mia.page.getByRole('tab', { name: 'Overview' }).click();
+    await mia.page.getByRole('link', { name: 'Reports' }).click();
+    await expect(mia.page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     const before = (await tileCounts(mia.page)).ongoing;
     const owner2 = await apiAs('owner');
     await owner2.post('/tasks', { title: `${title} again`, assigneeId: readState().ids.pat, status: 'in_progress' });
@@ -769,6 +773,7 @@ test.describe('53. a due date can be changed and removed', () => {
     await expect(picker).toHaveValue(localDay(2));
     await picker.fill(localDay(5));
     await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
+    await page.getByRole('tab', { name: /^History/ }).click();
     await expect(page.getByText(/changed the due date/)).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('due-date')).toHaveText(dayText(localDay(5)));
@@ -780,7 +785,11 @@ test.describe('53. a due date can be changed and removed', () => {
 
     await page.getByRole('button', { name: 'Remove due date' }).click();
     await expect(page.getByTestId('due-date')).toHaveCount(0);
-    await expect(page.getByText(/removed the due date/)).toBeVisible();
+    // Alice's run of date changes is one line in History, opened to each.
+    await page.getByRole('tab', { name: /^History/ }).click();
+    const run = page.getByTestId('history-entry').filter({ hasText: /changed the due date/ }).last();
+    await run.getByRole('button', { name: /changes$/ }).click();
+    await expect(run.getByText(/removed the due date/)).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('due-date')).toHaveCount(0);
     await expect(page.getByLabel('Set due date')).toHaveValue('');
@@ -841,26 +850,27 @@ test.describe('polish. the tab strip on a phone', () => {
   test('says there is more, and every tab can be reached', async ({ as }) => {
     const { page } = await as('mia', { width: 375, height: 812 });
     await openTasks(page, '?tab=overview');
-    await expect(tabNames(page)).toHaveText(SIX_TABS);
+    await expect(tabNames(page)).toHaveText(FIVE_TABS);
     await expect(fade(page, 'right')).toBeVisible();
     await expect(fade(page, 'left')).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'Board' })).not.toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('tab', { name: 'Contribution' })).not.toBeInViewport({ ratio: 1 });
     expect(await pageScrollsSideways(page)).toBe(false);
 
-    await page.getByRole('tab', { name: 'Board' }).click();
-    await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('tab', { name: 'Board' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('tab', { name: 'Contribution' }).click();
+    await expect(page.getByRole('tab', { name: 'Contribution' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'Contribution' })).toBeInViewport({ ratio: 1 });
     await expect(fade(page, 'right')).toHaveCount(0);
     await expect(fade(page, 'left')).toBeVisible();
     expect(await pageScrollsSideways(page)).toBe(false);
   });
 
-  test('a deep link to a tab in the middle brings it into view with both sides marked', async ({ as }) => {
+  test('a deep link to a tab out of sight brings it into view, with the tab before it, and marks what is hidden', async ({ as }) => {
     const { page } = await as('mia', { width: 375, height: 812 });
     await openTasks(page, '?tab=history');
     await expect(page.getByRole('tab', { name: 'History' })).toBeInViewport({ ratio: 1 });
-    await expect(fade(page, 'right')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Scrum' })).toBeInViewport({ ratio: 1 });
     await expect(fade(page, 'left')).toBeVisible();
+    expect(await pageScrollsSideways(page)).toBe(false);
   });
 
   test('nothing is drawn on a screen where all the tabs fit', async ({ as }) => {

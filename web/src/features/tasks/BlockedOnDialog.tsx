@@ -4,10 +4,12 @@ import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions, type SelectOption } from '@/shared/components/SearchSelect';
 import { Label } from '@/shared/components/ui/label';
 import { Textarea } from '@/shared/components/ui/textarea';
-import { orgApi, tasksApi } from '@/shared/api/client';
+import { orgApi } from '@/shared/api/client';
+import { asksServer, SERVER_MIN_LETTERS, SERVER_PAUSE_MS, taskSearch } from '@/features/search/find';
 import type { BlockedOn, BlockedOnInput } from '@/shared/types/dashboard';
 import { cn } from '@/shared/utils/cn';
 import { DANGER_TEXT } from './dueDate';
+import { useDebounced } from '@/shared/hooks/useDebounced';
 
 /** The server keeps up to this many characters of a note. */
 export const BLOCKED_NOTE_MAX = 1000;
@@ -55,26 +57,32 @@ export function BlockedOnDialog({
   );
   const personOptions = usePersonOptions(people, { extra: [{ value: NOBODY, label: 'Nobody in particular' }] });
 
-  const { data: tasks } = useQuery({
-    queryKey: ['tasks', 'blocked-on-choices'],
-    queryFn: () => tasksApi.list(),
-    enabled: open,
-    staleTime: 30_000,
-  });
+  // The server finds the tasks that match what is typed, with the light
+  // search the top bar uses (GET /tasks/find), never the board's query: from
+  // three letters, once typing pauses, a request for words since replaced
+  // cancelled, and an answer kept for a moment so going back asks nothing.
+  // Before that there is nothing to show but how to find one.
+  const [taskQuery, setTaskQuery] = useState('');
+  const taskTerm = useDebounced(taskQuery.trim(), SERVER_PAUSE_MS);
+  const { data: tasks, isFetching: findingTasks } = useQuery({ ...taskSearch(taskTerm), enabled: open && asksServer(taskTerm) });
+  const typedEnough = asksServer(taskQuery);
   const taskOptions: SelectOption[] = useMemo(() => {
-    const open = ((tasks?.data ?? []) as Array<{ id: string; title: string; key?: string; status: string }>).filter(
-      (t) => t.id !== taskId && t.status !== 'done'
-    );
-    return [
-      { key: 'none', value: NOBODY, label: 'No task', facts: { primary: ['No task'] } },
-      ...open.map((t) => ({
-        key: t.id,
-        value: t.id,
-        label: t.key ? `${t.key} ${t.title}` : t.title,
-        facts: { primary: [t.title, t.key] },
-      })),
-    ];
-  }, [tasks, taskId]);
+    const found = (typedEnough ? (tasks?.data ?? []) : []).filter((t) => t.id !== taskId && t.status !== 'done');
+    const option = (t: { id: string; title: string; key?: string }): SelectOption => ({
+      key: t.id,
+      value: t.id,
+      label: t.key ? `${t.key} ${t.title}` : t.title,
+      facts: { primary: [t.title, t.key] },
+    });
+    // The task it waits for now stays to be seen, ticked, whatever is typed.
+    const chosen = current?.task && current.task.id === waitTaskId && !found.some((t) => t.id === waitTaskId) ? [option(current.task)] : [];
+    return [{ key: 'none', value: NOBODY, label: 'No task', facts: { primary: ['No task'] } }, ...chosen, ...found.map(option)];
+  }, [tasks, taskId, typedEnough, current, waitTaskId]);
+  const taskHint = !typedEnough
+    ? `Type ${SERVER_MIN_LETTERS} letters or more of a task's title or key to find it.`
+    : findingTasks || taskQuery.trim() !== taskTerm
+      ? 'Searching…'
+      : undefined;
 
   const trimmed = note.trim();
   const tooLong = trimmed.length > BLOCKED_NOTE_MAX;
@@ -135,6 +143,8 @@ export function BlockedOnDialog({
             onChange={setWaitTaskId}
             options={taskOptions}
             display={waitTaskLabel}
+            onQueryChange={setTaskQuery}
+            hint={taskHint}
             searchPlaceholder="Search tasks"
             nobody="No task"
             className="h-9 w-full"

@@ -52,7 +52,7 @@ type Verdict struct {
 // Infected says the scanner found a virus.
 func (v Verdict) Infected() bool { return v.Signature != "" }
 
-// The marks a stored file carries in its scan column (migration 0096). A
+// The marks a stored file carries in its scan column (migration 0102). A
 // file the caller did not send to the scanner, for its size, is
 // MarkTooLarge; NULL is a file from before stage 11.
 const (

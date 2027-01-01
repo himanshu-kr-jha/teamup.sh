@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, settled, test } from './support/fixtures';
+import { apiAs, idOf } from './support/meetings';
 
 // TeamUp on a phone's home screen: what the browser needs to install it, and
 // the app's own offer to, on Android at a tap and on an iPhone by showing how.
@@ -105,5 +106,60 @@ test.describe('TeamUp as an app on a phone', () => {
     await offerInstall(pat.page);
     await pat.page.waitForTimeout(500);
     await expect(pat.page.getByTestId('install-banner')).toHaveCount(0);
+  });
+  test('the suggestion takes its own room above the sections, so it covers neither the chat composer nor a task', async ({ as }) => {
+    const api = await apiAs('alice');
+    const stamp = Date.now();
+    const room = await api.post('/channels', { type: 'group', name: `banner-${stamp}` });
+    await api.post(`/channels/${room.id}/messages`, { content: 'the last message, just above the composer' });
+    const task = await api.post('/tasks', { title: `Banner check ${stamp}`, assigneeId: idOf('alice'), description: 'A task to read on a phone.' });
+    await api.dispose();
+
+    /** Nothing of the page is under the suggestion, and the suggestion is not under the sections. */
+    const clear = async (page: Page) => {
+      const banner = page.getByTestId('install-banner');
+      await expect(banner).toBeVisible({ timeout: 10_000 });
+      await settled(page);
+      const b = (await banner.boundingBox())!;
+      const main = (await page.locator('main').boundingBox())!;
+      const bar = (await page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox())!;
+      expect(main.y + main.height, 'the page ends above the suggestion').toBeLessThanOrEqual(b.y + 0.5);
+      expect(b.y + b.height, 'the suggestion ends above the sections').toBeLessThanOrEqual(bar.y + 0.5);
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width).toBeLessThanOrEqual(390);
+      return b;
+    };
+
+    for (const theme of ['light', 'dark'] as const) {
+      const alice = await as('alice', { phone: 'iphone', theme });
+      const page = alice.page;
+      await page.goto(`/chat/${room.id}`);
+      const composer = page.getByRole('textbox', { name: 'Message' });
+      await expect(composer).toBeVisible();
+      const b = await clear(page);
+      const typed = (await composer.boundingBox())!;
+      expect(typed.y + typed.height, 'the composer is above the suggestion').toBeLessThanOrEqual(b.y);
+      // And it can be typed in and sent from without closing the suggestion first.
+      await composer.fill(`typed with the suggestion showing, ${theme}`);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByText(`typed with the suggestion showing, ${theme}`)).toBeVisible();
+      await page.screenshot({ path: `test-results/install-banner/chat-${theme}.png` });
+
+      await page.goto(`/tasks/${task.id}`);
+      await expect(page.getByText(`Banner check ${stamp}`).first()).toBeVisible();
+      await clear(page);
+      // The end of the task, scrolled to, is above the suggestion too.
+      await page.locator('main').evaluate((el) => {
+        for (const n of el.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight + 1) n.scrollTop = n.scrollHeight;
+      });
+      await page.screenshot({ path: `test-results/install-banner/task-${theme}.png` });
+
+      // Put away, the page has the room back.
+      const before = (await page.locator('main').boundingBox())!;
+      await page.getByTestId('install-banner').getByRole('button', { name: 'Not now' }).click();
+      await expect(page.getByTestId('install-banner')).toHaveCount(0);
+      await expect.poll(async () => (await page.locator('main').boundingBox())!.height).toBeGreaterThan(before.height);
+      expect(alice.problems).toEqual([]);
+    }
   });
 });

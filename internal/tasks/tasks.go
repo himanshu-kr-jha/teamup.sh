@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/richtext"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
@@ -57,7 +59,7 @@ func (s *Service) notifyAssignee(ctx context.Context, orgID, actorID uuid.UUID, 
 	}
 	if err := s.notifier.Notify(ctx, orgID, *task.AssigneeID, "task.assigned",
 		"You were assigned a task", task.Title,
-		map[string]any{"taskId": task.ID.String()}); err != nil {
+		taskData(task.ID, map[string]any{"actorId": actorID.String(), "actorName": s.personName(ctx, actorID)})); err != nil {
 		s.logger.Warn().Err(err).Msg("assignment notification failed")
 	}
 }
@@ -164,9 +166,16 @@ type TaskActivity struct {
 type Filters struct {
 	Status     string
 	AssigneeID *uuid.UUID
-	ProjectID  *uuid.UUID
-	LabelID    *uuid.UUID
-	Search     string
+	// Projects narrows to tasks in some projects, or in none.
+	Projects ProjectFilter
+	LabelID  *uuid.UUID
+	// Search finds every word of it, in any order, in the title or the key.
+	Search string
+	// Priority is one of the priorities, or empty for any.
+	Priority string
+	// Due is DueOverdue, DueWeek (up to DueBy) or DueNone, or empty for any.
+	Due   string
+	DueBy time.Time
 	// ManagedBy narrows the list to work assigned to somebody on a team this
 	// user manages, so a manager can see what their people are doing.
 	ManagedBy *uuid.UUID
@@ -190,7 +199,58 @@ type Filters struct {
 	// may do to it.
 	Viewer           *uuid.UUID
 	ViewerIsOrgAdmin bool
+	// Sort orders each column of the paged board: SortManual (the default),
+	// SortPriority, SortDue, SortUpdated or SortCreated.
+	Sort string
+	// Updated narrows to the tasks the Viewer has unread news about, whatever
+	// else they are: the board's "3 updated", which finds them wherever they
+	// would otherwise sit.
+	Updated bool
 }
+
+// unreadBy is the condition that the person in parameter n has a notification
+// about the task t that they have not read. A task id is cast only when it
+// looks like one, so a malformed value in somebody's data cannot fail a board.
+func unreadBy(n int) string {
+	return fmt.Sprintf(`t.id IN (
+		SELECT CASE WHEN n.data->>'taskId' ~ '^[0-9a-fA-F-]{36}$' THEN (n.data->>'taskId')::uuid END
+		FROM notifications n
+		WHERE n.user_id = $%d AND n.read_at IS NULL AND n.archived_at IS NULL AND n.data->>'taskId' <> '')`, n)
+}
+
+// What Filters.Sort may say.
+const (
+	SortManual   = "manual"
+	SortPriority = "priority"
+	SortDue      = "due"
+	SortUpdated  = "updated"
+	SortCreated  = "created"
+)
+
+// sortOrder is the part of a column's order Filters.Sort decides, ending in a
+// comma, before the position and age that break ties.
+func sortOrder(sort string) string {
+	switch sort {
+	case SortPriority:
+		return `CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, `
+	case SortDue:
+		return `t.due_date ASC NULLS LAST, `
+	case SortUpdated:
+		return `t.updated_at DESC, `
+	case SortCreated:
+		return `t.created_at DESC, `
+	}
+	return ""
+}
+
+// What Filters.Due may say. Overdue and due this week leave out finished
+// work; DueWeek runs from now to Filters.DueBy, the end of the caller's week,
+// which only their browser knows.
+const (
+	DueOverdue = "overdue"
+	DueWeek    = "week"
+	DueNone    = "none"
+)
 
 // What Filters.MineAs may say, besides the default of assigned.
 const (
@@ -220,13 +280,19 @@ func (s *Service) SetLogger(l zerolog.Logger) {
 
 // taskColumns keeps the reporter and assignee names alongside the row so a
 // board can render without a lookup per card.
-const taskColumns = `
+const taskColumns = taskFields + taskJoins
+
+// taskFields is what scanTask reads, so a query can add columns after it.
+const taskFields = `
 	SELECT t.id, t.org_id, t.project_id, COALESCE(prj.name, ''), COALESCE(t.task_key, ''), t.reporter_id, rep.name,
 	       t.assignee_id, COALESCE(asg.name, ''), t.title, COALESCE(t.description, ''),
 	       t.status, t.priority, t.task_type, t.story_points,
 	       t.due_date, t.start_date, t.completed_at, t.parent_task_id,
 	       COALESCE(t.position, 0), t.created_at, t.updated_at,
-	       ` + blockedColumns + `
+	       ` + blockedColumns
+
+// taskJoins is where taskFields come from.
+const taskJoins = `
 	FROM tasks t
 	JOIN users rep ON rep.id = t.reporter_id
 	LEFT JOIN users asg ON asg.id = t.assignee_id
@@ -251,12 +317,9 @@ func scanTask(row pgx.Row) (*Task, error) {
 	return &t, nil
 }
 
-// maxListedTasks bounds one list response. The board refetches on focus and on
-// a timer, so an organization's whole history must not come back every time.
-// Far more than a team of 50 has open at once.
-const maxListedTasks = 1000
-
-func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]Task, error) {
+// filterWhere turns the filters into the conditions every list of tasks
+// shares, numbering its arguments from the first.
+func filterWhere(orgID uuid.UUID, f Filters) ([]string, []any) {
 	where := []string{"t.org_id = $1", "t.deleted_at IS NULL"}
 	args := []any{orgID}
 
@@ -270,14 +333,33 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 	if f.AssigneeID != nil {
 		add("t.assignee_id = $%d", *f.AssigneeID)
 	}
-	if f.ProjectID != nil {
-		add("t.project_id = $%d", *f.ProjectID)
+	if clause, extra := f.Projects.where("t.project_id", len(args)+1); clause != "" {
+		args = append(args, extra...)
+		where = append(where, clause)
 	}
-	if f.Search != "" {
-		add(`t.title ILIKE '%%' || $%d || '%%' ESCAPE '\'`, escapeLike(f.Search))
+	// Every word typed, in any order, in the title or the key: the board's
+	// rule, so what it finds does not depend on what it happened to load.
+	for _, word := range strings.Fields(f.Search) {
+		where = append(where, matchWord(word, &args))
+	}
+	if f.Priority != "" {
+		add("t.priority = $%d", f.Priority)
+	}
+	// Overdue and due soon are about work still to do; no due date is any task.
+	switch f.Due {
+	case DueOverdue:
+		where = append(where, "t.status <> 'done' AND t.due_date < now()")
+	case DueWeek:
+		add("t.status <> 'done' AND t.due_date >= now() AND t.due_date <= $%d", f.DueBy)
+	case DueNone:
+		where = append(where, "t.due_date IS NULL")
 	}
 	if f.LabelID != nil {
 		add("EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $%d)", *f.LabelID)
+	}
+	if f.Updated && f.Viewer != nil {
+		args = append(args, *f.Viewer)
+		where = append(where, unreadBy(len(args)))
 	}
 	if f.Mine != nil {
 		args = append(args, *f.Mine)
@@ -352,6 +434,16 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 		}
 		where = append(where, clause)
 	}
+	return where, args
+}
+
+// maxListedTasks bounds one list response. The board refetches on focus and on
+// a timer, so an organization's whole history must not come back every time.
+// Far more than a team of 50 has open at once.
+const maxListedTasks = 1000
+
+func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]Task, error) {
+	where, args := filterWhere(orgID, f)
 
 	// Choose which rows survive the cap first and order them for the board
 	// afterwards: open work outranks finished work whatever its age, and within
@@ -389,7 +481,13 @@ func (s *Service) ListTasks(ctx context.Context, orgID uuid.UUID, f Filters) ([]
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	tasks, err = s.attachLabels(ctx, tasks)
+	return s.describe(ctx, orgID, f, tasks)
+}
+
+// describe fills in what a listed task says beyond its own row: its labels,
+// what the viewer may do to it and how it is theirs.
+func (s *Service) describe(ctx context.Context, orgID uuid.UUID, f Filters, tasks []Task) ([]Task, error) {
+	tasks, err := s.attachLabels(ctx, tasks)
 	if err != nil {
 		return nil, err
 	}
@@ -1389,8 +1487,12 @@ func (s *Service) UpdateTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 		}
 	}
 	if what := describeChanges(changed, after); what != "" {
-		s.notifyInvolved(ctx, orgID, id, "task.updated",
-			s.personName(ctx, actorID)+" updated "+after.Title, what, except...)
+		actor := s.personName(ctx, actorID)
+		data := map[string]any{"actorId": actorID.String(), "actorName": actor, "fields": changedFields(changed)}
+		if changed["status"] {
+			data["status"] = after.Status
+		}
+		s.notifyInvolved(ctx, orgID, id, "task.updated", actor+" updated "+after.Title, what, data, except...)
 	}
 	return after, nil
 }
@@ -1662,8 +1764,8 @@ func (s *Service) notifyCommentMentions(ctx context.Context, orgID, taskID uuid.
 	for _, p := range people {
 		told = append(told, p.id)
 		if err := s.notifier.Notify(ctx, orgID, p.id, "task.mention",
-			p.author+" mentioned you on "+p.task, c.Content,
-			map[string]any{"taskId": taskID.String(), "commentId": c.ID.String()}); err != nil {
+			p.author+" mentioned you on "+p.task, richtext.PlainMarkdown(c.Content),
+			taskData(taskID, map[string]any{"commentId": c.ID.String(), "actorId": c.UserID.String(), "actorName": p.author})); err != nil {
 			s.logger.Warn().Err(err).Msg("comment mention notification failed")
 		}
 	}
@@ -1990,9 +2092,53 @@ func (s *Service) NotifyAddedToTask(ctx context.Context, orgID, taskID, userID, 
 	if err := s.notifier.Notify(ctx, orgID, userID, "task.added",
 		"You were added to "+taskTitle,
 		actorName+" added you to "+taskTitle,
-		map[string]any{"taskId": taskID.String()}); err != nil {
+		taskData(taskID, map[string]any{"actorId": actorID.String(), "actorName": actorName})); err != nil {
 		s.logger.Warn().Err(err).Msg("task add notification failed")
 	}
+}
+
+// matchWord is the condition that one typed word appears, ignoring case,
+// anywhere in a task's title or key, and adds the word to args.
+//
+// A word with three letters or digits in a row is matched with ILIKE, which
+// the trigram indexes on title and key answer (migration 0084): a search then
+// reads only the tasks that hold the word. A shorter word holds no trigram,
+// so such an index could only hand back every task of the organization,
+// slower than reading them. Postgres knows that when it plans for the word
+// itself, but a statement pgx has prepared may run on a plan made for any
+// word, and that plan took the index for "de" too: 1.2 s instead of 0.3 s on
+// 1,000,000 tasks. So a short word is matched by strpos on lower(), which no
+// index answers and which means the same: ILIKE in a UTF-8 database lowers
+// both sides and compares them.
+func matchWord(word string, args *[]any) string {
+	if trigramSearchable(word) {
+		*args = append(*args, escapeLike(word))
+		n := len(*args)
+		return fmt.Sprintf(
+			`(t.title ILIKE '%%' || $%d || '%%' ESCAPE '\' OR t.task_key ILIKE '%%' || $%d || '%%' ESCAPE '\')`, n, n)
+	}
+	*args = append(*args, word)
+	n := len(*args)
+	return fmt.Sprintf(
+		`(strpos(lower(t.title), lower($%d)) > 0 OR strpos(lower(t.task_key), lower($%d)) > 0)`, n, n)
+}
+
+// trigramSearchable tells whether a word holds a trigram pg_trgm can look up
+// for a LIKE pattern: three letters or digits in a row. pg_trgm splits text
+// at everything else, so "c++" or "a-b" hold none.
+func trigramSearchable(word string) bool {
+	run := 0
+	for _, r := range word {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			run++
+			if run == 3 {
+				return true
+			}
+		} else {
+			run = 0
+		}
+	}
+	return false
 }
 
 // escapeLike makes text match only itself inside a LIKE pattern. Without it a

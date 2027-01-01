@@ -1,0 +1,179 @@
+# The monitoring collector on a TeamUp server: metrics and health, always.
+# Logs are in logs-on.yaml, loaded beside this file only when
+# TEAMUP_MONITOR_LOGS is not "off" (docker-compose.prod.yml, service monitor).
+#
+# Everything comes from the environment the compose file passes in, which comes
+# from .env. docs/MONITORING.md explains each setting. A dollar-brace name is filled in when
+# the configuration is read (the compose file turns that on), and only for the
+# address, the organization and the credentials; values that end up in VRL or
+# in a shell are read from the environment there, so no value can change the
+# program around it.
+#
+# Every metric leaves with two tags, company and host, so one OpenObserve
+# organization can hold several servers of one company and a dashboard can
+# tell them apart.
+
+data_dir: /var/lib/vector
+
+sources:
+  # The machine: CPU, memory, load, disks, network. /proc and /sys are the
+  # host's, mounted read only. Filesystems are those mounted into this
+  # container: "/" is the disk Docker keeps its data on, which is the one
+  # that fills.
+  host:
+    type: host_metrics
+    scrape_interval_secs: 30
+    collectors: [cpu, memory, load, filesystem, disk, network, host]
+    filesystem:
+      mountpoints:
+        includes: ["/", "/hostfs/*"]
+    network:
+      devices:
+        excludes: ["lo", "veth*", "br-*", "docker*"]
+    disk:
+      devices:
+        excludes: ["loop*", "ram*"]
+
+  # The app's own /metrics (internal/observability). It listens on the compose
+  # network only while monitoring is on (TEAMUP_METRICS_ADDR in the compose file).
+  app:
+    type: prometheus_scrape
+    endpoints: ["http://teamup:9091/metrics"]
+    scrape_interval_secs: 30
+    scrape_timeout_secs: 10
+
+  # LiveKit's metrics, on the port the compose file opens only while
+  # monitoring is on.
+  livekit:
+    type: prometheus_scrape
+    endpoints: ["http://livekit:6789/metrics"]
+    scrape_interval_secs: 30
+    scrape_timeout_secs: 10
+
+  # The public status page as a visitor gets it, through nginx and TLS, every
+  # 30 seconds. A page that does not answer still produces a line, so "down"
+  # is a value an alert can see rather than a silence.
+  status_check:
+    type: exec
+    mode: scheduled
+    scheduled:
+      exec_interval_secs: 30
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        wget -q -T 10 $$TEAMUP_MONITOR_STATUS_WGET_FLAGS -O - "$$TEAMUP_MONITOR_STATUS_URL" 2>/dev/null
+        | tr -d '\n' | grep . || echo '{"overall":"unreachable"}'
+    decoding:
+      codec: bytes
+
+  # Is the collector itself keeping up: its buffers, what it had to drop, and
+  # its uptime, which doubles as the "this server is alive" heartbeat.
+  collector:
+    type: internal_metrics
+    scrape_interval_secs: 30
+
+transforms:
+  # One event per status line becomes one gauge per component, plus
+  # teamup_site_up: 1 when the page answered, 0 when it did not.
+  status_events:
+    type: remap
+    inputs: [status_check]
+    source: |
+      report, err = parse_json(.message)
+      reachable = err == null && is_object(report) && report.overall != "unreachable"
+      components = []
+      if reachable {
+        components = array(report.components) ?? []
+      }
+      site_up = 0
+      if reachable { site_up = 1 }
+      events = [{
+        "name": "teamup_site_up",
+        "kind": "absolute",
+        "gauge": {"value": site_up}
+      }]
+      component_events = map_values(components) -> |c| {
+        up = 0
+        if c.status == "operational" { up = 1 }
+        {
+          "name": "teamup_component_up",
+          "kind": "absolute",
+          "tags": {"component": string(c.key) ?? "unknown"},
+          "gauge": {"value": up}
+        }
+      }
+      . = append(events, component_events)
+
+  status_metrics:
+    type: log_to_metric
+    inputs: [status_events]
+    all_metrics: true
+    metrics: []
+
+  # Only the collector numbers worth keeping; internal_metrics has hundreds.
+  collector_health:
+    type: filter
+    inputs: [collector]
+    condition: |
+      includes([
+        "uptime_seconds",
+        "buffer_size_bytes",
+        "buffer_size_events",
+        "buffer_max_size_bytes",
+        "buffer_discarded_events_total",
+        "component_errors_total",
+        "component_discarded_events_total",
+        "component_sent_events_total"
+      ], .name)
+
+  tag_app:
+    type: remap
+    inputs: [app]
+    source: .tags.service = "teamup"
+
+  tag_livekit:
+    type: remap
+    inputs: [livekit]
+    source: .tags.service = "livekit"
+
+  # Every metric: which company and which server. The scrape's own instance
+  # and endpoint tags carry compose host names, which say nothing here.
+  metric_tags:
+    type: remap
+    inputs: [host, tag_app, tag_livekit, status_metrics, collector_health]
+    source: |
+      .tags.company = get_env_var("TEAMUP_MONITOR_COMPANY") ?? "unknown"
+      .tags.host = get_env_var("TEAMUP_MONITOR_HOST") ?? "unknown"
+      del(.tags.instance)
+      del(.tags.endpoint)
+      del(.tags.collector)
+      if .namespace == "vector" { .tags.service = "collector" }
+
+sinks:
+  openobserve_metrics:
+    type: prometheus_remote_write
+    inputs: [metric_tags]
+    endpoint: "${TEAMUP_MONITOR_URL}/api/${TEAMUP_MONITOR_ORG}/prometheus/api/v1/write"
+    auth:
+      strategy: basic
+      user: "${TEAMUP_MONITOR_USER}"
+      password: "${TEAMUP_MONITOR_TOKEN}"
+    compression: snappy
+    tls:
+      verify_certificate: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+      verify_hostname: ${TEAMUP_MONITOR_TLS_VERIFY:-true}
+    # Starting while OpenObserve is away is fine: the buffer below holds.
+    healthcheck:
+      enabled: false
+    batch:
+      timeout_secs: 10
+    request:
+      retry_max_duration_secs: 300
+    # On disk, so a few hours of OpenObserve being away are caught up
+    # afterwards; capped, so a long outage costs at most this much disk, and
+    # what does not fit is dropped rather than held in memory.
+    buffer:
+      type: disk
+      max_size: 268435488
+      when_full: drop_newest

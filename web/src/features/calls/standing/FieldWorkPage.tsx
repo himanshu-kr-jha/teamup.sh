@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { RichText } from '@/shared/richText/RichText';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, MapPin } from 'lucide-react';
@@ -125,7 +126,7 @@ export function FieldWorkPage() {
                     <div className="space-y-0.5 p-2 text-sm">
                       {everybody && c.name && <p className="font-medium">{c.name}</p>}
                       <p className="tabular-nums text-muted-foreground">{formatTime(c.takenAt)}</p>
-                      {c.note && <p className="break-anywhere">{c.note}</p>}
+                      {c.note && <RichText text={c.note} flavor="markdown" />}
                       {c.address && <p className="break-anywhere text-xs">{c.address}</p>}
                       <a
                         href={mapLink(c.latitude, c.longitude)}

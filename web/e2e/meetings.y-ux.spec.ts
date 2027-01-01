@@ -67,7 +67,8 @@ test.describe('dragging a task to another column changes its status', () => {
     await openTasks(page, '?tab=board');
 
     await card(page, title).focus();
-    await page.keyboard.press('Space');
+    // M picks a card up; Space and Enter are the card's own (a quick look, and open).
+    await page.keyboard.press('m');
     // What a screen reader hears, from here on.
     await expect(page.locator('[id^="DndLiveRegion"]')).toContainText(title);
     await page.keyboard.press('ArrowRight');
@@ -160,9 +161,9 @@ test.describe('the organization on a phone', () => {
   test('search is a tap away in the header', async ({ as }) => {
     const { page } = await as('alice', { phone: 'iphone' });
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'Search messages and files' }).click();
-    await expect(page.getByRole('searchbox', { name: 'Search messages and files' })).toBeFocused();
+    await page.getByRole('button', { name: 'Search people, groups, messages, files and tasks' }).click();
+    await expect(page.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' })).toBeFocused();
     await page.getByRole('button', { name: 'Close search' }).click();
-    await expect(page.getByRole('searchbox', { name: 'Search messages and files' })).toBeHidden();
+    await expect(page.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' })).toBeHidden();
   });
 });

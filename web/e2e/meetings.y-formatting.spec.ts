@@ -1,4 +1,5 @@
 import { expect, test } from './support/fixtures';
+import { keyNames } from './support/keys';
 import { readState } from './support/people';
 
 // Asked for: what is sent from the message box was not formatted, and pasting
@@ -45,7 +46,8 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   });
   await expect(box).toHaveValue('From the *doc*, see [the spec](https://example.com/spec)\n\n1. first\n2. second');
   await box.press('Enter');
-  const pasted = pat.page.getByTestId('message').filter({ hasText: 'From the doc' });
+  // The newest: the words are the same every run, and an earlier run's are still in the room.
+  const pasted = pat.page.getByTestId('message').filter({ hasText: 'From the doc' }).last();
   await expect(pasted.locator('strong')).toHaveText('doc');
   await expect(pasted.getByRole('link', { name: 'the spec' })).toHaveAttribute('href', 'https://example.com/spec');
   await expect(pasted.locator('ol li')).toHaveText(['first', 'second']);
@@ -56,7 +58,9 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(5, 9));
   await alice.page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Bold' }).click();
   await expect(box).toHaveValue('make *this* bold');
-  // And the keys: Ctrl+I on a selection.
+  // And the keys: Ctrl+I on a selection, Cmd+I on a Mac, as the button says.
+  const italic = alice.page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Italic' });
+  await expect(italic).toHaveAttribute('title', `Italic (${(await keyNames(alice.page)).mod}+I)`);
   // The button puts the selection back on the next frame (shared/richText/composer.tsx); select only after that,
   // or the frame can land after this and take the selection back to "this".
   await box.evaluate(
@@ -70,7 +74,7 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
         )
       )
   );
-  await box.press('Control+i');
+  await box.press('ControlOrMeta+i');
   await expect(box).toHaveValue('make *this* _bold_');
   await alice.page.screenshot({ path: 'test-results/formatting-composer.png' });
   // On a phone the bar and the box still fit beside the buttons.

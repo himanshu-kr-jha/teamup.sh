@@ -119,6 +119,8 @@ test.describe('API keys', () => {
     const comments = page.getByTestId('task-comments');
     await expect(comments.getByText('Found it: the cookie path.')).toBeVisible();
     await expect(comments.getByTestId('via-api-key')).toContainText(`via API key \u2018${name}\u2019`);
+    // Comments and changes together: the comment, the task made, and its changes.
+    await page.getByRole('tab', { name: /^All/ }).click();
     const marks = page.getByTestId('via-api-key');
     await expect(marks.first()).toContainText(`via API key \u2018${name}\u2019`);
     expect(await marks.count()).toBeGreaterThanOrEqual(3);

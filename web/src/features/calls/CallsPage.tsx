@@ -107,7 +107,7 @@ export function CallsPage() {
   const channels = useMemo(
     () =>
       ((channelsData?.data ?? []) as { id: string; name?: string; type: string }[])
-        .filter((c) => c.type !== 'dm' && c.name)
+        .filter((c) => c.type !== 'dm' && c.type !== 'self' && c.name)
         .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '')),
     [channelsData]
   );

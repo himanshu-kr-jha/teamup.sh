@@ -18,6 +18,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 
+	"github.com/teamup/teamup/internal/richtext"
 	"github.com/teamup/teamup/internal/websocket"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 	"github.com/teamup/teamup/pkg/protocol"
@@ -48,6 +49,7 @@ type Service struct {
 	notifier    Notifier
 	copier      ObjectCopier
 	quota       QuotaChecker
+	selfFiles   SelfFiles
 }
 
 // QuotaChecker is the storage quota's check (internal/quota): it refuses, with
@@ -228,8 +230,18 @@ type Channel struct {
 	// counting thread replies, so a list can put the conversations in use
 	// first. Nil before the first one.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// NobodyToCall says the conversation has nobody but the asker in it who
+	// could answer a call, so none is offered: the server refuses one anyway.
+	// Set where conversations are listed; false where unknown.
+	NobodyToCall bool `json:"nobodyToCall,omitempty"`
+	// HiddenAt is set where the asker hid this conversation from their list
+	// (HideConversation), and Hidden says whether it still is: nothing on its
+	// timeline is newer than HiddenAt. A hidden conversation is still listed,
+	// marked, so a link to it still opens it; the web leaves it out of the list.
+	HiddenAt  *time.Time `json:"hiddenAt,omitempty"`
+	Hidden    bool       `json:"hidden,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 type ChannelMember struct {
@@ -612,6 +624,10 @@ func (s *Service) deleteMessage(ctx context.Context, id uuid.UUID, deletedAt *ti
 		`UPDATE attachments SET deleted_at = COALESCE($2, NOW()) WHERE message_id = $1 AND deleted_at IS NULL`, id, deletedAt); err != nil {
 		return fmt.Errorf("delete message files: %w", err)
 	}
+	// A file sent to yourself goes out of your Drive with its message.
+	if err := dropDriveCopies(ctx, tx, id); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -668,8 +684,9 @@ func (s *Service) IsChannelAdmin(ctx context.Context, channelID, userID uuid.UUI
 			SELECT 1 FROM channel_members cm JOIN channels c ON c.id = cm.channel_id
 			WHERE cm.channel_id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin')
 			  -- Both people in a direct message are stored as its owners; that
-			  -- makes neither the other's moderator.
-			  AND c.type <> 'dm')
+			  -- makes neither the other's moderator. Your own chat has nothing
+			  -- to administer.
+			  AND c.type NOT IN ('dm', 'self'))
 	`, channelID, userID).Scan(&ok)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("channel admin check failed")
@@ -687,7 +704,7 @@ func (s *Service) isChannelAdmin(ctx context.Context, messageID, userID uuid.UUI
 			SELECT 1 FROM messages m
 			JOIN channel_members cm ON cm.channel_id = m.channel_id
 			JOIN channels c ON c.id = m.channel_id
-			WHERE m.id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin') AND c.type <> 'dm')
+			WHERE m.id = $1 AND cm.user_id = $2 AND cm.role IN ('owner', 'admin') AND c.type NOT IN ('dm', 'self'))
 	`, messageID, userID).Scan(&ok)
 	if err != nil {
 		s.logger.Error().Err(err).Msg("channel admin check failed")
@@ -846,10 +863,25 @@ func (s *Service) attachmentsToProtocol(atts []Attachment) []protocol.Attachment
 
 // ── Channel and message API ──────────────────────────────────────────────
 
-// ListChannels returns the channels the user can actually see: the ones they
-// belong to, plus the organization's public channels.
-func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]Channel, error) {
-	rows, err := s.db.Query(ctx, `
+// listChannelsSQL lists the conversations a user can see ($1 the
+// organization, $2 the user), for ListChannels.
+//
+// It starts from what the caller can see, not from the organization's
+// conversations: their memberships, and the open channels they have not left.
+// Reading every conversation in the organization and keeping the caller's made
+// its cost grow with the whole company (one own chat per person, every direct
+// message between other people), and past about 800 conversations PostgreSQL
+// priced it high enough to JIT-compile it on every call (load test, 28 Dec
+// 2026).
+const listChannelsSQL = `
+		WITH visible AS (
+		  SELECT m.channel_id AS id FROM channel_members m WHERE m.user_id = $2
+		  UNION
+		  SELECT o.id FROM channels o
+		  WHERE o.org_id = $1 AND o.type IN ('public', 'announcement') AND o.deleted_at IS NULL
+		    AND NOT EXISTS (SELECT 1 FROM channel_departures d
+		                    WHERE d.channel_id = o.id AND d.user_id = $2)
+		)
 		SELECT c.id, c.org_id, c.team_id, c.name, c.type, c.description, c.created_by,
 		       COALESCE(c.is_archived, false), COALESCE(c.is_private, true),
 		       COALESCE(c.max_members, 1000), c.created_at, c.updated_at,
@@ -868,32 +900,58 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		            AND msg.created_at > COALESCE(cm.last_read_at, 'epoch'::timestamptz)),
 		       -- A direct message has no name of its own; each side sees the
 		       -- other person, and needs their id to show their availability.
-		       (SELECT u.name FROM channel_members other
+		       -- Your own chat is you.
+		       CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = $2)
+		       ELSE (SELECT u.name FROM channel_members other
 		          JOIN users u ON u.id = other.user_id
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
-		          LIMIT 1),
-		       (SELECT other.user_id FROM channel_members other
+		          LIMIT 1) END,
+		       CASE WHEN c.type = 'self' THEN $2::uuid
+		       ELSE (SELECT other.user_id FROM channel_members other
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
-		          LIMIT 1),
+		          LIMIT 1) END,
 		       CASE WHEN cm.user_id IS NULL THEN NULL ELSE COALESCE(cm.notify_level, 'all') END,
-		       -- The timeline only, as with the unread count: a thread reply
-		       -- does not take the conversation to the top of the list.
-		       (SELECT MAX(last.created_at) FROM messages last
-		          WHERE last.channel_id = c.id AND last.deleted_at IS NULL
-		            AND last.reply_to IS NULL)
-		FROM channels c
+		       latest.at,
+		       -- Nobody else in it who could answer a call: a channel of one,
+		       -- or one whose other people have all been deactivated. A scalar
+		       -- subquery, not NOT EXISTS: an anti-join is free to read every
+		       -- membership in the organization, and this has to stay a lookup
+		       -- per conversation shown (list_channels_plan_test.go).
+		       (SELECT 1 FROM channel_members other
+		          JOIN users ou ON ou.id = other.user_id
+		          WHERE other.channel_id = c.id AND other.user_id <> $2
+		            AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true)
+		          LIMIT 1) IS NULL,
+		       cm.hidden_at
+		FROM visible v
+		-- One lookup by id per visible conversation. The LIMIT changes nothing
+		-- (ids are unique) but keeps the planner from turning this into a scan
+		-- of the organization's conversations when its estimate of how many
+		-- the caller sees is off, as it is in an organization with many open
+		-- channels or beside one.
+		CROSS JOIN LATERAL (SELECT * FROM channels c0
+		                    WHERE c0.id = v.id AND c0.org_id = $1 AND c0.deleted_at IS NULL
+		                      AND COALESCE(c0.is_archived, false) = false
+		                    LIMIT 1) c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
-		WHERE c.org_id = $1 AND c.deleted_at IS NULL AND COALESCE(c.is_archived, false) = false
-		  AND (cm.user_id IS NOT NULL OR (
-		        c.type IN ('public', 'announcement')
-		        AND NOT EXISTS (SELECT 1 FROM channel_departures d
-		                        WHERE d.channel_id = c.id AND d.user_id = $2)))
-		-- The conversations in use first; one never written in counts from
-		-- when it was made.
-		ORDER BY COALESCE((SELECT MAX(last.created_at) FROM messages last
+		-- The timeline only, as with the unread count: a thread reply does not
+		-- take the conversation to the top of the list.
+		CROSS JOIN LATERAL (SELECT MAX(last.created_at) AS at FROM messages last
 		                     WHERE last.channel_id = c.id AND last.deleted_at IS NULL
-		                       AND last.reply_to IS NULL), c.created_at) DESC, c.id
-	`, orgID, userID)
+		                       AND last.reply_to IS NULL) latest
+		-- Your own chat is pinned at the top. Then the conversations in use
+		-- first; one never written in counts from when it was made.
+		ORDER BY (c.type = 'self') DESC, COALESCE(latest.at, c.created_at) DESC, c.id
+	`
+
+// ListChannels returns the channels the user can actually see: the ones they
+// belong to, plus the organization's public channels.
+func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]Channel, error) {
+	// Everybody has their own chat, from the first time they look.
+	if _, err := s.ensureSelfChat(ctx, orgID, userID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, listChannelsSQL, orgID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list channels: %w", err)
 	}
@@ -907,10 +965,12 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
 			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount,
-			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt); err != nil {
+			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall,
+			&c.HiddenAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
-		if c.Type == "dm" {
+		c.Hidden = stillHidden(c.HiddenAt, c.LastMessageAt)
+		if c.Type == "dm" || c.Type == SelfChannelType {
 			if counterpart != nil {
 				c.Name = counterpart
 			}
@@ -1017,7 +1077,9 @@ func (s *Service) announceAdded(channelID uuid.UUID, userIDs ...string) {
 func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel, error) {
 	var c Channel
 	err := s.db.QueryRow(ctx, `
-		SELECT c.id, c.org_id, c.team_id, c.name, c.type, c.description, c.created_by,
+		SELECT c.id, c.org_id, c.team_id,
+		       CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = c.created_by) ELSE c.name END,
+		       c.type, c.description, c.created_by,
 		       COALESCE(c.is_archived, false), COALESCE(c.is_private, true),
 		       COALESCE(c.max_members, 1000), c.created_at, c.updated_at,
 		       (SELECT COUNT(*) FROM channel_members m WHERE m.channel_id = c.id)
@@ -1032,10 +1094,25 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 		}
 		return nil, fmt.Errorf("get channel: %w", err)
 	}
+	if c.Type == SelfChannelType {
+		c.CounterpartID = &c.CreatedBy
+	}
 	return &c, nil
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
+	kind, err := s.channelType(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if kind == SelfChannelType {
+		return nil, errSelfChat
+	}
+	// A direct message and a feed conversation are shown with somebody
+	// else's name, so they have none of their own to change.
+	if name != nil && (kind == "dm" || kind == FeedChannelType) {
+		return nil, apperrors.Field(apperrors.CodeValidation, "name", ConversationNameMessage)
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -1066,31 +1143,23 @@ func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID,
 	return s.GetChannel(ctx, orgID, channelID)
 }
 
-// MaxChannelNameLength is the longest a channel's name may be.
-const MaxChannelNameLength = 80
-
-// claimChannelName tidies a channel's name (outer spaces gone, inner runs of
-// spaces made one) and checks it: it must be there, fit, and not be the name of
-// another channel of the organization, whoever may see that channel and
-// whatever kind it is. The check holds a per-organization lock until the
+// claimChannelName checks a channel's name and claims it: it must be there, be
+// a slug (see ValidChannelName; only outer spaces are dropped, nothing else is
+// converted, as the browser converts while the name is typed), fit, and not be
+// the name of another channel of the organization, whoever may see that channel
+// and whatever kind it is. The check holds a per-organization lock until the
 // transaction ends, so two people choosing the same name at once get one
-// channel and one refusal. exceptID is the channel being renamed, which may keep
-// its own name in another case; uuid.Nil for a new channel.
+// channel and one refusal. exceptID is the channel being renamed; uuid.Nil for
+// a new channel.
 //
-// Channels that already share a name are left alone: the rule is for new names,
-// so a channel keeping its own (tidied) name is not checked again.
+// Sending a channel's own current name back is not a rename, so it is not
+// checked again: it may be an old name from before a rule.
 func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, exceptID uuid.UUID, name string) (string, error) {
-	tidy := strings.Join(strings.Fields(name), " ")
+	tidy := strings.TrimSpace(name)
 	if tidy == "" {
 		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
 	}
-	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
-		return "", apperrors.Field(apperrors.CodeValidation, "name",
-			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
-	}
 	if exceptID != uuid.Nil {
-		// Sending the channel's own name back is not a rename, so it is not
-		// checked: it may be one of the old names that are shared.
 		var current string
 		err := tx.QueryRow(ctx,
 			`SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
@@ -1098,6 +1167,13 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 		if err == nil && current == tidy {
 			return tidy, nil
 		}
+	}
+	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
+		return "", apperrors.Field(apperrors.CodeValidation, "name",
+			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
+	}
+	if !ValidChannelName(tidy) {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", ChannelNameFormatMessage)
 	}
 	if _, err := tx.Exec(ctx,
 		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "channel-name:"+orgID.String()); err != nil {
@@ -1122,6 +1198,11 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 }
 
 func (s *Service) ArchiveChannel(ctx context.Context, orgID, channelID uuid.UUID) error {
+	if kind, err := s.channelType(ctx, channelID); err != nil {
+		return err
+	} else if kind == SelfChannelType {
+		return errSelfChat
+	}
 	tag, err := s.db.Exec(ctx, `
 		UPDATE channels SET is_archived = TRUE, deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
@@ -1182,7 +1263,8 @@ func (s *Service) EnsureMember(ctx context.Context, orgID, channelID, userID uui
 // in per viewer.
 func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID uuid.UUID) (*Channel, error) {
 	if userID == otherID {
-		return nil, apperrors.New(apperrors.CodeBadRequest, "you cannot start a conversation with yourself")
+		// Your own chat, as WhatsApp's "Message yourself".
+		return s.openSelfChat(ctx, orgID, userID)
 	}
 
 	var otherExists bool
@@ -1207,6 +1289,11 @@ func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID 
 		LIMIT 1
 	`, orgID, userID, otherID).Scan(&existing)
 	if err == nil {
+		// Opening somebody is talking to them again: a conversation this
+		// person hid comes back (HideConversation).
+		if err := s.showConversation(ctx, existing, userID); err != nil {
+			return nil, err
+		}
 		return s.GetChannel(ctx, orgID, existing)
 	}
 	if err != pgx.ErrNoRows {
@@ -1364,6 +1451,9 @@ func (s *Service) AddMember(ctx context.Context, orgID, channelID, userID uuid.U
 	if channelType == "dm" {
 		return apperrors.New(apperrors.CodeBadRequest,
 			"a direct message is between two people; start a group channel to include somebody else")
+	}
+	if channelType == SelfChannelType {
+		return errSelfChat
 	}
 	if channelType == FeedChannelType {
 		return apperrors.New(apperrors.CodeBadRequest,
@@ -1537,6 +1627,9 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, channelID, userID uui
 	}
 	if channelType == FeedChannelType {
 		return apperrors.New(apperrors.CodeBadRequest, "this conversation follows its feed; mute it instead")
+	}
+	if channelType == SelfChannelType {
+		return errSelfChat
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM channel_members cm USING channels c
@@ -2244,6 +2337,7 @@ func (s *Service) SendMessage(ctx context.Context, orgID, channelID, userID uuid
 	if err := s.bindAttachments(ctx, msg, attachmentIDs); err != nil {
 		return nil, err
 	}
+	s.filesToDrive(ctx, orgID, channelID, userID, msg.Attachments)
 	s.deliver(ctx, msg)
 	return msg, nil
 }
@@ -2311,7 +2405,7 @@ func (s *Service) pushToChannel(ctx context.Context, channelID, senderID uuid.UU
 
 	// A file on its own is a message with nothing to quote. A notification
 	// shows only text, so formatting marks are taken off.
-	body := plainText(msg.Content)
+	body := richtext.Plain(msg.Content)
 	if msg.Kind == KindMailCard {
 		body = cardSummary(msg.Content)
 	}
@@ -2449,7 +2543,18 @@ func (s *Service) DeleteMessageAs(ctx context.Context, messageID, userID uuid.UU
 			return apperrors.New(apperrors.CodeForbidden, "you cannot delete this message")
 		}
 		if time.Since(createdAt) > ChangeWindow {
-			return ErrPastDeleteWindow
+			// Nobody else reads your own chat, so there is no history to
+			// keep from changing under them: a note to yourself is yours to
+			// delete whenever, as is a file in it, which leaves your Drive too.
+			channelID, err := s.messageChannel(ctx, messageID)
+			if err != nil {
+				return err
+			}
+			if kind, err := s.channelType(ctx, channelID); err != nil {
+				return err
+			} else if kind != SelfChannelType {
+				return ErrPastDeleteWindow
+			}
 		}
 	}
 	now := time.Now()
@@ -2575,7 +2680,7 @@ func (s *Service) SearchFiles(ctx context.Context, orgID, userID uuid.UUID, q Se
 
 	rows, err := s.db.Query(ctx, `
 		SELECT a.id, a.filename, a.content_type, a.size_bytes, a.object_key,
-		       c.id, COALESCE(c.name, ''), a.message_id,
+		       c.id, COALESCE(CASE WHEN c.type = 'self' THEN (SELECT su.name || ' (You)' FROM users su WHERE su.id = c.created_by) ELSE c.name END, ''), a.message_id,
 		       a.uploaded_by, COALESCE(u.name, ''), a.created_at
 		FROM attachments a
 		JOIN channels c ON c.id = a.ref_id::uuid
@@ -2685,16 +2790,16 @@ const searchTrigramThreshold = 0.39
 var searchFuzzyPredicate = `(m.content %> $2 AND word_similarity($2, m.content) >= ` +
 	fmt.Sprint(searchSimilarityFloor) + `)`
 
-// searchMessagesSQL is the search itself.
-//
-// The conversations the caller may read are settled first, and only their
-// messages are matched. Matching the whole organization's messages and then
-// dropping what the caller cannot see read every message with a common word in
-// it: 16,000 rows to keep 400, measured under load at more than half of the
-// database's time while search was one request in twenty-five.
-var searchMessagesSQL = `
+// searchVisibleSQL settles the conversations the caller may read. Both search
+// queries start from it, and only their messages are matched: matching the
+// whole organization's messages and then dropping what the caller cannot see
+// read every message with a common word in it, 16,000 rows to keep 400,
+// measured under load at more than half of the database's time while search
+// was one request in twenty-five.
+const searchVisibleSQL = `
 		WITH visible AS (
-		  SELECT c.id, c.name
+		  -- Your own chat has no name of its own; it is you.
+		  SELECT c.id, CASE WHEN c.type = 'self' THEN (SELECT u.name || ' (You)' FROM users u WHERE u.id = c.created_by) ELSE c.name END AS name
 		  FROM channels c
 		  WHERE c.org_id = $1
 		    AND c.deleted_at IS NULL
@@ -2712,24 +2817,74 @@ var searchMessagesSQL = `
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
 		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
-		FROM visible c
+		FROM visible c`
+
+// searchFiltersSQL narrows by author and date, the same in both queries.
+const searchFiltersSQL = `
+		    AND ($5::uuid IS NULL OR m.user_id = $5)
+		    AND ($9::timestamptz IS NULL OR m.created_at >= $9)
+		    AND ($10::timestamptz IS NULL OR m.created_at <= $10)`
+
+// searchExactSQL finds the whole-word and part-word matches, which is what
+// almost every search is answered by.
+//
+// Writing "the caller's conversations first" as a plain join was not enough,
+// because Postgres is free to reorder a join and did: whenever it refreshed
+// the statistics on messages, the plan it cached could flip back to matching
+// the whole organization first, 36,000 rows to keep 900 and about 4 s a
+// search under load. So the messages are matched inside a LATERAL subquery,
+// once per conversation, and OFFSET 0 keeps Postgres from folding it back into
+// a join it may reorder. Each lookup is answered by an index that leads with
+// the conversation (migration 0080), so it reads that conversation's matching
+// messages and little else, for a rare word and a common one alike.
+//
+// Whole-word matches rank first, by ts_rank_cd, then part-word ones by how
+// closely they match. Ties are broken by recency and then by id, so a page
+// boundary between messages written in the same instant never shows one twice
+// or skips one.
+var searchExactSQL = searchVisibleSQL + `
+		CROSS JOIN LATERAL (
+		  SELECT m.*
+		  FROM messages m
+		  WHERE m.channel_id = c.id
+		    AND m.org_id = $1
+		    AND m.deleted_at IS NULL
+		    AND (m.content_search @@ websearch_to_tsquery('english', $2)
+		         OR m.content ILIKE $8 ESCAPE '\')` + searchFiltersSQL + `
+		  OFFSET 0
+		) m
+		LEFT JOIN users u ON u.id = m.user_id
+		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
+		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
+		         CASE WHEN m.content_search @@ websearch_to_tsquery('english', $2) THEN 0
+		              ELSE word_similarity($2, m.content) END DESC,
+		         m.created_at DESC,
+		         m.id DESC
+		LIMIT $6 OFFSET $7`
+
+// searchTypoSQL finds the messages only an approximate match reaches: a typo,
+// a name spelled slightly differently. It runs only when searchExactSQL does
+// not fill the first page (owner decision, 27 Dec 2026). Testing every message
+// against the trigram similarity of the search word costs about 18 µs a
+// message, thirty times a whole-word check, and doing it on every search was
+// what made search slow for a rare word in a large history: 0.5 to 4.5 s
+// instead of 10 ms.
+//
+// It is the query search always was, narrowed to what the exact one cannot
+// find. The trigram index answers a lookup across the organization in a few
+// milliseconds where a lookup per conversation costs several each, so this one
+// is left as a join for Postgres to order.
+var searchTypoSQL = searchVisibleSQL + `
 		JOIN messages m ON m.channel_id = c.id
 		LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.org_id = $1
 		  AND m.deleted_at IS NULL
-		  AND (
-		        m.content_search @@ websearch_to_tsquery('english', $2)
-		        OR m.content ILIKE $8 ESCAPE '\'
-		        OR ` + searchFuzzyPredicate + `
-		      )
-		  AND ($4::uuid IS NULL OR m.channel_id = $4)
-		  AND ($5::uuid IS NULL OR m.user_id = $5)
-		  AND ($9::timestamptz IS NULL OR m.created_at >= $9)
-		  AND ($10::timestamptz IS NULL OR m.created_at <= $10)
-		ORDER BY (m.content_search @@ websearch_to_tsquery('english', $2)) DESC,
-		         ts_rank_cd(m.content_search, websearch_to_tsquery('english', $2), 32) DESC,
-		         word_similarity($2, m.content) DESC,
-		         m.created_at DESC
+		  AND ` + searchFuzzyPredicate + `
+		  AND NOT (m.content_search @@ websearch_to_tsquery('english', $2))
+		  AND m.content NOT ILIKE $8 ESCAPE '\'` + searchFiltersSQL + `
+		ORDER BY word_similarity($2, m.content) DESC,
+		         m.created_at DESC,
+		         m.id DESC
 		LIMIT $6 OFFSET $7`
 
 // SearchMessages runs a full-text search over the messages the caller may
@@ -2747,6 +2902,10 @@ func (s *Service) SearchMessages(ctx context.Context, orgID, userID uuid.UUID, q
 // exist past this page. It reads one row more than asked for to know, so it
 // needs no count of the whole result set. Past maxSearchOffset there is never
 // more: the paging stops there.
+//
+// The results are one list: the exact matches, then, only if those are fewer
+// than a page, the typo matches after them. A page is cut from that list by
+// offset, so a page may hold the last exact matches and the first typo ones.
 func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUID, q SearchQuery) ([]SearchResult, bool, error) {
 	text := strings.TrimSpace(q.Text)
 	if text == "" {
@@ -2762,13 +2921,9 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		return []SearchResult{}, false, nil
 	}
 
-	// Whole-word matching first, then trigram similarity for everything it
-	// misses — a typo, a partial word, a name spelled slightly differently.
-	// Exact matches still sort above approximate ones.
-	//
 	// In a transaction because the trigram operator reads its threshold from a
 	// setting, and the setting has to be this query's rather than the
-	// connection's — a pooled connection is handed to whatever runs next.
+	// connection's: a pooled connection is handed to whatever runs next.
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("search messages: %w", err)
@@ -2779,11 +2934,51 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		return nil, false, fmt.Errorf("set search similarity threshold: %w", err)
 	}
 
-	rows, err := tx.Query(ctx, searchMessagesSQL,
-		orgID, text, userID, q.ChannelID, q.UserID, q.Limit+1, q.Offset, containsPattern(text),
+	search := func(sql string, limit, offset int) ([]SearchResult, error) {
+		return querySearch(ctx, tx, sql, orgID, text, userID, q, limit, offset)
+	}
+
+	results, err := search(searchExactSQL, q.Limit+1, q.Offset)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(results) <= q.Limit {
+		// The exact matches end on this page, or before it. How many there
+		// are decides whether typo matches follow them.
+		exactTotal := q.Offset + len(results)
+		if len(results) == 0 && q.Offset > 0 {
+			// This page starts past them; count them, a page at most.
+			firstPage, err := search(searchExactSQL, q.Limit, 0)
+			if err != nil {
+				return nil, false, err
+			}
+			exactTotal = len(firstPage)
+		}
+		if exactTotal < q.Limit {
+			typos, err := search(searchTypoSQL, q.Limit+1-len(results), max(0, q.Offset-exactTotal))
+			if err != nil {
+				return nil, false, err
+			}
+			results = append(results, typos...)
+		}
+	}
+
+	// The extra row only says there is a next page; it is not part of this one.
+	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
+	if len(results) > q.Limit {
+		results = results[:q.Limit]
+	}
+	return results, hasMore, nil
+}
+
+// querySearch runs one of the two search queries and reads its rows.
+func querySearch(ctx context.Context, tx pgx.Tx, sql string, orgID uuid.UUID, text string,
+	userID uuid.UUID, q SearchQuery, limit, offset int) ([]SearchResult, error) {
+	rows, err := tx.Query(ctx, sql,
+		orgID, text, userID, q.ChannelID, q.UserID, limit, offset, containsPattern(text),
 		q.DateFrom, q.DateTo)
 	if err != nil {
-		return nil, false, fmt.Errorf("search messages: %w", err)
+		return nil, fmt.Errorf("search messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -2794,7 +2989,7 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		var author uuid.NullUUID
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &author, &r.UserName,
 			&r.Content, &r.Kind, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
-			return nil, false, fmt.Errorf("scan search result: %w", err)
+			return nil, fmt.Errorf("scan search result: %w", err)
 		}
 		r.UserID = author.UUID // uuid.Nil for a bot message
 		// A shared mail is found as the screens show it, never as its JSON.
@@ -2812,15 +3007,7 @@ func (s *Service) SearchMessagesPage(ctx context.Context, orgID, userID uuid.UUI
 		}
 		results = append(results, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	// The extra row only says there is a next page; it is not part of this one.
-	hasMore := len(results) > q.Limit && q.Offset+q.Limit < maxSearchOffset
-	if len(results) > q.Limit {
-		results = results[:q.Limit]
-	}
-	return results, hasMore, nil
+	return results, rows.Err()
 }
 
 // NotifyLevels are what a member may choose to hear about from a conversation:

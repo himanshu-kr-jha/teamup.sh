@@ -263,9 +263,9 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      const opener = p.getByRole('button', { name: 'Search messages and files' });
+      const opener = p.getByRole('button', { name: 'Search people, groups, messages, files and tasks' });
       if (await opener.isVisible()) await opener.click();
-      await p.getByRole('searchbox', { name: 'Search messages and files' }).fill('line');
+      await p.getByRole('combobox', { name: 'Search people, groups, messages, files and tasks' }).fill('line');
       await p.waitForTimeout(800);
       await idle(p);
     },
@@ -391,13 +391,13 @@ const SCREENS: Screen[] = [
     name: `tasks-${tab}`,
     who: 'owner',
     open: async (p) => {
-      await go(p, `/tasks?tab=${tab}`);
-      await expect(p.getByRole('tablist', { name: 'Task views' })).toBeVisible();
+      await go(p, tab === 'board' ? '/tasks?view=all' : `/tasks/reports?tab=${tab}`);
+      await expect(p.getByRole('tablist', { name: tab === 'board' ? 'Views' : 'Reports' })).toBeVisible();
       await idle(p);
     },
   })),
-  { name: 'tasks-employee', who: 'alice', open: async (p) => { await go(p, '/tasks'); await expect(p.getByRole('tablist', { name: 'Task views' })).toBeVisible(); await idle(p); } },
-  { name: 'tasks-employee-board', who: 'alice', open: async (p) => { await go(p, '/tasks?tab=board'); await idle(p); } },
+  { name: 'tasks-employee', who: 'alice', open: async (p) => { await go(p, '/tasks'); await expect(p.getByRole('tablist', { name: 'Views' })).toBeVisible(); await idle(p); } },
+  { name: 'tasks-employee-board', who: 'alice', open: async (p) => { await go(p, '/tasks?view=all'); await idle(p); } },
   {
     name: 'task-page',
     who: 'alice',

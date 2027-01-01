@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { MARKDOWN_HINT, MarkdownPreview } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/shared/components/ui/input';
 import { Label } from '@/shared/components/ui/label';
@@ -15,6 +16,8 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (taskId: string) => void;
+  /** The project a new task starts in: the board's, when it is filtered to exactly one. */
+  initialProjectId?: string;
   /** The form already filled, as when a task is made from a mail. */
   initial?: { title: string; description: string };
   /** More fields, below the others. */
@@ -42,7 +45,7 @@ const MAX_TITLE = 500;
 const UNASSIGNED = 'unassigned';
 const NO_PROJECT = 'none';
 
-export function CreateTaskDialog({ open, onOpenChange, onCreated, initial, extra, create, heading }: Props) {
+export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProjectId, initial, extra, create, heading }: Props) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -50,7 +53,13 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initial, extra
   const [taskType, setTaskType] = useState('task');
   const [assigneeId, setAssigneeId] = useState(UNASSIGNED);
   const [dueDate, setDueDate] = useState('');
-  const [projectId, setProjectId] = useState(NO_PROJECT);
+  const [projectId, setProjectId] = useState(initialProjectId ?? NO_PROJECT);
+  // Opened again on a board filtered to another project, it starts in that one.
+  const [startedIn, setStartedIn] = useState(initialProjectId);
+  if (open && startedIn !== initialProjectId) {
+    setStartedIn(initialProjectId);
+    setProjectId(initialProjectId ?? NO_PROJECT);
+  }
   const { data: projectsData } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), enabled: open });
   const projects = projectsData?.data ?? [];
 
@@ -76,7 +85,7 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initial, extra
     setTaskType('task');
     setAssigneeId(UNASSIGNED);
     setDueDate('');
-    setProjectId(NO_PROJECT);
+    setProjectId(initialProjectId ?? NO_PROJECT);
   };
 
   return (
@@ -114,7 +123,17 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initial, extra
 
       <div className="space-y-2">
         <Label htmlFor="taskDescription">Description (optional)</Label>
-        <Textarea id="taskDescription" value={description} onChange={(e) => setDescription(e.target.value)} rows={initial ? 6 : 3} />
+        <Textarea
+          id="taskDescription"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={initial ? 6 : 3}
+          aria-describedby="taskDescriptionHint"
+        />
+        <p id="taskDescriptionHint" className="text-xs text-muted-foreground">
+          {MARKDOWN_HINT}
+        </p>
+        <MarkdownPreview text={description} />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

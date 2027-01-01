@@ -1,0 +1,13 @@
+-- A person can hide a conversation with somebody, or with a feed, from their
+-- own list (owner, 31 Dec 2026). Nothing is deleted and the other side sees
+-- nothing change: it is a mark on the hider's membership only.
+--
+-- hidden_at is when it was hidden, or rather the newest of that moment and the
+-- conversation's latest message then. The conversation is hidden while no
+-- message on its timeline is newer than hidden_at, so the next message brings
+-- it back by itself: no write on every send to clear a flag, and no race
+-- between a hide and a message arriving at the same moment. Opening the
+-- person again, or Undo, sets it back to NULL.
+--
+-- Nullable with no default, so adding it rewrites nothing.
+ALTER TABLE channel_members ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;

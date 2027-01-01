@@ -1,7 +1,7 @@
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
-import { UnreadTaskDot } from '@/features/notifications/UnreadTaskDot';
+import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
 import { Badge } from '@/shared/components/ui/badge';
 import { Button } from '@/shared/components/ui/button';
 import { SearchSelect, useTeamOptions } from '@/shared/components/SearchSelect';
@@ -92,12 +92,13 @@ export function TeamFilter({ teams }: { teams: TeamRef[] }) {
 }
 
 const TILES: { key: keyof TaskCounts; label: string; warn?: boolean }[] = [
-  { key: 'pending', label: 'Pending' },
-  { key: 'ongoing', label: 'Ongoing' },
+  // The board's names for the same things. In Progress counts In Review too.
+  { key: 'pending', label: 'To Do' },
+  { key: 'ongoing', label: 'In Progress' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', warn: true },
   { key: 'addedTo', label: 'Added to' },
-  { key: 'completed', label: 'Completed' },
+  { key: 'completed', label: 'Done' },
 ];
 
 export function StatTiles({ counts }: { counts: TaskCounts }) {
@@ -133,10 +134,10 @@ export function TaskRow({ task }: { task: RowTask }) {
   return (
     <li className="flex min-w-0 flex-col gap-x-3 gap-y-1 py-1.5 text-sm sm:flex-row sm:items-center">
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <UnreadTaskDot taskId={task.id} className="shrink-0" />
         <Link to={`/tasks/${task.id}`} className="min-w-0 break-anywhere hover:underline sm:truncate">
           {task.title}
         </Link>
+        <TaskNewsMark taskId={task.id} className="max-w-[12rem] shrink-0" />
         {task.isNew && (
           <Badge variant="secondary" className="shrink-0 px-1.5 py-0">
             New
@@ -145,7 +146,7 @@ export function TaskRow({ task }: { task: RowTask }) {
       </span>
       {(pressing || date || task.status === 'in_review') && (
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          {task.status === 'in_review' && <span>In review</span>}
+          {task.status === 'in_review' && <span>In Review</span>}
           {pressing && (
             <Badge variant="outline" className="px-1.5 py-0 font-medium capitalize">
               {task.priority}

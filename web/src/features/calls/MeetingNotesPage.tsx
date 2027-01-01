@@ -1,4 +1,5 @@
 import { readsNotes } from '@/shared/permissions';
+import { previewText } from '@/shared/richText/format';
 import { useEffect, useState } from 'react';
 import { PERMS, can } from '@/shared/permissions';
 import { Link } from 'react-router-dom';
@@ -198,7 +199,7 @@ function NoteRow({ item }: { item: MeetingNotesItem }) {
             )}
           </div>
           {item.summary ? (
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{item.summary}</p>
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{previewText(item.summary)}</p>
           ) : item.status === 'failed' ? (
             <p className="mt-1 flex items-start gap-1 text-sm text-muted-foreground">
               <TriangleExclamationPoint className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />

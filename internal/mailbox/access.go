@@ -27,7 +27,7 @@ import (
 // (mail_access.read) and every download (mail_access.downloaded). Every one
 // of those rows has resource_type mail_access and the session's id as
 // resource_id, and the database refuses to change or delete them (migration
-// 0086's trigger). Nothing tells the person.
+// 0093's trigger). Nothing tells the person.
 //
 // A leaver's mailbox read by its receiver (KindLeft) is recorded the same
 // way, without the red band (owner's decision, 26 December 2026): the rows

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { MarkdownPreview, RichText } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Check, FolderGit2, KeyRound, Pencil, Plus } from 'lucide-react';
+import { Archive, Check, FolderGit2, KeyRound, ListChecks, Pencil, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { AccessLogCard, MyProjectAccess, PendingAccessRequests, ProjectAccessDialog } from './ProjectAccess';
 import { BitbucketMark, GithubMark } from './IntegrationsTab';
 import { Button } from '@/shared/components/ui/button';
@@ -86,32 +88,41 @@ export function ProjectsTab({ canManage, userId }: { canManage: boolean; userId?
                       <span className="break-anywhere">{p.name}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">{p.key}</span>
                     </h3>
-                    {p.description && <p className="break-anywhere text-sm text-muted-foreground">{p.description}</p>}
+                    {p.description && <RichText text={p.description} flavor="markdown" className="text-sm text-muted-foreground" />}
                     <p className="text-xs text-muted-foreground">
                       {p.openTasks === 1 ? '1 open task' : `${p.openTasks} open tasks`}
                     </p>
                   </div>
-                  {canManage && (
-                    <div className="flex flex-wrap gap-1">
-                      <Button size="sm" variant="outline" onClick={() => setManagingAccess(p)} aria-label={`Access to ${p.name}`}>
-                        <KeyRound className="mr-1 h-4 w-4" aria-hidden="true" />
-                        Access
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => setChoosing(p)}>
-                        <FolderGit2 className="mr-1 h-4 w-4" aria-hidden="true" />
-                        Repositories
-                      </Button>
-                      {/* Together, so a narrow card never wraps one of them onto a line of its own. */}
-                      <span className="flex gap-1">
-                        <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
-                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                  <div className="flex flex-wrap gap-1">
+                    {/* Everything, so a remembered My tasks hides none of the project's tasks. */}
+                    <Button asChild size="sm" variant="outline" aria-label={`View tasks in ${p.name}`}>
+                      <Link to={`/tasks?view=all&projects=${encodeURIComponent(p.key)}&from=project`}>
+                        <ListChecks className="mr-1 h-4 w-4" aria-hidden="true" />
+                        View tasks
+                      </Link>
+                    </Button>
+                    {canManage && (
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => setManagingAccess(p)} aria-label={`Access to ${p.name}`}>
+                          <KeyRound className="mr-1 h-4 w-4" aria-hidden="true" />
+                          Access
                         </Button>
-                        <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}>
-                          <Archive className="h-4 w-4" aria-hidden="true" />
+                        <Button size="sm" variant="outline" onClick={() => setChoosing(p)}>
+                          <FolderGit2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                          Repositories
                         </Button>
-                      </span>
-                    </div>
-                  )}
+                        {/* Together, so a narrow card never wraps one of them onto a line of its own. */}
+                        <span className="flex gap-1">
+                          <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Rename ${p.name}`} onClick={() => setEditing(p)}>
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                          <Button size="sm" variant="ghost" className="px-2.5" aria-label={`Archive ${p.name}`} onClick={() => archive(p)}>
+                            <Archive className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
                 {p.repositories.length > 0 ? (
                   <ul className="flex flex-wrap gap-1.5" aria-label={`${p.name} repositories`}>
@@ -214,6 +225,7 @@ function ProjectDialog({
       <div className="space-y-2">
         <Label htmlFor="projectDescription">Description (optional)</Label>
         <Textarea id="projectDescription" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <MarkdownPreview text={description} />
       </div>
     </FormDialog>
   );

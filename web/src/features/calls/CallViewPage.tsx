@@ -107,8 +107,13 @@ function CallRoute({ callId }: { callId: string }) {
   );
 
   // Answering once is not answering every time this entry is visited again.
+  // Only while this is still the page: a call that did not happen moves the caller
+  // to the conversation, and replacing that with this page again put them back on
+  // a call that was over.
   useEffect(() => {
-    if (ringOf(location.state)) navigate(location.pathname, { replace: true, state: null });
+    if (ringOf(location.state) && window.location.pathname === location.pathname) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
   }, [location.state, location.pathname, navigate]);
 
   useEffect(() => {

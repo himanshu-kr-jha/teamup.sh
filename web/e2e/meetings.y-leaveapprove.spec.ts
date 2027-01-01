@@ -82,6 +82,11 @@ test.describe('leave approvals', () => {
     await expect(types.getByText('12 days a year, unused days lapse on 31 December')).toBeVisible();
     // Made at the start of the year, so it has been earning since January.
     sql(`UPDATE leave_types SET created_at = '${year}-01-01'`);
+    // And 3 days brought over from before TeamUp, so the 3 he asks for fit on
+    // any day of the year, January's 1 earned day included.
+    const owner = await apiAs('owner');
+    const casual = (await owner.get('/leave/types')).types[0].id as string;
+    await owner.post('/leave/allowances/adjust', { userId: idOf('sam'), typeId: casual, days: 3, year, reason: 'Opening balance' });
 
     // 2. Sam asks for Monday to Wednesday, and is told how many days and what is left.
     const monday = aMonday();
@@ -90,7 +95,7 @@ test.describe('leave approvals', () => {
     const earnedNow = new Date().getMonth() + 1;
     const sam = await as('sam');
     let dialog = await askForLeave(sam.page, 'Casual', plus(monday, 0), plus(monday, 2));
-    await expect(dialog.getByTestId('leave-quote')).toHaveText(`3 days. ${daysText(month - 3)} left after this.`);
+    await expect(dialog.getByTestId('leave-quote')).toHaveText(`3 days. ${daysText(month + 3 - 3)} left after this.`);
     await dialog.getByLabel(/^Note/).fill('Family visit');
     await dialog.getByRole('button', { name: 'Ask for leave' }).click();
     await expect(dialog).toHaveCount(0);
@@ -98,7 +103,7 @@ test.describe('leave approvals', () => {
     await expect(upcoming(sam.page)).toContainText('Leave asked');
     await expect(upcoming(sam.page)).toContainText('Casual, 3 days');
     const balance = sam.page.getByRole('listitem', { name: 'Casual balance' });
-    await expect(balance).toContainText(`${daysText(earnedNow - 3)} left`);
+    await expect(balance).toContainText(`${daysText(earnedNow + 3 - 3)} left`);
     await expect(balance).toContainText('3 days asked');
 
     // 3. Max is told, finds it under Leave requests from his profile menu, and approves it.
@@ -114,7 +119,7 @@ test.describe('leave approvals', () => {
     const request = waiting.getByRole('listitem').filter({ hasText: 'Family visit' });
     await expect(request).toContainText(`${NAME('sam')}:`);
     await expect(request).toContainText('Casual');
-    await expect(request).toContainText(`${daysText(month - 3)} left after`);
+    await expect(request).toContainText(`${daysText(month + 3 - 3)} left after`);
     await request.getByRole('button', { name: 'Approve' }).click();
     await max.page.getByRole('dialog').getByLabel(/^Note/).fill('Enjoy');
     await max.page.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
@@ -126,15 +131,14 @@ test.describe('leave approvals', () => {
     await expect(upcoming(sam.page)).toContainText(`Approved by ${NAME('max')} on`);
     await expect(upcoming(sam.page)).toContainText('Enjoy');
     await expect(upcoming(sam.page)).not.toContainText('Leave asked');
-    await expect(balance).toContainText(`${daysText(earnedNow - 3)} left`);
+    await expect(balance).toContainText(`${daysText(earnedNow + 3 - 3)} left`);
     await expect(balance).toContainText('3 days used');
     const notes = (await (await apiAs('sam')).get('/notifications')).notifications;
     expect(notes.some((n: { type: string; title: string }) => n.type === 'leave.decided' && n.title === `${NAME('max')} approved your leave`)).toBe(true);
 
-    // 5. A second request goes over: Sam has his own 4 days a year, of which 3 are taken.
-    const owner = await apiAs('owner');
-    const types0 = (await owner.get('/leave/types')).types;
-    await owner.post('/leave/allowances/rate', { userId: idOf('sam'), typeId: types0[0].id, days: 4, reason: 'Part time' });
+    // 5. A second request goes over: Sam has his own 1 day a year, and the 3 brought
+    // over are taken, so at most 1 day is left for the 2 he asks, in any month.
+    await owner.post('/leave/allowances/rate', { userId: idOf('sam'), typeId: casual, days: 1, reason: 'Part time' });
     await owner.dispose();
     dialog = await askForLeave(sam.page, 'Casual', plus(monday, 7), plus(monday, 8));
     await expect(dialog.getByTestId('leave-quote')).toContainText('2 days. Over the allowance by');

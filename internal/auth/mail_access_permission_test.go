@@ -16,7 +16,7 @@ import (
 	"github.com/teamup/teamup/internal/testsupport"
 )
 
-// ML-10: migration 0086 gives mail.access to no role; the built-in admin
+// ML-10: migration 0093 gives mail.access to no role; the built-in admin
 // role does not start with it, so only the owner (who holds "*") has it until
 // somebody ticks it for a role.
 func TestMigrationGivesMailAccessToNoAdmin(t *testing.T) {
@@ -37,12 +37,12 @@ func TestMigrationGivesMailAccessToNoAdmin(t *testing.T) {
 	}
 
 	// The migration itself writes no role.
-	raw, err := os.ReadFile("../../migrations/0086_mail_access.up.sql")
+	raw, err := os.ReadFile("../../migrations/0093_mail_access.up.sql")
 	if err != nil {
-		t.Fatalf("read migration 0086: %v", err)
+		t.Fatalf("read migration 0093: %v", err)
 	}
 	if regexp.MustCompile(`(?i)(UPDATE|INSERT\s+INTO)\s+roles\b`).Match(raw) {
-		t.Errorf("migration 0086 changes no role")
+		t.Errorf("migration 0093 changes no role")
 	}
 
 	// The built-in roles: only the owner has it, through "*".

@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import { ChevronDown, Plus } from 'lucide-react';
+import { Tabs, TabsTrigger } from '@/shared/components/ui/tabs';
+import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
+import { Button } from '@/shared/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Input } from '@/shared/components/ui/input';
+import { FormDialog } from '@/shared/components/FormDialog';
+import { FormField } from '@/shared/components/FormField';
+import { cn } from '@/shared/utils/cn';
+import type { ViewDef } from './boardState';
+import { MAX_SAVED_VIEWS } from './useSavedViews';
+
+const MAX_NAME = 60;
+
+/**
+ * The ready-made views and the ones somebody saved, as one row: picking one
+ * is the whole of what most people do to the board. A saved view with
+ * changes not yet saved carries a dot, and its menu saves or drops them.
+ */
+export function ViewsBar({
+  views,
+  saved,
+  active,
+  counts,
+  modified,
+  onPick,
+  onSaveNew,
+  onSaveChanges,
+  onRevert,
+  onRename,
+  onDelete,
+}: {
+  views: ViewDef[];
+  saved: ViewDef[];
+  active: string;
+  /** Live counts, where they are cheap: Overdue and Blocked. */
+  counts: Partial<Record<string, number>>;
+  /** Whether what is showing differs from the active view. */
+  modified: boolean;
+  onPick: (id: string) => void;
+  onSaveNew: (name: string) => Promise<void>;
+  onSaveChanges: () => void;
+  onRevert: () => void;
+  onRename: (id: string, name: string) => Promise<void>;
+  onDelete: (id: string) => void;
+}) {
+  const [naming, setNaming] = useState<{ id?: string; name: string } | null>(null);
+  const [confirming, setConfirming] = useState<ViewDef | null>(null);
+  const activeSaved = saved.find((v) => v.id === active);
+  const full = saved.length >= MAX_SAVED_VIEWS;
+  const nameProblem = !naming ? '' : naming.name.trim() === '' ? 'Give the view a name.' : naming.name.trim().length > MAX_NAME ? `At most ${MAX_NAME} characters.` : '';
+
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <Tabs value={active} onValueChange={onPick} className="min-w-0">
+        <ScrollTabsList value={active} aria-label="Views" className="h-9 p-0.5" wrapperClassName="min-w-0">
+          {[...views, ...saved].map((view) => (
+            <TabsTrigger key={view.id} value={view.id} className="h-8 gap-1.5 px-3 py-1 text-sm" data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
+              <span className={cn(!view.builtIn && 'max-w-[10rem] truncate')}>{view.name}</span>
+              {counts[view.id] !== undefined && (
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                    (counts[view.id] ?? 0) > 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-background/70 text-muted-foreground'
+                  )}
+                  aria-label={`${counts[view.id]} tasks`}
+                >
+                  {counts[view.id]}
+                </span>
+              )}
+              {view.id === active && !view.builtIn && modified && (
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" role="img" aria-label="Unsaved changes" data-testid="view-unsaved" />
+              )}
+            </TabsTrigger>
+          ))}
+        </ScrollTabsList>
+      </Tabs>
+
+      {activeSaved ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label={`View ${activeSaved.name} options`}>
+              <ChevronDown className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem disabled={!modified} onSelect={onSaveChanges}>
+              Save changes
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!modified} onSelect={onRevert}>
+              Discard changes
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={full} onSelect={() => setNaming({ name: `${activeSaved.name} copy`.slice(0, MAX_NAME) })}>
+              Save as a new view
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setNaming({ id: activeSaved.id, name: activeSaved.name })}>Rename</DropdownMenuItem>
+            <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setConfirming(activeSaved)}>
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn('h-8 shrink-0 gap-1 px-2 text-muted-foreground', modified && 'text-foreground')}
+          disabled={full}
+          title={full ? `You can keep at most ${MAX_SAVED_VIEWS} views.` : 'Save what is showing as a view of your own'}
+          onClick={() => setNaming({ name: '' })}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          <span className="hidden sm:inline">Save view</span>
+          <span className="sr-only sm:hidden">Save view</span>
+        </Button>
+      )}
+
+      {naming && (
+        <FormDialog
+          open
+          onOpenChange={(open) => !open && setNaming(null)}
+          title={naming.id ? 'Rename the view' : 'Save as a view'}
+          description={naming.id ? undefined : 'The filters and display options showing now, under a name of your own. Only you see it, on every device.'}
+          submitLabel={naming.id ? 'Rename' : 'Save view'}
+          disabledReason={nameProblem || undefined}
+          onSubmit={async () => {
+            if (naming.id) await onRename(naming.id, naming.name.trim());
+            else await onSaveNew(naming.name.trim());
+          }}
+        >
+          <FormField name="name" label="Name">
+            <Input
+              autoFocus
+              value={naming.name}
+              maxLength={MAX_NAME + 20}
+              onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+              placeholder="Stand-up, My bugs, Releases"
+            />
+          </FormField>
+        </FormDialog>
+      )}
+      {confirming && (
+        <FormDialog
+          open
+          onOpenChange={(open) => !open && setConfirming(null)}
+          title={`Delete “${confirming.name}”?`}
+          description="Only the view goes; no task changes."
+          submitLabel="Delete"
+          destructive
+          onSubmit={async () => onDelete(confirming.id)}
+        />
+      )}
+    </div>
+  );
+}

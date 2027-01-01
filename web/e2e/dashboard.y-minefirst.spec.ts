@@ -21,7 +21,7 @@ const T = {
   mine: `Mia's own ${word}`,
   // Somebody else's on Alice, which Mia follows.
   followed: `Mia follows this ${stamp}`,
-  // Mia made it for Alice: not hers on All tasks.
+  // Mia made it for Alice: not hers on Everything.
   madeForAlice: `Mia made for Alice ${stamp}`,
   // Alice's own, also matching the search word.
   alices: `Alice's own ${word}`,
@@ -78,6 +78,15 @@ test.beforeAll(async () => {
   await Promise.all([mia.dispose(), owner.dispose(), alice.dispose(), sam.dispose()]);
 });
 
+// Following a task or being handed one tells Mia so, and a task with news
+// leads its column above everything else (meetings.y-taskupdates.spec.ts).
+// Here the order without news is what is checked, so each test starts read.
+test.beforeEach(async () => {
+  const mia = await apiAs('mia');
+  await mia.patch('/notifications/read-all', {});
+  await mia.dispose();
+});
+
 test.afterAll(async () => {
   const owner = await apiAs('owner');
   for (const id of made) await owner.del(`/tasks/${id}`).catch(() => {});
@@ -88,17 +97,18 @@ const column = (page: Page, name: string) => page.getByRole('region', { name });
 const cardIn = (scope: Locator | Page, title: string) =>
   scope.getByTestId('task-card').filter({ hasText: title }).filter({ visible: true }).first();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const scopeTab = (page: Page, name: 'My tasks' | 'Team tasks' | 'All tasks') => page.getByRole('tab', { name, exact: true });
+const scopeTab = (page: Page, name: 'My tasks' | 'My team' | 'Everything') =>
+  page.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: new RegExp(`^${name}`) });
 
 /**
- * The board on All tasks, by address and, should the address not be read, by
- * the tab, so each test fails on what it is about rather than on the default
- * scope (which "the board opens on All tasks with yours on top" pins).
+ * The board on Everything, by address and, should the address not be read, by
+ * the tab, so each test fails on what it is about rather than on where a
+ * person starts (dashboard.y-board.spec.ts pins that).
  */
 async function openBoard(page: Page) {
-  await openTasks(page, '?tab=board&scope=all');
-  await scopeTab(page, 'All tasks').click();
-  await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
+  await openTasks(page, '?view=all');
+  await scopeTab(page, 'Everything').click();
+  await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
   await expect(cardIn(page, T.alices)).toBeVisible();
 }
 
@@ -110,28 +120,40 @@ async function headCount(region: Locator): Promise<number> {
   return Number(n[1]);
 }
 
-/** Every wide column's header count is the number of cards drawn in it. */
+/** Every wide column's header count is the number of cards drawn in it; an empty one is folded to a strip. */
 async function expectCountsMatchCards(page: Page) {
   for (const name of ['To Do', 'In Progress', 'In Review', 'Blocked', 'Done']) {
     const region = column(page, name);
     await expect(async () => {
-      expect(await headCount(region), `${name}: the count is the cards shown`).toBe(await region.getByTestId('task-card').count());
+      const cards = await region.getByTestId('task-card').count();
+      if ((await region.getAttribute('data-collapsed')) !== null) {
+        expect(cards, `${name}: a folded column holds nothing`).toBe(0);
+        return;
+      }
+      expect(await headCount(region), `${name}: the count is the cards shown`).toBe(cards);
     }).toPass({ timeout: 15_000 });
   }
 }
 
-async function pick(page: Page, combobox: string, option: string) {
-  await page.getByRole('combobox', { name: combobox }).filter({ visible: true }).click();
+/** Picks one choice of a field in the Filter menu, and closes it. */
+async function pick(page: Page, field: string, option: string) {
+  await page.getByTestId('board-filter').click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${field}`) }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
+  if (await page.getByRole('menu', { name: 'Filter by' }).isVisible()) await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Filter by' })).toHaveCount(0);
+}
+
+/** Takes a filter off by its chip. */
+async function unpick(page: Page, field: string) {
+  await page.getByRole('button', { name: `Remove ${field.toLowerCase()} filter` }).click();
 }
 
 test.describe('my tasks first on the board', () => {
-  test('the board opens on All tasks with yours on top', async ({ as }) => {
+  test('Everything shows yours on top', async ({ as }) => {
     const { page } = await as('mia');
-    // Nothing remembered on this device, and no scope in the address.
-    await openTasks(page, '?tab=board');
-    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('combobox', { name: 'Which of my tasks' })).toHaveCount(0);
+    await openTasks(page, '?view=all');
+    await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
 
     const todo = column(page, 'To Do');
     await expect(cardIn(todo, T.mine)).toBeVisible();
@@ -154,7 +176,7 @@ test.describe('my tasks first on the board', () => {
     // The chip comes first in the card's chip row, before the priority.
     const chipBeforePriority = await cardIn(todo, T.mine).evaluate((card) => {
       const chip = card.querySelector('[data-testid="task-mine"]');
-      const priority = Array.from(card.querySelectorAll('*')).find((e) => e.children.length === 0 && e.textContent?.trim() === 'high');
+      const priority = card.querySelector('[data-testid="task-priority"]');
       return !!chip && !!priority && !!(chip.compareDocumentPosition(priority) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
     expect(chipBeforePriority, '"Assigned to you" comes before the priority').toBe(true);
@@ -201,9 +223,9 @@ test.describe('my tasks first on the board', () => {
         expect(look.stripe!.againstCard, `${theme}: the stripe against the card`).toBeGreaterThanOrEqual(3);
         expect(look.stripe!.againstColumn, `${theme}: the stripe against the column`).toBeGreaterThanOrEqual(3);
       }
-      // The description, the assignee and the due date are muted text, and each was measured.
+      // The key, the words and the due date are muted text, and each was measured.
       const mine = await lookOf(cardIn(todo, T.mine));
-      expect(mine.mutedContrast.map((m) => m.text).join(' | ')).toContain('muted text');
+      expect(mine.mutedContrast.map((m) => m.text).join(' | ')).toContain('Due');
 
       await page.screenshot({ path: `test-results/mine-first-${theme}.png` });
     });
@@ -221,28 +243,28 @@ test.describe('my tasks first on the board', () => {
     await expectCountsMatchCards(page);
 
     // High priority: only hers is left, so no divider.
-    await pick(page, 'Filter by priority', 'High');
+    await pick(page, 'Priority', 'High');
     await expect(todo.getByTestId('task-card')).toHaveCount(1);
     await expect(cardIn(todo, T.mine)).toBeVisible();
     expectNoDivider(await entriesIn(todo));
     await expectCountsMatchCards(page);
-    await pick(page, 'Filter by priority', 'Any priority');
+    await unpick(page, 'Priority');
 
     // Alice's label: only hers is left.
-    await pick(page, 'Filter by label', label);
+    await pick(page, 'Label', label);
     await expect(todo.getByTestId('task-card')).toHaveCount(1);
     await expect(cardIn(todo, T.alices)).toBeVisible();
     expectNoDivider(await entriesIn(todo));
     await expectCountsMatchCards(page);
-    await pick(page, 'Filter by label', 'All labels');
+    await unpick(page, 'Label');
 
     // No due date: Mia's has one, so only Alice's is left.
-    await pick(page, 'Filter by due date', 'No due date');
+    await pick(page, 'Due date', 'No due date');
     await expect(todo.getByTestId('task-card')).toHaveCount(1);
     await expect(cardIn(todo, T.alices)).toBeVisible();
     expectNoDivider(await entriesIn(todo));
     await expectCountsMatchCards(page);
-    await pick(page, 'Filter by due date', 'Any due date');
+    await unpick(page, 'Due');
 
     // And back to both, hers first again.
     await expect(todo.getByTestId('task-card')).toHaveCount(2);
@@ -252,27 +274,38 @@ test.describe('my tasks first on the board', () => {
   test('the list layout puts yours first too', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    await page.getByRole('group', { name: 'Layout' }).getByRole('button', { name: 'list' }).click();
-    await expect(column(page, 'To Do')).toHaveCount(0);
-    const board = page.locator('body');
+    await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'list' }).click();
+    await expect(page.getByTestId('board-columns')).toHaveCount(0);
+    // One row per task, in a section per status; in each, yours first.
+    const todo = page.getByTestId('task-list').locator('section', { has: page.getByRole('heading', { name: /^To Do/ }) });
     await expect(async () => {
-      // One list across every status: an in-progress card of hers is above everybody's to-do.
-      expectYoursFirst(await entriesIn(board), {
-        yours: [T.mine, T.followed],
-        others: [T.madeForAlice, T.alices, T.sams],
-      });
-      const entries = await entriesIn(board);
-      const divider = entries.findIndex((e) => e.kind === 'divider');
-      const hers = entries.findIndex((e) => e.kind === 'card' && e.text.includes(T.miaInProgress));
-      expect(hers, 'her in-progress task is among hers').toBeLessThan(divider);
+      const rows = await todo.evaluate((section) =>
+        Array.from(section.querySelectorAll('[data-testid="task-row"], [role="separator"]')).map((el) =>
+          el.getAttribute('role') === 'separator'
+            ? { divider: true, text: '', mine: false }
+            : { divider: false, text: el.textContent ?? '', mine: !!el.querySelector('[data-testid="task-mine"]') }
+        )
+      );
+      const at = rows.findIndex((r) => r.divider);
+      expect(at, 'an Everyone else divider').toBeGreaterThan(0);
+      for (const r of rows.slice(0, at)) expect(r.mine, `${r.text} above the divider says it is yours`).toBe(true);
+      for (const r of rows.slice(at + 1)) expect(r.mine, `${r.text} below the divider is not yours`).toBe(false);
+      const index = (title: string) => rows.findIndex((r) => r.text.includes(title));
+      for (const title of [T.mine, T.followed]) expect(index(title)).toBeLessThan(at);
+      for (const title of [T.madeForAlice, T.alices, T.sams]) expect(index(title)).toBeGreaterThan(at);
     }).toPass({ timeout: 15_000 });
   });
 
-  test('Team tasks puts yours first too', async ({ as }) => {
+  test('My team puts yours first too', async ({ as }) => {
     const { page } = await as('mia');
     await openBoard(page);
-    await scopeTab(page, 'Team tasks').click();
-    await expect(scopeTab(page, 'Team tasks')).toHaveAttribute('aria-selected', 'true');
+    await scopeTab(page, 'My team').click();
+    await expect(scopeTab(page, 'My team')).toHaveAttribute('aria-selected', 'true');
+    // My team opens grouped by person; by status here, as this is about the order in a column.
+    await page.getByTestId('board-display').click();
+    await page.getByRole('combobox', { name: 'Group by' }).click();
+    await page.getByRole('option', { name: 'Status' }).click();
+    await page.keyboard.press('Escape');
     const todo = column(page, 'To Do');
     // Sam is not on Mia's teams.
     await expect(cardIn(todo, T.sams)).toHaveCount(0);
@@ -306,7 +339,7 @@ test.describe('my tasks first on the board', () => {
     await page.getByRole('button', { name: 'Follow this task' }).click();
     await expect(page.getByRole('button', { name: 'Stop following' })).toBeVisible();
     await page.goBack();
-    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
+    await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
     await expect(cardIn(todo, T.followLater).getByTestId('task-mine')).toHaveText(['Following']);
     await expect(async () => {
       expectYoursFirst(await entriesIn(todo), { yours: [T.followLater], others: [T.alices] });
@@ -365,19 +398,19 @@ test.describe('my tasks first on the board', () => {
 
     await scopeTab(page, 'My tasks').click();
     await expect(scopeTab(page, 'My tasks')).toHaveAttribute('aria-selected', 'true');
-    await expect(page).toHaveURL(/[?&]scope=mine\b/);
+    await expect(page).toHaveURL(/[?&]view=mine\b/);
 
-    // Kept on this device: the board without a scope in its address opens on it again.
-    await openTasks(page, '?tab=board');
+    // Kept on this device: the board without a view in its address opens on it again.
+    await openTasks(page);
     await expect(scopeTab(page, 'My tasks')).toHaveAttribute('aria-selected', 'true');
     await page.reload();
     await expect(scopeTab(page, 'My tasks')).toHaveAttribute('aria-selected', 'true');
 
     // The address wins over what is remembered.
-    await openTasks(page, '?tab=board&scope=all');
-    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
-    await openTasks(page, '?tab=board&scope=team');
-    await expect(scopeTab(page, 'Team tasks')).toHaveAttribute('aria-selected', 'true');
+    await openTasks(page, '?view=all');
+    await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
+    await openTasks(page, '?view=team');
+    await expect(scopeTab(page, 'My team')).toHaveAttribute('aria-selected', 'true');
   });
 
   test('picking a scope does not add a history entry', async ({ as }) => {
@@ -385,13 +418,13 @@ test.describe('my tasks first on the board', () => {
     await openBoard(page);
     const before = await page.evaluate(() => history.length);
     await scopeTab(page, 'My tasks').click();
-    await expect(page).toHaveURL(/[?&]scope=mine\b/);
-    await scopeTab(page, 'All tasks').click();
-    await expect(page).toHaveURL(/[?&]scope=all\b/);
+    await expect(page).toHaveURL(/[?&]view=mine\b/);
+    await scopeTab(page, 'Everything').click();
+    await expect(page).toHaveURL(/[?&]view=all\b/);
     expect(await page.evaluate(() => history.length), 'two picks, no new entries').toBe(before);
   });
 
-  test('a Team tasks link is not trusted for somebody who manages nobody, even while the dashboard loads', async ({ as }) => {
+  test('a My team link is not trusted for somebody who manages nobody, even while the dashboard loads', async ({ as }) => {
     const { page } = await as('sam');
     const teamAsked: string[] = [];
     page.on('request', (r) => {
@@ -403,11 +436,11 @@ test.describe('my tasks first on the board', () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       await route.continue();
     });
-    await openTasks(page, '?tab=board&scope=team');
-    await expect(scopeTab(page, 'Team tasks')).toHaveCount(0);
-    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
+    await openTasks(page, '?view=team');
+    await expect(scopeTab(page, 'My team')).toHaveCount(0);
+    await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
     await expect(cardIn(page, T.alices)).toBeVisible();
-    await expect(scopeTab(page, 'Team tasks')).toHaveCount(0);
+    await expect(scopeTab(page, 'My team')).toHaveCount(0);
     expect(teamAsked, 'no scope=team request was sent').toEqual([]);
   });
 
@@ -426,26 +459,17 @@ test.describe('my tasks first on the board', () => {
     expect(Math.abs(gaps.above - gaps.below), `above ${gaps.above}px, below ${gaps.below}px`).toBeLessThanOrEqual(1);
   });
 
-  test('the Tasks tab opens on the Board, and Overview is a tab away', async ({ as }) => {
+  test('the Tasks tab opens on the board, and Reports are a click away', async ({ as }) => {
     for (const who of ['alice', 'mia'] as const) {
       const { page } = await as(who);
       await openTasks(page);
-      const views = page.getByRole('tablist', { name: 'Task views' });
-      await expect(views.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
-      await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
-      await expect(cardIn(page, T.alices)).toBeVisible();
-      if (who === 'mia') {
-        await expect(async () => {
-          expectYoursFirst(await entriesIn(column(page, 'To Do')), { yours: [T.mine], others: [T.alices] });
-        }).toPass({ timeout: 15_000 });
-        await expect(cardIn(column(page, 'To Do'), T.mine).getByTestId('task-mine')).toHaveText(['Assigned to you']);
-      }
+      await expect(scopeTab(page, who === 'mia' ? 'My team' : 'My tasks')).toHaveAttribute('aria-selected', 'true');
+      if (who === 'alice') await expect(cardIn(page, T.alices)).toBeVisible();
 
-      // Overview is still there, a click away.
-      await views.getByRole('tab', { name: 'Overview' }).click();
-      await expect(views.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
-      await expect(page).toHaveURL(/[?&]tab=overview\b/);
-      await expect(page.getByText('Pending').first()).toBeVisible();
+      // Overview is a click away, in the board's words.
+      await page.getByRole('link', { name: 'Reports' }).click();
+      await expect(page).toHaveURL(/\/tasks\/reports/);
+      await expect(page.getByText('To Do', { exact: true }).first()).toBeVisible();
     }
   });
 });
@@ -453,13 +477,10 @@ test.describe('my tasks first on the board', () => {
 test.describe('my tasks first on a phone', () => {
   test('on a phone yours come first, and nothing scrolls sideways', async ({ as }) => {
     const { page } = await as('mia', { phone: 'android' });
-    // The Tasks tab itself, with no query: it lands on the Board.
-    await openTasks(page);
-    await expect(page.getByRole('tablist', { name: 'Task views' }).getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
-    await expect(scopeTab(page, 'All tasks')).toHaveAttribute('aria-selected', 'true');
-    // All tasks has no filters of its own, so no extra row.
-    await expect(page.getByRole('combobox', { name: 'Which of my tasks' }).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Filter by person' }).filter({ visible: true })).toHaveCount(0);
+    await openTasks(page, '?view=all');
+    await expect(scopeTab(page, 'Everything')).toHaveAttribute('aria-selected', 'true');
+    // Everything has no filters of its own, so no chips.
+    await expect(page.getByTestId('filter-chip')).toHaveCount(0);
 
     await expect(page.getByRole('button', { name: /^To Do/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(cardIn(page, T.mine)).toBeVisible();

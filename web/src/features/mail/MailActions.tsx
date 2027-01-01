@@ -15,7 +15,7 @@ import { cn } from '@/shared/utils/cn';
 import { MailCardView } from './MailCardView';
 import { mailApi } from './api';
 import { peopleOf, type MailAttachment, type MailMessage } from './list';
-import { cardExcerpt, messageText, taskFirstLine, taskTitle } from './mailLinks';
+import { cardExcerpt, messageText, taskFirstLine, taskFormDescription, taskTitle } from './mailLinks';
 import { mailError } from './readApi';
 
 /** The ticks of "Attach these too": which of a message's attachments go along. */
@@ -83,7 +83,7 @@ export function MakeTaskDialog({ box, message, onClose }: { box: string; message
   // The description's first line is the server's, the same for every task
   // made from a mail; the form holds the words below it.
   const firstLine = taskFirstLine({ subject: message.subject, from: sender, date: message.date });
-  const initial = useMemo(() => ({ title: taskTitle(message.subject), description: messageText(message) }), [message]);
+  const initial = useMemo(() => ({ title: taskTitle(message.subject), description: taskFormDescription(message) }), [message]);
   return (
     <CreateTaskDialog
       open

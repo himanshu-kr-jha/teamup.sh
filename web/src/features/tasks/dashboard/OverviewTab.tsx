@@ -5,12 +5,15 @@ import { DANGER_TEXT } from '../dueDate';
 import { bucketSections, completedCaption, orderPeople } from './logic';
 import { BucketList, EmptyState, ErrorState, LoadingState, StatTiles, TeamFilter, ViewFrame } from './parts';
 import { useDashboard } from './useDashboard';
+import { ProjectFilter } from './ProjectFilter';
+import { useReportProjects } from './useReportProjects';
 import { useTabParams } from './useTabParams';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 
 export function OverviewTab() {
   const { team } = useTabParams();
-  const { data, error, refetch } = useDashboard(team);
+  const { ids, ready } = useReportProjects();
+  const { data, error, refetch } = useDashboard(team, { projects: ids, enabled: ready });
 
   if (!data) {
     return (
@@ -28,11 +31,10 @@ export function OverviewTab() {
 
   return (
     <ViewFrame>
-      {data.teams.length > 0 && (
-        <div className="flex justify-end">
-          <TeamFilter teams={data.teams} />
-        </div>
-      )}
+      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+        <ProjectFilter />
+        <TeamFilter teams={data.teams} />
+      </div>
       <StatTiles counts={data.totals} />
       <p className="text-xs text-muted-foreground">{completedCaption(data.scope, data.lastScrumAt)}</p>
 
@@ -52,13 +54,14 @@ export function OverviewTab() {
 }
 
 const COLUMNS: { key: keyof TaskCounts; label: string; phone?: string; warn?: boolean }[] = [
-  { key: 'pending', label: 'Pending' },
-  { key: 'ongoing', label: 'Ongoing' },
+  // The board's names for the same things, so a count here is a column there.
+  { key: 'pending', label: 'To Do', phone: 'To do' },
+  { key: 'ongoing', label: 'In Progress', phone: 'Doing' },
   { key: 'blocked', label: 'Blocked', warn: true },
-  { key: 'overdue', label: 'Overdue', warn: true },
+  { key: 'overdue', label: 'Overdue', phone: 'Late', warn: true },
   // The words that will not fit in a column on a phone.
   { key: 'addedTo', label: 'Added to', phone: 'Added' },
-  { key: 'completed', label: 'Completed', phone: 'Done' },
+  { key: 'completed', label: 'Done' },
 ];
 
 function PeopleTable({ people }: { people: DashboardPerson[] }) {
@@ -78,7 +81,7 @@ function PeopleTable({ people }: { people: DashboardPerson[] }) {
                     <span className="sm:hidden" aria-hidden>
                       {phone}
                     </span>
-                    <span className="sr-only sm:not-sr-only">{label}</span>
+                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{label}</span>
                   </>
                 ) : (
                   label

@@ -34,6 +34,8 @@ export function SearchSelect({
   'aria-label': ariaLabel,
   className,
   disabled,
+  onQueryChange,
+  hint,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -47,9 +49,24 @@ export function SearchSelect({
   'aria-label'?: string;
   className?: string;
   disabled?: boolean;
+  /**
+   * Told what is typed, for a list too long to hold whole: the caller asks the
+   * server for what matches and passes it back as the options.
+   */
+  onQueryChange?: (query: string) => void;
+  /**
+   * A line under the options, for a list the server fills: how to find one,
+   * or that it is still looking. Shown in place of "matches nothing" too, which
+   * would not be true yet.
+   */
+  hint?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQueryState] = useState('');
+  const setQuery = (next: string) => {
+    setQueryState(next);
+    onQueryChange?.(next);
+  };
   const index = useMemo(() => indexBy(options, (o) => o.facts), [options]);
   const searching = query.trim() !== '';
   const shown = useMemo(() => {
@@ -124,7 +141,7 @@ export function SearchSelect({
           onScroll={keys.onScroll}
           className="max-h-[min(18rem,45vh)] overflow-y-auto overscroll-contain"
         >
-          {shown.length === 0 && (
+          {shown.length === 0 && !hint && (
             <li role="presentation">
               <NoMatch query={query} noun={nobody} />
             </li>
@@ -161,6 +178,13 @@ export function SearchSelect({
               <Fragment key={`g${r}`}>{rows}</Fragment>
             );
           })}
+          {hint && (
+            <li role="presentation">
+              <p role="status" className="px-2 py-2 text-center text-xs text-muted-foreground">
+                {hint}
+              </p>
+            </li>
+          )}
           {shown.length > keys.limit && (
             <li role="presentation" className="px-2 py-1.5 text-center text-xs text-muted-foreground">
               {shown.length - keys.limit} more below. Keep scrolling, or type to narrow it down.

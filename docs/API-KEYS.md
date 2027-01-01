@@ -88,7 +88,7 @@ TeamUp does not offer OAuth sign-in to MCP clients; a client that asks for it sh
 | `whoami` | any key | Says whose key it is, the organization, and the key's name, access and expiry. |
 | `list_projects` | any key | Lists the projects, with the key prefix of their tasks and their code repositories. |
 | `list_my_tasks` | any key | Your tasks: assigned to you (the default), made by you, those you were added to, or all; optionally one status. |
-| `search_tasks` | any key | Finds the organization's tasks whose title contains the words, narrowed by status, project, assignee or label. |
+| `search_tasks` | any key | Finds the organization's tasks whose title or key contains every one of the words, narrowed by status, project, assignee or label. |
 | `get_task` | any key | One task in full: fields, description, what it is blocked on, labels, comments, recent history and linked code. |
 | `list_labels` | any key | The task labels and their ids. |
 | `list_assignable_people` | any key | The people you may give tasks to: yourself, and the people on teams you manage (everybody, for an administrator). |
@@ -137,7 +137,7 @@ What a key reaches:
 
 | Method | Route | Needs |
 | --- | --- | --- |
-| GET | `/api/tasks` (filters `scope=mine`, `as`, `status`, `projectId`, `assigneeId`, `labelId`, `search`) | any key |
+| GET | `/api/tasks` (filters `scope=mine`, `as`, `status`, `projectId`, `assigneeId`, `labelId`, `search`, `priority`, `due`; paging `limit`, see below) | any key |
 | GET | `/api/tasks/:id` (an id or a key such as `PHO-12`) | any key |
 | GET | `/api/tasks/:id/comments`, `/activities`, `/watchers`, `/code` (an id) | any key |
 | GET | `/api/tasks/assignable-users`, `/api/labels`, `/api/projects` | any key |
@@ -148,6 +148,15 @@ What a key reaches:
 | POST | `/api/mcp` | any key |
 
 Anything else, such as chat, calls, files, administration, sign-in or the keys themselves, answers 403 with "API keys cannot be used for this".
+
+The task list:
+
+- `search` finds every word, in any order, in a task's title or key.
+- `priority` is `low`, `medium`, `high` or `urgent`.
+- `due` is `overdue` (past its date and not done), `none` (no due date), or `week` with `dueBy`, an RFC 3339 time: due from now until then and not done.
+- Without `limit` the answer is `{"tasks": [...]}`, every matching task up to 1,000.
+- With `limit=N` (1 to 1,000) it is a board: up to N tasks of each status, newest first (your own first, unless `scope=mine`), and `"totals"`, how many tasks of each status match in all.
+  `limit.done=150` (or any other status) shows one status further, and `include=<id>,<id>` (up to 100) adds those tasks wherever they fall, if they match.
 
 Errors are JSON with an `error` message, and a `fields` object when a field was wrong.
 A key that does not work answers 401: not valid, revoked, expired, or its owner can no longer sign in.

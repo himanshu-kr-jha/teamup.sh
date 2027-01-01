@@ -5,7 +5,7 @@ import {
   Hash, Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, EllipsisVertical, Pencil, Trash, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
   MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
-  HardDrive, Upload, Bot,
+  HardDrive, Upload, Bot, Ellipsis, EyeOff,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -61,7 +61,7 @@ import { usePresence, type PresenceStatus } from '@/features/presence/usePresenc
 import { PresenceDot, presenceLabel } from '@/features/presence/PresenceDot';
 import { OnLeaveBanner, OnLeaveCallDialog } from '@/features/presence/OnLeaveNotice';
 import { backOnText, onLeave } from '@/features/presence/leaveNotice';
-import { mergeOlder, olderPosition } from './history';
+import { mergeOlder, olderPosition, upsertSent } from './history';
 import {
   bumpReplyCount,
   mergeReplies,
@@ -86,6 +86,7 @@ import { focusWhenFree, typesOnOpen } from './composerFocus';
 import { applyDelete, applyEdit, applyFileRemoved, isEditFrame } from './liveChanges';
 import { refreshStorage, storageApi } from '@/features/storage/api';
 import { byRecentActivity, touchConversation } from './conversationOrder';
+import { canHide, listedConversations, withHidden, withShown } from './hidden';
 import { useStillChangeable } from './changeWindow';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -541,9 +542,32 @@ export function ChatPage() {
   }, [messages, messagesLoading, loadingOlder, reachedTheStart, loadOlder, reading, targetPending]);
 
   const activeChannel = channels.find((c) => c.id === channelId);
+
+  /**
+   * Hiding a conversation (owner, 31 Dec 2026): out of your own list until
+   * something new is said in it. The one being hidden, while its menu closes
+   * and the page leaves it.
+   */
+  const hidingRef = useRef<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const patchChannels = useCallback(
+    (change: (list: any[]) => any[]) =>
+      queryClient.setQueryData(['channels'], (old: any) => (old?.data ? { ...old, data: change(old.data) } : old)),
+    [queryClient]
+  );
+  // Opening a hidden conversation, from a found message or any other link, is
+  // talking in it again: it comes back, as opening the person does.
+  const openHidden = activeChannel?.hidden && hidingRef.current !== activeChannel.id ? activeChannel.id : null;
+  useEffect(() => {
+    if (!openHidden) return;
+    patchChannels((list) => withShown(list, openHidden));
+    channelsApi.unhide(openHidden).catch(() => {});
+  }, [openHidden, patchChannels]);
   // A person's feed conversation shows events a feed posted: it is read-only,
   // and has nobody to call, nobody to add and no settings of its own.
   const isFeedConversation = activeChannel?.type === 'feed';
+  // Your own chat: notes to yourself, and files that are kept in your Drive too.
+  const isOwnChat = activeChannel?.type === 'self';
   // Bot messages are deleted, at any time, by those who administer the
   // conversation. Who that is in a channel is found from its members, and only
   // when there is a bot message to delete, so other channels ask nothing.
@@ -622,15 +646,15 @@ export function ChatPage() {
   const [recordingVideo, setRecordingVideo] = useState(false);
   // The paperclip's From Drive: a copy of Drive files sent as a message here.
   const [fromDrive, setFromDrive] = useState(false);
-  /** Uploads one file after another, so several chosen at once each go up with their own progress. */
-  const attachFiles = async (files: File[]) => {
-    for (const file of files) {
-      const uploaded = await upload(file);
-      if (uploaded) setStaged((all) => [...all, { ...uploaded, local: file }]);
-    }
-  };
+  /**
+   * Uploads one file after another, after any already going up, so several
+   * chosen at once each go up with their own progress.
+   */
+  const attachFiles = (files: File[]) =>
+    uploadInTurn(files, (uploaded, local) => setStaged((all) => [...all, { ...uploaded, local }]));
   const {
-    upload,
+    uploadInTurn,
+    uploading,
     progress,
     error: uploadError,
     refusal: uploadRefusal,
@@ -660,6 +684,30 @@ export function ChatPage() {
     queryClient.setQueryData(['messages', channel], (old: any) =>
       old ? { ...old, data: update(old.data ?? []) } : old
     );
+
+  /**
+   * writeMessages, for a message that may come while the conversation's first
+   * read is still on its way: sent by somebody quick, or arriving over the
+   * socket. That read may have been answered before the message existed, and
+   * until it lands there is no list to put the message in, so the write waits
+   * for it. Asking for the read again would not help: a query with nothing in
+   * it yet shares the read in flight rather than starting another.
+   */
+  const writeMessagesWhenLoaded = (channel: string, update: (messages: Message[]) => Message[]) => {
+    const key = ['messages', channel];
+    const state = queryClient.getQueryState(key);
+    if (state?.data === undefined && state?.fetchStatus === 'fetching') {
+      void queryClient
+        .fetchQuery({ queryKey: key, queryFn: () => channelsApi.getMessageDay(channel) })
+        .then(
+          () => writeMessages(channel, update),
+          () => undefined
+        );
+      return;
+    }
+    // Not being read and not held: whoever opens it next reads it fresh, message and all.
+    writeMessages(channel, update);
+  };
 
   /**
    * Changes one message wherever it happens to be held.
@@ -841,8 +889,15 @@ export function ChatPage() {
       const key = variables.replyTo
         ? ['thread', variables.replyTo]
         : ['messages', variables.channelId];
-      await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData(key);
+      // Somebody quick can send before the conversation has loaded. Cancelling
+      // that first read then left nothing to cancel back to: the query went
+      // idle with no data, the history and the message just sent were never
+      // drawn, and the page said "No messages yet" until a reload. So only a
+      // read that would overwrite the optimistic copy is cancelled; a first
+      // read is left to finish, and onSuccess puts the message into whatever
+      // it brings.
+      if (previous) await queryClient.cancelQueries({ queryKey: key });
       const tempMessage: Message = {
         id: variables.tempId,
         channelId: variables.channelId,
@@ -877,9 +932,7 @@ export function ChatPage() {
       if (user?.id) learnFrom(user.id, variables.content);
       const sent = { ...(data.data as Message), pending: false, clientKey: variables.tempId };
       if (variables.replyTo) {
-        writeThread(variables.replyTo, (replies) =>
-          replies.map((m) => (m.id === variables.tempId ? sent : m))
-        );
+        writeThread(variables.replyTo, (replies) => upsertSent(replies, variables.tempId, sent));
         // Your own reply does not come back over the socket, so the count on
         // the parent is this side's to move — and only once, which is what the
         // ledger of counted replies is for.
@@ -893,9 +946,9 @@ export function ChatPage() {
         }
         return;
       }
-      writeMessages(variables.channelId, (messages) =>
-        messages.map((m) => (m.id === variables.tempId ? sent : m))
-      );
+      // Replaces the optimistic copy, or adds the message when there was none
+      // because the conversation was still loading when it was sent.
+      writeMessagesWhenLoaded(variables.channelId, (messages) => upsertSent(messages, variables.tempId, sent));
       // Your own message does not come back over the socket either, and
       // writing in a conversation is using it: it goes to the top.
       touchConversation(queryClient, variables.channelId, sent.createdAt);
@@ -948,7 +1001,7 @@ export function ChatPage() {
         return;
       }
 
-      writeMessages(incoming.channelId, (messages) =>
+      writeMessagesWhenLoaded(incoming.channelId, (messages) =>
         messages.some((m) => m.id === incoming.id) ? messages : [...messages, incoming]
       );
 
@@ -1121,6 +1174,9 @@ export function ChatPage() {
     // A file on its own is a message, so an empty box is fine if something is
     // attached.
     if (!message.trim() && staged.length === 0) return;
+    // Sent while a file chosen for it was still going up, the message went
+    // without it, and the file turned up afterwards on its own.
+    if (uploading) return;
     const tempId = `temp-${Date.now()}`;
     // What you say goes to the end of the conversation, so you go there too: a
     // message sent while reading a stretch of the past would otherwise not show.
@@ -1202,6 +1258,8 @@ export function ChatPage() {
         ]
           .filter(Boolean)
           .join(' · ')
+      : isOwnChat
+        ? 'Notes to yourself, files kept in Drive'
       : isFeedConversation
         ? 'Events from a feed. Read-only.'
       : activeChannel?.type === 'announcement'
@@ -1210,9 +1268,68 @@ export function ChatPage() {
 
   // Each section with the latest message on top, so whatever is new is the
   // first thing in it, and conversations nobody writes in sink.
-  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm' && c.type !== 'feed'));
+  const rooms = byRecentActivity(channels.filter((c: any) => c.type !== 'dm' && c.type !== 'feed' && c.type !== 'self'));
+  // Your own chat is pinned above everything, as WhatsApp's "Message yourself".
+  const ownChats = channels.filter((c: any) => c.type === 'self');
   // A feed's conversation is listed with the direct messages: it is addressed to you.
-  const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'));
+  // One somebody hid is left out, unless it is the one open.
+  const directMessages = byRecentActivity(
+    listedConversations(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'), channelId)
+  );
+
+  const hideConversation = async (channel: any) => {
+    const id: string = channel.id;
+    const wasOpen = id === channelId;
+    // Focus goes on to the conversation below, or above at the end, rather
+    // than being lost with the row.
+    const at = directMessages.findIndex((c: any) => c.id === id);
+    const nextId = (directMessages[at + 1] ?? directMessages[at - 1])?.id as string | undefined;
+    hidingRef.current = id;
+    if (wasOpen) {
+      // Nothing open rather than somebody else's conversation opened for you.
+      setActiveChannelId(null);
+      setShowSidebar(true);
+      navigate('/chat');
+    }
+    patchChannels((list) => withHidden(list, id, new Date().toISOString()));
+    window.requestAnimationFrame(() => {
+      const next = nextId && document.querySelector<HTMLElement>(`[data-conversation="${nextId}"]`);
+      if (next) next.focus();
+    });
+    try {
+      const { data } = await channelsApi.hide(id);
+      // The server's time: a message stamped after it brings the conversation back.
+      patchChannels((list) =>
+        list.map((c) =>
+          c.id === id && c.hidden
+            ? { ...c, hiddenAt: data.hiddenAt, hidden: !(Date.parse(c.lastMessageAt ?? '') > Date.parse(data.hiddenAt)) }
+            : c
+        )
+      );
+    } catch (err) {
+      hidingRef.current = null;
+      patchChannels((list) => withShown(list, id));
+      toast.error(apiErrorMessage(err, 'Could not hide that conversation.'));
+      return;
+    } finally {
+      if (hidingRef.current === id) hidingRef.current = null;
+    }
+    toast.undoable('Conversation hidden', {
+      label: 'Undo',
+      onClick: () => {
+        patchChannels((list) => withShown(list, id));
+        channelsApi.unhide(id).catch((err) => {
+          toast.error(apiErrorMessage(err, 'Could not bring that conversation back.'));
+          void queryClient.invalidateQueries({ queryKey: ['channels'] });
+        });
+        if (wasOpen) {
+          setActiveChannelId(id);
+          navigate(`/chat/${id}`);
+          if (window.innerWidth < 1024) setShowSidebar(false);
+        }
+      },
+    });
+  };
 
   /**
    * Esc closes the open thread, or else the conversation, back to the list.
@@ -1253,7 +1370,7 @@ export function ChatPage() {
   // the message box too, where Option+Shift+arrows would otherwise select text
   // on a Mac: moving between conversations is what somebody pressing them
   // here wants.
-  const listed = [...rooms, ...directMessages];
+  const listed = [...ownChats, ...rooms, ...directMessages];
   useShortcut('chat.previous', () => {
     const id = stepConversation(listed, channelId, -1);
     if (!id) return false;
@@ -1306,15 +1423,13 @@ export function ChatPage() {
   // Files dragged anywhere over an open conversation are attached to the message
   // being written, as the paperclip would: staged, and sent with Send. One drop
   // waits for the one before it, so each file goes up with its own progress.
-  const dropQueue = useRef<Promise<void>>(Promise.resolve());
   const fileDrop = useFileDrop({
     enabled: !!channelId && !selecting && !isFeedConversation,
-    onFiles: (files) => {
-      dropQueue.current = dropQueue.current.then(() => attachFiles(files));
-    },
+    onFiles: (files) => void attachFiles(files),
   });
-  const dropLabel =
-    activeChannel?.type === 'dm'
+  const dropLabel = isOwnChat
+    ? 'Drop to attach to a note to yourself'
+    : activeChannel?.type === 'dm'
       ? `Drop to attach to your message to ${activeChannel?.name ?? 'them'}`
       : activeChannel?.name
         ? `Drop to attach to your message in #${activeChannel.name}`
@@ -1350,7 +1465,8 @@ export function ChatPage() {
                 Conversations
               </Link>
               <span className="text-xs text-muted-foreground">
-                {channels.length} {channels.length === 1 ? 'open' : 'open'}
+                {/* What the list shows: hidden conversations are not counted. */}
+                {listed.length} open
               </span>
             </div>
 
@@ -1364,26 +1480,53 @@ export function ChatPage() {
               )}
 
               {[
-                { label: 'Channels', items: rooms },
-                { label: 'Direct messages', items: directMessages },
+                // Pinned, with no heading: its name already says it is you.
+                { label: 'Your own chat', items: ownChats, heading: false },
+                { label: 'Channels', items: rooms, heading: true },
+                { label: 'Direct messages', items: directMessages, heading: true },
               ].map((group) =>
                 group.items.length === 0 ? null : (
-                  <div key={group.label} role="group" aria-label={group.label} className="mb-4">
-                    <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {group.label}
-                    </p>
+                  <div key={group.label} role="group" aria-label={group.label} className={group.heading ? 'mb-4' : 'mb-2'}>
+                    {group.heading && (
+                      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group.label}
+                      </p>
+                    )}
                     <div className="space-y-0.5">
                       {group.items.map((channel) => {
                         const active = channel.id === channelId;
+                        const hideable = canHide(channel);
+                        const menuOpen = menuFor === channel.id;
                         return (
-                          <button
+                          <div
                             key={channel.id}
-                            onClick={() => handleChannelClick(channel.id)}
                             className={cn(
-                              'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors',
+                              'group/row flex w-full items-center rounded-md text-sm transition-colors',
                               active
                                 ? 'bg-primary text-primary-foreground font-medium'
-                                : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
+                                : cn(
+                                    'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
+                                    menuOpen && 'bg-accent text-accent-foreground'
+                                  )
+                            )}
+                            // Right-click, or a long press on a phone, opens the
+                            // same menu as the ⋯ beside it.
+                            onContextMenu={
+                              hideable
+                                ? (e) => {
+                                    e.preventDefault();
+                                    setMenuFor(channel.id);
+                                  }
+                                : undefined
+                            }
+                          >
+                          <button
+                            data-conversation={channel.id}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => handleChannelClick(channel.id)}
+                            className={cn(
+                              'flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                              hideable ? 'pr-1' : 'pr-3'
                             )}
                           >
                             {channel.type === 'dm' ? (
@@ -1391,12 +1534,16 @@ export function ChatPage() {
                               // person is around, which is the thing you want to
                               // know before starting to type.
                               <span className="relative -my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px]" />
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
                                 <PresenceDot
                                   status={statusOf(channel.counterpartId)}
                                   note={personOf(channel.counterpartId)?.note}
                                   className="absolute -bottom-0.5 -right-0.5 h-2 w-2"
                                 />
+                              </span>
+                            ) : channel.type === 'self' ? (
+                              <span className="-my-1 flex shrink-0">
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
                               </span>
                             ) : channel.type === 'feed' ? (
                               <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
@@ -1419,6 +1566,40 @@ export function ChatPage() {
                               </span>
                             )}
                           </button>
+                          {hideable && (
+                            <DropdownMenu modal={false} open={menuOpen} onOpenChange={(open) => setMenuFor(open ? channel.id : null)}>
+                              <DropdownMenuTrigger asChild>
+                                {/* Always in its place, shown on hover or focus, so
+                                    nothing moves when it appears; always shown
+                                    where there is no hover. */}
+                                <button
+                                  type="button"
+                                  aria-label="Conversation actions"
+                                  title="More"
+                                  className={cn(
+                                    'mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+                                    active ? 'hover:bg-primary-foreground/20' : 'hover:bg-background/70'
+                                  )}
+                                >
+                                  <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                // Focus moves on to the next conversation instead
+                                // of back to a row that is going away.
+                                onCloseAutoFocus={(e) => {
+                                  if (hidingRef.current === channel.id) e.preventDefault();
+                                }}
+                              >
+                                <DropdownMenuItem onSelect={() => void hideConversation(channel)}>
+                                  <EyeOff className="mr-2 h-4 w-4" aria-hidden="true" />
+                                  Hide conversation
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                          </div>
                         );
                       })}
                     </div>
@@ -1473,7 +1654,7 @@ export function ChatPage() {
               >
                 <ChevronLeft className="h-5 w-5" />
               </Button>
-              {activeChannel?.type === 'dm' ? (
+              {activeChannel?.type === 'dm' || isOwnChat ? (
                 <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="h-9 w-9" />
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -1503,7 +1684,10 @@ export function ChatPage() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
-              {!isFeedConversation && (
+              {/* Nobody to call in your own chat, nor in a conversation with
+                  nobody else in it who could answer: a channel of one, or one
+                  whose other people have left. The server refuses both. */}
+              {!isFeedConversation && !isOwnChat && !activeChannel?.nobodyToCall && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1523,8 +1707,9 @@ export function ChatPage() {
                   onWrite={() => composerRef.current?.focus()}
                 />
               )}
-              <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />
-              {!isFeedConversation && (
+              {/* Your own chat never notifies you, and has no settings. */}
+              {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
+              {!isFeedConversation && !isOwnChat && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1593,6 +1778,8 @@ export function ChatPage() {
                 <p className="text-sm">
                   {activeChannel?.type === 'dm'
                     ? `Say hello to ${activeChannel?.name ?? 'them'}.`
+                    : isOwnChat
+                      ? 'Keep notes, links and files here. Files are kept in your Drive too.'
                     : isFeedConversation
                       ? 'Events appear here as they arrive.'
                       : 'Be the first to say something.'}
@@ -1618,6 +1805,8 @@ export function ChatPage() {
                       This is the beginning of{' '}
                       {activeChannel?.type === 'dm'
                         ? `your conversation with ${activeChannel?.name ?? 'them'}`
+                        : isOwnChat
+                          ? 'your own chat'
                         : isFeedConversation
                           ? `the events of ${activeChannel?.name ?? 'this feed'}`
                           : activeChannel?.name
@@ -1664,6 +1853,7 @@ export function ChatPage() {
                         currentUserId={user?.id}
                         nameOf={nameOf}
                         canDeleteBot={canDeleteBot}
+                        ownChat={isOwnChat}
                         selection={{
                           active: selecting,
                           selected: !!selected?.some((x) => x.id === msg.id),
@@ -1906,6 +2096,8 @@ export function ChatPage() {
                     // end its placeholder with an ellipsis, so it was cut mid-name.
                     narrowComposer
                       ? 'Message'
+                      : isOwnChat
+                      ? 'Message yourself'
                       : activeChannel?.type === 'dm'
                       ? `Message ${activeChannel?.name ?? ''}`.trim()
                       : activeChannel?.name
@@ -2024,7 +2216,7 @@ export function ChatPage() {
               <Button
                 type="submit"
                 size="icon"
-                disabled={!message.trim() && staged.length === 0}
+                disabled={(!message.trim() && staged.length === 0) || uploading}
                 className="shrink-0"
                 aria-label="Send"
               >
@@ -2052,6 +2244,7 @@ export function ChatPage() {
             onToggleReaction={toggleReaction}
             onPatch={patchMessage}
             canDeleteBot={canDeleteBot}
+            ownChat={isOwnChat}
             onSend={isFeedConversation ? undefined : (content) => sendReply(openThreadId, content)}
             onClose={() => {
               setOpenThreadId(null);
@@ -2178,7 +2371,14 @@ export function MessageBubble({
   selection,
   found = false,
   canDeleteBot = false,
+  ownChat = false,
 }: {
+  /**
+   * In your own chat nobody else reads along, so a note stays yours to delete
+   * whenever, and its files leave your Drive with it. Editing keeps its three
+   * minutes, as the server does.
+   */
+  ownChat?: boolean;
   /** In a read-only conversation its thread opens to be read, and is not offered to reply in. */
   readOnlyThread?: boolean;
   /** Whether the viewer administers this conversation, and so may delete what a feed posted. */
@@ -2381,7 +2581,8 @@ export function MessageBubble({
             {isOwn && !deleted && (
               <MessageMenu
                 canEdit={withinEditWindow && !isCard}
-                canDelete={withinEditWindow}
+                canDelete={withinEditWindow || ownChat}
+                deleteLabel={ownChat ? 'Delete' : undefined}
                 onEdit={() => {
                   setDraft(message.content);
                   setEditing(true);
@@ -2723,7 +2924,10 @@ function MessageMenu({
   onSelectMessages,
   content,
   from,
+  deleteLabel = 'Delete for everyone',
 }: {
+  /** What deleting is called: in your own chat there is nobody else. */
+  deleteLabel?: string;
   /** Who wrote it, named in the warning before a program of theirs downloads. */
   from?: string | false;
   /** Starts picking several messages, this one first. */
@@ -2844,7 +3048,7 @@ function MessageMenu({
                 disabled={!canDelete}
               >
                 <Trash className="mr-2 h-4 w-4" />
-                Delete for everyone
+                {deleteLabel}
               </DropdownMenuItem>
               {/* Saying why they are unavailable is more use than items that
                   simply do nothing. Written out, because a greyed item takes no
@@ -2887,9 +3091,12 @@ function ThreadPanel({
   onClose,
   foundId,
   canDeleteBot = false,
+  ownChat = false,
 }: {
   /** Whether the viewer administers the conversation, and so may delete what a feed posted. */
   canDeleteBot?: boolean;
+  /** A thread in your own chat: its replies are yours to delete whenever, as the chat's own messages are. */
+  ownChat?: boolean;
   /** A reply found by search: the thread opens at it, and it is lit for a few seconds. */
   foundId?: string;
   rootId: string;
@@ -3013,6 +3220,7 @@ function ThreadPanel({
               currentUserId={currentUserId}
               nameOf={nameOf}
               canDeleteBot={canDeleteBot}
+              ownChat={ownChat}
               onToggleReaction={onToggleReaction}
               onPatch={onPatch}
             />
@@ -3041,6 +3249,7 @@ function ThreadPanel({
                   currentUserId={currentUserId}
                   nameOf={nameOf}
                   canDeleteBot={canDeleteBot}
+                  ownChat={ownChat}
                   onToggleReaction={onToggleReaction}
                   onPatch={onPatch}
                   found={lit === reply.id}

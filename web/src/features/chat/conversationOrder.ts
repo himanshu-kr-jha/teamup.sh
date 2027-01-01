@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { shownByMessage, type Hideable } from './hidden';
 
 /**
  * The conversation list puts the ones in use first: the latest message on top,
@@ -6,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
  * counts from when it was made, so a new one is found at the top.
  */
 
-interface Ordered {
+interface Ordered extends Hideable {
   id: string;
   createdAt?: string;
   lastMessageAt?: string | null;
@@ -32,26 +33,36 @@ export function touched<T extends Ordered>(list: T[], channelId: string, at: str
   let changed = false;
   const next = list.map((c) => {
     if (c.id !== channelId) return c;
+    // Something new said in a conversation somebody hid brings it back.
+    const shown = shownByMessage(c, when);
     const now = c.lastMessageAt ? Date.parse(c.lastMessageAt) : 0;
-    if (now >= when) return c;
+    if (now >= when) {
+      if (shown !== c) changed = true;
+      return shown;
+    }
     changed = true;
-    return { ...c, lastMessageAt: new Date(when).toISOString() };
+    return { ...shown, lastMessageAt: new Date(when).toISOString() };
   });
   return changed ? next : list;
 }
 
-/** Moves a conversation up in the list in hand, wherever it is shown. */
+/**
+ * Moves a conversation up in the list in hand, wherever it is shown.
+ *
+ * A read of the list already on its way may have been answered before this
+ * message, and landing after it would put back what it changed: the order, the
+ * unread count, and a hidden conversation the message brought back, as on a
+ * second device that re-reads its list when the first one hides it. So that
+ * read is done again; invalidating cancels the one on its way. Only then: on
+ * every message it would be a read of the whole list for everybody connected.
+ */
 export function touchConversation(queryClient: QueryClient, channelId: string, at: string | undefined) {
   queryClient.setQueryData(['channels'], (old: any) => {
     if (!old?.data) return old;
     const data = touched(old.data, channelId, at || new Date().toISOString());
     return data === old.data ? old : { ...old, data };
   });
-  // The list is read again when the socket comes up, to catch what was missed.
-  // If that read is still on its way, the server answered it before this
-  // message existed, and the answer would put the list back as it was. Ask
-  // again: the new read starts after the message and replaces the old one.
-  if (queryClient.isFetching({ queryKey: ['channels'] }) > 0) {
-    void queryClient.invalidateQueries({ queryKey: ['channels'] });
+  if (queryClient.getQueryState(['channels'])?.fetchStatus === 'fetching') {
+    void queryClient.invalidateQueries({ queryKey: ['channels'], exact: true });
   }
 }

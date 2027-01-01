@@ -22,16 +22,16 @@ import {
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DialogOverlay, DialogPortal } from '@/shared/components/ui/dialog';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
-import { channelsApi, orgApi, tasksApi } from '@/shared/api/client';
-import { apiErrorMessage } from '@/shared/api/errors';
+import { channelsApi, orgApi } from '@/shared/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { useToast } from '@/shared/hooks/useToast';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 import { cn } from '@/shared/utils/cn';
 import { Kbd } from './CheatSheet';
 import { usePlaces } from './places';
 import { rank } from './rank';
-import { personFacts, rankBy } from '@/shared/utils/peopleSearch';
+import { useDebounced } from '@/shared/hooks/useDebounced';
+import { findConversations, findPeople, findTasks, SERVER_PAUSE_MS, taskSearch, unreadText } from '@/features/search/find';
+import { useOpenChat } from '@/features/search/useOpenChat';
 
 interface Item {
   key: string;
@@ -78,7 +78,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
 function Palette({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate();
-  const toast = useToast();
+  const openChat = useOpenChat();
   const { user } = useAuth();
   const places = usePlaces();
   const setHelp = useShortcutPanels((s) => s.setHelp);
@@ -88,8 +88,10 @@ function Palette({ onDone }: { onDone: () => void }) {
 
   const { data: usersData } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
   const { data: channelsData } = useQuery({ queryKey: ['channels'], queryFn: () => channelsApi.list() });
-  // Everything the caller may see; the server takes no scope for that.
-  const { data: tasksData } = useQuery({ queryKey: ['tasks', 'palette'], queryFn: () => tasksApi.list(), staleTime: 30_000 });
+  // The server finds the tasks that match, among everything the caller may
+  // see (it takes no scope for that), once typing pauses, from three letters.
+  const taskTerm = useDebounced(query.trim(), SERVER_PAUSE_MS);
+  const { data: tasksData } = useQuery(taskSearch(taskTerm));
 
   const go = (path: string) => () => {
     onDone();
@@ -123,7 +125,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       key: `${group}-${c.id}`,
       group,
       label: c.name || 'Unnamed',
-      detail: c.unreadCount > 0 ? `${c.unreadCount > 9 ? '9+' : c.unreadCount} new` : c.type === 'dm' ? 'Direct message' : undefined,
+      detail: c.unreadCount > 0 ? `${unreadText(c.unreadCount)} new` : c.type === 'dm' ? 'Direct message' : undefined,
       icon:
         c.type === 'dm' ? (
           <PersonAvatar userId={c.counterpartId} name={c.name} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />
@@ -135,27 +137,22 @@ function Palette({ onDone }: { onDone: () => void }) {
 
     const term = query.trim();
     if (!term) {
-      const unread = channels.filter((c) => c.unreadCount > 0).slice(0, PER_GROUP).map((c) => channelItem(c, 'Unread'));
+      // A conversation somebody hid is not offered as unread; searching still finds it.
+      const unread = channels.filter((c) => c.unreadCount > 0 && !c.hidden).slice(0, PER_GROUP).map((c) => channelItem(c, 'Unread'));
       return [...unread, ...pages];
     }
 
-    const people: any[] = (usersData?.data ?? []).filter((u: any) => u.id !== user?.id && u.isActive !== false);
+    const people: any[] = usersData?.data ?? [];
     const openPerson = (person: any) => async () => {
       // Their conversation if there is one already; the server makes it otherwise.
-      const existing = channels.find((c) => c.type === 'dm' && c.counterpartId === person.id);
-      if (existing) return go(`/chat/${existing.id}`)();
-      try {
-        const { data } = await channelsApi.openDirect(person.id);
-        go(`/chat/${data.id}`)();
-      } catch (err) {
-        toast.error(apiErrorMessage(err, 'Could not open that conversation.'));
-      }
+      const id = await openChat(person.id);
+      if (id) go(`/chat/${id}`)();
     };
     const tasks: any[] = tasksData?.data ?? [];
 
     return [
       ...rank(pages, term, (p) => [p.label]),
-      ...rankBy(people, term, (u) => personFacts(u))
+      ...findPeople(people, term, user?.id)
         .slice(0, PER_GROUP)
         .map<Item>((u) => ({
           key: `u-${u.id}`,
@@ -165,14 +162,10 @@ function Palette({ onDone }: { onDone: () => void }) {
           icon: <PersonAvatar userId={u.id} name={u.name} src={u.avatarUrl} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />,
           run: openPerson(u),
         })),
-      ...rank(
-        channels.filter((c) => c.type !== 'dm'),
-        term,
-        (c) => [c.name]
-      )
+      ...findConversations(channels, term)
         .slice(0, PER_GROUP)
         .map((c) => channelItem(c, 'Channels')),
-      ...rank(tasks, term, (t) => [t.title, t.key])
+      ...findTasks(tasks, term)
         .slice(0, PER_GROUP)
         .map<Item>((t) => ({
           key: `t-${t.id}`,
@@ -185,7 +178,7 @@ function Palette({ onDone }: { onDone: () => void }) {
     ];
     // go and openPerson are remade each render but only close over navigate and onDone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, usersData, channelsData, tasksData, places.notes, places.organization, places.mail, user?.id]);
+  }, [query, usersData, channelsData, tasksData, places.notes, places.organization, places.mail, user?.id, openChat]);
 
   // A new list starts at its top.
   useEffect(() => setActive(0), [query]);

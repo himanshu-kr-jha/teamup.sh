@@ -21,3 +21,13 @@ export function navBadge(path: string, unread: { chats: number; tasks: number; m
   }
   return null;
 }
+
+/**
+ * Where a section's link goes. With news on tasks it goes straight to those
+ * tasks: the number said there was something to look at, and the board in
+ * whatever view you left it often did not show it.
+ */
+export function navTarget(path: string, unread: { tasks: number }): string {
+  if (path === '/tasks' && unread.tasks > 0) return '/tasks?updated=1';
+  return path;
+}

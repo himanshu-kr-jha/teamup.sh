@@ -1,0 +1,115 @@
+# Unit tests of the collector's own logic: how a line is parsed and tagged,
+# that redaction takes emails and IP addresses out, and how a status report
+# becomes gauges. monitoring/test/collector-tests.sh runs them:
+#
+#   vector test vector.yaml logs-on.yaml tests.yaml
+#
+# with TEAMUP_MONITOR_REDACT=on, TEAMUP_MONITOR_COMPANY=acme and
+# TEAMUP_MONITOR_HOST=teamup.acme.test in the environment.
+
+tests:
+  - name: an app line keeps its fields, gains company, host and service, and loses emails and IPs
+    inputs:
+      - insert_at: log_lines
+        type: log
+        log_fields:
+          message: '{"level":"info","service":"teamup","correlation_id":"abc123","user_id":"u-1","method":"POST","path":"/api/auth/login","status":200,"ip":"203.0.113.7","email":"asha@acme.com","time":1798560000000,"message":"HTTP request"}'
+          timestamp: "2026-12-29T10:00:00Z"
+          container_name: teamup-teamup-1
+          stream: stdout
+          label:
+            com.docker.compose.service: teamup
+    outputs:
+      - extract_from: log_lines
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.company, "acme")
+              assert_eq!(.host, "teamup.acme.test")
+              assert_eq!(.service, "teamup")
+              assert_eq!(.level, "info")
+              assert_eq!(.correlation_id, "abc123")
+              assert_eq!(.status, 200)
+              assert_eq!(.ip, "[redacted]")
+              assert_eq!(.email, "[redacted]")
+              assert_eq!(._timestamp, 1798538400000000)
+              assert!(!exists(.time))
+              assert!(!exists(.label))
+
+  - name: an nginx access line is split into method, path, status and request id
+    inputs:
+      - insert_at: log_lines
+        type: log
+        log_fields:
+          message: '198.51.100.4 - - [29/Dec/2026:10:00:00 +0000] "GET /api/tasks HTTP/2.0" 502 157 "-" "Mozilla/5.0" rid=9f86d081884c7d65'
+          timestamp: "2026-12-29T10:00:00Z"
+          container_name: teamup-nginx-1
+          stream: stdout
+          label:
+            com.docker.compose.service: nginx
+    outputs:
+      - extract_from: log_lines
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.service, "nginx")
+              assert_eq!(.method, "GET")
+              assert_eq!(.path, "/api/tasks")
+              assert_eq!(.status, 502)
+              assert_eq!(.level, "error")
+              assert_eq!(.correlation_id, "9f86d081884c7d65")
+              assert_eq!(.ip, "[redacted]")
+              assert!(contains(string!(.message), "[redacted] - -"))
+
+  - name: a plain line takes its level from its words
+    inputs:
+      - insert_at: log_lines
+        type: log
+        log_fields:
+          message: '2026-12-29 10:00:00.000 UTC [61] ERROR:  duplicate key value violates unique constraint, user ravi@acme.com from 10.0.0.12'
+          timestamp: "2026-12-29T10:00:00Z"
+          container_name: teamup-postgres-1
+          stream: stderr
+          label:
+            com.docker.compose.service: postgres
+    outputs:
+      - extract_from: log_lines
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.service, "postgres")
+              assert_eq!(.level, "error")
+              assert!(!contains(string!(.message), "ravi@acme.com"))
+              assert!(!contains(string!(.message), "10.0.0.12"))
+
+  - name: a status report becomes one gauge per component and the site is up
+    inputs:
+      - insert_at: status_events
+        type: log
+        log_fields:
+          message: '{"overall":"degraded","components":[{"key":"app","status":"operational"},{"key":"redis","status":"outage"}]}'
+    outputs:
+      - extract_from: status_events
+        conditions:
+          - type: vrl
+            source: |
+              if .name == "teamup_site_up" {
+                assert_eq!(.gauge.value, 1)
+              } else {
+                assert_eq!(.name, "teamup_component_up")
+                if .tags.component == "redis" { assert_eq!(.gauge.value, 0) } else { assert_eq!(.gauge.value, 1) }
+              }
+
+  - name: a page that did not answer is the site down, with no components
+    inputs:
+      - insert_at: status_events
+        type: log
+        log_fields:
+          message: '{"overall":"unreachable"}'
+    outputs:
+      - extract_from: status_events
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.name, "teamup_site_up")
+              assert_eq!(.gauge.value, 0)

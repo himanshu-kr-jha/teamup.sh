@@ -6,9 +6,11 @@ import {
   defaultTaskOrder,
   liveScrumRows,
   moved,
+  onlyUpdated,
   orderOf,
   savedScrumRows,
   taskColumnCount,
+  updatedCount,
   withHiddenKept,
 } from './scrumTableModel';
 
@@ -351,11 +353,11 @@ describe('cellStatus', () => {
       danger: true,
     });
     expect(cellStatus({ status: 'in_progress' })).toEqual({
-      label: 'Ongoing',
+      label: 'In Progress',
       danger: false,
     });
-    expect(cellStatus({ status: 'in_review' }).label).toBe('In review');
-    expect(cellStatus({ status: 'todo' }).label).toBe('Pending');
+    expect(cellStatus({ status: 'in_review' }).label).toBe('In Review');
+    expect(cellStatus({ status: 'todo' }).label).toBe('To Do');
   });
 });
 
@@ -417,5 +419,44 @@ describe('blocked on', () => {
     );
     expect(orderOf(rows).tasks.a).toEqual(['b', 'p']);
     expect(taskColumnCount(rows)).toBe(1);
+  });
+});
+
+describe('only the updated tasks', () => {
+  const rows = liveScrumRows(
+    [
+      person({
+        userId: 'alice',
+        name: 'Alice',
+        tasks: {
+          ...noTasks,
+          pending: [task({ id: 'a1' }), task({ id: 'a2' })],
+          blocked: [task({ id: 'a3', status: 'blocked' })],
+          completed: [task({ id: 'a4', status: 'done', completedAt: '2026-11-02T00:00:00Z' })],
+        },
+      }),
+      person({ userId: 'bob', name: 'Bob', tasks: { ...noTasks, pending: [task({ id: 'b1' })] } }),
+    ],
+    { people: ['alice', 'bob'], tasks: { alice: ['a2', 'a3', 'a1'] } }
+  );
+  const news = new Set(['a1', 'a3', 'a4', 'elsewhere']);
+  const has = (id: string) => news.has(id);
+
+  it('counts the tasks in the table with news, not all the news there is', () => {
+    expect(updatedCount(rows, has)).toBe(3);
+  });
+
+  it('keeps each person their own order of what has news, and drops whoever has none', () => {
+    const only = onlyUpdated(rows, has);
+    expect(names(only)).toEqual(['Alice']);
+    expect(ids(only[0].open)).toEqual(['a1']);
+    expect(ids(only[0].blocked)).toEqual(['a3']);
+    expect(ids(only[0].done)).toEqual(['a4']);
+    expect(only[0].order).toEqual(['a3', 'a1']);
+  });
+
+  it('is an empty table when nothing in it has news', () => {
+    expect(onlyUpdated(rows, () => false)).toEqual([]);
+    expect(updatedCount(rows, () => false)).toBe(0);
   });
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RichText } from '@/shared/richText/RichText';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CameraOff, MapPin } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
@@ -74,7 +75,7 @@ export function FieldDetail({ person }: { person: AttendancePerson }) {
               className="max-h-[60vh] w-full rounded-md bg-muted object-contain"
             />
           )}
-          {field.note && <p className="text-sm">{field.note}</p>}
+          {field.note && <RichText text={field.note} flavor="markdown" className="text-sm" />}
           {field.address && <p className="text-sm text-muted-foreground">{field.address}</p>}
           <a
             href={mapLink(field.latitude, field.longitude)}

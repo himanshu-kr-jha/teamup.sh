@@ -1,10 +1,13 @@
 import { splitLinks } from '@/shared/utils/links';
 
 /**
- * Formatted messages.
+ * Formatted text.
  *
- * A message is stored as the text it was written as, with the marks people
- * already type in WhatsApp, Slack and Telegram:
+ * Text is stored as it was written, with marks in it, and read in one of two
+ * flavours.
+ *
+ * 'chat', for messages, reads the marks people already type in WhatsApp,
+ * Slack and Telegram:
  *
  *   *bold*  _italic_  ~struck~  `code`  ```a block of code```
  *   - a list   1. a numbered list   > a quote
@@ -13,7 +16,15 @@ import { splitLinks } from '@/shared/utils/links';
  * [named link](https://…). Because the marks are the ones other chat apps
  * use, the text itself is what goes out to them, and formatted text pasted in
  * from a document or a web page is turned into the same marks.
+ *
+ * 'markdown', for longer writing such as a task's description, which people
+ * and agents write in Markdown: *italic* and _italic_, **bold** and __bold__,
+ * ***both***, ~~struck~~, # headings, - * + bullets, numbered and nested
+ * lists, - [ ] task boxes, > quotes, ``` code, tables, --- rules, links, and
+ * \* for a mark meant as itself. No HTML is ever read: < and > are text.
  */
+
+export type Flavor = 'chat' | 'markdown';
 
 export type Inline =
   | { t: 'text'; text: string }
@@ -21,24 +32,78 @@ export type Inline =
   | { t: 'link'; href: string; children: Inline[] }
   | { t: 'bold' | 'italic' | 'strike'; children: Inline[] };
 
-export type ListItem = { level: number; marker: string; content: Inline[] };
+export type ListItem = {
+  level: number;
+  marker: string;
+  content: Inline[];
+  /** A bullet or a number. Absent means the list's own kind. */
+  ordered?: boolean;
+  /** A task box, - [ ] or - [x], ticked or not. */
+  checked?: boolean;
+  /** Lines written under the item, indented to it. */
+  more?: Inline[][];
+};
+
+export type Align = 'left' | 'center' | 'right' | null;
 
 export type Block =
   | { t: 'para'; lines: Inline[][] }
   | { t: 'list'; ordered: boolean; items: ListItem[] }
   | { t: 'quote'; blocks: Block[] }
-  | { t: 'code'; text: string };
+  | { t: 'code'; text: string }
+  | { t: 'heading'; level: number; content: Inline[] }
+  | { t: 'rule' }
+  | { t: 'table'; align: Align[]; head: Inline[][]; rows: Inline[][][] };
 
 // ---------------------------------------------------------------------------
 // Reading the marks
 
 const FENCE = /^\s*```/;
 const BULLET = /^(\s*)[-*•]\s+(.*)$/;
+const MD_BULLET = /^(\s*)[-*+•]\s+(.*)$/;
 const NUMBERED = /^(\s*)(\d{1,4})[.)]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
+const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const TASK_BOX = /^\[([ xX])\]\s+(.*)$/;
+const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
-/** A message's text read into blocks: paragraphs, lists, quotes and code. */
-export function parseBlocks(text: string): Block[] {
+const indentOf = (s: string) => s.replace(/\t/g, '  ').length;
+
+/** A line of a table, as its cells. */
+function cells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const out: string[] = [];
+  let cur = '';
+  let code = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\' && s[i + 1] === '|') {
+      cur += '|';
+      i++;
+    } else if (ch === '`') {
+      code = !code;
+      cur += ch;
+    } else if (ch === '|' && !code) {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+const isTableStart = (lines: string[], i: number) =>
+  lines[i].includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && TABLE_DIVIDER.test(lines[i + 1]) &&
+  (lines[i + 1].includes('|') || cells(lines[i]).length === 1) && cells(lines[i]).length === cells(lines[i + 1]).length;
+
+/** Text read into blocks: paragraphs, lists, quotes, code, and in Markdown headings, rules and tables. */
+export function parseBlocks(text: string, flavor: Flavor = 'chat'): Block[] {
+  const md = flavor === 'markdown';
+  const inline = (line: string) => parseInline(line, flavor);
+  const bullet = md ? MD_BULLET : BULLET;
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Block[] = [];
   let para: Inline[][] = [];
@@ -72,11 +137,44 @@ export function parseBlocks(text: string): Block[] {
       }
       if (!closed && body.length === 0) {
         // A lone ``` with nothing after it is just three backticks.
-        para.push(parseInline(line));
+        para.push(inline(line));
         continue;
       }
       blocks.push({ t: 'code', text: body.join('\n') });
       i = closed ? j : lines.length;
+      continue;
+    }
+
+    if (md && RULE.test(line)) {
+      endPara();
+      blocks.push({ t: 'rule' });
+      continue;
+    }
+
+    const h = md ? HEADING.exec(line) : null;
+    if (h) {
+      endPara();
+      blocks.push({ t: 'heading', level: h[1].length, content: inline(h[2]) });
+      continue;
+    }
+
+    if (md && isTableStart(lines, i)) {
+      endPara();
+      const align: Align[] = cells(lines[i + 1]).map((c) =>
+        c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null
+      );
+      const width = align.length;
+      const row = (l: string) => {
+        const cs = cells(l).slice(0, width);
+        while (cs.length < width) cs.push('');
+        return cs.map(inline);
+      };
+      const head = row(lines[i]);
+      const rows: Inline[][][] = [];
+      let j = i + 2;
+      for (; j < lines.length && lines[j].trim() && lines[j].includes('|'); j++) rows.push(row(lines[j]));
+      blocks.push({ t: 'table', align, head, rows });
+      i = j - 1;
       continue;
     }
 
@@ -85,26 +183,69 @@ export function parseBlocks(text: string): Block[] {
       const inner: string[] = [];
       let j = i;
       for (; j < lines.length && QUOTE.test(lines[j]); j++) inner.push(lines[j].replace(QUOTE, '$1'));
-      blocks.push({ t: 'quote', blocks: parseBlocks(inner.join('\n')) });
+      blocks.push({ t: 'quote', blocks: parseBlocks(inner.join('\n'), flavor) });
       i = j - 1;
       continue;
     }
 
-    if (BULLET.test(line) || NUMBERED.test(line)) {
+    if (bullet.test(line) || NUMBERED.test(line)) {
       endPara();
-      const ordered = NUMBERED.test(line);
+      const ordered = !bullet.test(line);
       const items: ListItem[] = [];
+      // The indents of the items this one may sit under, outermost first.
+      const indents: number[] = [];
       let j = i;
       for (; j < lines.length; j++) {
-        const b = BULLET.exec(lines[j]);
-        const n = b ? null : NUMBERED.exec(lines[j]);
-        if (!b && !n) break;
-        if (!!n !== ordered && items.length) break;
-        const indent = (b ? b[1] : n![1]).replace(/\t/g, '  ').length;
+        const l = lines[j];
+        const b = bullet.exec(l);
+        const n = b ? null : NUMBERED.exec(l);
+        if (!b && !n) {
+          const last = items[items.length - 1];
+          if (md && last && l.trim() && !FENCE.test(l) && indentOf(/^\s*/.exec(l)![0]) >= 2) {
+            // Indented under the item: more of it.
+            (last.more ??= []).push(inline(l.trim()));
+            continue;
+          }
+          if (md && !l.trim()) {
+            // In Markdown a list goes on past blank lines, to the next item.
+            let k = j;
+            while (k < lines.length && !lines[k].trim()) k++;
+            const next = k < lines.length ? lines[k] : '';
+            const nb = bullet.exec(next);
+            const nn = nb ? null : NUMBERED.exec(next);
+            const nested = (nb || nn) && indentOf((nb ? nb[1] : nn![1])) > 0;
+            if ((nb && !ordered) || (nn && ordered) || nested) {
+              j = k - 1;
+              continue;
+            }
+          }
+          break;
+        }
+        const indent = indentOf(b ? b[1] : n![1]);
+        let level: number;
+        if (md) {
+          while (indents.length && indents[indents.length - 1] >= indent) indents.pop();
+          level = Math.min(3, indents.length);
+          indents.push(indent);
+        } else {
+          level = Math.min(3, Math.floor(indent / 2));
+        }
+        // Never deeper than one below the item before it.
+        level = Math.min(level, items.length ? items[items.length - 1].level + 1 : 0);
+        if (level === 0 && !!n !== ordered && items.length) break;
+        let body = b ? b[2] : n![3];
+        let checked: boolean | undefined;
+        const box = md ? TASK_BOX.exec(body) : null;
+        if (box) {
+          checked = box[1] !== ' ';
+          body = box[2];
+        }
         items.push({
-          level: Math.min(3, Math.floor(indent / 2)),
+          level,
           marker: n ? `${n[2]}.` : '•',
-          content: parseInline(b ? b[2] : n![3]),
+          ordered: !!n,
+          ...(checked === undefined ? {} : { checked }),
+          content: inline(body),
         });
       }
       blocks.push({ t: 'list', ordered, items });
@@ -116,10 +257,35 @@ export function parseBlocks(text: string): Block[] {
       endPara();
       continue;
     }
-    para.push(parseInline(line));
+    para.push(inline(line));
   }
   endPara();
   return blocks;
+}
+
+export type ListGroup = { ordered: boolean; start: number; nodes: ListNode[] };
+export type ListNode = { item: ListItem; groups: ListGroup[] };
+
+/** A list's items as a tree: each item with the lists under it. */
+export function listTree(items: ListItem[], ordered: boolean): ListGroup[] {
+  let i = 0;
+  const groups = (level: number): ListGroup[] => {
+    const out: ListGroup[] = [];
+    while (i < items.length && items[i].level >= level) {
+      const it = items[i++];
+      const ord = it.ordered ?? ordered;
+      let g = out[out.length - 1];
+      if (!g || g.ordered !== ord) {
+        g = { ordered: ord, start: ord ? parseInt(it.marker, 10) || 1 : 1, nodes: [] };
+        out.push(g);
+      }
+      const node: ListNode = { item: it, groups: [] };
+      if (i < items.length && items[i].level > level) node.groups = groups(level + 1);
+      g.nodes.push(node);
+    }
+    return out;
+  };
+  return groups(0);
 }
 
 type Atom = { atom: Inline };
@@ -128,32 +294,58 @@ type Token = string | Atom;
 const MD_LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
 const CODE_SPAN = /```([^`\n]+)```|`([^`\n]+)`/g;
 
+const ESCAPABLE = /[!-/:-@[-`{-~]/;
+
 /** One line of text read into its runs of formatting. */
-export function parseInline(line: string): Inline[] {
+export function parseInline(line: string, flavor: Flavor = 'chat'): Inline[] {
   // Code and addresses are read first and kept whole: a * or _ inside them is
   // part of them, not formatting.
   const tokens: Token[] = [];
   const pushText = (s: string) => {
     for (const part of splitLinks(s)) {
       if (part.href) tokens.push({ atom: { t: 'link', href: part.href, children: [{ t: 'text', text: part.text }] } });
-      else for (const ch of part.text) tokens.push(ch);
+      else {
+        const chars = [...part.text];
+        for (let k = 0; k < chars.length; k++) {
+          // In Markdown \* is a * meant as itself, never a mark.
+          if (flavor === 'markdown' && chars[k] === '\\' && k + 1 < chars.length && ESCAPABLE.test(chars[k + 1])) {
+            tokens.push({ atom: { t: 'text', text: chars[++k] } });
+          } else tokens.push(chars[k]);
+        }
+      }
     }
   };
-  const special = [...line.matchAll(MD_LINK), ...line.matchAll(CODE_SPAN)].sort((a, b) => a.index! - b.index!);
+  // In Markdown a \` or \[ is the character itself, so it opens no code and no link.
+  const escaped = (i: number) => flavor === 'markdown' && (line.slice(0, i).match(/\\*$/)?.[0].length ?? 0) % 2 === 1;
+  const special = [...line.matchAll(MD_LINK), ...line.matchAll(CODE_SPAN)]
+    .filter((m) => !escaped(m.index!))
+    .sort((a, b) => a.index! - b.index!);
   let at = 0;
   for (const m of special) {
     if (m.index! < at) continue;
     pushText(line.slice(at, m.index));
     if (m[0].startsWith('[')) {
       // An address in the name is words here, not a second link inside the first.
-      tokens.push({ atom: { t: 'link', href: m[2], children: unlinked(parseInline(m[1])) } });
+      tokens.push({ atom: { t: 'link', href: m[2], children: unlinked(parseInline(m[1], flavor)) } });
     } else {
       tokens.push({ atom: { t: 'code', text: m[1] ?? m[2] } });
     }
     at = m.index! + m[0].length;
   }
   pushText(line.slice(at));
-  return emphasis(tokens, 0, tokens.length);
+  return joinText(emphasis(tokens, 0, tokens.length, flavor === 'markdown' ? MD_MARKS : MARKS));
+}
+
+/** Runs of plain text next to each other made one, as an escaped mark leaves them. */
+function joinText(runs: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const r of runs) {
+    const prev = out[out.length - 1];
+    if (r.t === 'text' && prev?.t === 'text') out[out.length - 1] = { t: 'text', text: prev.text + r.text };
+    else if (r.t === 'bold' || r.t === 'italic' || r.t === 'strike') out.push({ ...r, children: joinText(r.children) });
+    else out.push(r);
+  }
+  return out;
 }
 
 function unlinked(runs: Inline[]): Inline[] {
@@ -193,11 +385,26 @@ export function hiddenHost(label: string, href: string): string | null {
   return hostOf(`https://${m[1]}`) === real ? null : real;
 }
 
-const MARKS: Array<{ mark: string; kind: 'bold' | 'italic' | 'strike' }> = [
+type Mark = { mark: string; kind: 'bold' | 'italic' | 'strike' | 'both' };
+
+const MARKS: Mark[] = [
+  { mark: '***', kind: 'both' },
   { mark: '**', kind: 'bold' },
   { mark: '__', kind: 'bold' },
   { mark: '~~', kind: 'strike' },
   { mark: '*', kind: 'bold' },
+  { mark: '_', kind: 'italic' },
+  { mark: '~', kind: 'strike' },
+];
+
+/** Markdown's: a single * or _ is italic. */
+const MD_MARKS: Mark[] = [
+  { mark: '***', kind: 'both' },
+  { mark: '___', kind: 'both' },
+  { mark: '**', kind: 'bold' },
+  { mark: '__', kind: 'bold' },
+  { mark: '~~', kind: 'strike' },
+  { mark: '*', kind: 'italic' },
   { mark: '_', kind: 'italic' },
   { mark: '~', kind: 'strike' },
 ];
@@ -210,7 +417,7 @@ function markAt(tokens: Token[], i: number, mark: string): boolean {
   return true;
 }
 
-function emphasis(tokens: Token[], from: number, to: number): Inline[] {
+function emphasis(tokens: Token[], from: number, to: number, marks: Mark[]): Inline[] {
   const out: Inline[] = [];
   let text = '';
   const flush = () => {
@@ -227,7 +434,7 @@ function emphasis(tokens: Token[], from: number, to: number): Inline[] {
       continue;
     }
     let matched = false;
-    for (const { mark, kind } of MARKS) {
+    for (const { mark, kind } of marks) {
       if (!markAt(tokens, i, mark)) continue;
       const open = i + mark.length;
       // Opens only before text and not in the middle of a word, so snake_case
@@ -236,8 +443,11 @@ function emphasis(tokens: Token[], from: number, to: number): Inline[] {
       for (let j = open + 1; j + mark.length <= to; j++) {
         if (!markAt(tokens, j, mark)) continue;
         if (isSpace(tokens[j - 1]) || isWord(tokens[j + mark.length]) || tokens[j + mark.length] === mark[0]) continue;
+        // A single mark does not close on the end of a double one inside it: *a **b** c*.
+        if (mark.length === 1 && tokens[j - 1] === mark && j - 1 > open) continue;
         flush();
-        out.push({ t: kind, children: emphasis(tokens, open, j) });
+        const children = emphasis(tokens, open, j, marks);
+        out.push(kind === 'both' ? { t: 'bold', children: [{ t: 'italic', children }] } : { t: kind, children });
         i = j + mark.length;
         matched = true;
         break;
@@ -253,14 +463,65 @@ function emphasis(tokens: Token[], from: number, to: number): Inline[] {
   return out;
 }
 
+/** The characters that mark something up inside a line of Markdown. */
+const INLINE_MARKS = /[\\*_~`[\]|]/g;
+
+/** Something a word links to as it stands: an address, a web address, an email address. */
+const LINK_LIKE = (word: string) => word.includes('@') || /^https?:\/\//i.test(word) || ADDRESS_LIKE.test(word);
+
+/**
+ * Plain text, such as a mail's, written so Markdown shows it as it is: every
+ * mark escaped with a backslash, and a line that would start a heading, a
+ * quote, a list, a rule, a table or a block of code made an ordinary line.
+ * Addresses are left as they are, so they still link.
+ */
+export function escapeMarkdown(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => {
+      const out = line
+        .split(/(\s+)/)
+        .map((word) => (/^\s*$/.test(word) || LINK_LIKE(word) ? word : word.replace(INLINE_MARKS, '\\$&')))
+        .join('');
+      // What is left to mean something is at the start of the line: a heading, a quote, a
+      // list item, a rule or a table's dividing line, a numbered item.
+      const block = /^(\s*)(#|>|-|\+(?=\s|$)|:(?=-))/.exec(out) ?? /^(\s*\d{1,4})([.)])/.exec(out);
+      if (block) return `${block[1]}\\${block[2]}${out.slice(block[0].length)}`;
+      return out;
+    })
+    .join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // Writing it out again
 
 /** The words alone, as a notification or a preview shows them. */
-export function plainText(text: string): string {
-  return parseBlocks(text)
+export function plainText(text: string, flavor: Flavor = 'chat'): string {
+  return parseBlocks(text, flavor)
     .map((b) => blockPlain(b))
+    .filter((s, i, all) => s || (i > 0 && i < all.length - 1))
     .join('\n');
+}
+
+/**
+ * The words alone on one line, for a card, a search result or anywhere text is
+ * cut short: no marks, and lists and paragraphs run on.
+ */
+export function previewText(text: string, flavor: Flavor = 'markdown'): string {
+  return parseBlocks(text, flavor)
+    .map((b) =>
+      b.t === 'list' ? b.items.map((it) => [`${it.marker} ${inlinePlain(it.content)}`, ...(it.more ?? []).map(inlinePlain)].join(' ')).join(' ') : blockPlain(b)
+    )
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Whether the text has any formatting in it at all, so that a preview of it would show something the text does not. */
+export function hasFormatting(text: string, flavor: Flavor = 'markdown'): boolean {
+  const formatted = (runs: Inline[]) => runs.some((r) => r.t !== 'text');
+  return parseBlocks(text, flavor).some((b) => b.t !== 'para' || b.lines.some(formatted));
 }
 
 function inlinePlain(runs: Inline[]): string {
@@ -276,6 +537,8 @@ function inlinePlain(runs: Inline[]): string {
     .join('');
 }
 
+const listMarker = (it: ListItem) => (it.marker === '•' ? '-' : it.marker);
+
 function blockPlain(b: Block): string {
   switch (b.t) {
     case 'para':
@@ -285,7 +548,17 @@ function blockPlain(b: Block): string {
     case 'quote':
       return b.blocks.map(blockPlain).join('\n');
     case 'list':
-      return b.items.map((it) => `${'  '.repeat(it.level)}${it.marker === '•' ? '-' : it.marker} ${inlinePlain(it.content)}`).join('\n');
+      return b.items
+        .map((it) =>
+          [`${'  '.repeat(it.level)}${listMarker(it)} ${inlinePlain(it.content)}`, ...(it.more ?? []).map((l) => `${'  '.repeat(it.level + 1)}${inlinePlain(l)}`)].join('\n')
+        )
+        .join('\n');
+    case 'heading':
+      return inlinePlain(b.content);
+    case 'rule':
+      return '';
+    case 'table':
+      return [b.head, ...b.rows].map((r) => r.map(inlinePlain).join(' | ')).join('\n');
   }
 }
 
@@ -336,7 +609,17 @@ export function chatText(blocks: Block[], { namedLinks = false }: { namedLinks?:
           .map((l) => `> ${l}`.trimEnd())
           .join('\n');
       case 'list':
-        return b.items.map((it) => `${'  '.repeat(it.level)}${it.marker === '•' ? '-' : it.marker} ${inline(it.content)}`).join('\n');
+        return b.items
+          .map((it) =>
+            [`${'  '.repeat(it.level)}${listMarker(it)} ${inline(it.content)}`, ...(it.more ?? []).map((l) => `${'  '.repeat(it.level + 1)}${inline(l)}`)].join('\n')
+          )
+          .join('\n');
+      case 'heading':
+        return wrap('*', inline(b.content));
+      case 'rule':
+        return '---';
+      case 'table':
+        return [b.head, ...b.rows].map((r) => r.map(inline).join(' | ')).join('\n');
     }
   };
   return blocks.map(block).join('\n\n');
@@ -385,28 +668,36 @@ export function toHtml(blocks: Block[]): string {
         return `<blockquote>${b.blocks.map(block).join('')}</blockquote>`;
       case 'list':
         return listHtml(b.items, b.ordered, inline);
+      case 'heading':
+        return `<h${b.level}>${inline(b.content)}</h${b.level}>`;
+      case 'rule':
+        return '<hr>';
+      case 'table': {
+        const cell = (tag: string, i: number, c: Inline[]) =>
+          `<${tag}${b.align[i] ? ` style="text-align:${b.align[i]}"` : ''}>${inline(c)}</${tag}>`;
+        const head = `<thead><tr>${b.head.map((c, i) => cell('th', i, c)).join('')}</tr></thead>`;
+        const body = b.rows.length ? `<tbody>${b.rows.map((r) => `<tr>${r.map((c, i) => cell('td', i, c)).join('')}</tr>`).join('')}</tbody>` : '';
+        return `<table>${head}${body}</table>`;
+      }
     }
   };
   return blocks.map(block).join('');
 }
 
 function listHtml(items: ListItem[], ordered: boolean, inline: (r: Inline[]) => string): string {
-  const tag = ordered ? 'ol' : 'ul';
-  let html = '';
-  let depth = -1;
-  for (const it of items) {
-    if (it.level > depth) {
-      // A deeper list opens inside the item before it.
-      for (; depth < it.level; depth++) html += `<${tag}>`;
-    } else {
-      html += '</li>';
-      for (; depth > it.level; depth--) html += `</${tag}></li>`;
-    }
-    html += `<li>${inline(it.content)}`;
-  }
-  html += '</li>';
-  for (; depth > 0; depth--) html += `</${tag}></li>`;
-  return html + `</${tag}>`;
+  const group = (g: ListGroup): string => {
+    const tag = g.ordered ? 'ol' : 'ul';
+    const start = g.ordered && g.start !== 1 ? ` start="${g.start}"` : '';
+    const lis = g.nodes
+      .map((n) => {
+        const box = n.item.checked === undefined ? '' : `<input type="checkbox" disabled${n.item.checked ? ' checked' : ''}> `;
+        const more = (n.item.more ?? []).map((l) => `<br>${inline(l)}`).join('');
+        return `<li>${box}${inline(n.item.content)}${more}${n.groups.map(group).join('')}</li>`;
+      })
+      .join('');
+    return `<${tag}${start}>${lis}</${tag}>`;
+  };
+  return listTree(items, ordered).map(group).join('');
 }
 
 // ---------------------------------------------------------------------------

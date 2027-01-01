@@ -77,6 +77,7 @@ func TestListChannelsShowsOnlyWhatTheUserCanSee(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list for owner: %v", err)
 	}
+	owner = othersThanSelf(owner)
 	if len(owner) != 2 {
 		t.Errorf("owner should see both channels, got %d", len(owner))
 	}
@@ -85,12 +86,25 @@ func TestListChannelsShowsOnlyWhatTheUserCanSee(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list for outsider: %v", err)
 	}
+	seen = othersThanSelf(seen)
 	if len(seen) != 1 || seen[0].Type != "public" {
 		t.Errorf("a non-member should see only the public channel, got %+v", seen)
 	}
 }
 
-func TestListChannelsIsEmptyForAFreshOrganization(t *testing.T) {
+// othersThanSelf is a list of conversations without the caller's own chat,
+// which everybody has (selfchat_test.go).
+func othersThanSelf(list []Channel) []Channel {
+	out := []Channel{}
+	for _, c := range list {
+		if c.Type != SelfChannelType {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestListChannelsIsOnlyYourOwnChatForAFreshOrganization(t *testing.T) {
 	svc, pool := newService(t)
 	org := testsupport.SeedOrg(t, pool)
 
@@ -98,8 +112,8 @@ func TestListChannelsIsEmptyForAFreshOrganization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(channels) != 0 {
-		t.Errorf("a new organization should have no channels, got %d", len(channels))
+	if len(channels) != 1 || channels[0].Type != SelfChannelType {
+		t.Errorf("a new organization should have only your own chat, got %+v", channels)
 	}
 }
 
@@ -236,6 +250,7 @@ func TestAddMemberIsIdempotentAndScoped(t *testing.T) {
 
 	// The newly added member now sees the channel.
 	channels, _ := svc.ListChannels(ctx, org.ID, mate)
+	channels = othersThanSelf(channels)
 	if len(channels) != 1 {
 		t.Errorf("added member should see the channel, got %d", len(channels))
 	}
@@ -464,6 +479,7 @@ func TestUnreadCountReflectsReadState(t *testing.T) {
 	}
 
 	channels, _ := svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if len(channels) != 1 || channels[0].UnreadCount != 2 {
 		t.Fatalf("expected 2 unread, got %+v", channels)
 	}
@@ -472,12 +488,14 @@ func TestUnreadCountReflectsReadState(t *testing.T) {
 		t.Fatalf("mark read: %v", err)
 	}
 	channels, _ = svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Errorf("unread should clear after reading, got %d", channels[0].UnreadCount)
 	}
 
 	// The author's own messages never count as unread for them.
 	authorView, _ := svc.ListChannels(ctx, org.ID, org.OwnerID)
+	authorView = othersThanSelf(authorView)
 	if authorView[0].UnreadCount != 0 {
 		t.Errorf("your own messages should not be unread, got %d", authorView[0].UnreadCount)
 	}
@@ -504,6 +522,7 @@ func TestMarkReadNeverMovesBackwards(t *testing.T) {
 	}
 
 	channels, _ := svc.ListChannels(ctx, org.ID, reader)
+	channels = othersThanSelf(channels)
 	if channels[0].UnreadCount != 0 {
 		t.Errorf("an older acknowledgement must not resurrect unread, got %d", channels[0].UnreadCount)
 	}
@@ -1115,13 +1134,19 @@ func TestADirectMessageIsNamedAfterTheOtherPerson(t *testing.T) {
 	}
 }
 
-func TestYouCannotStartAConversationWithYourself(t *testing.T) {
+// A conversation with yourself was refused; since 27 Dec 2026 it is your own
+// chat (selfchat_test.go), and never a direct message.
+func TestAConversationWithYourselfIsYourOwnChatNotADirectMessage(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
 
-	if _, err := svc.OpenDirectMessage(ctx, org.ID, org.OwnerID, org.OwnerID); err == nil {
-		t.Error("opened a conversation with yourself")
+	c, err := svc.OpenDirectMessage(ctx, org.ID, org.OwnerID, org.OwnerID)
+	if err != nil {
+		t.Fatalf("open your own chat: %v", err)
+	}
+	if c.Type == "dm" {
+		t.Error("a conversation with yourself was made a direct message")
 	}
 }
 
@@ -1978,10 +2003,10 @@ func TestAChannelNameIsUniqueInItsOrganization(t *testing.T) {
 	owner := asMember(t, svc, org.ID.String(), org.OwnerID.String())
 	anybody := asMember(t, svc, org.ID.String(), member.String())
 
-	if got := createNamed(t, owner, "group", "Design"); got.Code != http.StatusCreated {
-		t.Fatalf("the first Design: got %d %s", got.Code, got.Body)
+	if got := createNamed(t, owner, "group", "design"); got.Code != http.StatusCreated {
+		t.Fatalf("the first design: got %d %s", got.Code, got.Body)
 	}
-	for _, name := range []string{"design", " Design ", "DESIGN"} {
+	for _, name := range []string{"design", " design "} {
 		got := createNamed(t, anybody, "group", name)
 		if got.Code != http.StatusConflict {
 			t.Errorf("creating %q: want 409, got %d %s", name, got.Code, got.Body)
@@ -1996,22 +2021,22 @@ func TestAChannelNameIsUniqueInItsOrganization(t *testing.T) {
 	}
 
 	// Renaming another channel onto the name is refused the same way.
-	mine := createNamed(t, anybody, "group", "Marketing")
+	mine := createNamed(t, anybody, "group", "marketing")
 	if mine.Code != http.StatusCreated {
-		t.Fatalf("create Marketing: %d %s", mine.Code, mine.Body)
+		t.Fatalf("create marketing: %d %s", mine.Code, mine.Body)
 	}
-	got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"DESIGN"}`)
+	got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"design"}`)
 	if got.Code != http.StatusConflict || got.Fields["name"] == "" {
-		t.Errorf("renaming onto DESIGN: want 409 with fields.name, got %d %s", got.Code, got.Body)
+		t.Errorf("renaming onto design: want 409 with fields.name, got %d %s", got.Code, got.Body)
 	}
-	// Renaming a channel to its own name in another case is not a clash with itself.
+	// Sending a channel its own name is not a clash with itself.
 	if got := sendJSON(t, anybody, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"marketing"}`); got.Code != http.StatusOK {
-		t.Errorf("renaming Marketing to marketing: want 200, got %d %s", got.Code, got.Body)
+		t.Errorf("renaming marketing to marketing: want 200, got %d %s", got.Code, got.Body)
 	}
 
 	// Another organization has its own names.
-	if got := createNamed(t, asMember(t, svc, other.ID.String(), other.OwnerID.String()), "group", "Design"); got.Code != http.StatusCreated {
-		t.Errorf("Design in another organization: want 201, got %d %s", got.Code, got.Body)
+	if got := createNamed(t, asMember(t, svc, other.ID.String(), other.OwnerID.String()), "group", "design"); got.Code != http.StatusCreated {
+		t.Errorf("design in another organization: want 201, got %d %s", got.Code, got.Body)
 	}
 }
 
@@ -2022,9 +2047,9 @@ func TestATakenPrivateNameSaysOnlyThatItIsTaken(t *testing.T) {
 	org := testsupport.SeedOrg(t, pool)
 	outsider := testsupport.SeedUser(t, pool, org, "outside-payroll-"+uuid.NewString()[:8]+"@example.test", "member")
 
-	payroll := "Payroll"
+	payroll := "payroll"
 	if _, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &payroll, "group", nil, nil); err != nil {
-		t.Fatalf("create Payroll: %v", err)
+		t.Fatalf("create payroll: %v", err)
 	}
 	var ownerName string
 	if err := pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, org.OwnerID).Scan(&ownerName); err != nil {
@@ -2134,16 +2159,16 @@ func TestTwoPeopleCreatingTheSameNameAtOnceGetOneChannel(t *testing.T) {
 	}
 }
 
-// Channels that already share a name are left alone: resending a channel's own
-// name (or only its spacing and case) is not a rename, so it is not refused.
+// Channels that already share a name, or have one from before the slug rule,
+// are left alone: resending a channel's own name (with spaces around it) is
+// not a rename, so it is not refused.
 func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 	svc, pool := newService(t)
 	ctx := context.Background()
 	org := testsupport.SeedOrg(t, pool)
 
-	first, second := "Design", "Other"
-	a, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &first, "group", nil, nil)
-	if err != nil {
+	first, second := "design", "other"
+	if _, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &first, "group", nil, nil); err != nil {
 		t.Fatalf("create a: %v", err)
 	}
 	b, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &second, "group", nil, nil)
@@ -2151,18 +2176,26 @@ func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 		t.Fatalf("create b: %v", err)
 	}
 	// Old data: b now shares a's name.
-	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'Design' WHERE id = $1`, b.ID); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'design' WHERE id = $1`, b.ID); err != nil {
 		t.Fatalf("seed duplicate: %v", err)
 	}
 
-	same := "  Design "
+	same := "  design "
 	desc := "about design"
 	if _, err := svc.UpdateChannel(ctx, org.ID, b.ID, &same, &desc, nil); err != nil {
 		t.Fatalf("resending its own name should pass: %v", err)
 	}
+	// An old name that is not a slug may be sent back too.
+	if _, err := pool.Exec(ctx, `UPDATE channels SET name = 'Old Design' WHERE id = $1`, b.ID); err != nil {
+		t.Fatalf("seed an old name: %v", err)
+	}
+	old := "Old Design"
+	if _, err := svc.UpdateChannel(ctx, org.ID, b.ID, &old, &desc, nil); err != nil {
+		t.Fatalf("resending its own old name should pass: %v", err)
+	}
 	// A real rename onto another channel's name is still refused.
 	other := "design"
-	third := "Third"
+	third := "third"
 	c, err := svc.CreateChannel(ctx, org.ID, org.OwnerID, &third, "group", nil, nil)
 	if err != nil {
 		t.Fatalf("create c: %v", err)
@@ -2170,5 +2203,105 @@ func TestResendingAChannelsOwnNameIsNotARename(t *testing.T) {
 	if _, err := svc.UpdateChannel(ctx, org.ID, c.ID, &other, nil, nil); err == nil {
 		t.Error("renaming onto a taken name should be refused")
 	}
-	_ = a
+}
+
+// A channel's name is a slug like team-design. The server refuses anything
+// else, on create and on rename, and converts nothing: the browser does that
+// as the name is typed.
+func TestAChannelNameMustBeASlug(t *testing.T) {
+	svc, pool := newService(t)
+	org := testsupport.SeedOrg(t, pool)
+	r := asRoles(t, svc, org.ID, org.OwnerID, "owner")
+
+	for _, name := range []string{"Team Design", "team design", "Team-design", "team_design", "team--design", "-team", "team-", "café", "#general", "टीम"} {
+		got := createNamed(t, r, "group", name)
+		if got.Code != http.StatusBadRequest || got.Fields["name"] != ChannelNameFormatMessage {
+			t.Errorf("creating %q: want 400 with %q, got %d %s", name, ChannelNameFormatMessage, got.Code, got.Body)
+		}
+	}
+	if ChannelNameFormatMessage != "Use lowercase letters, numbers and hyphens, like team-design." {
+		t.Errorf("the browser shows the same words: %q", ChannelNameFormatMessage)
+	}
+	for _, name := range []string{"team-design", "proj-q4-launch", "help-it", "2026"} {
+		if got := createNamed(t, r, "public", name); got.Code != http.StatusCreated {
+			t.Errorf("creating %q: want 201, got %d %s", name, got.Code, got.Body)
+		}
+	}
+
+	mine := createNamed(t, r, "group", "launch")
+	if mine.Code != http.StatusCreated {
+		t.Fatalf("create launch: %d %s", mine.Code, mine.Body)
+	}
+	got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"Big Launch"}`)
+	if got.Code != http.StatusBadRequest || got.Fields["name"] != ChannelNameFormatMessage {
+		t.Errorf("renaming to Big Launch: want 400 with the format message, got %d %s", got.Code, got.Body)
+	}
+	got = sendJSON(t, r, http.MethodPatch, "/api/channels/"+mine.ID.String(), `{"name":"big-launch"}`)
+	if got.Code != http.StatusOK {
+		t.Errorf("renaming to big-launch: want 200, got %d %s", got.Code, got.Body)
+	}
+	var name string
+	if err := pool.QueryRow(context.Background(), `SELECT name FROM channels WHERE id = $1`, mine.ID).Scan(&name); err != nil || name != "big-launch" {
+		t.Errorf("the new name is kept as sent: %q %v", name, err)
+	}
+}
+
+// Only channels people name can be renamed. A direct message and a person's
+// own chat are shown with a person's name, and a feed conversation with the
+// feed's, so a PATCH that names one is refused; the other settings a PATCH
+// carries still work on a direct message and a feed conversation.
+func TestOnlyANamedChannelCanBeRenamed(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	other := testsupport.SeedUser(t, pool, org, "rename-dm-"+uuid.NewString()[:8]+"@example.test", "member")
+	r := asRoles(t, svc, org.ID, org.OwnerID, "owner")
+
+	dm := sendJSON(t, r, http.MethodPost, "/api/channels/direct", `{"userId":"`+other.String()+`"}`)
+	if dm.Code != http.StatusOK && dm.Code != http.StatusCreated {
+		t.Fatalf("open a direct message: %d %s", dm.Code, dm.Body)
+	}
+	feed, self := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO channels (id, org_id, name, type, created_by, is_private) VALUES
+		  ($1, $3, 'Tekton', 'feed', $4, true), ($2, $3, NULL, 'self', $4, true)
+	`, feed, self, org.ID, org.OwnerID); err != nil {
+		t.Fatalf("seed a feed conversation and a self chat: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO channel_members (channel_id, user_id, role) VALUES ($1, $3, 'member'), ($2, $3, 'owner')
+	`, feed, self, org.OwnerID); err != nil {
+		t.Fatalf("seed their members: %v", err)
+	}
+
+	for _, tc := range []struct {
+		kind string
+		id   uuid.UUID
+	}{{"dm", dm.ID}, {"feed", feed}, {"self", self}} {
+		got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+tc.id.String(), `{"name":"renamed"}`)
+		if got.Code != http.StatusBadRequest {
+			t.Errorf("renaming a %s: want 400, got %d %s", tc.kind, got.Code, got.Body)
+		}
+		if tc.kind != "self" && got.Fields["name"] != ConversationNameMessage {
+			t.Errorf("renaming a %s: fields.name should be %q, got %s", tc.kind, ConversationNameMessage, got.Body)
+		}
+		var name *string
+		if err := pool.QueryRow(ctx, `SELECT name FROM channels WHERE id = $1`, tc.id).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		if name != nil && *name == "renamed" {
+			t.Errorf("a %s was renamed", tc.kind)
+		}
+	}
+
+	// Its other settings still change.
+	for _, tc := range []struct {
+		kind string
+		id   uuid.UUID
+	}{{"dm", dm.ID}, {"feed", feed}} {
+		got := sendJSON(t, r, http.MethodPatch, "/api/channels/"+tc.id.String(), `{"description":"kept"}`)
+		if got.Code != http.StatusOK {
+			t.Errorf("describing a %s: want 200, got %d %s", tc.kind, got.Code, got.Body)
+		}
+	}
 }

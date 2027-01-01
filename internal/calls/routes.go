@@ -188,6 +188,15 @@ func (h *Handler) CreateCall(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "you are not a member of this channel"})
 			return
 		}
+		// Your own chat has nobody else in it: the web app shows no call
+		// buttons there, and a request that asks anyway is refused here.
+		if own, err := h.service.isOwnChat(ctx, orgID, id); err != nil {
+			httpx.Error(c, err, "failed to start call")
+			return
+		} else if own {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errCallYourself})
+			return
+		}
 
 		// Everybody in the channel is called, so a caller does not have to
 		// name them one at a time — up to what a room can hold.
@@ -196,11 +205,44 @@ func (h *Handler) CreateCall(c *gin.Context) {
 			httpx.Error(c, err, "failed to start call")
 			return
 		}
+		// Nobody else who could answer: a channel of one, or one whose other
+		// people have all left. A call there could only ever hold the caller.
+		if total == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errNobodyInConversation})
+			return
+		}
 		notInvited = total - len(members)
 		invitees = make([]string, 0, len(members))
 		for _, m := range members {
 			invitees = append(invitees, m.String())
 		}
+	}
+
+	// A direct call has to reach somebody who could answer it, or the caller
+	// sits in it alone. Nobody rings themselves into their own call: naming
+	// only yourself is refused, so the caller hears why; named among others,
+	// they are left out and the others rung. Then only active members of the
+	// organization are kept: naming nobody else who is, is refused too.
+	if channelID == nil {
+		if len(invitees) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errChooseSomebody})
+			return
+		}
+		invitees = withoutCaller(invitees, userID)
+		if len(invitees) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errCallYourself})
+			return
+		}
+		resolved, err := h.service.activeInvitees(ctx, orgID, invitees)
+		if err != nil {
+			httpx.Error(c, err, "failed to start call")
+			return
+		}
+		if len(resolved) == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": errNobodyYouChose})
+			return
+		}
+		invitees = resolved
 	}
 
 	call, err := h.service.CreateCall(ctx, orgID, userID, req.Title, req.CallType, channelID, invitees)
@@ -235,6 +277,54 @@ func (h *Handler) CreateCall(c *gin.Context) {
 	call.NotInvited = notInvited
 
 	c.JSON(http.StatusCreated, call)
+}
+
+// errCallYourself is what a call with nobody but its caller in it is told.
+const errCallYourself = "You cannot call yourself. Choose somebody else to call."
+
+// errNobodyInConversation is a call in a conversation with nobody else in it
+// who could answer: a channel of one, or one whose other people have left.
+const errNobodyInConversation = "Nobody else is in this conversation to call."
+
+// errChooseSomebody is a direct call that names nobody.
+const errChooseSomebody = "Choose somebody to call."
+
+// errNobodyYouChose is a direct call whose named people are none of them
+// active members of the organization.
+const errNobodyYouChose = "Nobody you chose can be called. Choose somebody else to call."
+
+// activeInvitees is the invitees who are active members of the organization,
+// in the order named and without repeats. Anything that is not an id names
+// nobody.
+func (s *Service) activeInvitees(ctx context.Context, orgID uuid.UUID, invitees []string) ([]string, error) {
+	ids := make([]uuid.UUID, 0, len(invitees))
+	for _, raw := range invitees {
+		if id, err := uuid.Parse(raw); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	resolved, err := s.inviteesInOrg(ctx, orgID, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(resolved))
+	for _, id := range resolved {
+		out = append(out, id.String())
+	}
+	return out, nil
+}
+
+// withoutCaller is the invitees with the caller left out, however often they
+// are named.
+func withoutCaller(invitees []string, callerID uuid.UUID) []string {
+	out := make([]string, 0, len(invitees))
+	for _, raw := range invitees {
+		if id, err := uuid.Parse(raw); err == nil && id == callerID {
+			continue
+		}
+		out = append(out, raw)
+	}
+	return out
 }
 
 // DeclineCall turns a call down and says so, so the caller finds out rather

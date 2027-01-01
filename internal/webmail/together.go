@@ -29,6 +29,7 @@ import (
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/mailbox"
 	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/richtext"
 	"github.com/teamup/teamup/internal/tasks"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -425,11 +426,15 @@ func (s *Service) MakeTask(ctx context.Context, orgID, userID, boxID uuid.UUID, 
 		title = "Mail from " + fromLine(src.msg.From)
 	}
 	title = clip(OneLine(title), 500)
-	below := src.text
+	// A task's description is Markdown. The form sends the words it shows,
+	// already written for it; the mail's own text, used when the form sends
+	// none, and the first line, which carries its subject and sender, are
+	// plain text and are escaped so they show as they are.
+	below := richtext.EscapeMarkdown(src.text)
 	if body.Description != nil {
 		below = strings.TrimSpace(*body.Description)
 	}
-	description := taskFirstLine(subject, src.msg.From, src.msg.Date, s.timeZone(ctx, userID))
+	description := richtext.EscapeMarkdown(taskFirstLine(subject, src.msg.From, src.msg.Date, s.timeZone(ctx, userID)))
 	if below != "" {
 		description += "\n\n" + clip(below, maxTaskText)
 	}

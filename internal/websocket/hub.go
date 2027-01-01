@@ -267,6 +267,7 @@ func (h *Hub) Register(conn *Connection) {
 		h.userConns[conn.UserID()] = make(map[string]*Connection)
 	}
 	h.userConns[conn.UserID()][conn.ID] = conn
+	observability.SetWSUsers(len(h.userConns))
 
 	h.mu.Unlock()
 
@@ -376,6 +377,7 @@ func (h *Hub) Unregister(conn *Connection) {
 			wentOffline = true
 		}
 	}
+	observability.SetWSUsers(len(h.userConns))
 
 	for channelID := range conn.Subscriptions {
 		if channelSubs, ok := h.channelSubs[channelID]; ok {
