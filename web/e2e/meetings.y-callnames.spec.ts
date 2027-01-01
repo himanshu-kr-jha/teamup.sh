@@ -227,7 +227,7 @@ test.describe('a guest in the call sees it renamed', () => {
     await expect(guest.page.getByText(call.displayTitle ?? call.title, { exact: false }).first()).toBeVisible();
     return { owner, call, olivia, guest };
   }
-  const guestBarName = (page: Page) => page.locator('div.h-12 span.truncate').first();
+  const guestBarName = (page: Page) => page.getByTestId('call-heading');
 
   test('a guest in the call sees it renamed at once', async ({ as }) => {
     test.setTimeout(120_000);

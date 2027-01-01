@@ -416,7 +416,7 @@ function GuestRoom({
             <CallShortcuts />
           </ShortcutsProvider>
           <div className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-5">
-            <span className="min-w-0 flex-1 truncate text-body font-semibold">
+            <span className="min-w-0 flex-1 truncate text-body font-semibold" data-testid="call-heading">
               <GuestTitle link={joined.link} initial={joined.title} />
               <GuestCount />
             </span>
