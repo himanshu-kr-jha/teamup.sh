@@ -105,7 +105,8 @@ test.describe('the top-bar search finds people, groups, messages, files and task
     const { page } = await as('owner');
     await page.goto('/calls');
     const input = page.getByRole('combobox', { name: LABEL });
-    await input.fill('Mia');
+    // More than "Mia": the Mail specs leave a Mia Mailadmin in the shared database, first in line.
+    await input.fill('Mia Man');
     const mia = option(section(page, 'People'), /Mia Manager/);
     await expect(mia).toBeVisible();
     // Nothing is chosen until an arrow is pressed.
@@ -122,10 +123,10 @@ test.describe('the top-bar search finds people, groups, messages, files and task
     await expect(page.locator('h2').filter({ hasText: 'Mia Manager' })).toBeVisible();
 
     // With nothing chosen, Enter is the search page, as before.
-    await input.fill('Mia');
+    await input.fill('Mia Man');
     await expect(mia).toBeVisible();
     await input.press('Enter');
-    await expect(page).toHaveURL(/\/search\?q=Mia$/);
+    await expect(page).toHaveURL(/\/search\?q=Mia(\+|%20)Man$/);
 
     // Escape closes it.
     await input.fill('Mia');
