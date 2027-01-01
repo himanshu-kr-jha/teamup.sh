@@ -18,6 +18,8 @@ export interface Change {
   permission?: string;
   /** Only for a server that runs TeamUp Mail; every change in the mail area is too, without saying so. */
   needs?: 'mail';
+  /** What a server without TeamUp Mail says instead, for a change that only mentions Mail in passing. */
+  bodyWithoutMail?: string;
 }
 
 export interface Release {
@@ -26,6 +28,8 @@ export interface Release {
   date: string;
   title: string;
   changes: Change[];
+  /** The heading on a server without TeamUp Mail, when the release is named after it. */
+  titleWithoutMail?: string;
 }
 
 export const RELEASES: Release[] = [
@@ -33,6 +37,7 @@ export const RELEASES: Release[] = [
     id: '2027-01-01-mail',
     date: '2027-01-01',
     title: 'TeamUp Mail',
+    titleWithoutMail: 'Meeting guests',
     changes: [
       {
         area: 'mail',
@@ -152,6 +157,7 @@ export const RELEASES: Release[] = [
       {
         area: 'meetings',
         title: 'Guests see who else is invited',
+        bodyWithoutMail: "A guest's invitation and calendar now list everybody taking part, with the answers already in. People from your organization are listed by name. Other guests are listed by email address. The guest page still names the people from your organization and only counts the guests.",
         body: "A guest's invitation and calendar now list everybody taking part, with the answers already in. People from your organization are listed by name, with their work address when they have a TeamUp Mail mailbox. Other guests are listed by email address. The guest page still names the people from your organization and only counts the guests.",
         link: '/calendar',
       },
@@ -1787,6 +1793,12 @@ export function unseen(seen: string | null | undefined): Release[] {
 export function forServer(releases: Release[], features: { mail: boolean }): Release[] {
   if (features.mail) return releases;
   return releases
-    .map((r) => ({ ...r, changes: r.changes.filter((c) => c.area !== 'mail' && c.needs !== 'mail') }))
+    .map((r) => ({
+      ...r,
+      title: r.titleWithoutMail ?? r.title,
+      changes: r.changes
+        .filter((c) => c.area !== 'mail' && c.needs !== 'mail')
+        .map((c) => (c.bodyWithoutMail ? { ...c, body: c.bodyWithoutMail } : c)),
+    }))
     .filter((r) => r.changes.length > 0);
 }

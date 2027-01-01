@@ -54,6 +54,11 @@ describe("what's new", () => {
     expect(changes.some((c) => c.area === 'mail' || c.needs === 'mail')).toBe(false);
     expect(changes.some((c) => /mailbox|TeamUp Mail/i.test(`${c.title} ${c.body}`) && c.area === 'mail')).toBe(false);
     expect(off.every((r) => r.changes.length > 0)).toBe(true);
+    // No heading and no sentence names Mail, and the 1 January release is about meetings there.
+    expect(off.map((r) => r.title).filter((t) => /mail/i.test(t))).toEqual([]);
+    expect(off.flatMap((r) => r.changes).filter((c) => /TeamUp Mail|mailbox/i.test(`${c.title} ${c.body}`))).toEqual([]);
+    expect(off.find((r) => r.id === '2027-01-01-mail')?.title).toBe('Meeting guests');
+    expect(forServer(RELEASES, { mail: true })[0].title).toBe('TeamUp Mail');
     // Everything else is still there, and nothing is lost where Mail runs.
     expect(off.length).toBeGreaterThan(0);
     expect(forServer(RELEASES, { mail: true })).toEqual(RELEASES);

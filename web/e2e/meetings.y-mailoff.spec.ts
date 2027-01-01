@@ -68,6 +68,11 @@ test.describe('Mail off', () => {
 
     await page.getByRole('tab', { name: 'Email', exact: true }).click();
     await expect(page.getByLabel('Mail server')).toBeVisible();
+    // The highlighted pill is the tab whose panel is on screen.
+    await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Email');
+    await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(1);
+    // The pill fades in over 150 ms; the picture waits for it.
+    await page.waitForTimeout(400);
     await shot(page, 'organization');
     expect((await layoutProblems(page)).problems).toEqual([]);
     expect(mailRequests, 'the page asked Mail for something on a server without it').toEqual([]);
@@ -102,6 +107,9 @@ test.describe('Mail off', () => {
     await expect(changes.first()).toBeVisible();
     // (The guest list entry is about meetings and only mentions a mailbox in passing.)
     await expect(changes.filter({ hasText: /mailbox|TeamUp Mail/i }).filter({ hasNotText: 'Guests see who else is invited' })).toHaveCount(0);
+    // No release is headed "TeamUp Mail" here; the 1 January one is about meeting guests.
+    await expect(page.getByTestId('whats-new-release').getByRole('heading', { level: 2, name: /mail/i })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: 'Meeting guests' })).toBeVisible();
     await shot(page, 'whats-new');
 
     expect(mailRequests, 'the page asked Mail for something on a server without it').toEqual([]);
@@ -135,6 +143,52 @@ test.describe('Mail off', () => {
       await owner.dispose();
     }
   });
+
+  for (const look of [
+    { name: 'laptop-light', width: 1280, theme: 'light' as const },
+    { name: 'laptop-dark', width: 1280, theme: 'dark' as const },
+    { name: 'phone-light', width: 390, theme: 'light' as const, phone: 'iphone' as const },
+    { name: 'phone-dark', width: 390, theme: 'dark' as const, phone: 'iphone' as const },
+  ]) {
+    test(`the tab bars scroll, say there is more, and show the chosen tab (${look.name})`, async ({ as }) => {
+      test.skip(mailOn, 'this server runs Mail');
+      const { page } = await as('owner', { width: look.width, theme: look.theme, phone: look.phone });
+      for (const [path, label, last] of [
+        ['/organization', 'Organization sections', 'System'],
+        ['/settings', 'Settings sections', ''],
+      ] as const) {
+        await page.goto(path);
+        const tabs = page.getByRole('tablist', { name: label });
+        await expect(tabs).toBeVisible();
+        const sideways = await tabs.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+        if (sideways) {
+          // Cut off at the right: a fade says so, and the bar can be scrolled there.
+          await expect(page.getByTestId('tabs-more-right')).toBeVisible();
+          await expect(page.getByTestId('tabs-more-left')).toHaveCount(0);
+        }
+        await shot(page, `${path.slice(1)}-tabs-${look.name}`);
+        if (last) {
+          // The last tab, chosen by its link: the bar scrolls it wholly into view and the fade moves to the other end.
+          await page.goto(`${path}?tab=system`);
+          const chosen = tabs.getByRole('tab', { name: last, exact: true });
+          await expect(chosen).toHaveAttribute('aria-selected', 'true');
+          await page.waitForTimeout(400);
+          const inside = await chosen.evaluate((el) => {
+            const strip = el.parentElement!.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            return box.left >= strip.left - 1 && box.right <= strip.right + 1;
+          });
+          expect(inside, `${last} is wholly in view`).toBe(true);
+          if (sideways) await expect(page.getByTestId('tabs-more-left')).toBeVisible();
+          await shot(page, `${path.slice(1)}-tabs-last-${look.name}`);
+        }
+        expect((await layoutProblems(page, { phone: !!look.phone })).problems).toEqual([]);
+      }
+      await page.goto('/whats-new');
+      await expect(page.getByRole('heading', { level: 2, name: 'Meeting guests' })).toBeVisible();
+      await shot(page, `whats-new-${look.name}`);
+    });
+  }
 
   test('with Mail on, the Mail tab is there and /auth/me says so', async ({ as }) => {
     test.skip(!mailOn, 'this server does not run Mail');
