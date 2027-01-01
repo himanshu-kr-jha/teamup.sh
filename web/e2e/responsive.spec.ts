@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { readState, type PersonKey } from './support/people';
 import { expect, test, type Session } from './support/fixtures';
-import { accountEntry, activity, openAccount, openAvailability } from './support/frame';
+import { accountEntry, openAccount, openActivity, openAvailability } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall } from './support/meetings';
 
@@ -243,15 +243,15 @@ const SCREENS: Screen[] = [
     },
     close: escape,
   },
+  // Activity, reached from the frame: the sidebar, a tab or the header's bell.
   {
-    name: 'notifications',
+    name: 'activity',
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await activity(p).click();
-      await p.waitForTimeout(300);
+      await openActivity(p);
+      await idle(p);
     },
-    close: escape,
   },
   {
     name: 'availability',

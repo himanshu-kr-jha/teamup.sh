@@ -222,7 +222,7 @@ test.describe('Drive stage 2: My files', () => {
     );
     const inOrder = [...tabs].sort((a, b) => a.left - b.left);
     // Round one's new look: somebody without a mailbox has Activity as a tab, and More holds Drive.
-    expect(inOrder.map((t) => t.href)).toEqual([null, '/chat', '/calendar', '/tasks', null]);
+    expect(inOrder.map((t) => t.href)).toEqual(['/activity', '/chat', '/calendar', '/tasks', null]);
     expect(inOrder.map((t) => t.text)).toEqual(['Activity', 'Chat', 'Meetings', 'Tasks', 'More']);
     for (const [i, t] of inOrder.entries()) {
       expect(t.clipped, `${t.text} is cut off`).toBe(false);

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { PEOPLE, readState } from './support/people';
 import { createTaskInUi, expect, openTasks, settled, test } from './support/fixtures';
-import { activity } from './support/frame';
+import { activityList, openActivity } from './support/frame';
 import {
   EXTRA,
   apiAs,
@@ -654,9 +654,9 @@ test.describe('6. calendar', () => {
     expect((await notificationsOf(patApi, 'meeting.moved')).length).toBe(1);
     expect((await notificationsOf(ownerApi, 'meeting.moved')).length, 'the organizer is not told about their own change').toBe(0);
     // A bell notification, in words.
-    await activity(alice.page).click();
-    await expect(alice.page.getByRole('menu').getByText('Offsite planning moved').first()).toBeVisible();
-    await alice.page.keyboard.press('Escape');
+    await openActivity(alice.page);
+    await expect(activityList(alice.page).getByText('Offsite planning moved').first()).toBeVisible();
+    await alice.page.goBack();
 
     // Cancel.
     await eventButton(olivia.page, 'Offsite planning').click();
@@ -1005,9 +1005,9 @@ test.describe('8. tasks you were added to', () => {
     const added = ann.page.getByRole('heading', { name: /Added to/ });
     await expect(added).toBeVisible();
     await expect(ann.page.getByRole('link', { name: PLAN })).toBeVisible();
-    await activity(ann.page).click();
-    await expect(ann.page.getByRole('menu').getByText(`You were added to ${PLAN}`).first()).toBeVisible();
-    await ann.page.keyboard.press('Escape');
+    await openActivity(ann.page);
+    await expect(activityList(ann.page).getByText(`You were added to ${PLAN}`).first()).toBeVisible();
+    await ann.page.goBack();
     const annApi = await apiAs('ann');
     const dash = await annApi.get('/tasks/dashboard');
     expect(dash.people[0].counts.addedTo).toBe(1);

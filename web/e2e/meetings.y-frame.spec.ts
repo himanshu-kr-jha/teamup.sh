@@ -4,10 +4,10 @@ import { signOut } from './support/frame';
 
 /**
  * The app frame of round one's new look (tickets 05 and 71), as it draws: the
- * places line up, whichever kind of control each one is. Activity opens the
- * notifications in place for now, so it is a button where the others are
- * links, and once sat 2 pixels off in the sidebar and drew a smaller bell on
- * a phone.
+ * places line up, whichever kind of control each one is. Activity was a
+ * button opening the notifications in place (a link to its page since ticket
+ * 06), and once sat 2 pixels off in the sidebar and drew a smaller bell on a
+ * phone.
  */
 
 /** Each place's icon and word as drawn: the word is the visible one, not a count or what only a screen reader hears. */

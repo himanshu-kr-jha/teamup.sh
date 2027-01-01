@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { accountEntry, activity, openAccount } from './support/frame';
+import { accountEntry, activityList, openAccount, openActivity } from './support/frame';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
 
@@ -110,9 +110,10 @@ test.describe('leave approvals', () => {
     // 3. Max is told, finds it under Leave requests from his profile menu, and approves it.
     const max = await as('max');
     await max.page.goto('/chat');
-    await activity(max.page).click();
-    await expect(max.page.getByText(`${NAME('sam')} asked for leave`)).toBeVisible();
-    await max.page.keyboard.press('Escape');
+    await openActivity(max.page);
+    // It waits under Approvals too.
+    await max.page.getByRole('tab', { name: /^Approvals/ }).click();
+    await expect(activityList(max.page).getByText(`${NAME('sam')} asked for leave`)).toBeVisible();
     await (await accountEntry(max.page, /^Leave requests/)).click();
     await expect(max.page).toHaveURL(/\/leave\/requests$/);
     const waiting = max.page.getByRole('region', { name: 'Waiting' });

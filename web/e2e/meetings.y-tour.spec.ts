@@ -38,7 +38,7 @@ test.describe('the welcome tour', () => {
     const main = sam.page.getByRole('navigation', { name: 'Main' });
     const hasMail = (await main.getByRole('link', { name: /^Mail/ }).count()) > 0;
     const places: [string, Locator][] = [
-      ['Activity', main.getByRole('button', { name: /^Activity/ })],
+      ['Activity', main.getByRole('link', { name: /^Activity/ })],
       ['Chat', main.getByRole('link', { name: 'Chat' })],
       ...(hasMail ? [['Mail', main.getByRole('link', { name: /^Mail/ })] as [string, Locator]] : []),
       ['Meetings', main.getByRole('link', { name: 'Meetings' })],

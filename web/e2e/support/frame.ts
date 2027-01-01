@@ -7,8 +7,18 @@ import { expect, type Locator, type Page } from '@playwright/test';
  * out) are in More on a phone.
  */
 
-/** Activity, the notifications: a row of the sidebar, a tab, or the bell in a phone's header. */
-export const activity = (page: Page): Locator => page.getByRole('button', { name: /^Activity\b/ });
+/** Activity, the notifications: a place in the sidebar, a tab, or the bell in a phone's header; each a link to its page. */
+export const activity = (page: Page): Locator => page.getByRole('link', { name: /^Activity\b/ });
+
+/** The notifications listed on the Activity page, under whichever tab is chosen. */
+export const activityList = (page: Page): Locator => page.getByRole('tabpanel');
+
+/** Opens the Activity page the way a person does, from the frame. */
+export async function openActivity(page: Page) {
+  await activity(page).click();
+  await expect(page).toHaveURL(/\/activity(\?|$)/);
+  await expect(page.getByRole('heading', { level: 1, name: /^Activity/ })).toBeVisible();
+}
 
 /** Opens the account menu on a computer, or More on a phone; says which. */
 export async function openAccount(page: Page): Promise<'menu' | 'more'> {
