@@ -58,6 +58,22 @@ export function recordingShown(server: boolean, roomIsRecording: boolean): boole
   return server || roomIsRecording;
 }
 
+/** How long after the server said stopped a "recording" from the room counts as late. */
+export const LATE_ROOM_WORD_MS = 15_000;
+
+/**
+ * Whether to believe LiveKit's room.isRecording when it changes. Shortly after
+ * the server said this recording stopped, a "recording" from the room is late:
+ * a recording stopped a second after it started has its recorder come up after
+ * the stop, and the room's word for that arrived after the server's, which left
+ * the notice up. Later than that it is believed again, so a start whose packet
+ * was lost still shows: the notice may over-announce, never under-announce.
+ */
+export function roomSaysRecording(recording: boolean, { stoppedAt, now }: { stoppedAt: number | null; now: number }): boolean {
+  if (!recording) return false;
+  return stoppedAt === null || now - stoppedAt > LATE_ROOM_WORD_MS;
+}
+
 /** The server's answer for a start of a call somebody else already records. */
 const ALREADY_RECORDED = 'This call is already being recorded.';
 

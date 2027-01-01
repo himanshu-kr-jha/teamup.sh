@@ -32,6 +32,23 @@ async function clickToClose(pip: Page, name: string) {
   ]);
 }
 
+// A picture of the floating window without waiting for its fonts. With any
+// context.route in place (the fixtures route sign-in), Playwright never lets a
+// Document Picture-in-Picture window's own requests finish, so the font it asks
+// for stays loading, document.fonts.ready never settles, and a plain screenshot
+// waits until it times out. Outside Playwright the window loads the font at once
+// (checked on 2 January 2027 with a bare page, with and without a route).
+async function shotOfFloating(pip: Page, path: string) {
+  const before = process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY;
+  process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = '1';
+  try {
+    await pip.screenshot({ path });
+  } finally {
+    if (before === undefined) delete process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY;
+    else process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = before;
+  }
+}
+
 async function allGone(api: Awaited<ReturnType<typeof apiAs>>, callId: string) {
   await expect
     .poll(async () => (await api.get(`/calls/${callId}`)).status, { message: 'the call to be over', timeout: 60_000 })
@@ -71,11 +88,7 @@ test.describe('the call in its own floating window', () => {
     // At the size it opens at: a headless browser draws it as big as a page.
     await pip.setViewportSize({ width: 360, height: 270 });
     await expect(floating.getByRole('button', { name: 'Leave the call' })).toBeInViewport();
-    // A picture for people to look at, not a check. The floating window asks for the
-    // bundled font like the tab does, but Playwright, which routes this context's
-    // requests (hideIntroductions), never answers a request from a Picture-in-Picture
-    // window, so waiting for its fonts would wait for ever.
-    await pip.screenshot({ path: 'test-results/call-popout.png', timeout: 5_000 }).catch(() => undefined);
+    await shotOfFloating(pip, 'test-results/call-popout.png');
     await olivia.page.screenshot({ path: 'test-results/call-popout-tab.png' });
 
     // Brought back from the tab: the window closes and the call is in the tab again.

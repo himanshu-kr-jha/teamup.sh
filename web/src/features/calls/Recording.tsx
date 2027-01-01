@@ -33,6 +33,7 @@ import {
   recordingLength,
   recordingShown,
   recordingSize,
+  roomSaysRecording,
   stoppedText,
 } from './recordingModel';
 
@@ -103,11 +104,14 @@ export function RecordingProvider({
   // The room's own word, until the server says it stopped: Egress takes a
   // while to finish a file, and the notice goes when the server says so.
   const [roomRecording, setRoomRecording] = useState(() => room.isRecording);
+  // When the server last said the recording stopped, or null since it said one started.
+  const serverStoppedAt = useRef<number | null>(null);
 
   const heard = useCallback(
     (next: ServerRecording, stop?: { reason?: string; stoppedByName?: string }) => {
       const was = serverRef.current.active;
       serverRef.current = next;
+      serverStoppedAt.current = next.active ? null : Date.now();
       setServer(next);
       if (!next.active) setRoomRecording(false);
       if (was && !next.active) toast.status(stoppedText(stop ?? {}));
@@ -143,7 +147,8 @@ export function RecordingProvider({
         p.active ? undefined : { reason: p.reason, stoppedByName: p.stoppedByName }
       );
     };
-    const onRoomRecording = (recording: boolean) => setRoomRecording(recording);
+    const onRoomRecording = (recording: boolean) =>
+      setRoomRecording(roomSaysRecording(recording, { stoppedAt: serverStoppedAt.current, now: Date.now() }));
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.RecordingStatusChanged, onRoomRecording);
     return () => {
