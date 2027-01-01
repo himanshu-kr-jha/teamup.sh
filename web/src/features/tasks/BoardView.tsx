@@ -26,7 +26,7 @@ import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type
 import { BlockedOnDialog } from './BlockedOnDialog';
 import { liveTaskQuery } from './liveQuery';
 import { ownFirst, ownKinds } from './boardFilters';
-import { BOARD_PAGE, boardEmpty, boardOrder, boardParams, columnOf, moveOnBoard, remainingIn, showMore, withMoved, type BoardPage } from './boardPage';
+import { BOARD_PAGE, boardEmpty, boardOrder, clearViewWords, boardParams, columnOf, moveOnBoard, remainingIn, showMore, withMoved, type BoardPage } from './boardPage';
 import {
   BUILT_IN,
   DUE_WORDS,
@@ -53,6 +53,7 @@ import {
   rememberedBoard,
   rememberedDisplay,
   sameDisplay,
+  NO_FILTER,
   sameFilter,
   savedViewDef,
   statusTitle,
@@ -609,7 +610,14 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const hidden = updatedOnly || waiting ? 0 : hiddenNews(newsCount, board?.updated);
 
   const onlyProject = filter.projects.length === 1 && filter.projects[0] !== NO_PROJECT ? projects.find((p) => p.key.toUpperCase() === filter.projects[0]) : undefined;
-  const empty = boardEmpty({ loaded: !!board, total, filtered: chips.length > 0, searching: !!search, updatedOnly });
+  const empty = boardEmpty({
+    loaded: !!board,
+    total,
+    filtered: chips.length > 0,
+    searching: !!search,
+    updatedOnly,
+    viewFiltered: view.builtIn && !sameFilter(view.filter, NO_FILTER),
+  });
 
   const viewsBar = (
       <ViewsBar
@@ -871,6 +879,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                     {search ? `Nothing here has “${search}” in its title, key or description.` : 'Try fewer filters, or clear them to see every task in this view.'}
                   </EmptyState>
                 </div>
+              )}
+              {empty === 'view-clear' && (
+                <EmptyState icon={<ListChecks />} title={clearViewWords(view.filter).title}>
+                  {clearViewWords(view.filter).body}
+                </EmptyState>
               )}
               {empty === 'nothing-yet' && (
                 <EmptyState

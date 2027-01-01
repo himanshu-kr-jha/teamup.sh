@@ -4,7 +4,7 @@
 // the cards loaded.
 
 import { ownKinds, type DueFilter, type Mine, type PriorityFilter } from './boardFilters';
-import type { SortBy } from './boardState';
+import type { BoardFilter, SortBy } from './boardState';
 
 /** How many cards of each column the board loads at first, and adds on "Show more". */
 export const BOARD_PAGE = 50;
@@ -190,7 +190,8 @@ export function withMoved(moved: string[], id: string): string[] {
 /**
  * Why a board shows no task, so it can say so in words that fit: nothing
  * matches what was asked for (a search or a filter), nothing with news is
- * waiting, or nothing is here yet. Null while there are tasks, or none loaded.
+ * waiting, a ready-made view with a filter of its own (Overdue, Blocked) has
+ * nothing in it, or nothing is here yet. Null while there are tasks, or none loaded.
  */
 export function boardEmpty(facts: {
   loaded: boolean;
@@ -198,9 +199,18 @@ export function boardEmpty(facts: {
   filtered: boolean;
   searching: boolean;
   updatedOnly: boolean;
-}): 'no-results' | 'caught-up' | 'nothing-yet' | null {
+  viewFiltered?: boolean;
+}): 'no-results' | 'caught-up' | 'view-clear' | 'nothing-yet' | null {
   if (!facts.loaded || facts.total > 0) return null;
   if (facts.searching) return 'no-results';
   if (facts.updatedOnly) return 'caught-up';
-  return facts.filtered ? 'no-results' : 'nothing-yet';
+  if (facts.filtered) return 'no-results';
+  return facts.viewFiltered ? 'view-clear' : 'nothing-yet';
+}
+
+/** What a ready-made view with a filter of its own says when nothing is in it. */
+export function clearViewWords(filter: Pick<BoardFilter, 'due' | 'status'>): { title: string; body: string } {
+  if (filter.due === 'overdue') return { title: 'Nothing overdue', body: 'Tasks past their due date and not done show here.' };
+  if (filter.status === 'blocked') return { title: 'Nothing blocked', body: 'Tasks waiting on something or somebody show here.' };
+  return { title: 'Nothing here', body: 'Tasks that fit this view show here.' };
 }

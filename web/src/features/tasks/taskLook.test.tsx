@@ -23,7 +23,7 @@ import { TaskList } from './TaskList';
 import { BoardColumns, type BoardGroup } from './BoardColumns';
 import { BoardHeader } from './BoardHeader';
 import { ViewsBar } from './ViewsBar';
-import { boardEmpty } from './boardPage';
+import { boardEmpty, clearViewWords } from './boardPage';
 import { BUILT_IN } from './boardState';
 import { BoardSkeleton, TaskPageSkeleton } from './TasksSkeleton';
 import { PriorityMark as PagePriority, PropertyRow, StatusMark, TaskCrumb } from './detail/parts';
@@ -182,6 +182,19 @@ describe('an empty board', () => {
     expect(boardEmpty({ ...base, filtered: true })).toBe('no-results');
     expect(boardEmpty({ ...base, searching: true })).toBe('no-results');
     expect(boardEmpty(base)).toBe('nothing-yet');
+  });
+
+  it('says a ready-made view with its own filter is clear, not that nothing was ever added', () => {
+    // Overdue with no overdue task is good news, not an empty workspace.
+    expect(boardEmpty({ ...base, viewFiltered: true })).toBe('view-clear');
+    expect(boardEmpty({ ...base, viewFiltered: true, filtered: true })).toBe('no-results');
+    expect(boardEmpty({ ...base, viewFiltered: true, searching: true })).toBe('no-results');
+  });
+
+  it('words a clear ready-made view as good news about what it holds', () => {
+    expect(clearViewWords(BUILT_IN.overdue.filter).title).toBe('Nothing overdue');
+    expect(clearViewWords(BUILT_IN.blocked.filter).title).toBe('Nothing blocked');
+    expect(clearViewWords(BUILT_IN.overdue.filter).body).toMatch(/due date/);
   });
 
   it('is caught up when only updated tasks are asked for', () => {
