@@ -1,9 +1,9 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
-  Hash, Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessageSquare, User,
-  Megaphone, X, ArrowDown, Phone, Forward, Mic, Video, Type, HardDrive, Upload, Bot, Ellipsis, EyeOff,
+  Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessagesSquare, Megaphone, X, ArrowDown, Phone,
+  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -11,7 +11,9 @@ import { FormatBar, useFormatting } from '@/shared/richText/composer';
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
 import { learnFrom } from '@/shared/wordSuggestions/store';
 
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { NotifyMenu } from './NotifyMenu';
 import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
@@ -36,7 +38,7 @@ import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { ForwardContext, ForwardDialog, MAX_FORWARD_MESSAGES, type ForwardableMessage } from './ForwardDialog';
 import { MentionSuggestions, useMentionables } from './MentionUI';
-import { insertMention, mentionQuery, suggestPeople, type Mentionable } from './mentions';
+import { insertMention, mentionQuery, startMention, suggestPeople, type Mentionable } from './mentions';
 import { VideoNoteDialog, VoiceRecorder } from './Recorder';
 import { ChannelSettingsDialog } from './ChannelSettingsDialog';
 import { NewDirectMessageDialog } from './NewDirectMessageDialog';
@@ -66,7 +68,7 @@ import { focusWhenFree, typesOnOpen } from './composerFocus';
 import { applyDelete, applyEdit, isEditFrame } from './liveChanges';
 import { refreshStorage } from '@/features/storage/api';
 import { byRecentActivity, touchConversation } from './conversationOrder';
-import { canHide, listedConversations, withHidden, withShown } from './hidden';
+import { listedConversations, withHidden, withShown } from './hidden';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import type { RingState } from '@/features/calls/CallViewPage';
@@ -77,6 +79,7 @@ import { PERMS, can } from '@/shared/permissions';
 import { FOUND_LIT_MS, type Message } from './types';
 import { MessageBubble, CallEvent, DaySeparator, sameDay } from './MessageRow';
 import { ThreadPanel } from './ThreadPanel';
+import { ConversationList } from './ConversationList';
 
 export { MessageBubble } from './MessageRow';
 
@@ -162,7 +165,7 @@ export function ChatPage() {
 
   // The newest page. Everything live — an optimistic send, a message off the
   // socket, the catch-up refetch after a reconnect — lands here.
-  const { data: messagesResponse, isLoading: messagesLoading } = useQuery({
+  const { data: messagesResponse, isLoading: messagesLoading, error: messagesError, refetch: refetchMessages } = useQuery({
     queryKey: ['messages', channelId],
     // The newest day with anything in it; earlier days come as you scroll up.
     // A whole day reads as one piece, and is usually far less than a fixed
@@ -489,7 +492,6 @@ export function ChatPage() {
    * and the page leaves it.
    */
   const hidingRef = useRef<string | null>(null);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
   const patchChannels = useCallback(
     (change: (list: any[]) => any[]) =>
       queryClient.setQueryData(['channels'], (old: any) => (old?.data ? { ...old, data: change(old.data) } : old)),
@@ -1389,10 +1391,6 @@ export function ChatPage() {
         ? `Drop to attach to your message in #${activeChannel.name}`
         : 'Drop to attach to your message';
 
-  if (channelsLoading) {
-    return <div className="flex h-full items-center justify-center">Loading channels...</div>;
-  }
-
   return (
     <ForwardContext.Provider value={setForwarding}>
     <div className="flex h-full flex-col bg-background">
@@ -1400,183 +1398,38 @@ export function ChatPage() {
       {/* Positioned, so the thread panel's full-screen form on a narrow
           window covers the conversation rather than the whole application. */}
       <div className="relative flex h-full min-w-0">
-        {/* Sidebar */}
-        <aside className={cn(
-          'z-30 w-full shrink-0 border-r border-border bg-card lg:relative lg:w-72',
-          // On a phone this is the whole screen, and only one of the two is
-          // shown at a time. With a thread open beside the conversation, a laptop
-          // has no room for all three: the conversation was squeezed to a third
-          // of the window. The list steps aside until the thread is closed.
-          // showSidebar is the phone's choice; a laptop always starts with it
-          // true, so the thread decides there.
-          showSidebar ? 'block' : 'hidden',
-          openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
-        )}>
-          <div className="flex h-full flex-col">
-            {/* Header */}
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
-              <Link to="/chat" className="text-lg font-semibold">
-                Conversations
-              </Link>
-              <span className="text-xs text-muted-foreground">
-                {/* What the list shows: hidden conversations are not counted. */}
-                {listed.length} open
-              </span>
-            </div>
-
-            {/* Channels and conversations, kept apart: a room and a person
-                are not the same kind of thing. */}
-            <div className="flex-1 overflow-y-auto p-2">
-              {channels.length === 0 && (
-                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-                  Nothing here yet. Start a chat or create a channel.
-                </p>
-              )}
-
-              {[
-                // Pinned, with no heading: its name already says it is you.
-                { label: 'Your own chat', items: ownChats, heading: false },
-                { label: 'Channels', items: rooms, heading: true },
-                { label: 'Direct messages', items: directMessages, heading: true },
-              ].map((group) =>
-                group.items.length === 0 ? null : (
-                  <div key={group.label} role="group" aria-label={group.label} className={group.heading ? 'mb-4' : 'mb-2'}>
-                    {group.heading && (
-                      <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        {group.label}
-                      </p>
-                    )}
-                    <div className="space-y-0.5">
-                      {group.items.map((channel) => {
-                        const active = channel.id === channelId;
-                        const hideable = canHide(channel);
-                        const menuOpen = menuFor === channel.id;
-                        return (
-                          <div
-                            key={channel.id}
-                            className={cn(
-                              'group/row flex w-full items-center rounded-md text-sm transition-colors',
-                              active
-                                ? 'bg-primary text-primary-foreground font-medium'
-                                : cn(
-                                    'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
-                                    menuOpen && 'bg-accent text-accent-foreground'
-                                  )
-                            )}
-                            // Right-click, or a long press on a phone, opens the
-                            // same menu as the ⋯ beside it.
-                            onContextMenu={
-                              hideable
-                                ? (e) => {
-                                    e.preventDefault();
-                                    setMenuFor(channel.id);
-                                  }
-                                : undefined
-                            }
-                          >
-                          <button
-                            data-conversation={channel.id}
-                            aria-current={active ? 'true' : undefined}
-                            onClick={() => handleChannelClick(channel.id)}
-                            className={cn(
-                              'flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                              hideable ? 'pr-1' : 'pr-3'
-                            )}
-                          >
-                            {channel.type === 'dm' ? (
-                              // A conversation with a person shows whether that
-                              // person is around, which is the thing you want to
-                              // know before starting to type.
-                              <span className="relative -my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-tiny text-foreground" />
-                                <PresenceDot
-                                  status={statusOf(channel.counterpartId)}
-                                  note={personOf(channel.counterpartId)?.note}
-                                  className="absolute -bottom-0.5 -right-0.5 h-2 w-2"
-                                />
-                              </span>
-                            ) : channel.type === 'self' ? (
-                              <span className="-my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-tiny text-foreground" />
-                              </span>
-                            ) : channel.type === 'feed' ? (
-                              <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
-                            ) : channel.type === 'announcement' ? (
-                              <Megaphone className="h-4 w-4 shrink-0 opacity-70" />
-                            ) : (
-                              <Hash className="h-4 w-4 shrink-0 opacity-70" />
-                            )}
-                            <span className={cn('flex-1 truncate', channel.unreadCount > 0 && !active && 'font-semibold')}>
-                              {channel.name || 'Unnamed'}
-                            </span>
-                            {channel.unreadCount > 0 && (
-                              <span
-                                className={cn(
-                                  'flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-xs font-semibold',
-                                  active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-primary text-primary-foreground'
-                                )}
-                              >
-                                {channel.unreadCount > 9 ? '9+' : channel.unreadCount}
-                              </span>
-                            )}
-                          </button>
-                          {hideable && (
-                            <DropdownMenu modal={false} open={menuOpen} onOpenChange={(open) => setMenuFor(open ? channel.id : null)}>
-                              <DropdownMenuTrigger asChild>
-                                {/* Always in its place, shown on hover or focus, so
-                                    nothing moves when it appears; always shown
-                                    where there is no hover. */}
-                                <button
-                                  type="button"
-                                  aria-label="Conversation actions"
-                                  title="More"
-                                  className={cn(
-                                    'mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
-                                    active ? 'hover:bg-primary-foreground/20' : 'hover:bg-background/70'
-                                  )}
-                                >
-                                  <Ellipsis className="h-4 w-4" aria-hidden="true" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent
-                                align="end"
-                                // Focus moves on to the next conversation instead
-                                // of back to a row that is going away.
-                                onCloseAutoFocus={(e) => {
-                                  if (hidingRef.current === channel.id) e.preventDefault();
-                                }}
-                              >
-                                <DropdownMenuItem onSelect={() => void hideConversation(channel)}>
-                                  <EyeOff className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Hide conversation
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )
-              )}
-            </div>
-
-            {/* New channel button */}
-            <div className="space-y-2 p-2 border-t border-border">
-              <Button variant="outline" className="w-full" onClick={() => setNewChatOpen(true)}>
-                <User className="mr-2 h-4 w-4" />
-                New chat
-              </Button>
-              <Button variant="outline" className="w-full" onClick={() => setCreateChannelOpen(true)}>
-                <MessageSquare className="mr-2 h-4 w-4" />
-                New Channel
-              </Button>
-            </div>
-          </div>
+        {/* The conversations */}
+        <aside
+          className={cn(
+            'z-30 w-full shrink-0 border-r border-border bg-card lg:relative lg:w-64',
+            // On a phone this is the whole screen, and only one of the two is
+            // shown at a time. With a thread open beside the conversation, a laptop
+            // has no room for all three, so the list steps aside until the thread
+            // is closed. showSidebar is the phone's choice; a laptop always starts
+            // with it true, so the thread decides there.
+            showSidebar ? 'block' : 'hidden',
+            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
+          )}
+        >
+          <ConversationList
+            groups={[
+              { label: 'Your own chat', items: ownChats, heading: false },
+              { label: 'Channels', items: rooms, heading: true },
+              { label: 'Direct messages', items: directMessages, heading: true },
+            ]}
+            activeId={channelId}
+            loading={channelsLoading}
+            statusOf={statusOf}
+            personOf={personOf}
+            onOpen={handleChannelClick}
+            onHide={(c) => void hideConversation(c)}
+            onNewChat={() => setNewChatOpen(true)}
+            onNewChannel={() => setCreateChannelOpen(true)}
+            isHiding={(id) => hidingRef.current === id}
+          />
         </aside>
 
-        {/* Main chat area */}
+        {/* The open conversation */}
         <div
           className={cn(
             'relative flex min-w-0 flex-1 flex-col',
@@ -1585,72 +1438,70 @@ export function ChatPage() {
           {...fileDrop.zoneProps}
         >
           {/* Below the conversation's header, over its messages and the message box. */}
-          <DropOverlay show={fileDrop.dragging} label={dropLabel} className="top-[4.5rem]" testId="chat-drop" />
+          <DropOverlay show={fileDrop.dragging} label={dropLabel} className="top-14" testId="chat-drop" />
           {!channelId ? (
             // Nothing open: say so, rather than a conversation's header and a
             // message box with nowhere to send to.
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted-foreground" data-testid="no-conversation">
-              <MessageSquare className="h-12 w-12 opacity-40" aria-hidden="true" />
-              <p className="text-lg font-medium text-foreground">Pick a conversation</p>
-              <p className="text-sm">Choose one on the left, or start a new chat.</p>
+            <div className="flex flex-1 items-center justify-center" data-testid="no-conversation">
+              <EmptyState icon={<MessagesSquare />} title="Pick a conversation">
+                Choose one on the left, or start a new chat.
+              </EmptyState>
             </div>
           ) : (
           <>
-          {/* Channel header */}
-          <div className="flex h-16 items-center gap-2 border-b border-border px-2 md:gap-4 md:px-4">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="shrink-0 lg:hidden"
-                aria-label="Back to conversations"
-                onClick={() => setShowSidebar(true)}
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </Button>
-              {activeChannel?.type === 'dm' || isOwnChat ? (
-                <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="h-9 w-9" />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                  {isFeedConversation ? (
-                    <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
-                  ) : activeChannel?.type === 'announcement' ? (
-                    <Megaphone className="h-5 w-5 text-primary" />
-                  ) : (
-                    <Hash className="h-5 w-5 text-primary" />
-                  )}
-                </div>
-              )}
-              <div className="min-w-0">
-                {/* The name is the part that gives, and it says so with an
-                    ellipsis; a flex row ignores truncate on bare text, so on a
-                    phone a long name was simply cut mid-letter. */}
-                <h2 className="flex min-w-0 items-center gap-2 font-semibold leading-tight">
-                  <span className="truncate">{activeChannel?.name || (channelId ? 'Channel' : 'No channel selected')}</span>
-                  {activeChannel?.type === 'dm' && (
-                    <PresenceDot
-                      status={statusOf(activeChannel?.counterpartId)}
-                      note={personOf(activeChannel?.counterpartId)?.note}
-                    />
-                  )}
-                </h2>
-                <p className="truncate text-sm text-muted-foreground">{channelSubtitle}</p>
-              </div>
+          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:gap-2 sm:px-4">
+            <IconButton label="Back to conversations" className="lg:hidden" onClick={() => setShowSidebar(true)}>
+              <ChevronLeft />
+            </IconButton>
+            {(activeChannel?.type === 'dm' || isOwnChat) && (
+              <span className="relative hidden shrink-0 sm:flex">
+                <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="size-8" />
+                {activeChannel?.type === 'dm' && (
+                  <PresenceDot
+                    status={statusOf(activeChannel?.counterpartId)}
+                    note={personOf(activeChannel?.counterpartId)?.note}
+                    className="absolute -bottom-0.5 -right-0.5"
+                  />
+                )}
+              </span>
+            )}
+            {/* The name is the part that gives, with an ellipsis. On a laptop the
+                line about it sits beside the name; on a phone, under it. */}
+            <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+              <h2 className="flex min-w-0 items-center gap-1 text-large font-semibold leading-tight">
+                {activeChannel && activeChannel.type !== 'dm' && !isOwnChat && (
+                  <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+                    {isFeedConversation ? (
+                      <Bot className="size-4" />
+                    ) : activeChannel.type === 'announcement' ? (
+                      <Megaphone className="size-4" />
+                    ) : (
+                      '#'
+                    )}
+                  </span>
+                )}
+                <span className="truncate">{activeChannel?.name ?? ''}</span>
+              </h2>
+              <p className="truncate text-caption text-muted-foreground sm:text-small" data-testid="conversation-subtitle">
+                {channelSubtitle}
+              </p>
             </div>
-            <div className="flex shrink-0 items-center gap-0.5 md:gap-2">
+            <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
               {/* Nobody to call in your own chat, nor in a conversation with
                   nobody else in it who could answer: a channel of one, or one
                   whose other people have left. The server refuses both. */}
               {!isFeedConversation && !isOwnChat && !activeChannel?.nobodyToCall && (
                 <Button
-                  variant="ghost"
-                  size="icon"
+                  variant="outline"
+                  size="sm"
                   aria-label="Call"
                   title="Call. Your microphone is on; turn your camera on in the call if you want video."
                   disabled={!activeChannel || startingCall}
                   onClick={counterpartOnLeave ? () => setLeaveCallOpen(true) : startCall}
+                  className="max-sm:size-9 max-sm:border-0 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none"
                 >
-                  <Phone className="h-5 w-5" />
+                  <Phone aria-hidden="true" />
+                  <span className="max-sm:hidden">Call</span>
                 </Button>
               )}
               {counterpartOnLeave && (
@@ -1664,25 +1515,19 @@ export function ChatPage() {
               {/* Your own chat never notifies you, and has no settings. */}
               {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
               {!isFeedConversation && !isOwnChat && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Channel settings"
-                  disabled={!activeChannel}
-                  onClick={() => setShowSettings(true)}
-                >
-                  <Settings className="h-5 w-5" />
-                </Button>
+                <IconButton label="Channel settings" disabled={!activeChannel} onClick={() => setShowSettings(true)}>
+                  <Settings />
+                </IconButton>
               )}
             </div>
-          </div>
+          </header>
 
           {/* Messages */}
           <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             // Room under the last message for the button that goes back to the newest.
-            className={cn('flex-1 space-y-1 overflow-y-auto p-4', reading && 'pb-16')}
+            className={cn('flex-1 overflow-y-auto px-4 pb-2 pt-0', reading && 'pb-16')}
             // The reader taking over from the scroll that put a found message in the middle.
             // Reaching for more at the very end of a stretch of the past asks for the next day,
             // though a list already at its end has nothing left to scroll, so no scroll event says so.
@@ -1722,14 +1567,23 @@ export function ChatPage() {
             }}
           >
             {messagesLoading ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Loading messages…
+              <SkeletonRows rows={5} label="Loading messages" className="px-0" />
+            ) : messagesError && messages.length === 0 ? (
+              <div className="flex h-full items-center justify-center" role="alert">
+                <EmptyState
+                  title="Could not load this conversation"
+                  actions={
+                    <Button variant="outline" onClick={() => void refetchMessages()}>
+                      Retry
+                    </Button>
+                  }
+                >
+                  {apiErrorMessage(messagesError, 'Check your connection and try again.')} Anything you have written stays in the box below.
+                </EmptyState>
               </div>
             ) : messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
-                <MessageSquare className="mb-4 h-12 w-12 opacity-40" aria-hidden="true" />
-                <p className="text-lg">No messages yet</p>
-                <p className="text-sm">
+              <div className="flex h-full items-center justify-center">
+                <EmptyState icon={<MessagesSquare />} title="No messages yet">
                   {activeChannel?.type === 'dm'
                     ? `Say hello to ${activeChannel?.name ?? 'them'}.`
                     : isOwnChat
@@ -1737,7 +1591,7 @@ export function ChatPage() {
                     : isFeedConversation
                       ? 'Events appear here as they arrive.'
                       : 'Be the first to say something.'}
-                </p>
+                </EmptyState>
               </div>
             ) : (
               // The conversation's pictures, stepped through in one viewer, oldest first.
@@ -1753,9 +1607,9 @@ export function ChatPage() {
                     no scrollbar to use, so there is a real control here. */}
                 <div className="flex h-12 shrink-0 items-center justify-center">
                   {loadingOlder ? (
-                    <p className="text-xs text-muted-foreground">Loading earlier messages…</p>
+                    <p className="text-caption text-muted-foreground" role="status">Loading earlier messages…</p>
                   ) : reachedTheStart ? (
-                    <p className="px-4 text-center text-xs text-muted-foreground">
+                    <p className="px-4 text-center text-caption text-muted-foreground">
                       This is the beginning of{' '}
                       {activeChannel?.type === 'dm'
                         ? `your conversation with ${activeChannel?.name ?? 'them'}`
@@ -1769,7 +1623,7 @@ export function ChatPage() {
                       .
                     </p>
                   ) : (
-                    <Button variant="ghost" size="sm" className="text-xs" onClick={() => void loadOlder()}>
+                    <Button variant="ghost" size="sm" onClick={() => void loadOlder()}>
                       Load earlier messages
                     </Button>
                   )}
@@ -1800,6 +1654,7 @@ export function ChatPage() {
                       {newDay && <DaySeparator when={msg.createdAt} />}
                       <MessageBubble
                         message={msg}
+                        layout={activeChannel?.type === 'dm' || isOwnChat ? 'bubble' : 'channel'}
                         isOwn={msg.userId === user?.id}
                         status={statusOf(msg.userId)}
                         note={personOf(msg.userId)?.note}
@@ -1831,9 +1686,9 @@ export function ChatPage() {
                 {reading && (
                   <div className="flex h-12 shrink-0 items-center justify-center" style={{ minHeight: '4rem' }}>
                     {loadingNewer ? (
-                      <p className="text-xs text-muted-foreground">Loading newer messages…</p>
+                      <p className="text-caption text-muted-foreground" role="status">Loading newer messages…</p>
                     ) : (
-                      <Button variant="ghost" size="sm" className="text-xs" onClick={() => void loadNewer()}>
+                      <Button variant="ghost" size="sm" onClick={() => void loadNewer()}>
                         Load newer messages
                       </Button>
                     )}
@@ -1896,78 +1751,28 @@ export function ChatPage() {
             </p>
           ) : (
           <>
-          {/* Message input */}
-          {staged.length > 0 && (
-            <StagedFiles
-              className="border-t border-border bg-muted/30 px-4 py-2"
-              files={staged}
-              onRemove={(file) => {
-                setStaged((all) => all.filter((f) => f.id !== file.id));
-                // Throw the bytes away too, rather than leaving them in
-                // storage for the sweep to find a day later.
-                filesApi.discard(file.id).catch(() => {
-                  // Best effort: the sweep collects it either way.
-                });
+          {/* The message box: one box for words, files and voice, with its tools under the words. */}
+          <form onSubmit={handleSend} className={cn('relative shrink-0', narrowComposer ? 'border-t border-border px-2 pb-2 pt-2' : 'px-4 pb-1')}>
+            <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-6" />
+            {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
+            {uploadRefusal && (
+              <div className="pb-2">
+                <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />
+              </div>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              aria-label="Attach a file"
+              onChange={async (e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (files.length === 0 || !channelId) return;
+                await attachFiles(files);
               }}
             />
-          )}
-
-          {uploadRefusal && (
-            <div className="border-t border-border px-4 pt-3">
-              <UploadRefusal text={uploadRefusal} kind={uploadRefusalKind} onDismiss={clearRefusal} />
-            </div>
-          )}
-
-          <form
-            onSubmit={handleSend}
-            className={cn('relative p-4', uploadRefusal ? 'pt-3' : 'border-t border-border')}
-          >
-            <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-[4.25rem]" />
-            {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
-            <TypingLine names={typists.map((id) => nameOf(id) ?? 'Somebody')} />
-            {showFormatting && !recordingVoice && <FormatBar onFormat={formatting.apply} className="mb-1.5 ml-12" />}
-            <div className="flex items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                aria-label="Attach a file"
-                onChange={async (e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  e.target.value = '';
-                  if (files.length === 0 || !channelId) return;
-                  await attachFiles(files);
-                }}
-              />
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="shrink-0"
-                    disabled={!channelId || progress !== null}
-                    aria-label="Attach a file"
-                  >
-                    {progress !== null ? (
-                      <span className="text-xs font-medium">{progress}%</span>
-                    ) : (
-                      <Paperclip className="h-5 w-5" />
-                    )}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top">
-                  <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                    <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                    From this device
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setFromDrive(true)}>
-                    <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
-                    From Drive
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
               {fromDrive && channelId && (
                 <DriveFilePicker
                   title="Send from Drive"
@@ -1993,190 +1798,292 @@ export function ChatPage() {
                   }}
                 />
               )}
-              {recordingVoice ? (
-                <VoiceRecorder
-                  onDone={(file) => {
-                    setRecordingVoice(false);
-                    void attachFiles([file]);
-                  }}
-                  onCancel={(problem) => {
-                    setRecordingVoice(false);
-                    if (problem) toast.error(problem);
-                  }}
-                />
-              ) : (
-              <div className="flex-1 relative">
-                {mentionChoices.length > 0 && (
-                  <MentionSuggestions
-                    people={mentionChoices}
-                    active={Math.min(mentionIndex, mentionChoices.length - 1)}
-                    onPick={pickMention}
-                    onHover={setMentionIndex}
+            <div className={cn('flex items-end gap-1.5', !narrowComposer && 'flex-col items-stretch gap-0 rounded-xl border border-input bg-background shadow-raised transition-[border-color,box-shadow] duration-fast focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary-subtle')}>
+              {narrowComposer && (
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <IconButton
+                      type="button"
+                      label="Attach a file"
+                      variant="secondary"
+                      className="mb-0.5 size-10 rounded-full"
+                      disabled={!channelId || progress !== null}
+                    >
+                      {progress !== null ? <span className="text-caption font-medium">{progress}%</span> : <Plus />}
+                    </IconButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" side="top">
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                      <Upload className="mr-2 size-4" aria-hidden="true" />
+                      From this device
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setFromDrive(true)}>
+                      <HardDrive className="mr-2 size-4" aria-hidden="true" />
+                      From Drive
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setRecordingVideo(true)}>
+                      <Video className="mr-2 size-4" aria-hidden="true" />
+                      Record a video message
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setShowFormatting((v) => !v)}>
+                      <Type className="mr-2 size-4" aria-hidden="true" />
+                      {showFormatting ? 'Hide formatting' : 'Formatting'}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <div className={cn('min-w-0 flex-1', narrowComposer && 'rounded-3xl border border-input bg-background focus-within:border-primary')}>
+                {staged.length > 0 && (
+                  <StagedFiles
+                    className={narrowComposer ? 'px-3 pt-2' : 'px-3 pt-3'}
+                    files={staged}
+                    onRemove={(file) => {
+                      setStaged((all) => all.filter((f) => f.id !== file.id));
+                      // Throw the bytes away too, rather than leaving them in
+                      // storage for the sweep to find a day later.
+                      filesApi.discard(file.id).catch(() => {
+                        // Best effort: the sweep collects it either way.
+                      });
+                    }}
                   />
                 )}
-                <textarea
-                  ref={composerRef}
-                  rows={1}
-                  onPaste={(e) => {
-                    // A screenshot on the clipboard is attached, ready to send.
-                    const files = pastedAttachments(e.clipboardData);
-                    if (files.length > 0 && channelId) {
-                      e.preventDefault();
-                      void attachFiles(files);
-                      return;
-                    }
-                    formatting.onPaste(e);
-                  }}
-                  value={message}
-                  onChange={(e) => {
-                    setMessage(e.target.value);
-                    followCaret(e.target.value, e.target.selectionStart ?? e.target.value.length);
-                    suggestions.onType(e.target.selectionStart, e.target.selectionEnd);
-                    typing.typed(e.target.value);
-                  }}
-                  onSelect={(e) => {
-                    followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
-                    suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
-                  }}
-                  onBlur={() => {
-                    setMention(null);
-                    suggestions.close();
-                    typing.stopped();
-                  }}
-                  aria-autocomplete="list"
-                  aria-expanded={mentionChoices.length > 0}
-                  placeholder={
-                    // A phone's box has room for one word; a textarea will not
-                    // end its placeholder with an ellipsis, so it was cut mid-name.
-                    narrowComposer
-                      ? 'Message'
-                      : isOwnChat
-                      ? 'Message yourself'
-                      : activeChannel?.type === 'dm'
-                      ? `Message ${activeChannel?.name ?? ''}`.trim()
-                      : activeChannel?.name
-                        ? `Message #${activeChannel.name}`
-                        : 'Type a message…'
-                  }
-                  aria-label="Message"
-                  disabled={!channelId}
-                  className="flex min-h-10 w-full resize-none rounded-md border border-input bg-background px-3 py-2 pr-[4.5rem] text-sm leading-6 ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  onKeyDown={(e) => {
-                    if (formatting.onFormatKey(e)) return;
-                    if (mentionChoices.length > 0) {
-                      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                        e.preventDefault();
-                        const step = e.key === 'ArrowDown' ? 1 : -1;
-                        setMentionIndex((i) => (i + step + mentionChoices.length) % mentionChoices.length);
-                        return;
-                      }
-                      if (e.key === 'Enter' || e.key === 'Tab') {
-                        e.preventDefault();
-                        pickMention(mentionChoices[Math.min(mentionIndex, mentionChoices.length - 1)]);
-                        return;
-                      }
-                      if (e.key === 'Escape') {
-                        // Closes the suggestions, not the conversation.
-                        e.preventDefault();
+                {showFormatting && !recordingVoice && <FormatBar onFormat={formatting.apply} className="mx-2 mt-2" />}
+                {recordingVoice ? (
+                  <div className="p-2">
+                    <VoiceRecorder
+                      onDone={(file) => {
+                        setRecordingVoice(false);
+                        void attachFiles([file]);
+                      }}
+                      onCancel={(problem) => {
+                        setRecordingVoice(false);
+                        if (problem) toast.error(problem);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className="relative">
+                    {mentionChoices.length > 0 && (
+                      <MentionSuggestions
+                        people={mentionChoices}
+                        active={Math.min(mentionIndex, mentionChoices.length - 1)}
+                        onPick={pickMention}
+                        onHover={setMentionIndex}
+                      />
+                    )}
+                    <textarea
+                      ref={composerRef}
+                      rows={1}
+                      onPaste={(e) => {
+                        // A screenshot on the clipboard is attached, ready to send.
+                        const files = pastedAttachments(e.clipboardData);
+                        if (files.length > 0 && channelId) {
+                          e.preventDefault();
+                          void attachFiles(files);
+                          return;
+                        }
+                        formatting.onPaste(e);
+                      }}
+                      value={message}
+                      onChange={(e) => {
+                        setMessage(e.target.value);
+                        followCaret(e.target.value, e.target.selectionStart ?? e.target.value.length);
+                        suggestions.onType(e.target.selectionStart, e.target.selectionEnd);
+                        typing.typed(e.target.value);
+                      }}
+                      onSelect={(e) => {
+                        followCaret(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
+                        suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+                      }}
+                      onBlur={() => {
                         setMention(null);
-                        return;
+                        suggestions.close();
+                        typing.stopped();
+                      }}
+                      aria-autocomplete="list"
+                      aria-expanded={mentionChoices.length > 0}
+                      placeholder={
+                        // A phone's box has room for one word; a textarea will not
+                        // end its placeholder with an ellipsis, so it was cut mid-name.
+                        narrowComposer
+                          ? 'Message'
+                          : isOwnChat
+                          ? 'Message yourself'
+                          : activeChannel?.type === 'dm'
+                          ? `Message ${activeChannel?.name ?? ''}`.trim()
+                          : activeChannel?.name
+                            ? `Message #${activeChannel.name}`
+                            : 'Type a message…'
                       }
-                    }
-                    if (suggestions.onKey(e)) return;
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      handleSend(e);
-                    }
-                  }}
-                />
-                <div className="absolute bottom-1 right-1 flex items-center gap-0.5">
-                  <Button
-                    variant="ghost"
-                    size="icon"
+                      aria-label="Message"
+                      disabled={!channelId}
+                      className={cn(
+                        'block max-h-48 min-h-10 w-full resize-none border-0 bg-transparent text-body leading-6 [field-sizing:content] placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                        narrowComposer ? 'px-4 py-2' : 'px-3.5 pb-1 pt-3'
+                      )}
+                      onKeyDown={(e) => {
+                        if (formatting.onFormatKey(e)) return;
+                        if (mentionChoices.length > 0) {
+                          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            const step = e.key === 'ArrowDown' ? 1 : -1;
+                            setMentionIndex((i) => (i + step + mentionChoices.length) % mentionChoices.length);
+                            return;
+                          }
+                          if (e.key === 'Enter' || e.key === 'Tab') {
+                            e.preventDefault();
+                            pickMention(mentionChoices[Math.min(mentionIndex, mentionChoices.length - 1)]);
+                            return;
+                          }
+                          if (e.key === 'Escape') {
+                            // Closes the suggestions, not the conversation.
+                            e.preventDefault();
+                            setMention(null);
+                            return;
+                          }
+                        }
+                        if (suggestions.onKey(e)) return;
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          handleSend(e);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {narrowComposer ? (
+                // One round button: the microphone until there is something to send, then Send.
+                message.trim() || staged.length > 0 || recordingVoice ? (
+                  !recordingVoice && (
+                    <IconButton
+                      type="submit"
+                      label="Send"
+                      variant="default"
+                      className="mb-0.5 size-10 rounded-full"
+                      disabled={uploading}
+                    >
+                      <Send />
+                    </IconButton>
+                  )
+                ) : (
+                  <IconButton
                     type="button"
-                    aria-label="Formatting"
-                    title="Formatting"
+                    label="Record a voice message"
+                    variant="default"
+                    className="mb-0.5 size-10 rounded-full"
+                    disabled={!channelId || progress !== null}
+                    onClick={() => setRecordingVoice(true)}
+                  >
+                    <Mic />
+                  </IconButton>
+                )
+              ) : (
+                <div className="flex items-center gap-0.5 px-2 pb-2 pt-1" role="group" aria-label="Attach, format and record">
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <IconButton type="button" label="Attach a file" size="sm" disabled={!channelId || progress !== null}>
+                        {progress !== null ? <span className="text-caption font-medium">{progress}%</span> : <Paperclip />}
+                      </IconButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top">
+                      <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                        <Upload className="mr-2 size-4" aria-hidden="true" />
+                        From this device
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setFromDrive(true)}>
+                        <HardDrive className="mr-2 size-4" aria-hidden="true" />
+                        From Drive
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <IconButton
+                    type="button"
+                    label="Formatting"
+                    size="sm"
                     aria-pressed={showFormatting}
-                    disabled={!channelId}
+                    disabled={!channelId || recordingVoice}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setShowFormatting((v) => !v)}
-                    className={cn('h-8 w-8', showFormatting && 'bg-accent text-foreground')}
+                    className={cn(showFormatting && 'bg-accent text-foreground')}
                   >
-                    <Type className="h-4 w-4" />
-                  </Button>
-                  {/* This did nothing at all. It puts an emoji in what you are
-                      writing — reacting to somebody else's message is the
-                      picker on the message itself. */}
+                    <Type />
+                  </IconButton>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        type="button"
-                        aria-label="Emoji"
-                        disabled={!channelId}
-                        className="h-8 w-8"
-                      >
-                        <FaceSlightlySmiling className="h-4 w-4" />
-                      </Button>
+                      <IconButton type="button" label="Emoji" size="sm" disabled={!channelId || recordingVoice}>
+                        <FaceSlightlySmiling />
+                      </IconButton>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="flex min-w-0 gap-0.5 p-1">
+                    <DropdownMenuContent align="start" side="top" className="flex min-w-0 gap-0.5 p-1">
                       {QUICK_EMOJI.map((emoji) => (
-                        <button
+                        <DropdownMenuItem
                           key={emoji}
-                          type="button"
                           aria-label={`Insert ${emoji}`}
-                          onClick={() => setMessage((text) => text + emoji)}
-                          className="rounded p-1.5 text-lg leading-none transition-colors hover:bg-accent"
+                          onSelect={() => setMessage((text) => text + emoji)}
+                          className="justify-center p-1.5 text-large leading-none"
                         >
                           {emoji}
-                        </button>
+                        </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
-              </div>
-              )}
-              {!recordingVoice && (
-                <>
-                  <Button
+                  <IconButton
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    // On a phone, while there is something to send, the box has their room.
-                    className={cn('shrink-0', message.trim() && 'max-sm:hidden')}
-                    disabled={!channelId || progress !== null}
+                    label="Mention someone"
+                    size="sm"
+                    disabled={!channelId || recordingVoice}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const el = composerRef.current;
+                      if (!el) return;
+                      const next = startMention(message, el.selectionStart ?? message.length, el.selectionEnd ?? message.length);
+                      setMessage(next.text);
+                      window.requestAnimationFrame(() => {
+                        el.focus();
+                        el.setSelectionRange(next.caret, next.caret);
+                        followCaret(next.text, next.caret);
+                      });
+                    }}
+                  >
+                    <AtSign />
+                  </IconButton>
+                  <span className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+                  <IconButton
+                    type="button"
+                    label="Record a voice message"
+                    size="sm"
+                    disabled={!channelId || progress !== null || recordingVoice}
                     onClick={() => setRecordingVoice(true)}
-                    aria-label="Record a voice message"
-                    title="Record a voice message"
                   >
-                    <Mic className="h-5 w-5" />
-                  </Button>
-                  <Button
+                    <Mic />
+                  </IconButton>
+                  <IconButton
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    // On a phone, while there is something to send, the box has their room.
-                    className={cn('shrink-0', message.trim() && 'max-sm:hidden')}
-                    disabled={!channelId || progress !== null}
+                    label="Record a video message"
+                    size="sm"
+                    disabled={!channelId || progress !== null || recordingVoice}
                     onClick={() => setRecordingVideo(true)}
-                    aria-label="Record a video message"
-                    title="Record a video message"
                   >
-                    <Video className="h-5 w-5" />
-                  </Button>
-                </>
+                    <Video />
+                  </IconButton>
+                  <span className="ml-auto mr-2 hidden truncate text-caption text-muted-foreground md:inline">
+                    Enter to send · Shift+Enter for a new line
+                  </span>
+                  <IconButton
+                    type="submit"
+                    label="Send"
+                    variant="default"
+                    size="sm"
+                    className="max-md:ml-auto"
+                    disabled={(!message.trim() && staged.length === 0) || uploading}
+                  >
+                    <Send />
+                  </IconButton>
+                </div>
               )}
-              <Button
-                type="submit"
-                size="icon"
-                disabled={(!message.trim() && staged.length === 0) || uploading}
-                className="shrink-0"
-                aria-label="Send"
-              >
-                <Send className="h-5 w-5" />
-              </Button>
             </div>
+            <TypingLine names={typists.map((id) => nameOf(id) ?? 'Somebody')} />
           </form>
           </>
           )}
@@ -2205,6 +2112,9 @@ export function ChatPage() {
               setFoundReplyId(null);
             }}
             foundId={foundReplyId ?? undefined}
+            where={
+              activeChannel?.type === 'dm' || isOwnChat || isFeedConversation ? activeChannel?.name : activeChannel?.name ? `#${activeChannel.name}` : undefined
+            }
           />
         )}
       </div>
@@ -2250,14 +2160,14 @@ export function ChatPage() {
 
 
 /**
- * Who is typing, in the space under the message box, which is there anyway so
+ * Who is typing, in the line under the message box, which is there anyway so
  * nothing moves when it appears.
  */
 function TypingLine({ names }: { names: string[] }) {
   const text = typingText(names);
   return (
     <div
-      className="pointer-events-none absolute bottom-0.5 left-[4.25rem] right-4 flex h-3.5 items-center gap-1.5 text-caption leading-[14px] text-muted-foreground"
+      className="pointer-events-none flex h-5 items-center gap-1.5 px-1 text-caption text-muted-foreground"
       aria-live="polite"
       data-testid="typing-indicator"
     >
@@ -2267,7 +2177,7 @@ function TypingLine({ names }: { names: string[] }) {
             {[0, 150, 300].map((delay) => (
               <span
                 key={delay}
-                className="h-1 w-1 animate-bounce rounded-full bg-muted-foreground motion-reduce:animate-none"
+                className="size-1 animate-bounce rounded-full bg-muted-foreground motion-reduce:animate-none"
                 style={{ animationDelay: `${delay}ms` }}
               />
             ))}
