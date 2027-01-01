@@ -125,6 +125,9 @@ test.describe('presence on task assignees', () => {
       await page.goto('/chat');
       await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
       await chatRead;
+      // The chat page can read a second time as its conversation list settles
+      // (seen on msi: a lookup 0.5 s after the first); let it finish first.
+      await page.waitForLoadState('networkidle');
       roster = 0;
       asked = [];
       await openBoard(page);
