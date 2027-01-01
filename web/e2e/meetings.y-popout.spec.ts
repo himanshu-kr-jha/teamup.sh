@@ -71,7 +71,11 @@ test.describe('the call in its own floating window', () => {
     // At the size it opens at: a headless browser draws it as big as a page.
     await pip.setViewportSize({ width: 360, height: 270 });
     await expect(floating.getByRole('button', { name: 'Leave the call' })).toBeInViewport();
-    await pip.screenshot({ path: 'test-results/call-popout.png' });
+    // A picture for people to look at, not a check. The floating window asks for the
+    // bundled font like the tab does, but Playwright, which routes this context's
+    // requests (hideIntroductions), never answers a request from a Picture-in-Picture
+    // window, so waiting for its fonts would wait for ever.
+    await pip.screenshot({ path: 'test-results/call-popout.png', timeout: 5_000 }).catch(() => undefined);
     await olivia.page.screenshot({ path: 'test-results/call-popout-tab.png' });
 
     // Brought back from the tab: the window closes and the call is in the tab again.
