@@ -202,7 +202,7 @@ type queued struct {
 const SentenceAlreadyCopying = "That old mailbox is already being copied into this mailbox; let that copy finish, or cancel it first."
 
 // liveIndex is the index that keeps one live copy of an old mailbox per
-// mailbox (migration 0097).
+// mailbox (migration 0099).
 const liveIndex = "mail_imports_one_live"
 
 // liveClash turns the one-live-copy index's refusal into a 409.

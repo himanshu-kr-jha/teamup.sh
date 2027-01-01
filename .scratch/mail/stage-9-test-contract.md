@@ -58,7 +58,7 @@ The mailbox tests mount `auth.RegisterRoutes` under `/api/auth` and `org.Registe
   - The recovery link: to the new email, subject "Confirm your recovery email for <organization>", link `/confirm-email#token=...`.
   - The recovery change: to the old email, subject "Your <organization> recovery email was changed".
 - Audit rows: `user.sign_in_changed` (`resource_type` `user`, `resource_id` the person, old `{"address"}`, new `{"address", "reason"}` with reason `mailboxes_on`, `mailboxes_off` or `address_changed`), one per person, in the transaction of the change; `user.recovery_email_changed` (old `{"email"}`, new `{"email"}`).
-- Migration `0092_recovery_email_changes`.
+- Migration `0094_recovery_email_changes`.
 
 ## Changed after review (27 December 2026)
 

@@ -365,7 +365,7 @@ It is useful alone because TeamUp's own messages (invitations, reminders, leave 
 
 ### Design
 
-Migration `0085_mail_domains`:
+Migration `0087_mail_domains`:
 
 ```sql
 CREATE TABLE org_mail_settings (
@@ -531,7 +531,7 @@ UI:
 
 Backend (`internal/mailhost`, `internal/mailsetup`, `internal/mail`):
 
-- MD-1 Migration 0085 gives `mail.manage` to existing system admin roles, and a custom role gets it only when ticked.
+- MD-1 Migration 0087 gives `mail.manage` to existing system admin roles, and a custom role gets it only when ticked.
 - MD-2 Without `mail.manage`, every `/api/mail/admin/*` route answers 403; with the engine not configured, every one answers 404.
 - MD-3 Adding "Example.COM." stores `example.com`; adding `https://example.com`, `a@b.com`, `localhost` or the server's own host name is refused with 400 and a sentence.
 - MD-4 Verification succeeds only when `_teamup-verify.<domain>` has `teamup-verify=<token>` among its TXT values; another value or none leaves it unverified, and the answer says what was found.
@@ -569,7 +569,7 @@ It is useful alone (a team can run its mail on Thunderbird, Outlook or the phone
 
 ### Design
 
-Migration `0086_mailboxes`:
+Migration `0088_mailboxes`:
 
 ```sql
 CREATE TABLE mailboxes (
@@ -738,7 +738,7 @@ UI (`meetings.y-mail-mailboxes.spec.ts`):
 
 ### Design
 
-Migration `0087_mail_reading`:
+Migration `0089_mail_reading`:
 
 ```sql
 CREATE TABLE mail_notify_prefs (
@@ -954,7 +954,7 @@ UI (`meetings.y-mail-write.spec.ts`):
 
 ### Design
 
-Migration `0088_mail_shared`:
+Migration `0090_mail_shared`:
 
 ```sql
 CREATE TABLE mail_inbox_grants (
@@ -1079,7 +1079,7 @@ Settled while building (23 December 2026):
 
 ### Design
 
-Migration `0089_mail_links`:
+Migration `0091_mail_links`:
 
 ```sql
 -- A task made from a mail remembers where it came from.
@@ -1167,7 +1167,7 @@ UI (`meetings.y-mail-together.spec.ts`):
 
 ### Design
 
-Migration `0090_mail_invitations`:
+Migration `0092_mail_invitations`:
 
 ```sql
 -- An invitation that arrived by mail and was put on somebody's calendar.
@@ -1270,7 +1270,7 @@ Owner decisions of 27 December 2026, built on branch `mail-invite-guest-list`.
 - One occurrence moved on its own keeps the series' answers, and its `VEVENT` asks every guest again (`NEEDS-ACTION`), in its own email and in every later email about the series.
 - A guest's `REPLY` for one occurrence (with `RECURRENCE-ID`) is not taken as their answer to the whole series and changes nothing; TeamUp keeps one answer per series.
 
-**Hide guest list**, one choice per meeting, off by default (migration `0094_hide_guest_list`: `hide_guest_list` on `calls`, and on `meeting_series` for a recurring meeting, whose guests belong to the series):
+**Hide guest list**, one choice per meeting, off by default (migration `0096_hide_guest_list`: `hide_guest_list` on `calls`, and on `meeting_series` for a recurring meeting, whose guests belong to the series):
 
 - On, each guest's invitation names only the organizer and that guest, in the calendar part and in the words, as every invitation did before.
 - On, the guest page (`GET /api/guest/:token`) names and counts nobody invited; it still lists who is in while the meeting is on, as joining shows them anyway.
@@ -1304,7 +1304,7 @@ Decisions for the owner (made here, the owner can change them):
 
 ### Design
 
-Migration `0091_mail_access`:
+Migration `0093_mail_access`:
 
 ```sql
 CREATE TABLE mail_access_sessions (
@@ -1402,7 +1402,7 @@ Backend (`internal/mailbox`, `internal/org`, `internal/audit`):
 - ML-7 After 30 days (time moved in the test) forwarding and the automatic reply stop and the manager can still read.
 - ML-8 "Stop receiving" makes Stalwart refuse new mail to the address with the sentence; the address stays reserved.
 - ML-9 The leaver's mail counts in the organization's total and not in the receiver's usage.
-- ML-10 Migration 0091 gives `mail.access` to no admin role.
+- ML-10 Migration 0093 gives `mail.access` to no admin role.
 
 UI (`meetings.y-mail-access.spec.ts`):
 
@@ -1475,7 +1475,7 @@ Changing the recovery email (there was no way to change an email before stage 9)
 - It takes effect only when the link sent to the new email is opened (`/confirm-email#token=...`, once, for 24 hours, only the newest link works), and the old email is told it changed; nothing else (password, sessions) changes.
 - `user.recovery_email_changed` records the old and new email.
 
-Migration `0092_recovery_email_changes`:
+Migration `0094_recovery_email_changes`:
 
 ```sql
 CREATE TABLE recovery_email_changes (
@@ -1786,7 +1786,7 @@ A person with an app password needs nothing from anybody: Google Account, Securi
 
 ### Data model
 
-Stage 10's tables, below as one script, were built as five migrations after 0092 (stage 9), 0093 (sender pictures and BIMI) and 0094 (hide guest list): `0095_mail_import`, `0096_mail_import_gmail_window`, `0097_mail_import_connections`, `0098_mail_export` and `0099_mail_import_state_changed` (numbers as renumbered on 31 December 2026; see "Stages"):
+Stage 10's tables, below as one script, were built as five migrations after 0094 (stage 9), 0095 (sender pictures and BIMI) and 0096 (hide guest list): `0097_mail_import`, `0098_mail_import_gmail_window`, `0099_mail_import_connections`, `0100_mail_export` and `0101_mail_import_state_changed` (numbers as renumbered on 1 January 2027; see "Stages"):
 
 ```sql
 CREATE TABLE mail_import_connections (
@@ -1832,7 +1832,7 @@ CREATE TABLE mail_imports (
     catch_up_until  TIMESTAMPTZ
 );
 CREATE INDEX mail_imports_work ON mail_imports (state, resume_at) WHERE state IN ('queued', 'running', 'paused');
--- Migration 0099 (slice 10g): when the state last changed, for the sweep of
+-- Migration 0101 (slice 10g): when the state last changed, for the sweep of
 -- the passwords of failed and stuck imports (owner decision of 30 December 2026).
 ALTER TABLE mail_imports ADD COLUMN state_changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -2051,7 +2051,7 @@ The owner accepted every recommendation as written; each is now a decision of th
 
 ### Owner decisions (30 December 2026)
 
-16. **Credentials of a stuck import.** Decided: a saved password of an import that failed or needs the person is deleted 30 days after that import last changed (`state_changed_at`, migration 0099), so a copy nobody returns to does not keep a password for ever; Resume then takes a new one.
+16. **Credentials of a stuck import.** Decided: a saved password of an import that failed or needs the person is deleted 30 days after that import last changed (`state_changed_at`, migration 0101), so a copy nobody returns to does not keep a password for ever; Resume then takes a new one.
 17. **The manifest's cap.** Decided: an import file's `manifest.json` stays capped at 64 MiB (about 400,000 messages); TeamUp's own export splits a larger manifest into `manifest.json`, `manifest-2.json` and on, each within the cap and naming its part and the number of parts, and the importer reads every part (see Export).
 
 ### Size and order of work
@@ -2302,7 +2302,7 @@ Built so in 11c (31 December 2026), where the build settled what the bullets abo
 - A refused picture is named "That picture" ("That photo" for a check-in, "That logo" for a BIMI logo), since none of the requests carries a file name: "That picture carries a virus (<name>) and was not added."
 - **Found:** a single-PUT chat or task upload that is never recorded (the page closed, or a 503 nobody retried) has no sweep: the hourly sweep deletes `attachments` rows without a message, and an object with no row is never listed.
   Since 11c such bytes reach nobody (the guard above), so this is wasted space, not exposure; a sweep of the bucket by prefix and age is left for later.
-  **Built in 11d:** a daily sweep (`files.Service.SweepUnheldObjects`, in a goroutine of its own, since it lists the bucket) lists `org-<id>/chat/`, `tasks/`, `meetings/` and `drive/` of every organization and finds, checking 500 keys at a time, each object older than 24 hours (`files.UnheldKept`) that no row names: `attachments` (`object_key` and `thumbnail_key`, which migration 0101 indexes), `drive_items`, `drive_uploads`, `call_message_files`, `multipart_uploads`, `mail_imports.upload_key`, `mail_exports` and `call_recordings` (`files.UnheldHolders`; a test reads the schema and fails on a column named like an object key that is neither a holder nor named as something else).
+  **Built in 11d:** a daily sweep (`files.Service.SweepUnheldObjects`, in a goroutine of its own, since it lists the bucket) lists `org-<id>/chat/`, `tasks/`, `meetings/` and `drive/` of every organization and finds, checking 500 keys at a time, each object older than 24 hours (`files.UnheldKept`) that no row names: `attachments` (`object_key` and `thumbnail_key`, which migration 0103 indexes), `drive_items`, `drive_uploads`, `call_message_files`, `multipart_uploads`, `mail_imports.upload_key`, `mail_exports` and `call_recordings` (`files.UnheldHolders`; a test reads the schema and fails on a column named like an object key that is neither a holder nor named as something else).
   That includes a staging key put again after its file was recorded, since the row holds the checked copy.
   Recordings, avatars (a user's old `avatar_url` can name one), mail imports (kept 7 days, swept by their own rows), exports and the engine's `mail/` are never listed; an object with no date is skipped.
   **Decided in review of 11d (coordinator):** what it does with them is `TEAMUP_SWEEP_UNHELD`: `off`; `log`, the default, which names each object with its size and date and touches nothing; or `move`, which copies each to `trash/<its key>`, removes the original, names it, and deletes what has been in `trash/` for 30 days.
@@ -2378,7 +2378,7 @@ Organization, Mail, "Virus scanning" (`mail.manage`), also shown when Mail is of
 
 ### Data model
 
-Migration `0100_virus_scanning` (the next free number on `mail` after 0099; a stage that merges first takes it and this one the next):
+Migration `0102_virus_scanning` (the next free number on `mail` after 0101; a stage that merges first takes it and this one the next):
 
 ```sql
 -- One row for the server: what the monitor last saw.
@@ -2421,7 +2421,7 @@ ALTER TABLE mail_import_problems ADD COLUMN signature VARCHAR(200);
 
 - `virus_blocks` rows older than a year go in the daily sweep; the card reads 30 days.
 - `mail_in` and `mail_out` rows come from the engine's webhook event for a milter rejection, matched to the organization by the recipient's or the sender's domain (proven by AV-1; if the engine sends no such event, those two counts are left off the card, which says "Mail refused at the server is not counted").
-  **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0100), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
+  **Found by AV-1 (V-28):** the event, `milter.action-reply-code`, carries neither the reply nor any address, so such a row has no signature (the column is nullable for it in migration 0102), and the organization can only be found through the same span's `smtp.rcpt-to` and `smtp.mail-from` events, which the engine posts for every recipient of every session.
   Stage 11d chooses between listening for those (a post for every message the server handles, kept only long enough to match a refusal's span) and leaving the two counts off the card with the sentence above; 11a builds neither.
   **Built in 11d: the listening.** While `TEAMUP_CLAMAV_MILTER` is set, Apply adds `smtp.mail-from`, `smtp.rcpt-to` and `milter.action-reply-code` to the webhook's events (`mailhost.MilterEvents`), and takes them away with the milter.
   The server keeps each session's sender and at most 100 recipients in memory for 15 minutes, at most 20,000 sessions (the least recently seen go first) and 2,000 refusals waiting for their addresses, and writes nothing of them but the count; the counts assume one server receives the webhook, which posts to one address: a refusal whose sender is on an organization's proved domain is one `mail_out` of it (mail apps, TeamUp's screens, TeamUp's own messages), otherwise each organization with a recipient counts one `mail_in`; a refusal posted before its session's addresses is counted once a recipient has come, or by its sender alone a minute later, and one transaction's refusal once.
@@ -2532,7 +2532,7 @@ The owner accepted every recommendation as written on 31 December 2026; each is 
 
 Size M (about 1,200 lines of production code, tests not counted), in four PRs into `mail`, each test-first and passing `make check`:
 
-1. **11a, the scanner**: the container, its configuration, the test database, test services and CI, `internal/virusscan` with `Fake`, the fact tests AV-1 to AV-4 and AV-5, migration 0100 (S).
+1. **11a, the scanner**: the container, its configuration, the test database, test services and CI, `internal/virusscan` with `Fake`, the fact tests AV-1 to AV-4 and AV-5, migration 0102 (S).
 2. **11b, mail**: `Apply`'s milter (AV-6), the composer and sending (AV-13, AV-20), imports (AV-14), "Turn on mailboxes" (AV-16) (S).
 3. **11c, files**: `CheckStored` on every path, the download guard, pictures, the `scan` mark and its warning (AV-7 to AV-12, AV-18, AV-19, AV-22) (M).
 4. **11d, watching it**: the monitor, the alerts, the counts and the admin card (AV-15, AV-17, AV-21) (S).
@@ -2595,7 +2595,7 @@ Read on 27 December 2026.
   Two things outside the schema are taken because design programs write them: a style sheet (`<style>` or `style=`) with none of those and no `@` rule at all, read whole however CDATA or comments split it, and an `href` (or `xlink:href`) to `#id` on `<use>` and gradients.
   A UTF-8 byte order mark first is dropped; UTF-16 is refused.
   TeamUp does not check "at least two colours", a "should" of the draft that only a renderer can judge.
-- The logo is kept in the database, in `mail_bimi` beside its domain (migration `0093_mail_bimi`), since it is at most 32 KB, tied to the pair of the domain and its organization so it can belong to no other; the same migration lets `mail_dns_checks` hold a `bimi` row and `advice` and `note` columns, because the BIMI row's advice depends on DMARC as well as on its own record, and a "still spreading" note on which DNS servers answered, so neither can be worked out again from what was found.
+- The logo is kept in the database, in `mail_bimi` beside its domain (migration `0095_mail_bimi`), since it is at most 32 KB, tied to the pair of the domain and its organization so it can belong to no other; the same migration lets `mail_dns_checks` hold a `bimi` row and `advice` and `note` columns, because the BIMI row's advice depends on DMARC as well as on its own record, and a "still spreading" note on which DNS servers answered, so neither can be worked out again from what was found.
 - It is served at `<TeamUp's address>/bimi/<domain>.svg` (TEAMUP_BASE_URL), to anybody with no session, as `image/svg+xml` with `Cache-Control: public, max-age=3600`, an ETag, `nosniff` and a sandboxing Content-Security-Policy, as it is a document of TeamUp's own origin; a domain with no logo, removed or not proved answers 404 with `Cache-Control: no-store`, and a query string changes nothing.
   The server keeps each logo it served in memory for ten minutes (a miss for thirty seconds, and at most 2,048 names), forgotten at once when the logo or the domain changes, so the public address does not read the database on every fetch.
 - The card shows the record to add, `default._bimi.<domain>` TXT `v=BIMI1; l=<that address>; a=<certificate address or nothing>`, with Copy buttons, and takes the HTTPS address of a VMC or CMC certificate (PEM) the organization bought; TeamUp does not buy or make certificates.
@@ -2659,7 +2659,7 @@ UI (`meetings.y-mail-senders.spec.ts`, vitest in `senders.test.ts` and `admin/bi
 10. The BIMI row's notice in the daily recheck is sent like the other records', since a logo that stops showing is worth knowing about.
 11. "At least two colours" (B-4) is not checked.
 12. The card's words say Apple Mail needs a VMC (not "a VMC or CMC"), following B-7.
-13. The migration is `0093_mail_bimi` (the next free number on `mail` when it merged, 0088 before the renumbering of 31 December 2026); stage 10 took the numbers after it, 0095 to 0099, as "Stages" says.
+13. The migration is `0095_mail_bimi` (the next free number on `mail` when it merged, 0088 before the renumbering of 31 December 2026 and 0093 before that of 1 January 2027); stage 10 took the numbers after it, 0097 to 0101, as "Stages" says.
 14. The SVG allowlist also takes `<style>`, `style=` and `xlink:href` to `#id`, which the profile's schema leaves out, because design programs write them; each is checked so it can load nothing.
 15. DMARC's pct=100 is asked of reject as well as quarantine, as Google asks.
 16. Stage 3's rule changes with this section: only the topmost Authentication-Results stamped with the mail host's name vouches for a sender, for notifications, trusted pictures and invitations as for pictures.
@@ -2692,23 +2692,24 @@ Each stage is its own PR into the long-lived branch `mail`, test-first, passing 
 Migration numbers follow the stage order; a stage that merges out of order takes the next free number.
 Mail's migrations were renumbered on 26 December 2026 when `main` was merged into `mail`: `main` took 0074 to 0079 (feeds and API keys) and may already be in production, so stages 1 to 6 moved from 0074-0078 to 0080-0084, and stages 7 and 8 took 0085 and 0086.
 They were renumbered again on 31 December 2026 when `main` was merged into `mail` a second time: `main` took 0080 to 0084 (message search by conversation, self chat, channels open by organization, task views and task search) and is in production, so mail's sixteen migrations, 0080 to 0096 with 0092 never used, moved in their order to 0085 to 0100 under the same names.
-Stage 11d's `0097_attachments_thumbnail_key`, merged into `mail` after that, is 0101.
+Stage 11d's `0097_attachments_thumbnail_key`, merged into `mail` after that, became 0101.
+On 1 January 2027 `main` took 0085 and 0086 (channel name slugs and hidden conversations), so mail's migrations moved up by two again, in their order and under the same names, to 0087 to 0103.
 A server that already ran mail's old numbers is moved by hand with `scripts/mail-renumber-vm.sql`.
 Sizes as for Drive: S under 500 lines of production code, M 500 to 1,500, L over 1,500, tests not counted.
 
 | Stage | What | Migration | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | The engine (compose, test services, `mailhost`, `Apply`, outbox), mail domains, TXT proof, DNS checks, port-25 test, relay, daily recheck, `noreply@` for TeamUp's own messages, `mail.manage` | 0085 | L | |
-| 2 | Turning mailboxes on, address pattern, addresses and reserved addresses, app passwords and mail apps, the MX step, mail in the quota, limits, spam, leavers' safe default | 0086 | L | 1 |
-| 3 | Reading in TeamUp: Mail tab, folders, conversations, clean HTML, attachments, search, unread badge, live updates, notifications | 0087 | L | 2 |
+| 1 | The engine (compose, test services, `mailhost`, `Apply`, outbox), mail domains, TXT proof, DNS checks, port-25 test, relay, daily recheck, `noreply@` for TeamUp's own messages, `mail.manage` | 0087 | L | |
+| 2 | Turning mailboxes on, address pattern, addresses and reserved addresses, app passwords and mail apps, the MX step, mail in the quota, limits, spam, leavers' safe default | 0088 | L | 1 |
+| 3 | Reading in TeamUp: Mail tab, folders, conversations, clean HTML, attachments, search, unread badge, live updates, notifications | 0089 | L | 2 |
 | 4 | Writing in TeamUp: compose, reply, forward, drafts, attachments and Drive links, signature, the daily cap | none | M | 3 |
-| 5 | Shared inboxes with grants and "handled by", aliases to several people, team addresses, `noreply@`'s automatic reply | 0088 | L | 3 (4 for replying as) |
-| 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0089 | M | 3 |
-| 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0090 | M | 4 |
-| 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0091 | M | 3 (5 for read-only views) |
-| 9 | Signing in with the work address, the personal email as the recovery email, notices, the Add member work address | 0092 | M | 2 |
-| 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | 0095 to 0099 | L | 2 (3 for Other folders, 8 for admin export) |
-| 11 | Virus scanning with ClamAV: the container, `clamav-milter` for SMTP and JMAP sending, Go's scan of imports, the composer, chat, meeting, Drive and picture uploads, the alert, the admin card | 0100 | M | 4 (10 for imports) |
+| 5 | Shared inboxes with grants and "handled by", aliases to several people, team addresses, `noreply@`'s automatic reply | 0090 | L | 3 (4 for replying as) |
+| 6 | Task from mail, share to chat, save attachments to Drive, out-of-office by hand and from approved leave | 0091 | M | 3 |
+| 7 | Calendar invitations in from outside, out from the organizer's address, guests' answers recorded | 0092 | M | 4 |
+| 8 | Audited access with `mail.access` and an undeletable audit, the leaver choices | 0093 | M | 3 (5 for read-only views) |
+| 9 | Signing in with the work address, the personal email as the recovery email, notices, the Add member work address | 0094 | M | 2 |
+| 10 | Bringing mail in (Gmail by app password, other IMAP, Google Workspace and Microsoft 365 connections, Takeout and .mbox files) and taking it out (.mbox zip for oneself, audited export for `mail.access`), catch up, the coming and leaving checklists | 0097 to 0101 | L | 2 (3 for Other folders, 8 for admin export) |
+| 11 | Virus scanning with ClamAV: the container, `clamav-milter` for SMTP and JMAP sending, Go's scan of imports, the composer, chat, meeting, Drive and picture uploads, the alert, the admin card | 0102 | M | 4 (10 for imports) |
 
 Why this order:
 

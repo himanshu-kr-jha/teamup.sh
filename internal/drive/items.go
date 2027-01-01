@@ -77,7 +77,7 @@ type row struct {
 	// HandedOverFrom is the deactivated person whose Drive this came from.
 	HandedOverFrom     *uuid.UUID
 	HandedOverFromName string
-	// Scan is the file's scan mark (migration 0100).
+	// Scan is the file's scan mark (migration 0102).
 	Scan *string
 	// granted is the most the caller's grants, link access and teams give
 	// them on the item, through it or any folder above it (a rank, 0 for

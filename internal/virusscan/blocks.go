@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Where a blocked item came from: virus_blocks.source (migration 0100).
+// Where a blocked item came from: virus_blocks.source (migration 0102).
 const (
 	SourceMailIn     = "mail_in"
 	SourceMailOut    = "mail_out"

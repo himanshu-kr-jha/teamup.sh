@@ -1227,7 +1227,7 @@ func TestRolePermissionsMigrationTranslatesOldNames(t *testing.T) {
 	// Every migration runs, so the admin also has what later ones gave it
 	// (0050: attendance.review and attendance.view; 0051: notes.read_own;
 	// 0060: leave.approve; 0069: storage.manage; 0079: api_keys.manage;
-	// 0085: mail.manage).
+	// 0087: mail.manage).
 	if got := perms("admin"); got != "api_keys.manage,attendance.review,attendance.view,calls.record,channels.all,leave.approve,mail.manage,meetings.all,members.manage,notes.read_all,notes.read_own,notes.settings,org.settings,roles.manage,storage.manage,tasks.all,teams.manage" {
 		t.Errorf("admin: %s", got)
 	}
@@ -1431,12 +1431,12 @@ func TestCallNamesMigrationClearsOnlyConversationNames(t *testing.T) {
 	}
 }
 
-// Migration 0100 (mail stage 11) keeps what the virus scanner said: the
+// Migration 0102 (mail stage 11) keeps what the virus scanner said: the
 // sources a block can come from, the marks a stored file can carry, and the
 // reason infected for an import's problem. A block names nobody and nothing.
 // Going back drops it all, and the problems listed as infected with it.
 func TestVirusScanningMigrationIsReversible(t *testing.T) {
-	const version = 100
+	const version = 102
 	f := newMigrateFixture(t)
 	f.mustRun("up")
 	f.downTo(version)
