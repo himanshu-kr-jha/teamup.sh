@@ -906,9 +906,9 @@ function MessageActions({
       size="sm"
       data-tool
       className="coarse:text-muted-foreground"
-      onClick={phone ? () => setSheetOpen(true) : undefined}
-      aria-haspopup={phone ? 'dialog' : undefined}
-      aria-expanded={phone ? sheetOpen : undefined}
+      // Only on a phone: on a laptop the menu's trigger gives these itself, and
+      // an undefined here would take its place.
+      {...(phone ? { onClick: () => setSheetOpen(true), 'aria-haspopup': 'dialog' as const, 'aria-expanded': sheetOpen } : {})}
     >
       <Ellipsis />
     </IconButton>

@@ -1220,7 +1220,12 @@ export function ChatPage() {
         ? 'Events from a feed. Read-only.'
       : activeChannel?.type === 'announcement'
         ? 'Announcements: only administrators can post'
-        : `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`;
+        : [
+            `${activeChannel?.memberCount ?? 0} ${activeChannel?.memberCount === 1 ? 'member' : 'members'}`,
+            activeChannel?.description,
+          ]
+            .filter(Boolean)
+            .join(' · ');
 
   // Each section with the latest message on top, so whatever is new is the
   // first thing in it, and conversations nobody writes in sink.

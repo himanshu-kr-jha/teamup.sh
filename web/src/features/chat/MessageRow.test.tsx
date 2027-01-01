@@ -232,3 +232,18 @@ describe('on a phone', () => {
     expect(tools[tools.length - 1].className).not.toContain('coarse:hidden');
   });
 });
+
+describe('the menu on a laptop', () => {
+  it('says it is a menu and whether it is open, and keeps the toolbar in sight while it is', async () => {
+    const { host } = await row({ layout: 'channel' });
+    const trigger = host.querySelector<HTMLElement>('button[aria-label="Message actions"]')!;
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    await act(async () => {
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(toolbar(host)!.className).toContain('has-[[aria-expanded=true]]:opacity-100');
+  });
+});

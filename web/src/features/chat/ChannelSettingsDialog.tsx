@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@teamup/ui/dialog';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Badge } from '@teamup/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
 import { FormDialog } from '@/shared/components/FormDialog';
@@ -176,13 +176,14 @@ export function ChannelSettingsDialog({
                     {/* Anybody may leave a channel; only those who manage it remove others.
                         A finger's worth of target, not the width of one character. */}
                     {(m.userId === user?.id ? channel?.type !== 'dm' : managesMembers) && (
-                      <button
+                      <IconButton
+                        label={`Remove ${m.name}`}
+                        size="sm"
                         onClick={() => remove(m.userId)}
-                        aria-label={`Remove ${m.name}`}
-                        className="-my-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="-my-1 -mr-1 text-muted-foreground hover:bg-background hover:text-foreground"
                       >
-                        <X className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                        <X />
+                      </IconButton>
                     )}
                   </li>
                 ))}

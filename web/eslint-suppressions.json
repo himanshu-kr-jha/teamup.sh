@@ -302,32 +302,6 @@
       "count": 1
     }
   },
-  "src/features/chat/ChannelSettingsDialog.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/chat/ConversationPicker.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/chat/MentionUI.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 3
-    }
-  },
-  "src/features/chat/Recorder.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 3
-    }
-  },
   "src/features/drive/ConversationsPage.tsx": {
     "teamup/no-raw-button": {
       "count": 2

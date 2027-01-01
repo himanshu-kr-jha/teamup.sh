@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
+import { Button } from '@teamup/ui/button';
 import { splitMentions, usernameOf, type Mentionable } from './mentions';
 import { RichText } from '@/shared/richText/RichText';
 import type { Flavor } from '@/shared/richText/format';
@@ -49,7 +50,7 @@ export function MessageText({
         <Link
           key={i}
           to={`/tasks/${part.key}`}
-          className={cn('rounded px-0.5 font-mono text-[0.92em] font-medium underline-offset-2 hover:underline', isOwn ? 'bg-primary-foreground/20' : 'bg-muted')}
+          className={cn('rounded px-0.5 font-mono text-small font-medium underline-offset-2 hover:underline', isOwn ? 'bg-primary-foreground/20' : 'bg-muted')}
         >
           {part.text}
         </Link>
@@ -64,8 +65,8 @@ export function MessageText({
             isOwn
               ? 'bg-primary-foreground/20'
               : part.person.id === user?.id
-                ? 'bg-amber-300/50 text-foreground dark:bg-amber-500/30'
-                : 'bg-primary/15 text-primary'
+                ? 'bg-warning-subtle text-warning-subtle-foreground'
+                : 'bg-primary-subtle text-primary-subtle-foreground'
           )}
         >
           @{part.person.name}
@@ -122,8 +123,9 @@ export function MentionSuggestions({
     >
       {people.map((person, i) => (
         <li key={person.id}>
-          <button
+          <Button
             type="button"
+            variant="ghost"
             role="option"
             aria-selected={i === active}
             // Before the input loses focus, so the caret is still where the @-word is.
@@ -133,14 +135,14 @@ export function MentionSuggestions({
             }}
             onMouseEnter={() => onHover(i)}
             className={cn(
-              'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm',
+              'h-auto w-full justify-start gap-2 rounded px-2 py-1.5 text-left font-normal',
               i === active ? 'bg-accent text-accent-foreground' : ''
             )}
           >
             <UserAvatar name={person.name} src={person.avatarUrl} className="h-6 w-6" fallbackClassName="text-tiny" />
             <span className="min-w-0 flex-1 truncate">{person.name}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">@{usernameOf(person)}</span>
-          </button>
+            <span className="shrink-0 text-caption text-muted-foreground">@{usernameOf(person)}</span>
+          </Button>
         </li>
       ))}
     </ul>
