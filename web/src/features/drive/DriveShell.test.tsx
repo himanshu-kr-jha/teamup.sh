@@ -80,4 +80,15 @@ describe('DriveShell', () => {
     expect(byName('button', 'Search', host)).not.toBeNull();
     expect(host.querySelector('[data-testid="drive-storage"]')).toBeNull();
   });
+
+  it('brings the open section into view in the phone row of chips', async () => {
+    screenWidth(360);
+    const seen: string[] = [];
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) {
+      seen.push(this.textContent?.trim() ?? '');
+    });
+    await shell('/drive/conversations');
+    expect(seen).toEqual(['Shared in conversations']);
+    spy.mockRestore();
+  });
 });

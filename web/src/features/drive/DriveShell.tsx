@@ -169,8 +169,14 @@ export const useDriveSection = create<SectionState>((set) => ({
 
 /** A place in Drive's column: a section, a team's folder or the organization's. A chip on a phone, a line on a laptop. */
 function PlaceLink({ to, label, current, icon: Icon }: { to: string; label: string; current: boolean; icon: typeof HardDrive }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  // In the phone's row of chips the open one is brought into sight, so it is never scrolled off the edge.
+  useEffect(() => {
+    if (current && !window.matchMedia('(min-width: 1024px)').matches) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   return (
     <Link
+      ref={ref}
       to={to}
       aria-current={current ? 'page' : undefined}
       title={label}
