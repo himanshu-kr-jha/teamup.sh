@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -590,13 +590,13 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       {/* Below a laptop the table's header is not shown: the sort and the count stand above the cards. */}
       {view && !missing && !failed && !alone && items.length > 0 && (
         <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 lg:hidden">
-          <label className="relative flex items-center text-caption font-semibold text-muted-foreground">
-            <span className="sr-only">Sort by</span>
+          <label className="relative -ml-2 flex items-center">
+            <ArrowUpDown className="pointer-events-none absolute left-2 size-4 text-muted-foreground" aria-hidden="true" />
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as DriveSort)}
               aria-label="Sort by"
-              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pr-1 text-small font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pl-8 pr-2 text-body font-semibold text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {SORTS.map((s) => (
                 <option key={s.value} value={s.value}>
