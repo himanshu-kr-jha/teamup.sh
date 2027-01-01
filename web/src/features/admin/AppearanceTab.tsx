@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Hash, ImagePlus, LoaderCircle, MessageSquare, RotateCcw, Trash } from 'lucide-react';
+import { Check, Hash, ImagePlus, MessageSquare, RotateCcw, Trash } from 'lucide-react';
+import { SaveBar } from '@teamup/ui/save-bar';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { Button } from '@teamup/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Input } from '@teamup/ui/input';
@@ -78,7 +80,7 @@ export function AppearanceTab() {
   });
 
   if (!branding) {
-    return <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />;
+    return <SkeletonRows rows={3} avatar={false} label="Loading the appearance" className="px-0" />;
   }
 
   const shownLogo = logo === undefined ? branding.logoUrl : logo ?? '';
@@ -245,10 +247,6 @@ export function AppearanceTab() {
               )}
 
               <div className="flex flex-wrap gap-2">
-                <Button onClick={save} disabled={!dirty || saving || (hexText !== '' && !isHexColor(hexText))}>
-                  {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-                  Save
-                </Button>
                 <Button
                   variant="outline"
                   disabled={isDefault}
@@ -257,21 +255,21 @@ export function AppearanceTab() {
                     setLogo(branding.logoUrl ? null : undefined);
                   }}
                 >
-                  <RotateCcw className="mr-2 h-4 w-4" />
+                  <RotateCcw aria-hidden="true" />
                   Back to TeamUp's look
                 </Button>
-                {dirty && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      pick(branding.color);
-                      setLogo(undefined);
-                    }}
-                  >
-                    Undo changes
-                  </Button>
-                )}
               </div>
+              <SaveBar
+                dirty={dirty}
+                changed={[...(color !== branding.color ? ['Colour'] : []), ...(logo !== undefined ? ['Logo'] : [])]}
+                blockedReason={hexText !== '' && !isHexColor(hexText) ? 'A colour looks like #0b7665.' : undefined}
+                saving={saving}
+                onSave={save}
+                onDiscard={() => {
+                  pick(branding.color);
+                  setLogo(undefined);
+                }}
+              />
             </div>
 
             {/* The choices on a small piece of the app, before anybody else sees them. */}

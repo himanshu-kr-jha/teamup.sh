@@ -8,6 +8,7 @@ import { Label } from '@teamup/ui/label';
 import { orgApi, type MailSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
+import { SaveBar } from '@teamup/ui/save-bar';
 
 /** Why a welcome email did not go, in words for the administrator. */
 export function mailProblemText(problem?: string): string {
@@ -156,10 +157,6 @@ export function MailSettingsTab() {
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" disabled={!!missing || !dirty || saving} title={missing ?? undefined}>
-                {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-                Save
-              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -172,6 +169,14 @@ export function MailSettingsTab() {
               </Button>
               {dirty && saved?.configured && <span className="text-xs text-muted-foreground">Save before testing.</span>}
             </div>
+            <SaveBar
+              dirty={dirty}
+              changed={['the mail server']}
+              blockedReason={missing ?? undefined}
+              saving={saving}
+              onSave={save}
+              onDiscard={() => setForm(formOf(saved))}
+            />
           </form>
         )}
       </CardContent>
