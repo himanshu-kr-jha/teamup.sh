@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { applyTheme } from '@/shared/theme';
+import { useCallback, useSyncExternalStore } from 'react';
+import { applyTheme, THEME_CHANGED } from '@/shared/theme';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 
@@ -12,12 +12,19 @@ function saved(): ThemeChoice {
   }
 }
 
+/** A choice made here, in Settings, or in another tab. */
+function subscribe(onChange: () => void) {
+  window.addEventListener(THEME_CHANGED, onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    window.removeEventListener(THEME_CHANGED, onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
 /** The theme somebody chose, Light, Dark or the same as their device, and a way to change it. */
 export function useThemeChoice(): [ThemeChoice, (choice: ThemeChoice) => void] {
-  const [choice, setChoice] = useState<ThemeChoice>(saved);
-  const choose = useCallback((next: ThemeChoice) => {
-    applyTheme(next);
-    setChoice(next);
-  }, []);
+  const choice = useSyncExternalStore(subscribe, saved);
+  const choose = useCallback((next: ThemeChoice) => applyTheme(next), []);
   return [choice, choose];
 }
