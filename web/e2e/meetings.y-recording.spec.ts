@@ -766,7 +766,10 @@ test.describe('call recording', () => {
     const n = await notice(mia.page).boundingBox();
     expect(n && n.height <= 40, `one line: ${JSON.stringify(n)}`).toBe(true);
     expect(overlaps(n, await leave.boundingBox()), 'the notice does not cover the call controls').toBe(false);
+    // On a phone recording is under More (round one, ticket 09).
+    await mia.page.getByRole('button', { name: 'More call controls' }).click();
     await expect(recordButton(mia.page)).toBeInViewport();
+    await mia.page.keyboard.press('Escape');
     expect(await mia.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
     await mia.page.screenshot({ path: 'test-results/recording-phone.png' });
 

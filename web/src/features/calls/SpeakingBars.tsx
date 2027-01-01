@@ -106,7 +106,7 @@ export function SpeakingBars({
     if (bare) return null;
     return (
       <span className={cn('inline-flex shrink-0 items-center justify-center', s.circle, className)}>
-        <MicOff className={cn(s.icon, 'text-red-400')} aria-label="Microphone off" />
+        <MicOff className={cn(s.icon, 'text-destructive')} aria-label="Microphone off" />
       </span>
     );
   }
@@ -121,7 +121,7 @@ export function SpeakingBars({
       data-motion={reduced ? 'still' : 'moving'}
       className={cn(
         'inline-flex shrink-0 items-center justify-center [contain:layout_paint]',
-        !bare && cn('rounded-full transition-colors duration-200', s.circle, speaking ? 'bg-green-500' : 'bg-black/45'),
+        !bare && cn('rounded-full transition-colors duration-200', s.circle, speaking ? 'bg-primary text-primary-foreground' : 'bg-foreground/15 text-foreground'),
         className
       )}
       style={{ gap: s.gap }}
@@ -132,7 +132,7 @@ export function SpeakingBars({
           ref={(el) => {
             bars.current[i] = el;
           }}
-          className={cn('block rounded-full', bare ? 'bg-current' : 'bg-white')}
+          className="block rounded-full bg-current"
           style={{ width: s.bar, height: s.rest }}
         />
       ))}

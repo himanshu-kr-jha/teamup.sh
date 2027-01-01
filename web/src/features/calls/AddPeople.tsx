@@ -168,14 +168,16 @@ export function RingingStrip({ rings, compact }: { rings: AddedRings; compact: b
         >
           <PhoneOutgoing className="h-3.5 w-3.5 shrink-0 animate-pulse text-primary" aria-hidden="true" />
           <span className="min-w-0 truncate">Ringing {person.name}{'…'}</span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => void rings.cancel(person)}
             aria-label={`Stop ringing ${person.name}`}
-            className="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-6 shrink-0 rounded-full px-2 text-xs text-muted-foreground"
           >
             Cancel
-          </button>
+          </Button>
         </li>
       ))}
     </ul>

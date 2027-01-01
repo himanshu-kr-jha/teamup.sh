@@ -25,6 +25,7 @@ import { useToast } from '@teamup/ui/use-toast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { controlClass } from './controlLook';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   afterStartFailed,
@@ -242,7 +243,7 @@ function RecordingPrompt({
 }
 
 /** The red dot that means recording, as on a camera. */
-const DOT = 'inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-600 motion-safe:animate-pulse';
+const DOT = 'inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse';
 
 export function RecDot({ className }: { className?: string }) {
   return <span className={cn(DOT, className)} aria-hidden="true" />;
@@ -266,7 +267,7 @@ export function RecordingConsent({
       role="note"
       data-testid={testId}
       className={cn(
-        'flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100',
+        'flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-subtle px-3 py-2 text-sm text-destructive-subtle-foreground',
         className
       )}
     >
@@ -304,7 +305,7 @@ export function RecordingNotice() {
     <div
       role="status"
       data-testid="recording-notice"
-      className="flex shrink-0 items-center justify-center gap-2 border-b border-red-200 bg-red-50 px-3 py-1.5 text-center text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100"
+      className="mx-auto mt-2 flex max-w-[calc(100%-1rem)] shrink-0 items-center justify-center gap-2 rounded-full bg-destructive-subtle px-3 py-1 text-center text-caption text-destructive-subtle-foreground"
     >
       <RecDot className="h-2 w-2" />
       {narrow ? (
@@ -313,7 +314,7 @@ export function RecordingNotice() {
         <>
           <span className="font-medium">This call is being recorded</span>
           {rec.startedByName && (
-            <span className="text-red-700 dark:text-red-200">
+            <span className="truncate">
               Started by {rec.startedByName}
               {since && ` at ${since}`}
             </span>
@@ -342,11 +343,11 @@ export function RecMarkView({ overlay = false }: { overlay?: boolean }) {
       data-testid="rec-mark"
       title="This call is being recorded"
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-tiny font-bold leading-none tracking-wide text-white',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-destructive px-1.5 text-tiny font-bold leading-none tracking-wide text-destructive-foreground',
         overlay && 'pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 shadow-md'
       )}
     >
-      {overlay && <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" aria-hidden="true" />}
+      {overlay && <span className="h-1.5 w-1.5 rounded-full bg-destructive-foreground motion-safe:animate-pulse" aria-hidden="true" />}
       REC
     </span>
   );
@@ -425,9 +426,10 @@ export function RecordButton({ callId }: { callId: string }) {
   };
 
   const button = (
-    <button
+    <Button
       type="button"
-      className={cn('lk-button', on && 'text-red-600 dark:text-red-400', why && 'pointer-events-none')}
+      variant="secondary"
+      className={cn(controlClass(on ? 'off' : 'normal'), why && 'pointer-events-none')}
       aria-label={label}
       aria-pressed={on}
       aria-describedby={why ? describedBy : undefined}
@@ -437,11 +439,7 @@ export function RecordButton({ callId }: { callId: string }) {
       onClick={() => (on ? void stop() : setAsking(true))}
     >
       <span className="relative inline-flex">
-        {busy ? (
-          <LoaderCircle className="h-5 w-5 animate-spin" aria-hidden="true" />
-        ) : (
-          <Video className="h-5 w-5" aria-hidden="true" />
-        )}
+        {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Video aria-hidden="true" />}
         {on && <RecDot className="absolute -right-1 -top-1 h-2 w-2 ring-2 ring-background" />}
       </span>
       {why && (
@@ -449,7 +447,7 @@ export function RecordButton({ callId }: { callId: string }) {
           {why}
         </span>
       )}
-    </button>
+    </Button>
   );
 
   return (

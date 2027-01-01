@@ -14,6 +14,9 @@ const tile = (page: Page, who: PersonKey) =>
   page.locator(`[data-testid="participant-tile"][data-person="${idOf(who)}"]`).first();
 const bars = (page: Page, who: PersonKey) => tile(page, who).getByTestId('speaking-bars');
 const badge = (page: Page, who: PersonKey) => tile(page, who).getByTestId('hand-badge');
+
+/** A hand's place in the queue on its tile: "Hand 1st" on a big tile, "1" on a small one (round one, ticket 09). */
+const inLine = (n: number) => new RegExp(`^(?:${n}|Hand ${n}(?:st|nd|rd|th))$`);
 const chip = (page: Page) => page.getByTestId('hands-chip');
 
 /** The tallest the three bars on a tile have been over a short while, in pixels. */
@@ -81,7 +84,7 @@ test.describe('speaking and raised hands', () => {
     // Alice turns her microphone on and talks: her tile's bars light up and move.
     await alice.page.getByRole('button', { name: 'Turn your microphone on' }).click();
     await expect(bars(olivia.page, 'alice')).toHaveAttribute('data-speaking', 'true', { timeout: 20_000 });
-    await expect(tile(olivia.page, 'alice')).toHaveClass(/ring-green-500/);
+    await expect(tile(olivia.page, 'alice')).toHaveClass(/ring-primary/);
     await expect.poll(() => tallestBar(olivia.page, 'alice'), { message: 'the bars to rise with her voice', timeout: 15_000 }).toBeGreaterThan(6);
     // Her own button shows her voice going out, and so does her own tile.
     const aliceMic = alice.page.getByRole('button', { name: 'Turn your microphone off' });
@@ -134,7 +137,7 @@ test.describe('speaking and raised hands', () => {
     // The fake microphone never pauses, so this is one long sentence that was
     // already going when the hand went up: it does not count.
     await alice.page.waitForTimeout(5_000);
-    await expect(badge(olivia.page, 'alice')).toHaveText('1');
+    await expect(badge(olivia.page, 'alice')).toHaveText(inLine(1));
 
     // Muted: no bars, and the quiet that lets her next words count.
     await aliceMic.click();
@@ -150,7 +153,7 @@ test.describe('speaking and raised hands', () => {
 
     // ── a queue of hands ───────────────────────────────────────────────────
     await alice.page.getByRole('button', { name: 'Raise your hand' }).click();
-    await expect(badge(olivia.page, 'alice')).toHaveText('1');
+    await expect(badge(olivia.page, 'alice')).toHaveText(inLine(1));
     await expect(badge(olivia.page, 'alice')).toHaveAttribute('aria-label', 'Hand raised, 1st in line');
     await expect(olivia.page.getByText('Alice Archer raised their hand', { exact: true }).first()).toBeVisible();
     await expect(chip(olivia.page)).toHaveText(/1 hand raised/);
@@ -158,8 +161,8 @@ test.describe('speaking and raised hands', () => {
 
     // Olivia raises hers from the keyboard, and is second.
     await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-    await expect(badge(alice.page, 'owner')).toHaveText('2');
-    await expect(badge(alice.page, 'alice')).toHaveText('1');
+    await expect(badge(alice.page, 'owner')).toHaveText(inLine(2));
+    await expect(badge(alice.page, 'alice')).toHaveText(inLine(1));
     await expect(alice.page.getByText('Olivia Owner raised their hand', { exact: true }).first()).toBeVisible();
     await expect(chip(alice.page)).toHaveText(/2 hands raised/);
     await expect(chip(olivia.page)).toHaveText(/2 hands raised/);
@@ -169,7 +172,7 @@ test.describe('speaking and raised hands', () => {
     expect(await underTheChip(olivia.page)).toEqual([]);
     // A muted hand stays up.
     await olivia.page.waitForTimeout(4_000);
-    await expect(badge(olivia.page, 'alice')).toHaveText('1');
+    await expect(badge(olivia.page, 'alice')).toHaveText(inLine(1));
     await olivia.page.screenshot({ path: 'test-results/hands-queue-dark.png' });
     await alice.page.screenshot({ path: 'test-results/hands-queue-phone.png' });
 
@@ -192,7 +195,7 @@ test.describe('speaking and raised hands', () => {
     await list.getByRole('menuitem', { name: "Lower Alice Archer's hand" }).click();
     await expect(alice.page.getByText('Your hand was lowered.', { exact: true })).toBeVisible();
     await expect(badge(alice.page, 'alice')).toHaveCount(0);
-    await expect(badge(alice.page, 'owner')).toHaveText('1');
+    await expect(badge(alice.page, 'owner')).toHaveText(inLine(1));
     await expect(list.locator('li')).toHaveText([/1\s*Olivia Owner/]);
     await olivia.page.keyboard.press('Escape');
 
@@ -279,9 +282,9 @@ test.describe('speaking and raised hands', () => {
     const raised = alice.page.waitForResponse((r) => r.url().endsWith(`/calls/${call.id}/hand`) && r.request().method() === 'PUT');
     await alice.page.getByRole('button', { name: 'Raise your hand' }).click();
     const firstUp: string = (await (await raised).json()).raisedAt;
-    await expect(badge(olivia.page, 'alice')).toHaveText('1');
+    await expect(badge(olivia.page, 'alice')).toHaveText(inLine(1));
     await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-    await expect(badge(olivia.page, 'owner')).toHaveText('2');
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(2));
 
     // SignalResponse { leave (8): LeaveRequest { action (3): RECONNECT (2) } }
     const before = signals.length;
@@ -291,9 +294,9 @@ test.describe('speaking and raised hands', () => {
     await alice.page.waitForTimeout(4_000);
 
     // Still up, still first, on both screens, and nobody was told it came down.
-    await expect(badge(olivia.page, 'alice')).toHaveText('1', { timeout: 20_000 });
-    await expect(badge(olivia.page, 'owner')).toHaveText('2');
-    await expect(badge(alice.page, 'alice')).toHaveText('1');
+    await expect(badge(olivia.page, 'alice')).toHaveText(inLine(1), { timeout: 20_000 });
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(2));
+    await expect(badge(alice.page, 'alice')).toHaveText(inLine(1));
     await expect(alice.page.getByRole('button', { name: 'Lower your hand' })).toBeVisible();
     await expect(alice.page.getByText('Your hand was lowered.', { exact: true })).toHaveCount(0);
     // And on the server: asking again gives back the time it first went up.
@@ -325,9 +328,9 @@ test.describe('speaking and raised hands', () => {
     const raised = sam.page.waitForResponse((r) => r.url().endsWith(`/calls/${call.id}/hand`) && r.request().method() === 'PUT');
     await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
     const firstUp: string = (await (await raised).json()).raisedAt;
-    await expect(badge(olivia.page, 'sam')).toHaveText('1');
+    await expect(badge(olivia.page, 'sam')).toHaveText(inLine(1));
     await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-    await expect(badge(olivia.page, 'owner')).toHaveText('2');
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(2));
     // Nothing that lets anybody in is kept, only the hand.
     const stored = await sam.page.evaluate(() => JSON.stringify(sessionStorage));
     expect(stored).toContain(firstUp);
@@ -335,9 +338,9 @@ test.describe('speaking and raised hands', () => {
 
     await sam.page.reload();
     await joinCall(sam.page, call.id);
-    await expect(badge(olivia.page, 'sam')).toHaveText('1', { timeout: 20_000 });
-    await expect(badge(olivia.page, 'owner')).toHaveText('2');
-    await expect(badge(sam.page, 'sam')).toHaveText('1');
+    await expect(badge(olivia.page, 'sam')).toHaveText(inLine(1), { timeout: 20_000 });
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(2));
+    await expect(badge(sam.page, 'sam')).toHaveText(inLine(1));
     await expect(sam.page.getByRole('button', { name: 'Lower your hand' })).toBeVisible();
     const again = await sam.page.request.put(`/api/calls/${call.id}/hand`, { data: { raised: true, refresh: true } });
     expect((await again.json()).raisedAt).toBe(firstUp);
@@ -346,14 +349,14 @@ test.describe('speaking and raised hands', () => {
     // Lowered, then reloaded: it stays down.
     await sam.page.getByRole('button', { name: 'Lower your hand' }).click();
     await expect(badge(olivia.page, 'sam')).toHaveCount(0);
-    await expect(badge(olivia.page, 'owner')).toHaveText('1');
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(1));
     await sam.page.reload();
     await joinCall(sam.page, call.id);
     await expect(tile(olivia.page, 'sam')).toBeVisible({ timeout: 20_000 });
     await sam.page.waitForTimeout(3_000);
     await expect(badge(olivia.page, 'sam')).toHaveCount(0);
     await expect(badge(sam.page, 'sam')).toHaveCount(0);
-    await expect(badge(olivia.page, 'owner')).toHaveText('1');
+    await expect(badge(olivia.page, 'owner')).toHaveText(inLine(1));
 
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
     await sam.page.getByRole('button', { name: 'Leave the call' }).click();
@@ -414,13 +417,13 @@ test.describe('speaking and raised hands', () => {
     await guest.page.goto(link.directPath);
     await guest.page.getByLabel('Your name').fill('Gita Guest');
     await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
-    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
     await expect(olivia.page.getByText('Gita Guest (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
     // No button for a guest to raise a hand with.
     await expect(guest.page.getByRole('button', { name: 'Raise your hand' })).toHaveCount(0);
 
     await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-    await expect(badge(guest.page, 'owner')).toHaveText('1');
+    await expect(badge(guest.page, 'owner')).toHaveText(inLine(1));
     await expect(chip(guest.page)).toHaveText(/1 hand raised/);
     expect(await underTheChip(guest.page)).toEqual([]);
 
@@ -437,7 +440,7 @@ test.describe('speaking and raised hands', () => {
       .toBeLessThanOrEqual(controls.y);
     await guest.page.screenshot({ path: 'test-results/hands-guest-phone-dark.png' });
 
-    await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await guest.page.getByRole('button', { name: 'Leave the call' }).click();
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
     await owner.dispose();
   });

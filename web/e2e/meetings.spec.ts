@@ -185,7 +185,7 @@ interface Rect {
 /** Where every tile in the call is on the page. */
 async function tileRects(page: Page): Promise<Rect[]> {
   return page.evaluate(() =>
-    Array.from(document.querySelectorAll('div.group.relative.overflow-hidden.rounded-lg')).map((el) => {
+    Array.from(document.querySelectorAll('[data-testid="participant-tile"]')).map((el) => {
       const r = el.getBoundingClientRect();
       return { x: r.x, y: r.y, w: r.width, h: r.height };
     })

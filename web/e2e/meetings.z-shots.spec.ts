@@ -59,6 +59,14 @@ for (const viewport of VIEWPORTS) {
       const found: string[] = [];
       const notes: string[] = [];
       const open = (who: keyof typeof PEOPLE) => as(who, { width: viewport.width, height: viewport.height, theme });
+      /** Sharing is in the control bar on a laptop, and under More on a phone (round one, ticket 09). */
+      const shareControl = async (page: Page, name: string) => {
+        if (viewport.width >= 640) return page.getByRole('button', { name }).click();
+        await page.getByRole('button', { name: 'More call controls' }).click();
+        await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'More' })).toHaveCount(0);
+      };
       const shoot = async (s: Session, label: string, name: string) => {
         const page = s.page;
         await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b)/);
@@ -215,7 +223,7 @@ for (const viewport of VIEWPORTS) {
       await expect(sam.page.getByText('You were not let in')).toBeVisible();
       await shoot(sam, 'unrelated', 'call-denied');
       // Somebody else gets the other-organization screen.
-      await pat.page.getByRole('button', { name: 'Share your screen' }).click();
+      await shareControl(pat.page, 'Share your screen');
       await expect(owner.page.getByText(`${PEOPLE.pat.name} is presenting`)).toBeVisible();
       await shoot(owner, 'admin', 'call-screen-share');
       await shoot(pat, 'member', 'call-sharing');
@@ -224,7 +232,7 @@ for (const viewport of VIEWPORTS) {
       await expect(owner.page.getByRole('dialog').getByText(`${PEOPLE.sam.name} asked to join`)).toBeVisible();
       await shoot(owner, 'admin', 'call-log');
       await owner.page.keyboard.press('Escape');
-      await pat.page.getByRole('button', { name: 'Stop sharing your screen' }).click();
+      await shareControl(pat.page, 'Stop sharing your screen');
       await leaveCall(pat.page);
       await leaveCall(owner.page);
 
