@@ -533,6 +533,10 @@ export const channelsApi = {
   /** What you hear about from a conversation: every message, only mentions of you, or nothing. */
   setNotifyLevel: (id: string, level: NotifyLevel) =>
     api.put<{ notifyLevel: NotifyLevel }>(`/channels/${id}/notifications`, { level }),
+  /** Takes a conversation with a person, or a feed's, out of your own list until something new is said in it. */
+  hide: (id: string) => api.post<{ hiddenAt: string }>(`/channels/${id}/hide`),
+  /** Puts a hidden conversation back in your list, as Undo does. */
+  unhide: (id: string) => api.delete(`/channels/${id}/hide`),
   getMessages: (id: string, params?: { limit?: number; before?: string; after?: string }) => getList(`/channels/${id}/messages`, 'messages', params),
   /**
    * The newest day with anything in it before the cursor, as days fall where the

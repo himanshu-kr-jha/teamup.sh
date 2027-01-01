@@ -35,7 +35,7 @@ describe("what's new", () => {
   it('announces TeamUp Mail as the newest update, with every mail change in it', () => {
     expect(LATEST).toBe('2027-01-01-mail');
     expect(RELEASES[0].title).toBe('TeamUp Mail');
-    expect(unseen('2026-12-30-updates').map((r) => r.id)).toEqual(['2027-01-01-mail']);
+    expect(unseen('2027-01-01-chat').map((r) => r.id)).toEqual(['2027-01-01-mail']);
     // No mail change is left in an older release, where somebody past it would never see it.
     expect(RELEASES.slice(1).flatMap((r) => r.changes).filter((c) => c.area === 'mail')).toEqual([]);
   });

@@ -25,6 +25,17 @@ export function dayLabel(date: string, today: string): string {
   });
 }
 
+/**
+ * The days the holidays list reads: this year and next, and in January last
+ * December too. Without it, on New Year's day a holiday added for the week
+ * before was saved and then nowhere to be seen, so nobody could take it off.
+ */
+export function holidayRange(today: string): { from: string; to: string } {
+  const year = Number(today.slice(0, 4));
+  const from = today.slice(5, 7) === '01' ? `${year - 1}-12-01` : `${year}-01-01`;
+  return { from, to: `${year + 1}-12-31` };
+}
+
 const HALF: Record<LeavePart, string> = { full: '', morning: 'morning', afternoon: 'afternoon' };
 
 /** Which days a record covers, in words. */

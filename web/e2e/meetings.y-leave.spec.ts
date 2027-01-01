@@ -186,6 +186,27 @@ test.describe('leave and holidays', () => {
     await expect(mia.page.getByTestId('day-mark').filter({ hasText: `${NAME('ann').split(' ')[0]} on leave, afternoon` })).toBeVisible();
   });
 
+  test('Ask for leave pressed before the page knows who you are still asks for your own', async ({ as }) => {
+    // On a slow connection the button is there before the list of whose leave
+    // you may write. The dialog took nobody then, as leave for somebody else,
+    // with no quote, and stayed so (seen in a local run, 1 January 2027).
+    const alice = await as('alice');
+    await alice.page.route('**/api/leave/people', async (route) => {
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.fulfill({ response }).catch(() => {});
+    });
+    await alice.page.goto('/leave');
+    await alice.page.getByRole('button', { name: 'Ask for leave' }).click();
+    const dialog = alice.page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Ask for leave' })).toBeVisible();
+    await dialog.getByLabel('First day').fill(localDay(2));
+    await dialog.getByLabel('Last day').fill(localDay(2));
+    await expect(dialog.getByTestId('leave-quote')).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Ask for leave' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Ask for leave' })).toBeEnabled();
+  });
+
   test('choosing On leave as your status records leave from today, and coming back ends it', async ({ as }) => {
     const alice = await as('alice');
     await alice.page.goto('/leave');

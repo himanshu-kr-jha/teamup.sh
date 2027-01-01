@@ -341,8 +341,33 @@ func (s *Service) CreateCall(ctx context.Context, orgID, createdBy uuid.UUID, ti
 		}
 	}
 
+	// A call with one person, started from their profile or the people list,
+	// brings back the caller's conversation with them if they had hidden it.
+	if channelID == nil && len(invitees) == 1 {
+		s.showConversationWith(ctx, orgID, createdBy, invitees[0])
+	}
+
 	call.DisplayTitle = s.nameFor(ctx, orgID, call.ID, createdBy)
 	return call, nil
+}
+
+// conversationShower is a chat that can bring back a hidden conversation.
+type conversationShower interface {
+	ShowDirectMessage(ctx context.Context, orgID, userID, otherID uuid.UUID) error
+}
+
+func (s *Service) showConversationWith(ctx context.Context, orgID, callerID uuid.UUID, other string) {
+	shower, ok := s.chat.(conversationShower)
+	if !ok {
+		return
+	}
+	otherID, err := uuid.Parse(other)
+	if err != nil || otherID == callerID {
+		return
+	}
+	if err := shower.ShowDirectMessage(ctx, orgID, callerID, otherID); err != nil {
+		s.logger.Warn().Err(err).Msg("could not bring back a hidden conversation")
+	}
 }
 
 // createRoom asks LiveKit for a room. Asking for one that already exists returns

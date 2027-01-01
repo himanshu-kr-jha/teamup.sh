@@ -254,11 +254,11 @@ jobs:
       # 487 top-level tests pass locally as of the threading/multipart wave.
       # The floor sits below that on purpose — it exists to catch a suite that
       # has silently lost most of itself, not to be updated on every commit.
-      # Since main was merged into mail on 31 December 2026 it is mail's 1331
-      # (stage 11d included) plus the 69 top-level Go tests main added under
-      # internal, pkg and cmd and the 2 the sync added for Markdown in tasks
-      # made from a mail.
-      MIN_EXPECTED_TESTS: '1402'
+      # Since main was merged into mail (31 December 2026 and 1 January 2027)
+      # it is mail's 1331 (stage 11d included) plus the 69 and then 28
+      # top-level Go tests main added under internal, pkg and cmd, and the 2
+      # the sync added for Markdown in tasks made from a mail.
+      MIN_EXPECTED_TESTS: '1430'
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

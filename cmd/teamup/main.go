@@ -360,10 +360,14 @@ type Config struct {
 	// (name each, touch nothing) or move (to trash/, deleted 30 days later).
 	SweepUnheld string `env:"TEAMUP_SWEEP_UNHELD" envDefault:"log"`
 
-	// Web Push (VAPID)
+	// Web Push (VAPID). The keys here are used only when the setup wizard
+	// stored none with the organization; stored keys win (useStoredVAPIDKeys).
 	VAPIDPublicKey  string `env:"TEAMUP_VAPID_PUBLIC_KEY"`
 	VAPIDPrivateKey string `env:"TEAMUP_VAPID_PRIVATE_KEY"`
-	VAPIDSubject    string `env:"TEAMUP_VAPID_SUBJECT" envDefault:"mailto:admin@teamup.local"`
+	// The contact every push is signed with, mailto: or https://. Empty means
+	// TEAMUP_BASE_URL's origin (VAPIDSubjectInUse). There is no default
+	// address: the old mailto:admin@teamup.local was refused by Apple.
+	VAPIDSubject string `env:"TEAMUP_VAPID_SUBJECT"`
 	// PushServiceHosts replaces the browsers' push services as the only places
 	// a push may be delivered to; tests point it at their fake.
 	PushServiceHosts []string `env:"TEAMUP_PUSH_SERVICE_HOSTS" envSeparator:","`
@@ -479,7 +483,7 @@ func (c *Config) NotificationsConfig() notifications.Config {
 	return notifications.Config{
 		VAPIDPublicKey:   c.VAPIDPublicKey,
 		VAPIDPrivateKey:  c.VAPIDPrivateKey,
-		VAPIDSubject:     c.VAPIDSubject,
+		VAPIDSubject:     c.VAPIDSubjectInUse(),
 		PushServiceHosts: c.PushServiceHosts,
 	}
 }
@@ -588,6 +592,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 		Str("commit", commit).
 		Str("environment", cfg.Environment).
 		Msg("Starting TeamUp")
+
+	// Which contact the push services see on every push, and where it came
+	// from. Never the keys.
+	logger.Info().
+		Str("vapid_subject", cfg.VAPIDSubjectInUse()).
+		Str("vapid_subject_from", cfg.vapidSubjectSource()).
+		Msg("Web push is signed with this subject")
 
 	// Schedule for the CPU this process is allowed rather than the CPU the
 	// node has, before anything starts a goroutine worth scheduling.
@@ -823,6 +834,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	wsHub.SetCallInviteDeliverer(callsService)
 	callsService.SetReachability(wsHub)
 	callsService.SetChatRecorder(chatService)
+	// Calls brings back a hidden conversation only if the chat it is given can;
+	// a renamed method would quietly stop that, so the build checks it.
+	var _ interface {
+		ShowDirectMessage(ctx context.Context, orgID, userID, otherID uuid.UUID) error
+	} = chatService
 	// A call has to ring the phone, not only a browser tab that happens to be
 	// open, or somebody with the app closed is simply unreachable.
 	callsService.SetNotifier(notificationsService)

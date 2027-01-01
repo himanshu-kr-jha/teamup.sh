@@ -49,6 +49,8 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.DELETE("/messages/:id/reactions/:emoji", h.RemoveReaction)
 	rg.POST("/channels/:id/read", h.MarkRead)
 	rg.PUT("/channels/:id/notifications", h.SetNotifyLevel)
+	rg.POST("/channels/:id/hide", h.HideConversation)
+	rg.DELETE("/channels/:id/hide", h.UnhideConversation)
 	rg.GET("/search/messages", h.SearchMessages)
 	rg.GET("/search/files", h.SearchFiles)
 }
@@ -872,6 +874,42 @@ func (h *Handler) SetNotifyLevel(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"notifyLevel": req.Level})
+}
+
+// HideConversation takes a conversation with a person, or a feed's, out of
+// the caller's own list until something new is said in it.
+func (h *Handler) HideConversation(c *gin.Context) {
+	cl, ok := callerFrom(c)
+	if !ok {
+		return
+	}
+	channelID, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	at, err := h.service.HideConversation(c.Request.Context(), cl.OrgID, channelID, cl.UserID)
+	if err != nil {
+		httpx.Error(c, err, "failed to hide that conversation")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"hiddenAt": at})
+}
+
+// UnhideConversation puts a hidden conversation back, as Undo does.
+func (h *Handler) UnhideConversation(c *gin.Context) {
+	cl, ok := callerFrom(c)
+	if !ok {
+		return
+	}
+	channelID, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.service.UnhideConversation(c.Request.Context(), cl.OrgID, channelID, cl.UserID); err != nil {
+		httpx.Error(c, err, "failed to show that conversation")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"hidden": false})
 }
 
 // ForwardMessage passes a message on to other conversations.

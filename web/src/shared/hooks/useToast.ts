@@ -12,6 +12,13 @@ export interface ToastMessage {
    * (role="status") for as long as it shows, not only announced in passing.
    */
   status?: boolean;
+  /** One thing to do about it, such as Undo, as a button in the toast. */
+  action?: ToastActionSpec;
+}
+
+export interface ToastActionSpec {
+  label: string;
+  onClick: () => void;
 }
 
 interface ToastState {
@@ -45,6 +52,9 @@ export function useToast() {
     toast: (description: string, title?: string) => push({ description, title, variant: 'default' }),
     success: (description: string, title?: string) => push({ description, title, variant: 'success' }),
     status: (description: string, title?: string) => push({ description, title, variant: 'default', status: true }),
+    /** A change that can be taken back, with the button that takes it back. */
+    undoable: (description: string, action: ToastActionSpec) =>
+      push({ description, variant: 'default', status: true, action }),
     error: (description: string, title = 'Something went wrong') =>
       push({ description, title, variant: 'destructive' }),
     dismiss,

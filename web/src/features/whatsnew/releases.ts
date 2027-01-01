@@ -192,6 +192,31 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: '2027-01-01-chat',
+    date: '2027-01-01',
+    title: 'Channel names like team-design, and a tidier list',
+    changes: [
+      {
+        area: 'chat',
+        title: 'One way to write a channel name',
+        body: 'Channel names are now lowercase letters, numbers and hyphens, like team-design, proj-q4-launch or help-it, as in Slack. Type a name any way you like when you make or rename a channel: capitals become lowercase and spaces become hyphens as you type, and the line under the box says what it will be called.',
+        link: '/chat',
+      },
+      {
+        area: 'chat',
+        title: 'Existing channels were renamed to match',
+        body: 'A channel called "Team Design" is now #team-design. A channel whose name was already written this way kept it; if two renamed channels came out the same, the older one kept the name and the newer one got -2 at the end. A name with no letters a-z or digits, such as one only in Hindi or emoji, became #channel. Channel admins can rename a channel from its settings, with the pencil beside its name.',
+        link: '/chat',
+      },
+      {
+        area: 'chat',
+        title: 'Hide a conversation',
+        body: 'Point at a conversation with somebody, or with a feed, and press ⋯ beside it, or right-click it, then Hide conversation. It leaves your list and nothing else changes: the messages stay, and the other person sees no difference. It comes back by itself the moment anything new is said in it, or when you open that person again from search or their profile, or call them. Changed your mind? Press Undo.',
+        link: '/chat',
+      },
+    ],
+  },
+  {
     id: '2026-12-30-updates',
     date: '2026-12-30',
     title: 'Find what changed on your tasks',

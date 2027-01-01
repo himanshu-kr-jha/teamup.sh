@@ -233,9 +233,15 @@ type Channel struct {
 	// NobodyToCall says the conversation has nobody but the asker in it who
 	// could answer a call, so none is offered: the server refuses one anyway.
 	// Set where conversations are listed; false where unknown.
-	NobodyToCall bool      `json:"nobodyToCall,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	NobodyToCall bool `json:"nobodyToCall,omitempty"`
+	// HiddenAt is set where the asker hid this conversation from their list
+	// (HideConversation), and Hidden says whether it still is: nothing on its
+	// timeline is newer than HiddenAt. A hidden conversation is still listed,
+	// marked, so a link to it still opens it; the web leaves it out of the list.
+	HiddenAt  *time.Time `json:"hiddenAt,omitempty"`
+	Hidden    bool       `json:"hidden,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 type ChannelMember struct {
@@ -915,7 +921,8 @@ const listChannelsSQL = `
 		          JOIN users ou ON ou.id = other.user_id
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
 		            AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true)
-		          LIMIT 1) IS NULL
+		          LIMIT 1) IS NULL,
+		       cm.hidden_at
 		FROM visible v
 		-- One lookup by id per visible conversation. The LIMIT changes nothing
 		-- (ids are unique) but keeps the planner from turning this into a scan
@@ -958,9 +965,11 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
 			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount,
-			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall); err != nil {
+			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall,
+			&c.HiddenAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
+		c.Hidden = stillHidden(c.HiddenAt, c.LastMessageAt)
 		if c.Type == "dm" || c.Type == SelfChannelType {
 			if counterpart != nil {
 				c.Name = counterpart
@@ -1092,10 +1101,17 @@ func (s *Service) GetChannel(ctx context.Context, orgID, id uuid.UUID) (*Channel
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID, name, description *string, isPrivate *bool) (*Channel, error) {
-	if kind, err := s.channelType(ctx, channelID); err != nil {
+	kind, err := s.channelType(ctx, channelID)
+	if err != nil {
 		return nil, err
-	} else if kind == SelfChannelType {
+	}
+	if kind == SelfChannelType {
 		return nil, errSelfChat
+	}
+	// A direct message and a feed conversation are shown with somebody
+	// else's name, so they have none of their own to change.
+	if name != nil && (kind == "dm" || kind == FeedChannelType) {
+		return nil, apperrors.Field(apperrors.CodeValidation, "name", ConversationNameMessage)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -1127,31 +1143,23 @@ func (s *Service) UpdateChannel(ctx context.Context, orgID, channelID uuid.UUID,
 	return s.GetChannel(ctx, orgID, channelID)
 }
 
-// MaxChannelNameLength is the longest a channel's name may be.
-const MaxChannelNameLength = 80
-
-// claimChannelName tidies a channel's name (outer spaces gone, inner runs of
-// spaces made one) and checks it: it must be there, fit, and not be the name of
-// another channel of the organization, whoever may see that channel and
-// whatever kind it is. The check holds a per-organization lock until the
+// claimChannelName checks a channel's name and claims it: it must be there, be
+// a slug (see ValidChannelName; only outer spaces are dropped, nothing else is
+// converted, as the browser converts while the name is typed), fit, and not be
+// the name of another channel of the organization, whoever may see that channel
+// and whatever kind it is. The check holds a per-organization lock until the
 // transaction ends, so two people choosing the same name at once get one
-// channel and one refusal. exceptID is the channel being renamed, which may keep
-// its own name in another case; uuid.Nil for a new channel.
+// channel and one refusal. exceptID is the channel being renamed; uuid.Nil for
+// a new channel.
 //
-// Channels that already share a name are left alone: the rule is for new names,
-// so a channel keeping its own (tidied) name is not checked again.
+// Sending a channel's own current name back is not a rename, so it is not
+// checked again: it may be an old name from before a rule.
 func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, exceptID uuid.UUID, name string) (string, error) {
-	tidy := strings.Join(strings.Fields(name), " ")
+	tidy := strings.TrimSpace(name)
 	if tidy == "" {
 		return "", apperrors.Field(apperrors.CodeValidation, "name", "Give it a name.")
 	}
-	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
-		return "", apperrors.Field(apperrors.CodeValidation, "name",
-			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
-	}
 	if exceptID != uuid.Nil {
-		// Sending the channel's own name back is not a rename, so it is not
-		// checked: it may be one of the old names that are shared.
 		var current string
 		err := tx.QueryRow(ctx,
 			`SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL`,
@@ -1159,6 +1167,13 @@ func (s *Service) claimChannelName(ctx context.Context, tx pgx.Tx, orgID, except
 		if err == nil && current == tidy {
 			return tidy, nil
 		}
+	}
+	if utf8.RuneCountInString(tidy) > MaxChannelNameLength {
+		return "", apperrors.Field(apperrors.CodeValidation, "name",
+			fmt.Sprintf("At most %d characters.", MaxChannelNameLength))
+	}
+	if !ValidChannelName(tidy) {
+		return "", apperrors.Field(apperrors.CodeValidation, "name", ChannelNameFormatMessage)
 	}
 	if _, err := tx.Exec(ctx,
 		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "channel-name:"+orgID.String()); err != nil {
@@ -1274,6 +1289,11 @@ func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID 
 		LIMIT 1
 	`, orgID, userID, otherID).Scan(&existing)
 	if err == nil {
+		// Opening somebody is talking to them again: a conversation this
+		// person hid comes back (HideConversation).
+		if err := s.showConversation(ctx, existing, userID); err != nil {
+			return nil, err
+		}
 		return s.GetChannel(ctx, orgID, existing)
 	}
 	if err != pgx.ErrNoRows {

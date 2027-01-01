@@ -5,7 +5,7 @@ import {
   Hash, Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessageSquare, User,
   Megaphone, EllipsisVertical, Pencil, Trash, Eye, Ban, Check, CheckCheck, PhoneMissed, PhoneOff, PhoneForwarded,
   MessagesSquare, X, Download, ArrowDown, Phone, Forward, Mic, Video, Type, Copy, Share2, ListChecks,
-  HardDrive, Upload, Bot,
+  HardDrive, Upload, Bot, Ellipsis, EyeOff,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -86,6 +86,7 @@ import { focusWhenFree, typesOnOpen } from './composerFocus';
 import { applyDelete, applyEdit, applyFileRemoved, isEditFrame } from './liveChanges';
 import { refreshStorage, storageApi } from '@/features/storage/api';
 import { byRecentActivity, touchConversation } from './conversationOrder';
+import { canHide, listedConversations, withHidden, withShown } from './hidden';
 import { useStillChangeable } from './changeWindow';
 import { stepConversation, stepUnread } from './conversationKeys';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
@@ -541,6 +542,27 @@ export function ChatPage() {
   }, [messages, messagesLoading, loadingOlder, reachedTheStart, loadOlder, reading, targetPending]);
 
   const activeChannel = channels.find((c) => c.id === channelId);
+
+  /**
+   * Hiding a conversation (owner, 31 Dec 2026): out of your own list until
+   * something new is said in it. The one being hidden, while its menu closes
+   * and the page leaves it.
+   */
+  const hidingRef = useRef<string | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const patchChannels = useCallback(
+    (change: (list: any[]) => any[]) =>
+      queryClient.setQueryData(['channels'], (old: any) => (old?.data ? { ...old, data: change(old.data) } : old)),
+    [queryClient]
+  );
+  // Opening a hidden conversation, from a found message or any other link, is
+  // talking in it again: it comes back, as opening the person does.
+  const openHidden = activeChannel?.hidden && hidingRef.current !== activeChannel.id ? activeChannel.id : null;
+  useEffect(() => {
+    if (!openHidden) return;
+    patchChannels((list) => withShown(list, openHidden));
+    channelsApi.unhide(openHidden).catch(() => {});
+  }, [openHidden, patchChannels]);
   // A person's feed conversation shows events a feed posted: it is read-only,
   // and has nobody to call, nobody to add and no settings of its own.
   const isFeedConversation = activeChannel?.type === 'feed';
@@ -1250,7 +1272,64 @@ export function ChatPage() {
   // Your own chat is pinned above everything, as WhatsApp's "Message yourself".
   const ownChats = channels.filter((c: any) => c.type === 'self');
   // A feed's conversation is listed with the direct messages: it is addressed to you.
-  const directMessages = byRecentActivity(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'));
+  // One somebody hid is left out, unless it is the one open.
+  const directMessages = byRecentActivity(
+    listedConversations(channels.filter((c: any) => c.type === 'dm' || c.type === 'feed'), channelId)
+  );
+
+  const hideConversation = async (channel: any) => {
+    const id: string = channel.id;
+    const wasOpen = id === channelId;
+    // Focus goes on to the conversation below, or above at the end, rather
+    // than being lost with the row.
+    const at = directMessages.findIndex((c: any) => c.id === id);
+    const nextId = (directMessages[at + 1] ?? directMessages[at - 1])?.id as string | undefined;
+    hidingRef.current = id;
+    if (wasOpen) {
+      // Nothing open rather than somebody else's conversation opened for you.
+      setActiveChannelId(null);
+      setShowSidebar(true);
+      navigate('/chat');
+    }
+    patchChannels((list) => withHidden(list, id, new Date().toISOString()));
+    window.requestAnimationFrame(() => {
+      const next = nextId && document.querySelector<HTMLElement>(`[data-conversation="${nextId}"]`);
+      if (next) next.focus();
+    });
+    try {
+      const { data } = await channelsApi.hide(id);
+      // The server's time: a message stamped after it brings the conversation back.
+      patchChannels((list) =>
+        list.map((c) =>
+          c.id === id && c.hidden
+            ? { ...c, hiddenAt: data.hiddenAt, hidden: !(Date.parse(c.lastMessageAt ?? '') > Date.parse(data.hiddenAt)) }
+            : c
+        )
+      );
+    } catch (err) {
+      hidingRef.current = null;
+      patchChannels((list) => withShown(list, id));
+      toast.error(apiErrorMessage(err, 'Could not hide that conversation.'));
+      return;
+    } finally {
+      if (hidingRef.current === id) hidingRef.current = null;
+    }
+    toast.undoable('Conversation hidden', {
+      label: 'Undo',
+      onClick: () => {
+        patchChannels((list) => withShown(list, id));
+        channelsApi.unhide(id).catch((err) => {
+          toast.error(apiErrorMessage(err, 'Could not bring that conversation back.'));
+          void queryClient.invalidateQueries({ queryKey: ['channels'] });
+        });
+        if (wasOpen) {
+          setActiveChannelId(id);
+          navigate(`/chat/${id}`);
+          if (window.innerWidth < 1024) setShowSidebar(false);
+        }
+      },
+    });
+  };
 
   /**
    * Esc closes the open thread, or else the conversation, back to the list.
@@ -1386,7 +1465,8 @@ export function ChatPage() {
                 Conversations
               </Link>
               <span className="text-xs text-muted-foreground">
-                {channels.length} {channels.length === 1 ? 'open' : 'open'}
+                {/* What the list shows: hidden conversations are not counted. */}
+                {listed.length} open
               </span>
             </div>
 
@@ -1415,15 +1495,38 @@ export function ChatPage() {
                     <div className="space-y-0.5">
                       {group.items.map((channel) => {
                         const active = channel.id === channelId;
+                        const hideable = canHide(channel);
+                        const menuOpen = menuFor === channel.id;
                         return (
-                          <button
+                          <div
                             key={channel.id}
-                            onClick={() => handleChannelClick(channel.id)}
                             className={cn(
-                              'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors',
+                              'group/row flex w-full items-center rounded-md text-sm transition-colors',
                               active
                                 ? 'bg-primary text-primary-foreground font-medium'
-                                : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
+                                : cn(
+                                    'text-foreground/80 hover:bg-accent hover:text-accent-foreground',
+                                    menuOpen && 'bg-accent text-accent-foreground'
+                                  )
+                            )}
+                            // Right-click, or a long press on a phone, opens the
+                            // same menu as the ⋯ beside it.
+                            onContextMenu={
+                              hideable
+                                ? (e) => {
+                                    e.preventDefault();
+                                    setMenuFor(channel.id);
+                                  }
+                                : undefined
+                            }
+                          >
+                          <button
+                            data-conversation={channel.id}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => handleChannelClick(channel.id)}
+                            className={cn(
+                              'flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-2 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                              hideable ? 'pr-1' : 'pr-3'
                             )}
                           >
                             {channel.type === 'dm' ? (
@@ -1463,6 +1566,40 @@ export function ChatPage() {
                               </span>
                             )}
                           </button>
+                          {hideable && (
+                            <DropdownMenu modal={false} open={menuOpen} onOpenChange={(open) => setMenuFor(open ? channel.id : null)}>
+                              <DropdownMenuTrigger asChild>
+                                {/* Always in its place, shown on hover or focus, so
+                                    nothing moves when it appears; always shown
+                                    where there is no hover. */}
+                                <button
+                                  type="button"
+                                  aria-label="Conversation actions"
+                                  title="More"
+                                  className={cn(
+                                    'mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+                                    active ? 'hover:bg-primary-foreground/20' : 'hover:bg-background/70'
+                                  )}
+                                >
+                                  <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent
+                                align="end"
+                                // Focus moves on to the next conversation instead
+                                // of back to a row that is going away.
+                                onCloseAutoFocus={(e) => {
+                                  if (hidingRef.current === channel.id) e.preventDefault();
+                                }}
+                              >
+                                <DropdownMenuItem onSelect={() => void hideConversation(channel)}>
+                                  <EyeOff className="mr-2 h-4 w-4" aria-hidden="true" />
+                                  Hide conversation
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                          </div>
                         );
                       })}
                     </div>
