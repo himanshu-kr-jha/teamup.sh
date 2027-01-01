@@ -427,7 +427,11 @@ function LeaveDialog({
   const refresh = useRefreshLeave();
   const { data: typeData } = useLeaveTypes();
   const types = pickableTypes(typeData?.types ?? [], record?.typeId);
-  const [who, setWho] = useState(record?.userId ?? people[0]?.id ?? '');
+  // Nobody chosen is yourself, the first. Not fixed when the dialog opens: opened
+  // before the people had loaded, it stayed with nobody, as leave added for
+  // somebody else, and with no quote.
+  const [chosen, setWho] = useState(record?.userId ?? '');
+  const who = chosen || people[0]?.id || '';
   // Leave from before types starts with none chosen, which keeps it uncounted.
   const [typeId, setTypeId] = useState(record ? (record.typeId ?? NO_TYPE) : '');
   const typeChosen = typeId && typeId !== NO_TYPE ? typeId : null;
