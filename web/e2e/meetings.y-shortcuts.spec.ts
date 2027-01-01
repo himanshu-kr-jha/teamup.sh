@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { openAccount } from './support/frame';
+import { accountEntry, openAccount } from './support/frame';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { keyNames } from './support/keys';
 import { TASKS } from './support/people';
@@ -172,8 +172,8 @@ test.describe('keyboard shortcuts', () => {
     const sam = await as('sam', { width: 390, height: 844 });
     const page = sam.page;
     await page.goto('/chat');
-    await openAccount(page);
-    await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
+    // A phone keeps them under More, with the rest of the account menu.
+    await (await accountEntry(page, /Keyboard shortcuts/)).click();
     const sheet = page.getByTestId('shortcut-sheet');
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(250);

@@ -19,7 +19,8 @@ const stamp = () => `${Date.now() % 1_000_000}${Math.floor(Math.random() * 100)}
 const LABEL = 'Search people, groups, messages, files and tasks';
 
 /** The box in the top bar, on a laptop or (opened) on a phone. */
-const box = (page: Page) => page.locator('header input[type="search"]');
+// The frame's search: in the sidebar on a computer, across the top on a phone.
+const box = (page: Page) => page.locator(':is(header, aside[aria-label="Main navigation"]) input[type="search"]');
 const results = (page: Page) => page.getByRole('listbox', { name: 'Search results' });
 const section = (page: Page, name: string) => results(page).getByRole('group', { name });
 const option = (scope: Page | Locator, name: string | RegExp) => scope.getByRole('option', { name });

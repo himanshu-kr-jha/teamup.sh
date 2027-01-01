@@ -35,6 +35,7 @@ vi.mock('@/features/notifications/NotificationBell', () => ({
 }));
 
 import { BottomNav } from './BottomNav';
+import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -134,6 +135,17 @@ describe('More', () => {
     expect(more.querySelector('button[aria-label="Set your availability"]')).not.toBeNull();
     expect(more.querySelector('[role="radiogroup"][aria-label="Theme"]')).not.toBeNull();
     expect(Array.from(more.querySelectorAll('button')).some((b) => b.textContent === 'Sign out')).toBe(true);
+  });
+
+  it('opens the keyboard shortcuts, for a tablet or a phone with a keyboard, and gets out of their way', async () => {
+    await render();
+    await act(async () => tab('More').click());
+    const open = Array.from(sheet()!.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Keyboard shortcuts');
+    expect(open).toBeDefined();
+    await act(async () => open!.click());
+    expect(useShortcutPanels.getState().help).toBe(true);
+    expect(tab('More').getAttribute('aria-expanded')).toBe('false');
+    act(() => useShortcutPanels.getState().setHelp(false));
   });
 
   it('is a real button that says whether its sheet is open', async () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, FolderGit2, HardDrive, Inbox, Plane, Settings, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Activity, FolderGit2, HardDrive, Inbox, Keyboard, Plane, Settings, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { SegmentedControl } from '@teamup/ui/segmented-control';
@@ -14,6 +14,7 @@ import { morePlaces, type MorePlace } from './places';
 import { useOrganizationAccess } from './useOrganizationAccess';
 import { useThemeChoice, type ThemeChoice } from './useThemeChoice';
 import { MovedNotice } from './MovedNotice';
+import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
 const ICONS: Record<MorePlace['id'], LucideIcon> = {
   drive: HardDrive,
@@ -44,6 +45,7 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
   const [theme, setTheme] = useThemeChoice();
   const [picking, setPicking] = useState(false);
   const close = () => onOpenChange(false);
+  const showShortcuts = useShortcutPanels((s) => s.setHelp);
   const waiting = requests?.pending ?? 0;
 
   return (
@@ -112,6 +114,18 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                   </Link>
                 </Button>
               )}
+              {/* A tablet, or a phone with a keyboard, has the keys too. */}
+              <Button
+                variant="ghost"
+                className="h-12 justify-start gap-3 rounded-none px-3 font-normal"
+                onClick={() => {
+                  close();
+                  showShortcuts(true);
+                }}
+              >
+                <Keyboard aria-hidden="true" />
+                Keyboard shortcuts
+              </Button>
               <Button asChild variant="ghost" className="h-12 justify-start gap-3 rounded-none px-3 font-normal">
                 <Link to="/status" onClick={close}>
                   <Activity aria-hidden="true" />
