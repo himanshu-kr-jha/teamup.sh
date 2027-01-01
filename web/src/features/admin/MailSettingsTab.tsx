@@ -95,7 +95,7 @@ export function MailSettingsTab() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Email</CardTitle>
+        <CardTitle>Outgoing mail server</CardTitle>
         <p className="text-sm text-muted-foreground">
           New members are emailed their sign-in details through this mail server. Without one, you pass their
           password on yourself.

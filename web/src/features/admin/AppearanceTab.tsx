@@ -149,7 +149,7 @@ export function AppearanceTab() {
       <OrganizationCard org={org} />
       <Card>
         <CardHeader>
-          <CardTitle>Appearance</CardTitle>
+          <CardTitle>Colour and logo</CardTitle>
           <p className="text-sm text-muted-foreground">
             Your organization's colour and logo, for everybody, on every page including sign-in.
           </p>
