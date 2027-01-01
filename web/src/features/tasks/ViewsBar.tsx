@@ -13,6 +13,12 @@ import { MAX_SAVED_VIEWS } from './useSavedViews';
 
 const MAX_NAME = 60;
 
+/** A tab with a line under it when chosen, as the canvas draws the views and the report tabs. */
+export const UNDERLINE_TAB =
+  'h-10 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
+/** The row such tabs sit in: no box of its own. */
+export const UNDERLINE_TABS = 'h-10 gap-1 rounded-none bg-transparent p-0';
+
 /**
  * The ready-made views and the ones somebody saved, as one row: picking one
  * is the whole of what most people do to the board. A saved view with
@@ -54,13 +60,13 @@ export function ViewsBar({
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Tabs value={active} onValueChange={onPick} className="min-w-0">
-        <ScrollTabsList value={active} aria-label="Views" className="h-10 gap-1 rounded-none bg-transparent p-0" wrapperClassName="min-w-0">
+        <ScrollTabsList value={active} aria-label="Views" className={UNDERLINE_TABS} wrapperClassName="min-w-0">
           {[...views, ...saved].map((view) => (
             <TabsTrigger
               key={view.id}
               value={view.id}
               // An underline under the chosen view, as the canvas draws it, rather than a raised chip.
-              className="h-10 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              className={UNDERLINE_TAB}
               data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
               <span className={cn(!view.builtIn && 'max-w-[10rem] truncate')}>{view.name}</span>
               {counts[view.id] !== undefined && (
