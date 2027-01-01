@@ -26,6 +26,10 @@
         } catch (e) {}
         var systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.classList.toggle('dark', saved === 'dark' || (saved !== 'light' && systemDark));
+        // Compact, if the last person here chose it, as applyDensity in src/shared/density.ts puts it.
+        try {
+          if (localStorage.getItem('density') === 'compact') document.documentElement.dataset.density = 'compact';
+        } catch (e) {}
         // The organization's colour, as setTokens in src/shared/branding.ts puts it.
         try {
           var brand = JSON.parse(localStorage.getItem('branding-tokens') || 'null');

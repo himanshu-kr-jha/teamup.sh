@@ -97,7 +97,7 @@ test.describe('the welcome tour', () => {
     // Leaving saves in the background; wait for it to land.
     await expect.poll(() => sql(`SELECT tour_completed_at IS NOT NULL FROM users WHERE email = 'alice@e2e.test'`)).toBe('t');
 
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByRole('button', { name: 'Show the tour again' }).click();
     await expect(tour).toBeVisible({ timeout: 10_000 });
     await expect(alice.page.getByRole('dialog', { name: 'Hello, Alice' })).toBeVisible();

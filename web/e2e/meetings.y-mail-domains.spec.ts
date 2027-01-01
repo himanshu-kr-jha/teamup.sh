@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { sectionLink, expectSection } from './support/settings';
 
 // TeamUp Mail, stage 1: mail domains, their DNS checks, sending and noreply@
 // (.scratch/mail/spec.md section 1, criteria MD-20 to MD-25). Written before
@@ -41,7 +42,7 @@ const check = (page: Page, record: string) => domainCard(page).locator(`[data-te
 /** Organization, Mail, on one of its sub-pages (Domains unless named). */
 async function openMail(page: Page, sub: 'domains' | 'sending' = 'domains') {
   await page.goto(`/organization?tab=mail&mail=${sub}`);
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expectSection(page, 'Mail for everyone');
 }
 
 /** Moves to another of Organization, Mail's sub-pages without leaving the page. */
@@ -128,7 +129,7 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     await sam.page.goto('/organization?tab=mail');
     await expect(sam.page.getByRole('navigation', { name: 'Main' })).toBeVisible();
     await expect(sam.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organization' })).toHaveCount(0);
-    await expect(sam.page.getByRole('tab', { name: 'Mail', exact: true })).toHaveCount(0);
+    await expect(sectionLink(sam.page, 'Mail for everyone')).toHaveCount(0);
     const samApi = await apiAs(SAM);
     expect(await samApi.status('get', '/mail/admin/settings')).toBe(403);
     await samApi.dispose();

@@ -65,12 +65,12 @@ function Destinations({
                   </p>
                 )}
                 {d.gone && (
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400" data-testid="feed-destination-gone">
+                  <p className="text-xs font-semibold text-warning-subtle-foreground" data-testid="feed-destination-gone">
                     Nothing is posted here: {d.gone}.
                   </p>
                 )}
                 {d.noAccess && !feed.personal && (
-                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400" data-testid="feed-destination-no-access">
+                  <p className="text-xs font-semibold text-warning-subtle-foreground" data-testid="feed-destination-no-access">
                     No longer has access to this repository, so nothing is posted to them.
                   </p>
                 )}
@@ -239,7 +239,7 @@ export function FeedManager({
                     {sourceLabel(feed)}
                   </span>
                   {feed.repository && !feed.repository.present && (
-                    <span className="font-semibold text-amber-700 dark:text-amber-400">
+                    <span className="font-semibold text-warning-subtle-foreground">
                       no longer connected, so nothing arrives
                     </span>
                   )}
@@ -247,7 +247,7 @@ export function FeedManager({
                 {feed.noAccess && (
                   <p
                     role="status"
-                    className="text-xs font-semibold text-amber-700 dark:text-amber-400"
+                    className="text-xs font-semibold text-warning-subtle-foreground"
                     data-testid="feed-no-access"
                   >
                     You no longer have access to this repository; nothing is posted.
@@ -269,7 +269,7 @@ export function FeedManager({
                   <span>{eventCountLabel(feed.events)}</span>
                   <span>{feed.lastEventAt ? `Last event ${formatRelativeTime(feed.lastEventAt)}` : 'No events yet'}</span>
                   {feed.failedCount > 0 && (
-                    <span className="font-semibold text-red-600 dark:text-red-400" data-testid="feed-failed-count">
+                    <span className="font-semibold text-destructive" data-testid="feed-failed-count">
                       {feed.failedCount} failed this week
                     </span>
                   )}

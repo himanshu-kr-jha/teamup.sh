@@ -1,6 +1,7 @@
 import { expect, test, openTasks } from './support/fixtures';
 import { apiAs } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The owner's request of 19 November 2026: wherever people or teams are listed
 // to choose from, type to find them instead of scrolling. One rule everywhere:
@@ -136,7 +137,7 @@ test('teams: found by name or by somebody on them, on Organization and in the ta
   const olivia = await as('owner');
   const page = olivia.page;
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Teams' }).click();
+  await sectionLink(page, 'Teams').click();
   const search = page.getByLabel('Search teams');
   const teamRow = (name: string) => page.getByText(name, { exact: true });
   await search.fill(PEOPLE.sam.name.split(' ')[0]);

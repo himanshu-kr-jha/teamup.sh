@@ -354,7 +354,7 @@ test.describe('calendar views', () => {
 test.describe('profile pictures', () => {
   test('somebody uploads a picture, it is cut square, and colleagues see it on their messages', async ({ as }) => {
     const sam = await as('sam');
-    await sam.page.goto('/settings');
+    await sam.page.goto('/settings?tab=profile');
     await sam.page.getByLabel('Profile picture file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: await landscapePng(sam.page) });
     await expect(sam.page.getByText('Your picture has been updated.').first()).toBeVisible();
     const header = sam.page.getByRole('button', { name: 'User menu' }).getByRole('img');

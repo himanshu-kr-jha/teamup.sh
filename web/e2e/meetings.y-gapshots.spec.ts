@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // Screenshots of the search page and a team row, for looking at: SHOTS_PHASE=before|after.
 const PHASE = process.env.SHOTS_PHASE || 'after';
@@ -31,7 +32,7 @@ for (const v of VIEWS) {
       await expect(page.getByRole('list', { name: 'Search results' })).toBeVisible();
       await page.screenshot({ path: `${DIR}/${PHASE}-${v.tag}-search-page.png` });
       await page.goto('/organization');
-      await page.getByRole('tab', { name: 'Teams' }).click();
+      await sectionLink(page, 'Teams').click();
       const row = page.getByText(team.name, { exact: true }).first().locator('xpath=../..');
       await row.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${DIR}/${PHASE}-${v.tag}-team-row.png` });

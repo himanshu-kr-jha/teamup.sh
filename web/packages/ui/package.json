@@ -22,6 +22,7 @@
     "./label": "./src/label.tsx",
     "./list-row": "./src/list-row.tsx",
     "./popover": "./src/popover.tsx",
+    "./save-bar": "./src/save-bar.tsx",
     "./scroll-area": "./src/scroll-area.tsx",
     "./scroll-tabs-list": "./src/scroll-tabs-list.tsx",
     "./segmented-control": "./src/segmented-control.tsx",

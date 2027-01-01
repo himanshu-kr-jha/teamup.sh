@@ -15,10 +15,10 @@ import { destinationLabel } from './destinations';
 import type { Feed, FeedEvent, FeedEventState } from './types';
 
 const STATE: Record<FeedEventState, { label: string; className: string }> = {
-  delivered: { label: 'Delivered', className: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' },
-  pending: { label: 'Waiting', className: 'bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' },
-  skipped: { label: 'Not posted (skipped)', className: 'bg-slate-500/10 text-slate-700 dark:bg-slate-400/20 dark:text-slate-300' },
-  failed: { label: 'Failed', className: 'bg-red-500/10 text-red-700 dark:bg-red-500/20 dark:text-red-300' },
+  delivered: { label: 'Delivered', className: 'bg-success-subtle text-success' },
+  pending: { label: 'Waiting', className: 'bg-info-subtle text-info-subtle-foreground' },
+  skipped: { label: 'Not posted (skipped)', className: 'bg-muted text-muted-foreground' },
+  failed: { label: 'Failed', className: 'bg-destructive-subtle text-destructive' },
 };
 
 /** How often the list is asked for again while it is open. */

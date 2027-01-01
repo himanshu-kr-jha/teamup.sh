@@ -8,6 +8,7 @@ import { layoutProblems } from './support/layout';
 import { MAIL_ADMIN, clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { expectSection } from './support/settings';
 
 // TeamUp Mail, stage 5: shared inboxes, aliases and team addresses
 // (.scratch/mail/spec.md section 5, criteria MS-12 to MS-14). The test ids,
@@ -65,7 +66,7 @@ const rowOf = (page: Page, name: CardName, address: string) => card(page, name).
 
 async function openOrganizationMail(page: Page) {
   await page.goto('/organization?tab=mail&mail=shared');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expectSection(page, 'Mail for everyone');
   await expect(card(page, 'Shared inboxes')).toBeVisible();
 }
 

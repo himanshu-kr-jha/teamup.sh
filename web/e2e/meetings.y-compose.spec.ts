@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE, readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 const PICTURE = readFileSync(new URL('./fixtures/picture.png', import.meta.url));
 
@@ -184,7 +185,7 @@ test.describe('writing a message', () => {
 
     // A team.
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Teams' }).click();
+    await sectionLink(page, 'Teams').click();
     const row = page.getByText(`Crew ${stamp}`, { exact: true }).locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
     await row.getByRole('button', { name: 'Add member' }).click();
     await tick(PEOPLE.pat.name);

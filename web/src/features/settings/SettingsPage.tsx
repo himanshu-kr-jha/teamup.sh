@@ -1,35 +1,34 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { LeaveBalances } from '@/features/leave/LeavePage';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Bell, Shield, Palette, LoaderCircle, Save, Monitor, HardDrive, Mail, KeyRound } from 'lucide-react';
+import { Monitor } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Label } from '@teamup/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
-import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
-import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { PushSettings } from '@/features/notifications/PushSettings';
-import { Separator } from '@teamup/ui/separator';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { authApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FieldErrorsProvider, useFieldErrors } from '@/shared/components/FieldErrors';
-import { FormField } from '@/shared/components/FormField';
-import { limitProblem } from '@/shared/utils/nameLimit';
 import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
 import { SignInFields } from './SignInFields';
+import { ProfileDetails, type ProfileValues } from './ProfileDetails';
+import { DensityChoice } from './DensityChoice';
+import { SettingsBlock } from './SettingsBlock';
+import { SettingsShell, useSettingsAccess } from './SettingsShell';
+import { findSection, settingsGroups } from './sections';
 import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
 import { useMailMe } from '@/features/mail/api';
-import { useMailOn } from '@/features/mail/useMailOn';
 import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
 import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
 import { TourAgain } from '@/features/tour/TourAgain';
@@ -40,54 +39,32 @@ import { MOD_NAME } from '@/shared/shortcuts/catalogue';
 import { forgetWords, setSuggestions, useLearned, useSuggestionsOn } from '@/shared/wordSuggestions/store';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
 
+/**
+ * Your own settings. Which section shows is in the address (?tab=), so the
+ * cheat sheet, the storage banner and a key's expiry warning link straight to
+ * theirs, and the grouped list on the left is plain links.
+ */
 export function SettingsPage() {
   const { user, refreshUser } = useAuth();
   const toast = useToast();
   const queryClient = useQueryClient();
-  // The cheat sheet links straight to Appearance, where the shortcuts switch is.
-  // The storage banner and an upload refused for space link straight to Storage.
-  // A key's expiry warning links straight to API keys.
   const [params] = useSearchParams();
-  const askedFor = params.get('tab');
-  const asked =
-    askedFor === 'appearance' || askedFor === 'storage' || askedFor === 'mail' || askedFor === 'api-keys' ? askedFor : null;
-  const [activeTab, setActiveTab] = useState(() => asked ?? 'profile');
-  // Followed from the cheat sheet or a banner while already here, too.
-  useEffect(() => {
-    if (asked) setActiveTab(asked);
-  }, [asked, params]);
+  const access = useSettingsAccess();
   // Mail shows only for somebody with a mailbox; a server without TeamUp Mail answers 404.
   const mailMe = useMailMe();
   const mail = mailMe.data?.on ? mailMe.data : null;
-  // Asked for Mail without a mailbox: Profile, once that is known.
-  const mailOn = useMailOn();
-  const shownTab = activeTab === 'mail' && !mail && !(mailOn && mailMe.isPending) ? 'profile' : activeTab;
-  const [saving, setSaving] = useState(false);
-  const [name, setName] = useState(user?.name || '');
-  const [jobTitle, setJobTitle] = useState(user?.jobTitle || '');
-  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'system');
+  const section = findSection(settingsGroups(access), 'settings', params.get('tab'))?.tab ?? 'profile';
   const [passwordOpen, setPasswordOpen] = useState(false);
   const fields = useFieldErrors();
-  const nameTooLong = limitProblem(name, 100);
-
-  // The user may still be loading on a hard refresh; without this the name
-  // field stays empty and Save is disabled even once it arrives.
-  useEffect(() => {
-    if (user?.name) setName((current) => current || user.name);
-  }, [user?.name]);
-  useEffect(() => {
-    if (user?.jobTitle) setJobTitle((current) => current || user.jobTitle || '');
-  }, [user?.jobTitle]);
 
   // The save used to PATCH a path that carried the API prefix twice, against a
   // route that does not exist, and swallow the 404 into the console, so it
   // always looked like it worked. Address the signed-in user by id.
-  const handleSave = async () => {
+  const saveProfile = async (values: ProfileValues) => {
     if (!user?.id) return;
-    setSaving(true);
     fields.reset();
     try {
-      await orgApi.updateUser(user.id, { name: name.trim(), jobTitle });
+      await orgApi.updateUser(user.id, values);
       await queryClient.invalidateQueries({ queryKey: ['users'] });
       await refreshUser();
       toast.success('Your profile has been saved.');
@@ -95,149 +72,76 @@ export function SettingsPage() {
       // What the server tied to a field shows under it; anything else is a toast.
       const unclaimed = fields.apply(err, 'Could not save your profile.');
       if (unclaimed) toast.error(unclaimed);
-    } finally {
-      setSaving(false);
+      // Thrown on, so what was typed stays on screen to try again.
+      throw err;
     }
   };
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex h-16 items-center justify-between px-4 md:px-6 border-b border-border">
-        <h1 className="text-2xl font-bold">Settings</h1>
-        <Button onClick={handleSave} disabled={saving || !name.trim() || !!nameTooLong} title={nameTooLong || undefined}>
-          {saving ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-          Save Changes
-        </Button>
-      </div>
-
+    <SettingsShell page="settings" tab={params.get('tab')} access={access} user={user}>
       <FieldErrorsProvider api={fields.api}>
-      <Tabs value={shownTab} onValueChange={setActiveTab} className="flex-1 overflow-auto">
-        <div className="border-b border-border px-4 py-3 md:px-6">
-        {/* Mounted again once Mail is known, so a link to it scrolls its tab into view. */}
-        <ScrollTabsList key={mail ? 'with-mail' : 'without-mail'} value={shownTab} aria-label="Settings sections">
-          <TabsTrigger value="profile"><User className="mr-2 h-4 w-4" />Profile</TabsTrigger>
-          <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />Notifications</TabsTrigger>
-          <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
-          <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>
-          <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>
-          {mail && <TabsTrigger value="mail"><Mail className="mr-2 h-4 w-4" />Mail</TabsTrigger>}
-          <TabsTrigger value="api-keys"><KeyRound className="mr-2 h-4 w-4" />API keys</TabsTrigger>
-        </ScrollTabsList>
-        </div>
-
-        <TabsContent value="profile" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <Card>
-            <CardHeader><CardTitle>Profile</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
+        {section === 'profile' && (
+          <div>
+            <SettingsBlock title="About you" description="Everyone in your organization sees your picture, name and company role.">
               <ProfilePicture />
-              <FormField name="name" label="Display name" error={nameTooLong}>
-                <Input id="profileName" value={name} onChange={(e) => setName(e.target.value)} />
-              </FormField>
-              <FormField
-                name="jobTitle"
-                label="Company role"
-                hint="What you do here. Everyone in your organization sees it beside your name."
-              >
-                <Input
-                  id="profileJobTitle"
-                  value={jobTitle}
-                  maxLength={80}
-                  placeholder="For example, AI/ML Engineer"
-                  onChange={(e) => setJobTitle(e.target.value)}
-                />
-              </FormField>
+              <ProfileDetails saved={{ name: user?.name ?? '', jobTitle: user?.jobTitle ?? '' }} onSave={saveProfile} />
+            </SettingsBlock>
+            <SettingsBlock title="Signing in" description="The addresses you sign in with and get reset links at.">
               <SignInFields
                 email={user?.email || ''}
                 signInEmail={user?.signInEmail}
                 recoveryEditable={user?.recoveryEditable}
                 isOwner={!!user?.roles?.includes('owner')}
               />
-            </CardContent>
-          </Card>
-
-          {/* Leave is yours, so it lives with your profile, here and in the profile menu. */}
-          <Card>
-            <CardHeader><CardTitle>Leave</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Ask for time off, or see the leave of the people you manage, and the holidays. Leave shows on the calendar.
-              </p>
+            </SettingsBlock>
+            {/* Leave is yours, so it lives with your profile, here and in the profile menu. */}
+            <SettingsBlock
+              title="Leave"
+              description="Ask for time off, or see the leave of the people you manage, and the holidays. Leave shows on the calendar."
+            >
               <LeaveBalances compact />
               <Button variant="outline" asChild>
                 <Link to="/leave">Open Leave</Link>
               </Button>
-            </CardContent>
-          </Card>
-
-          <ConnectedAccounts />
-          <MyFeeds />
-          <InstallCard />
-          <TourAgain />
-        </TabsContent>
-
-        <TabsContent value="notifications" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <PushSettings />
-          <MailNotifySettings />
-        </TabsContent>
-
-        <TabsContent value="security" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <Card>
-            <CardHeader><CardTitle>Security</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label>Password</Label>
-                <p className="text-sm text-muted-foreground">
-                  Changing your password signs you out everywhere, including this device.
-                </p>
-                <Button variant="outline" onClick={() => setPasswordOpen(true)}>Change password</Button>
-              </div>
-              <Separator />
-              <SessionsSection />
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="storage" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <StorageCard />
-        </TabsContent>
-
-        {mail && (
-          <TabsContent value="mail" className="p-4 md:p-6 space-y-6 max-w-2xl">
-            <MailSettingsCard me={mail} />
-          </TabsContent>
+            </SettingsBlock>
+            <SettingsBlock title="Connected accounts and more">
+              <ConnectedAccounts />
+              <MyFeeds />
+              <InstallCard />
+              <TourAgain />
+            </SettingsBlock>
+          </div>
         )}
 
-        <TabsContent value="api-keys" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <ApiKeysSettings />
-        </TabsContent>
+        {section === 'notifications' && (
+          <div className="space-y-6">
+            <PushSettings />
+            <MailNotifySettings />
+          </div>
+        )}
 
-        <TabsContent value="appearance" className="p-4 md:p-6 space-y-6 max-w-2xl">
-          <Card>
-            <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="theme">Theme</Label>
-                <Select
-                  value={theme}
-                  onValueChange={(v) => {
-                    setTheme(v);
-                    applyTheme(v);
-                  }}
-                >
-                  <SelectTrigger id="theme"><SelectValue placeholder="Select theme" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="system">System</SelectItem>
-                    <SelectItem value="light">Light</SelectItem>
-                    <SelectItem value="dark">Dark</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardContent>
-          </Card>
-          <WordSuggestionSettings />
-          <ShortcutSettings />
-        </TabsContent>
-      </Tabs>
+        {section === 'security' && (
+          <div>
+            <SettingsBlock title="Password" description="Changing your password signs you out everywhere, including this device.">
+              <Button variant="outline" onClick={() => setPasswordOpen(true)}>Change password</Button>
+            </SettingsBlock>
+            <SettingsBlock title="Active sessions" description="The devices you are signed in on. Sign out any you do not know.">
+              <SessionsSection />
+            </SettingsBlock>
+          </div>
+        )}
+
+        {section === 'storage' && <StorageCard />}
+
+        {section === 'mail' && mail && (
+          <div className="space-y-6">
+            <MailSettingsCard me={mail} />
+          </div>
+        )}
+
+        {section === 'api-keys' && <ApiKeysSettings />}
+
+        {section === 'appearance' && <AppearanceSection userId={user?.id} />}
       </FieldErrorsProvider>
 
       <ChangePasswordDialog
@@ -249,6 +153,43 @@ export function SettingsPage() {
           window.location.assign('/login');
         }}
       />
+    </SettingsShell>
+  );
+}
+
+/** Theme and density, writing and keyboard shortcuts. Everything here acts at once, so there is no Save. */
+function AppearanceSection({ userId }: { userId: string | undefined }) {
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'system');
+  return (
+    <div>
+      <SettingsBlock title="Theme" description="Light, dark, or the same as this device.">
+        <div className="max-w-xs">
+          {/* The part's title says Theme already; the label stays for screen readers. */}
+          <Label htmlFor="theme" className="sr-only">Theme</Label>
+          <Select
+            value={theme}
+            onValueChange={(v) => {
+              setTheme(v);
+              applyTheme(v);
+            }}
+          >
+            <SelectTrigger id="theme"><SelectValue placeholder="Select theme" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">System</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
+              <SelectItem value="dark">Dark</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </SettingsBlock>
+      <SettingsBlock
+        title="Density"
+        description="Comfortable has room to breathe. Compact fits more on screen, with smaller text. Remembered for you in this browser."
+      >
+        <DensityChoice userId={userId} />
+      </SettingsBlock>
+      <WordSuggestionSettings />
+      <ShortcutSettings />
     </div>
   );
 }
@@ -261,9 +202,7 @@ function WordSuggestionSettings() {
   const learned = useLearned(user?.id).words.size;
   const [asking, setAsking] = useState(false);
   return (
-    <Card>
-      <CardHeader><CardTitle>Writing</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsBlock title="Writing" description="Help while you write a message.">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <Label htmlFor="wordSuggestions">Word suggestions</Label>
@@ -295,8 +234,7 @@ function WordSuggestionSettings() {
             toast.success('The learned words have been cleared.');
           }}
         />
-      </CardContent>
-    </Card>
+    </SettingsBlock>
   );
 }
 
@@ -305,9 +243,7 @@ function ShortcutSettings() {
   const on = useSingleKeys();
   const showAll = useShortcutPanels((s) => s.setHelp);
   return (
-    <Card>
-      <CardHeader><CardTitle>Keyboard shortcuts</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
+    <SettingsBlock title="Keyboard shortcuts" description="Move around and act without the mouse.">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <Label htmlFor="singleKeys">Single-key shortcuts</Label>
@@ -319,8 +255,7 @@ function ShortcutSettings() {
           <Switch id="singleKeys" checked={on} onCheckedChange={setSingleKeys} className="mt-0.5" />
         </div>
         <Button variant="outline" onClick={() => showAll(true)}>See all shortcuts</Button>
-      </CardContent>
-    </Card>
+    </SettingsBlock>
   );
 }
 
@@ -345,10 +280,9 @@ function SessionsSection() {
 
   return (
     <div className="space-y-3">
-      <Label>Active sessions</Label>
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <SkeletonRows rows={2} label="Loading your sessions" />}
       {!isLoading && sessions.length === 0 && (
-        <p className="text-sm text-muted-foreground">No other active sessions.</p>
+        <p className="text-small text-muted-foreground">No other active sessions.</p>
       )}
       <ul className="space-y-2">
         {sessions.map((s: any) => (

@@ -17,6 +17,7 @@ import {
   spyOnAudio,
   waitForLog,
 } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // The defects filed against the first version of calendars and meetings, each
 // reproduced the way somebody really hits it. See tickets 20 to 35. Named to run after
@@ -465,7 +466,7 @@ test.describe('a team name', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Teams' }).click();
+    await sectionLink(page, 'Teams').click();
     const make = async () => {
       await page.getByRole('button', { name: 'New team' }).click();
       const dialog = page.getByRole('dialog', { name: 'New team' });

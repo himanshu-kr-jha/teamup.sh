@@ -28,6 +28,7 @@ import type {
   FeedVerifyMode,
   UpdateFeedRequest,
 } from './types';
+import { Button } from '@teamup/ui/button';
 
 const DEFAULT_HEADER = 'Authorization';
 
@@ -386,13 +387,14 @@ function OpenFeedForm({
                   <legend className="mb-1 flex w-full items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {group.name === 'Other' ? 'Other events' : group.name}
                     {group.events.length > 1 && (
-                      <button
+                      <Button
                         type="button"
-                        className="text-xs font-medium normal-case tracking-normal text-primary hover:underline"
+                        variant="link"
+                        className="text-xs normal-case tracking-normal"
                         onClick={() => setChosen({ mode: 'choose', selected: selectGroup(choice.selected, group) })}
                       >
                         {group.events.every((e) => choice.selected.has(e.name)) ? 'Clear' : 'Select all'}
-                      </button>
+                      </Button>
                     )}
                   </legend>
                   {group.events.map((e) => (

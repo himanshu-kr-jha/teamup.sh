@@ -8,6 +8,7 @@ import { Label } from '@teamup/ui/label';
 import { orgApi, type MailSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
+import { SaveBar } from '@teamup/ui/save-bar';
 
 /** Why a welcome email did not go, in words for the administrator. */
 export function mailProblemText(problem?: string): string {
@@ -94,7 +95,7 @@ export function MailSettingsTab() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Email</CardTitle>
+        <CardTitle>Outgoing mail server</CardTitle>
         <p className="text-sm text-muted-foreground">
           New members are emailed their sign-in details through this mail server. Without one, you pass their
           password on yourself.
@@ -149,17 +150,13 @@ export function MailSettingsTab() {
             </div>
 
             {result && (
-              <p role="status" className={result.ok ? 'flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400' : 'text-sm text-destructive'}>
+              <p role="status" className={result.ok ? 'flex items-start gap-2 text-sm text-success' : 'text-sm text-destructive'}>
                 {result.ok && <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 break-anywhere">{result.text}</span>
               </p>
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" disabled={!!missing || !dirty || saving} title={missing ?? undefined}>
-                {saving && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
-                Save
-              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -172,6 +169,14 @@ export function MailSettingsTab() {
               </Button>
               {dirty && saved?.configured && <span className="text-xs text-muted-foreground">Save before testing.</span>}
             </div>
+            <SaveBar
+              dirty={dirty}
+              changed={['the mail server']}
+              blockedReason={missing ?? undefined}
+              saving={saving}
+              onSave={save}
+              onDiscard={() => setForm(formOf(saved))}
+            />
           </form>
         )}
       </CardContent>

@@ -37,7 +37,7 @@ function tone(value: number | null | undefined, [warn, alarm]: readonly [number,
   return 'ok';
 }
 
-const BAR = { ok: 'bg-emerald-500', warn: 'bg-amber-500', alarm: 'bg-red-500', none: 'bg-muted-foreground/30' };
+const BAR = { ok: 'bg-success', warn: 'bg-warning', alarm: 'bg-destructive', none: 'bg-muted-foreground/30' };
 
 function Meter({ label, value, detail, limits }: { label: string; value: number | null; detail: string; limits: readonly [number, number] }) {
   const t = tone(value, limits);
@@ -45,7 +45,7 @@ function Meter({ label, value, detail, limits }: { label: string; value: number 
     <div data-testid={`meter-${label.toLowerCase()}`}>
       <div className="flex items-baseline justify-between gap-2 text-sm">
         <span className="font-medium">{label}</span>
-        <span className={cn('tabular-nums', t === 'alarm' && 'font-semibold text-red-600 dark:text-red-400', t === 'warn' && 'font-semibold text-amber-600 dark:text-amber-400')}>
+        <span className={cn('tabular-nums', t === 'alarm' && 'font-semibold text-destructive', t === 'warn' && 'font-semibold text-warning-subtle-foreground')}>
           {value == null ? 'not available' : `${Math.round(value)}%`}
         </span>
       </div>
@@ -155,8 +155,8 @@ function Chart({ points, pick, label, unit, max, stepMinutes }: {
 function Warnings({ report }: { report: SystemReport }) {
   if (report.warnings.length === 0) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm" role="status" data-testid="system-all-clear">
-        <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+      <div className="flex items-center gap-2 rounded-lg border border-success/25 bg-success-subtle p-3 text-sm" role="status" data-testid="system-all-clear">
+        <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
         Nothing is near a limit.
       </div>
     );
@@ -168,13 +168,13 @@ function Warnings({ report }: { report: SystemReport }) {
           key={w.text}
           className={cn(
             'flex items-start gap-2 rounded-lg border p-3 text-sm',
-            w.level === 'alarm' ? 'border-red-500/40 bg-red-500/10' : 'border-amber-500/40 bg-amber-500/10'
+            w.level === 'alarm' ? 'border-destructive/25 bg-destructive-subtle' : 'border-warning/25 bg-warning-subtle'
           )}
         >
           {w.level === 'alarm' ? (
-            <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+            <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
           ) : (
-            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-warning-subtle-foreground" aria-hidden="true" />
           )}
           {w.text}
         </li>
@@ -307,7 +307,7 @@ export function SystemTab() {
           <dl>
             <Figure label="Finished" value={backup.text} hint={backup.hint} />
           </dl>
-          {r.backup?.problem && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{r.backup.problem}</p>}
+          {r.backup?.problem && <p className="mt-2 text-xs text-destructive">{r.backup.problem}</p>}
         </Section>
       </div>
 

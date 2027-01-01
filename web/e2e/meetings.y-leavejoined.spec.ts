@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { memberAction } from './support/settings';
 
 // The owner's requests of 29 November 2026: leave recorded before leave types
 // can be given a type, and leave is earned from a real joining date. Sam is in
@@ -99,8 +100,8 @@ test.describe('leave from before types, and joining dates', () => {
     await expect(sam.page.getByTestId('your-joining-date')).toContainText('No joining date set');
 
     const olivia = await as('owner');
-    await olivia.page.goto('/organization');
-    await olivia.page.getByRole('button', { name: `Edit ${PEOPLE.sam.name}`, exact: true }).click();
+    await olivia.page.goto('/organization?tab=members');
+    await memberAction(olivia.page, PEOPLE.sam.name, 'Edit');
     const dialog = olivia.page.getByRole('dialog');
     await expect(dialog.getByLabel('Company role')).toBeVisible();
     await dialog.getByLabel(/^Joining date/).fill('1969-12-31');

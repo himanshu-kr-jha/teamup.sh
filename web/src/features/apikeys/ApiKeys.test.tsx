@@ -62,7 +62,7 @@ describe('API keys in Settings', () => {
     apiKeysApi.mine.mockReturnValue(mine([key({ expiresAt: soon, expiringSoon: true })]));
     const host = await render(<ApiKeysSettings />);
     expect(host.querySelector('[data-testid="api-keys-expiring"]')?.textContent).toContain('Claude on my laptop expires within a week');
-    expect(host.querySelector('[data-testid="api-key-status"]')?.className).toContain('amber');
+    expect(host.querySelector('[data-testid="api-key-status"]')?.className).toContain('text-warning');
   });
 
   it('makes a key, read-write for 90 days unless asked otherwise, and shows it once with the setup', async () => {

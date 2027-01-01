@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 import { BASE_URL } from './support/api';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The status page, the organization's own colour and logo, reading PDFs and
 // saving files where they were sent, and the number of unread chats on the
@@ -202,7 +203,7 @@ test.describe('appearance', () => {
   }) => {
     const olivia = await as('owner');
     await olivia.page.goto('/organization');
-    await olivia.page.getByRole('tab', { name: 'Appearance' }).click();
+    await sectionLink(olivia.page, 'Appearance and logo').click();
     await olivia.page.getByRole('radio', { name: 'Indigo', exact: true }).click();
     await olivia.page.getByLabel('Logo file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: LOGO_PNG });
 
@@ -211,11 +212,14 @@ test.describe('appearance', () => {
       page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
     expect(await primary(olivia.page)).toBe('170 83% 25%');
     const preview = olivia.page.getByRole('group', { name: 'Preview' });
-    await expect(preview.getByRole('button', { name: 'Send' })).toHaveCSS('background-color', 'rgb(79, 70, 229)');
+    // The preview's Send is a picture of the button, not a button, so it is found by its test id.
+    await expect(preview.getByTestId('preview-send')).toHaveCSS('background-color', 'rgb(79, 70, 229)');
 
-    // The organization's name has its own card and its own Save above this one.
-    const appearanceCard = olivia.page.locator('[data-slot="card"]', { has: olivia.page.getByRole('heading', { name: 'Appearance', exact: true, level: 3 }) }).first();
-    await appearanceCard.getByRole('button', { name: 'Save' }).click();
+    // The name, the colour and the logo all save with the section's one Save bar.
+    const saveBar = olivia.page.getByRole('region', { name: 'Unsaved changes' });
+    await expect(saveBar).toContainText('Changes to Colour and Logo are not saved yet.');
+    await saveBar.getByRole('button', { name: 'Save changes' }).click();
+    await expect(saveBar).toHaveCount(0);
     await expect(olivia.page.getByText('Appearance saved.', { exact: false }).first()).toBeVisible();
     await expect.poll(() => primary(olivia.page)).toBe('243.4 75.4% 58.6%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toBeVisible();
@@ -235,7 +239,7 @@ test.describe('appearance', () => {
 
     // Back to TeamUp's own.
     await olivia.page.getByRole('button', { name: "Back to TeamUp's look" }).click();
-    await appearanceCard.getByRole('button', { name: 'Save' }).click();
+    await saveBar.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => primary(olivia.page)).toBe('170 83% 25%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toHaveCount(0);
   });
