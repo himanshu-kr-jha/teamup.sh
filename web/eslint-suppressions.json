@@ -135,33 +135,12 @@
   },
   "src/features/calls/BackgroundPicker.tsx": {
     "teamup/no-raw-colour": {
-      "count": 16
+      "count": 10
     }
   },
   "src/features/calls/CallsPage.tsx": {
     "teamup/no-raw-colour": {
       "count": 28
-    }
-  },
-  "src/features/calls/CreateCallDialog.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/calls/GuestAccess.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 12
-    }
-  },
-  "src/features/calls/GuestPreJoin.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
-    },
-    "teamup/no-raw-colour": {
-      "count": 13
     }
   },
   "src/features/calls/MeetingNotesPage.tsx": {
@@ -170,14 +149,6 @@
     },
     "teamup/no-raw-colour": {
       "count": 8
-    }
-  },
-  "src/features/calls/PreJoinScreen.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 3
     }
   },
   "src/features/calls/standing/AttendanceDetails.tsx": {

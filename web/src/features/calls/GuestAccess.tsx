@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, EyeOff, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
 import { Switch } from '@teamup/ui/switch';
@@ -235,9 +235,9 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
             data-response={i.response ?? 'none'}
             className={cn(
               'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-              i.response === 'accepted' && 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100',
-              i.response === 'declined' && 'bg-rose-100 text-rose-900 dark:bg-rose-900/40 dark:text-rose-100',
-              i.response === 'tentative' && 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100',
+              i.response === 'accepted' && 'bg-success-subtle text-success-subtle-foreground',
+              i.response === 'declined' && 'bg-destructive-subtle text-destructive-subtle-foreground',
+              i.response === 'tentative' && 'bg-warning-subtle text-warning-subtle-foreground',
               !i.response && 'bg-muted text-muted-foreground'
             )}
             title={i.respondedAt ? `Answered ${new Date(i.respondedAt).toLocaleString()}` : undefined}
@@ -245,10 +245,11 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
             {guestResponseWord(i.response)}
           </span>
           {link.canManage && (
-            <button
+            <IconButton
               type="button"
-              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-              aria-label={`Take ${i.email} off the invitations`}
+              size="sm"
+              className="-my-1 size-6 shrink-0 text-muted-foreground [&_svg]:size-3.5"
+              label={`Take ${i.email} off the invitations`}
               disabled={busy}
               onClick={() =>
                 apply(() => callsApi.removeGuestInvite(callId, i.email), `${i.email} taken off.`, {
@@ -257,8 +258,8 @@ export function GuestAccess({ callId, title }: { callId: string; title?: string 
                 })
               }
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           )}
         </li>
       ))}
