@@ -10,21 +10,22 @@ import { signOut } from './support/frame';
  * a phone.
  */
 
+/** Each place's icon and word as drawn: the word is the visible one, not a count or what only a screen reader hears. */
 async function boxes(items: Locator) {
-  const all: { name: string; x: number; y: number; w: number; h: number }[] = [];
-  for (const item of await items.all()) {
-    const icon = item.locator('svg').first();
-    const box = (await icon.boundingBox())!;
-    all.push({ name: (await item.innerText()).split(/\n|,/)[0].trim(), x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.width), h: Math.round(box.height) });
-  }
-  return all;
-}
-
-async function wordTops(items: Locator) {
   return items.evaluateAll((els) =>
     els.map((el) => {
-      const word = Array.from(el.querySelectorAll('span')).find((s) => s.children.length === 0 && s.textContent?.trim() && !s.closest('[aria-hidden="true"]') && !s.classList.contains('sr-only'));
-      return Math.round(word!.getBoundingClientRect().top);
+      const icon = el.querySelector('svg')!.getBoundingClientRect();
+      const word = Array.from(el.querySelectorAll('span')).find(
+        (s) => s.children.length === 0 && s.textContent?.trim() && !s.closest('[aria-hidden="true"]') && !s.classList.contains('sr-only')
+      )!;
+      return {
+        name: word.textContent!.trim(),
+        top: Math.round(word.getBoundingClientRect().top),
+        x: Math.round(icon.x),
+        y: Math.round(icon.y),
+        w: Math.round(icon.width),
+        h: Math.round(icon.height),
+      };
     })
   );
 }
@@ -55,8 +56,7 @@ test('on a phone every tab has an icon of one size and its word on the same line
   expect(icons.map((i) => i.name)).toEqual([...names, 'Meetings', 'Tasks', 'More']);
   expect(new Set(icons.map((i) => `${i.w}x${i.h}`)).size, JSON.stringify(icons)).toBe(1);
   expect(new Set(icons.map((i) => i.y)).size, JSON.stringify(icons)).toBe(1);
-  const tops = await wordTops(tabs);
-  expect(new Set(tops).size, JSON.stringify(tops)).toBe(1);
+  expect(new Set(icons.map((i) => i.top)).size, JSON.stringify(icons)).toBe(1);
 });
 
 test('the tab names the page, and says plain TeamUp again once signed out', async ({ as }) => {
