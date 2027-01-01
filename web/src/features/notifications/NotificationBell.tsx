@@ -170,6 +170,7 @@ export function NotificationBell({
           <Button
             variant="ghost"
             aria-label={label}
+            data-tour="activity"
             title={collapsed ? 'Activity' : undefined}
             className={cn(
               'h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 font-medium text-foreground/80 data-[state=open]:bg-accent',
@@ -184,6 +185,7 @@ export function NotificationBell({
           <Button
             variant="ghost"
             aria-label={label}
+            data-tour="activity"
             className="h-auto min-w-0 flex-1 flex-col gap-0.5 rounded-none px-0.5 py-2 text-caption font-medium text-muted-foreground hover:bg-transparent"
           >
             <span className="relative">
@@ -193,7 +195,7 @@ export function NotificationBell({
             <span className="whitespace-nowrap">Activity</span>
           </Button>
         ) : (
-          <Button variant="ghost" size="icon" className="relative" aria-label={label}>
+          <Button variant="ghost" size="icon" className="relative" aria-label={label} data-tour="activity">
             <Bell className="h-5 w-5" aria-hidden="true" />
             {redCount('absolute -right-1 -top-1')}
           </Button>

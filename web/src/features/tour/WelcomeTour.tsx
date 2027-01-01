@@ -9,13 +9,12 @@ import {
   CircleCheck,
   SquareCheckBig,
   CircleDot,
-  FolderGit2,
+  HardDrive,
   LoaderCircle,
+  Mail,
   MessageSquare,
-  NotebookPen,
   PartyPopper,
   Sparkles,
-  Video,
   X,
 } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
@@ -42,6 +41,13 @@ type Step =
 const PLACES: Extract<Step, { kind: 'place' }>[] = [
   {
     kind: 'place',
+    target: 'activity',
+    title: 'Activity',
+    body: 'Everything that wants you: mentions, tasks given to you, meeting invitations, leave to approve and files shared with you. Only Activity shows a red number, so red always means something is waiting for you.',
+    Icon: Bell,
+  },
+  {
+    kind: 'place',
     target: 'chat',
     title: 'Chat',
     body: 'Channels for your teams and direct messages for one-to-ones. Reply in threads, send files, voice and video notes, and @mention people; two ticks mean it was read. The bell in a conversation chooses what it tells you about.',
@@ -49,44 +55,37 @@ const PLACES: Extract<Step, { kind: 'place' }>[] = [
   },
   {
     kind: 'place',
-    target: 'calls',
-    title: 'Calls and meetings',
-    body: 'Call anybody, or start a meeting, with guests from outside if you like. In a call, chat with everyone beside the video, and the ✨ button blurs or changes your background. Somebody already in a call is not rung; you are told they are busy.',
-    Icon: Video,
+    target: 'mail',
+    title: 'Mail',
+    body: 'Your email, beside everything else: read, reply, archive and search, and turn an email into a task. Shared inboxes your team answers together are here too.',
+    Icon: Mail,
   },
   {
     kind: 'place',
-    target: 'meeting-notes',
-    title: 'Meeting notes',
-    body: 'When your organization has the note-taker on, it joins once two people are in a meeting and writes up the minutes, with the actions and who owns them, from what was said and typed in the chat. They are kept here.',
-    Icon: NotebookPen,
-  },
-  {
-    kind: 'place',
-    target: 'calendar',
-    title: 'Calendar',
-    body: 'Your meetings, the time you block for focus, and tasks on the day they are due. Schedule a meeting and see when people are free, connect your Google Calendar, and a manager can look at their team’s calendars too.',
+    target: 'meetings',
+    title: 'Meetings',
+    body: 'Your calendar, calls and meeting notes in one place. Schedule a meeting and see when people are free, call anybody with guests from outside if you like, and find the notes, with the actions and who owns them, afterwards.',
     Icon: CalendarDays,
   },
   {
     kind: 'place',
     target: 'tasks',
     title: 'Tasks',
-    body: 'Your work and your team’s on a board, with due dates, comments, labels and the people involved. You hear, with a sound, when a task of yours changes, and Tasks shows how many have news.',
+    body: 'Your work and your team’s on a board, with due dates, comments, labels and projects. You hear, with a sound, when a task of yours changes. Projects link their GitHub or Bitbucket repositories, and a task key such as TEA-2 in a branch moves the task along by itself.',
     Icon: SquareCheckBig,
   },
   {
     kind: 'place',
-    target: 'projects',
-    title: 'Projects',
-    body: 'Group tasks into projects and link their GitHub or Bitbucket repositories. Each task gets a key such as TEA-2: put it in a branch or pull request and the task shows the work and moves along the board by itself.',
-    Icon: FolderGit2,
+    target: 'drive',
+    title: 'Drive',
+    body: 'Files for you and your teams: upload, share with people or teams, and find every file sent in a conversation.',
+    Icon: HardDrive,
   },
   {
     kind: 'place',
     target: 'availability',
     title: 'Your availability',
-    body: 'Let people know whether you are around, busy or away, and for how long. It shows beside your name everywhere.',
+    body: 'Your account menu: let people know whether you are around, busy or away, and for how long, and find settings, leave, the theme and What’s new. Your availability shows beside your name everywhere.',
     Icon: CircleDot,
   },
 ];
@@ -144,7 +143,7 @@ function Tour({ name, onDone }: { name: string; onDone: () => void }) {
   const org = branding?.name || 'TeamUp';
   const first = name.trim().split(/\s+/)[0] || name;
 
-  // The places that are actually on screen here: a phone has no meeting notes in its bar.
+  // The places that are actually on screen here: a phone keeps Drive and your account under More.
   const steps = useMemo<Step[]>(
     () => [{ kind: 'intro' }, ...PLACES.filter((p) => findTarget(p.target)), { kind: 'notifications' }, { kind: 'welcome' }],
     []
