@@ -269,13 +269,13 @@ export function ItemRow({
   };
 
   const name = inTrash ? (
-    <span className="block truncate font-medium" title={item.name}>
+    <span className="block truncate text-body font-medium lg:text-small" title={item.name}>
       {item.name}
     </span>
   ) : item.kind === 'folder' ? (
     <Link
       to={`/drive/folder/${item.id}`}
-      className="block truncate font-medium hover:underline"
+      className="block truncate text-body font-medium lg:text-small hover:underline"
       title={item.name}
       tabIndex={-1}
       // The row is what is dragged, not the link's address.
@@ -289,7 +289,7 @@ export function ItemRow({
       type="button"
       variant="link"
       onClick={actions.onOpen}
-      className="block max-w-full truncate text-left font-medium text-foreground"
+      className="block max-w-full truncate text-left text-body font-medium text-foreground lg:text-small"
       title={item.name}
       tabIndex={-1}
     >
