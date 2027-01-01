@@ -183,6 +183,10 @@ describe('the notice of where things moved', () => {
     state.tourCompletedAt = '2026-12-01T10:00:00Z';
     await render();
     expect(host!.textContent).toContain('together under Meetings');
+    // A note that stays, not a live message: nothing is loading, and a screen reader is not interrupted.
+    const note = host!.querySelector('section[aria-label="Some places moved"]');
+    expect(note).not.toBeNull();
+    expect(note!.closest('[role="status"]')).toBeNull();
     const gotIt = Array.from(host!.querySelectorAll('button')).find((b) => b.textContent === 'Got it')!;
     await act(async () => gotIt.click());
     expect(host!.textContent).not.toContain('together under Meetings');

@@ -14,7 +14,7 @@ export function MovedNotice({ className, frame = 'computer' }: { className?: str
   const [shown, setShown] = useState(() => shouldShowMovedNotice(user));
   if (!shown) return null;
   return (
-    <div role="status" className={cn('rounded-lg border border-primary/25 bg-primary-subtle p-3 text-small text-primary-subtle-foreground', className)}>
+    <section aria-label="Some places moved" className={cn('rounded-lg border border-primary/25 bg-primary-subtle p-3 text-small text-primary-subtle-foreground', className)}>
       <p className="font-semibold">Some places moved</p>
       <ul className="mt-1 space-y-1">
         {movedNotice(frame).map((line) => (
@@ -32,6 +32,6 @@ export function MovedNotice({ className, frame = 'computer' }: { className?: str
       >
         Got it
       </Button>
-    </div>
+    </section>
   );
 }
