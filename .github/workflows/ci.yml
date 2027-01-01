@@ -740,6 +740,12 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: make e2e ARGS="$(node web/e2e/shards.mjs "$SHARD" 8)"
 
+      - name: Run the Mail-off browser test
+        # A server without the mail engine shows no Mail anywhere. One shard
+        # restarts the server that way for this one spec; no new check name.
+        if: matrix.shard == 1
+        run: E2E_MAIL_OFF=1 make e2e ARGS="meetings.y-mailoff"
+
       - name: Keep the services' logs
         # A recording that fails says why only in the recorder's own log.
         if: failure() || cancelled()

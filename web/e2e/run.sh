@@ -84,6 +84,11 @@ export TEAMUP_PUSH_SERVICE_HOSTS=127.0.0.1
 # DNS answered by cmd/fakedns, which the mail specs fill through its API.
 # Without the engine (run.sh alone, outside the test services) mail stays
 # "not installed", as on a server that never turned it on.
+# E2E_MAIL_OFF=1 starts the server as one without the engine, for
+# meetings.y-mailoff.spec.ts (Mail off: no Mail screens, Mail routes answer 404).
+if [ -n "${E2E_MAIL_OFF:-}" ]; then
+  unset TEAMUP_TEST_STALWART_URL TEAMUP_MAIL_DNS_SERVERS
+fi
 if [ -n "${TEAMUP_TEST_STALWART_URL:-}" ]; then
   export TEAMUP_MAIL_ENGINE_URL="$TEAMUP_TEST_STALWART_URL" TEAMUP_MAIL_ENGINE_SECRET="$TEAMUP_TEST_STALWART_SECRET"
   export TEAMUP_MAIL_EVENTS_URL="http://host.docker.internal:$PORT/internal/mail/events" TEAMUP_MAIL_EVENTS_SECRET=e2e-mail-events-secret

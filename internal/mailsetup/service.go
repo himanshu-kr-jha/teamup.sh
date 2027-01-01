@@ -176,6 +176,10 @@ var errNotInstalled = apperrors.New(apperrors.CodeNotFound, SentenceNotInstalled
 // SentenceNotInstalled is what the screen says on such a server.
 const SentenceNotInstalled = "TeamUp Mail is not installed on this server."
 
+// CodeMailOff is the machine-readable code every mail route answers with on a
+// server that does not run Mail (TEAMUP_MAIL_ENGINE_URL empty).
+const CodeMailOff = "mail_off"
+
 func notFound() error {
 	return apperrors.New(apperrors.CodeNotFound, "That mail domain was not found.")
 }

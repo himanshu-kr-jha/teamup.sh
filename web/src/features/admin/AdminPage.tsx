@@ -48,6 +48,7 @@ import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
 import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
 import { MailTab } from '@/features/mail/admin/MailTab';
+import { useMailOn } from '@/features/mail/useMailOn';
 import { useNewMemberAddress, WorkAddressField } from './WorkAddressField';
 import { EmailAddress } from '@/shared/components/EmailAddress';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
@@ -98,6 +99,7 @@ export function AdminPage() {
   const githubOutcome = params.get('github');
   const bitbucketOutcome = params.get('bitbucket');
   const [tab, setTab] = useState(() => params.get('tab') ?? (githubOutcome || bitbucketOutcome ? 'integrations' : 'members'));
+  const mailOn = useMailOn();
   const may = {
     settings: can(user, PERMS.orgSettings),
     members: can(user, PERMS.members),
@@ -106,11 +108,14 @@ export function AdminPage() {
     notes: can(user, PERMS.notesSettings),
     leave: can(user, PERMS.leaveApprove),
     storage: can(user, PERMS.storage),
-    mail: can(user, PERMS.mail) || can(user, PERMS.mailAccess),
+    // Mail is there only on a server that runs it; the Email tab is outgoing mail and stays.
+    mail: mailOn && (can(user, PERMS.mail) || can(user, PERMS.mailAccess)),
     feeds: can(user, PERMS.channelsAll),
     apiKeys: can(user, PERMS.apiKeys),
   };
   const mayAnything = Object.values(may).some(Boolean);
+  // A link to the Mail tab of a server without Mail lands on the first tab, not on nothing.
+  const shownTab = tab === 'mail' && !may.mail ? 'members' : tab;
   // Somebody who runs a team can manage that team without administering the
   // organization, so the notice has to allow for it.
   const { data: managedData } = useQuery({
@@ -133,10 +138,10 @@ export function AdminPage() {
         </div>
       )}
 
-      <Tabs value={tab} onValueChange={setTab} className="flex-1 overflow-y-auto overflow-x-hidden">
+      <Tabs value={shownTab} onValueChange={setTab} className="flex-1 overflow-y-auto overflow-x-hidden">
         {/* Nine tabs are wider than a phone, so the row scrolls rather than the page. */}
         <div className="border-b border-border px-4 py-3 md:px-6">
-        <ScrollTabsList value={tab} aria-label="Organization sections">
+        <ScrollTabsList value={shownTab} aria-label="Organization sections">
           <TabsTrigger value="members"><Users className="mr-2 h-4 w-4" />Members</TabsTrigger>
           <TabsTrigger value="roles"><Shield className="mr-2 h-4 w-4" />Roles</TabsTrigger>
           <TabsTrigger value="teams"><UsersRound className="mr-2 h-4 w-4" />Teams</TabsTrigger>
@@ -839,7 +844,8 @@ function AddMemberDialog({
   const [role, setRole] = useState('');
   // With mailboxes on, the person gets a work address, proposed from their
   // name until the administrator edits it (mail stage 9).
-  const proposalQuery = useNewMemberAddress(name, open);
+  const mailOn = useMailOn();
+  const proposalQuery = useNewMemberAddress(name, open && mailOn);
   const proposal = proposalQuery.data;
   const work = proposal?.on && proposal.domain ? proposal : null;
   const [workLocal, setWorkLocal] = useState('');

@@ -868,6 +868,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The web app shows Mail only where the engine is.
+	authService.SetFeatures(auth.Features{Mail: mailSetup.Installed()})
 	mailSetup.SetNotifier(notificationsService)
 	// An uploaded BIMI logo passes the same virus scanner.
 	mailSetup.SetBIMIScanner(virusScanner)
@@ -1740,6 +1742,8 @@ func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailse
 	svc.SetLogger(logger)
 	if engine != nil {
 		logger.Info().Str("engine", cfg.MailEngineURL).Msg("TeamUp Mail is installed on this server")
+	} else {
+		logger.Info().Msg("TeamUp Mail is off on this server (TEAMUP_MAIL_ENGINE_URL is empty): no Mail screens, Mail routes answer 404 mail_off, no Mail workers")
 	}
 	return svc, nil
 }

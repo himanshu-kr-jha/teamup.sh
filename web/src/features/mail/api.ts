@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/shared/api/client';
 import type { AddressKind, MailConnect } from './settings';
 import type { OutOfOffice } from './outOfOffice';
+import { useMailOn } from './useMailOn';
 
 /** GET /mail/me for somebody with a mailbox. */
 export interface MailMeOn {
@@ -64,7 +65,10 @@ export function mailNotInstalled(err: unknown): boolean {
  * installed (404, never asked again) or they have no mailbox.
  */
 export function useMailMe() {
+  // On a server without Mail nothing is asked: the answer would only ever be 404.
+  const mailOn = useMailOn();
   return useQuery({
+    enabled: mailOn,
     queryKey: MAIL_ME_KEY,
     queryFn: async () => (await mailApi.me()).data,
     retry: (count, err) => !mailNotInstalled(err) && count < 2,

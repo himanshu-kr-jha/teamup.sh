@@ -10,7 +10,8 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { useActiveCall } from '@/features/calls/ActiveCallProvider';
 import { cn } from '@/shared/utils/cn';
 import { can, type PermissionKey } from '@/shared/permissions';
-import { LATEST, RELEASES, unseen, type Area, type Change, type Release } from './releases';
+import { useMailOn } from '@/features/mail/useMailOn';
+import { forServer, LATEST, RELEASES, unseen, type Area, type Change, type Release } from './releases';
 
 const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
   meetings: { Icon: Video, label: 'Meetings', tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
@@ -85,7 +86,8 @@ export function WhatsNewAfterUpdate() {
   // Undefined is not yet known, as for a page holding the user from before
   // this existed: nothing opens until the server has said.
   const known = !isLoading && !!user && user.whatsNewSeen !== undefined && !!user.tourCompletedAt;
-  const fresh = known ? unseen(user.whatsNewSeen) : [];
+  const mailOn = useMailOn();
+  const fresh = known ? forServer(unseen(user.whatsNewSeen), { mail: mailOn }) : [];
   const due = fresh.length > 0 && !activeCall && !pathname.startsWith('/calls/') && pathname !== '/whats-new';
 
   useEffect(() => {
@@ -139,6 +141,7 @@ export function WhatsNewAfterUpdate() {
 /** Every update, newest first, for whoever wants to look back. */
 export function WhatsNewPage() {
   const markSeen = useMarkSeen();
+  const mailOn = useMailOn();
   useEffect(() => {
     void markSeen();
   }, [markSeen]);
@@ -154,7 +157,7 @@ export function WhatsNewPage() {
           <h1 className="mt-1 text-2xl font-bold">What’s new in TeamUp</h1>
           <p className="mt-1 text-sm text-muted-foreground">What changed, newest first.</p>
         </header>
-        {RELEASES.map((r) => (
+        {forServer(RELEASES, { mail: mailOn }).map((r) => (
           <section key={r.id} aria-labelledby={`release-${r.id}`} className="space-y-4" data-testid="whats-new-release">
             <div className="border-b border-border pb-2">
               <time dateTime={r.date} className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

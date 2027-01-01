@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { useAuthStore } from '@/shared/store/authStore';
 import { api } from '@/shared/api/client';
-import { isSignedOut, signOutLocally } from './session';
+import { isSignedOut, sessionUser, signOutLocally } from './session';
 
 interface User {
   id: string;
@@ -23,6 +23,8 @@ interface User {
   signInEmail?: string;
   /** Whether they may change their recovery email, which is email. */
   recoveryEditable?: boolean;
+  /** What this server runs, from the server itself: Mail is there only when its engine is. */
+  features?: { mail: boolean };
 }
 
 interface AuthContextType {
@@ -43,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       // /auth/me answers in the same envelope login does.
       const res = await api.get('/auth/me');
-      setUser({ ...res.data.user, permissions: res.data.permissions ?? [] });
+      setUser(sessionUser<User>(res.data));
     } catch (err) {
       // Anything but a real 401 keeps the persisted user: a failed request at
       // load is not a sign-out, and clearing them closed the websocket for good.
