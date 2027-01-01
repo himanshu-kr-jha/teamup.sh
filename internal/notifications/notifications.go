@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -78,6 +79,8 @@ type Service struct {
 	cfg         Config
 	logger      zerolog.Logger
 	broadcaster Broadcaster
+
+	stale staleTracker
 }
 
 func (s *Service) SetBroadcaster(b Broadcaster) { s.broadcaster = b }
@@ -89,6 +92,9 @@ func (s *Service) SetVAPIDKeys(publicKey, privateKey string) {
 	if publicKey != "" && privateKey != "" {
 		s.cfg.VAPIDPublicKey = publicKey
 		s.cfg.VAPIDPrivateKey = privateKey
+		// What the push services made of the old keys says nothing about
+		// the new ones.
+		s.stale.reset()
 	}
 }
 
@@ -279,7 +285,7 @@ var pushClient = &http.Client{
 func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, payload PushPayload) {
 	// One saved before push services were checked is not sent to either.
 	if !s.cfg.pushEndpointAllowed(sub.Endpoint) {
-		s.logger.Warn().Str("endpoint", sub.Endpoint).Msg("push subscription is not a browser push service; skipped")
+		s.logger.Warn().Str("endpoint", endpointForLog(sub.Endpoint)).Msg("push subscription is not a browser push service; skipped")
 		return
 	}
 	pushSub := &webpush.Subscription{
@@ -312,33 +318,182 @@ func (s *Service) sendToSubscription(ctx context.Context, sub PushSubscription, 
 	resp, err := webpush.SendNotification(body, pushSub, &webpush.Options{
 		VAPIDPublicKey:  s.cfg.VAPIDPublicKey,
 		VAPIDPrivateKey: s.cfg.VAPIDPrivateKey,
-		Subscriber:      s.cfg.VAPIDSubject,
+		Subscriber:      webpushSubscriber(s.cfg.VAPIDSubject),
 		TTL:             ttl,
 		Urgency:         urgency,
 		HTTPClient:      pushClient,
 	})
 	if err != nil {
-		s.logger.Warn().Err(err).Str("endpoint", sub.Endpoint).Msg("push delivery failed")
+		// net/http's error quotes the whole URL, and with it the device's
+		// address; the cause alone says what went wrong.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		s.logger.Warn().Err(err).Str("endpoint", endpointForLog(sub.Endpoint)).Msg("push delivery failed")
 		return
 	}
 	// The body has to be drained and closed or every push leaks a connection.
 	defer func() { _ = resp.Body.Close() }() // nothing to recover if closing fails
+	reason := readReason(resp.Body)
 	_, _ = io.Copy(io.Discard, resp.Body)
 
-	// Anything else that is not accepted is a push that never arrives, and
-	// was until now dropped without a word: a key the push service refuses,
-	// a payload it will not take.
-	if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusGone {
-		s.logger.Warn().Int("status", resp.StatusCode).Str("endpoint", sub.Endpoint).Msg("push refused by the push service")
-	}
+	host := pushHost(sub.Endpoint)
+	switch {
+	case resp.StatusCode < 300:
+		s.stale.accepted(host, sub.ID)
 
 	// A dead endpoint answers 404/410 with no error, so checking only err
 	// meant expired subscriptions were never pruned.
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		s.stale.forget(sub.ID)
 		if err := s.deleteSubscription(ctx, sub.ID); err != nil {
 			s.logger.Warn().Err(err).Msg("could not prune expired push subscription")
 		}
+
+	// Anything else that is not accepted is a push that never arrives. The
+	// push service says why in the body: Apple as {"reason": ...}, FCM and
+	// Mozilla as text.
+	default:
+		s.logger.Warn().
+			Int("status", resp.StatusCode).
+			Str("push_host", host).
+			Str("endpoint", endpointForLog(sub.Endpoint)).
+			Str("reason", reason).
+			Msg("push refused by the push service")
+
+		if resp.StatusCode == http.StatusForbidden && keyMismatchRefusal(sub.Endpoint, reason) &&
+			s.stale.refused(host, sub.ID) {
+			s.stale.forget(sub.ID)
+			if err := s.deleteSubscription(ctx, sub.ID); err != nil {
+				s.logger.Warn().Err(err).Msg("could not remove a push subscription made with another key")
+				return
+			}
+			s.logger.Info().
+				Str("push_host", host).
+				Str("endpoint", endpointForLog(sub.Endpoint)).
+				Str("user_id", sub.UserID.String()).
+				Msg("push subscription removed: its push service refuses it every time while taking pushes signed with the same key for other devices, so it was made with an earlier key; the browser subscribes again with the current key when the app next opens")
+		}
 	}
+}
+
+// webpushSubscriber is the subject as webpush-go wants it. It writes "mailto:"
+// in front of anything that does not start with "https:", so a subject already
+// written as mailto:someone went out as mailto:mailto:someone, which Apple's
+// push service refuses as a bad JWT.
+func webpushSubscriber(subject string) string {
+	return strings.TrimPrefix(strings.TrimSpace(subject), "mailto:")
+}
+
+// maxReasonBytes is how much of a refusal's body is kept for the log: enough
+// for any push service's explanation, not a page of HTML.
+const maxReasonBytes = 512
+
+func readReason(body io.Reader) string {
+	raw, _ := io.ReadAll(io.LimitReader(body, maxReasonBytes))
+	return strings.TrimSpace(strings.ToValidUTF8(string(raw), "?"))
+}
+
+// pushHost is the host (and port, if any) of a push endpoint.
+func pushHost(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Host)
+}
+
+// endpointForLog is enough of an endpoint to tell devices apart in a log
+// without writing down the device's address: the endpoint is a bearer
+// capability, and anybody holding it (and the keys) can push to that device.
+func endpointForLog(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return "(unparseable endpoint)"
+	}
+	path := u.EscapedPath()
+	const keep = 12
+	if len(path) > keep {
+		path = path[:keep] + "..."
+	}
+	return strings.ToLower(u.Host) + path
+}
+
+// keyMismatchRefusal says whether a 403 can mean "this subscription was made
+// with another key", the one refusal that is about the device rather than us.
+// FCM and Mozilla answer that way when the VAPID key differs from the one the
+// browser subscribed with. Apple's 403 is BadJwtToken, about the JWT we signed
+// (its subject, its expiry), which a new subscription would not cure.
+func keyMismatchRefusal(endpoint, reason string) bool {
+	if strings.Contains(reason, "BadJwtToken") || strings.Contains(reason, "ExpiredJwtToken") {
+		return false
+	}
+	host := pushHost(endpoint)
+	return host != "web.push.apple.com" && !strings.HasSuffix(host, ".push.apple.com")
+}
+
+// staleKeyStrikes is how many 403s in a row, with nothing accepted between,
+// a subscription gets before it is removed.
+const staleKeyStrikes = 3
+
+// staleTracker decides when a subscription refused with 403 is to be
+// forgotten. A subscription the browser made with an earlier VAPID key is
+// refused every time and never recovers, and production carried several,
+// each logging a warning on every message. But a 403 is also what a push
+// service says when the fault is ours (a key or subject it will not take), and
+// then every subscription on it is refused at once: removing on refusal alone
+// would wipe out every working device.
+//
+// So a subscription goes only when
+//   - its push service has refused it staleKeyStrikes times in a row, with no
+//     push to it accepted between (a server error neither counts nor resets),
+//     and
+//   - the same push service has, since these keys were set, accepted a push
+//     signed with them for some other device: proof that the keys and subject
+//     are fine there and the fault is this one subscription's.
+//
+// It is kept in memory. A restart starts every count again, which only delays
+// a removal; there is one server process per deployment, and losing a count is
+// always the safe direction.
+type staleTracker struct {
+	mu        sync.Mutex
+	strikes   map[uuid.UUID]int
+	accepting map[string]bool
+}
+
+func (t *staleTracker) accepted(host string, id uuid.UUID) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.accepting == nil {
+		t.accepting = map[string]bool{}
+	}
+	t.accepting[host] = true
+	delete(t.strikes, id)
+}
+
+// refused counts one more refusal and says whether the subscription should go.
+func (t *staleTracker) refused(host string, id uuid.UUID) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.strikes == nil {
+		t.strikes = map[uuid.UUID]int{}
+	}
+	t.strikes[id]++
+	return t.strikes[id] >= staleKeyStrikes && t.accepting[host]
+}
+
+func (t *staleTracker) forget(id uuid.UUID) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.strikes, id)
+}
+
+func (t *staleTracker) reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.strikes = nil
+	t.accepting = nil
 }
 
 func (s *Service) getSubscriptions(ctx context.Context, orgID, userID string) ([]PushSubscription, error) {
