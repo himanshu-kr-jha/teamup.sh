@@ -902,7 +902,7 @@ function SentToast() {
     <div
       role="status"
       data-testid="mail-sent"
-      className="fixed bottom-20 left-1/2 z-[70] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
+      className="fixed bottom-20 left-1/2 z-[70] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-small shadow-menu lg:bottom-6"
     >
       <Check className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>Sent.</span>

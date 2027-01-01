@@ -603,11 +603,11 @@ export function Conversation({
             <Reply aria-hidden="true" />
             <span className="truncate">Reply</span>
           </Button>
-          <Button type="button" variant="outline" className="h-11 gap-2 lg:h-10" aria-label="Reply all" onClick={() => void compose('all', newest)}>
+          <Button type="button" variant="outline" className="h-11 w-11 gap-2 rounded-full px-0 sm:w-auto sm:px-4 lg:h-10 lg:rounded-md" aria-label="Reply all" onClick={() => void compose('all', newest)}>
             <ReplyAll aria-hidden="true" />
             <span className="hidden sm:inline">Reply all</span>
           </Button>
-          <Button type="button" variant="outline" className="h-11 gap-2 lg:h-10" aria-label="Forward" onClick={() => void compose('forward', newest)}>
+          <Button type="button" variant="outline" className="h-11 w-11 gap-2 rounded-full px-0 sm:w-auto sm:px-4 lg:h-10 lg:rounded-md" aria-label="Forward" onClick={() => void compose('forward', newest)}>
             <Forward aria-hidden="true" />
             <span className="hidden sm:inline">Forward</span>
           </Button>

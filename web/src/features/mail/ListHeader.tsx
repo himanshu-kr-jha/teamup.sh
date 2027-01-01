@@ -31,10 +31,11 @@ export function ListHeader({ box, boxes, folder, q }: { box: MailBox | undefined
   return (
     <div className="shrink-0 px-3 pt-3 lg:px-4">
       <div data-testid="list-title" className="hidden min-w-0 items-baseline gap-2 lg:flex">
+        {/* The folder's name keeps its room; the address beside it gives way first. */}
         <h1 className="min-w-0 truncate text-section font-bold" title={title}>
           {title}
         </h1>
-        {laptop && <span className="min-w-0 truncate text-small text-muted-foreground">{laptop}</span>}
+        {laptop && <span className="min-w-0 flex-1 basis-0 truncate text-small text-muted-foreground">{laptop}</span>}
       </div>
       <div data-testid="phone-list-title" className="min-w-0 lg:hidden">
         <h1 className="flex min-w-0">{box && <PhoneFolderPicker box={box.id} boxes={boxes} folder={folder} q={q} />}</h1>
