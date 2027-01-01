@@ -36,6 +36,7 @@ import {
   describeChange,
   describeLeave,
   draftFrom,
+  holidayRange,
   joiningText,
   leaveDraftBody,
   leaveDraftProblem,
@@ -690,8 +691,7 @@ export function Holidays({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const year = today.slice(0, 4);
-  const range = { from: `${year}-01-01`, to: `${Number(year) + 1}-12-31` };
+  const range = holidayRange(today);
   const [date, setDate] = useState('');
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);

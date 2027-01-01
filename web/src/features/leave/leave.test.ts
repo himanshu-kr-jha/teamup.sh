@@ -9,6 +9,7 @@ import {
   describeChange,
   describeLeave,
   draftFrom,
+  holidayRange,
   joiningProblem,
   joiningText,
   leaveDays,
@@ -194,5 +195,14 @@ describe('leave', () => {
     expect(joiningProblem('1969-12-31', today)).toMatch(/1970/);
     expect(joiningProblem('2027-11-16', today)).toBeNull();
     expect(joiningProblem('2027-11-17', today)).toMatch(/a year ahead/);
+  });
+
+  it('lists holidays from January to the end of next year, and in January from December too', () => {
+    expect(holidayRange('2026-11-16')).toEqual({ from: '2026-01-01', to: '2027-12-31' });
+    expect(holidayRange('2026-02-01')).toEqual({ from: '2026-01-01', to: '2027-12-31' });
+    // On New Year's day a holiday added for the week before is still there to see and remove.
+    expect(holidayRange('2027-01-01')).toEqual({ from: '2026-12-01', to: '2028-12-31' });
+    expect(holidayRange('2027-01-31')).toEqual({ from: '2026-12-01', to: '2028-12-31' });
+    expect(holidayRange('2026-12-31')).toEqual({ from: '2026-01-01', to: '2027-12-31' });
   });
 });
