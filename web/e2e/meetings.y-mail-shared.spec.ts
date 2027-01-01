@@ -64,7 +64,7 @@ const card = (page: Page, name: CardName) => page.getByRole('region', { name, ex
 const rowOf = (page: Page, name: CardName, address: string) => card(page, name).getByRole('listitem').filter({ hasText: address });
 
 async function openOrganizationMail(page: Page) {
-  await page.goto('/organization?tab=mail');
+  await page.goto('/organization?tab=mail&mail=shared');
   await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(card(page, 'Shared inboxes')).toBeVisible();
 }

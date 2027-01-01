@@ -63,7 +63,7 @@ async function openMail(page: Page) {
 }
 
 async function openOrganizationMail(page: Page) {
-  await page.goto('/organization?tab=mail');
+  await page.goto('/organization?tab=mail&mail=access');
   await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(readCard(page)).toBeVisible();
 }
@@ -176,7 +176,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(thread(asha.page, second.subject)).toHaveAttribute('data-unread', 'true');
 
     // Somebody without mail.access does not get the card.
-    await asha.page.goto('/organization?tab=mail');
+    await asha.page.goto('/organization?tab=mail&mail=access');
     await expect(readCard(asha.page)).toHaveCount(0);
 
     // Lena, who has mail.access, opens Asha's mailbox: person, reason, how long, Open, and the confirm.

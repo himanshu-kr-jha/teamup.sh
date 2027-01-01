@@ -568,7 +568,7 @@
   },
   "src/features/mail/admin/MailTab.tsx": {
     "teamup/no-raw-colour": {
-      "count": 11
+      "count": 1
     }
   },
   "src/features/mail/admin/MailboxesCard.tsx": {

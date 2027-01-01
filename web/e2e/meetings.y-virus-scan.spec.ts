@@ -261,7 +261,7 @@ test.describe('Virus scanning in mail', () => {
     ];
     for (const look of looks) {
       const { page } = await as(MAIL_ADMIN, look.options);
-      await page.goto('/admin?tab=mail');
+      await page.goto('/admin?tab=mail&mail=sending');
       const card = page.getByTestId('virus-scanning');
       // The monitor looks every 30 seconds; the card follows what it saw.
       await expect(async () => {
