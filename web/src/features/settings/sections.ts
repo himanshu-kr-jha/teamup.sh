@@ -102,14 +102,14 @@ export function settingsGroups(may: SettingsAccess): SettingsGroup[] {
       items: [
         ...org(true, 'projects', 'Projects', FolderGit2, 'Projects, their code and who may open them.'),
         ...org(may.members || may.settings || may.leave, 'leave', 'Leave and holidays', CalendarDays, 'Leave types, allowances and the holidays everyone has.'),
-        ...org(may.settings, 'calls', 'Calls', Video, 'Recording and the pictures behind people in calls.'),
+        ...org(may.settings, 'calls', 'Calls', Video, 'Whether calls may be recorded, and for how long recordings are kept.'),
         ...org(may.notes, 'notes', 'Meeting notes', NotebookPen, 'The note taker that writes up calls.'),
       ],
     },
     {
       label: 'Workspace',
       items: [
-        ...org(may.settings, 'appearance', 'Appearance and logo', Image, 'Your organization’s name, logo and colour.'),
+        ...org(may.settings, 'appearance', 'Appearance and logo', Image, 'Your organization’s name, logo and colour, and the pictures behind people in calls.'),
         ...org(may.settings, 'email', 'Email', AtSign, 'The server that sends invitations and notices.'),
         ...org(may.storage, 'storage', 'Storage for everyone', HardDrive, 'How much Drive space people and teams get.'),
         ...org(may.mail, 'mail', 'Mail for everyone', Mail, 'Domains, mailboxes, shared inboxes and access.'),

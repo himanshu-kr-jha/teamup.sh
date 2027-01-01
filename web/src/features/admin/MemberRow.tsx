@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { MoreHorizontal, X } from 'lucide-react';
 import { Badge } from '@teamup/ui/badge';
 import { Button, IconButton } from '@teamup/ui/button';
@@ -100,7 +101,7 @@ export function MemberRow({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
               {actions.map((a) => (
-                <div key={a.key}>
+                <Fragment key={a.key}>
                   {a.destructive && a === last && actions.length > 1 && <DropdownMenuSeparator />}
                   <DropdownMenuItem
                     onSelect={() => onAction(a.key)}
@@ -108,7 +109,7 @@ export function MemberRow({
                   >
                     {a.label}
                   </DropdownMenuItem>
-                </div>
+                </Fragment>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>

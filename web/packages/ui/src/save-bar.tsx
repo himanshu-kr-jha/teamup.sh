@@ -59,7 +59,16 @@ export function SaveBar({ dirty, changed, onSave, onDiscard, blockedReason, savi
         >
           Discard
         </Button>
-        <Button type="button" size="sm" onClick={onSave} busy={saving} disabled={!!blockedReason} title={blockedReason}>
+        <Button
+          type="button"
+          size="sm"
+          onClick={onSave}
+          busy={saving}
+          disabled={!!blockedReason}
+          title={blockedReason || undefined}
+          // The bar is dark on light (and light on dark), so held back it is drawn from the bar's own colours.
+          className="disabled:bg-background/15 disabled:text-background/80 dark:disabled:bg-background/15 dark:disabled:text-background/80"
+        >
           Save changes
         </Button>
       </div>
