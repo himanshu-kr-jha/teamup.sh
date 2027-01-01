@@ -10,6 +10,7 @@ import {
   mailUsageLine,
   mxSentence,
   turnOnLabel,
+  unsavedLine,
 } from './settings';
 
 // TeamUp Mail stage 2, a person's mail settings and the Mailboxes card's words
@@ -124,5 +125,13 @@ describe('the other words', () => {
     expect(localPartOf('asha.patel@Example.com')).toBe('asha.patel');
     expect(domainOf('asha.patel@Example.com')).toBe('example.com');
     expect(domainOf('nobody')).toBe('');
+  });
+});
+
+describe('the save bar', () => {
+  it('names what is not saved yet, one part or two', () => {
+    expect(unsavedLine(['Signature'])).toBe('Changes to Signature are not saved yet.');
+    expect(unsavedLine(['Signature', 'Automatic reply'])).toBe('Changes to Signature and Automatic reply are not saved yet.');
+    expect(unsavedLine([])).toBe('');
   });
 });

@@ -94,7 +94,8 @@ test.describe('TeamUp Mail stage 10: download my mail', () => {
     const { page } = await as(ASHA);
     await openSettingsMail(page);
     await expect(card(page)).toHaveCount(0);
-    await expect(section(page).getByRole('heading', { name: 'Download my mail' })).toBeVisible();
+    // The section's title is the settings section's heading, with the download under it.
+    await expect(page.getByRole('region', { name: 'Download my mail' }).getByTestId('mail-export-section')).toBeVisible();
     await shot(page, 'laptop-light-ask');
 
     await section(page).getByRole('button', { name: 'Prepare download' }).click();

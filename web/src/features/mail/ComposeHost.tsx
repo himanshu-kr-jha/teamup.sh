@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, HardDrive, LinkHorizontal, LoaderCircle, Maximize2, Minimize2, Minus, Paperclip, Send, ShieldAlert, Trash, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Check, HardDrive, LinkHorizontal, LoaderCircle, Maximize2, Minimize2, Minus, Paperclip, Send, ShieldAlert, Trash, X } from 'lucide-react';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { cn } from '@/shared/utils/cn';
@@ -335,7 +335,7 @@ function FileChip({
       <li
         data-testid={testid}
         data-refused="true"
-        className="flex w-full min-w-0 items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 py-1.5 pl-2 pr-1 text-sm"
+        className="flex w-full min-w-0 items-start gap-2 rounded-lg border border-destructive/25 bg-destructive-subtle py-1.5 pl-2 pr-1 text-small"
       >
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <p role="alert" className="min-w-0 flex-1 break-words text-destructive">
@@ -349,34 +349,24 @@ function FileChip({
           </Button>
         )}
         {onRemove && (
-          <button
-            type="button"
-            aria-label={`Remove ${name}`}
-            onClick={onRemove}
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          <IconButton label={`Remove ${name}`} size="sm" onClick={onRemove} className="size-6 text-muted-foreground [&_svg]:size-3.5">
+            <X aria-hidden="true" />
+          </IconButton>
         )}
       </li>
     );
   }
   return (
-    <li data-testid={testid} className="relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-md border border-border bg-muted/50 py-1 pl-2 pr-1 text-sm">
+    <li data-testid={testid} className="relative flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-lg border border-border bg-card py-1.5 pl-2.5 pr-1 text-small shadow-raised">
       <span className="shrink-0 text-muted-foreground">{icon}</span>
       <span className="min-w-0 truncate" title={name}>
         {name}
       </span>
       {size !== undefined && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(size)}</span>}
       {onRemove ? (
-        <button
-          type="button"
-          aria-label={`Remove ${name}`}
-          onClick={onRemove}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <IconButton label={`Remove ${name}`} size="sm" onClick={onRemove} className="size-6 text-muted-foreground [&_svg]:size-3.5">
+          <X aria-hidden="true" />
+        </IconButton>
       ) : (
         <span className="w-1" aria-hidden="true" />
       )}
@@ -427,7 +417,7 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
         <div
           key={t.id}
           data-testid="attachment-too-big"
-          className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          className="space-y-2 rounded-lg border border-warning/25 bg-warning-subtle p-3 text-small text-warning-subtle-foreground"
           role="group"
           aria-label={`${t.name} is too big to attach`}
         >
@@ -455,18 +445,11 @@ function Attachments({ w, actions }: { w: ComposeWin; actions: ReturnType<typeof
 }
 
 /** A tool button of the footer, with a name for a screen reader and a tooltip. */
-function FooterButton({ label, onClick, children, disabled }: { label: string; onClick: () => void; children: ReactNode; disabled?: boolean }) {
+function FooterButton({ label, onClick, children, disabled, danger }: { label: string; onClick: () => void; children: ReactNode; disabled?: boolean; danger?: boolean }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50 lg:h-8 lg:w-8"
-    >
+    <IconButton label={label} disabled={disabled} onClick={onClick} className={cn('size-10 text-muted-foreground lg:size-8', danger && 'text-destructive hover:text-destructive')}>
       {children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -479,7 +462,7 @@ function SavedMark({ w }: { w: ComposeWin }) {
   // move while a save starts or ends, or a click begun on Attach (whose
   // pointer-down ends the body's focus, which saves) lands beside it.
   return (
-    <span aria-live="polite" className="inline-flex w-[3.75rem] shrink-0 items-center justify-end text-xs text-muted-foreground">
+    <span aria-live="polite" className="inline-flex w-16 shrink-0 items-center justify-end text-caption text-success">
       {state === 'saved' && (
         <span data-testid="draft-saved" className="inline-flex items-center gap-1">
           <Check className="h-3 w-3" aria-hidden="true" />
@@ -602,7 +585,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     <>
       {(addresses.length > 1 || gone || inShared) && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-2 border-b border-border px-3 py-1">
-          <label htmlFor={`from-${key}`} className="w-8 shrink-0 text-sm text-muted-foreground">
+          <label htmlFor={`from-${key}`} className="w-10 shrink-0 text-small text-muted-foreground">
             From
           </label>
           <select
@@ -610,7 +593,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
             aria-label="From"
             value={w.from || main}
             onChange={(e) => chooseFrom(e.target.value)}
-            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent px-1 pr-7 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="h-9 min-w-0 flex-1 truncate rounded-md bg-transparent px-1 pr-7 text-body outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {/* An address the person can no longer send as stays visible, so it is clear why saving is refused. */}
             {gone && (
@@ -635,13 +618,9 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         autoFocus={w.to.length === 0}
         trailing={
           !w.showCc ? (
-            <button
-              type="button"
-              onClick={() => patch(key, { showCc: true })}
-              className="mt-0.5 shrink-0 rounded px-2 py-1 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
+            <Button variant="ghost" size="sm" onClick={() => patch(key, { showCc: true })} className="mt-0.5 shrink-0 px-2 text-muted-foreground">
               Cc/Bcc
-            </button>
+            </Button>
           ) : undefined
         }
       />
@@ -659,7 +638,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           value={w.subject}
           maxLength={998}
           onChange={(e) => edit(key, { subject: e.target.value })}
-          className="h-8 min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:font-normal placeholder:text-muted-foreground"
+          className="h-9 min-w-0 flex-1 bg-transparent text-body font-medium outline-none placeholder:font-medium placeholder:text-muted-foreground"
         />
       </div>
     </>
@@ -669,12 +648,12 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     <div className="max-h-[12rem] shrink-0 overflow-y-auto border-t border-border pt-2 empty:hidden">
       <Attachments w={w} actions={actions} />
       {warning && (
-        <p role="status" data-testid="outside-warning" className="mx-3 mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+        <p role="status" data-testid="outside-warning" className="mx-3 mb-2 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-small text-warning-subtle-foreground">
           {warning}
         </p>
       )}
       {problem && (
-        <p role="alert" data-testid="compose-error" className="mx-3 mb-2 break-words rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p role="alert" data-testid="compose-error" className="mx-3 mb-2 break-words rounded-lg border border-destructive/25 bg-destructive-subtle px-3 py-2 text-small text-destructive-subtle-foreground">
           {problem}
         </p>
       )}
@@ -742,13 +721,19 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
     </>
   );
   const discardButton = (
-    <FooterButton label="Discard" disabled={sending} onClick={() => setAsking(true)}>
+    <FooterButton label="Discard" danger disabled={sending} onClick={() => setAsking(true)}>
       <Trash className="h-4 w-4" aria-hidden="true" />
     </FooterButton>
   );
   const sendButton = (
-    <Button type="button" size="sm" className="h-9 shrink-0 gap-2 px-4 lg:h-8 lg:px-3" disabled={w.sending || w.attachments.some((a) => a.uploading)} onClick={send}>
-      {w.sending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+    <Button
+      type="button"
+      className="h-10 shrink-0 gap-2 rounded-full px-4 lg:h-9 lg:rounded-md"
+      disabled={w.attachments.some((a) => a.uploading)}
+      busy={w.sending}
+      onClick={send}
+    >
+      <Send aria-hidden="true" />
       Send
     </Button>
   );
@@ -822,17 +807,10 @@ function PageFrame({
       className="fixed inset-0 z-50 flex flex-col bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]"
     >
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2">
-        <button
-          type="button"
-          aria-label="Close"
-          title="Close, keeping the draft"
-          onClick={onClose}
-          disabled={locked}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-        </button>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{title}</h1>
+        <IconButton label="Close" title="Close, keeping the draft" onClick={onClose} disabled={locked} className="size-10 text-muted-foreground [&_svg]:size-5">
+          <X aria-hidden="true" />
+        </IconButton>
+        <h1 className="min-w-0 flex-1 truncate text-large font-semibold">{title}</h1>
         {saved}
         {send}
       </header>
@@ -869,7 +847,7 @@ function PanelFrame({
       data-nonmodal="true"
       data-state={shown}
       className={cn(
-        'pointer-events-auto flex flex-col overflow-hidden rounded-t-xl border border-b-0 border-border bg-card shadow-2xl',
+        'pointer-events-auto flex flex-col overflow-hidden rounded-t-xl border border-b-0 border-border bg-card shadow-dialog',
         min
           ? 'h-10 w-64'
           : shown === 'expanded'
@@ -877,42 +855,28 @@ function PanelFrame({
             : 'max-h-[calc(100dvh-5rem)] min-h-[min(34rem,calc(100dvh-5rem))] w-[30rem]'
       )}
     >
-      <header className="flex h-10 shrink-0 items-center gap-1 bg-muted/70 pl-3 pr-1">
-        <h2 className="min-w-0 flex-1 text-sm font-semibold">
-          <button type="button" tabIndex={min ? 0 : -1} onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })} className="block w-full truncate text-left">
-            {min && subject ? subject : title}
-          </button>
-        </h2>
-        <button
-          type="button"
-          aria-label={w.minimized ? 'Restore' : 'Minimize'}
-          title={w.minimized ? 'Restore' : 'Minimize'}
-          onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}
-          className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <Minus className="h-4 w-4" aria-hidden="true" />
-        </button>
-        {!min && (
-          <button
-            type="button"
-            aria-label={w.expanded ? 'Shrink' : 'Expand'}
-            title={w.expanded ? 'Shrink' : 'Expand'}
-            onClick={() => patch(w.key, { expanded: !w.expanded })}
-            className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+      <header className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border pl-1 pr-1">
+        <h2 className="min-w-0 flex-1 text-small font-semibold">
+          <Button
+            variant="ghost"
+            tabIndex={min ? 0 : -1}
+            onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}
+            className="h-9 w-full min-w-0 justify-start px-2 font-semibold"
           >
-            {w.expanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
-          </button>
+            <span className="truncate">{min && subject ? subject : title}</span>
+          </Button>
+        </h2>
+        <IconButton label={w.minimized ? 'Restore' : 'Minimize'} size="sm" className="text-muted-foreground" onClick={() => patch(w.key, { minimized: !w.minimized, expanded: false })}>
+          <Minus aria-hidden="true" />
+        </IconButton>
+        {!min && (
+          <IconButton label={w.expanded ? 'Shrink' : 'Expand'} size="sm" className="text-muted-foreground" onClick={() => patch(w.key, { expanded: !w.expanded })}>
+            {w.expanded ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          </IconButton>
         )}
-        <button
-          type="button"
-          aria-label="Close"
-          title="Close, keeping the draft"
-          onClick={onClose}
-          disabled={locked}
-          className="flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <IconButton label="Close" title="Close, keeping the draft" size="sm" className="text-muted-foreground" onClick={onClose} disabled={locked}>
+          <X aria-hidden="true" />
+        </IconButton>
       </header>
       {/* A minimized message keeps its fields, so nothing typed is lost. */}
       <div className={cn('flex min-h-0 flex-1 flex-col', min && 'hidden')}>{children}</div>
@@ -938,7 +902,7 @@ function SentToast() {
     <div
       role="status"
       data-testid="mail-sent"
-      className="fixed bottom-20 left-1/2 z-[70] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm shadow-lg lg:bottom-6"
+      className="fixed bottom-20 left-1/2 z-[70] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-small shadow-menu lg:bottom-6"
     >
       <Check className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span>Sent.</span>

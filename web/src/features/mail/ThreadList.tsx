@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, LoaderCircle, Paperclip, RefreshCw } from 'lucide-react';
+import { Archive, CloudOff, Inbox, LoaderCircle, Paperclip, RefreshCw, SearchX } from 'lucide-react';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { Skeleton, useDelayedFlag } from '@teamup/ui/skeleton';
 import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import {
@@ -75,9 +77,9 @@ function SwipeRow({ onArchive, enabled, children }: { onArchive: () => void; ena
   return (
     <div ref={box} className="relative overflow-hidden">
       {dx < 0 && (
-        <div className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-primary px-6 text-primary-foreground" aria-hidden="true">
+        <div className="absolute inset-y-0 right-0 flex w-full items-center justify-end bg-success px-6 text-success-foreground" aria-hidden="true">
           <Archive className="mr-2 h-5 w-5" />
-          <span className="text-sm font-medium">Archive</span>
+          <span className="text-small font-semibold">Archive</span>
         </div>
       )}
       <div
@@ -152,30 +154,30 @@ function Row({
               : undefined
           }
           className={cn(
-            'relative flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none',
-            open && 'bg-accent',
+            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
+            open && 'bg-primary-subtle/60 shadow-[inset_3px_0_0_hsl(var(--primary))] hover:bg-primary-subtle/60',
             cursor && !open && 'bg-accent/50 shadow-[inset_3px_0_0_hsl(var(--primary))]'
           )}
         >
-          <span className="mt-1.5 flex h-2.5 w-2.5 shrink-0 items-start" aria-hidden={!dot.shown}>
-            {dot.shown && <span className="h-2.5 w-2.5 rounded-full bg-primary" data-testid="mail-unread-dot" />}
+          <span className="mt-3.5 flex h-2 w-2 shrink-0 items-start" aria-hidden={!dot.shown}>
+            {dot.shown && <span className="h-2 w-2 rounded-full bg-primary" data-testid="mail-unread-dot" />}
           </span>
           {dot.shown && <span className="sr-only">{dot.spoken}. </span>}
-          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-9 w-9" />
+          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-10 w-10" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className={cn('min-w-0 flex-1 truncate text-sm', item.unread ? 'font-semibold text-foreground' : 'text-foreground/90')}>
+              <span className={cn('min-w-0 flex-1 truncate text-body', item.unread ? 'font-semibold text-foreground' : 'font-medium text-foreground')}>
                 {senderLine(item.from, item.count)}
               </span>
-              <span className={cn('shrink-0 text-xs tabular-nums', item.unread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+              <span className={cn('shrink-0 text-caption tabular-nums', item.unread ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
                 {rowTime(item.receivedAt)}
               </span>
             </span>
-            <span className={cn('block truncate text-sm', item.unread ? 'font-medium text-foreground' : 'text-foreground/80')}>
+            <span className={cn('block truncate text-small', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>
               {subjectLine(item.subject)}
             </span>
             <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.snippet}</span>
+              <span className="min-w-0 flex-1 truncate text-small text-muted-foreground">{item.snippet}</span>
               {item.hasAttachments && (
                 <>
                   <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -193,15 +195,25 @@ function Row({
 /** A grey stand-in for a row while the first page is on its way. */
 function RowSkeleton() {
   return (
-    <li className="flex gap-2.5 border-b border-border px-3 py-3" aria-hidden="true">
-      <span className="mt-1.5 h-2.5 w-2.5 shrink-0" />
-      <span className="mt-0.5 h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+    <li className="flex gap-3 border-b border-border py-3 pl-2 pr-3" aria-hidden="true">
+      <span className="h-2 w-2 shrink-0" />
+      <Skeleton className="mt-0.5 h-10 w-10 shrink-0 rounded-full" />
       <span className="min-w-0 flex-1 space-y-2">
-        <span className="block h-3.5 w-2/5 animate-pulse rounded bg-muted" />
-        <span className="block h-3.5 w-4/5 animate-pulse rounded bg-muted" />
-        <span className="block h-3 w-3/5 animate-pulse rounded bg-muted" />
+        <Skeleton className="h-3.5 w-2/5" />
+        <Skeleton className="h-3.5 w-4/5" />
+        <Skeleton className="h-3 w-3/5" />
       </span>
     </li>
+  );
+}
+
+/** The first page on its way: nothing for a short wait, rows in the list's shape after 300 ms. */
+function LoadingRows() {
+  const shown = useDelayedFlag(true);
+  return (
+    <ul aria-label="Conversations" aria-busy="true" className="min-h-0 flex-1 overflow-hidden">
+      {shown && Array.from({ length: 8 }, (_, i) => <RowSkeleton key={i} />)}
+    </ul>
   );
 }
 
@@ -242,30 +254,26 @@ export function ThreadList({
   /** False in a mailbox opened for reading: rows are not swiped away. */
   tidy?: boolean;
 }) {
-  if (loading && items.length === 0) {
-    return (
-      <ul aria-label="Conversations" aria-busy="true" className="min-h-0 flex-1 overflow-hidden">
-        {Array.from({ length: 8 }, (_, i) => (
-          <RowSkeleton key={i} />
-        ))}
-      </ul>
-    );
-  }
+  if (loading && items.length === 0) return <LoadingRows />;
   if (error && items.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" role="alert" data-testid="mail-error">
-        <p className="max-w-xs text-sm text-muted-foreground">{mailError(error, 'Could not load your mail.')}</p>
+        <CloudOff className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+        <p className="max-w-xs text-small text-muted-foreground">{mailError(error, 'Could not load your mail.')}</p>
         <Button size="sm" variant="outline" onClick={onRetry}>
-          <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+          <RefreshCw aria-hidden="true" />
           Try again
         </Button>
       </div>
     );
   }
   if (items.length === 0) {
+    const searching = !!q.trim();
     return (
-      <div className="flex flex-1 items-center justify-center p-8 text-center" data-testid="mail-empty">
-        <p className="max-w-xs text-sm text-muted-foreground">{emptyWords(folder, !!q.trim())}</p>
+      <div className="flex flex-1 items-center justify-center" data-testid="mail-empty">
+        <EmptyState icon={searching ? <SearchX /> : <Inbox />} title={searching ? 'No results' : 'Nothing here'} className="py-10">
+          {emptyWords(folder, searching)}
+        </EmptyState>
       </div>
     );
   }

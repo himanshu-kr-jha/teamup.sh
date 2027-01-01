@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileArchive, LoaderCircle, Upload } from 'lucide-react';
+import { SettingsSection } from './SettingsSection';
 import { Button } from '@teamup/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
 import { useToast } from '@teamup/ui/use-toast';
@@ -58,15 +58,12 @@ export function ImportCard({ me }: { me: MailMeOn }) {
   const list = imports.data ?? [];
 
   return (
-    <Card data-testid="mail-import-card">
-      <CardHeader>
-        <CardTitle>Bring my old mail</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Copy the mail you already have into this mailbox. It keeps running on the server, so you can close this page.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Where your old mail is">
+    <SettingsSection
+      title="Bring my old mail"
+      description="Copy mail from Gmail, another mail service over IMAP, or a file. It keeps running on the server, so you can close this page."
+      testId="mail-import-card"
+    >
+        <div className="grid gap-2 lg:grid-cols-3" role="group" aria-label="Where your old mail is">
           <Tile active={way === 'gmail'} onClick={() => setWay(way === 'gmail' ? null : 'gmail')}>
             Gmail or Google Workspace
           </Tile>
@@ -86,24 +83,20 @@ export function ImportCard({ me }: { me: MailMeOn }) {
             ))}
           </ul>
         )}
-      </CardContent>
-    </Card>
+    </SettingsSection>
   );
 }
 
 function Tile({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="outline"
       onClick={onClick}
       aria-pressed={active}
-      className={cn(
-        'rounded-md border px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-accent',
-        active ? 'border-primary bg-accent' : 'border-input',
-      )}
+      className={cn('h-auto min-h-12 justify-start whitespace-normal px-4 py-3 text-left', active && 'border-primary bg-primary-subtle text-primary-subtle-foreground')}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -194,7 +187,7 @@ function StartForm({ way, mailboxId, onStarted }: { way: 'gmail' | 'imap'; mailb
               </Button>
             ))}
           </div>
-          {chosen?.note && <p className="text-sm text-amber-700 dark:text-amber-300">{chosen.note}</p>}
+          {chosen?.note && <p className="text-small text-warning-subtle-foreground">{chosen.note}</p>}
         </div>
       )}
       <Field id={ids.address} label="Old address">
@@ -431,7 +424,7 @@ function EstimateLine({ estimate, line }: { estimate: MailImport; line?: string 
         {room && ` ${room.line}`}
       </p>
       {room?.over && (
-        <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+        <p role="status" className="text-small text-warning-subtle-foreground">
           That is more than the room left, so the copy stops when the mailbox is full; Resume carries on once there is
           room.
           {can(user, PERMS.storage) && (
@@ -470,8 +463,8 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
 }
 
 const TONE = {
-  good: 'text-green-700 dark:text-green-400',
-  warn: 'text-amber-700 dark:text-amber-400',
+  good: 'text-success',
+  warn: 'text-warning',
   bad: 'text-destructive',
   busy: 'text-foreground',
   idle: 'text-muted-foreground',

@@ -137,3 +137,10 @@ export const SIGNATURE_MAX = 1000;
 export function signatureProblem(text: string): string {
   return [...text].length > SIGNATURE_MAX ? `Keep the signature to ${SIGNATURE_MAX} characters.` : '';
 }
+
+/** The save bar's line: which parts of Settings, Mail hold changes not saved yet. */
+export function unsavedLine(parts: string[]): string {
+  if (parts.length === 0) return '';
+  const named = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return `Changes to ${named} are not saved yet.`;
+}

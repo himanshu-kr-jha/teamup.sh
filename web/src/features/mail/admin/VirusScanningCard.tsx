@@ -43,14 +43,14 @@ export function VirusScanningCard() {
           <div data-testid="virus-scanning" data-state={v.state} className="space-y-5">
             <div className="flex min-w-0 items-start gap-2">
               {working ? (
-                <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
               ) : (
                 <CircleX className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
               )}
               <div className="min-w-0 flex-1 space-y-1 text-sm">
                 <p
                   data-testid="virus-scanning-state"
-                  className={cn('font-medium', working ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive')}
+                  className={cn('font-medium', working ? 'text-success' : 'text-destructive')}
                 >
                   {stateWords(v)}
                 </p>

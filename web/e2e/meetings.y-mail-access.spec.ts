@@ -59,11 +59,22 @@ const readCard = (page: Page) => page.getByRole('region', { name: 'Read a mailbo
 
 async function openMail(page: Page) {
   await page.goto('/mail');
-  await expect(folders(page)).toBeVisible();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
+}
+
+/** On a phone: opens the folder picker under the title and taps a mailbox's chip. */
+async function pickPhoneBox(page: Page, name: RegExp) {
+  await page.getByTestId('phone-folders').click();
+  const chip = page.getByRole('group', { name: 'Mailboxes', exact: true }).getByRole('link', { name });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
+  // Picking closes the picker; wait until it has faded, so a screenshot shows the mailbox.
+  await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
 }
 
 async function openOrganizationMail(page: Page) {
-  await page.goto('/organization?tab=mail');
+  await page.goto('/organization?tab=mail&mail=access');
   await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(readCard(page)).toBeVisible();
 }
@@ -176,7 +187,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(thread(asha.page, second.subject)).toHaveAttribute('data-unread', 'true');
 
     // Somebody without mail.access does not get the card.
-    await asha.page.goto('/organization?tab=mail');
+    await asha.page.goto('/organization?tab=mail&mail=access');
     await expect(readCard(asha.page)).toHaveCount(0);
 
     // Lena, who has mail.access, opens Asha's mailbox: person, reason, how long, Open, and the confirm.
@@ -201,7 +212,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(conversation(lena.page)).toContainText(first.subject);
     await expect(messageFrame(lena.page, 'Priya Outside').getByText(`The disputed clause is 9.2, ${first.word}.`)).toBeVisible();
     await expect(band(lena.page)).toBeVisible();
-    for (const name of ['Compose', 'Reply', 'Reply all', 'Forward', 'Send', 'Archive', 'Delete', 'Mark handled']) {
+    for (const name of ['New email', 'Reply', 'Reply all', 'Forward', 'Send', 'Archive', 'Delete', 'Mark handled']) {
       await expect(lena.page.getByRole('button', { name, exact: true }), `"${name}" is not offered while reading somebody's mail`).toHaveCount(0);
     }
     await shot(lena.page, 'laptop-light-conversation');
@@ -239,10 +250,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as(LENA, { phone: 'android', width: 360, height: 800, theme });
       await openMail(phone.page);
-      const picker = phone.page.getByRole('combobox', { name: 'Mailbox', exact: true });
-      const asAsha = picker.locator('option', { hasText: `${ASHA.name} (read-only)` });
-      await expect(asAsha).toHaveCount(1, { timeout: 30_000 });
-      await picker.selectOption((await asAsha.getAttribute('value'))!);
+      await pickPhoneBox(phone.page, new RegExp(`^${ASHA.name}`));
       await expect(band(phone.page)).toHaveText(bandText(ASHA.name));
       await expect(thread(phone.page, first.subject)).toBeVisible({ timeout: 45_000 });
       expect((await layoutProblems(phone.page, { phone: true })).problems).toEqual([]);
@@ -338,10 +346,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as(MONA, { phone: 'android', width: 360, height: 800, theme });
       await openMail(phone.page);
-      const picker = phone.page.getByRole('combobox', { name: 'Mailbox', exact: true });
-      const left = picker.locator('option', { hasText: `${LEO.name} (left)` });
-      await expect(left).toHaveCount(1, { timeout: 30_000 });
-      await picker.selectOption((await left.getAttribute('value'))!);
+      await pickPhoneBox(phone.page, new RegExp(`^${LEO.name}`));
       await expect(thread(phone.page, old.subject)).toBeVisible({ timeout: 45_000 });
       expect((await layoutProblems(phone.page, { phone: true })).problems).toEqual([]);
       await shot(phone.page, `phone-${theme}-left`);

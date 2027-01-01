@@ -4,6 +4,7 @@ import {
   countsAsBusy,
   guestResponseWord,
   inviteOrganizerTime,
+  inviteDayTile,
   inviteTime,
   inviteStateWord,
   normalizeInviteState,
@@ -105,5 +106,15 @@ describe('organizerLabel', () => {
     expect(organizerLabel({ name: 'Ravi Kumar', address: 'r@x.test' })).toBe('Ravi Kumar (r@x.test)');
     expect(organizerLabel({ address: 'r@x.test' })).toBe('r@x.test');
     expect(organizerLabel('r@x.test')).toBe('r@x.test');
+  });
+});
+
+describe('inviteDayTile', () => {
+  it("is the first day in the viewer's zone: month, day and weekday", () => {
+    expect(inviteDayTile(invite(), 'Asia/Kolkata')).toEqual({ month: 'Jan', day: '5', weekday: 'Tue' });
+    expect(inviteDayTile(invite({ start: '2027-01-05T22:00:00Z', end: '2027-01-05T23:00:00Z' }), 'Asia/Kolkata')).toEqual({ month: 'Jan', day: '6', weekday: 'Wed' });
+  });
+  it('takes an all-day event by its date, whatever the zone', () => {
+    expect(inviteDayTile(invite({ allDay: true, start: '2027-01-02', end: '2027-01-03' }), 'America/Los_Angeles')).toEqual({ month: 'Jan', day: '2', weekday: 'Sat' });
   });
 });

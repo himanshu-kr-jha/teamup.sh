@@ -186,6 +186,8 @@ test.describe('TeamUp Mail stage 10: bring my old mail from a file', () => {
     await page.goto('/mail');
     const others = page.getByTestId('other-folders');
     await expect(others).toBeVisible({ timeout: 30_000 });
+    // Closed at first: the six folders come first.
+    await others.getByRole('button', { name: /^Other folders/ }).click();
     for (const name of ['Imported from Gmail', 'Imported from Gmail/Work', 'Imported from Gmail/Work/2024']) {
       await expect(others.getByRole('link', { name: new RegExp(`^${name.replace(/\//g, '\\/')}(\\s|$)`) })).toBeVisible();
     }

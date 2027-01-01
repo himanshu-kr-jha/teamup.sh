@@ -38,9 +38,16 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `test-results
 const domainCard = (page: Page) => page.locator(`[data-testid="mail-domain"][data-domain="${DOMAIN}"]`);
 const check = (page: Page, record: string) => domainCard(page).locator(`[data-testid="mail-check"][data-record="${record}"]`);
 
-async function openMail(page: Page) {
-  await page.goto('/organization?tab=mail');
+/** Organization, Mail, on one of its sub-pages (Domains unless named). */
+async function openMail(page: Page, sub: 'domains' | 'sending' = 'domains') {
+  await page.goto(`/organization?tab=mail&mail=${sub}`);
   await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+}
+
+/** Moves to another of Organization, Mail's sub-pages without leaving the page. */
+async function toSubPage(page: Page, name: 'Domains' | 'Sending and limits') {
+  await page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name }).click();
+  await expect(page.getByRole('tablist', { name: 'Mail sections' }).getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
 }
 
 interface Domain {
@@ -139,11 +146,13 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
 
   test('MD-21: adding a domain shows its TXT record; once DNS has it, Check now proves it and the checks appear', async ({ as }) => {
     const { page } = await as(MIA);
-    await openMail(page);
-    for (const heading of ['Domains', 'Sending', 'Limits']) {
+    await openMail(page, 'sending');
+    for (const heading of ['Sending and limits', 'Sending', 'Limits']) {
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     }
-    await page.getByRole('button', { name: 'Add domain' }).click();
+    await toSubPage(page, 'Domains');
+    await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Add a mail domain' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add a mail domain' });
     await dialog.getByRole('textbox', { name: 'Domain' }).fill(DOMAIN.toUpperCase() + '.');
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
@@ -226,7 +235,7 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
 
   test('MD-24: Test sending says open; the relay saves and its test message lands in Mailpit', async ({ as }) => {
     const { page } = await as(MIA);
-    await openMail(page);
+    await openMail(page, 'sending');
     await page.getByRole('button', { name: 'Test sending' }).click();
     await expect(page.getByTestId('port25-result')).toHaveAttribute('data-state', 'open');
     await expect(page.getByTestId('port25-result')).toContainText(PORT25_OPEN);
@@ -263,7 +272,7 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     // Back to no relay: sending works because port 25 tested open.
     await mia.put('/mail/admin/relay', { kind: 'none' });
     const { page } = await as(MIA);
-    await openMail(page);
+    await openMail(page, 'sending');
     const label = `Send TeamUp's own messages from noreply@${DOMAIN}`;
     const sw = page.getByRole('switch', { name: label });
     await expect(sw).toBeDisabled();
@@ -272,11 +281,13 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     await expect(page.getByTestId('noreply-needs')).toContainText('DKIM');
 
     await publishAll(mia);
+    await toSubPage(page, 'Domains');
     await page.waitForTimeout(10_500);
     await domainCard(page).getByRole('button', { name: 'Check again' }).click();
     for (const record of ['verify', 'host', 'spf', 'dkim', 'dmarc']) {
       await expect(check(page, record)).toHaveAttribute('data-state', 'ok');
     }
+    await toSubPage(page, 'Sending and limits');
     await expect(page.getByTestId('noreply-needs')).toHaveCount(0);
     await expect(sw).toBeEnabled();
     await sw.click();

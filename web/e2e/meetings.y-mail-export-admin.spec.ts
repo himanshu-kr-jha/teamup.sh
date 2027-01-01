@@ -68,7 +68,7 @@ test.describe('TeamUp Mail stage 10f: export mailboxes', () => {
   test('IE-30: a holder of mail.access exports Quentin\'s mailbox with a reason and finds it in the log; mail.manage alone does not see the card', async ({ as }) => {
     test.setTimeout(180_000);
     const lena = await as(LENA);
-    await lena.page.goto('/organization?tab=mail');
+    await lena.page.goto('/organization?tab=mail&mail=export');
     const card = exportCard(lena.page);
     await expect(card).toBeVisible();
 
@@ -100,7 +100,7 @@ test.describe('TeamUp Mail stage 10f: export mailboxes', () => {
 
     // A member with only mail.manage does not see the card, and the server refuses the request too.
     const manu = await as(MANU);
-    await manu.page.goto('/organization?tab=mail');
+    await manu.page.goto('/organization?tab=mail&mail=export');
     await expect(manu.page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(exportCard(manu.page)).toHaveCount(0);
     const manuApi = await apiAs(MANU);

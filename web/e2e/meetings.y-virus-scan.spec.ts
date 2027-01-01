@@ -81,8 +81,9 @@ const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message', 
 
 async function compose(page: Page, where: 'panel' | 'page') {
   await page.goto('/mail');
-  await expect(page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
-  await page.getByRole('button', { name: 'Compose', exact: true }).click();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
+  await page.getByRole('button', { name: 'New email', exact: true }).click();
   if (where === 'panel') await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible();
   else await expect(page.getByRole('heading', { level: 1, name: 'New message' })).toBeVisible();
 }
@@ -261,7 +262,7 @@ test.describe('Virus scanning in mail', () => {
     ];
     for (const look of looks) {
       const { page } = await as(MAIL_ADMIN, look.options);
-      await page.goto('/admin?tab=mail');
+      await page.goto('/admin?tab=mail&mail=sending');
       const card = page.getByTestId('virus-scanning');
       // The monitor looks every 30 seconds; the card follows what it saw.
       await expect(async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ChangeEvent, type InputHTMLAttributes } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { TriangleExclamationPoint, Globe, LoaderCircle, Plus, Send, SlidersHorizontal, Trash } from 'lucide-react';
+import { Globe, LoaderCircle, Plus, Send, SlidersHorizontal, Trash } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -14,6 +14,11 @@ import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { MAIL_DOMAINS_KEY, MAIL_SETTINGS_KEY, mailAdminApi, type MailDomain, type MailSettings, type RelayKind } from './api';
 import { PERMS, can } from '@/shared/permissions';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { Badge } from '@teamup/ui/badge';
+import { Banner } from '@teamup/ui/banner';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { MailPages } from './MailPages';
 import { AccessCard } from './AccessCard';
 import { ExportCard } from './ExportCard';
 import { BimiCard } from './BimiCard';
@@ -48,9 +53,13 @@ export function MailTab() {
   // Somebody who may read mailboxes but not manage mail sees only that card, which needs no settings.
   if (!can(user, PERMS.mail)) {
     return (
-      <div className="mx-auto w-full max-w-3xl space-y-6">
-        <AccessCard />
-        <ExportCard />
+      <div className="mx-auto w-full max-w-4xl">
+        <MailPages
+          pages={[
+            { key: 'access', content: <AccessCard /> },
+            { key: 'export', content: <ExportCard /> },
+          ]}
+        />
       </div>
     );
   }
@@ -97,34 +106,54 @@ function ManageMail({ mayRead }: { mayRead: boolean }) {
   }
   const s = settings.data;
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6">
+    <div className="mx-auto w-full max-w-4xl space-y-4">
       {s.engine.state === 'down' && (
-        <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-          <span>
+        <Banner tone="warning">
+          <span role="status">
             The mail server is not answering.{' '}
             {s.engine.pendingChanges === 1
               ? 'One change is waiting for it and goes through when it is back.'
               : `${s.engine.pendingChanges} changes are waiting for it and go through when it is back.`}
           </span>
-        </div>
+        </Banner>
       )}
-      <DomainsCard />
-      <MailboxesCard settings={s} />
-      {s.mailboxesOn && (
-        <>
-          <SharedInboxesCard />
-          <AliasesCard />
-          <TeamAddressesCard />
-          <ImportOrgCard />
-        </>
-      )}
-      {s.mailboxesOn && mayRead && <AccessCard />}
-      {s.mailboxesOn && mayRead && <ExportCard />}
-      <SendingCard settings={s} />
-      <BimiCard />
-      <LimitsCard settings={s} />
-      <VirusScanningCard />
+      <MailPages
+        pages={[
+          { key: 'domains', content: <DomainsCard /> },
+          {
+            key: 'mailboxes',
+            content: (
+              <>
+                <MailboxesCard settings={s} />
+                {s.mailboxesOn && <ImportOrgCard />}
+              </>
+            ),
+          },
+          s.mailboxesOn && {
+            key: 'shared',
+            content: (
+              <>
+                <SharedInboxesCard />
+                <AliasesCard />
+                <TeamAddressesCard />
+              </>
+            ),
+          },
+          s.mailboxesOn && mayRead && { key: 'access', content: <AccessCard /> },
+          {
+            key: 'sending',
+            content: (
+              <>
+                <SendingCard settings={s} />
+                <BimiCard />
+                <LimitsCard settings={s} />
+                <VirusScanningCard />
+              </>
+            ),
+          },
+          s.mailboxesOn && mayRead && { key: 'export', content: <ExportCard /> },
+        ]}
+      />
     </div>
   );
 }
@@ -138,34 +167,35 @@ function useRefresh() {
 
 // ── Domains ────────────────────────────────────────────────────────────────
 
+/** The Domains sub-page: each domain as a card of its own, and the way to add one. Its heading is the page's. */
 function DomainsCard() {
   const domains = useQuery({ queryKey: DOMAINS, queryFn: async () => (await mailAdminApi.domains()).data.domains });
   const [adding, setAdding] = useState(false);
   return (
-    <Card>
-      <CardHeader className="space-y-3 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-xl">
-            <Globe className="h-5 w-5" aria-hidden="true" />
-            Domains
-          </CardTitle>
-          <Button size="sm" onClick={() => setAdding(true)}>
-            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-            Add domain
-          </Button>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Prove each domain your addresses are on with a TXT record. Nothing here changes where anybody&apos;s mail goes.
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="min-w-0 flex-1 basis-60 text-small text-muted-foreground">
+          Prove each domain with a TXT record. Nothing here changes where anybody&apos;s mail goes.
         </p>
-      </CardHeader>
-      <CardContent className="space-y-4 p-4 pt-0 sm:p-6 sm:pt-0">
-        {domains.isPending && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
-        {domains.isError && <p className="text-sm text-destructive">{apiErrorMessage(domains.error, 'Could not load the mail domains.')}</p>}
-        {domains.data?.length === 0 && <p className="text-sm text-muted-foreground">No domains yet.</p>}
-        {domains.data?.map((d) => <DomainCard key={d.id} domain={d} />)}
-      </CardContent>
+        <Button onClick={() => setAdding(true)}>
+          <Plus aria-hidden="true" />
+          Add a mail domain
+        </Button>
+      </div>
+      {domains.isPending && <SkeletonRows rows={2} avatar={false} label="Loading the mail domains" className="p-0" />}
+      {domains.isError && (
+        <Banner tone="danger" action={<Button size="sm" variant="outline" onClick={() => void domains.refetch()}>Try again</Button>}>
+          {apiErrorMessage(domains.error, 'Could not load the mail domains.')}
+        </Banner>
+      )}
+      {domains.data?.length === 0 && (
+        <EmptyState icon={<Globe />} title="No domains yet">
+          Add the domain your addresses are on, such as example.com, to start.
+        </EmptyState>
+      )}
+      {domains.data?.map((d) => <DomainCard key={d.id} domain={d} />)}
       {adding && <AddDomainDialog onClose={() => setAdding(false)} />}
-    </Card>
+    </div>
   );
 }
 
@@ -260,12 +290,15 @@ function DomainCard({ domain }: { domain: MailDomain }) {
       data-testid="mail-domain"
       data-domain={domain.name}
       aria-label={domain.name}
-      className="min-w-0 space-y-3 rounded-lg border border-border p-3 sm:p-4"
+      className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3 shadow-raised sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="min-w-0 flex-1 break-all text-base font-semibold">{domain.name}</h4>
+        <Globe className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <h3 className="min-w-0 break-all text-body font-semibold">{domain.name}</h3>
+        {domain.verified ? <Badge variant="success">Proved</Badge> : <Badge variant="secondary">Waiting for proof</Badge>}
+        <span className="flex-1" />
         {domain.primary ? (
-          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Primary</span>
+          <Badge>Primary</Badge>
         ) : (
           domain.verified && (
             <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act('primary')}>
@@ -456,7 +489,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
           </div>
           <p data-testid="port25-result" data-state={port25.state} className="text-sm">
             {port25.state === 'open' && (
-              <span className="text-emerald-700 dark:text-emerald-400">This server can send mail directly.</span>
+              <span className="text-success">This server can send mail directly.</span>
             )}
             {port25.state === 'blocked' && <span className="text-destructive">{PORT25_BLOCKED}</span>}
             {port25.state === 'unknown' && <span className="text-muted-foreground">Not tested yet.</span>}
@@ -488,7 +521,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
                     value={k.value}
                     checked={form.kind === k.value}
                     onChange={() => setForm((f) => ({ ...f, kind: k.value, secret: '' }))}
-                    className="h-4 w-4 accent-[hsl(var(--primary))]"
+                    className="h-4 w-4 accent-primary"
                   />
                   {k.label}
                 </label>
@@ -549,7 +582,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
             )}
           </div>
           {relayMessage && (
-            <p role={relayMessage.ok ? 'status' : 'alert'} className={cn('text-sm', relayMessage.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive')}>
+            <p role={relayMessage.ok ? 'status' : 'alert'} className={cn('text-sm', relayMessage.ok ? 'text-success' : 'text-destructive')}>
               {relayMessage.text}
             </p>
           )}
@@ -574,7 +607,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
                 through the mail server under Organization, Email, as before.
               </p>
               {!settings.noreplyOn && needs && (
-                <p data-testid="noreply-needs" className="text-sm text-amber-700 dark:text-amber-300">
+                <p data-testid="noreply-needs" className="text-small text-warning-subtle-foreground">
                   {needs}
                 </p>
               )}

@@ -1,3 +1,4 @@
+import { IconButton } from '@teamup/ui/button';
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
@@ -151,18 +152,18 @@ export function RecipientField({
             )}
           >
             <span className="min-w-0 truncate">{chipLabel(r)}</span>
-            <button
-              type="button"
-              aria-label={`Remove ${chipLabel(r)} from ${label}`}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
+            <IconButton
+              label={`Remove ${chipLabel(r)} from ${label}`}
+              size="sm"
+              className="size-5 rounded-full text-muted-foreground hover:bg-background [&_svg]:size-3"
               onClick={(e) => {
                 e.stopPropagation();
                 onChange(value.filter((x) => x.address !== r.address));
                 input.current?.focus();
               }}
             >
-              <X className="h-3 w-3" aria-hidden="true" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           </span>
         ))}
         <input

@@ -31,7 +31,6 @@ import { StorageCard } from '@/features/storage/StorageCard';
 import { useMailMe } from '@/features/mail/api';
 import { useMailOn } from '@/features/mail/useMailOn';
 import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
-import { ImportCard } from '@/features/mail/ImportCard';
 import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
@@ -205,7 +204,6 @@ export function SettingsPage() {
         {mail && (
           <TabsContent value="mail" className="p-4 md:p-6 space-y-6 max-w-2xl">
             <MailSettingsCard me={mail} />
-            <ImportCard me={mail} />
           </TabsContent>
         )}
 

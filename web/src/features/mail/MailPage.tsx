@@ -3,7 +3,9 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, PenLine, Search, Trash, X } from 'lucide-react';
 import { Switch } from '@teamup/ui/switch';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Badge } from '@teamup/ui/badge';
+import { Kbd } from '@teamup/ui/kbd';
 import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -14,6 +16,7 @@ import { openDraft, useOpenCompose } from './composeOpen';
 import { Conversation, NothingOpen } from './Conversation';
 import { FolderNav } from './FolderNav';
 import { ThreadList } from './ThreadList';
+import { ListHeader, searchWords } from './ListHeader';
 import { MAIL_REFRESH_MS, isFolderKey, isOtherFolder, mailHref, stepCursor, type FolderKey } from './list';
 import { UndoToast, refreshMail, useMailMoves } from './moves';
 import { AccessBand } from './AccessBand';
@@ -30,7 +33,7 @@ function onControl(target: EventTarget | null): boolean {
   return !!el?.closest?.('a, button, [role="menuitem"], [role="option"], [role="tab"]');
 }
 
-function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string) => void; inputRef: RefObject<HTMLInputElement> }) {
+function SearchBox({ q, onSearch, inputRef, words }: { q: string; onSearch: (q: string) => void; inputRef: RefObject<HTMLInputElement>; words: string }) {
   const [text, setText] = useState(q);
   const sent = useRef(q);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -52,15 +55,15 @@ function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string)
   };
 
   return (
-    <div role="search" className="shrink-0 border-b border-border px-3 py-2">
+    <div role="search" className="shrink-0 border-b border-border px-3 py-2 lg:px-4">
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
           ref={inputRef}
           type="search"
           enterKeyHint="search"
-          aria-label="Search mail"
-          placeholder="Search mail"
+          aria-label={words}
+          placeholder={words}
           value={text}
           onChange={(e) => {
             const value = e.target.value;
@@ -77,21 +80,25 @@ function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string)
               } else (e.target as HTMLElement).blur();
             }
           }}
-          className="h-9 pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
+          className="h-10 rounded-lg bg-muted/50 pl-9 pr-10 [&::-webkit-search-cancel-button]:hidden"
         />
-        {text && (
-          <button
-            type="button"
-            aria-label="Clear search"
-            className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        {text ? (
+          <IconButton
+            label="Clear search"
+            size="sm"
+            className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground"
             onClick={() => {
               setText('');
               go('');
               inputRef.current?.focus();
             }}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <X aria-hidden="true" />
+          </IconButton>
+        ) : (
+          <Kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 lg:inline-flex" aria-hidden="true">
+            /
+          </Kbd>
         )}
       </div>
     </div>
@@ -122,15 +129,15 @@ function WatchSwitch({ box }: { box: { id: string; watching?: boolean; role?: st
     }
   };
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
-      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer text-sm">
+    <div className="flex shrink-0 items-center gap-3 px-3 py-2 lg:px-4">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer text-small text-muted-foreground">
         Notify me about new mail here
       </label>
       {/* A read grant reads, archives, marks and moves, but neither replies nor deletes for good. */}
       {box.role === 'read' && (
-        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="You can read and tidy this inbox, but not reply from it.">
+        <Badge variant="secondary" className="shrink-0" title="You can read and tidy this inbox, but not reply from it.">
           Read only
-        </span>
+        </Badge>
       )}
       <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} />
     </div>
@@ -156,10 +163,10 @@ function EmptyTrash({ box }: { box: string }) {
   };
   return (
     <>
-      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-caption text-muted-foreground lg:px-4">
         <span className="min-w-0 flex-1">Mail in the trash is deleted after 30 days.</span>
-        <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setAsking(true)}>
-          <Trash className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+        <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setAsking(true)}>
+          <Trash aria-hidden="true" />
           Empty trash
         </Button>
       </div>
@@ -419,9 +426,10 @@ function MailScreen({
       {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
         <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[22rem] lg:flex-none lg:border-r lg:border-border xl:w-[24rem] 2xl:w-[28rem]">
+          <ListHeader box={here} boxes={boxes} folder={folder} q={q} />
           {watchBox && <WatchSwitch box={watchBox} />}
-          <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
+          <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} words={searchWords(here)} />
           {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && here?.kind !== 'left' && tidy && <EmptyTrash box={box} />}
           <ThreadList
             box={box}
@@ -446,15 +454,16 @@ function MailScreen({
       ) : (
         <NothingOpen />
       )}
-      {/* On a phone Compose floats over the list, above the bottom bar. */}
+      {/* On a phone New email floats over the list, above the bottom bar. */}
       {!threadId && canWrite(boxes) && !reading && (
         <Button
           type="button"
+          size="lg"
           onClick={write}
-          className="absolute bottom-[calc(1rem+var(--update-offer-lift,0px))] right-4 z-20 h-12 gap-2 rounded-full px-5 shadow-lg lg:hidden"
+          className="absolute bottom-[calc(1rem+var(--update-offer-lift,0px))] right-4 z-20 h-14 gap-2 rounded-2xl px-5 shadow-dialog lg:hidden"
         >
-          <PenLine className="h-5 w-5" aria-hidden="true" />
-          Compose
+          <PenLine aria-hidden="true" />
+          New email
         </Button>
       )}
       </div>

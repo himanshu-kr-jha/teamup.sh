@@ -51,7 +51,8 @@ const messageFrame = (page: Page, from = SENDER) => page.frameLocator(`iframe[ti
 
 async function openInbox(page: Page) {
   await page.goto('/mail');
-  await expect(page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
 }
 
 /** Opens the conversation and waits until it shows. */
@@ -219,7 +220,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await phone.page.goto('/chat');
       await bar.getByRole('link', { name: /^Mail/ }).click();
       await expect(phone.page).toHaveURL(/\/mail(\/|$)/);
-      await expect(phone.page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
+      await expect(phone.page.getByTestId('phone-folders')).toBeVisible();
     });
 
     test('MR-15: HTML with an outside picture shows "Show pictures", and pressing it shows the picture', async ({ as }) => {

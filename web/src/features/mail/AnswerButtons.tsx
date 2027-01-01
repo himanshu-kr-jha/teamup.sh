@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, CircleQuestionMark, LoaderCircle, X } from 'lucide-react';
+import { Check, CircleQuestionMark, X } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { useToast } from '@teamup/ui/use-toast';
@@ -13,9 +13,9 @@ const CHOSEN: Partial<Record<InviteState, InviteAnswer>> = { accepted: 'accepted
 
 /** The chosen answer's colour, readable in both themes. */
 const CHOSEN_STYLE: Record<InviteAnswer, string> = {
-  accepted: 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800 dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-700',
-  tentative: 'border-amber-600 bg-amber-500 text-amber-950 hover:bg-amber-600 dark:border-amber-400 dark:bg-amber-400 dark:hover:bg-amber-500',
-  declined: 'border-rose-700 bg-rose-700 text-white hover:bg-rose-800 dark:border-rose-500 dark:bg-rose-600 dark:hover:bg-rose-700',
+  accepted: 'border-success bg-success text-success-foreground hover:bg-success/90 hover:text-success-foreground',
+  tentative: 'border-warning bg-warning text-warning-foreground hover:bg-warning/90 hover:text-warning-foreground',
+  declined: 'border-destructive bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground',
 };
 
 /** Answers an invitation that came by mail; the answer is what the server says it now is. */
@@ -72,10 +72,11 @@ export function AnswerButtons({
             className={cn('h-11 min-w-0 gap-1 px-2 sm:h-9 sm:px-3', on && CHOSEN_STYLE[a])}
             aria-pressed={on}
             title={disabled ? disabledReason : undefined}
-            disabled={disabled || busy !== null}
+            disabled={disabled || (busy !== null && busy !== a)}
+            busy={busy === a}
             onClick={() => void answer(a)}
           >
-            {busy === a ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />}
+            <Icon aria-hidden="true" />
             {answerWord(a)}
           </Button>
         );

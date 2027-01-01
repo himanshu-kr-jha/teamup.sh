@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { LetterB, Italic, LinkHorizontal, List, ListOrdered, Quote } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { escapeHtml, linkTarget, sanitizeHtml } from './sanitize';
 
@@ -144,17 +144,15 @@ export const BodyEditor = forwardRef<BodyEditorHandle, { initial: string; onHtml
 
 function Tool({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
+    <IconButton
+      label={label}
       // Pressing a tool must not take the caret out of the text it acts on.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-8 lg:w-8"
+      className="size-9 text-muted-foreground lg:size-8"
     >
       {children}
-    </button>
+    </IconButton>
   );
 }
 

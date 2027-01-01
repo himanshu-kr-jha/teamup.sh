@@ -172,6 +172,12 @@ function plainDay(value: string): Date {
   return new Date(`${value.slice(0, 10)}T12:00:00Z`);
 }
 
+/** The first day as a calendar tile shows it, in the viewer's zone: "Jan", "5", "Tue". */
+export function inviteDayTile(invite: Pick<MailInvite, 'start' | 'allDay'>, zone: string): { month: string; day: string; weekday: string } {
+  const p = invite.allDay ? partsIn(plainDay(invite.start), 'UTC') : partsIn(new Date(invite.start), validZone(zone) ? zone : 'UTC');
+  return { month: p.month, day: p.day, weekday: p.weekday };
+}
+
 /** When it is, in the viewer's zone: "Tue 5 Jan 2027, 15:00 to 16:00". */
 export function inviteTime(invite: Pick<MailInvite, 'start' | 'end' | 'allDay'>, zone: string): string {
   if (invite.allDay) {
