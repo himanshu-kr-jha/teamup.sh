@@ -166,11 +166,12 @@ test.describe('presence follows the people a page shows', () => {
     await pat.dispose();
     await owner.page.goto(`/chat/${room.id}`);
     await expect(headerDot(owner.page, /Pat Platform/)).toBeVisible();
-    await expect.poll(() => subscribed.length, { timeout: 10_000 }).toBeGreaterThan(0);
-
-    const latest = subscribed[subscribed.length - 1];
-    expect(latest).toContain(idOf('pat'));
-    expect(latest).toContain(idOf('owner')); // her own status, in the header
-    for (const ids of asked) expect(ids.every((id) => latest.includes(id) || subscribed.flat().includes(id))).toBe(true);
+    // The subscription settles a moment after the page draws: Pat, and Olivia
+    // herself for the header.
+    const latest = () => subscribed[subscribed.length - 1] ?? [];
+    await expect.poll(() => latest().includes(idOf('pat')) && latest().includes(idOf('owner')), { timeout: 10_000 }).toBe(true);
+    // Nobody is looked up who is not shown.
+    const everShown = new Set(subscribed.flat());
+    expect(asked.flat().filter((id) => !everShown.has(id))).toEqual([]);
   });
 });
