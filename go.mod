@@ -5,7 +5,7 @@ go 1.26.8
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/caarlos0/env/v10 v10.0.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/emersion/go-ical v0.0.0-20261223184706-a50ced66ec10
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/emersion/go-msgauth v0.7.0
