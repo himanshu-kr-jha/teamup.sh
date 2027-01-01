@@ -78,7 +78,10 @@ type presenceState struct {
 
 	// shuttingDown stops the last socket of a departing process from being
 	// announced: the client reconnects to whoever is next within seconds, and
-	// announcing them gone and back would flap every dot in the company.
+	// announcing them gone and back would flap every dot in the company. They
+	// are still recorded offline at once, with no grace period (this process
+	// will not be here when it ends), so nobody who never comes back stays
+	// recorded online; viewers catch up at their next read.
 	shuttingDown atomic.Bool
 
 	// onDelta is told about every change that passes through, local or from
@@ -128,7 +131,8 @@ func (h *Hub) SetPresenceBatchWindow(d time.Duration) {
 func (h *Hub) OnPresenceDelta(f func(orgID string)) { h.presence.onDelta = f }
 
 // BeginShutdown stops announcing people gone as their sockets close, for a
-// process that is going away. See presenceState.shuttingDown.
+// process that is going away; they are recorded offline at once instead. See
+// presenceState.shuttingDown.
 func (h *Hub) BeginShutdown() {
 	h.presence.shuttingDown.Store(true)
 	h.presence.mu.Lock()
@@ -181,11 +185,8 @@ func (h *Hub) cameOnline(conn *Connection, first bool) {
 // anywhere has just closed: after the grace period, if they are still gone,
 // they are marked and announced offline.
 func (h *Hub) wentOffline(orgID, userID string) {
-	if h.presence.shuttingDown.Load() {
-		return
-	}
 	grace, _ := h.graceAndWindow()
-	if grace <= 0 {
+	if grace <= 0 || h.presence.shuttingDown.Load() {
 		h.offlineIfGone(orgID, userID)
 		return
 	}
@@ -212,7 +213,7 @@ func (h *Hub) wentOffline(orgID, userID string) {
 // offlineIfGone announces somebody gone unless a socket of theirs has opened
 // since, here or on another replica.
 func (h *Hub) offlineIfGone(orgID, userID string) {
-	if h.presence.shuttingDown.Load() || h.hasLocalConnectionsIn(orgID, userID) {
+	if h.hasLocalConnectionsIn(orgID, userID) {
 		return
 	}
 	if h.sessions != nil {
@@ -222,6 +223,9 @@ func (h *Hub) offlineIfGone(orgID, userID string) {
 	}
 	if err := h.presenceService.SetOffline(userID, orgID); err != nil {
 		h.logger.Warn().Err(err).Str("user", userID).Msg("could not mark a person offline")
+	}
+	if h.presence.shuttingDown.Load() {
+		return
 	}
 	h.announce(orgID, userID, "offline")
 }

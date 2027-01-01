@@ -21,7 +21,8 @@ Every socket also closes when its 15-minute access token expires, so every tab r
 - A second tab announces nothing.
   Marking somebody connected is one atomic Redis script (`presence.Service.Connect`) that says whether anything the others see changed.
 - A process that is shutting down (`Hub.BeginShutdown`) announces nobody offline: its clients reconnect to whoever is next within seconds.
-  Somebody who does not come back stays shown as online until their Redis entry expires (90 seconds) and the next fallback read in each tab.
+  It still records people whose last socket it held as offline at once, with no grace period, since it will not be there when one ends.
+  Somebody who comes back is recorded and announced online by the next process; somebody who does not is already recorded offline, and the tabs showing them catch up at their next read (at most about six minutes).
 - These are also announced, each as soon as it happens:
   a call starting or ending (`PATCH /api/presence`, or `presence.update` over the socket),
   a status somebody chooses (`PUT /api/presence/availability`),

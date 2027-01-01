@@ -289,7 +289,7 @@ func TestASubscriptionCannotReachAnotherOrganization(t *testing.T) {
 // A process going away closes every socket it holds. Those people reconnect
 // elsewhere within seconds; announcing them gone and back would flap every dot.
 func TestAShuttingDownProcessAnnouncesNobodyGone(t *testing.T) {
-	hub, pres := presenceHub(t, 0, 0)
+	hub, pres := presenceHub(t, time.Hour, 0)
 	a := watcher(t, hub, "conn-a", "user-a", "org-1", []string{"user-b"})
 	b := join(t, hub, "conn-b", "user-b", "org-1")
 	presenceFrames(a, 50*time.Millisecond)
@@ -299,8 +299,11 @@ func TestAShuttingDownProcessAnnouncesNobodyGone(t *testing.T) {
 	if frames, got := presenceFrames(a, 100*time.Millisecond); frames != 0 {
 		t.Fatalf("a departing process announced B gone: %+v", got)
 	}
-	if pres.wasMarkedOffline("user-b") {
-		t.Fatal("a departing process marked B offline")
+	// But B is recorded offline at once, not after a grace period this
+	// process will not live to see: if B never comes back, nobody is left
+	// recorded online by a process that is gone.
+	if !pres.wasMarkedOffline("user-b") {
+		t.Fatal("a departing process left B recorded online")
 	}
 }
 
