@@ -106,6 +106,8 @@ async function openShare(page: Page, name: string) {
   }
   const dialog = page.getByRole('dialog', { name: `Share ${name}` });
   await expect(dialog).toBeVisible();
+  // Settled, not part way through its opening animation, so its box can be measured.
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   return dialog;
 }
 
