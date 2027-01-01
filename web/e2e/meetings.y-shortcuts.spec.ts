@@ -284,7 +284,7 @@ test.describe('keyboard shortcuts', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/chat');
-    const list = page.getByRole('main').locator('aside .space-y-0\\.5 > button');
+    const list = page.getByRole('main').locator('aside button[data-conversation]');
     await expect(list.nth(1)).toBeVisible();
     const names = (await list.locator('span.flex-1').allInnerTexts()).map((t) => t.trim());
 
@@ -308,7 +308,7 @@ test.describe('keyboard shortcuts', () => {
     const unreadMark = list.filter({ has: page.locator(badge) });
     await expect(unreadMark.first()).toBeVisible({ timeout: 15_000 });
     const expected = await list.evaluateAll((buttons, badge) => {
-      const at = buttons.findIndex((b) => b.className.includes('bg-primary'));
+      const at = buttons.findIndex((b) => b.getAttribute('aria-current') === 'true');
       for (let i = 1; i <= buttons.length; i++) {
         const b = buttons[(at + i) % buttons.length];
         if (b.querySelector(badge)) return b.querySelector('span.flex-1')?.textContent?.trim() ?? '';

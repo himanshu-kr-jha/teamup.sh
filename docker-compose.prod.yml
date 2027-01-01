@@ -371,6 +371,15 @@ services:
       TEAMUP_GCAL_CLIENT_ID: ${GCAL_CLIENT_ID:-}
       TEAMUP_GCAL_CLIENT_SECRET: ${GCAL_CLIENT_SECRET:-}
       TEAMUP_GCAL_TOKEN_KEY: ${GCAL_TOKEN_KEY:-}
+      # Web push (docs/DEPLOYMENT.md, "Web push"). All optional. The subject is
+      # the contact every push is signed with; empty means https://TEAMUP_DOMAIN,
+      # which Apple accepts. The keys are used only when the setup wizard
+      # stored none: the wizard's stored keys win. Changing the keys a server
+      # signs with stops every existing phone and browser subscription working
+      # until each device opens TeamUp again and subscribes anew.
+      TEAMUP_VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      TEAMUP_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      TEAMUP_VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

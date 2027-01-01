@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { notificationsApi } from '@/shared/api/client';
+import { subscriptionForKey } from './pushKey';
 import { setPushOn } from './pushState';
 
 export type PushState =
@@ -10,22 +11,6 @@ export type PushState =
   | 'off'
   | 'denied'
   | 'on';
-
-/**
- * A push key arrives base64url-encoded and has to be handed over as bytes.
- */
-function decodeKey(base64: string): ArrayBuffer {
-  const padded = (base64 + '='.repeat((4 - (base64.length % 4)) % 4))
-    .replace(/-/g, '+')
-    .replace(/_/g, '/');
-  const raw = atob(padded);
-  // An ArrayBuffer rather than a view over one: a Uint8Array may sit on shared
-  // memory, which is not what subscribe accepts.
-  const buffer = new ArrayBuffer(raw.length);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return buffer;
-}
 
 /** What the subscription hands over, as the API wants it. */
 function keysOf(sub: PushSubscription) {
@@ -70,18 +55,13 @@ export function usePushSubscription() {
     if (!data?.enabled || !data?.publicKey) return 'unconfigured';
 
     const registration = await navigator.serviceWorker.ready;
-    // An existing subscription is reused rather than replaced: the browser
-    // keeps one per registration, and asking for another with a different key
-    // fails outright.
-    let sub = await registration.pushManager.getSubscription();
-    if (!sub) {
-      sub = await registration.pushManager.subscribe({
-        // Without this Chrome refuses to subscribe at all, and it means every
-        // push must carry a payload — which ours do.
-        userVisibleOnly: true,
-        applicationServerKey: decodeKey(data.publicKey),
-      });
-    }
+    // An existing subscription is reused when it was made with the server's
+    // current key, and replaced when it was not: the push service refuses
+    // every push to one made with another key, so keeping it would mean never
+    // hearing a thing. The server is told to forget the old endpoint.
+    const sub = await subscriptionForKey(registration.pushManager, data.publicKey, (oldEndpoint) =>
+      notificationsApi.unsubscribe(oldEndpoint),
+    );
 
     // Told to the server every time, not only when newly created: the row is
     // what delivery reads, and it can be lost while the browser's copy lives on.
