@@ -73,7 +73,7 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
               </span>
             </Button>
 
-            <MovedNotice />
+            <MovedNotice frame="phone" />
 
             <ul className="grid grid-cols-3 gap-2">
               {morePlaces({ mayAdminister }).map((place) => {

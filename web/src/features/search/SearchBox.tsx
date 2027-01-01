@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Bot, Hash, LoaderCircle, Megaphone, Paperclip, Search, SquareCheckBig, TriangleExclamationPoint, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Kbd } from '@teamup/ui/kbd';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
@@ -406,12 +406,27 @@ export function SearchBox({ variant = 'bar' }: { variant?: 'bar' | 'sidebar' } =
         placeholder={inSidebar ? 'Search or jump to' : 'Search people, groups, messages…'}
         aria-label={SEARCH_LABEL}
         {...shortcutHint('search', SEARCH_LABEL)}
-        className={cn('pl-10', inSidebar && 'h-9 bg-background pr-9 text-small')}
+        className={cn('pl-10', inSidebar && 'h-9 bg-background pr-9 text-small [&::-webkit-search-cancel-button]:hidden')}
       />
-      {inSidebar && !searching && (
+      {inSidebar && !searching && !term && (
         <Kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true">
           /
         </Kbd>
+      )}
+      {/* TeamUp's own clear in place of the browser's blue cross. */}
+      {inSidebar && !searching && term && (
+        <IconButton
+          label="Clear search"
+          variant="ghost"
+          size="sm"
+          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground"
+          onClick={() => {
+            setTerm('');
+            inputRef.current?.focus();
+          }}
+        >
+          <X aria-hidden="true" />
+        </IconButton>
       )}
       {searching && <LoaderCircle className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
       </div>

@@ -13,7 +13,7 @@ vi.mock('@/shared/shortcuts/ShortcutsProvider', () => ({
 vi.mock('./useIsWide', () => ({ useIsWide: () => true }));
 vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => ({ chats: 0, tasks: 0, mail: 0, activity: 3 }) }));
 
-import { FocusViewBar, FrameKeys } from './FrameKeys';
+import { FOCUS_NOTE_MS, FocusViewBar, FrameKeys } from './FrameKeys';
 import { useUIStore } from '@/shared/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,5 +71,26 @@ describe('the way out of focus view', () => {
     expect(back.getAttribute('aria-label')).toContain('3 unread notifications');
     await act(async () => back.click());
     expect(useUIStore.getState().focusView).toBe(false);
+  });
+
+  it('steps out of the way after a few seconds, to a thin edge that brings it back on hover or focus', async () => {
+    vi.useFakeTimers();
+    try {
+      useUIStore.setState({ focusView: true });
+      await render(<FocusViewBar />);
+      await act(async () => {
+        vi.advanceTimersByTime(FOCUS_NOTE_MS + 10);
+      });
+      // Only the edge: the words are gone, the way back is still a real, named button.
+      expect(host!.textContent).not.toContain('Focus view');
+      const back = host!.querySelector<HTMLButtonElement>('button[aria-label^="Show the sidebar"]')!;
+      expect(back).not.toBeNull();
+      // Red, while something in Activity waits.
+      expect(back.className).toContain('bg-destructive');
+      await act(async () => back.focus());
+      expect(host!.textContent).toContain('Focus view');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

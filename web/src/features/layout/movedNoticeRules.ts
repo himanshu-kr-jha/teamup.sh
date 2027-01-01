@@ -13,6 +13,17 @@ export const MOVED_NOTICE = [
   'Leave, Settings and Organization are in your account menu, at the bottom of the sidebar.',
 ];
 
+/** A phone has no sidebar: its account things and Drive are under More. */
+const ON_A_PHONE = [
+  'Calls, Calendar and Meeting notes are together under Meetings.',
+  'Drive, Projects, Leave, Settings and Organization are under More.',
+];
+
+/** The notice for the frame somebody sees. */
+export function movedNotice(frame: 'computer' | 'phone'): string[] {
+  return frame === 'phone' ? ON_A_PHONE : MOVED_NOTICE;
+}
+
 function dismissed(): boolean {
   try {
     return localStorage.getItem(KEY) === 'seen';

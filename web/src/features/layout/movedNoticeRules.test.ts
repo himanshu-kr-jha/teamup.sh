@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dismissMovedNotice, MOVED_NOTICE, shouldShowMovedNotice } from './movedNoticeRules';
+import { dismissMovedNotice, MOVED_NOTICE, movedNotice, shouldShowMovedNotice } from './movedNoticeRules';
 
 beforeEach(() => localStorage.clear());
 
@@ -26,5 +26,12 @@ describe('the notice of where things moved', () => {
     for (const words of ['Calls', 'Calendar', 'Meeting notes', 'Meetings', 'Projects', 'Tasks', 'Settings', 'account menu']) {
       expect(text).toContain(words);
     }
+  });
+
+  it('on a phone, says the account things and Drive are under More, not at the foot of a sidebar it does not have', () => {
+    const text = movedNotice('phone').join(' ');
+    for (const words of ['Calls', 'Calendar', 'Meetings', 'Drive', 'Settings', 'More']) expect(text).toContain(words);
+    expect(text).not.toContain('sidebar');
+    expect(movedNotice('computer')).toEqual(MOVED_NOTICE);
   });
 });

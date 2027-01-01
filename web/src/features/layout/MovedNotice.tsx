@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@teamup/ui/button';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { dismissMovedNotice, MOVED_NOTICE, shouldShowMovedNotice } from './movedNoticeRules';
+import { dismissMovedNotice, movedNotice, shouldShowMovedNotice } from './movedNoticeRules';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -9,7 +9,7 @@ import { cn } from '@/shared/utils/cn';
  * sits in the sidebar (and in More on a phone) rather than over the page, so it
  * covers nothing while it waits to be read.
  */
-export function MovedNotice({ className }: { className?: string }) {
+export function MovedNotice({ className, frame = 'computer' }: { className?: string; frame?: 'computer' | 'phone' }) {
   const { user } = useAuth();
   const [shown, setShown] = useState(() => shouldShowMovedNotice(user));
   if (!shown) return null;
@@ -17,7 +17,7 @@ export function MovedNotice({ className }: { className?: string }) {
     <div role="status" className={cn('rounded-lg border border-primary/25 bg-primary-subtle p-3 text-small text-primary-subtle-foreground', className)}>
       <p className="font-semibold">Some places moved</p>
       <ul className="mt-1 space-y-1">
-        {MOVED_NOTICE.map((line) => (
+        {movedNotice(frame).map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
