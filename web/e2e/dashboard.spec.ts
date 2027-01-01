@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { Api } from './support/api';
 import { PEOPLE, readState, TASKS } from './support/people';
 import { createTaskInUi, expect, localDay, openTasks, signIn, tabNames, test, tileCounts } from './support/fixtures';
+import { openAccount, signOut } from './support/frame';
 
 // One seeded organization, changed by some of these tests, so they run in file
 // order (one worker). A failure does not stop the ones after it: each says what
@@ -461,8 +462,7 @@ test.describe('8. audit items that never met a real browser', () => {
     await openTasks(page, '?tab=overview');
     await expect(page.getByRole('link', { name: TASKS.aliceSpec })).toBeVisible();
 
-    await page.getByRole('button', { name: 'User menu' }).click();
-    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await signOut(page);
     await expect(page).toHaveURL(/\/login/);
 
     // Reload and a direct visit: still signed out.
@@ -820,25 +820,28 @@ test.describe('51. the chosen theme', () => {
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
   });
 
-  test('the header toggle starts from the theme on screen, and a click saves the new choice', async ({ as }) => {
+  test('the account menu starts from the theme on screen, and a choice saves it', async ({ as }) => {
     const { page } = await as('alice', { theme: 'dark' });
     await openTasks(page, '?tab=overview');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+    await openAccount(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
 
-    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await page.getByRole('menuitemradio', { name: 'Light' }).click();
     await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('light');
+    await openAccount(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
   });
 
-  test('changing it in Settings is reflected by the header toggle', async ({ as }) => {
+  test('changing it in Settings is reflected by the account menu', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/settings');
     await page.getByRole('tab', { name: 'Appearance' }).click();
     await pickOption(page, page.getByLabel('Theme'), 'Dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+    await openAccount(page);
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
   });
 });
 

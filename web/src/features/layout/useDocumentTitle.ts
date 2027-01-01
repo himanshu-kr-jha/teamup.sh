@@ -5,6 +5,7 @@ import { channelsApi } from '@/shared/api/client';
 import { useBranding } from '@/features/branding/useBranding';
 import { hasOwnName } from '@/features/chat/channelName';
 import { pageTitle } from './pageTitle';
+import { useUIStore } from '@/shared/store';
 
 interface Conversation {
   id: string;
@@ -29,7 +30,10 @@ export function useDocumentTitle() {
   const open = channels.find((c) => c.id === channelId);
   const conversation = open?.name ? (hasOwnName(open.type) ? `#${open.name}` : open.name) : undefined;
 
+  // A call you are in names the tab, whatever page is under it, as a phone's call screen does.
+  const tabTitle = useUIStore((s) => s.tabTitle);
+
   useEffect(() => {
-    document.title = pageTitle(pathname, { conversation, brand });
-  }, [pathname, conversation, brand]);
+    document.title = tabTitle ?? pageTitle(pathname, { conversation, brand });
+  }, [pathname, conversation, brand, tabTitle]);
 }

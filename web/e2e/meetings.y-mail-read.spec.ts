@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test, followWorkAddresses } from './support/fixtures';
+import { accountEntry } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
@@ -101,9 +102,10 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       const phone = await as(SAM, { phone: 'android', width: 360, height: 800 });
       await phone.page.goto('/chat');
       const bar = phone.page.getByRole('navigation', { name: 'Sections', exact: true });
-      await expect(bar.getByRole('link', { name: 'Settings' })).toBeVisible();
-      const hrefs = await bar.getByRole('link').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-      expect(hrefs).toEqual(['/chat', '/calls', '/calendar', '/tasks', '/drive', '/settings']);
+      await expect(bar.getByRole('button', { name: 'More' })).toBeVisible();
+      const hrefs = await bar.locator('a, button').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+      // Without a mailbox Activity keeps its tab; More holds Drive and Settings.
+      expect(hrefs).toEqual([null, '/chat', '/calendar', '/tasks', null]);
       await expect(bar.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
 
       const laptop = await as(SAM);
@@ -178,12 +180,12 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await expect(badge(laptop.page)).toBeHidden();
     });
 
-    test('MR-14: for a person with a mailbox the phone bar shows Mail in place of Settings, and Settings is in the menu', async ({ as }) => {
+    test('MR-14: for a person with a mailbox the phone tabs are Chat, Mail, Meetings, Tasks and More, and Settings is under More', async ({ as }) => {
       const phone = await as(ASHA, { phone: 'android', width: 360, height: 800 });
       await phone.page.goto('/chat');
       const bar = phone.page.getByRole('navigation', { name: 'Sections', exact: true });
       await expect(bar.getByRole('link', { name: /^Mail/ })).toBeVisible();
-      const tabs = await bar.getByRole('link').evaluateAll((links) =>
+      const tabs = await bar.locator('a, button').evaluateAll((links) =>
         links.map((a) => {
           const box = a.getBoundingClientRect();
           // The tab's own words: the child that holds neither the icon (with its badge) nor the words only a screen reader hears.
@@ -200,8 +202,9 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
         })
       );
       const inOrder = [...tabs].sort((a, b) => a.left - b.left);
-      expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/calls', '/calendar', '/tasks', '/drive', '/mail']);
-      expect(inOrder.map((t) => t.text)).toEqual(['Chat', 'Calls', 'Calendar', 'Tasks', 'Drive', 'Mail']);
+      // Round one's new look: Activity moves to the bell in the header, and More holds the rest.
+      expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/mail', '/calendar', '/tasks', null]);
+      expect(inOrder.map((t) => t.text)).toEqual(['Chat', 'Mail', 'Meetings', 'Tasks', 'More']);
       for (const t of inOrder) {
         expect(t.clipped, `${t.text} is cut off`).toBe(false);
         expect(t.left).toBeGreaterThanOrEqual(0);
@@ -210,9 +213,8 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await expect(bar.getByRole('link', { name: 'Settings' })).toHaveCount(0);
       await shot(phone.page, 'phone-bar');
 
-      // Settings is one tap away, in the menu where Organization is.
-      await phone.page.getByRole('button', { name: 'User menu' }).click();
-      await phone.page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      // Settings is two taps away, under More with Drive, Projects and Leave.
+      await (await accountEntry(phone.page, 'Settings')).click();
       await expect(phone.page).toHaveURL(/\/settings/);
 
       // And the Mail tab opens the Inbox.

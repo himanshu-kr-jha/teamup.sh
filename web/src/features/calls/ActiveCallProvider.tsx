@@ -817,14 +817,13 @@ function CallFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
   // The browser tab says which call it is, as a phone's call screen does.
+  // The frame keeps the tab's title (useDocumentTitle); the call takes its place while it is open.
+  const setTabTitle = useUIStore((s) => s.setTabTitle);
   useEffect(() => {
     if (!shownTitle) return;
-    const before = document.title;
-    document.title = callTabTitle(shownTitle);
-    return () => {
-      document.title = before;
-    };
-  }, [shownTitle]);
+    setTabTitle(callTabTitle(shownTitle));
+    return () => setTabTitle(null);
+  }, [shownTitle, setTabTitle]);
   // The call floating over other tabs and apps, in a window of its own (CallPopout).
   const { supported: canPopOut, popped, popOut, bringBack } = useCallPopout(shownTitle);
   // The phone app keeps a call going while it is out of sight (BackgroundCall).

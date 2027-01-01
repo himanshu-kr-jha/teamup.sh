@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { Api, BASE_URL } from './support/api';
 import { expect, test, type Session } from './support/fixtures';
+import { activity } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -140,7 +141,7 @@ test.describe('Drive stage 4: Sharing', () => {
     // Bee is told, and the notification opens the folder.
     const b = await as(bee.person);
     await b.page.goto('/chat');
-    await b.page.getByRole('button', { name: /^Notifications/ }).click();
+    await activity(b.page).click();
     const note = b.page.getByText(`${ann.name} shared Plans with you`);
     await expect(note).toBeVisible();
     await shot(b.page, 'notification');

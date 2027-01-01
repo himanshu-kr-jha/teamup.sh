@@ -133,10 +133,9 @@ test.describe('meeting notes', () => {
     // 30 s give or take a quarter: up to about 110 s.
     await expect.poll(told('minutes.failed'), { timeout: 150_000, intervals: [3_000] }).toBe(true);
 
-    // Alice finds the meeting on the Meeting notes page.
+    // Alice finds the meeting on the Meeting notes page, which the Meetings page will hold; until then, its own address.
     const page = aliceSession.page;
-    await page.goto('/chat');
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Meeting notes' }).click();
+    await page.goto('/meeting-notes');
     await expect(page.getByRole('heading', { name: 'Meeting notes', level: 1 })).toBeVisible();
     const row = page.getByTestId('meeting-note').filter({ hasText: title });
     await expect(row).toContainText('Not written');

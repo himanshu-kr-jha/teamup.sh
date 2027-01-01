@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => null }));
 
 import { useDocumentTitle } from './useDocumentTitle';
+import { useUIStore } from '@/shared/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,5 +66,15 @@ describe('the browser tab', () => {
     expect(document.title).toBe('Chat - #release - TeamUp');
     await act(async () => go('/chat/d1'));
     expect(document.title).toBe('Chat - Mia Kapoor - TeamUp');
+  });
+
+  it('says which call you are in while one is open, whatever the page, and the page again after', async () => {
+    await render('/tasks');
+    await act(async () => useUIStore.getState().setTabTitle('Call with Pat Lee - TeamUp'));
+    expect(document.title).toBe('Call with Pat Lee - TeamUp');
+    await act(async () => go('/drive'));
+    expect(document.title).toBe('Call with Pat Lee - TeamUp');
+    await act(async () => useUIStore.getState().setTabTitle(null));
+    expect(document.title).toBe('Drive - TeamUp');
   });
 });

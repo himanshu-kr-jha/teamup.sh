@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, localDay, openTasks } from './support/fixtures';
+import { openAvailability } from './support/frame';
 import { apiAs, idOf } from './support/meetings';
 import { TASKS } from './support/people';
 
@@ -58,7 +59,7 @@ test.describe('presence on task assignees', () => {
     const pat = await as('pat');
     const note = `Heads down on the pipeline ${Date.now() % 10_000}`;
     await pat.page.goto('/chat');
-    await pat.page.getByRole('button', { name: 'Set your availability' }).click();
+    await openAvailability(pat.page);
     const dialog = pat.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /^Busy/ }).click();
     await dialog.getByLabel(/^Note/).fill(note);
@@ -123,7 +124,7 @@ test.describe('presence on task assignees', () => {
       // header, looks like a second read of the same person.
       const chatRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/presence/availability/lookup');
       await page.goto('/chat');
-      await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Your account' })).toBeVisible();
       await chatRead;
       roster = 0;
       asked = [];

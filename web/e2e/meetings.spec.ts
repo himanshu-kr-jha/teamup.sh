@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { PEOPLE, readState } from './support/people';
 import { createTaskInUi, expect, openTasks, settled, test } from './support/fixtures';
+import { activity } from './support/frame';
 import {
   EXTRA,
   apiAs,
@@ -653,7 +654,7 @@ test.describe('6. calendar', () => {
     expect((await notificationsOf(patApi, 'meeting.moved')).length).toBe(1);
     expect((await notificationsOf(ownerApi, 'meeting.moved')).length, 'the organizer is not told about their own change').toBe(0);
     // A bell notification, in words.
-    await alice.page.getByRole('button', { name: /Notifications/ }).click();
+    await activity(alice.page).click();
     await expect(alice.page.getByRole('menu').getByText('Offsite planning moved').first()).toBeVisible();
     await alice.page.keyboard.press('Escape');
 
@@ -1004,7 +1005,7 @@ test.describe('8. tasks you were added to', () => {
     const added = ann.page.getByRole('heading', { name: /Added to/ });
     await expect(added).toBeVisible();
     await expect(ann.page.getByRole('link', { name: PLAN })).toBeVisible();
-    await ann.page.getByRole('button', { name: /Notifications/ }).click();
+    await activity(ann.page).click();
     await expect(ann.page.getByRole('menu').getByText(`You were added to ${PLAN}`).first()).toBeVisible();
     await ann.page.keyboard.press('Escape');
     const annApi = await apiAs('ann');

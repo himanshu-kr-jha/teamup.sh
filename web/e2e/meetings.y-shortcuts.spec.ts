@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { openAccount } from './support/frame';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { keyNames } from './support/keys';
 import { TASKS } from './support/people';
@@ -162,7 +163,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(sheet).toBeHidden();
 
     // From the menu too, for whoever does not know the key yet.
-    await page.getByRole('button', { name: 'User menu' }).click();
+    await openAccount(page);
     await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
     await expect(sheet).toBeVisible();
   });
@@ -171,7 +172,7 @@ test.describe('keyboard shortcuts', () => {
     const sam = await as('sam', { width: 390, height: 844 });
     const page = sam.page;
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'User menu' }).click();
+    await openAccount(page);
     await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
     const sheet = page.getByTestId('shortcut-sheet');
     await expect(sheet).toBeVisible();

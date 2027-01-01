@@ -9,6 +9,9 @@ interface UIState {
   focusView: boolean;
   toggleFocusView: () => void;
   setFocusView: (on: boolean) => void;
+  /** What the browser tab says in place of the page's own title: the call you are in. */
+  tabTitle: string | null;
+  setTabTitle: (title: string | null) => void;
   activeChannelId: string | null;
   setActiveChannelId: (id: string | null) => void;
 }
@@ -47,6 +50,8 @@ export const useUIStore = create<UIState>((set) => ({
   focusView: false,
   toggleFocusView: () => set((state) => ({ focusView: !state.focusView })),
   setFocusView: (on) => set({ focusView: on }),
+  tabTitle: null,
+  setTabTitle: (title) => set({ tabTitle: title }),
   activeChannelId: null,
   setActiveChannelId: (id) => set({ activeChannelId: id }),
 }));
