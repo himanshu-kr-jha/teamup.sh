@@ -1707,14 +1707,14 @@ export function ChatPage() {
             <Button
               type="button"
               size="sm"
-              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-lg"
+              className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 gap-1.5 rounded-full shadow-menu"
               onClick={() => jumpToNewest()}
             >
-              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              <ArrowDown aria-hidden="true" />
               Jump to the newest
               {waiting > 0 && (
                 <span
-                  className="ml-0.5 rounded-full bg-primary-foreground/25 px-1.5 text-xs tabular-nums"
+                  className="ml-0.5 rounded-full bg-primary-foreground/25 px-1.5 text-caption tabular-nums"
                   aria-label={`${waiting} new`}
                 >
                   {waiting}
@@ -1728,13 +1728,13 @@ export function ChatPage() {
             <div
               role="toolbar"
               aria-label="Selected messages"
-              className="flex items-center gap-2 border-t border-border p-4"
+              className="flex items-center gap-2 border-t border-border px-4 py-3"
               data-testid="selection-bar"
             >
-              <Button variant="ghost" size="icon" aria-label="Stop selecting" onClick={() => setSelected(null)}>
-                <X className="h-4 w-4" />
-              </Button>
-              <span className="min-w-0 flex-1 truncate text-sm" aria-live="polite">
+              <IconButton label="Stop selecting" onClick={() => setSelected(null)}>
+                <X />
+              </IconButton>
+              <span className="min-w-0 flex-1 truncate text-small" aria-live="polite">
                 {selected.length === 0
                   ? 'Tap messages to select them'
                   : selected.length === 1
@@ -1742,14 +1742,14 @@ export function ChatPage() {
                     : `${selected.length} messages selected`}
               </span>
               <Button onClick={() => setForwardingSelected(true)} disabled={selected.length === 0}>
-                <Forward className="mr-2 h-4 w-4" />
+                <Forward aria-hidden="true" />
                 Forward
               </Button>
             </div>
           ) : isFeedConversation ? (
             // Nothing is written here: the one line says why, in place of the message box.
             <p
-              className="border-t border-border px-4 py-4 text-center text-sm text-muted-foreground"
+              className="border-t border-border px-4 py-4 text-center text-small text-muted-foreground"
               data-testid="feed-readonly-note"
             >
               This conversation shows events from {activeChannel?.name ?? 'a feed'}. Mute it from its menu if it is too busy.
