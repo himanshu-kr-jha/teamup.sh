@@ -120,4 +120,11 @@ describe('ListHeader', () => {
     await click(box);
     expect(onSelectAll).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the box half-ticked while only some rows are chosen', async () => {
+    const host = await render(<ListHeader allSelected={false} someSelected onSelectAll={vi.fn()} />);
+    const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.indeterminate).toBe(true);
+    expect(box.getAttribute('aria-checked')).toBe('mixed');
+  });
 });

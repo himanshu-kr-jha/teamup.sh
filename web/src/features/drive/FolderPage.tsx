@@ -419,6 +419,9 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   // What the panel shows: the one chosen, a count of several, or the open folder when none is.
   const detailsItem = chosen.length === 1 ? chosen[0] : chosen.length === 0 ? (folder ?? null) : null;
   const detailsPath = !view ? [] : chosen.length === 0 ? view.path.slice(0, -1) : view.path;
+  // Everything in a team's or the organization's folder is open to all its members.
+  const spaceTeam = spaceRoot ? spaces.data?.teams.find((t) => t.rootId === spaceRoot) : undefined;
+  const everyone = spaceTeam ? `Everyone in ${spaceTeam.name}` : spaceRoot ? 'Everyone in the organization' : undefined;
   const allSelected = items.length > 0 && chosen.length === items.length;
 
   const missing = isNotFound(itemQuery.error) || isNotFound(folderQuery.error);
@@ -434,6 +437,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       item={detailsItem}
       count={chosen.length}
       path={detailsPath}
+      everyone={everyone}
       onClose={() => showDetails(false)}
       onManage={detailsItem && !(detailsItem.id === folder?.id && isRoot) ? () => setSharing(detailsItem) : undefined}
       className={wide ? 'w-80 shrink-0 border-l border-border' : 'h-full'}
@@ -678,6 +682,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   sort={sort}
                   onSort={setSort}
                   allSelected={allSelected}
+                  someSelected={chosen.length > 0}
                   onSelectAll={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}
                 />
                 {items.map((item) => (

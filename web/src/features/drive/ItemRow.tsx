@@ -121,7 +121,7 @@ function SharedMark() {
   );
 }
 
-interface MenuEntry {
+export interface MenuEntry {
   label: string;
   icon: ReactNode;
   run?: () => void;
@@ -151,14 +151,14 @@ function menuOf(actions: RowActions, inTrash: boolean): MenuEntry[] {
  * A phone's menu for a row: a sheet from the foot of the screen with the file,
  * its size, owner and when it changed, and its actions as big buttons.
  */
-function ActionSheet({
+export function ActionSheet({
   item,
   entries,
   facts,
   open,
   onOpenChange,
 }: {
-  item: DriveItem;
+  item: Pick<DriveItem, 'kind' | 'name'>;
   entries: MenuEntry[];
   facts: string;
   open: boolean;
@@ -510,6 +510,7 @@ export function ListHeader({
   sort,
   onSort,
   allSelected,
+  someSelected = false,
   onSelectAll,
 }: {
   second?: string;
@@ -520,8 +521,11 @@ export function ListHeader({
   onSort?: (sort: DriveSort) => void;
   /** Whether every row is chosen, for the box that chooses them all. */
   allSelected?: boolean;
+  /** Some rows chosen but not all: the box is drawn half-ticked. */
+  someSelected?: boolean;
   onSelectAll?: () => void;
 }) {
+  const mixed = someSelected && !allSelected;
   return (
     <div role="row" className={cn(ROW_GRID, 'hidden min-h-10 border-b border-border px-2 text-caption font-medium text-muted-foreground lg:grid')}>
       <div className="flex items-center justify-center">
@@ -529,6 +533,10 @@ export function ListHeader({
           <input
             type="checkbox"
             aria-label="Select all"
+            ref={(el) => {
+              if (el) el.indeterminate = mixed;
+            }}
+            aria-checked={mixed ? 'mixed' : undefined}
             checked={!!allSelected}
             onChange={() => undefined}
             onClick={onSelectAll}

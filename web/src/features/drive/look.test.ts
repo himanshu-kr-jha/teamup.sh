@@ -111,6 +111,13 @@ describe('detailFacts', () => {
   });
 });
 
+describe('detailFacts without an owner', () => {
+  it('leaves the Owner line out rather than showing it blank', () => {
+    const facts = detailFacts(item({ kind: 'folder', name: 'Platform', ownerName: '', updatedByName: '' }), []);
+    expect(facts.map((f) => f.label)).not.toContain('Owner');
+  });
+});
+
 describe('accessSummary', () => {
   const sharing = (over: Partial<DriveSharing> = {}): DriveSharing => ({
     owner: { id: 'u1', name: 'Mia Kapoor' },
@@ -140,6 +147,22 @@ describe('accessSummary', () => {
 
   it('says the link alone when only the link is on', () => {
     expect(accessSummary(sharing({ linkAccess: 'viewer' })).line).toBe('Mia Kapoor · Anyone with the link can view');
+  });
+
+  it('leaves out an owner with no name, as a team or organization folder has', () => {
+    const s = sharing({
+      owner: { id: '', name: '' },
+      grants: [{ id: 'g1', user: { id: 'u2', name: 'Alice Archer' }, team: null, role: 'viewer', inherited: false, fromFolder: null }],
+    });
+    expect(accessSummary(s)).toEqual({ names: ['Alice Archer'], line: 'Only Alice Archer' });
+  });
+
+  it('says first that everyone in a team or the organization has it, when it is in their folder', () => {
+    expect(accessSummary(sharing(), 'Everyone in Platform').line).toBe('Everyone in Platform · Mia Kapoor');
+    expect(accessSummary(sharing({ owner: { id: '', name: '' } }), 'Everyone in the organization')).toEqual({
+      names: [],
+      line: 'Everyone in the organization',
+    });
   });
 });
 

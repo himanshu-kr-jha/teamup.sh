@@ -7,6 +7,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { apiErrorMessage } from '@/shared/api/errors';
 import { callsApi } from '@/shared/api/client';
 import { useToast } from '@teamup/ui/use-toast';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { cn } from '@/shared/utils/cn';
 import { RemoveFileDialog } from '@/features/files/AttachmentChip';
 import { downloadAttachment } from '@/features/files/download';
@@ -25,7 +26,7 @@ import {
   type DriveItem,
 } from './api';
 import { useDriveSection } from './DriveShell';
-import { KindTile, whenLabel } from './ItemRow';
+import { ActionSheet, KindTile, whenLabel, type MenuEntry } from './ItemRow';
 import { DriveEmpty, ListSkeleton, LoadError, PageHeader } from './states';
 import { SavedToDriveToast } from './SaveToDrive';
 import { FileViewer } from './viewers';
@@ -245,7 +246,8 @@ export function ConversationsPage() {
   );
 }
 
-function ConversationRow({
+/** One file the person sent: its name, where it went, when and its size, and its menu (a sheet on a phone). */
+export function ConversationRow({
   file: f,
   onPreview,
   onDownload,
@@ -263,6 +265,17 @@ function ConversationRow({
   const KindIcon = KIND_ICON[f.kind];
   const size = formatBytes(f.sizeBytes);
   const when = whenLabel(f.sentAt);
+  const phone = !useMediaQuery('(min-width: 640px)');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const more = `More actions for ${f.name}`;
+  // A phone's sheet lists only what can be done, so going to a conversation the person has left is not offered there.
+  const entries: MenuEntry[] = [
+    { label: 'Preview', icon: <Eye aria-hidden="true" />, run: onPreview },
+    { label: 'Download', icon: <Download aria-hidden="true" />, run: onDownload },
+    ...(f.canOpenSource ? [{ label: 'Open where it was sent', icon: <KindIcon aria-hidden="true" />, run: onOpenSource }] : []),
+    { label: 'Save to My files', icon: <HardDrive aria-hidden="true" />, run: onSave },
+    { label: 'Remove from conversation', icon: <Trash aria-hidden="true" />, run: onRemove, danger: true },
+  ];
   return (
     <div
       role="listitem"
@@ -303,36 +316,51 @@ function ConversationRow({
       <div className="hidden truncate text-muted-foreground lg:block">{when}</div>
       <div className="hidden text-right tabular-nums text-muted-foreground lg:block">{size}</div>
       <div className="flex items-center justify-end">
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <IconButton label={`More actions for ${f.name}`} title="More actions" className="text-muted-foreground max-sm:size-11">
+        {phone ? (
+          <>
+            <IconButton label={more} title="More actions" className="size-11 text-muted-foreground" onClick={() => setSheetOpen(true)}>
               <Ellipsis aria-hidden="true" />
             </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={onPreview}>
-              <Eye aria-hidden="true" />
-              Preview
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onDownload}>
-              <Download aria-hidden="true" />
-              Download
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onOpenSource} disabled={!f.canOpenSource}>
-              <KindIcon aria-hidden="true" />
-              Open where it was sent
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onSave}>
-              <HardDrive aria-hidden="true" />
-              Save to My files
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={onRemove} className="text-destructive focus:text-destructive">
-              <Trash aria-hidden="true" />
-              Remove from conversation
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <ActionSheet
+              item={{ kind: 'file', name: f.name }}
+              entries={entries}
+              facts={[size, f.where, when].filter(Boolean).join(' · ')}
+              open={sheetOpen}
+              onOpenChange={setSheetOpen}
+            />
+          </>
+        ) : (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={more} title="More actions" className="text-muted-foreground">
+                <Ellipsis aria-hidden="true" />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onPreview}>
+                <Eye aria-hidden="true" />
+                Preview
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onDownload}>
+                <Download aria-hidden="true" />
+                Download
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onOpenSource} disabled={!f.canOpenSource}>
+                <KindIcon aria-hidden="true" />
+                Open where it was sent
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onSave}>
+                <HardDrive aria-hidden="true" />
+                Save to My files
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onRemove} className="text-destructive focus:text-destructive">
+                <Trash aria-hidden="true" />
+                Remove from conversation
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     </div>
   );

@@ -16,13 +16,13 @@ function initials(name: string): string {
 }
 
 /** Who has access to an item, read from the sharing the dialog already uses. */
-function WhoHasAccess({ item, onManage }: { item: DriveItem; onManage?: () => void }) {
+function WhoHasAccess({ item, everyone, onManage }: { item: DriveItem; everyone?: string; onManage?: () => void }) {
   const query = useQuery({
     queryKey: sharingKey(item.id),
     queryFn: async () => (await driveApi.sharing(item.id)).data,
     retry: false,
   });
-  const summary = query.data ? accessSummary(query.data) : null;
+  const summary = query.data ? accessSummary(query.data, everyone) : null;
   return (
     <section aria-labelledby="details-access-heading" className="space-y-3">
       <h4 id="details-access-heading" className="text-caption font-semibold text-muted-foreground">
@@ -44,6 +44,11 @@ function WhoHasAccess({ item, onManage }: { item: DriveItem; onManage?: () => vo
       ) : (
         <div data-testid="details-access" className="flex min-w-0 items-start gap-3">
           <div className="flex shrink-0 -space-x-2" aria-hidden="true">
+            {summary.names.length === 0 && (
+              <span className="flex size-8 items-center justify-center rounded-full border-2 border-background bg-primary-subtle text-primary-subtle-foreground">
+                <UsersRound className="size-4" />
+              </span>
+            )}
             {summary.names.slice(0, 3).map((n, i) => (
               <span
                 key={`${n}-${i}`}
@@ -78,6 +83,7 @@ export function DetailsPanel({
   item,
   path,
   count = 1,
+  everyone,
   onClose,
   onManage,
   className,
@@ -87,6 +93,8 @@ export function DetailsPanel({
   path: Crumb[];
   /** How many are chosen, when it is more than one. */
   count?: number;
+  /** Said first under Who has access when the item is in a team's or the organization's folder: "Everyone in Platform". */
+  everyone?: string;
   onClose: () => void;
   onManage?: () => void;
   className?: string;
@@ -123,7 +131,7 @@ export function DetailsPanel({
                 </div>
               ))}
             </dl>
-            <WhoHasAccess key={item.id} item={item} onManage={onManage} />
+            <WhoHasAccess key={item.id} item={item} everyone={everyone} onManage={onManage} />
           </>
         )}
       </div>

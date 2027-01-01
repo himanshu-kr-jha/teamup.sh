@@ -106,7 +106,8 @@ export interface Fact {
  * its owner, when it changed and by whom, its size, and the folders it is in.
  */
 export function detailFacts(item: DriveItem, path: Crumb[], now: Date = new Date()): Fact[] {
-  const facts: Fact[] = [{ label: 'Owner', value: item.ownerName }];
+  // A team's or the organization's folder has no owner: no line, rather than a blank one.
+  const facts: Fact[] = item.ownerName ? [{ label: 'Owner', value: item.ownerName }] : [];
   const when = whenLong(item.updatedAt, now);
   if (when) {
     const by = item.updatedByName && item.updatedByName !== item.ownerName ? ` by ${item.updatedByName}` : '';
@@ -123,10 +124,19 @@ function listed(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** Who has access to an item, for the details panel: the names, and a line saying it. */
-export function accessSummary(sharing: DriveSharing): { names: string[]; line: string } {
-  const names = [sharing.owner.name];
-  const seen = new Set([`user:${sharing.owner.id}`]);
+/**
+ * Who has access to an item, for the details panel: the names, and a line
+ * saying it. `everyone` is said first when the item is in a team's or the
+ * organization's folder, whose members all have it; an owner with no name, as
+ * such a folder's top has, is left out.
+ */
+export function accessSummary(sharing: DriveSharing, everyone?: string): { names: string[]; line: string } {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  if (sharing.owner.name) {
+    names.push(sharing.owner.name);
+    seen.add(`user:${sharing.owner.id}`);
+  }
   for (const g of sharing.grants) {
     const who = g.user ?? g.team;
     if (!who) continue;
@@ -136,8 +146,8 @@ export function accessSummary(sharing: DriveSharing): { names: string[]; line: s
     names.push(who.name);
   }
   const link = sharing.linkAccess === 'viewer';
-  if (names.length === 1 && !link) return { names, line: `Only ${names[0]}` };
-  const line = [listed(names), link ? 'Anyone with the link can view' : ''].filter(Boolean).join(' · ');
+  if (!everyone && names.length === 1 && !link) return { names, line: `Only ${names[0]}` };
+  const line = [everyone ?? '', listed(names), link ? 'Anyone with the link can view' : ''].filter(Boolean).join(' · ');
   return { names, line };
 }
 

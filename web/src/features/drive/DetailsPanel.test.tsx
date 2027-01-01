@@ -52,6 +52,16 @@ describe('DetailsPanel', () => {
     );
   });
 
+  it('says everyone in the team has it when it is in a team folder, and no blank owner', async () => {
+    sharing.mockResolvedValue({ data: { owner: { id: '', name: '' }, linkAccess: 'none', grants: [] } });
+    const host = await render(
+      <DetailsPanel item={driveItem({ kind: 'folder', name: 'Platform', ownerName: '' })} path={[]} everyone="Everyone in Platform" onClose={vi.fn()} />
+    );
+    await settle();
+    expect(Array.from(host.querySelectorAll('dt')).map((d) => d.textContent)).not.toContain('Owner');
+    expect(host.querySelector('[data-testid="details-access"]')?.textContent).toContain('Everyone in Platform');
+  });
+
   it('offers Manage access only to someone who may change the sharing', async () => {
     sharing.mockResolvedValue({ data: { owner: { id: 'u1', name: 'Mia Kapoor' }, linkAccess: 'none', grants: [] } });
     const onManage = vi.fn();
