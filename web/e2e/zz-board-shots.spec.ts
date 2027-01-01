@@ -155,9 +155,11 @@ async function shot(page: Page, name: string, phone: boolean) {
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
 }
 
+// The widths every screen of the new look is shown at (ROUND1.md, Done for every screen).
 const VIEWPORTS = [
-  { name: '1440', width: 1440, height: 900 },
-  { name: '390', width: 390, height: 844 },
+  { name: '1280', width: 1280, height: 800 },
+  { name: '768', width: 768, height: 1024 },
+  { name: '360', width: 360, height: 780 },
 ] as const;
 
 for (const vp of VIEWPORTS) {
@@ -210,6 +212,16 @@ for (const vp of VIEWPORTS) {
       await shot(page, `quicklook-${suffix}`, phone);
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('quick-look')).toHaveCount(0);
+      // A task's own page, and a search that finds nothing.
+      await page.goto('/tasks?view=all');
+      await page.getByTestId('task-card').first().getByRole('link').first().click();
+      await expect(page.getByTestId('task-page').getByRole('heading', { level: 1 })).toBeVisible();
+      await page.waitForTimeout(600);
+      await shot(page, `task-page-${suffix}`, phone);
+      await page.goto('/tasks?view=all');
+      await page.getByRole('textbox', { name: 'Search tasks' }).fill('nothing has this word');
+      await expect(page.getByText('No task matches the search')).toBeVisible();
+      await shot(page, `search-empty-${suffix}`, phone);
       await page.goto('/tasks/reports');
       await page.waitForTimeout(800);
       await shot(page, `reports-overview-${suffix}`, phone);
