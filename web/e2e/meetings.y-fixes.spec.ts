@@ -134,7 +134,7 @@ test.describe('ticket 21: opening a meeting\'s page does not start it', () => {
 
     // Signed in afterwards, so the knock is only a notification.
     const olivia = await as('owner');
-    await olivia.page.getByRole('button', { name: /^Notifications, / }).click();
+    await olivia.page.getByRole('button', { name: /^Activity, / }).click();
     await olivia.page.getByText(`${NAME('sam')} asks to join a call`).first().click();
     await expect(olivia.page).toHaveURL(new RegExp(`/calls/${id}`));
     await expect(lobbyJoin(olivia.page)).toBeVisible();
