@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Send, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { channelsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { FormattedTextarea } from '@/shared/richText/composer';
@@ -37,6 +39,7 @@ export function ThreadPanel({
   onPatch,
   onSend,
   onClose,
+  where,
   foundId,
   canDeleteBot = false,
   ownChat = false,
@@ -57,6 +60,8 @@ export function ThreadPanel({
   /** Absent in a feed's own conversation: its threads are a change's later events, and only read. */
   onSend?: (content: string) => void;
   onClose: () => void;
+  /** The conversation it is in, as its header names it: #platform, or a person. */
+  where?: string;
 }) {
   const [draft, setDraft] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
@@ -69,7 +74,7 @@ export function ThreadPanel({
     return focusWhenFree(() => replyRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rootId]);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['thread', rootId],
     queryFn: () => channelsApi.thread(rootId),
   });
@@ -136,26 +141,37 @@ export function ThreadPanel({
     setDraft('');
   };
 
+  const count = replies.length === 0 ? 'No replies yet' : replyCountLabel(replies.length);
   return (
-    <aside className="absolute inset-0 z-20 flex flex-col bg-background lg:static lg:z-auto lg:w-96 lg:shrink-0 lg:border-l lg:border-border">
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold">Thread</h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {replies.length === 0 ? 'No replies yet' : replyCountLabel(replies.length)}
-          </p>
+    <aside
+      aria-labelledby="thread-heading"
+      className="absolute inset-0 z-20 flex flex-col bg-background lg:static lg:z-auto lg:w-96 lg:shrink-0 lg:border-l lg:border-border"
+    >
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border pl-4 pr-2">
+        <div className="min-w-0 flex-1">
+          <h2 id="thread-heading" className="text-body font-semibold leading-tight">Thread</h2>
+          <p className="truncate text-caption text-muted-foreground">{where ? `${where} · ${count}` : count}</p>
         </div>
-        <Button variant="ghost" size="icon" aria-label="Close thread" onClick={onClose}>
-          <X className="h-5 w-5" />
-        </Button>
-      </div>
+        <IconButton label="Close thread" onClick={onClose}>
+          <X />
+        </IconButton>
+      </header>
 
-      <div ref={listRef} className="flex-1 space-y-1 overflow-y-auto p-4">
-        {isLoading && <p className="text-sm text-muted-foreground">Loading thread…</p>}
-        {error && (
-          <p className="text-sm text-muted-foreground">
-            {apiErrorMessage(error, 'Could not load that thread.')}
-          </p>
+      <div ref={listRef} className="flex-1 overflow-y-auto px-4 pb-2">
+        {isLoading && <SkeletonRows rows={3} label="Loading thread" className="px-0" />}
+        {error && !root && (
+          <div role="alert">
+            <EmptyState
+              title="Could not load this thread"
+              actions={
+                <Button variant="outline" onClick={() => void refetch()}>
+                  Retry
+                </Button>
+              }
+            >
+              {apiErrorMessage(error, 'Check your connection and try again.')}
+            </EmptyState>
+          </div>
         )}
         {root && (
           // A thread's pictures are its own: the root's and its replies'.
@@ -177,11 +193,8 @@ export function ThreadPanel({
               onToggleReaction={onToggleReaction}
               onPatch={onPatch}
             />
-            <div className="my-3 flex items-center gap-3">
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-xs font-medium text-muted-foreground">
-                {replies.length === 0 ? 'No replies yet' : replyCountLabel(replies.length)}
-              </span>
+            <div className="my-3 flex items-center gap-3" role="separator" aria-label={count}>
+              <span className="text-caption font-semibold text-muted-foreground">{count}</span>
               <div className="h-px flex-1 bg-border" />
             </div>
             {replies.map((reply, i) => {
@@ -215,16 +228,16 @@ export function ThreadPanel({
       </div>
 
       {onSend ? (
-        <form onSubmit={submit} className="relative shrink-0 border-t border-border p-4">
+        <form onSubmit={submit} className="relative shrink-0 px-4 pb-4 pt-1">
           <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-4 right-4" />
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1 rounded-xl border border-input bg-background p-1 pl-0 shadow-raised transition-[border-color,box-shadow] duration-fast focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary-subtle">
             <FormattedTextarea
               value={draft}
               onValueChange={setDraft}
               placeholder="Reply…"
               aria-label="Reply in thread"
               ref={replyRef}
-              className="min-h-10 py-2"
+              className="max-h-40 min-h-9 border-0 bg-transparent py-1.5 text-body shadow-none [field-sizing:content] focus-visible:ring-0 focus-visible:ring-offset-0"
               onTyped={suggestions.onType}
               onSelect={(e) => suggestions.onMove(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
               onBlur={suggestions.close}
@@ -236,13 +249,13 @@ export function ThreadPanel({
                 }
               }}
             />
-            <Button type="submit" size="icon" disabled={!draft.trim()} className="shrink-0" aria-label="Send reply">
-              <Send className="h-5 w-5" />
-            </Button>
+            <IconButton type="submit" label="Send reply" variant="default" size="sm" disabled={!draft.trim()}>
+              <Send />
+            </IconButton>
           </div>
         </form>
       ) : (
-        <p className="shrink-0 border-t border-border p-4 text-sm text-muted-foreground">
+        <p className="shrink-0 border-t border-border p-4 text-small text-muted-foreground">
           Later events of this change appear here.
         </p>
       )}
