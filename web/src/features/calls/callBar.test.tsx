@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CallBar, LeaveCallButton, PhoneMoreControls } from './CallBar';
-import { HandBadge, HandsContext } from './Hands';
+import { CallBar, GuestLeaveView, LeaveCallButton, PhoneMoreControls } from './CallBar';
+import { HandBadge, HandsContext, HandsInBar, HandsStrip } from './Hands';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -103,5 +103,86 @@ describe('a raised hand on a tile', () => {
       </HandsContext.Provider>
     );
     expect(small.querySelector('[data-testid="hand-badge"]')?.textContent).toBe('1');
+  });
+});
+
+/** Pretends the window is a phone (below 640 px) or wider, for useMediaQuery. */
+function windowWidth(phone: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width: 639px') ? phone : !phone,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+describe('where the raised hands go', () => {
+  const hands = {
+    queue: [{ identity: 'alice', device: 'alice', name: 'Alice Archer', position: 1, at: 0 }],
+    mine: null,
+    canRaise: true,
+    canLowerOthers: false,
+    pending: false,
+    toggle: () => undefined,
+    lower: () => undefined,
+    lowerAll: () => undefined,
+  };
+  const both = (
+    <HandsContext.Provider value={hands as never}>
+      <HandsStrip />
+      <CallBar status={<HandsInBar />}>
+        <button type="button">Turn your microphone off</button>
+      </CallBar>
+    </HandsContext.Provider>
+  );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('at the left of the control bar on a tablet or laptop, and not above the people', () => {
+    windowWidth(false);
+    const host = render(both);
+    const bar = host.querySelector('[role="group"]') as HTMLElement;
+    expect(bar.querySelector('[data-testid="hands-chip"]')?.textContent).toContain('1 hand raised');
+    expect(host.querySelector('[data-testid="hands-strip"]')).toBeNull();
+  });
+
+  it('in a row of its own above the people on a phone, where the bar has no room', () => {
+    windowWidth(true);
+    const host = render(both);
+    const bar = host.querySelector('[role="group"]') as HTMLElement;
+    expect(bar.querySelector('[data-testid="hands-chip"]')).toBeNull();
+    expect(host.querySelector('[data-testid="hands-strip"] [data-testid="hands-chip"]')?.textContent).toContain('1 hand raised');
+  });
+
+  it('nowhere while no hand is up', () => {
+    windowWidth(false);
+    const host = render(
+      <HandsContext.Provider value={{ ...hands, queue: [] } as never}>
+        <HandsStrip />
+        <CallBar status={<HandsInBar />}>
+          <button type="button">Turn your microphone off</button>
+        </CallBar>
+      </HandsContext.Provider>
+    );
+    expect(host.querySelector('[data-testid="hands-chip"]')).toBeNull();
+  });
+});
+
+describe('a guest in the call', () => {
+  it('leaves from the end of the same bar, once, however often Leave is pressed', () => {
+    const leave = vi.fn();
+    const host = render(
+      <CallBar leave={<GuestLeaveView onLeave={leave} />}>
+        <button type="button">Turn your microphone off</button>
+      </CallBar>
+    );
+    const bar = host.querySelector('[role="group"]') as HTMLElement;
+    const buttons = [...bar.querySelectorAll('button')];
+    const last = buttons[buttons.length - 1];
+    expect(last.getAttribute('aria-label')).toBe('Leave the call');
+    act(() => last.click());
+    act(() => last.click());
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(last.disabled).toBe(true);
   });
 });

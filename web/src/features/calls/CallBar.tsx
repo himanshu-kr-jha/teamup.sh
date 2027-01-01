@@ -43,11 +43,35 @@ export function CallBar({
 }
 
 /** Leave the call: a wide red pill at the end of the bar. */
-export function LeaveCallButton({ onLeave, className }: { onLeave: () => void; className?: string }) {
+export function LeaveCallButton({ onLeave, disabled, className }: { onLeave: () => void; disabled?: boolean; className?: string }) {
   return (
-    <IconButton label="Leave the call" variant="destructive" className={cn(controlClass('leave'), 'max-sm:w-14', className)} onClick={onLeave}>
+    <IconButton
+      label="Leave the call"
+      variant="destructive"
+      disabled={disabled}
+      className={cn(controlClass('leave'), 'max-sm:w-14', className)}
+      onClick={onLeave}
+    >
       <PhoneOff aria-hidden="true" />
     </IconButton>
+  );
+}
+
+/**
+ * A guest's Leave, at the end of the same bar. Leaving takes a moment, so the
+ * button stays pressed once it has been pressed.
+ */
+export function GuestLeaveView({ onLeave }: { onLeave: () => void }) {
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <LeaveCallButton
+      disabled={leaving}
+      onLeave={() => {
+        if (leaving) return;
+        setLeaving(true);
+        onLeave();
+      }}
+    />
   );
 }
 

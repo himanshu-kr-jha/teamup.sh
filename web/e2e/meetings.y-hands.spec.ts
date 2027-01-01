@@ -417,7 +417,7 @@ test.describe('speaking and raised hands', () => {
     await guest.page.goto(link.directPath);
     await guest.page.getByLabel('Your name').fill('Gita Guest');
     await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
-    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
     await expect(olivia.page.getByText('Gita Guest (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
     // No button for a guest to raise a hand with.
     await expect(guest.page.getByRole('button', { name: 'Raise your hand' })).toHaveCount(0);
@@ -440,7 +440,7 @@ test.describe('speaking and raised hands', () => {
       .toBeLessThanOrEqual(controls.y);
     await guest.page.screenshot({ path: 'test-results/hands-guest-phone-dark.png' });
 
-    await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await guest.page.getByRole('button', { name: 'Leave the call' }).click();
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();
     await owner.dispose();
   });

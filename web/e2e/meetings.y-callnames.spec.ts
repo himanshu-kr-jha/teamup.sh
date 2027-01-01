@@ -223,7 +223,7 @@ test.describe('a guest in the call sees it renamed', () => {
     await guest.page.goto(link.directPath);
     await guest.page.getByLabel('Your name').fill('Gail Guest');
     await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
-    await expect(guest.page.getByRole('button', { name: 'Leave', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(guest.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 30_000 });
     await expect(guest.page.getByText(call.displayTitle ?? call.title, { exact: false }).first()).toBeVisible();
     return { owner, call, olivia, guest };
   }
@@ -258,7 +258,7 @@ test.describe('a guest in the call sees it renamed', () => {
       // The rename can show before LiveKit has finished reconnecting, and that notice then
       // came after the filter below, while the test ended (CI, 24 December). The guest
       // leaves first, so that nothing is still reconnecting once the filter has run.
-      await guest.page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await guest.page.getByRole('button', { name: 'Leave the call' }).click();
       await expect(guest.page.getByTestId('guest-notice')).toContainText('You left the meeting.', { timeout: 20_000 });
       // A reconnect still in flight as the guest leaves can fail a moment later, after
       // the filter below had already run (29 December, a busy machine): it settles first.

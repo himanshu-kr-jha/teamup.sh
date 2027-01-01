@@ -20,7 +20,7 @@ import {
 import { forgetGuestCall, recallGuestCall, type GuestCallMemory } from "./callMemory";
 import { RememberGuestCall, isLeavingPage, stayInCall, useBackAsksToLeave } from "./CallContinuity";
 import { callTitlePacket } from "./callTitle";
-import { CalendarX2, Clock3, LinkHorizontalOff, LoaderCircle, LogOut, EllipsisVertical } from "lucide-react";
+import { CalendarX2, Clock3, LinkHorizontalOff, LoaderCircle, EllipsisVertical } from "lucide-react";
 import { Button } from "@teamup/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
 import { useBranding } from "@/features/branding/useBranding";
@@ -29,7 +29,7 @@ import { apiErrorMessage } from "@/shared/api/errors";
 import { BlockedAudioPrompt, liveKitURL, useToastsAbove } from "./ActiveCallProvider";
 import { CallStage } from "./CallStage";
 import { HandsInBar, HandsProvider } from "./Hands";
-import { CallBar } from "./CallBar";
+import { CallBar, GuestLeaveView } from "./CallBar";
 import { CallControls, CallShortcuts, ShareUnavailableNote } from "./CallControls";
 import { ShortcutsProvider } from "@/shared/shortcuts/ShortcutsProvider";
 import {
@@ -415,8 +415,8 @@ function GuestRoom({
           <ShortcutsProvider>
             <CallShortcuts />
           </ShortcutsProvider>
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          <div className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-5">
+            <span className="min-w-0 flex-1 truncate text-body font-semibold">
               <GuestTitle link={joined.link} initial={joined.title} />
               <GuestCount />
             </span>
@@ -433,7 +433,6 @@ function GuestRoom({
                 <AudioOnlyMenuItem />
               </DropdownMenuContent>
             </DropdownMenu>
-            <LeaveButton />
           </div>
           {joined.resumed && <GuestReconnecting />}
           <BlockedAudioPrompt compact={false} />
@@ -441,7 +440,7 @@ function GuestRoom({
           <NotesBanner asGuest source={notes} />
           <RecordingNotice />
           {problem && (
-            <p className="border-b border-border bg-destructive/10 p-2 text-center text-sm text-destructive">
+            <p className="mx-3 mt-2 rounded-lg border border-destructive/30 bg-destructive-subtle px-3 py-2 text-center text-sm text-destructive-subtle-foreground sm:mx-5">
               {problem}
             </p>
           )}
@@ -451,7 +450,7 @@ function GuestRoom({
             </StageWithChat>
           </div>
           <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5 sm:pb-4">
-            <CallBar status={<HandsInBar />}>
+            <CallBar status={<HandsInBar />} leave={<LeaveButton />}>
               <CallControls>
                 <MeetingChatButton />
               </CallControls>
@@ -524,7 +523,7 @@ export function GuestTitle({ link, initial }: { link: string; initial: string })
 function GuestCount() {
   // Each person once, whatever number of devices they are in from (companion mode).
   const people = countPeople(useParticipants().map((p) => p.identity));
-  return <span className="text-muted-foreground"> · {people}</span>;
+  return <span className="font-normal text-muted-foreground"> · {people}</span>;
 }
 
 /** Said under the bar after a reload, until the meeting is connected again. */
@@ -586,21 +585,8 @@ function LeaveOnBack() {
   );
 }
 
+/** Leave, at the end of the control bar, as for a member. */
 function LeaveButton() {
-  const [leaving, setLeaving] = useState(false);
   const room = useRoomContext();
-  return (
-    <Button
-      variant="destructive"
-      size="sm"
-      disabled={leaving}
-      onClick={() => {
-        setLeaving(true);
-        void room.disconnect();
-      }}
-    >
-      <LogOut className="mr-1 h-4 w-4" />
-      Leave
-    </Button>
-  );
+  return <GuestLeaveView onLeave={() => void room.disconnect()} />;
 }
