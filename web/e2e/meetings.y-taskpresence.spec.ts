@@ -164,9 +164,9 @@ test.describe('presence on task assignees', () => {
       const ring = await dot.evaluate((el) => getComputedStyle(el).boxShadow);
       expect(ring, 'a ring separates the dot from the card').not.toBe('none');
 
-      // The dot does not grow the footer: the same footer, measured with the dot and without it.
-      // (A card with nobody on it is no baseline: the avatar alone is taller than its date.)
-      const footerHeight = () => card.getByTestId('task-footer').first().evaluate((el) => el.getBoundingClientRect().height);
+      // The dot does not grow the row: the same row, measured with the dot and without it.
+      // (A row with nobody on it is no baseline: the avatar alone is taller than its date.)
+      const footerHeight = () => card.evaluate((el) => el.getBoundingClientRect().height);
       const withDot = await footerHeight();
       const dotNode = (await dot.elementHandle())!; // a hidden dot leaves the role query, so keep the node
       await dotNode.evaluate((el) => ((el as HTMLElement).style.display = 'none'));

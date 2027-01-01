@@ -72,7 +72,7 @@ import { EmptyState } from '@teamup/ui/empty-state';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { DisplayMenu } from './DisplayMenu';
 import { FilterChips, FilterMenu, type FilterField } from './FilterMenu';
-import { TaskCard, type BoardTask, type CardMarks } from './TaskCard';
+import { PhoneTaskRow, TaskCard, type BoardTask, type CardMarks } from './TaskCard';
 import { TaskList } from './TaskList';
 import { UpdatedChip } from './UpdatedChip';
 import { ViewsBar } from './ViewsBar';
@@ -596,7 +596,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
 
   const card = (task: BoardTask, group: string, surface: 'wide' | 'phone') => (
     <DraggableTask surface={surface} data={dragData(task)} disabled={!canDrag(task)} itemProps={itemProps(task, group)}>
-      <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
+      {surface === 'phone' ? (
+        <PhoneTaskRow task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
+      ) : (
+        <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
+      )}
     </DraggableTask>
   );
 
@@ -890,7 +894,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
               )}
 
               {empty ? null : !wide ? (
-                <div className="space-y-2">
+                <div>
                   {onPhone.length === 0 ? (
                     <p className="py-12 text-center text-sm text-muted-foreground">Nothing in {statusTitle(phoneStatus).toLowerCase()}.</p>
                   ) : (

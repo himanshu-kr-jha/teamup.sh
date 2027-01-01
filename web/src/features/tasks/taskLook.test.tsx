@@ -18,7 +18,7 @@ vi.mock('./boardDrag', () => ({
   ),
 }));
 
-import { PriorityMark, type BoardTask } from './TaskCard';
+import { PhoneTaskRow, PriorityMark, type BoardTask } from './TaskCard';
 import { TaskList } from './TaskList';
 import { BoardColumns, type BoardGroup } from './BoardColumns';
 import { BoardHeader } from './BoardHeader';
@@ -229,5 +229,29 @@ describe('waiting for tasks', () => {
     }
     expect(html(<BoardSkeleton layout="board" />)).toContain('aria-label="Loading tasks"');
     expect(html(<TaskPageSkeleton />)).toContain('aria-label="Loading the task"');
+  });
+});
+
+describe('a task on a phone', () => {
+  const row = (over: Partial<BoardTask> = {}) =>
+    html(<PhoneTaskRow task={task(over)} onUpdate={() => {}} display={{ fields: ['priority', 'due', 'assignee', 'labels'], size: 'comfortable' }} />);
+
+  it('is a row: the title, then its priority in words, key and date on one line', () => {
+    const out = row({ dueDate: '2020-01-01' });
+    expect(out).toContain('Reconnect loops on 2G networks');
+    const meta = out.slice(out.indexOf('data-testid="task-meta"'));
+    expect(meta.indexOf('Urgent')).toBeGreaterThan(-1);
+    expect(meta.indexOf('PHO-212')).toBeGreaterThan(meta.indexOf('Urgent'));
+    expect(meta).toContain('text-destructive');
+  });
+
+  it('keeps the menu a thumb can reach, and tells who it is for', () => {
+    const out = row();
+    expect(out).toContain('aria-label="Task actions"');
+    expect(out).toContain('Assigned to Alice Adams');
+  });
+
+  it('keeps a long title to two lines, so it cannot push the row wider', () => {
+    expect(row({ title: 'x'.repeat(300) })).toContain('line-clamp-2');
   });
 });
