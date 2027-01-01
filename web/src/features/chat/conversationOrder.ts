@@ -46,11 +46,23 @@ export function touched<T extends Ordered>(list: T[], channelId: string, at: str
   return changed ? next : list;
 }
 
-/** Moves a conversation up in the list in hand, wherever it is shown. */
+/**
+ * Moves a conversation up in the list in hand, wherever it is shown.
+ *
+ * A read of the list already on its way may have been answered before this
+ * message, and landing after it would put back what it changed: the order, the
+ * unread count, and a hidden conversation the message brought back, as on a
+ * second device that re-reads its list when the first one hides it. So that
+ * read is done again; invalidating cancels the one on its way. Only then: on
+ * every message it would be a read of the whole list for everybody connected.
+ */
 export function touchConversation(queryClient: QueryClient, channelId: string, at: string | undefined) {
   queryClient.setQueryData(['channels'], (old: any) => {
     if (!old?.data) return old;
     const data = touched(old.data, channelId, at || new Date().toISOString());
     return data === old.data ? old : { ...old, data };
   });
+  if (queryClient.getQueryState(['channels'])?.fetchStatus === 'fetching') {
+    void queryClient.invalidateQueries({ queryKey: ['channels'], exact: true });
+  }
 }

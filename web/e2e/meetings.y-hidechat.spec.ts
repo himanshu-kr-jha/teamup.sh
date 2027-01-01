@@ -77,8 +77,9 @@ test.describe('hiding a conversation', () => {
     const text = `are you there? ${Date.now()}`;
     await aliceApi.post(`/channels/${dm.id}/messages`, { content: text });
     await expect(rowButton).toBeVisible();
-    // Its badge counts what he has not read, from before he hid it too.
-    await expect(rowButton).toHaveText(/Alice Archer[1-9]$/);
+    // Its badge counts what he has not read, from before he hid it too (9+ once
+    // reruns against the same database have left more).
+    await expect(rowButton).toHaveText(/Alice Archer([1-9]|9\+)$/);
     await expect(patPhone.page.locator(`[data-conversation="${dm.id}"]`)).toBeVisible();
     await rowButton.click();
     await expect(page.locator('div.group', { hasText: text }).last()).toBeVisible();
@@ -117,6 +118,46 @@ test.describe('hiding a conversation', () => {
     await expect(actions).toBeFocused();
     await expect(actions).toHaveCSS('opacity', '1');
     await page.screenshot({ path: `${shots}/hide-chat__1280__focus__dark.png` });
+
+    await patApi.dispose();
+    await aliceApi.dispose();
+  });
+
+  test('on a second device with a slow connection, a message brings it back and it stays back', async ({ as }) => {
+    // Pat's phone re-reads his list when he hides the conversation on the laptop.
+    // On a slow connection that read, answered while it was still hidden, is on
+    // its way when Alice writes, and landing after her message it hid the
+    // conversation again (CI, 1 January 2027).
+    const patApi = await apiAs('pat');
+    const aliceApi = await apiAs('alice');
+    const dm = await patApi.post<{ id: string }>('/channels/direct', { userId: idOf('alice') });
+    await aliceApi.post(`/channels/${dm.id}/messages`, { content: `before hiding ${Date.now()}` });
+
+    const phone = await as('pat', { phone: 'android', width: 360, height: 760 });
+    await phone.page.goto('/chat');
+    const row = phone.page.locator(`[data-conversation="${dm.id}"]`);
+    await expect(row).toBeVisible();
+
+    // From here every read of the list is answered at once and delivered 1.5 s later.
+    let reads = 0;
+    await phone.page.route(/\/api\/channels(\?.*)?$/, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      reads++;
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.fulfill({ response }).catch(() => {});
+    });
+
+    await patApi.post(`/channels/${dm.id}/hide`, {});
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 300));
+    await aliceApi.post(`/channels/${dm.id}/messages`, { content: `are you there? ${Date.now()}` });
+
+    await expect(row).toBeVisible();
+    // Past the late answer, and whatever was read again after it.
+    await phone.page.waitForTimeout(4000);
+    await expect(row).toBeVisible();
+    await expect(row).toHaveText(/Alice Archer([1-9]|9\+)$/);
 
     await patApi.dispose();
     await aliceApi.dispose();
