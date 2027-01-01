@@ -17,7 +17,7 @@ export function VirusUnscanned({ scan, onDark = false, className }: { scan?: Sca
       data-scan={scan ?? ''}
       className={cn(
         'flex items-start gap-2 text-sm',
-        onDark ? 'text-amber-200' : 'text-amber-800 dark:text-amber-300',
+        onDark ? 'text-white/90' : 'text-warning-subtle-foreground',
         className
       )}
     >

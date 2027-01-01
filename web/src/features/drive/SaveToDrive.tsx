@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { BuildingComplex, CircleCheck, ChevronRight, Folder, HardDrive, LoaderCircle, Users, UsersRound, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -61,9 +61,9 @@ export function FolderSteps({ data, onGo, label }: { data: DriveFolder; onGo: (i
                 {crumb.name}
               </span>
             ) : (
-              <button type="button" className="break-anywhere text-primary hover:underline" onClick={() => onGo(crumb.id)}>
+              <Button type="button" variant="link" className="break-anywhere whitespace-normal text-left font-normal" onClick={() => onGo(crumb.id)}>
                 {crumb.name}
-              </button>
+              </Button>
             )}
           </span>
         );
@@ -144,22 +144,18 @@ export function PickerPlaces({ places, here, onChoose }: { places: Place[]; here
       {places.map((p) => {
         const current = p.id === here;
         return (
-          <button
+          <Button
             key={p.id}
             type="button"
+            variant={current ? 'default' : 'outline'}
             aria-pressed={current}
             title={p.label}
             onClick={() => onChoose(p.id)}
-            className={cn(
-              'flex min-h-9 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors',
-              current
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-            )}
+            className={cn('h-auto min-h-9 max-w-[12rem] gap-1.5 px-2.5 py-1 font-normal shadow-none', !current && 'text-muted-foreground')}
           >
             <p.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{p.label}</span>
-          </button>
+          </Button>
         );
       })}
     </div>
@@ -253,14 +249,15 @@ export function SaveToDriveDialog({
             )}
             {folders.map((f) => (
               <li key={f.id}>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => picker.goTo(f.id)}
-                  className="flex min-h-10 w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
+                  className="h-auto min-h-11 w-full min-w-0 justify-start rounded-none px-3 py-2 text-left font-normal"
                 >
-                  <Folder className="h-4 w-4 shrink-0 fill-primary/15 text-primary" aria-hidden="true" />
+                  <Folder className="shrink-0 fill-primary/15 text-primary" aria-hidden="true" />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -299,21 +296,16 @@ export function SavedToDriveToast({ folder, onDone }: { folder: { id: string; na
       data-testid="saved-to-drive"
       className="fixed bottom-[calc(var(--toast-bottom,0px)_+_1rem)] left-1/2 z-[110] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-border bg-card px-4 py-2 text-sm text-card-foreground shadow-lg"
     >
-      <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+      <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
       <span className="min-w-0 break-anywhere">Saved to Drive, in {folder.name}.</span>
       <Button variant="ghost" size="sm" className="h-8 shrink-0" asChild>
         <Link to={`/drive/folder/${folder.id}`} onClick={onDone}>
           Open
         </Link>
       </Button>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={onDone}
-        className="-mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <IconButton label="Dismiss" size="sm" onClick={onDone} className="-mr-1 text-muted-foreground">
+        <X aria-hidden="true" />
+      </IconButton>
     </div>,
     document.body
   );

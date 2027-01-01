@@ -1,25 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowUpDown,
-  SquareCheckBig,
-  Download,
-  Eye,
-  File as FileIcon,
-  FileText,
-  Film,
-  HardDrive,
-  Hash,
-  ImageIcon,
-  LoaderCircle,
-  MessageSquare,
-  EllipsisVertical,
-  EighthNotes,
-  Trash,
-  Video,
-} from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { ArrowUpDown, Download, Ellipsis, Eye, HardDrive, Hash, MessageSquare, SquareCheckBig, Trash, Video } from 'lucide-react';
+import { Button, IconButton } from '@teamup/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { callsApi } from '@/shared/api/client';
@@ -41,9 +24,9 @@ import {
   type ConversationSort,
   type DriveItem,
 } from './api';
-import { viewerFor } from './drive';
 import { useDriveSection } from './DriveShell';
-import { whenLabel } from './ItemRow';
+import { KindTile, whenLabel } from './ItemRow';
+import { DriveEmpty, ListSkeleton, LoadError, PageHeader } from './states';
 import { SavedToDriveToast } from './SaveToDrive';
 import { FileViewer } from './viewers';
 
@@ -66,24 +49,8 @@ export function sourceHref(f: ConversationFile): string | null {
 const KIND_ICON: Record<ConversationKind, typeof Hash> = { chat: MessageSquare, tasks: SquareCheckBig, meetings: Video };
 const KIND_WORD: Record<ConversationKind, string> = { chat: 'Chat', tasks: 'Task', meetings: 'Meeting' };
 
-function FileKindIcon({ name }: { name: string }) {
-  const cls = 'h-5 w-5 shrink-0';
-  switch (viewerFor(name)) {
-    case 'image':
-      return <ImageIcon className={cn(cls, 'text-sky-600 dark:text-sky-400')} aria-hidden="true" />;
-    case 'pdf':
-      return <FileText className={cn(cls, 'text-red-600 dark:text-red-400')} aria-hidden="true" />;
-    case 'video':
-      return <Film className={cn(cls, 'text-violet-600 dark:text-violet-400')} aria-hidden="true" />;
-    case 'audio':
-      return <EighthNotes className={cn(cls, 'text-emerald-600 dark:text-emerald-400')} aria-hidden="true" />;
-    default:
-      return <FileIcon className={cn(cls, 'text-muted-foreground')} aria-hidden="true" />;
-  }
-}
-
 /** The same columns for the header and every row: icon, name and where, sent, size, menu. */
-const GRID = 'grid grid-cols-[2rem_minmax(0,1fr)_2.5rem] items-center gap-x-2 lg:grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_2.5rem]';
+const GRID = 'grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-2 lg:grid-cols-[2rem_minmax(0,1fr)_8.5rem_6rem_2.5rem] lg:gap-x-3';
 
 /** A sent file as the viewers take a Drive file. */
 function asItem(f: ConversationFile): DriveItem {
@@ -199,48 +166,38 @@ export function ConversationsPage() {
   return (
     <FileLinksContext.Provider value={links}>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="min-w-0 flex-auto truncate text-xl font-semibold">Shared in conversations</h1>
-            {/* Drawn as the folders' sort is, so the two read alike and the title keeps its room on a phone. */}
-            <div className="relative ml-auto flex h-9 shrink-0 items-center">
-              <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <select
-                id="conversations-sort"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as ConversationSort)}
-                aria-label="Sort by"
-                title="Sort by"
-                className="h-9 cursor-pointer rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="date">Date sent</option>
-                <option value="size">Size</option>
-              </select>
-            </div>
+        <PageHeader title="Shared in conversations">
+          {/* A native select, so a phone shows its own picker. */}
+          <div className="relative flex shrink-0 items-center">
+            <ArrowUpDown className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+            <select
+              id="conversations-sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as ConversationSort)}
+              aria-label="Sort by"
+              title="Sort by"
+              className="h-11 cursor-pointer rounded-md border border-input/60 bg-background pl-8 pr-2 text-body text-foreground shadow-raised hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-9 lg:text-small"
+            >
+              <option value="date">Date sent</option>
+              <option value="size">Size</option>
+            </select>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">Files you sent in chats, task comments and meetings. They count towards your storage.</p>
-        </header>
+        </PageHeader>
+        <p className="shrink-0 border-b border-border px-4 py-2 text-caption text-muted-foreground lg:px-6">
+          Files you sent in chats, task comments and meetings. They count towards your storage.
+        </p>
         <div className="min-h-0 flex-1 overflow-y-auto pb-24 lg:pb-6">
           {isError ? (
-            <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-              <p className="text-sm text-muted-foreground">Could not load what you sent.</p>
-              <Button variant="outline" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            </div>
+            <LoadError message="Could not load what you sent." onRetry={() => void refetch()} />
           ) : !data ? (
-            <div className="flex justify-center py-16">
-              <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
-            </div>
+            <ListSkeleton />
           ) : items.length === 0 ? (
-            <p data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">
-              {CONVERSATIONS_EMPTY}
-            </p>
+            <DriveEmpty icon={<MessageSquare />} words={CONVERSATIONS_EMPTY} />
           ) : (
             <div role="list" aria-label="Shared in conversations" className="lg:px-4">
               <div
                 aria-hidden="true"
-                className={cn(GRID, 'hidden border-b border-border px-2 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground lg:grid')}
+                className={cn(GRID, 'hidden min-h-10 border-b border-border px-2 text-caption font-medium text-muted-foreground lg:grid')}
               >
                 <span />
                 <span>Name</span>
@@ -313,16 +270,23 @@ function ConversationRow({
       data-name={f.name}
       data-kind={f.kind}
       data-file-id={f.id}
-      className={cn(GRID, 'min-h-14 border-b border-border px-2 py-1.5 text-sm transition-colors hover:bg-accent/50')}
+      className={cn(GRID, 'min-h-16 border-b border-border px-2 py-2 text-small transition-colors duration-fast hover:bg-accent/60 lg:min-h-12 lg:py-1.5')}
     >
       <div className="flex items-center justify-center">
-        <FileKindIcon name={f.name} />
+        <KindTile item={{ kind: 'file', name: f.name }} size="md" className="lg:hidden" />
+        <KindTile item={{ kind: 'file', name: f.name }} className="hidden lg:flex" />
       </div>
       <div className="min-w-0">
-        <button type="button" onClick={onPreview} className="block max-w-full truncate text-left font-medium hover:underline" title={f.name}>
+        <Button
+          type="button"
+          variant="link"
+          onClick={onPreview}
+          className="block max-w-full truncate text-left text-body font-medium text-foreground lg:text-small"
+          title={f.name}
+        >
           {f.name}
-        </button>
-        <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+        </Button>
+        <p className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <KindIcon className="h-3 w-3 shrink-0" aria-label={KIND_WORD[f.kind]} />
           <span data-testid="conversation-where" className="min-w-0 truncate" title={f.where}>
             {f.where}
@@ -334,42 +298,37 @@ function ConversationRow({
             {size} · {when}
           </span>
         </p>
-        {!f.canOpenSource && <p className="text-xs italic text-muted-foreground">{NO_LONGER_IN}</p>}
+        {!f.canOpenSource && <p className="text-caption italic text-muted-foreground">{NO_LONGER_IN}</p>}
       </div>
       <div className="hidden truncate text-muted-foreground lg:block">{when}</div>
       <div className="hidden text-right tabular-nums text-muted-foreground lg:block">{size}</div>
       <div className="flex items-center justify-end">
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`More actions for ${f.name}`}
-              title="More actions"
-              className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <IconButton label={`More actions for ${f.name}`} title="More actions" className="text-muted-foreground max-sm:size-11">
+              <Ellipsis aria-hidden="true" />
+            </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={onPreview}>
-              <Eye className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Eye aria-hidden="true" />
               Preview
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onDownload}>
-              <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Download aria-hidden="true" />
               Download
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpenSource} disabled={!f.canOpenSource}>
-              <KindIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+              <KindIcon aria-hidden="true" />
               Open where it was sent
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSave}>
-              <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
+              <HardDrive aria-hidden="true" />
               Save to My files
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onRemove} className="text-destructive focus:text-destructive">
-              <Trash className="mr-2 h-4 w-4" aria-hidden="true" />
+              <Trash aria-hidden="true" />
               Remove from conversation
             </DropdownMenuItem>
           </DropdownMenuContent>

@@ -462,7 +462,7 @@ function StoredFileBody({
       ) : isImage ? (
         <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       ) : (
-        <FileText className={isPdf ? 'h-4 w-4 shrink-0 text-red-500' : 'h-4 w-4 shrink-0 text-muted-foreground'} aria-hidden="true" />
+        <FileText className={isPdf ? 'h-4 w-4 shrink-0 text-destructive' : 'h-4 w-4 shrink-0 text-muted-foreground'} aria-hidden="true" />
       )}
       <span className="max-w-40 truncate max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-anywhere">{attachment.filename}</span>
       <span className="shrink-0 text-xs text-muted-foreground max-sm:hidden">{humanSize(attachment.sizeBytes)}</span>

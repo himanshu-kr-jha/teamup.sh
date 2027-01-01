@@ -138,7 +138,7 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
             {kind === 'audio' ? (
               <FileHeadphone className="h-6 w-6" aria-hidden="true" />
             ) : kind === 'pdf' ? (
-              <FileText className="h-6 w-6 text-red-500" aria-hidden="true" />
+              <FileText className="h-6 w-6 text-destructive" aria-hidden="true" />
             ) : kind === 'text' ? (
               <FileText className="h-6 w-6" aria-hidden="true" />
             ) : (

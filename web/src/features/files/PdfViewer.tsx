@@ -275,7 +275,7 @@ function PdfPage({ doc, number, width }: { doc: PDFDocumentProxy; number: number
       <canvas ref={canvas} className="block h-full w-full" />
       {!drawn && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <LoaderCircle className="h-6 w-6 animate-spin text-slate-400" aria-hidden="true" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       )}
     </div>

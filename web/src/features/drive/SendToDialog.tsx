@@ -119,16 +119,16 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
 
   const option = (key: string, on: boolean, icon: React.ReactNode, label: string, onClick: () => void) => (
     <li key={key}>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         role="option"
         aria-selected={on}
         disabled={!on && full}
         onClick={onClick}
         className={cn(
-          'flex min-h-10 w-full min-w-0 items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors',
-          on ? 'bg-primary/10' : 'hover:bg-accent',
-          !on && full && 'opacity-50'
+          'h-auto min-h-11 w-full min-w-0 justify-start gap-3 px-3 py-2 text-left font-normal [&_svg]:size-auto',
+          on ? 'bg-primary-subtle hover:bg-primary-subtle' : 'hover:bg-accent'
         )}
       >
         {icon}
@@ -142,7 +142,7 @@ export function SendToDialog({ item, onClose }: { item: DriveItem; onClose: () =
         >
           {on && <Check className="h-3.5 w-3.5" />}
         </span>
-      </button>
+      </Button>
     </li>
   );
   const iconCls = 'h-4 w-4 shrink-0 text-muted-foreground';
