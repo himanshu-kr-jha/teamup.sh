@@ -667,7 +667,13 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                 }
               />
             ) : (
-              <div role="grid" aria-label={folder?.name ?? 'Files'} aria-multiselectable="true" className="lg:px-4">
+              <div
+                role="grid"
+                aria-label={folder?.name ?? 'Files'}
+                aria-multiselectable="true"
+                data-details={wide && detailsShown ? '' : undefined}
+                className="group/list lg:px-4"
+              >
                 <ListHeader
                   sort={sort}
                   onSort={setSort}

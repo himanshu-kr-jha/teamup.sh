@@ -76,8 +76,10 @@ test.describe('Drive in the round-one look', () => {
       await expect(page.getByRole('menuitem')).toHaveText(['New folder', 'Upload files', 'Upload a folder']);
       await page.keyboard.press('Escape');
 
-      // The columns name themselves and sort; folders stay first.
-      await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Owner', 'Modified', 'Size']);
+      // The columns name themselves and sort; folders stay first. With the details beside the table, which name
+      // the owner, the owner's column gives the names its room.
+      await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Modified', 'Size']);
+      expect((await row(page, 'Release notes 2.14.pdf').getByRole('button', { name: 'Release notes 2.14.pdf', exact: true }).boundingBox())!.width).toBeGreaterThan(120);
       await expect(page.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('aria-sort', 'ascending');
 
       // The details panel is open beside the table, showing the folder; choosing a file shows the file.
@@ -101,6 +103,7 @@ test.describe('Drive in the round-one look', () => {
       // It closes, and stays closed in this browser.
       await details.getByRole('button', { name: 'Close details' }).click();
       await expect(page.getByTestId('drive-details')).toHaveCount(0);
+      await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Owner', 'Modified', 'Size']);
       await page.reload();
       await expect(row(page, 'Release notes 2.14.pdf')).toBeVisible();
       await expect(page.getByTestId('drive-details')).toHaveCount(0);

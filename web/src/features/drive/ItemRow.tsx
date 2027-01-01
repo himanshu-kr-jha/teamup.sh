@@ -77,9 +77,16 @@ export function KindTile({ item, size = 'sm', className }: { item: Pick<DriveIte
   );
 }
 
-/** The grid every row and the header share: box, name, owner, modified, size, menu. On a phone: tile, name, menu. */
+/**
+ * The grid every row and the header share: box, name, owner, modified, size, menu. On a phone: tile, name, menu.
+ * Inside a list marked data-details (the details panel beside it, which names the owner) the owner's column goes,
+ * leaving the name its room.
+ */
 export const ROW_GRID =
-  'grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-2 lg:grid-cols-[2rem_minmax(0,1fr)_10rem_8.5rem_6rem_2.5rem] lg:gap-x-3';
+  'grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-2 lg:grid-cols-[2rem_minmax(0,1fr)_10rem_8.5rem_6rem_2.5rem] lg:gap-x-3 lg:group-data-[details]/list:grid-cols-[2rem_minmax(0,1fr)_8.5rem_6rem_2.5rem]';
+
+/** The owner's column, which gives way to the details panel. */
+const OWNER_COLUMN = 'lg:group-data-[details]/list:hidden';
 
 export interface RowActions {
   onOpen: () => void;
@@ -391,7 +398,7 @@ export function ItemRow({
           <p className={cn('truncate text-caption text-muted-foreground', !inTrash && 'lg:hidden')}>{second}</p>
         </div>
       </div>
-      <div role="gridcell" className="hidden truncate text-muted-foreground lg:block" title={owner}>
+      <div role="gridcell" className={cn('hidden truncate text-muted-foreground lg:block', OWNER_COLUMN)} title={owner}>
         {owner}
       </div>
       {/* In the trash, Restore stands in the date's column, so the name and when it goes keep their room. */}
@@ -460,18 +467,20 @@ function HeaderCell({
   sort,
   onSort,
   align = 'left',
+  className,
 }: {
   label: string;
   column?: SortColumn;
   sort?: DriveSort;
   onSort?: (sort: DriveSort) => void;
   align?: 'left' | 'right';
+  className?: string;
 }) {
-  if (!label) return <span />;
+  if (!label) return <span className={className} />;
   const sortable = !!column && !!sort && !!onSort;
   const how = sortable ? columnSort(sort, column) : undefined;
   return (
-    <div role="columnheader" aria-sort={how} className={cn('flex min-w-0', align === 'right' && 'justify-end')}>
+    <div role="columnheader" aria-sort={how} className={cn('flex min-w-0', align === 'right' && 'justify-end', className)}>
       {sortable ? (
         // A column's name that sorts, drawn as the header's own words.
         <Button
@@ -528,7 +537,7 @@ export function ListHeader({
         )}
       </div>
       <HeaderCell label="Name" column="name" sort={sort} onSort={onSort} />
-      <HeaderCell label={second} />
+      <HeaderCell label={second} className={OWNER_COLUMN} />
       <HeaderCell label={third} column={third === 'Modified' ? 'modified' : undefined} sort={sort} onSort={onSort} />
       <HeaderCell label={last} column={last === 'Size' ? 'size' : undefined} sort={sort} onSort={onSort} align={lastAlign} />
       <span />
