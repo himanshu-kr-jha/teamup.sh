@@ -1,0 +1,279 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The Activity page of round one's new look (ticket 06): a page of its own in
+// place of the bell's dropdown, with All, Mentions, Approvals and Feeds, from
+// the notifications the bell already had.
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  unreadCount: vi.fn(),
+  markRead: vi.fn(),
+  markAllRead: vi.fn(),
+  archive: vi.fn(),
+}));
+const perm = vi.hoisted(() => ({ value: 'granted' as string, request: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+
+vi.mock('@/shared/api/client', () => ({ notificationsApi: api }));
+vi.mock('@/shared/hooks/useDesktopNotifications', () => ({
+  useDesktopNotifications: () => ({ permission: perm.value, request: perm.request }),
+}));
+vi.mock('@teamup/ui/use-toast', () => ({ useToast: () => toast }));
+
+import { ActivityPage } from './ActivityPage';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const now = new Date();
+const today = (h: number, m = 0) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).toISOString();
+
+const MENTION = { id: 'n1', type: 'chat.mention', title: 'You were mentioned in platform', body: 'Ran them. One flaky reconnect.', data: { channelId: 'c1', messageId: 'm1' }, readAt: null, createdAt: today(0, 20) };
+const TASK = { id: 'n2', type: 'task.assigned', title: 'PHO-212 assigned to you', body: 'Reconnect loops', data: { taskId: 't1' }, readAt: null, createdAt: today(0, 10) };
+const LEAVE = { id: 'n3', type: 'leave.asked', title: 'Pat Lee asked for leave', body: 'Jan 5 - Jan 7, Casual', data: { requestId: 'r1' }, readAt: null, createdAt: today(0, 5) };
+const FEED = { id: 'n4', type: 'feed.alert', title: '#release: Build failed on main', body: 'web tests, part 3 of 8', data: { channelId: 'c2', messageId: 'm2' }, readAt: '2027-01-01T00:00:00Z', createdAt: today(0, 1) };
+const ALL = [MENTION, TASK, LEAVE, FEED];
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+let where = '';
+
+function Where() {
+  const loc = useLocation();
+  where = loc.pathname + loc.search;
+  return null;
+}
+
+async function flush() {
+  for (let i = 0; i < 5; i++) await act(async () => await new Promise((r) => setTimeout(r, 0)));
+}
+
+async function render(path = '/activity') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="*" element={<p>Elsewhere</p>} />
+          </Routes>
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  );
+  await flush();
+  return host;
+}
+
+const tabs = () => Array.from(host!.querySelectorAll<HTMLElement>('[role="tab"]'));
+const tab = (name: string) => tabs().find((t) => t.textContent!.startsWith(name))!;
+const rows = () => Array.from(host!.querySelectorAll<HTMLElement>('[role="tabpanel"] li button[data-activity-item]'));
+const rowTitles = () => rows().map((r) => r.querySelector('[data-activity-title]')!.textContent);
+const button = (name: string) => Array.from(host!.querySelectorAll<HTMLButtonElement>('button')).find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.trim() === name);
+
+async function click(el: HTMLElement) {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    el.click();
+  });
+  await flush();
+}
+
+beforeEach(() => {
+  perm.value = 'granted';
+  api.list.mockResolvedValue({ data: ALL });
+  api.unreadCount.mockResolvedValue({ data: { count: 3 } });
+  api.markRead.mockResolvedValue({});
+  api.markAllRead.mockResolvedValue({});
+  api.archive.mockResolvedValue({});
+  toast.error.mockReset();
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  vi.clearAllMocks();
+});
+
+describe('the Activity page', () => {
+  it('is headed Activity, with how many are new', async () => {
+    await render();
+    const h1 = host!.querySelector('h1')!;
+    expect(h1.textContent).toContain('Activity');
+    expect(host!.textContent).toContain('3 new');
+  });
+
+  it('has the tabs All, Mentions, Approvals and Feeds, All chosen first', async () => {
+    await render();
+    expect(host!.querySelector('[role="tablist"]')!.getAttribute('aria-label')).toBe('Show');
+    expect(tabs().map((t) => t.textContent!.replace(/\d+$/, ''))).toEqual(['All', 'Mentions', 'Approvals', 'Feeds']);
+    expect(tab('All').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('asks for more than the bell did, so a long history shows', async () => {
+    await render();
+    expect(api.list).toHaveBeenCalledWith({ limit: 100 });
+  });
+
+  it('lists everything under All, newest first, under Today', async () => {
+    await render();
+    expect(rowTitles()).toEqual([MENTION.title, TASK.title, LEAVE.title, FEED.title]);
+    expect(host!.querySelector('h2')!.textContent).toBe('Today');
+  });
+
+  it('marks what is unread, in words as well as a dot', async () => {
+    await render();
+    expect(rows()[0].textContent).toContain('Unread');
+    expect(rows()[3].textContent).not.toContain('Unread');
+  });
+
+  it('names where each came from', async () => {
+    await render();
+    expect(rows()[0].textContent).toContain('Chat');
+    expect(rows()[2].textContent).toContain('Leave');
+    expect(rows()[3].textContent).toContain('Feed');
+  });
+
+  it('shows only mentions under Mentions, and keeps the tab in the address', async () => {
+    await render();
+    await click(tab('Mentions'));
+    expect(tab('Mentions').getAttribute('aria-selected')).toBe('true');
+    expect(rowTitles()).toEqual([MENTION.title]);
+    expect(where).toBe('/activity?tab=mentions');
+  });
+
+  it('opens on the tab the address names', async () => {
+    await render('/activity?tab=feeds');
+    expect(tab('Feeds').getAttribute('aria-selected')).toBe('true');
+    expect(rowTitles()).toEqual([FEED.title]);
+  });
+
+  it('counts the approvals waiting on the Approvals tab', async () => {
+    await render();
+    expect(tab('Approvals').textContent).toBe('Approvals1');
+    expect(tab('Approvals').getAttribute('aria-label')).toBe('Approvals, 1 unread');
+  });
+
+  it('opens an approval on today’s leave requests page, and marks it read', async () => {
+    await render('/activity?tab=approvals');
+    expect(rowTitles()).toEqual([LEAVE.title]);
+    await click(rows()[0]);
+    expect(api.markRead).toHaveBeenCalledWith('n3');
+    expect(where).toBe('/leave/requests');
+  });
+
+  it('opens a task on its page', async () => {
+    await render();
+    await click(rows()[1]);
+    expect(where).toBe('/tasks/t1');
+  });
+
+  it('does not mark again what is already read', async () => {
+    await render();
+    await click(rows()[3]);
+    expect(api.markRead).not.toHaveBeenCalled();
+    expect(where).toBe('/chat/c2');
+  });
+
+  it('marks everything read', async () => {
+    await render();
+    await click(button('Mark all read')!);
+    expect(api.markAllRead).toHaveBeenCalled();
+  });
+
+  it('has no Mark all read when nothing is new', async () => {
+    api.unreadCount.mockResolvedValue({ data: { count: 0 } });
+    await render();
+    expect(button('Mark all read')).toBeUndefined();
+    expect(host!.textContent).not.toContain('new');
+  });
+
+  it('dismisses one, with a button named for it', async () => {
+    await render();
+    const dismiss = button(`Dismiss: ${TASK.title}`)!;
+    expect(dismiss).toBeDefined();
+    await click(dismiss);
+    expect(api.archive).toHaveBeenCalledWith('n2');
+  });
+
+  it('says what went wrong when dismissing fails', async () => {
+    api.archive.mockRejectedValue(new Error('boom'));
+    await render();
+    await click(button(`Dismiss: ${TASK.title}`)!);
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe('when there is nothing', () => {
+  it('says what would be here under All', async () => {
+    api.list.mockResolvedValue({ data: [] });
+    api.unreadCount.mockResolvedValue({ data: { count: 0 } });
+    await render();
+    expect(host!.textContent).toContain('Nothing here yet');
+    expect(host!.textContent).toMatch(/mention/i);
+  });
+
+  it('says it for each tab in its own words', async () => {
+    api.list.mockResolvedValue({ data: [TASK] });
+    await render('/activity?tab=approvals');
+    expect(host!.textContent).toContain('Nothing to approve');
+    await click(tab('Mentions'));
+    expect(host!.textContent).toContain('No mentions');
+    await click(tab('Feeds'));
+    expect(host!.textContent).toContain('No feed alerts');
+  });
+});
+
+describe('when it cannot load', () => {
+  it('says so, how to fix it, and tries again on Retry', async () => {
+    api.list.mockRejectedValueOnce(new Error('offline'));
+    await render();
+    expect(host!.textContent).toContain('Could not load your activity');
+    api.list.mockResolvedValue({ data: ALL });
+    await click(button('Retry')!);
+    expect(rowTitles()).toHaveLength(4);
+  });
+});
+
+describe('while it loads', () => {
+  it('shows rows in the shape of the list, named for a screen reader', async () => {
+    api.list.mockReturnValue(new Promise(() => undefined));
+    await render();
+    const status = host!.querySelector('[role="status"][aria-busy="true"]')!;
+    expect(status.getAttribute('aria-label')).toBe('Loading activity');
+  });
+});
+
+describe('desktop notifications', () => {
+  it('offers to turn them on while the browser has not been asked', async () => {
+    perm.value = 'default';
+    perm.request.mockResolvedValue('granted');
+    await render();
+    const turnOn = button('Turn on')!;
+    expect(host!.textContent).toContain('Turn on desktop notifications');
+    await click(turnOn);
+    expect(perm.request).toHaveBeenCalled();
+  });
+
+  it('says they are blocked, and where to allow them', async () => {
+    perm.value = 'denied';
+    await render();
+    expect(host!.textContent).toContain('Desktop notifications are blocked');
+  });
+
+  it('says nothing once they are on', async () => {
+    await render();
+    expect(host!.textContent).not.toContain('desktop notifications');
+  });
+});
