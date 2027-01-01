@@ -5,6 +5,7 @@ import { Input } from '@teamup/ui/input';
 import { channelsApi } from '@/shared/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 
 /** The most a single forward reaches; the server says the same. */
@@ -59,15 +60,16 @@ export function ConversationPicker({ chosen, onToggle }: { chosen: string[]; onT
           const full = !picked && chosen.length >= MAX_FORWARD_TARGETS;
           return (
             <li key={c.id}>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 role="option"
                 aria-selected={picked}
                 disabled={full}
                 onClick={() => onToggle(c.id)}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors',
-                  picked ? 'bg-primary/10' : 'hover:bg-accent',
+                  'h-auto w-full justify-start gap-3 px-3 py-2 text-left font-normal',
+                  picked ? 'bg-primary-subtle hover:bg-primary-subtle' : 'hover:bg-accent',
                   full && 'opacity-50'
                 )}
               >
@@ -88,7 +90,7 @@ export function ConversationPicker({ chosen, onToggle }: { chosen: string[]; onT
                 >
                   {picked && <Check className="h-3.5 w-3.5" />}
                 </span>
-              </button>
+              </Button>
             </li>
           );
         })}

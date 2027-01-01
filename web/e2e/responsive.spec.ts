@@ -192,7 +192,11 @@ const SCREENS: Screen[] = [
       const msg = p.getByText('line by line this afternoon');
       await msg.hover();
       await p.getByRole('button', { name: 'Message actions' }).last().click();
-      await p.getByRole('menuitem', { name: 'Reply in thread' }).click();
+      // A menu on a laptop, a sheet from the bottom on a phone.
+      await p
+        .getByRole('menuitem', { name: 'Reply in thread' })
+        .or(p.getByRole('dialog').getByRole('button', { name: 'Reply in thread' }))
+        .click();
       await expect(p.getByRole('heading', { name: 'Thread' })).toBeVisible();
     },
   },

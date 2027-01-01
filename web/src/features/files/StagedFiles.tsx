@@ -272,11 +272,11 @@ function StagedPreview({
           <span className="ml-2 text-white/50">{humanSize(file.size)}</span>
           {count > 1 && <span className="ml-2 text-white/50">{position + 1} of {count}</span>}
         </span>
-        <Button variant="secondary" size="sm" onClick={onRemove}>
+        <Button type="button" variant="secondary" size="sm" onClick={onRemove}>
           <Trash className="mr-2 h-4 w-4" />
           Remove
         </Button>
-        <Button variant="secondary" size="icon" onClick={onClose} aria-label="Close preview">
+        <Button type="button" variant="secondary" size="icon" onClick={onClose} aria-label="Close preview">
           <X className="h-4 w-4" />
         </Button>
       </div>
