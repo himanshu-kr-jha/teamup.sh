@@ -57,7 +57,10 @@ const DialogContent = React.forwardRef<
         'fixed inset-0 z-50 m-auto grid h-fit w-[calc(100%-2rem)] max-w-lg grid-cols-[minmax(0,1fr)] gap-4',
         'border border-border bg-background p-6 shadow-dialog rounded-xl',
         'max-h-[90vh] overflow-y-auto overflow-x-hidden',
-        'duration-base data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+        // It grows into place only from a small laptop's width up. On a phone many dialogs are full-screen
+        // sheets, and a sheet that grows is for that moment smaller than the screen and off its edges, so there
+        // it only fades in.
+        'duration-base data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95',
         className
       )}
       {...props}
