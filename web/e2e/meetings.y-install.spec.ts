@@ -65,7 +65,7 @@ test.describe('TeamUp as an app on a phone', () => {
     await expect(banner).toHaveCount(0);
     expect(await sam.page.evaluate(() => (window as unknown as { asked: number }).asked)).toBe(1);
 
-    await sam.page.goto('/settings');
+    await sam.page.goto('/settings?tab=profile');
     await expect(sam.page.getByTestId('install-card')).toContainText('TeamUp is installed on this device.');
     expect(sam.problems).toEqual([]);
   });
@@ -95,7 +95,7 @@ test.describe('TeamUp as an app on a phone', () => {
     await alice.page.waitForTimeout(1000);
     await expect(banner).toHaveCount(0);
 
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     const card = alice.page.getByTestId('install-card');
     await expect(card).toContainText('Add to Home Screen');
     expect(alice.problems).toEqual([]);

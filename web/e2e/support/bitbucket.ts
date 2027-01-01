@@ -109,7 +109,7 @@ export async function connectBitbucket(page: Page, bitbucket: Awaited<ReturnType
 /** Somebody links their own Bitbucket account under Settings. */
 export async function linkBitbucket(page: Page, bitbucket: Awaited<ReturnType<typeof fakeBitbucket>>, code: keyof typeof ACCOUNTS) {
   bitbucket.signInAs(code);
-  await page.goto('/settings');
+  await page.goto('/settings?tab=profile');
   await page.getByRole('button', { name: 'Link Bitbucket' }).click();
   await expect(page.getByText(`Linked as @${ACCOUNTS[code].nickname}`)).toBeVisible({ timeout: 20_000 });
 }

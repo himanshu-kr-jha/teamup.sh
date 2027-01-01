@@ -221,7 +221,7 @@ test('an administrator puts in the company backgrounds, and a person in a call w
 
     // Alice says what she does.
     const alice = await as('alice');
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByLabel('Company role').fill('AI/ML Engineer');
     await alice.page.getByRole('button', { name: 'Save changes' }).click();
     await expect(alice.page.getByText('Your profile has been saved.').first()).toBeVisible();

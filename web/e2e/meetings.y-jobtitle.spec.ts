@@ -13,7 +13,7 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
   try {
     // Alice says what she does.
     const alice = await as('alice');
-    await alice.page.goto('/settings');
+    await alice.page.goto('/settings?tab=profile');
     await alice.page.getByLabel('Company role').fill('AI/ML Engineer');
     await alice.page.getByRole('button', { name: 'Save changes' }).click();
     await expect(alice.page.getByText('Your profile has been saved.').first()).toBeVisible();
@@ -23,7 +23,7 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
     // Olivia sees it among the members, and in a conversation with Alice.
     const olivia = await as('owner');
     const page = olivia.page;
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     const aliceRow = page.getByRole('list', { name: 'Members' }).getByRole('listitem').filter({ hasText: PEOPLE.alice.email });
     await expect(aliceRow.getByTestId('member-job-title')).toHaveText('AI/ML Engineer');
 
@@ -32,7 +32,7 @@ test('a company role is set in Settings or by an admin, and shown beside the nam
     await expect(page.getByRole('heading', { level: 2, name: PEOPLE.alice.name }).locator('xpath=../p')).toContainText('AI/ML Engineer');
 
     // An administrator sets Pat's.
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     await memberAction(page, PEOPLE.pat.name, 'Edit');
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Company role').fill('Site Reliability Engineer');
@@ -55,7 +55,7 @@ test('the member list is searched by what is written about people, and narrowed 
   await owner.patch(`/users/${idOf('alice')}`, { jobTitle: 'AI/ML Engineer' });
   try {
     const { page } = await as('owner');
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     const list = page.getByRole('list', { name: 'Members' });
     const row = (who: keyof typeof PEOPLE) => list.getByRole('listitem').filter({ hasText: PEOPLE[who].email });
     await expect(row('alice')).toBeVisible();

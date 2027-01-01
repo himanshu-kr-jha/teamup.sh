@@ -89,7 +89,7 @@ test.describe('Mail off', () => {
     await expect(nav.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
     await shot(page, 'navigation');
 
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await expect(sectionLink(page, 'Profile')).toBeVisible();
     await expect(sectionLink(page, 'Mail')).toHaveCount(0);
     await page.goto('/settings?tab=mail');

@@ -77,7 +77,7 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     for (const [person, code, login] of [['alice', 'alice-code', 'alice-gh'], ['sam', 'sam-code', 'sam-gh']] as const) {
       github.signInAs(code);
       const s = await as(person);
-      await s.page.goto('/settings');
+      await s.page.goto('/settings?tab=profile');
       await s.page.getByRole('button', { name: 'Link GitHub' }).click();
       await expect(s.page.getByText(`Linked as @${login}`)).toBeVisible({ timeout: 20_000 });
       if (person === 'alice') await s.page.screenshot({ path: 'test-results/github-linked.png' });

@@ -170,7 +170,7 @@ test.describe('field errors from the server', () => {
     await saidUnder(card, orgName, word('organization name'));
 
     // Settings > Profile.
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await page.route('**/api/users/*', (route) =>
       route.request().method() === 'PATCH' ? refuseField(400, 'name', word('display name'))(route) : route.continue()
     );

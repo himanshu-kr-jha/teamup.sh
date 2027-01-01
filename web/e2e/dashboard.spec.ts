@@ -835,7 +835,7 @@ test.describe('51. the chosen theme', () => {
 
   test('changing it in Settings is reflected by the header toggle', async ({ as }) => {
     const { page } = await as('alice');
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await sectionLink(page, 'Appearance').click();
     await pickOption(page, page.getByLabel('Theme'), 'Dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
@@ -905,7 +905,7 @@ test.describe('54. forgotten password', () => {
 
     // The owner resets it from the Organization page.
     const { page } = await as('owner');
-    await page.goto('/organization');
+    await page.goto('/organization?tab=members');
     await memberRow(page, email).getByRole('button', { name: /^Actions for / }).click();
     await page.getByRole('menuitem', { name: 'Reset password', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reset password' }).click();

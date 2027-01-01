@@ -20,6 +20,7 @@ import {
 import { WEBHOOK_SECRET, fakeGitHub } from './support/github';
 import { layoutProblems } from './support/layout';
 import { apiAs, idOf } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // Feeds stages 2 to 4 together, as people meet them: an admin connects GitHub
 // and makes feeds in a channel's settings, GitHub, GitLab, Tekton, Harbor and a
@@ -156,7 +157,7 @@ test.describe.serial('feeds from code to deploy', () => {
     test.setTimeout(120_000);
     const o = await as('owner');
     await o.page.goto('/organization');
-    await o.page.getByRole('tab', { name: 'Integrations' }).click();
+    await sectionLink(o.page, 'Integrations').click();
     await o.page.getByLabel('GitHub organization').fill('cognecto');
     await o.page.getByRole('button', { name: 'Connect GitHub' }).click();
     await expect(o.page.getByText('Connected to cognecto, seeing 2 repositories.')).toBeVisible({ timeout: 20_000 });
@@ -356,7 +357,7 @@ test.describe.serial('feeds from code to deploy', () => {
   test('5b. a member’s own GitHub feed follows only a repository she can see, never every one', async ({ as }) => {
     const s = await as('alice');
     const page = s.page;
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     await page.getByTestId('my-feeds').getByRole('button', { name: 'New feed' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(`Alice code ${suffix}`);
@@ -426,7 +427,7 @@ test.describe.serial('a plain member’s own feed', () => {
   test('8. a member who is no admin makes a feed for herself in Settings, and its events reach her own feed conversation', async ({ as }) => {
     const s = await as('alice');
     const page = s.page;
-    await page.goto('/settings');
+    await page.goto('/settings?tab=profile');
     const mine = page.getByTestId('my-feeds');
     await mine.getByRole('button', { name: 'New feed' }).click();
     const dialog = page.getByRole('dialog');
@@ -462,7 +463,7 @@ test.describe.serial('a plain member’s own feed', () => {
   for (const v of VIEWS) {
     test(`9. her feeds in Settings ${v.tag}`, async ({ as }) => {
       const s = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
-      await s.page.goto('/settings');
+      await s.page.goto('/settings?tab=profile');
       const mine = s.page.getByTestId('my-feeds');
       await mine.scrollIntoViewIfNeeded();
       await expect(mine.getByTestId('feed-row')).toHaveCount(1);

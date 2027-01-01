@@ -46,7 +46,7 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
     for (const [person, code] of [['alice', 'alice-code'], ['sam', 'sam-code']] as const) {
       bitbucket.signInAs(code);
       const s = await as(person);
-      await s.page.goto('/settings');
+      await s.page.goto('/settings?tab=profile');
       await s.page.getByRole('button', { name: 'Link Bitbucket' }).click();
       await expect(s.page.getByText(`Linked as @${ACCOUNTS[code].nickname}`)).toBeVisible({ timeout: 20_000 });
       if (person === 'alice') await s.page.screenshot({ path: 'test-results/bitbucket-linked.png' });

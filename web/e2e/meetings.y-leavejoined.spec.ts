@@ -100,7 +100,7 @@ test.describe('leave from before types, and joining dates', () => {
     await expect(sam.page.getByTestId('your-joining-date')).toContainText('No joining date set');
 
     const olivia = await as('owner');
-    await olivia.page.goto('/organization');
+    await olivia.page.goto('/organization?tab=members');
     await memberAction(olivia.page, PEOPLE.sam.name, 'Edit');
     const dialog = olivia.page.getByRole('dialog');
     await expect(dialog.getByLabel('Company role')).toBeVisible();
