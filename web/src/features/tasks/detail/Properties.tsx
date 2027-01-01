@@ -26,7 +26,7 @@ import {
   PropertyRow,
   STATUSES,
   STATUS_LABEL,
-  StatusDot,
+  StatusMark,
   TASK_TYPES,
   TYPE_LABEL,
   type Priority,
@@ -222,7 +222,7 @@ function StatusValue({
     <Select value={status} onValueChange={(v) => onChange(v as Status)} open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger className={GHOST_VALUE} aria-label="Status" {...shortcutHint('task.status', 'Change the status')}>
         <span className="flex min-w-0 items-center gap-2">
-          <StatusDot status={status} />
+          <StatusMark status={status} />
           <span className="truncate">{STATUS_LABEL[status]}</span>
         </span>
       </SelectTrigger>
@@ -230,7 +230,7 @@ function StatusValue({
         {STATUSES.map((s) => (
           <SelectItem key={s} value={s}>
             <span className="flex items-center gap-2">
-              <StatusDot status={s} />
+              <StatusMark status={s} />
               {STATUS_LABEL[s]}
             </span>
           </SelectItem>

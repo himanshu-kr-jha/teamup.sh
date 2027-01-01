@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
+import { TaskStatusIcon } from '@teamup/ui/status-icon';
+import { PriorityIcon } from '../PriorityIcon';
 
 export const STATUSES = ['todo', 'in_progress', 'in_review', 'done', 'blocked'] as const;
 export const PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
@@ -19,23 +21,12 @@ export const STATUS_LABEL: Record<Status, string> = {
   blocked: 'Blocked',
 };
 
-export const STATUS_DOT: Record<Status, string> = {
-  todo: 'bg-slate-400',
-  in_progress: 'bg-blue-500',
-  in_review: 'bg-violet-500',
-  done: 'bg-emerald-500',
-  blocked: 'bg-red-500',
-};
-
 export const PRIORITY_LABEL: Record<Priority, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
   urgent: 'Urgent',
 };
-
-/** Bars filled for each priority, as a signal-strength mark. */
-export const PRIORITY_BARS: Record<Priority, number> = { low: 1, medium: 2, high: 3, urgent: 4 };
 
 export const TYPE_LABEL: Record<TaskType, string> = {
   task: 'Task',
@@ -45,26 +36,29 @@ export const TYPE_LABEL: Record<TaskType, string> = {
   subtask: 'Sub-task',
 };
 
-export function StatusDot({ status, className }: { status: Status; className?: string }) {
-  return <span className={cn('h-2 w-2 shrink-0 rounded-full', STATUS_DOT[status], className)} aria-hidden="true" />;
+/** A status as its shape; the word beside it says it to a screen reader. */
+export function StatusMark({ status, className }: { status: Status; className?: string }) {
+  return <TaskStatusIcon status={status} decorative className={className} />;
 }
 
-/** Four bars, as many filled as the priority is high; urgent is red. */
+/** A priority as the list draws it: one to three bars, or the urgent square. */
 export function PriorityMark({ priority }: { priority: Priority }) {
-  const filled = PRIORITY_BARS[priority];
+  return <PriorityIcon priority={priority} />;
+}
+
+/** Where a task lives, above it: its project and its key. */
+export function TaskCrumb({ projectName, taskKey, className }: { projectName?: string; taskKey?: string; className?: string }) {
+  if (!taskKey && !projectName) return null;
   return (
-    <span className="inline-flex h-3 shrink-0 items-end gap-[2px]" aria-hidden="true">
-      {[1, 2, 3, 4].map((bar) => (
-        <span
-          key={bar}
-          className={cn(
-            'w-[3px] rounded-[1px]',
-            bar <= filled ? (priority === 'urgent' ? 'bg-red-500' : 'bg-foreground/70') : 'bg-foreground/15'
-          )}
-          style={{ height: `${bar * 25}%` }}
-        />
-      ))}
-    </span>
+    <p className={cn('flex min-w-0 items-center gap-1.5 text-small font-medium text-muted-foreground', className)}>
+      {projectName && <span className="min-w-0 truncate">{projectName}</span>}
+      {projectName && taskKey && <span aria-hidden="true">·</span>}
+      {taskKey && (
+        <span className="shrink-0 tabular-nums" data-testid="task-key">
+          {taskKey}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -97,7 +91,7 @@ export function PropertyRow({
       className={cn(
         // The wash spills into the padding around the row, so nothing in it moves.
         '-mx-1.5 grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-x-3 rounded-md px-1.5 py-0.5 transition-colors duration-1000',
-        lit && 'bg-amber-100 dark:bg-amber-400/15',
+        lit && 'bg-warning-subtle',
         className
       )}
       data-testid={testId}

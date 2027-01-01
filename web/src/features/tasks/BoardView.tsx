@@ -20,7 +20,8 @@ import { useShortcut, overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { isTypingTarget } from '@/shared/shortcuts/keys';
 import { singleKeysOn } from '@/shared/shortcuts/preference';
-import { ErrorState, LoadingState } from './dashboard/parts';
+import { ErrorState } from './dashboard/parts';
+import { BoardSkeleton } from './TasksSkeleton';
 import { BoardDnd, centreOnPointer, DraggableTask, DragOverlay, DropColumn, type DragData } from './boardDrag';
 import { BlockedOnDialog } from './BlockedOnDialog';
 import { liveTaskQuery } from './liveQuery';
@@ -654,7 +655,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   );
 
   if (!resolved) {
-    return <LoadingState label="Loading tasks" />;
+    return (
+      <div className="h-full p-3 md:p-6">
+        <BoardSkeleton layout={display.layout} />
+      </div>
+    );
   }
 
   return (
@@ -814,7 +819,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           data-testid="board"
         >
           {isLoading || !projectsReady ? (
-            <LoadingState label="Loading tasks" />
+            <BoardSkeleton layout={wide ? display.layout : 'list'} />
           ) : isError && !tasksResponse ? (
             <ErrorState error={error} fallback="Could not load tasks." onRetry={() => refetch()} />
           ) : (

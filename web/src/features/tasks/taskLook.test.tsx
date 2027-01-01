@@ -25,6 +25,8 @@ import { BoardHeader } from './BoardHeader';
 import { ViewsBar } from './ViewsBar';
 import { boardEmpty } from './boardPage';
 import { BUILT_IN } from './boardState';
+import { BoardSkeleton, TaskPageSkeleton } from './TasksSkeleton';
+import { PriorityMark as PagePriority, PropertyRow, StatusMark, TaskCrumb } from './detail/parts';
 
 const RAW_COLOUR = /\b(?:bg|text|border|ring)-(?:red|orange|amber|blue|gray|green|purple)-\d{2,3}\b/;
 
@@ -185,5 +187,47 @@ describe('an empty board', () => {
   it('is caught up when only updated tasks are asked for', () => {
     expect(boardEmpty({ ...base, updatedOnly: true })).toBe('caught-up');
     expect(boardEmpty({ ...base, updatedOnly: true, searching: true })).toBe('no-results');
+  });
+});
+
+describe('the task page', () => {
+  it('shows the status as its shape beside the word', () => {
+    expect(html(<StatusMark status="blocked" />)).toContain('lucide-ban');
+    expect(html(<StatusMark status="done" />)).toContain('lucide-circle-check');
+  });
+
+  it('draws the priority with the same bars as the list', () => {
+    expect(html(<PagePriority priority="medium" />)).toContain('data-bars="2"');
+    expect(html(<PagePriority priority="urgent" />)).toContain('data-urgent');
+  });
+
+  it('lights a changed property with the warning token, not a fixed amber', () => {
+    const out = html(
+      <PropertyRow label="Status" changed>
+        x
+      </PropertyRow>
+    );
+    expect(out).toContain('bg-warning-subtle');
+    expect(out).not.toMatch(RAW_COLOUR);
+  });
+
+  it('says where the task lives above it: its project and key', () => {
+    const out = html(<TaskCrumb projectName="Photon" taskKey="PHO-212" />);
+    expect(out).toMatch(/Photon.*PHO-212/);
+    expect(out).toContain('data-testid="task-key"');
+    expect(html(<TaskCrumb taskKey="PHO-212" />)).not.toContain('Photon');
+  });
+});
+
+describe('waiting for tasks', () => {
+  it('is named for a screen reader, and draws nothing for the first 300 ms', () => {
+    for (const out of [html(<BoardSkeleton layout="list" />), html(<TaskPageSkeleton />)]) {
+      expect(out).toContain('role="status"');
+      expect(out).toContain('aria-busy="true"');
+      expect(out).toContain('data-testid="view-loading"');
+      expect(out).not.toContain('animate-pulse');
+    }
+    expect(html(<BoardSkeleton layout="board" />)).toContain('aria-label="Loading tasks"');
+    expect(html(<TaskPageSkeleton />)).toContain('aria-label="Loading the task"');
   });
 });
