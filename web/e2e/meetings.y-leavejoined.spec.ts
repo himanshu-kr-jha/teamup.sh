@@ -48,12 +48,16 @@ test.describe('leave from before types, and joining dates', () => {
     const old = await max.post('/leave', { userId: idOf('sam'), startsOn: week.first, endsOn: week.last, note: 'Moving house' });
     await max.dispose();
     expect(old).toMatchObject({ status: 'approved', typeId: null });
-    await casualType();
+    const casual = await casualType();
+    // 3 days brought over from before TeamUp, so its 3 days fit on any day of the
+    // year: in January he has earned only 1.
+    const owner = await apiAs('owner');
+    await owner.post('/leave/allowances/adjust', { userId: idOf('sam'), typeId: casual, days: 3, year, reason: 'Opening balance' });
 
     const sam = await as('sam');
     await sam.page.goto('/leave');
     const balance = sam.page.getByRole('listitem', { name: 'Casual balance' });
-    await expect(balance).toContainText(`${daysText(month)} left`);
+    await expect(balance).toContainText(`${daysText(month + 3)} left`);
 
     // The owner changes it under Organization: no type is the starting choice, and Casual counts it.
     const olivia = await as('owner');
@@ -66,19 +70,18 @@ test.describe('leave from before types, and joining dates', () => {
     await expect(dialog.getByTestId('leave-quote')).toHaveText('3 days.');
     await dialog.getByLabel('Type of leave').click();
     await olivia.page.getByRole('option', { name: 'Casual' }).click();
-    await expect(dialog.getByTestId('leave-quote')).toHaveText(`3 days. ${daysText(month - 3)} left after this.`);
+    await expect(dialog.getByTestId('leave-quote')).toHaveText(`3 days. ${daysText(month + 3 - 3)} left after this.`);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(row).toContainText('Casual, 3 days');
     await expect(row).not.toContainText('Leave asked');
 
     // It stays approved, and counts against Sam's Casual.
-    const owner = await apiAs('owner');
     const list = (await owner.get(`/leave?from=${year}-01-01&to=${year}-12-31&userId=${idOf('sam')}`)).leave;
     expect(list[0]).toMatchObject({ status: 'approved', typeName: 'Casual' });
     await owner.dispose();
     await sam.page.reload();
-    await expect(balance).toContainText(`${daysText(month - 3)} left`);
+    await expect(balance).toContainText(`${daysText(month + 3 - 3)} left`);
     await expect(balance).toContainText('3 days used');
   });
 
