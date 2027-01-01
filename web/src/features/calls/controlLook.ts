@@ -8,7 +8,7 @@
 export type ControlTone = 'normal' | 'off' | 'active' | 'raised' | 'leave';
 
 const BASE =
-  'rounded-full shadow-none focus-visible:ring-offset-background [&_svg]:size-5 disabled:opacity-50';
+  'rounded-full p-0 shadow-none focus-visible:ring-offset-background [&_svg]:size-5 disabled:opacity-50';
 
 const TONES: Record<ControlTone, string> = {
   // On and quiet: a microphone that is on, a chat that is closed.

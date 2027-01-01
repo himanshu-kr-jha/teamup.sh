@@ -27,13 +27,16 @@ export function CallBar({
       role="group"
       aria-label="Call controls"
       className={cn(
-        'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-3',
+        // Centred between equal sides on a wide screen; on a tablet the sides take
+        // only what they need, so the hands chip never runs into the controls.
+        'grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
         className
       )}
     >
       {/* What is going on, at the left; on a phone the controls need the row. */}
       <div className="hidden min-w-0 items-center gap-2 text-small text-muted-foreground sm:flex">{status}</div>
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 max-sm:justify-start">{children}</div>
+      {/* A phone's 360 px holds five round buttons and Leave in one row, just. */}
+      <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 sm:justify-center sm:gap-2">{children}</div>
       <div className="flex items-center justify-end">{leave}</div>
     </div>
   );
@@ -42,7 +45,7 @@ export function CallBar({
 /** Leave the call: a wide red pill at the end of the bar. */
 export function LeaveCallButton({ onLeave, className }: { onLeave: () => void; className?: string }) {
   return (
-    <IconButton label="Leave the call" variant="destructive" className={cn(controlClass('leave'), className)} onClick={onLeave}>
+    <IconButton label="Leave the call" variant="destructive" className={cn(controlClass('leave'), 'max-sm:w-14', className)} onClick={onLeave}>
       <PhoneOff aria-hidden="true" />
     </IconButton>
   );
