@@ -188,7 +188,7 @@ export function NotificationBell({
             data-tour="activity"
             className="h-auto min-w-0 flex-1 flex-col gap-0.5 rounded-none px-0.5 py-2 text-caption font-medium text-muted-foreground hover:bg-transparent"
           >
-            <span className="relative">
+            <span className="relative flex">
               <Bell className="size-5" aria-hidden="true" />
               {redCount('absolute -right-2.5 -top-1.5')}
             </span>

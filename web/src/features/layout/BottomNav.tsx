@@ -101,7 +101,7 @@ export function BottomNav() {
               // A 56px target: comfortably tappable without eating the screen.
               className={cn(TAB, here ? 'text-primary' : 'text-muted-foreground')}
             >
-              <span className="relative">
+              <span className="relative flex">
                 <Icon className={cn('size-5', here && 'fill-primary/10')} aria-hidden="true" />
                 {badge && <Mark badge={badge} />}
               </span>
