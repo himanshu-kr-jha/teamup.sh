@@ -180,7 +180,7 @@ export function ChannelSettingsDialog({
                         label={`Remove ${m.name}`}
                         size="sm"
                         onClick={() => remove(m.userId)}
-                        className="-my-1 -mr-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                        className="-my-1 text-muted-foreground hover:bg-background hover:text-foreground"
                       >
                         <X />
                       </IconButton>
