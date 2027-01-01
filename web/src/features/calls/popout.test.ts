@@ -75,4 +75,14 @@ describe('dressLike', () => {
     document.documentElement.className = '';
     style.remove();
   });
+
+  it('reads the addresses in the copied styles against the page, so its bundled fonts load in the window', () => {
+    const other = document.implementation.createHTMLDocument('floating');
+    dressLike(document, other)();
+    const base = other.head.querySelector('base');
+    expect(base).not.toBeNull();
+    expect(base?.getAttribute('href')).toBe(document.baseURI);
+    // Before any copied style, so every url() in them is read against it.
+    expect(other.head.firstElementChild).toBe(base);
+  });
 });

@@ -64,6 +64,11 @@ function safeStorage(): Storage | undefined {
  * stops the keeping.
  */
 export function dressLike(from: Document, to: Document): () => void {
+  // The copied styles keep their url()s as written, such as the bundled fonts'
+  // /assets/...: read against the page's own address, not the new window's blank one.
+  const base = to.createElement('base');
+  base.setAttribute('href', from.baseURI);
+  to.head.prepend(base);
   for (const sheet of Array.from(from.styleSheets)) {
     try {
       const style = to.createElement('style');
