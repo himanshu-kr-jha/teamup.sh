@@ -24,6 +24,28 @@ type Service struct {
 	redis  *redis.Client
 	logger zerolog.Logger
 	ttl    time.Duration
+
+	// announcer tells whoever shows somebody that their status changed; the
+	// hub. Nil in tests that do not care.
+	announcer Announcer
+	// roster is the availability list, kept for a moment per organization;
+	// see cache.go.
+	roster rosterCache
+}
+
+// Announcer tells the people showing somebody that their status changed.
+type Announcer interface {
+	AnnouncePresence(orgID, userID string)
+}
+
+// SetAnnouncer wires where status changes are announced.
+func (s *Service) SetAnnouncer(a Announcer) { s.announcer = a }
+
+// announce says somebody's status changed, if anybody is listening.
+func (s *Service) announce(orgID, userID string) {
+	if s.announcer != nil {
+		s.announcer.AnnouncePresence(orgID, userID)
+	}
 }
 
 // presenceTTL is how long a presence entry survives without being refreshed.
@@ -97,7 +119,11 @@ func (s *Service) ChooseAvailability(ctx context.Context, orgID, userID uuid.UUI
 			return err
 		}
 	}
-	return s.SetAvailability(ctx, userID, a)
+	if err := s.SetAvailability(ctx, userID, a); err != nil {
+		return err
+	}
+	s.announce(orgID.String(), userID.String())
+	return nil
 }
 
 // Availability values somebody can choose for themselves. In a call and
@@ -232,8 +258,9 @@ func Effective(chosen Availability, connected, inCall bool) string {
 // organisation-checked in the hub.
 func sessionsKey(userID string) string { return "presence:sessions:" + userID }
 
-// AddSession records a socket that has just opened.
-func (s *Service) AddSession(userID, sessionID string) error {
+// AddSession records a socket that has just opened, and reports how many the
+// person has live anywhere in the cluster, this one included.
+func (s *Service) AddSession(userID, sessionID string) (int, error) {
 	ctx := context.Background()
 	now := time.Now()
 
@@ -246,14 +273,19 @@ func (s *Service) AddSession(userID, sessionID string) error {
 	// who counts. Set on every write so that a key whose members have all gone
 	// stale is eventually reclaimed rather than sitting in Redis for ever.
 	pipe.PExpire(ctx, sessionsKey(userID), s.expiry())
-	_, err := pipe.Exec(ctx)
-	return err
+	s.forgetExpired(ctx, pipe, userID)
+	live := pipe.ZCard(ctx, sessionsKey(userID))
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return int(live.Val()), nil
 }
 
 // TouchSession pushes a live socket's deadline out. Called from the same
 // connection heartbeat that refreshes the presence entry, for the same reason.
 func (s *Service) TouchSession(userID, sessionID string) error {
-	return s.AddSession(userID, sessionID)
+	_, err := s.AddSession(userID, sessionID)
+	return err
 }
 
 // RemoveSession gives up one socket and reports how many the person has left
@@ -335,12 +367,17 @@ func (s *Service) UpdateStatus(userID, orgID string, status, customStatus, custo
 	if err := validCustomStatus(customStatus, customEmoji); err != nil {
 		return err
 	}
-	return s.writeEntry(context.Background(), presenceKey(orgID, userID), map[string]interface{}{
+	if err := s.writeEntry(context.Background(), presenceKey(orgID, userID), map[string]interface{}{
 		"status":              status,
 		"custom_status":       customStatus,
 		"custom_status_emoji": customEmoji,
 		"last_activity":       time.Now().Unix(),
-	})
+	}); err != nil {
+		return err
+	}
+	// In a call or out of one is busy or not to everybody showing them.
+	s.announce(orgID, userID)
+	return nil
 }
 
 func (s *Service) GetPresence(userID, orgID string) (*websocket.Presence, error) {
@@ -371,6 +408,13 @@ type PersonAvailability struct {
 // people currently connected: somebody on leave has to show as on leave, and
 // that is precisely when they are not here.
 func (s *Service) ListOrgAvailability(ctx context.Context, orgID uuid.UUID, today string) ([]PersonAvailability, error) {
+	return s.availability(ctx, orgID, today, nil)
+}
+
+// availability is ListOrgAvailability for the people named, or everybody when
+// only is nil. One definition, so that what is announced for somebody is
+// exactly what the list would have said.
+func (s *Service) availability(ctx context.Context, orgID uuid.UUID, today string, only []uuid.UUID) ([]PersonAvailability, error) {
 	var onLeave map[uuid.UUID]*string
 	if s.leave != nil {
 		var err error
@@ -382,8 +426,9 @@ func (s *Service) ListOrgAvailability(ctx context.Context, orgID uuid.UUID, toda
 		SELECT id, name, COALESCE(availability, 'available'), availability_note, availability_until
 		FROM users
 		WHERE org_id = $1 AND deleted_at IS NULL AND COALESCE(is_active, true)
+		  AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
 		ORDER BY name
-	`, orgID)
+	`, orgID, only)
 	if err != nil {
 		return nil, fmt.Errorf("list availability: %w", err)
 	}

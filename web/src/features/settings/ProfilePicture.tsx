@@ -24,7 +24,7 @@ export function ProfilePicture() {
   const done = async (message: string) => {
     await refreshUser();
     // Everywhere a name is shown with a picture reads it from one of these.
-    for (const key of ['users', 'channels', 'messages', 'availability']) {
+    for (const key of ['users', 'channels', 'messages']) {
       void queryClient.invalidateQueries({ queryKey: [key] });
     }
     toast.success(message);

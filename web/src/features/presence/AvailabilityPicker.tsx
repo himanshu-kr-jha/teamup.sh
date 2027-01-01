@@ -12,7 +12,8 @@ import { useLeaveTypes } from '@/features/leave/LeavePage';
 import { useToast } from '@/shared/hooks/useToast';
 import { cn } from '@/shared/utils/cn';
 import { PresenceDot } from './PresenceDot';
-import type { PresenceStatus } from './usePresence';
+import { useRefreshPresence, type PresenceStatus } from './usePresence';
+import { useAuthStore } from '@/shared/store/authStore';
 
 /** What somebody can choose. Being in a call, and being signed out, are
  *  observed rather than chosen — both surface through the states below. */
@@ -40,6 +41,8 @@ export function AvailabilityPicker({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const refreshPresence = useRefreshPresence();
   const [status, setStatus] = useState<PresenceStatus>(current?.status ?? 'available');
   const [note, setNote] = useState(current?.note ?? '');
   const [until, setUntil] = useState(current?.until?.slice(0, 10) ?? '');
@@ -69,7 +72,8 @@ export function AvailabilityPicker({
           until: needsDates && until ? new Date(until).toISOString() : null,
           leaveTypeId: needsType ? leaveType : undefined,
         });
-        queryClient.invalidateQueries({ queryKey: ['availability'] });
+        // The server announces it to whoever shows you; your own dot need not wait for that.
+        refreshPresence(user?.id ? [user.id] : undefined);
         queryClient.invalidateQueries({ queryKey: ['leave'] });
         toast.success('Availability updated.');
       }}

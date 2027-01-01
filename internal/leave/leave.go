@@ -64,6 +64,19 @@ type Service struct {
 	mail     Mail
 	logger   zerolog.Logger
 	clock    func() time.Time
+	// changed hears about every write to somebody's leave, once it is
+	// committed: whether they show as on leave may have changed.
+	changed func(ctx context.Context, orgID, userID uuid.UUID)
+}
+
+// OnChange wires a listener for writes to anybody's leave. Presence uses it to
+// tell whoever shows the person, rather than waiting for them to read again.
+func (s *Service) OnChange(f func(ctx context.Context, orgID, userID uuid.UUID)) { s.changed = f }
+
+func (s *Service) tellChanged(ctx context.Context, orgID, userID uuid.UUID) {
+	if s.changed != nil {
+		s.changed(ctx, orgID, userID)
+	}
 }
 
 // NewService makes the service. The chart is what says who manages whom.
@@ -436,6 +449,7 @@ func (s *Service) Add(ctx context.Context, orgID uuid.UUID, a Actor, in Input) (
 		return nil, err
 	}
 	afterCommit(ctx, mailDone)
+	s.tellChanged(ctx, orgID, in.UserID)
 	if status == StatusPending {
 		s.tellApprovers(ctx, orgID, id, "asked")
 	} else {
@@ -540,6 +554,7 @@ func (s *Service) Change(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 		return nil, err
 	}
 	afterCommit(ctx, mailDone)
+	s.tellChanged(ctx, orgID, in.UserID)
 	if status == StatusPending && a.ID == current.UserID {
 		s.tellApprovers(ctx, orgID, id, "changed")
 	}
@@ -623,6 +638,7 @@ func (s *Service) Remove(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 		return err
 	}
 	afterCommit(ctx, mailDone)
+	s.tellChanged(ctx, orgID, in.UserID)
 	s.tell(ctx, orgID, a.ID, in.UserID, "removed", in)
 	return nil
 }

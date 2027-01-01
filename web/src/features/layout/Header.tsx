@@ -18,7 +18,7 @@ import { useHasMailbox } from '@/features/mail/readApi';
 
 export function Header() {
   const { user, logout } = useAuth();
-  const { personOf } = usePresence();
+  const { personOf } = usePresence([user?.id]);
   const navigate = useNavigate();
   const { allowed: mayAdminister } = useOrganizationAccess();
   // Whoever decides somebody's leave has their requests a click away.

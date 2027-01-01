@@ -114,7 +114,6 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
-  const presence = usePresence();
   const [params, setParams] = useSearchParams();
   const managed = managesSomebody === true;
   const known = managesSomebody !== undefined;
@@ -377,6 +376,8 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
   const board: BoardPage<BoardTask> | undefined = tasksResponse?.data;
   const loadingMore = waiting && moreOf?.asked === JSON.stringify([showing, shown]) ? moreOf.status : null;
   const tasks = useMemo(() => board?.tasks ?? [], [board]);
+  // The dot on each card's assignee: only the people on the cards are read and followed.
+  const presence = usePresence(tasks.map((t) => t.assigneeId));
   const marks: CardMarks = updatedOnly || view.scope !== 'mine' ? 'own' : filter.mineAs === 'all' ? 'how' : 'none';
   const order = boardOrder(marks === 'own', display.sort, inOrder);
   // News first, as the server pages it, then yours and everybody else's.

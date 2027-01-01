@@ -173,6 +173,7 @@ func (s *Service) Decide(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 		return nil, err
 	}
 	afterCommit(ctx, mailDone)
+	s.tellChanged(ctx, orgID, current.UserID)
 	s.tellDecision(ctx, orgID, a.ID, current, approve, note)
 	return s.read(ctx, orgID, id)
 }

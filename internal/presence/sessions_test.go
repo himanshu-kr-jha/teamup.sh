@@ -37,10 +37,10 @@ func TestASocketOnAnotherProcessStillCounts(t *testing.T) {
 	svc := NewService(client)
 	userID := sessionsFor(t, client)
 
-	if err := svc.AddSession(userID, "node-a:conn-1"); err != nil {
+	if _, err := svc.AddSession(userID, "node-a:conn-1"); err != nil {
 		t.Fatalf("add on the first process: %v", err)
 	}
-	if err := svc.AddSession(userID, "node-b:conn-1"); err != nil {
+	if _, err := svc.AddSession(userID, "node-b:conn-1"); err != nil {
 		t.Fatalf("add on the second process: %v", err)
 	}
 
@@ -96,7 +96,7 @@ func TestTheSessionsOfAProcessThatDiedStopCountingByThemselves(t *testing.T) {
 	svc.ttl = 300 * time.Millisecond
 	userID := sessionsFor(t, client)
 
-	if err := svc.AddSession(userID, "node-dead:conn-1"); err != nil {
+	if _, err := svc.AddSession(userID, "node-dead:conn-1"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 
@@ -127,7 +127,7 @@ func TestARunningProcessKeepsItsSessionsAlive(t *testing.T) {
 	svc.ttl = 400 * time.Millisecond
 	userID := sessionsFor(t, client)
 
-	if err := svc.AddSession(userID, "node-live:conn-1"); err != nil {
+	if _, err := svc.AddSession(userID, "node-live:conn-1"); err != nil {
 		t.Fatalf("add: %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestAProcessOnlyReleasesItsOwnSessions(t *testing.T) {
 	userID := sessionsFor(t, client)
 
 	for _, sessionID := range []string{"node-a:conn-1", "node-a:conn-2", "node-b:conn-1"} {
-		if err := svc.AddSession(userID, sessionID); err != nil {
+		if _, err := svc.AddSession(userID, sessionID); err != nil {
 			t.Fatalf("add %s: %v", sessionID, err)
 		}
 	}

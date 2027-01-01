@@ -41,6 +41,13 @@ const (
 	TypePresenceUpdate  = "presence.update"
 	TypePresenceChanged = "presence.changed"
 	TypePresenceSync    = "presence.sync"
+	// TypePresenceSubscribe is a client naming the people it is showing, so
+	// that it is sent their changes and nobody else's. Each one replaces the
+	// last. See docs/PRESENCE.md.
+	TypePresenceSubscribe = "presence.subscribe"
+	// TypePresenceBatch is the server's answer to a subscription: the changes
+	// of the people asked for, gathered over a short window into one frame.
+	TypePresenceBatch = "presence.batch"
 
 	// Calls
 	TypeCallInvite         = "call.invite"
@@ -270,12 +277,38 @@ type PresenceUpdatePayload struct {
 	CustomStatusEmoji string `json:"customStatusEmoji,omitempty"`
 }
 
+// PresenceChangedPayload is somebody's status after it changed.
+//
+// Status is what to show: available, busy, away or on_leave, worked out by the
+// server exactly as the availability list does, so a client puts it straight
+// into what it shows rather than reading the list again. Note and Until go
+// with it. Today is the date leave was judged on: leave is "on leave today",
+// and a client whose own date is a different one asks for this person again
+// rather than trust it.
+//
+// A frame from an older server says only "online" or "offline" and nothing
+// else; a client treats any status it does not know as "ask again".
 type PresenceChangedPayload struct {
 	UserID            string     `json:"userId"`
 	Status            string     `json:"status"`
+	Note              string     `json:"note,omitempty"`
+	Until             *time.Time `json:"until,omitempty"`
+	Today             string     `json:"today,omitempty"`
 	CustomStatus      string     `json:"customStatus,omitempty"`
 	CustomStatusEmoji string     `json:"customStatusEmoji,omitempty"`
 	LastSeen          *time.Time `json:"lastSeen,omitempty"`
+}
+
+// PresenceSubscribePayload is the people a client is showing. The whole set,
+// every time: the latest one replaces whatever was asked for before.
+type PresenceSubscribePayload struct {
+	UserIDs []string `json:"userIds"`
+}
+
+// PresenceBatchPayload is every change among the people a socket asked for,
+// gathered over the batching window, the latest one per person.
+type PresenceBatchPayload struct {
+	People []PresenceChangedPayload `json:"people"`
 }
 
 type PresenceSyncPayload struct {

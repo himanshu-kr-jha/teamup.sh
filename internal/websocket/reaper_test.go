@@ -81,6 +81,7 @@ func (p *recordingPresence) refreshed(userID string) bool {
 func TestAConnectionThatStoppedAnsweringIsReaped(t *testing.T) {
 	pres := &recordingPresence{}
 	hub := NewHub(nil, pres, nil, zerolog.Nop())
+	hub.SetOfflineGrace(0) // what is announced is under test, not when
 	pool := newSockets(t)
 
 	conn, _ := pool.open(t, hub, "conn-dead", "user-dead", "org-1")
@@ -109,6 +110,7 @@ func TestAConnectionThatStoppedAnsweringIsReaped(t *testing.T) {
 func TestAConnectionThatIsStillAnsweringIsLeftAlone(t *testing.T) {
 	pres := &recordingPresence{}
 	hub := NewHub(nil, pres, nil, zerolog.Nop())
+	hub.SetOfflineGrace(0) // what is announced is under test, not when
 	pool := newSockets(t)
 
 	conn, _ := pool.open(t, hub, "conn-live", "user-live", "org-1")
@@ -131,6 +133,7 @@ func TestAConnectionThatIsStillAnsweringIsLeftAlone(t *testing.T) {
 func TestAnsweringThePingKeepsAConnectionAlive(t *testing.T) {
 	pres := &recordingPresence{}
 	hub := NewHub(nil, pres, nil, zerolog.Nop())
+	hub.SetOfflineGrace(0) // what is announced is under test, not when
 	pool := newSockets(t)
 
 	conn, client := pool.open(t, hub, "conn-answers", "user-answers", "org-1")
@@ -162,6 +165,7 @@ func TestAnsweringThePingKeepsAConnectionAlive(t *testing.T) {
 func TestTheHeartbeatRefreshesPresence(t *testing.T) {
 	pres := &recordingPresence{}
 	hub := NewHub(nil, pres, nil, zerolog.Nop())
+	hub.SetOfflineGrace(0) // what is announced is under test, not when
 	pool := newSockets(t)
 
 	conn, client := pool.open(t, hub, "conn-1", "user-1", "org-1")

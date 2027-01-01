@@ -308,11 +308,11 @@ function MembersTab({
       workAddress?: string;
     } | null
   >(null);
-  const { statusOf } = usePresence();
-
   const { data: usersData, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
   const { data: rolesData } = useQuery({ queryKey: ['roles'], queryFn: () => orgApi.listRoles() });
   const users = useMemo(() => usersData?.data ?? [], [usersData]);
+  // Everybody listed, so everybody's dot is read and followed: a page that lists the company subscribes to it.
+  const { statusOf } = usePresence(users.map((u: { id: string }) => u.id));
   const roles = rolesData?.data ?? [];
 
   // Finding somebody in a long list: type, or narrow by a team or a role.
@@ -1999,14 +1999,13 @@ function TeamMembersDialog({
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const { statusOf, personOf } = usePresence();
-
   const { data, isLoading } = useQuery({
     queryKey: ['team-members', team?.id],
     queryFn: () => orgApi.listTeamMembers(team.id),
     enabled: !!team,
   });
   const members = useMemo(() => data?.data ?? [], [data]);
+  const { statusOf, personOf } = usePresence(members.map((m: { id: string }) => m.id));
   const directory = usePeopleDirectory();
   const memberFacts = useCallback(
     (m: any) => personFacts({ name: m.name ?? '', email: m.email, jobTitle: m.jobTitle ?? directory.about(m.id)?.jobTitle, teams: directory.about(m.id)?.teams }),

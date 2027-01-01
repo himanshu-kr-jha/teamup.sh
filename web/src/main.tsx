@@ -6,6 +6,7 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { router } from './app/router';
 import { AuthProvider } from '@/features/auth/AuthProvider';
 import { WSProvider } from '@/features/websocket/WSProvider';
+import { PresenceProvider } from '@/features/presence/usePresence';
 import { Toaster } from '@/shared/components/ui/toaster';
 import { OfflineBanner } from '@/shared/components/OfflineBanner';
 import { BrandingSync } from '@/features/branding/useBranding';
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <WSProvider>
+          <PresenceProvider>
           <BrandingSync />
           <OfflineBanner />
           {/* Until the first loaders answer, the router draws each route's
@@ -35,6 +37,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
               call for its conversation never finished. */}
           <RouterProvider router={router} useTransitions={false} />
           <Toaster />
+          </PresenceProvider>
         </WSProvider>
       </AuthProvider>
       <ReactQueryDevtools initialIsOpen={false} />

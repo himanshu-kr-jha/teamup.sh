@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,9 +147,11 @@ func TestAnEventOnOneReplicaReachesSocketsOnTheOther(t *testing.T) {
 	// Whatever this session was told about its own arrival.
 	settle(watching, 2*time.Second)
 
-	// A socket opening on the other replica is an event with no local cause on
-	// this one: if it arrives here, it crossed.
-	_, _ = openSession(t, second, token)
+	// A status chosen through the other replica is an event with no local
+	// cause on this one: if it arrives here, it crossed. (A second socket of
+	// the same person would not do: a second tab announces nothing.)
+	choose(t, second, token, `{"status":"busy"}`)
+	t.Cleanup(func() { choose(t, second, token, `{"status":"available"}`) })
 
 	frame := awaitFrame(t, watching, "presence.changed", 20*time.Second)
 
@@ -161,8 +165,28 @@ func TestAnEventOnOneReplicaReachesSocketsOnTheOther(t *testing.T) {
 	if payload.UserID != userID {
 		t.Errorf("presence arrived for the wrong person: got %q want %q", payload.UserID, userID)
 	}
-	if payload.Status != "online" {
-		t.Errorf("presence status: got %q want online", payload.Status)
+	if payload.Status != "busy" {
+		t.Errorf("presence status: got %q want busy", payload.Status)
+	}
+}
+
+// choose sets the caller's availability through one server.
+func choose(t *testing.T, s *testServer, token, body string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPut, s.baseURL+"/api/presence/availability", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "at", Value: token})
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("choose availability: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("choose availability returned %d: %s", resp.StatusCode, b)
 	}
 }
 

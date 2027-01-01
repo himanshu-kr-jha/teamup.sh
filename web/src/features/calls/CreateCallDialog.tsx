@@ -19,8 +19,6 @@ interface Props {
 
 export function CreateCallDialog({ open, onOpenChange, onCreated }: Props) {
   const { user } = useAuth();
-  // Whoever is on leave is not rung, so say so beside their name before the call.
-  const { personOf } = usePresence();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [callType, setCallType] = useState<'video' | 'audio'>('video');
@@ -37,6 +35,8 @@ export function CreateCallDialog({ open, onOpenChange, onCreated }: Props) {
       ),
     [data, user?.id]
   );
+  // Whoever is on leave is not rung, so say so beside their name before the call.
+  const { personOf } = usePresence(open ? members.map((m) => m.id) : undefined);
 
   const reset = () => {
     setTitle('');

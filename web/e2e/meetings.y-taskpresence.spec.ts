@@ -106,18 +106,35 @@ test.describe('presence on task assignees', () => {
       const olivia = await as('owner');
       const page = olivia.page;
       let roster = 0;
+      let asked: string[] = [];
       page.on('request', (r) => {
-        // The roster only: the app also PUTs the time zone once per page load, by design.
-        if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/presence/availability') roster++;
+        // Presence reads only (the whole organization, or the people shown): the app
+        // also PUTs the time zone once per page load, by design.
+        const path = new URL(r.url()).pathname;
+        if (r.method() === 'GET' && path === '/api/presence/availability') roster++;
+        if (path === '/api/presence/availability/lookup') {
+          roster++;
+          asked.push(...(JSON.parse(r.postData() ?? '{}').ids ?? []));
+        }
       });
+      // The chat page reads its own people (Olivia, for the header). On a slow
+      // machine that read can go out after the button shows, so wait for it:
+      // otherwise the board, a new page load that reads Olivia for its own
+      // header, looks like a second read of the same person.
+      const chatRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/presence/availability/lookup');
       await page.goto('/chat');
       await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+      await chatRead;
       roster = 0;
+      asked = [];
       await openBoard(page);
       const cards = page.getByTestId('task-card').filter({ visible: true });
       await expect(dotIn(boardCard(page, TASKS.patPipeline))).toBeVisible();
       expect(await cards.count()).toBeGreaterThan(3);
-      expect(roster, 'no presence request per card').toBeLessThanOrEqual(1);
+      // The people on the cards are read together, a few at a time as the board's
+      // columns arrive, each person once: never one request per card.
+      expect(roster, 'no presence request per card').toBeLessThan(await cards.count());
+      expect(asked.length, 'somebody was read twice').toBe(new Set(asked).size);
       await expect(dotIn(boardCard(page, unassigned.title))).toHaveCount(0);
     } finally {
       await owner.del(`/tasks/${unassigned.id}`).catch(() => undefined);
