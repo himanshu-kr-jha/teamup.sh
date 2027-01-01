@@ -205,8 +205,11 @@ test.describe('the organization’s background pictures', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     await narrow.page.waitForTimeout(500);
     await narrow.page.screenshot({ path: 'test-results/orgbg-picker-phone-dark.png' });
+    // Escape closes the menu, then the More sheet it was opened from.
     await narrow.page.keyboard.press('Escape');
+    await expect(menuOf(narrow.page)).toHaveCount(0);
     await narrow.page.keyboard.press('Escape');
+    await expect(narrow.page.getByRole('dialog', { name: 'More' })).toHaveCount(0);
     await leaveCall(narrow.page);
     await leaveCall(alice.page);
     await leaveCall(olivia.page);
