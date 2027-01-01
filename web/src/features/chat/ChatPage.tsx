@@ -581,14 +581,28 @@ export function ChatPage() {
   });
   const ownRole = ownMembership?.data.find((m: any) => m.userId === user?.id)?.role;
   const canDeleteBot = administersEverything || ownRole === 'owner' || ownRole === 'admin';
-  const { statusOf, personOf } = usePresence();
+  const typists = useTypingIn(channelId, user?.id);
+  // Whose status or name this page shows: the people in the conversation list,
+  // the one in the open conversation, whoever wrote or reacted to what is loaded,
+  // and whoever is typing. Only they are read and followed.
+  const shownPeople = useMemo(() => {
+    const ids = new Set<string>();
+    for (const c of channelsResponse?.data ?? []) if (c.type === 'dm' && c.counterpartId) ids.add(c.counterpartId);
+    if (activeChannel?.counterpartId) ids.add(activeChannel.counterpartId);
+    for (const m of allMessages) {
+      if (m.userId) ids.add(m.userId);
+      for (const who of Object.values(m.reactions ?? {})) for (const id of who ?? []) ids.add(id);
+    }
+    for (const id of typists) ids.add(id);
+    return ids;
+  }, [channelsResponse, activeChannel?.counterpartId, allMessages, typists]);
+  const { statusOf, personOf } = usePresence(shownPeople);
   const jobTitleOf = useJobTitles();
   // A reaction payload only carries user ids. Availability covers everybody in
   // the organization, including people who are not connected, so it can name
   // whoever reacted — and reactionSummary counts anyone it cannot.
   const nameOf = (id: string) => personOf(id)?.name;
   const typing = useTypingAnnouncer(channelId);
-  const typists = useTypingIn(channelId, user?.id);
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -3128,6 +3142,11 @@ function ThreadPanel({
 
   const root = data?.data?.root as Message | undefined;
   const replies = useMemo<Message[]>(() => (data?.data?.replies as Message[]) ?? [], [data]);
+  // The thread's people are followed too: a reply from somebody not in the
+  // conversation's loaded messages would otherwise have no dot or name.
+  usePresence(
+    [root, ...replies].flatMap((m) => (m ? [m.userId, ...Object.values(m.reactions ?? {}).flat()] : []))
+  );
 
   // A thread is read from the top — the question is the point of it — but a
   // reply arriving while you are in it should be visible without scrolling.

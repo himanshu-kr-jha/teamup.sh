@@ -305,7 +305,7 @@ function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assign
     [data]
   );
   const options = usePersonOptions(members);
-  const presence = usePresence().personOf(task.assigneeId);
+  const presence = usePresence([task.assigneeId]).personOf(task.assigneeId);
   const mayReassign = task.can?.reassign !== false;
 
   const who = task.assigneeName ? (

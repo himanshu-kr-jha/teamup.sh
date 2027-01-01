@@ -645,6 +645,17 @@ export const presenceApi = {
       note?: string;
       until?: string;
     }>('/presence/availability', 'people', { today: localToday() }),
+  /**
+   * Just the people named, for a page that shows a few of them rather than
+   * everybody. What the store in features/presence reads.
+   */
+  lookupAvailability: async (ids: string[]) => {
+    const res = await api.post<{ people?: Array<{ userId: string; name: string; status: string; note?: string; until?: string }> }>(
+      '/presence/availability/lookup',
+      { ids, today: localToday() }
+    );
+    return Array.isArray(res.data?.people) ? res.data.people : [];
+  },
   /** What the caller has chosen to say about themselves. Choosing on leave
    *  records leave from today; anything else ends leave that covers today. */
   setAvailability: (data: { status: string; note?: string; until?: string | null; leaveTypeId?: string }) =>

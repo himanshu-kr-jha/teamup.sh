@@ -11,6 +11,9 @@ export type WSMessageType =
   // Outbound only: a feed's message shows a new card, a change's thread moving its badge on.
   | 'chat.card'
   | 'presence.update' | 'presence.changed' | 'presence.sync'
+  // Inbound: the people this tab shows, the whole set each time. Outbound: their
+  // changes, gathered into one frame (docs/PRESENCE.md).
+  | 'presence.subscribe' | 'presence.batch'
   | 'call.invite' | 'call.invited' | 'call.pending' | 'call.accept' | 'call.decline' | 'call.ended' | 'call.reach' | 'call.missed' | 'call.signaling.relay'
   // Outbound only: somebody asks to join a private call; the answer, to them; and
   // the prompt clearing for every other member once somebody has answered.

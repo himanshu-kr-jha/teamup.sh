@@ -399,7 +399,6 @@ function useRefreshLeave() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: ['leave'] });
     void queryClient.invalidateQueries({ queryKey: ['attendance'] });
-    void queryClient.invalidateQueries({ queryKey: ['availability'] });
     void queryClient.invalidateQueries({ queryKey: ['calendar'] });
   };
 }
