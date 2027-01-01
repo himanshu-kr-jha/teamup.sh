@@ -16,6 +16,8 @@ export interface Change {
   link?: string;
   /** Shown only to people who may do it, such as members.manage for adding members. */
   permission?: string;
+  /** Only for a server that runs TeamUp Mail; every change in the mail area is too, without saying so. */
+  needs?: 'mail';
 }
 
 export interface Release {
@@ -98,12 +100,14 @@ export const RELEASES: Release[] = [
       },
       {
         area: 'calendar',
+        needs: 'mail',
         title: 'Invited events wait for your answer',
         body: 'An event that came by mail shows as Invited, Accepted, Maybe or Declined, with the same three buttons. Until you accept it, it is drawn outlined and does not count as busy time.',
         link: '/calendar',
       },
       {
         area: 'meetings',
+        needs: 'mail',
         title: 'See who answered your guests',
         body: "When your organization has mailboxes, guests from outside are invited from your own address, and their Accept or Decline shows in the meeting's guest list as Accepted, Declined, Maybe or No answer yet.",
       },
@@ -1774,4 +1778,15 @@ export const LATEST = RELEASES[0].id;
 export function unseen(seen: string | null | undefined): Release[] {
   if (!seen) return RELEASES.slice(0, 1);
   return RELEASES.filter((r) => r.id > seen);
+}
+
+/**
+ * The entries as a server shows them. Without TeamUp Mail nothing about it is
+ * told, and an entry left with nothing to say is dropped.
+ */
+export function forServer(releases: Release[], features: { mail: boolean }): Release[] {
+  if (features.mail) return releases;
+  return releases
+    .map((r) => ({ ...r, changes: r.changes.filter((c) => c.area !== 'mail' && c.needs !== 'mail') }))
+    .filter((r) => r.changes.length > 0);
 }

@@ -59,8 +59,8 @@ func TestAdminRoutesAre404WithoutEngine(t *testing.T) {
 	for _, s := range []session{w.as(w.mia), w.as(w.org.OwnerID), w.as(w.sam)} {
 		for _, r := range adminRoutes {
 			code, out := w.call(s, r.method, r.path, r.body)
-			if code != http.StatusNotFound || out["error"] != SentenceNotInstalled {
-				t.Errorf("MD-2: %s %s on a server without the engine answers 404 %q, got %d: %v", r.method, r.path, SentenceNotInstalled, code, out)
+			if code != http.StatusNotFound || out["error"] != SentenceNotInstalled || out["code"] != CodeMailOff || out["installed"] != false {
+				t.Errorf("MD-2: %s %s on a server without the engine answers 404 %q with code %q, got %d: %v", r.method, r.path, SentenceNotInstalled, CodeMailOff, code, out)
 			}
 		}
 	}

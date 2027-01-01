@@ -13,6 +13,14 @@ export function isSignedOut(err: unknown): boolean {
 }
 
 /**
+ * The signed-in person as the screens keep them, from the server's answer to
+ * sign-in or /auth/me: the person, what their roles allow, and what this server runs.
+ */
+export function sessionUser<User>(body: { user: object; permissions?: string[]; features?: { mail?: boolean } }): User {
+  return { ...body.user, permissions: body.permissions ?? [], features: { mail: body.features?.mail === true } } as User;
+}
+
+/**
  * Whether the browser still holds a session, for when local storage has forgotten
  * who is signed in, and says who it is. Plain fetch, because this asks a question
  * whose answer may well be no: the API client answers a 401 by trying to refresh and
@@ -24,7 +32,7 @@ export async function restoreSession<User>(setUser: (user: User) => void): Promi
     if (!res.ok) return false;
     const body = await res.json();
     if (!body?.user) return false;
-    setUser({ ...body.user, permissions: body.permissions ?? [] } as User);
+    setUser(sessionUser<User>(body));
     return true;
   } catch {
     return false;

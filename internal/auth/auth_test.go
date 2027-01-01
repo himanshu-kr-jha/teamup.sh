@@ -688,6 +688,52 @@ func TestCurrentUserAnswersWithTheWholeUser(t *testing.T) {
 	}
 }
 
+// The web app shows Mail only where the server runs it, so /auth/me (and the
+// sign-in answer) say whether Mail is on. It is off until the server says so.
+func TestCurrentUserSaysWhetherMailIsOn(t *testing.T) {
+	pool := testDB(t)
+	svc := testService(t, pool)
+	ctx := context.Background()
+
+	email := "mailflag-" + uuid.New().String()[:8] + "@acme.test"
+	seedUser(t, pool, email, "their-password")
+	user, err := svc.GetUserByEmail(ctx, email)
+	if err != nil {
+		t.Fatalf("get user: %v", err)
+	}
+	token := signIn(t, svc, user)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	RegisterRoutes(r.Group("/api/auth"), svc)
+
+	mailOn := func() bool {
+		w := getAs(r, http.MethodGet, "/api/auth/me", token)
+		if w.Code != http.StatusOK {
+			t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+		}
+		var got struct {
+			Features *struct {
+				Mail bool `json:"mail"`
+			} `json:"features"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if got.Features == nil {
+			t.Fatalf("/auth/me has no features object: %s", w.Body.String())
+		}
+		return got.Features.Mail
+	}
+	if mailOn() {
+		t.Error("Mail is on for a server that was never told it runs Mail")
+	}
+	svc.SetFeatures(Features{Mail: true})
+	if !mailOn() {
+		t.Error("Mail is off for a server that runs it")
+	}
+}
+
 // A browser discards a Secure cookie that arrives over plain HTTP, so a sign-in
 // from another machine on a local network succeeds server-side and then fails
 // silently in the browser. The flag has to be able to come off — and has to be

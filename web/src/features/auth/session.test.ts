@@ -65,8 +65,19 @@ describe('restoreSession', () => {
     const setUser = vi.fn();
     expect(await restoreSession(setUser)).toBe(true);
     // With what their roles let them do, which the pages offer by.
-    expect(setUser).toHaveBeenCalledWith({ id: 'u', permissions: ['tasks.all'] });
+    expect(setUser).toHaveBeenCalledWith({ id: 'u', permissions: ['tasks.all'], features: { mail: false } });
     expect(fetch).toHaveBeenCalledWith('/api/auth/me', { credentials: 'include' });
+  });
+
+  it('keeps what the server runs: Mail is on only when the server says so', async () => {
+    const setUser = vi.fn();
+    answering({ ok: true, json: async () => ({ user: { id: 'u' }, permissions: [], features: { mail: true } }) });
+    await restoreSession(setUser);
+    expect(setUser).toHaveBeenLastCalledWith({ id: 'u', permissions: [], features: { mail: true } });
+    answering({ ok: true, json: async () => ({ user: { id: 'u' }, permissions: [], features: { mail: false } }) });
+    await restoreSession(setUser);
+    expect(setUser).toHaveBeenLastCalledWith({ id: 'u', permissions: [], features: { mail: false } });
+    vi.unstubAllGlobals();
   });
 
   it('is no session when the server says so, or cannot say', async () => {

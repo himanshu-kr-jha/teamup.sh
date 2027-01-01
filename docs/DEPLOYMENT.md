@@ -1059,7 +1059,10 @@ If a recording ends at once as failed with a connection error, the media path fr
 TeamUp Mail gives an organization mailboxes on its own domains (`.scratch/mail/spec.md`).
 Its engine is Stalwart, unmodified, in its own container; TeamUp drives it only over its API on the compose network and never shows its own screens to anybody (ADR 0002).
 Every server ships with it off: the `stalwart`, `stalwart-db` and `unbound` services of `docker-compose.prod.yml` are in the compose profile `mail`, so a plain `docker compose up -d`, and so `make deploy`, never starts them.
-With `TEAMUP_MAIL_ENGINE_URL` empty, every mail route answers 404, Organization, Mail says "TeamUp Mail is not installed on this server.", and each organization's own messages go through its mail server under Organization, Email, exactly as before.
+With `TEAMUP_MAIL_ENGINE_URL` empty, Mail is off on the server:
+the startup log says so in one line, the web app is told (`features.mail` in the answer of `/api/auth/me`) and shows no Mail anywhere (no Mail tab under Organization or Settings, no Mail in the navigation, shortcuts or What's new), every route under `/api/mail/` answers 404 with the code `mail_off` and "TeamUp Mail is not installed on this server.", and none of Mail's background workers start.
+Each organization's own messages go through its mail server under Organization, Email, exactly as before.
+There is no separate switch: setting the engine URL is what turns Mail on.
 
 Nothing below is done by a deploy.
 Each step is something the owner approves first (spec, "Infrastructure the owner must approve").
