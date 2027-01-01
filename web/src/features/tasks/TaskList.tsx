@@ -105,7 +105,7 @@ export function TaskList({
                       </span>
                     )}
                     {has('due') && (
-                      <span className={cn('w-24 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground', due?.overdue && DANGER_TEXT)}>
+                      <span className={cn('w-36 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground', due?.overdue && DANGER_TEXT)}>
                         {due?.text}
                       </span>
                     )}

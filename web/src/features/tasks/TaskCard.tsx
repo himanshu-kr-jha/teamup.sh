@@ -211,7 +211,7 @@ export function TaskCard({
 
   const keyLine: ReactNode = (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      {task.key && <span className="shrink-0 font-mono">{task.key}</span>}
+      {task.key && <span className="shrink-0 tabular-nums">{task.key}</span>}
       {locked && (
         <span className="inline-flex shrink-0" title="You cannot change this task">
           <Lock className="h-3 w-3" aria-hidden />
@@ -236,7 +236,7 @@ export function TaskCard({
       >
         <div className="flex min-w-0 items-center gap-2">
           {priority}
-          {task.key && <span className="shrink-0 font-mono text-xs text-muted-foreground">{task.key}</span>}
+          {task.key && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{task.key}</span>}
           {title}
           <TaskNewsMark taskId={task.id} className="max-w-[8.5rem] shrink-0" />
           <span className="ml-auto flex shrink-0 items-center gap-2">
