@@ -422,12 +422,25 @@ const SCREENS: Screen[] = [
   { name: 'leave-employee', who: 'alice', open: async (p) => { await go(p, '/leave'); await idle(p); } },
 
   // Organization.
-  ...(['members', 'roles', 'teams', 'leave', 'email', 'appearance', 'notes', 'projects', 'integrations', 'system'] as const).map<Screen>((tab) => ({
+  ...(
+    [
+      ['members', 'Members'],
+      ['roles', 'Roles'],
+      ['teams', 'Teams'],
+      ['leave', 'Leave and holidays'],
+      ['email', 'Email'],
+      ['appearance', 'Appearance and logo'],
+      ['notes', 'Meeting notes'],
+      ['projects', 'Projects'],
+      ['integrations', 'Integrations'],
+      ['system', 'System health'],
+    ] as const
+  ).map<Screen>(([tab, title]) => ({
     name: `organization-${tab}`,
     who: 'owner',
     open: async (p) => {
       await go(p, `/organization?tab=${tab}`);
-      await heading(p, 'Organization');
+      await heading(p, title);
       await idle(p);
     },
   })),

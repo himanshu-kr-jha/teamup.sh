@@ -92,7 +92,8 @@ test('Bitbucket: connected by the workspace owner, then pull requests move tasks
 
     // Disconnecting takes the webhook off the workspace.
     await page.goto('/organization?tab=integrations');
-    const bbCard = page.locator('div.rounded-lg', { has: page.getByText('Bitbucket', { exact: true }) }).last();
+    // A card of the library's: rounded-xl since the revamp.
+    const bbCard = page.locator('div.rounded-xl', { has: page.getByText('Bitbucket', { exact: true }) }).last();
     await bbCard.getByRole('button', { name: 'Disconnect' }).click();
     await bbCard.getByRole('button', { name: 'Disconnect' }).click();
     await expect(page.getByText('Bitbucket disconnected', { exact: false }).first()).toBeVisible();

@@ -95,7 +95,8 @@ for (const v of VIEWS) {
         await sectionLink(page, 'Appearance and logo').click();
         await expect(page.getByRole('heading', { name: 'Organization', exact: true, level: 3 })).toBeVisible();
         await shot('org-appearance');
-        await sectionLink(page, 'Teams').click();
+        // On a phone the list is a page of its own, so the way to Teams is through the address.
+        await page.goto('/organization?tab=teams');
         const row = page.getByText(throwaway.name, { exact: true }).first().locator('xpath=../..');
         await row.scrollIntoViewIfNeeded();
         await shot('teams-list');

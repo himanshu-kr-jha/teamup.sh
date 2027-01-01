@@ -58,7 +58,7 @@ test.describe('hardening QA screens', () => {
             },
           }),
         );
-        await owner.page.goto('/admin');
+        await owner.page.goto('/admin?tab=members');
         await owner.page.getByRole('button', { name: /Import CSV/ }).click();
         const dialog = owner.page.getByRole('dialog');
         await dialog.getByLabel('CSV file').setInputFiles({
@@ -84,7 +84,7 @@ test.describe('hardening QA screens', () => {
       const r = await fetch('/api/users/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv: body }) });
       return r.json();
     }, csv);
-    await owner.page.goto('/admin');
+    await owner.page.goto('/admin?tab=members');
     const first = await post();
     expect(first.outcomes[0].status).toBe('created');
     const second = await post();
