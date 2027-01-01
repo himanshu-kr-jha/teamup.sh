@@ -212,9 +212,10 @@ test.describe('appearance', () => {
       page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
     expect(await primary(olivia.page)).toBe('170 83% 25%');
     const preview = olivia.page.getByRole('group', { name: 'Preview' });
-    await expect(preview.getByRole('button', { name: 'Send' })).toHaveCSS('background-color', 'rgb(79, 70, 229)');
+    // The preview's Send is a picture of the button, not a button, so it is found by its test id.
+    await expect(preview.getByTestId('preview-send')).toHaveCSS('background-color', 'rgb(79, 70, 229)');
 
-    // The organization's name has its own card and its own Save; the colour and logo save with the Save bar.
+    // The name, the colour and the logo all save with the section's one Save bar.
     const saveBar = olivia.page.getByRole('region', { name: 'Unsaved changes' });
     await expect(saveBar).toContainText('Changes to Colour and Logo are not saved yet.');
     await saveBar.getByRole('button', { name: 'Save changes' }).click();

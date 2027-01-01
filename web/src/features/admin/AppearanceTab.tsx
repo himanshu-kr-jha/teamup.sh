@@ -302,7 +302,11 @@ export function AppearanceTab() {
                     <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">2</span>
                   </div>
                   {/* A picture of a button, not one: nothing here is meant to be pressed. */}
-                  <span aria-hidden="true" className={cn(buttonVariants({ size: 'sm' }), 'pointer-events-none w-full')}>
+                  <span
+                    aria-hidden="true"
+                    data-testid="preview-send"
+                    className={cn(buttonVariants({ size: 'sm' }), 'pointer-events-none w-full')}
+                  >
                     Send
                   </span>
                 </div>
