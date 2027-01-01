@@ -504,14 +504,6 @@
       "count": 6
     }
   },
-  "src/features/mail/AccessBand.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
   "src/features/mail/AnswerButtons.tsx": {
     "teamup/no-raw-colour": {
       "count": 19
@@ -525,14 +517,6 @@
   "src/features/mail/ComposeHost.tsx": {
     "teamup/no-raw-button": {
       "count": 9
-    },
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
-  "src/features/mail/Conversation.tsx": {
-    "teamup/no-raw-button": {
-      "count": 7
     },
     "teamup/no-raw-colour": {
       "count": 4
