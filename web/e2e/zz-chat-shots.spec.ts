@@ -96,7 +96,11 @@ for (const width of WIDTHS) {
       }
       await msg.getByRole('button', { name: 'Message actions' }).click();
       await shot(page, `actions-${sfx}`, phone);
-      await page.keyboard.press('Escape');
+      const select = phone ? page.getByRole('dialog').getByRole('button', { name: 'Select messages' }) : page.getByRole('menuitem', { name: 'Select messages' });
+      await select.click();
+      await expect(page.getByTestId('selection-bar')).toBeVisible();
+      await shot(page, `selecting-${sfx}`, phone);
+      await page.getByRole('button', { name: 'Stop selecting' }).click();
 
       await page.locator('[data-message-id]').getByRole('button', { name: /4 replies/ }).first().click();
       await expect(page.getByRole('heading', { name: 'Thread' })).toBeVisible();
