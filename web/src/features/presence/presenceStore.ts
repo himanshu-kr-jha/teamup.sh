@@ -76,6 +76,14 @@ export class PresenceStore {
   private readonly listeners = new Set<() => void>();
   /** Ids to read at the next flush. */
   private readonly toRead = new Set<string>();
+  /**
+   * Ids of toRead that go out even with an answer on its way, because that
+   * answer may be older than what happened since: a reconnect, a refresh, or
+   * a change that cannot be trusted.
+   */
+  private readonly forced = new Set<string>();
+  /** Ids asked about and not yet answered, with how many asks are open. */
+  private readonly inFlight = new Map<string, number>();
   /** Ids whose entry may be out of date: not subscribed for a while. */
   private readonly stale = new Set<string>();
   /** The last change seen per id, against which an answer is judged. */
@@ -111,7 +119,9 @@ export class PresenceStore {
     for (const id of mine) {
       const n = this.counts.get(id) ?? 0;
       this.counts.set(id, n + 1);
-      if (n === 0 && (!this.people.has(id) || this.stale.has(id))) this.toRead.add(id);
+      // Shown again while the first answer is on its way (a page swapping its
+      // set of people) is not a reason to ask again.
+      if (n === 0 && !this.inFlight.has(id) && (!this.people.has(id) || this.stale.has(id))) this.toRead.add(id);
     }
     if (mine.length) this.scheduleFlush();
     let done = false;
@@ -145,7 +155,7 @@ export class PresenceStore {
 
   /** Reads these people again now, or everybody shown. */
   refresh(ids?: string[]): void {
-    for (const id of ids ?? this.watched()) this.toRead.add(id);
+    for (const id of ids ?? this.watched()) this.readAgain(id);
     this.scheduleFlush(0);
   }
 
@@ -212,7 +222,7 @@ export class PresenceStore {
       if (!SHOWN.has(c.status) || (c.today && c.today !== today)) {
         // "online"/"offline" from an older server, or leave judged on a date
         // that is not ours: ask for this one person.
-        this.toRead.add(c.userId);
+        this.readAgain(c.userId);
         continue;
       }
       const had = this.people.get(c.userId);
@@ -228,6 +238,11 @@ export class PresenceStore {
     }
     if (changed) this.bump();
     if (this.toRead.size) this.scheduleFlush();
+  }
+
+  private readAgain(id: string): void {
+    this.toRead.add(id);
+    this.forced.add(id);
   }
 
   private bump(): void {
@@ -262,18 +277,26 @@ export class PresenceStore {
       this.sentKey = key;
       this.send(ids);
     }
-    const read = [...this.toRead].filter((id) => this.counts.has(id));
+    const read = [...this.toRead].filter((id) => this.counts.has(id) && (this.forced.has(id) || !this.inFlight.has(id)));
     this.toRead.clear();
+    this.forced.clear();
     for (let i = 0; i < read.length; i += LOOKUP_CHUNK) void this.read(read.slice(i, i + LOOKUP_CHUNK));
   }
 
   private async read(ids: string[]): Promise<void> {
     const askedAt = this.clock;
+    for (const id of ids) this.inFlight.set(id, (this.inFlight.get(id) ?? 0) + 1);
     let answer: Person[];
     try {
       answer = await this.opts.lookup(ids);
     } catch {
       return; // the fallback read tries again
+    } finally {
+      for (const id of ids) {
+        const n = (this.inFlight.get(id) ?? 1) - 1;
+        if (n <= 0) this.inFlight.delete(id);
+        else this.inFlight.set(id, n);
+      }
     }
     if (this.disposed) return;
     let changed = false;

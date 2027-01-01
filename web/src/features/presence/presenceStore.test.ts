@@ -52,6 +52,63 @@ describe('the presence store', () => {
     expect(store.get('b')?.name).toBe('B');
   });
 
+  it('does not ask again for somebody whose answer is still on its way', async () => {
+    // The board shows more cards as its columns arrive: usePresence lets go of
+    // the old set of people and takes the new one, so the people in both go
+    // from shown to not shown and back while the first read is unanswered.
+    const roster = { b: person('b'), c: person('c'), d: person('d') };
+    const lookups: string[][] = [];
+    const pending: Array<() => void> = [];
+    const store = new PresenceStore({
+      lookup: (ids) => {
+        lookups.push([...ids].sort());
+        return new Promise((resolve) => pending.push(() => resolve(ids.map((id) => roster[id as keyof typeof roster]))));
+      },
+      today: () => '2027-01-01',
+      random: () => 0.5,
+      settleMs: 100,
+      fallbackMs: 60_000,
+    });
+    store.connected(() => undefined);
+    const first = store.watch(['b', 'c']);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(lookups).toEqual([['b', 'c']]);
+
+    first();
+    store.watch(['b', 'c', 'd']);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(lookups).toEqual([['b', 'c'], ['d']]);
+
+    pending.forEach((answer) => answer());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.get('b')?.name).toBe('B');
+    expect(store.get('d')?.name).toBe('D');
+  });
+
+  it('still reads again on purpose while an answer is on its way', async () => {
+    // A reconnect, or a change it cannot trust, means the answer on its way may
+    // be older than what happened since: that read goes out regardless.
+    const roster = { b: person('b') };
+    const lookups: string[][] = [];
+    const store = new PresenceStore({
+      lookup: (ids) => {
+        lookups.push([...ids].sort());
+        return new Promise<Person[]>(() => undefined);
+      },
+      today: () => '2027-01-01',
+      random: () => 0.5,
+      settleMs: 100,
+      fallbackMs: 60_000,
+    });
+    void roster;
+    store.connected(() => undefined);
+    store.watch(['b']);
+    await vi.advanceTimersByTimeAsync(150);
+    store.receive(frame('presence.changed', { userId: 'b', status: 'online' }));
+    await vi.advanceTimersByTimeAsync(150);
+    expect(lookups).toEqual([['b'], ['b']]);
+  });
+
   it('puts a change in place without reading anybody again', async () => {
     const { store, lookups, send } = setup({ b: person('b') });
     store.connected(send);

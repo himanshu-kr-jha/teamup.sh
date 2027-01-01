@@ -117,8 +117,14 @@ test.describe('presence on task assignees', () => {
           asked.push(...(JSON.parse(r.postData() ?? '{}').ids ?? []));
         }
       });
+      // The chat page reads its own people (Olivia, for the header). On a slow
+      // machine that read can go out after the button shows, so wait for it:
+      // otherwise the board, a new page load that reads Olivia for its own
+      // header, looks like a second read of the same person.
+      const chatRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/presence/availability/lookup');
       await page.goto('/chat');
       await expect(page.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+      await chatRead;
       roster = 0;
       asked = [];
       await openBoard(page);
