@@ -165,8 +165,9 @@ function AppearanceSection({ userId }: { userId: string | undefined }) {
   return (
     <div>
       <SettingsBlock title="Theme" description="Light, dark, or the same as this device.">
-        <div className="max-w-xs space-y-2">
-          <Label htmlFor="theme">Theme</Label>
+        <div className="max-w-xs">
+          {/* The part's title says Theme already; the label stays for screen readers. */}
+          <Label htmlFor="theme" className="sr-only">Theme</Label>
           <Select
             value={theme}
             onValueChange={(v) => {
