@@ -105,7 +105,7 @@ export function SettingsShell({
           {groups.map((group, i) => {
             const headingId = `settings-group-${page}-${i}`;
             return (
-              <section key={group.label || `group-${i}`} aria-labelledby={group.label ? headingId : undefined}>
+              <div key={group.label || `group-${i}`} role="group" aria-labelledby={group.label ? headingId : undefined}>
                 {group.label && (
                   <h2 id={headingId} className="mb-1.5 px-1 text-caption font-semibold text-muted-foreground md:px-3">
                     {group.label}
@@ -150,7 +150,7 @@ export function SettingsShell({
                     );
                   })}
                 </ul>
-              </section>
+              </div>
             );
           })}
         </nav>
