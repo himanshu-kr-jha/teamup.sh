@@ -86,9 +86,9 @@ describe('the tabs', () => {
     expect(tab('Activity').getAttribute('data-variant')).toBe('tab');
   });
 
-  it('take Meetings to the calendar and mark it current on a call', async () => {
-    await render('/calls');
-    expect(tab('Meetings').getAttribute('href')).toBe('/calendar');
+  it('take Meetings to the Meetings page and mark it current on a call', async () => {
+    await render('/calls/room-1');
+    expect(tab('Meetings').getAttribute('href')).toBe('/meetings');
     expect(tab('Meetings').getAttribute('aria-current')).toBe('page');
   });
 
