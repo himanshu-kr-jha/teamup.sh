@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Check, Hash, ImagePlus, MessageSquare, RotateCcw, Trash } from 'lucide-react';
 import { SaveBar } from '@teamup/ui/save-bar';
 import { SkeletonRows } from '@teamup/ui/skeleton';
-import { Button } from '@teamup/ui/button';
+import { Button, buttonVariants } from '@teamup/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
@@ -14,7 +14,7 @@ import { BRAND_PRESETS, DEFAULT_BRAND_HEX, isHexColor, textOn, tokensFor } from 
 import { cn } from '@/shared/utils/cn';
 import { BRANDING_QUERY_KEY, useBranding } from '@/features/branding/useBranding';
 import { CallBackgroundsCard } from './CallBackgroundsCard';
-import { OrganizationCard } from './OrganizationCard';
+import { OrganizationCard, useOrganizationName } from './OrganizationCard';
 import { CallPicturesCard } from './CallPicturesCard';
 import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
@@ -33,6 +33,8 @@ export function AppearanceTab() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const branding = useBranding();
+  // The name is saved from the same bar as the colour and logo: one way to save in this section.
+  const org = useOrganizationName();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const [color, setColor] = useState('');
@@ -112,11 +114,26 @@ export function AppearanceTab() {
     setSaving(true);
     setProblem('');
     try {
-      const res = await orgApi.saveBranding({ color, ...(logo === undefined ? {} : { logo: logo ?? '' }) });
-      queryClient.setQueryData(BRANDING_QUERY_KEY, res.data);
-      toast.success('Appearance saved. Everybody sees it the next time they look.');
-    } catch (err) {
-      setProblem(apiErrorMessage(err, 'Could not save the appearance.'));
+      if (org.dirty) {
+        try {
+          await org.save();
+        } catch {
+          // The card says what went wrong with the name; the colour and logo wait with it.
+          return;
+        }
+      }
+      if (dirty) {
+        try {
+          const res = await orgApi.saveBranding({ color, ...(logo === undefined ? {} : { logo: logo ?? '' }) });
+          queryClient.setQueryData(BRANDING_QUERY_KEY, res.data);
+        } catch (err) {
+          setProblem(apiErrorMessage(err, 'Could not save the appearance.'));
+          return;
+        }
+      }
+      toast.success(
+        dirty ? 'Appearance saved. Everybody sees it the next time they look.' : 'Organization renamed.'
+      );
     } finally {
       setSaving(false);
     }
@@ -129,7 +146,7 @@ export function AppearanceTab() {
 
   return (
     <div className="space-y-6">
-      <OrganizationCard />
+      <OrganizationCard org={org} />
       <Card>
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -259,17 +276,6 @@ export function AppearanceTab() {
                   Back to TeamUp's look
                 </Button>
               </div>
-              <SaveBar
-                dirty={dirty}
-                changed={[...(color !== branding.color ? ['Colour'] : []), ...(logo !== undefined ? ['Logo'] : [])]}
-                blockedReason={hexText !== '' && !isHexColor(hexText) ? 'A colour looks like #0b7665.' : undefined}
-                saving={saving}
-                onSave={save}
-                onDiscard={() => {
-                  pick(branding.color);
-                  setLogo(undefined);
-                }}
-              />
             </div>
 
             {/* The choices on a small piece of the app, before anybody else sees them. */}
@@ -295,15 +301,33 @@ export function AppearanceTab() {
                     <span className="flex-1">general</span>
                     <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">2</span>
                   </div>
-                  <Button size="sm" className="w-full" tabIndex={-1}>
+                  {/* A picture of a button, not one: nothing here is meant to be pressed. */}
+                  <span aria-hidden="true" className={cn(buttonVariants({ size: 'sm' }), 'pointer-events-none w-full')}>
                     Send
-                  </Button>
+                  </span>
                 </div>
               </div>
             </div>
           </div>
         </CardContent>
       </Card>
+      {/* Here, at the foot of the whole section, it stays in sight while anything above it changes. */}
+      <SaveBar
+        dirty={org.dirty || dirty}
+        changed={[
+          ...(org.dirty ? ['Name'] : []),
+          ...(color !== branding.color ? ['Colour'] : []),
+          ...(logo !== undefined ? ['Logo'] : []),
+        ]}
+        blockedReason={org.blockedReason ?? (hexText !== '' && !isHexColor(hexText) ? 'A colour looks like #0b7665.' : undefined)}
+        saving={saving}
+        onSave={save}
+        onDiscard={() => {
+          org.discard();
+          pick(branding.color);
+          setLogo(undefined);
+        }}
+      />
       <CallPicturesCard />
       <CallBackgroundsCard />
     </div>

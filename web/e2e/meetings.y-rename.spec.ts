@@ -9,8 +9,8 @@ import { sectionLink } from './support/settings';
 //
 // Written before the build, from the spec alone. What the page has to offer
 // for these to find it: on Organization > Appearance a first card headed
-// "Organization" with a "Name" field, "Save", and the subdomain in a code
-// chip; on each team row a "Rename" button opening a dialog with Name and
+// "Organization" with a "Name" field and the subdomain in a code chip, the
+// name saved with "Save changes" on the section's one Save bar; on each team row a "Rename" button opening a dialog with Name and
 // Description.
 
 const SHOTS = 'test-results/rename';
@@ -20,6 +20,8 @@ const noSideways = (page: Page) => page.evaluate(() => document.documentElement.
 const LOGO =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+/** The one Save bar of the section, which saves the name with the colour and logo. */
+const saveBar = (page: Page) => page.getByRole('region', { name: 'Unsaved changes' });
 const orgCard = (page: Page) =>
   page.getByRole('region', { name: 'Appearance and logo', exact: true }).filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
 /** A team's row on Organization > Teams: the block holding its name, its lines and its buttons. */
@@ -54,7 +56,7 @@ test.describe('renaming the organization', () => {
       await expect(card.getByText('Chosen at setup. It cannot be changed here.')).toBeVisible();
 
       await card.getByLabel('Name', { exact: true }).fill(`  ${renamed}  `);
-      await card.getByRole('button', { name: 'Save', exact: true }).first().click();
+      await saveBar(page).getByRole('button', { name: 'Save changes' }).click();
       // Exactly the toast: for a moment the toast library also announces it to screen
       // readers as "Notification Organization renamed.", and a loose match finds both.
       await expect(page.getByText('Organization renamed.', { exact: true })).toBeVisible();
@@ -159,7 +161,7 @@ test.describe('renaming a team', () => {
       expect(chipLook.font, 'the subdomain is in a monospace chip').toMatch(/mono/i);
       expect(chipLook.color).not.toBe(chipLook.bg);
       await card.getByLabel('Name', { exact: true }).fill('N'.repeat(100));
-      for (const el of [card.getByLabel('Name', { exact: true }), chip, card.getByRole('button', { name: 'Save', exact: true }).first()]) {
+      for (const el of [card.getByLabel('Name', { exact: true }), chip, saveBar(page).getByRole('button', { name: 'Save changes' })]) {
         const box = await el.boundingBox();
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(375);

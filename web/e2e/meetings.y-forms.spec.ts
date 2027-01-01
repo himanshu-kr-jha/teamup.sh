@@ -166,7 +166,7 @@ test.describe('field errors from the server', () => {
     );
     const orgName = card.getByLabel('Name', { exact: true });
     await orgName.fill(`Org ${stamp()}`);
-    await card.getByRole('button', { name: 'Save', exact: true }).first().click();
+    await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save changes' }).click();
     await saidUnder(card, orgName, word('organization name'));
 
     // Settings > Profile.
