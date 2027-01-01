@@ -2,15 +2,16 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Search } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
 import { driveApi, refreshDrive, useDriveSearch, type DriveItem, type DriveSearchItem } from './api';
 import { useUndoTrash } from './DriveShell';
 import { MoveDialog, NameDialog } from './dialogs';
 import { noMatchText } from './find';
-import { ListHeader, useDriveDownload } from './FolderPage';
-import { ItemRow } from './ItemRow';
+import { useDriveDownload } from './FolderPage';
+import { ItemRow, ListHeader } from './ItemRow';
+import { DriveEmpty, ListSkeleton, LoadError, PageHeader } from './states';
+import { EmptyState } from '@teamup/ui/empty-state';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { canChange } from './sharing';
@@ -53,38 +54,25 @@ export function SearchPage() {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-border px-4 py-3 lg:px-6">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Search results</h1>
-          {isFetching && <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-label="Searching" />}
-        </div>
-        {words && (
-          <p className="mt-1 truncate text-xs text-muted-foreground" title={words}>
-            Names holding “{words}”, best match first
-          </p>
-        )}
-      </header>
+      <PageHeader title="Search results">
+        {isFetching && <LoaderCircle className="size-4 shrink-0 animate-spin text-muted-foreground" aria-label="Searching" />}
+      </PageHeader>
+      {words && (
+        <p className="shrink-0 truncate border-b border-border px-4 py-2 text-caption text-muted-foreground lg:px-6" title={words}>
+          Names holding “{words}”, best match first
+        </p>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto pb-24 lg:pb-6">
         {!words ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <Search className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-            <p className="max-w-sm text-sm text-muted-foreground">Type a name to find files and folders in Drive.</p>
-          </div>
+          <EmptyState icon={<Search />} title="Find files and folders">
+            Type a name to find files and folders in Drive.
+          </EmptyState>
         ) : isError ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm text-muted-foreground">Could not search Drive.</p>
-            <Button variant="outline" onClick={() => void refetch()}>
-              Try again
-            </Button>
-          </div>
+          <LoadError message="Could not search Drive." onRetry={() => void refetch()} />
         ) : !data ? (
-          <div className="flex justify-center py-16">
-            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
-          </div>
+          <ListSkeleton />
         ) : items.length === 0 ? (
-          <div data-testid="drive-empty" className="px-4 py-16 text-center text-sm text-muted-foreground">
-            {noMatchText(q)}
-          </div>
+          <DriveEmpty icon={<Search />} words={noMatchText(q)} />
         ) : (
           <div role="grid" aria-label="Search results" className="lg:px-4">
             <ListHeader />

@@ -233,6 +233,8 @@ test.describe('Upload safety', () => {
       const dialog = warning(phone.page);
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText(`${long} is a program.`);
+      // Measured once it has finished growing in, not part way through its opening animation.
+      await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
       // Whole on the screen, both buttons in reach, nothing running off the side.
       const box = (await dialog.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);

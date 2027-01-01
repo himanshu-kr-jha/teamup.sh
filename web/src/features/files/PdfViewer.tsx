@@ -154,15 +154,16 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
           >
             <Minus className="h-4 w-4" />
           </Button>
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => setZoom(1)}
-            className="w-14 text-center text-sm tabular-nums text-white/90"
+            className="w-14 px-0 text-center text-sm font-normal tabular-nums text-white/90 hover:bg-white/10 hover:text-white"
             aria-label="Fit to width"
             title="Fit to width"
           >
             {Math.round(zoom * 100)}%
-          </button>
+          </Button>
           <Button
             variant="secondary"
             size="icon"
@@ -275,7 +276,7 @@ function PdfPage({ doc, number, width }: { doc: PDFDocumentProxy; number: number
       <canvas ref={canvas} className="block h-full w-full" />
       {!drawn && (
         <div className="absolute inset-0 flex items-center justify-center">
-          <LoaderCircle className="h-6 w-6 animate-spin text-slate-400" aria-hidden="true" />
+          <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       )}
     </div>

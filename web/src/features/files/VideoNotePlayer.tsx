@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, LoaderCircle, Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
+import { Button } from '@teamup/ui/button';
 import { clock, whenDurationKnown } from './media';
 
 /**
@@ -82,7 +83,7 @@ export function VideoNotePlayer({
 
   const played = Number.isFinite(duration) && duration > 0 ? Math.min(1, position / duration) : 0;
   const corner =
-    'flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
+    'size-7 rounded-full bg-black/45 px-0 text-white ring-offset-0 backdrop-blur-sm transition-colors hover:bg-black/65 hover:text-white focus-visible:ring-white focus-visible:ring-offset-0 [&_svg]:size-3.5';
 
   return (
     <span
@@ -111,14 +112,14 @@ export function VideoNotePlayer({
       )}
 
       {!playing && ready && (
-        <button
+        <Button
           type="button"
           onClick={toggle}
           aria-label="Play the video message"
-          className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-95"
+          className="absolute left-1/2 top-1/2 size-14 -translate-x-1/2 -translate-y-1/2 rounded-full px-0 shadow-lg transition-transform hover:scale-105 hover:bg-primary active:-translate-y-1/2 active:scale-95 [&_svg]:size-6"
         >
-          <Play className="ml-1 h-6 w-6 fill-current" aria-hidden="true" />
-        </button>
+          <Play className="ml-1 fill-current" aria-hidden="true" />
+        </Button>
       )}
       {waiting && playing && (
         <LoaderCircle className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-spin text-white drop-shadow" aria-hidden="true" />
@@ -129,20 +130,20 @@ export function VideoNotePlayer({
       </span>
       <span className="absolute right-2 top-2 flex gap-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/video:opacity-100 [@media(hover:hover)]:group-focus-within/video:opacity-100">
         {playing && (
-          <button type="button" onClick={toggle} aria-label="Pause the video message" className={corner}>
-            <Pause className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-          </button>
+          <Button type="button" variant="ghost" onClick={toggle} aria-label="Pause the video message" className={corner}>
+            <Pause className="fill-current" aria-hidden="true" />
+          </Button>
         )}
-        <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} className={corner}>
-          {muted ? <VolumeX className="h-3.5 w-3.5" aria-hidden="true" /> : <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />}
-        </button>
-        <button type="button" onClick={fullscreen} aria-label="Full screen" className={corner}>
-          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <Button type="button" variant="ghost" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'} className={corner}>
+          {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+        </Button>
+        <Button type="button" variant="ghost" onClick={fullscreen} aria-label="Full screen" className={corner}>
+          <Maximize2 aria-hidden="true" />
+        </Button>
         {onDownload && (
-          <button type="button" onClick={onDownload} aria-label={`Download ${filename}`} title="Download" className={corner}>
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          <Button type="button" variant="ghost" onClick={onDownload} aria-label={`Download ${filename}`} title="Download" className={corner}>
+            <Download aria-hidden="true" />
+          </Button>
         )}
       </span>
 

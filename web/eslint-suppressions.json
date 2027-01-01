@@ -243,121 +243,12 @@
       "count": 1
     }
   },
-  "src/features/drive/ConversationsPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 8
-    }
-  },
-  "src/features/drive/DriveFilePicker.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/drive/FolderPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/drive/ItemRow.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
-    },
-    "teamup/no-raw-colour": {
-      "count": 8
-    }
-  },
-  "src/features/drive/SaveToDrive.tsx": {
-    "teamup/no-raw-button": {
-      "count": 4
-    },
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/drive/SendToDialog.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/drive/ShareDialog.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/drive/UploadPanel.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/drive/dialogs.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
   "src/features/feeds/FeedCard.tsx": {
     "teamup/no-raw-button": {
       "count": 1
     },
     "teamup/no-raw-colour": {
       "count": 40
-    }
-  },
-  "src/features/files/AttachmentChip.tsx": {
-    "teamup/no-raw-button": {
-      "count": 5
-    },
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/files/ImageLightbox.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
-  "src/features/files/PdfViewer.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/files/RiskyDownload.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/files/StagedFiles.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
-    },
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/files/VideoNotePlayer.tsx": {
-    "teamup/no-raw-button": {
-      "count": 5
-    }
-  },
-  "src/features/files/VirusUnscanned.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 3
-    }
-  },
-  "src/features/files/VoicePlayer.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
     }
   },
   "src/features/install/InstallApp.tsx": {
