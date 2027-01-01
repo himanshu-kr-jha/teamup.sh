@@ -13,7 +13,7 @@ const nobody: SettingsAccess = {
   feeds: false,
   apiKeys: false,
 };
-const everything: SettingsAccess = Object.fromEntries(Object.keys(nobody).map((k) => [k, true])) as SettingsAccess;
+const everything: SettingsAccess = Object.fromEntries(Object.keys(nobody).map((k) => [k, true])) as unknown as SettingsAccess;
 
 const shape = (access: SettingsAccess) =>
   settingsGroups(access).map((g) => [g.label, g.items.map((i) => i.label)]);

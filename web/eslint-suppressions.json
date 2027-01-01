@@ -644,11 +644,6 @@
       "count": 2
     }
   },
-  "src/features/settings/SignInFields.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
   "src/features/share/SharePage.tsx": {
     "teamup/no-raw-button": {
       "count": 2

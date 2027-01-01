@@ -99,7 +99,7 @@ export function SignInFields({
           </Button>
         )}
         {sent && (
-          <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400 [overflow-wrap:anywhere]">
+          <p role="status" className="text-small text-success [overflow-wrap:anywhere]">
             {sent}
           </p>
         )}
