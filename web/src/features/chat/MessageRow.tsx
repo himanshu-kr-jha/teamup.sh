@@ -604,7 +604,8 @@ export function MessageBubble({
         )}
         <div
           className={cn(
-            'min-w-0 break-anywhere text-body text-foreground',
+            // About 80 characters a line at most, however wide the window.
+            'min-w-0 max-w-3xl break-anywhere text-body text-foreground',
             cardShown && 'max-w-[28rem]',
             deleted && 'text-muted-foreground',
             message.pending && 'opacity-60'
