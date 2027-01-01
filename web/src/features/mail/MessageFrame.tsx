@@ -17,16 +17,43 @@ const BASE_STYLE = `
   pre { white-space: pre-wrap; }
 `;
 
+/** The page's own colours, as the tokens' "h s% l%" parts, for a plain-text message to be written in. */
+export interface PageColours {
+  dark: boolean;
+  text: string;
+  muted: string;
+  link: string;
+  rule: string;
+}
+
 /**
- * A plain-text message has no design of its own, so in the dark theme it reads
- * as the rest of the app does: the card's colours instead of white paper.
+ * A plain-text message has no design of its own, so it sits on the page as
+ * the rest of the app does: no paper of its own, the app's typeface and
+ * colours, lined up with the sender above it. The frame stays see-through
+ * only while it tells the browser the same light or dark as the page.
  */
-const PLAIN_DARK_STYLE = `
-  html { background: hsl(222.2 84% 4.9%); color-scheme: dark; }
-  body { color: hsl(210 40% 98%); }
-  a { color: #93c5fd; }
-  blockquote { border-left-color: hsl(217.2 32.6% 17.5%); color: hsl(215 20.2% 65.1%); }
+function plainStyle(c: PageColours): string {
+  return `
+  html { background: transparent; color-scheme: ${c.dark ? 'dark' : 'light'}; overflow-y: hidden; }
+  body { margin: 0; padding: 0; font: 15px/1.6 'IBM Plex Sans Variable', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; color: hsl(${c.text}); overflow-wrap: anywhere; word-break: break-word; }
+  a { color: hsl(${c.link}); }
+  blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid hsl(${c.rule}); color: hsl(${c.muted}); }
+  pre { white-space: pre-wrap; }
 `;
+}
+
+/** The tokens as the page has them now; the light ones where there is no page to ask. */
+function pageColours(dark: boolean): PageColours {
+  const css = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => css?.getPropertyValue(name).trim() || fallback;
+  return {
+    dark,
+    text: token('--foreground', '223 14% 10%'),
+    muted: token('--muted-foreground', '222 8% 41%'),
+    link: token('--primary', '170 83% 25%'),
+    rule: token('--border', '220 13% 91%'),
+  };
+}
 
 /**
  * No script can run in the frame and nothing but pictures may be fetched, even
@@ -43,9 +70,9 @@ export function textAsHtml(text: string): string {
   return `<div style="white-space: pre-wrap">${escaped}</div>`;
 }
 
-/** The page the frame shows: the cleaned HTML in the wall above; plainDark for a plain-text message in the dark theme. */
-export function frameDocument(html: string, plainDark = false): string {
-  const style = plainDark ? BASE_STYLE + PLAIN_DARK_STYLE : BASE_STYLE;
+/** The page the frame shows: the cleaned HTML in the wall above, on white paper, or for a plain-text message in the page's own colours. */
+export function frameDocument(html: string, plain?: PageColours): string {
+  const style = plain ? plainStyle(plain) : BASE_STYLE;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><base target="_blank"><style>${style}</style></head><body>${html}</body></html>`;
 }
 
@@ -60,8 +87,7 @@ export function MessageFrame({ html, title, plain = false }: { html: string; tit
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(80);
   const dark = useIsDark();
-  const plainDark = plain && dark;
-  const srcDoc = useMemo(() => frameDocument(html, plainDark), [html, plainDark]);
+  const srcDoc = useMemo(() => frameDocument(html, plain ? pageColours(dark) : undefined), [html, plain, dark]);
 
   const fit = useCallback(() => {
     const doc = ref.current?.contentDocument;
@@ -103,7 +129,7 @@ export function MessageFrame({ html, title, plain = false }: { html: string; tit
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
-      className={plainDark ? 'block w-full rounded-md border border-border bg-card' : 'block w-full rounded-md border border-border bg-white'}
+      className={plain ? 'block w-full bg-transparent' : 'block w-full rounded-md border border-border bg-white'}
       style={{ height }}
     />
   );
