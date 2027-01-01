@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ItemRow, ListHeader, type RowActions } from './ItemRow';
+import { byName, cleanup, click, driveItem, names, openMenu, render, screenWidth } from './testing';
+
+// A row of Drive's table and the table's header (ticket 11): today's actions,
+// in the order the boards draw them, as a menu on a laptop and a sheet from
+// the foot of a phone; the header's columns sort the list.
+
+afterEach(cleanup);
+
+const everything = (): Required<Pick<RowActions, 'onOpen' | 'onShare' | 'onRename' | 'onMove' | 'onDownload' | 'onSendTo' | 'onTrash' | 'onDetails'>> => ({
+  onOpen: vi.fn(),
+  onShare: vi.fn(),
+  onRename: vi.fn(),
+  onMove: vi.fn(),
+  onDownload: vi.fn(),
+  onSendTo: vi.fn(),
+  onTrash: vi.fn(),
+  onDetails: vi.fn(),
+});
+
+const ORDER = ['Open', 'Send to...', 'Share', 'Download', 'Rename', 'Move', 'Details', 'Move to trash'];
+
+describe('ItemRow on a laptop', () => {
+  beforeEach(() => screenWidth(1280));
+
+  it('shows the name, owner, when and size in their own cells', async () => {
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ ownerName: 'Alice Archer' })} actions={everything()} />
+      </div>
+    );
+    const cells = Array.from(host.querySelectorAll('[role="gridcell"]')).map((c) => c.textContent?.trim());
+    expect(cells).toContain('Alice Archer');
+    expect(cells).toContain('412 KB');
+  });
+
+  it("offers today's actions in the menu, in the boards' order", async () => {
+    const actions = everything();
+    await render(
+      <div role="grid">
+        <ItemRow item={driveItem()} actions={actions} />
+      </div>
+    );
+    await openMenu(byName('button', 'More actions for Release notes 2.14.pdf'));
+    expect(names('menuitem')).toEqual(ORDER);
+    await click(byName('menuitem', 'Details'));
+    expect(actions.onDetails).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out what the person may not do', async () => {
+    await render(
+      <div role="grid">
+        <ItemRow item={driveItem({ role: 'viewer' })} actions={{ onOpen: vi.fn(), onDownload: vi.fn() }} />
+      </div>
+    );
+    await openMenu(byName('button', 'More actions for Release notes 2.14.pdf'));
+    expect(names('menuitem')).toEqual(['Open', 'Download']);
+  });
+
+  it('marks a chosen row for screen readers and draws it in the tint', async () => {
+    const host = await render(
+      <div role="grid">
+        <ItemRow item={driveItem()} selected onSelect={vi.fn()} actions={everything()} />
+      </div>
+    );
+    const row = host.querySelector('[role="row"]')!;
+    expect(row.getAttribute('aria-selected')).toBe('true');
+    expect(row.className).toContain('bg-primary-subtle');
+  });
+});
+
+describe('ItemRow on a phone', () => {
+  beforeEach(() => screenWidth(360));
+
+  it('opens a sheet from the foot of the screen with the file, its facts, and the same actions as buttons', async () => {
+    const actions = everything();
+    await render(
+      <div role="grid">
+        <ItemRow item={driveItem()} actions={actions} />
+      </div>
+    );
+    await click(byName('button', 'More actions for Release notes 2.14.pdf'));
+    const sheet = document.querySelector('[role="dialog"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet!.textContent).toContain('Release notes 2.14.pdf');
+    expect(sheet!.querySelector('[data-testid="sheet-facts"]')?.textContent).toMatch(/^412 KB · Mia Kapoor · Today, \d\d:\d\d$/);
+    const buttons = Array.from(sheet!.querySelectorAll('[data-testid="sheet-action"]')).map((b) => b.textContent?.trim());
+    expect(buttons).toEqual(ORDER.filter((a) => a !== 'Details'));
+
+    await click(byName('button', 'Move to trash', sheet!));
+    expect(actions.onTrash).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('ListHeader', () => {
+  it('names the columns for screen readers', async () => {
+    const host = await render(<ListHeader />);
+    expect(names('columnheader', host)).toEqual(['Name', 'Owner', 'Modified', 'Size']);
+  });
+
+  it('sorts by a column when it is pressed, and says how it is sorted', async () => {
+    const onSort = vi.fn();
+    const host = await render(<ListHeader sort="name-asc" onSort={onSort} />);
+    const headers = Array.from(host.querySelectorAll('[role="columnheader"]'));
+    expect(headers.map((h) => h.getAttribute('aria-sort'))).toEqual(['ascending', null, 'none', 'none']);
+    await click(byName('button', 'Size', host));
+    expect(onSort).toHaveBeenCalledWith('size-desc');
+    await click(byName('button', 'Name', host));
+    expect(onSort).toHaveBeenLastCalledWith('name-desc');
+  });
+
+  it('chooses every row at once, and none again', async () => {
+    const onSelectAll = vi.fn();
+    const host = await render(<ListHeader allSelected={false} onSelectAll={onSelectAll} />);
+    const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.getAttribute('aria-label')).toBe('Select all');
+    await click(box);
+    expect(onSelectAll).toHaveBeenCalledTimes(1);
+  });
+});
