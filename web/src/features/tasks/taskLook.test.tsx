@@ -26,9 +26,10 @@ import { ViewsBar } from './ViewsBar';
 import { boardEmpty, clearViewWords } from './boardPage';
 import { BUILT_IN } from './boardState';
 import { BoardSkeleton, TaskPageSkeleton } from './TasksSkeleton';
+import { PR_STATE } from './development';
 import { PriorityMark as PagePriority, PropertyRow, StatusMark, TaskCrumb } from './detail/parts';
 
-const RAW_COLOUR = /\b(?:bg|text|border|ring)-(?:red|orange|amber|blue|gray|green|purple)-\d{2,3}\b/;
+const RAW_COLOUR = /\b(?:bg|text|border|ring)-(?:red|orange|amber|blue|gray|green|purple|emerald|violet|slate)-\d{2,3}\b/;
 
 function task(over: Partial<BoardTask> = {}): BoardTask {
   return {
@@ -266,5 +267,13 @@ describe('a task on a phone', () => {
 
   it('keeps a long title to two lines, so it cannot push the row wider', () => {
     expect(row({ title: 'x'.repeat(300) })).toContain('line-clamp-2');
+  });
+});
+
+describe('a pull request on the task page', () => {
+  it('shows its state in the theme’s tokens, which have a dark pair, not fixed colours', () => {
+    for (const state of Object.values(PR_STATE)) expect(state.tone).not.toMatch(RAW_COLOUR);
+    expect(PR_STATE.open.tone).toContain('success');
+    expect(PR_STATE.closed.tone).toContain('destructive');
   });
 });
