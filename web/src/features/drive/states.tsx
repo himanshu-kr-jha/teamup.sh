@@ -5,6 +5,7 @@ import { EmptyState } from '@teamup/ui/empty-state';
 import { Skeleton, useDelayedFlag } from '@teamup/ui/skeleton';
 import { cn } from '@/shared/utils/cn';
 import { ROW_GRID } from './ItemRow';
+import { firstSentence } from './look';
 
 /**
  * Rows shaped like Drive's table while a list loads: nothing for the first
@@ -57,12 +58,17 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
-/** An empty place: what belongs here and what to do about it. */
-export function DriveEmpty({ title, text, actions, icon }: { title: string; text?: string; actions?: ReactNode; icon?: ReactNode }) {
+/**
+ * An empty place: what belongs here and what to do about it. Its first
+ * sentence is the heading and the rest the line under it, with a space kept
+ * between them so the words read whole.
+ */
+export function DriveEmpty({ words, actions, icon }: { words: string; actions?: ReactNode; icon?: ReactNode }) {
+  const [title, rest] = firstSentence(words);
   return (
     <div data-testid="drive-empty">
       <EmptyState icon={icon ?? <FolderOpen />} title={title} actions={actions}>
-        {text}
+        {rest ? ` ${rest}` : undefined}
       </EmptyState>
     </div>
   );

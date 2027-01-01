@@ -616,8 +616,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           <LoadError message="Could not load this folder." onRetry={() => void (spaces.isError ? spaces.refetch() : folderQuery.refetch())} />
         ) : alone ? (
           <DriveEmpty
-            title="Shared with you on its own"
-            text="This file was shared with you on its own."
+            words="This file was shared with you on its own."
             actions={
               <Button variant="outline" asChild>
                 <Link to="/drive/shared">Go to Shared with me</Link>
@@ -650,8 +649,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             <DropNotice message={drop.message} className="px-4 pt-2 lg:px-6" />
             {items.length === 0 ? (
               <DriveEmpty
-                title={isMyFiles ? 'Your files live here' : emptyPlace === 'folder' ? 'Empty folder' : 'Nothing here yet'}
-                text={emptyText(emptyPlace, canEdit, teamRoot?.name ?? folder?.name)}
+                words={emptyText(emptyPlace, canEdit, teamRoot?.name ?? folder?.name)}
                 actions={
                   isRoot && canEdit ? (
                     <>

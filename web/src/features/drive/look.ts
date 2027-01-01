@@ -140,3 +140,17 @@ export function accessSummary(sharing: DriveSharing): { names: string[]; line: s
   const line = [listed(names), link ? 'Anyone with the link can view' : ''].filter(Boolean).join(' · ');
   return { names, line };
 }
+
+/**
+ * What an empty place says, as its heading and the rest: split after the
+ * first sentence, never inside quotes.
+ */
+export function firstSentence(words: string): [string, string] {
+  let quoted = false;
+  for (let i = 0; i < words.length - 1; i++) {
+    const ch = words[i];
+    if (ch === '"' || ch === '“' || ch === '”') quoted = !quoted;
+    if (!quoted && ch === '.' && words[i + 1] === ' ') return [words.slice(0, i + 1), words.slice(i + 2).trim()];
+  }
+  return [words, ''];
+}

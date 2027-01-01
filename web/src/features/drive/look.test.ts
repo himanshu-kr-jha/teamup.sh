@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DriveItem, DriveSharing } from './api';
-import { accessSummary, columnSort, countLabel, detailFacts, fileKind, KIND_TONE, nextSort, whenLong } from './look';
+import { accessSummary, columnSort, countLabel, detailFacts, fileKind, firstSentence, KIND_TONE, nextSort, whenLong } from './look';
 
 // The round-one look of Drive (ticket 11): the rules behind the table, its
 // sortable columns, the phone cards and the details panel. Pure.
@@ -140,5 +140,17 @@ describe('accessSummary', () => {
 
   it('says the link alone when only the link is on', () => {
     expect(accessSummary(sharing({ linkAccess: 'viewer' })).line).toBe('Mia Kapoor · Anyone with the link can view');
+  });
+});
+
+describe('firstSentence', () => {
+  it('splits what an empty place says into its heading and the rest', () => {
+    expect(firstSentence('Nothing here yet. Upload files or drop them here.')).toEqual(['Nothing here yet.', 'Upload files or drop them here.']);
+    expect(firstSentence('This folder is empty.')).toEqual(['This folder is empty.', '']);
+    expect(firstSentence("Nothing in Platform's folder yet. Everybody on the team can add files here.")).toEqual([
+      "Nothing in Platform's folder yet.",
+      'Everybody on the team can add files here.',
+    ]);
+    expect(firstSentence('No files or folders called "a. b".')).toEqual(['No files or folders called "a. b".', '']);
   });
 });

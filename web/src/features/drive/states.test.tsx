@@ -33,11 +33,16 @@ describe('LoadError', () => {
 });
 
 describe('DriveEmpty', () => {
-  it('says what belongs here, with what to do about it', async () => {
-    const host = await render(<DriveEmpty title="Nothing here yet" text="Upload files or drop them here." actions={<button type="button">Upload</button>} />);
-    const empty = host.querySelector('[data-testid="drive-empty"]');
-    expect(empty?.querySelector('h2')?.textContent).toBe('Nothing here yet');
-    expect(empty?.textContent).toContain('Upload files or drop them here.');
-    expect(byName('button', 'Upload', empty!)).not.toBeNull();
+  it('heads with the first sentence and keeps the words whole for screen readers', async () => {
+    const host = await render(<DriveEmpty words="Nothing here yet. Upload files or drop them here." actions={<button type="button">Upload</button>} />);
+    const empty = host.querySelector('[data-testid="drive-empty"]')!;
+    expect(empty.querySelector('h2')?.textContent).toBe('Nothing here yet.');
+    expect(empty.textContent?.replace(/\s+/g, ' ').trim()).toBe('Nothing here yet. Upload files or drop them here.Upload');
+    expect(byName('button', 'Upload', empty)).not.toBeNull();
+  });
+
+  it('is only its heading when it says one thing', async () => {
+    const host = await render(<DriveEmpty words="This folder is empty." />);
+    expect(host.querySelector('[data-testid="drive-empty"]')?.textContent).toBe('This folder is empty.');
   });
 });
