@@ -49,7 +49,8 @@ const bimiCard = (page: Page) => page.getByTestId('mail-bimi');
 
 async function openInbox(page: Page) {
   await page.goto('/mail');
-  await expect(page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
 }
 
 test.describe('TeamUp Mail: sender pictures and BIMI', () => {

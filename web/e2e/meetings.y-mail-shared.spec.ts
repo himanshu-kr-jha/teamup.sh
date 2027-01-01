@@ -293,7 +293,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     // A new message written while looking at Orders goes from orders@: it saves and sends there.
     const fresh = unique('From the orders desk');
     const customer = `customer-${Date.now().toString(36)}@outside.test`;
-    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    await page.getByRole('button', { name: 'New email', exact: true }).click();
     const newPanel = page.getByRole('dialog', { name: 'New message' });
     await expect(newPanel).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'From', exact: true }).locator('option:checked')).toContainText(ORDERS);
@@ -319,7 +319,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     await openMail(reader.page);
     await folder(reader.page, 'Orders').click();
     await expect(reader.page.getByText('Read only', { exact: true })).toBeVisible();
-    await reader.page.getByRole('button', { name: 'Compose', exact: true }).click();
+    await reader.page.getByRole('button', { name: 'New email', exact: true }).click();
     await expect(reader.page.getByRole('dialog', { name: 'New message' })).toBeVisible();
     await expect(reader.page.getByRole('combobox', { name: 'From', exact: true }).locator('option', { hasText: ORDERS })).toHaveCount(0);
     await shot(reader.page, 'laptop-light-read-only');

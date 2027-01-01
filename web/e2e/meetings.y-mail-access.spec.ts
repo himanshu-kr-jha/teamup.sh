@@ -201,7 +201,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     await expect(conversation(lena.page)).toContainText(first.subject);
     await expect(messageFrame(lena.page, 'Priya Outside').getByText(`The disputed clause is 9.2, ${first.word}.`)).toBeVisible();
     await expect(band(lena.page)).toBeVisible();
-    for (const name of ['Compose', 'Reply', 'Reply all', 'Forward', 'Send', 'Archive', 'Delete', 'Mark handled']) {
+    for (const name of ['New email', 'Reply', 'Reply all', 'Forward', 'Send', 'Archive', 'Delete', 'Mark handled']) {
       await expect(lena.page.getByRole('button', { name, exact: true }), `"${name}" is not offered while reading somebody's mail`).toHaveCount(0);
     }
     await shot(lena.page, 'laptop-light-conversation');

@@ -538,19 +538,9 @@
       "count": 4
     }
   },
-  "src/features/mail/FolderNav.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
   "src/features/mail/InviteCard.tsx": {
     "teamup/no-raw-colour": {
       "count": 24
-    }
-  },
-  "src/features/mail/MailPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
     }
   },
   "src/features/mail/RecipientField.tsx": {

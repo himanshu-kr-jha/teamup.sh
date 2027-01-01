@@ -82,7 +82,7 @@ const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message', 
 async function compose(page: Page, where: 'panel' | 'page') {
   await page.goto('/mail');
   await expect(page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
-  await page.getByRole('button', { name: 'Compose', exact: true }).click();
+  await page.getByRole('button', { name: 'New email', exact: true }).click();
   if (where === 'panel') await expect(page.getByRole('dialog', { name: 'New message' })).toBeVisible();
   else await expect(page.getByRole('heading', { level: 1, name: 'New message' })).toBeVisible();
 }
