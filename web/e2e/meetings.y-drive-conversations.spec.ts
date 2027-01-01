@@ -209,6 +209,10 @@ test.describe('Drive stage 6: Drive and conversations', () => {
       const sheet = phone.page.getByRole('dialog');
       await expect(sheet.getByRole('button', { name: 'Save to My files', exact: true })).toBeVisible();
       await expect(sheet.getByRole('button', { name: 'Remove from conversation', exact: true })).toBeVisible();
+      // Pictured once it has slid in, with every action inside the screen.
+      await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+      const last = await sheet.getByRole('button', { name: 'Remove from conversation', exact: true }).boundingBox();
+      expect(last && last.y + last.height).toBeLessThanOrEqual(PHONE.height);
       await shot(phone.page, `sheet-phone-${theme}`);
       await phone.page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
