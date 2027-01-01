@@ -77,4 +77,12 @@ describe('the browser tab', () => {
     await act(async () => useUIStore.getState().setTabTitle(null));
     expect(document.title).toBe('Drive - TeamUp');
   });
+
+  it('gives the tab back to plain TeamUp when the frame goes, as on signing out or opening Service status', async () => {
+    await render('/settings');
+    expect(document.title).toBe('Settings - TeamUp');
+    act(() => root?.unmount());
+    root = null;
+    expect(document.title).toBe('TeamUp');
+  });
 });

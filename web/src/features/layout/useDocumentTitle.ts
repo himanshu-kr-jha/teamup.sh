@@ -36,4 +36,10 @@ export function useDocumentTitle() {
   useEffect(() => {
     document.title = tabTitle ?? pageTitle(pathname, { conversation, brand });
   }, [pathname, conversation, brand, tabTitle]);
+
+  // The pages outside the frame (signing in, Service status) have no title of
+  // their own: they say TeamUp rather than the last page looked at.
+  useEffect(() => () => {
+    document.title = 'TeamUp';
+  }, []);
 }
