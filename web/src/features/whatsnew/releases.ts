@@ -26,9 +26,9 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    id: '2026-12-31-channels',
-    date: '2026-12-31',
-    title: 'Channel names like team-design',
+    id: '2027-01-01-chat',
+    date: '2027-01-01',
+    title: 'Channel names like team-design, and a tidier list',
     changes: [
       {
         area: 'chat',
@@ -39,7 +39,14 @@ export const RELEASES: Release[] = [
       {
         area: 'chat',
         title: 'Existing channels were renamed to match',
-        body: 'A channel called "Team Design" is now #team-design. If two names came out the same, the older channel kept it and the newer one got -2 at the end. A name with no letters a-z or digits, such as one only in Hindi or emoji, became #channel. Channel admins can rename a channel from its settings, with the pencil beside its name.',
+        body: 'A channel called "Team Design" is now #team-design. A channel whose name was already written this way kept it; if two renamed channels came out the same, the older one kept the name and the newer one got -2 at the end. A name with no letters a-z or digits, such as one only in Hindi or emoji, became #channel. Channel admins can rename a channel from its settings, with the pencil beside its name.',
+        link: '/chat',
+      },
+      {
+        area: 'chat',
+        title: 'Hide a conversation',
+        body: 'Point at a conversation with somebody, or with a feed, and press ⋯ beside it, or right-click it, then Hide conversation. It leaves your list and nothing else changes: the messages stay, and the other person sees no difference. It comes back by itself the moment anything new is said in it, or when you open that person again from search or their profile, or call them. Changed your mind? Press Undo.',
+        link: '/chat',
       },
     ],
   },

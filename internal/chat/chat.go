@@ -230,9 +230,15 @@ type Channel struct {
 	// NobodyToCall says the conversation has nobody but the asker in it who
 	// could answer a call, so none is offered: the server refuses one anyway.
 	// Set where conversations are listed; false where unknown.
-	NobodyToCall bool      `json:"nobodyToCall,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	NobodyToCall bool `json:"nobodyToCall,omitempty"`
+	// HiddenAt is set where the asker hid this conversation from their list
+	// (HideConversation), and Hidden says whether it still is: nothing on its
+	// timeline is newer than HiddenAt. A hidden conversation is still listed,
+	// marked, so a link to it still opens it; the web leaves it out of the list.
+	HiddenAt  *time.Time `json:"hiddenAt,omitempty"`
+	Hidden    bool       `json:"hidden,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 type ChannelMember struct {
@@ -908,7 +914,8 @@ const listChannelsSQL = `
 		          JOIN users ou ON ou.id = other.user_id
 		          WHERE other.channel_id = c.id AND other.user_id <> $2
 		            AND ou.deleted_at IS NULL AND COALESCE(ou.is_active, true)
-		          LIMIT 1) IS NULL
+		          LIMIT 1) IS NULL,
+		       cm.hidden_at
 		FROM visible v
 		-- One lookup by id per visible conversation. The LIMIT changes nothing
 		-- (ids are unique) but keeps the planner from turning this into a scan
@@ -951,9 +958,11 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
 			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount,
-			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall); err != nil {
+			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall,
+			&c.HiddenAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
 		}
+		c.Hidden = stillHidden(c.HiddenAt, c.LastMessageAt)
 		if c.Type == "dm" || c.Type == SelfChannelType {
 			if counterpart != nil {
 				c.Name = counterpart
@@ -1273,6 +1282,11 @@ func (s *Service) OpenDirectMessage(ctx context.Context, orgID, userID, otherID 
 		LIMIT 1
 	`, orgID, userID, otherID).Scan(&existing)
 	if err == nil {
+		// Opening somebody is talking to them again: a conversation this
+		// person hid comes back (HideConversation).
+		if err := s.showConversation(ctx, existing, userID); err != nil {
+			return nil, err
+		}
 		return s.GetChannel(ctx, orgID, existing)
 	}
 	if err != pgx.ErrNoRows {
