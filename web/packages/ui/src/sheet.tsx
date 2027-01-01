@@ -21,7 +21,7 @@ const SIDE = {
 
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  Omit<React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>, 'title'> & {
     side?: keyof typeof SIDE;
     /** The title, read out when it opens and shown at the top. */
     title: React.ReactNode;

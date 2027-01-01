@@ -7,8 +7,8 @@ import { useToast } from '@teamup/ui/use-toast';
 import { driveApi, trashKey, type DriveItem } from './api';
 import { TRASH_DAYS, emptyText } from './drive';
 import { ConfirmDialog } from './dialogs';
-import { ListHeader, useRefreshAll } from './FolderPage';
-import { ItemRow } from './ItemRow';
+import { useRefreshAll } from './FolderPage';
+import { ItemRow, ListHeader } from './ItemRow';
 
 /**
  * What is in the trash: what the person put there and what is theirs, each

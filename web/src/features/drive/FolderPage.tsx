@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronRight, Download, Eye, FolderInput, FolderPlus, FolderUp, RotateCcwClock, LoaderCircle, RotateCcw, Trash, Upload, UserPlus, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
+import { Button, IconButton } from '@teamup/ui/button';
+import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
 import { carriesFiles } from '@/features/files/fileDrop';
@@ -19,7 +20,11 @@ import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell'
 import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
 import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
-import { ItemRow, ROW_GRID } from './ItemRow';
+import { DetailsPanel } from './DetailsPanel';
+import { ItemRow, ListHeader } from './ItemRow';
+import { countLabel } from './look';
+import { NewMenu, useDriveNew } from './NewMenu';
+import { DriveEmpty, ListSkeleton, LoadError } from './states';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { NOT_FOUND, canChange } from './sharing';
@@ -88,33 +93,6 @@ type Open =
   | { kind: 'move'; items: DriveItem[] }
   | null;
 
-/** The column names above a list, on a laptop. */
-export function ListHeader({
-  second = 'Owner',
-  third = 'Modified',
-  last = 'Size',
-  lastAlign = 'right',
-}: {
-  second?: string;
-  third?: string;
-  last?: string;
-  lastAlign?: 'left' | 'right';
-}) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(ROW_GRID, 'hidden border-b border-border px-2 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground lg:grid')}
-    >
-      <span />
-      <span>Name</span>
-      <span>{second}</span>
-      <span>{third}</span>
-      <span className={lastAlign === 'right' ? 'text-right' : undefined}>{last}</span>
-      <span />
-    </div>
-  );
-}
-
 /** A file in Drive opened where it is, over its folder, when it is in the trash. */
 function TrashedNotice({ item, onClose }: { item: DriveItem; onClose: () => void }) {
   const client = useQueryClient();
@@ -160,8 +138,8 @@ function TrashedNotice({ item, onClose }: { item: DriveItem; onClose: () => void
  */
 export function NotFound() {
   return (
-    <div className="flex flex-col items-center gap-4 px-4 py-16 text-center">
-      <p data-testid="drive-not-found" className="max-w-sm text-sm text-muted-foreground">
+    <div className="mx-auto flex max-w-sm flex-col items-center gap-4 px-6 py-16 text-center">
+      <p data-testid="drive-not-found" className="text-small text-muted-foreground">
         {NOT_FOUND}
       </p>
       <Button variant="outline" asChild>
@@ -380,9 +358,9 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const chosen = items.filter((i) => selected.has(i.id));
   // Taking things out of this folder changes it, so it needs the folder too.
   const mayTakeOut = (list: DriveItem[]) => canEdit && list.length > 0 && list.every((i) => canChange(i.role));
-  const upload = () => input.current?.click();
-  const uploadFolder = () => folderInput.current?.click();
-  const newFolder = () => setOpen({ kind: 'new', serial: Date.now() });
+  const upload = useCallback(() => input.current?.click(), []);
+  const uploadFolder = useCallback(() => folderInput.current?.click(), []);
+  const newFolder = useCallback(() => setOpen({ kind: 'new', serial: Date.now() }), []);
 
   const folderDrop = (item: DriveItem) => {
     const takesRows = item.kind === 'folder' && canChange(item.role);
@@ -415,12 +393,54 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
     };
   };
 
+  // New at the top of Drive's column adds here, while this folder is open and the person may add to it.
+  const setNew = useDriveNew((s) => s.set);
+  const newActions = useMemo(
+    () => (canEdit && folderId ? { onNewFolder: newFolder, onUpload: upload, onUploadFolder: laptop ? uploadFolder : undefined } : null),
+    [canEdit, folderId, laptop, newFolder, upload, uploadFolder]
+  );
+  useEffect(() => {
+    setNew(newActions);
+    return () => setNew(null);
+  }, [newActions, setNew]);
+
+  // The details panel: beside the table on a wide screen, remembered there; over it, from the right, on a narrower one.
+  const wide = useMediaQuery('(min-width: 1280px)');
+  const [detailsWide, setDetailsWide] = useDetailsOpen();
+  const [detailsSheet, setDetailsSheet] = useState(false);
+  const detailsShown = wide ? detailsWide : detailsSheet;
+  const showDetails = (on: boolean) => (wide ? setDetailsWide(on) : setDetailsSheet(on));
+  const detailsOf = (item: DriveItem) => {
+    setSelected(new Set([item.id]));
+    setAnchor(item.id);
+    showDetails(true);
+  };
+  // What the panel shows: the one chosen, a count of several, or the open folder when none is.
+  const detailsItem = chosen.length === 1 ? chosen[0] : chosen.length === 0 ? (folder ?? null) : null;
+  const detailsPath = !view ? [] : chosen.length === 0 ? view.path.slice(0, -1) : view.path;
+  const allSelected = items.length > 0 && chosen.length === items.length;
+
   const missing = isNotFound(itemQuery.error) || isNotFound(folderQuery.error);
   const failed = !missing && (spaces.isError || folderQuery.isError || itemQuery.isError);
   const loading = !view && !failed && !missing && !alone;
-  const title = folder?.name ?? (alone ? shownItem?.item.name : undefined) ?? (mode === 'root' ? 'My files' : ' ');
+  const title = folder?.name ?? (alone ? shownItem?.item.name : undefined) ?? (mode === 'root' ? 'My files' : ' ');
+  const crumbs = view?.path ?? [];
+  const parent = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
+  const crumbHref = (id: string) => (id === myFiles ? '/drive' : `/drive/folder/${id}`);
+
+  const details = detailsShown && !missing && !failed && !alone && view && (
+    <DetailsPanel
+      item={detailsItem}
+      count={chosen.length}
+      path={detailsPath}
+      onClose={() => showDetails(false)}
+      onManage={detailsItem && !(detailsItem.id === folder?.id && isRoot) ? () => setSharing(detailsItem) : undefined}
+      className={wide ? 'w-80 shrink-0 border-l border-border' : 'h-full'}
+    />
+  );
 
   return (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {canEdit && (
         <input
@@ -453,94 +473,80 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
         />
       )}
 
-      <header className="shrink-0 space-y-1 border-b border-border px-4 py-3 lg:px-6">
-        {view && view.path.length > 1 && (
-          <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground">
-            {view.path.map((crumb, i) => {
-              const last = i === view.path.length - 1;
-              return (
-                <span key={crumb.id} className="flex min-w-0 items-center gap-1">
-                  {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                  {last ? (
-                    <span aria-current="page" className="break-anywhere text-foreground">
-                      {crumb.name}
-                    </span>
-                  ) : (
-                    <Link
-                      to={crumb.id === myFiles ? '/drive' : `/drive/folder/${crumb.id}`}
-                      className={cn(
-                        'break-anywhere rounded-sm hover:text-foreground hover:underline',
-                        moveTarget === crumb.id && 'bg-primary/15 text-foreground ring-2 ring-primary'
-                      )}
-                      {...moveDrop(crumb.id)}
-                    >
-                      {crumb.name}
-                    </Link>
-                  )}
-                </span>
-              );
-            })}
-          </nav>
+      <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-2 py-2 sm:px-4 lg:px-6">
+        {/* On a phone, Back to the folder above, and its name over the title. */}
+        {parent && (
+          <IconButton label={`Back to ${parent.name}`} asChild className="size-11 shrink-0 lg:hidden">
+            <Link to={crumbHref(parent.id)}>
+              <ChevronLeft aria-hidden="true" />
+            </Link>
+          </IconButton>
         )}
-        {/* The tools move under a name too long to sit beside them, rather than squeezing either to a few letters. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex min-w-0 max-w-full items-center gap-2">
-            <h1 className="min-w-0 truncate text-xl font-semibold" title={folder?.name}>
-              {missing ? ' ' : title}
-            </h1>
-            {view && !canEdit && (
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                View only
-              </span>
-            )}
-          </div>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <div className="relative flex h-9 shrink-0 items-center">
-              <ArrowUpDown className="pointer-events-none absolute left-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as DriveSort)}
-                aria-label="Sort by"
-                title="Sort by"
-                className="h-9 w-full min-w-0 max-w-[9.5rem] cursor-pointer truncate rounded-md border border-input bg-background pl-8 pr-2 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-none"
-              >
-                {SORTS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+        <div className={cn('flex min-w-0 flex-1 items-center gap-2', !parent && 'pl-2 sm:pl-0')}>
+          {crumbs.length > 1 && !missing ? (
+            <nav aria-label="Folder path" className="min-w-0 flex-1">
+              <ol className="flex min-w-0 flex-col lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-2">
+                {crumbs.map((crumb, i) => {
+                  const last = i === crumbs.length - 1;
+                  const isParent = i === crumbs.length - 2;
+                  return last ? (
+                    <li key={crumb.id} className="flex min-w-0 items-center gap-2">
+                      <h1 aria-current="page" className="min-w-0 truncate text-section font-semibold lg:text-page" title={crumb.name}>
+                        {crumb.name}
+                      </h1>
+                      {view && !canEdit && <ViewOnly />}
+                    </li>
+                  ) : (
+                    <li key={crumb.id} className={cn('min-w-0 items-baseline gap-2', isParent ? 'flex' : 'hidden lg:flex')}>
+                      <Link
+                        to={crumbHref(crumb.id)}
+                        className={cn(
+                          'truncate rounded-sm text-caption text-muted-foreground hover:text-foreground hover:underline lg:max-w-[16rem] lg:text-page',
+                          moveTarget === crumb.id && 'bg-primary-subtle text-foreground ring-2 ring-primary'
+                        )}
+                        title={crumb.name}
+                        {...moveDrop(crumb.id)}
+                      >
+                        {crumb.name}
+                      </Link>
+                      <span aria-hidden="true" className="hidden text-page text-muted-foreground lg:inline">
+                        /
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <h1 className="min-w-0 truncate text-section font-semibold lg:text-page" title={folder?.name}>
+                {missing ? ' ' : title}
+              </h1>
+              {view && !canEdit && <ViewOnly />}
             </div>
-            {folder && !isRoot && canChange(folder.role) && (
-              <Button variant="outline" size="sm" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="h-9 shrink-0">
-                <UserPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-                <span className="hidden sm:inline">Share</span>
-              </Button>
-            )}
-            {canEdit && (
-              <>
-                <Button variant="outline" size="sm" onClick={newFolder} aria-label="New folder" className="h-9 shrink-0">
-                  <FolderPlus className="h-4 w-4 sm:mr-2" aria-hidden="true" />
-                  <span className="hidden sm:inline">New folder</span>
-                </Button>
-                {laptop && (
-                  <Button variant="outline" size="sm" onClick={uploadFolder} className="h-9 shrink-0">
-                    <FolderUp className="mr-2 h-4 w-4" aria-hidden="true" />
-                    Upload folder
-                  </Button>
-                )}
-                <Button size="sm" onClick={upload} className="hidden h-9 shrink-0 lg:inline-flex">
-                  <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Upload
-                </Button>
-              </>
-            )}
-          </div>
+          )}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          {folder && !isRoot && canChange(folder.role) && (
+            <Button variant="outline" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="max-sm:size-11 max-sm:px-0">
+              <UserPlus aria-hidden="true" />
+              <span className="hidden sm:inline">Share</span>
+            </Button>
+          )}
+          {view && !alone && laptop && (
+            <IconButton
+              label={detailsShown ? 'Hide details' : 'Show details'}
+              variant={detailsShown ? 'secondary' : 'ghost'}
+              aria-pressed={detailsShown}
+              onClick={() => showDetails(!detailsShown)}
+            >
+              <Info aria-hidden="true" />
+            </IconButton>
+          )}
         </div>
         {origin && (
-          <p data-testid="drive-origin" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <RotateCcwClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <p data-testid="drive-origin" className="flex w-full min-w-0 items-center gap-1.5 px-2 text-caption text-muted-foreground sm:px-0">
+            <RotateCcwClock className="size-3.5 shrink-0" aria-hidden="true" />
             <span className="break-anywhere">{origin}</span>
           </p>
         )}
@@ -549,35 +555,57 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       {chosen.length > 0 && (
         <div
           data-testid="selection-bar"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-primary/5 px-4 py-2 text-sm lg:px-6"
+          className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-border bg-primary-subtle px-2 py-1 text-small text-primary-subtle-foreground sm:px-4 lg:px-6"
         >
-          <span className="mr-auto font-medium">{chosen.length === 1 ? '1 selected' : `${chosen.length} selected`}</span>
+          <IconButton label="Clear selection" size="sm" className="text-primary-subtle-foreground hover:bg-background/60" onClick={() => setSelected(new Set())}>
+            <X aria-hidden="true" />
+          </IconButton>
+          <span className="mr-auto font-semibold">{chosen.length === 1 ? '1 selected' : `${chosen.length} selected`}</span>
           {/* On a phone the actions are their icons, so the bar stays one line; the words are still their names. */}
-          <Button variant="ghost" size="sm" title="Download" className="px-2.5 sm:px-3" onClick={() => void download(chosen)}>
-            <Download className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+          <Button variant="ghost" size="sm" title="Download" className="max-sm:size-11 max-sm:px-0" onClick={() => void download(chosen)}>
+            <Download aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">Download</span>
           </Button>
           {mayTakeOut(chosen) && (
             <>
-              <Button variant="ghost" size="sm" title="Move" className="px-2.5 sm:px-3" onClick={() => setOpen({ kind: 'move', items: chosen })}>
-                <FolderInput className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+              <Button variant="ghost" size="sm" title="Move" className="max-sm:size-11 max-sm:px-0" onClick={() => setOpen({ kind: 'move', items: chosen })}>
+                <FolderInput aria-hidden="true" />
                 <span className="sr-only sm:not-sr-only">Move</span>
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
                 title="Move to trash"
-                className="px-2.5 text-destructive hover:text-destructive sm:px-3"
+                className="text-destructive hover:text-destructive max-sm:size-11 max-sm:px-0"
                 onClick={() => void trash(chosen)}
               >
-                <Trash className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
+                <Trash aria-hidden="true" />
                 <span className="sr-only sm:not-sr-only">Move to trash</span>
               </Button>
             </>
           )}
-          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Clear selection" onClick={() => setSelected(new Set())}>
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
+        </div>
+      )}
+
+      {/* Below a laptop the table's header is not shown: the sort and the count stand above the cards. */}
+      {view && !missing && !failed && !alone && items.length > 0 && (
+        <div className="flex min-h-11 shrink-0 items-center justify-between gap-2 px-4 lg:hidden">
+          <label className="relative flex items-center text-caption font-semibold text-muted-foreground">
+            <span className="sr-only">Sort by</span>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as DriveSort)}
+              aria-label="Sort by"
+              className="h-11 cursor-pointer appearance-none rounded-md bg-transparent pr-1 text-small font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="text-caption text-muted-foreground">{countLabel(items.length)}</span>
         </div>
       )}
 
@@ -585,27 +613,23 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
         {missing ? (
           <NotFound />
         ) : failed ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm text-muted-foreground">Could not load this folder.</p>
-            <Button variant="outline" onClick={() => void (spaces.isError ? spaces.refetch() : folderQuery.refetch())}>
-              Try again
-            </Button>
-          </div>
+          <LoadError message="Could not load this folder." onRetry={() => void (spaces.isError ? spaces.refetch() : folderQuery.refetch())} />
         ) : alone ? (
-          <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
-            <p className="text-sm text-muted-foreground">This file was shared with you on its own.</p>
-            <Button variant="outline" asChild>
-              <Link to="/drive/shared">Go to Shared with me</Link>
-            </Button>
-          </div>
+          <DriveEmpty
+            title="Shared with you on its own"
+            text="This file was shared with you on its own."
+            actions={
+              <Button variant="outline" asChild>
+                <Link to="/drive/shared">Go to Shared with me</Link>
+              </Button>
+            }
+          />
         ) : loading ? (
-          <div className="flex justify-center py-16">
-            <LoaderCircle className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
-          </div>
+          <ListSkeleton />
         ) : (
           <div
             data-testid="drive-zone"
-            className="relative min-h-full pb-24 lg:pb-6"
+            className="relative min-h-full pb-28 lg:pb-6"
             {...drop.zoneProps}
             onDragEnter={(e) => {
               // Coming in anywhere but over a folder, the files are for the open folder.
@@ -625,30 +649,39 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             <DropOverlay show={drop.dragging} label={dropLabel(dropFolder?.name ?? folder?.name ?? '')} testId="drive-drop" />
             <DropNotice message={drop.message} className="px-4 pt-2 lg:px-6" />
             {items.length === 0 ? (
-              <div data-testid="drive-empty" className="flex flex-col items-center gap-4 px-4 py-16 text-center">
-                <p className="max-w-sm text-sm text-muted-foreground">{emptyText(emptyPlace, canEdit, teamRoot?.name ?? folder?.name)}</p>
-                {isRoot && canEdit && (
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button onClick={upload}>
-                      <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-                      Upload
-                    </Button>
-                    <Button variant="outline" onClick={newFolder}>
-                      <FolderPlus className="mr-2 h-4 w-4" aria-hidden="true" />
-                      New folder
-                    </Button>
-                  </div>
-                )}
-              </div>
+              <DriveEmpty
+                title={isMyFiles ? 'Your files live here' : emptyPlace === 'folder' ? 'Empty folder' : 'Nothing here yet'}
+                text={emptyText(emptyPlace, canEdit, teamRoot?.name ?? folder?.name)}
+                actions={
+                  isRoot && canEdit ? (
+                    <>
+                      <Button onClick={upload}>
+                        <Upload aria-hidden="true" />
+                        Upload
+                      </Button>
+                      <Button variant="outline" onClick={newFolder}>
+                        <FolderPlus aria-hidden="true" />
+                        New folder
+                      </Button>
+                    </>
+                  ) : undefined
+                }
+              />
             ) : (
               <div role="grid" aria-label={folder?.name ?? 'Files'} aria-multiselectable="true" className="lg:px-4">
-                <ListHeader />
+                <ListHeader
+                  sort={sort}
+                  onSort={setSort}
+                  allSelected={allSelected}
+                  onSelectAll={() => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)))}
+                />
                 {items.map((item) => (
                   <ItemRow
                     key={item.id}
                     item={item}
                     selected={selected.has(item.id)}
                     onSelect={(e) => select(item, e)}
+                    current={detailsShown && detailsItem?.id === item.id}
                     dropTarget={(drop.dragging && dropTarget === item.id) || moveTarget === item.id}
                     dropProps={folderDrop(item)}
                     onDragStart={laptop && mayTakeOut(movedWith(item)) ? startMove(item) : undefined}
@@ -662,6 +695,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onDownload: () => void download([item]),
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
+                      onDetails: () => detailsOf(item),
                     }}
                   />
                 ))}
@@ -671,17 +705,10 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
         )}
       </div>
 
-      {canEdit && (
-        <button
-          type="button"
-          data-testid="drive-upload-fab"
-          aria-label="Upload"
-          title="Upload"
-          onClick={upload}
-          className="absolute bottom-4 right-4 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:hidden"
-        >
-          <Upload className="h-6 w-6" aria-hidden="true" />
-        </button>
+      {canEdit && newActions && (
+        <div className="absolute bottom-4 right-4 z-20 lg:hidden">
+          <NewMenu fab actions={newActions} />
+        </div>
       )}
 
       {open?.kind === 'new' && folderId && (
@@ -731,7 +758,43 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
       )}
       {openItem && openItem.trashedAt && <TrashedNotice item={openItem} onClose={closeFile} />}
     </div>
+      {wide && details}
+      {!wide && (
+        <Sheet open={detailsShown} onOpenChange={setDetailsSheet}>
+          <SheetContent side="right" title="Details" hideTitle className="max-w-sm p-0 [&>div:last-child]:p-0">
+            {details}
+          </SheetContent>
+        </Sheet>
+      )}
+    </div>
   );
+}
+
+/** The mark beside the name of a folder the person may only look in. */
+function ViewOnly() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-caption font-medium text-muted-foreground">
+      <Eye className="size-3.5" aria-hidden="true" />
+      View only
+    </span>
+  );
+}
+
+/** Where this browser remembers whether the details panel is open on a wide screen. */
+const DETAILS_KEY = 'teamup.drive.details';
+
+/** Whether the details panel is open beside the table, remembered in this browser; open at first. */
+function useDetailsOpen(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => localStore()?.getItem(DETAILS_KEY) !== 'closed');
+  const set = useCallback((next: boolean) => {
+    setOn(next);
+    try {
+      localStore()?.setItem(DETAILS_KEY, next ? 'open' : 'closed');
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, []);
+  return [on, set];
 }
 
 /** Keeps the storage figures honest after a change that frees space. */
