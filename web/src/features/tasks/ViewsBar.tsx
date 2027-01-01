@@ -54,16 +54,18 @@ export function ViewsBar({
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Tabs value={active} onValueChange={onPick} className="min-w-0">
-        <ScrollTabsList value={active} aria-label="Views" className="h-9 p-0.5" wrapperClassName="min-w-0">
+        <ScrollTabsList value={active} aria-label="Views" className="h-10 gap-1 rounded-none bg-transparent p-0" wrapperClassName="min-w-0">
           {[...views, ...saved].map((view) => (
-            <TabsTrigger key={view.id} value={view.id} className="h-8 gap-1.5 px-3 py-1 text-sm" data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
+            <TabsTrigger
+              key={view.id}
+              value={view.id}
+              // An underline under the chosen view, as the canvas draws it, rather than a raised chip.
+              className="h-10 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
               <span className={cn(!view.builtIn && 'max-w-[10rem] truncate')}>{view.name}</span>
               {counts[view.id] !== undefined && (
                 <span
-                  className={cn(
-                    'rounded-full px-1.5 text-caption font-semibold tabular-nums',
-                    (counts[view.id] ?? 0) > 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-background/70 text-muted-foreground'
-                  )}
+                  className={cn('text-caption font-semibold tabular-nums', (counts[view.id] ?? 0) > 0 ? 'text-destructive' : 'text-muted-foreground')}
                   aria-label={`${counts[view.id]} tasks`}
                 >
                   {counts[view.id]}

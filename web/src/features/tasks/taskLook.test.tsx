@@ -21,6 +21,10 @@ vi.mock('./boardDrag', () => ({
 import { PriorityMark, type BoardTask } from './TaskCard';
 import { TaskList } from './TaskList';
 import { BoardColumns, type BoardGroup } from './BoardColumns';
+import { BoardHeader } from './BoardHeader';
+import { ViewsBar } from './ViewsBar';
+import { boardEmpty } from './boardPage';
+import { BUILT_IN } from './boardState';
 
 const RAW_COLOUR = /\b(?:bg|text|border|ring)-(?:red|orange|amber|blue|gray|green|purple)-\d{2,3}\b/;
 
@@ -112,5 +116,74 @@ describe('the board', () => {
     const out = html(<BoardColumns groups={groups} dragging={false} separator={null} renderItem={(t) => <p>{t.title}</p>} />);
     expect(out).toContain('lucide-ban');
     expect(out).not.toMatch(RAW_COLOUR);
+  });
+});
+
+
+describe('the page header', () => {
+  const header = (layout: 'board' | 'list') => html(<BoardHeader layout={layout} onLayout={() => {}} onNew={() => {}} />);
+
+  it('chooses Board or List as a radio group, the chosen one checked', () => {
+    const out = header('list');
+    expect(out).toContain('role="radiogroup" aria-label="Layout"');
+    expect(out).toMatch(/role="radio" aria-checked="true"[^>]*>.*?List/);
+    expect(out).toMatch(/role="radio" aria-checked="false"[^>]*>.*?Board/);
+  });
+
+  it('keeps the way to the reports and to the projects', () => {
+    const out = header('board');
+    expect(out).toContain('href="/tasks/reports"');
+    expect(out).toContain('href="/projects"');
+  });
+
+  it('has one main button, New task', () => {
+    const out = header('board');
+    expect(out.match(/bg-primary text-primary-foreground/g)?.length).toBe(1);
+    expect(out).toContain('New task');
+  });
+});
+
+describe('the views', () => {
+  const bar = (counts: Record<string, number>) =>
+    html(
+      <ViewsBar
+        views={[BUILT_IN.mine, BUILT_IN.overdue]}
+        saved={[]}
+        active="mine"
+        counts={counts}
+        modified={false}
+        onPick={() => {}}
+        onSaveNew={async () => {}}
+        onSaveChanges={() => {}}
+        onRevert={() => {}}
+        onRename={async () => {}}
+        onDelete={() => {}}
+      />
+    );
+
+  it('counts what is overdue in the danger token', () => {
+    const out = bar({ overdue: 2 });
+    expect(out).toContain('text-destructive');
+    expect(out).not.toMatch(RAW_COLOUR);
+  });
+});
+
+describe('an empty board', () => {
+  const base = { loaded: true, total: 0, filtered: false, searching: false, updatedOnly: false };
+
+  it('says nothing while tasks are there or still loading', () => {
+    expect(boardEmpty({ ...base, total: 3 })).toBeNull();
+    expect(boardEmpty({ ...base, loaded: false })).toBeNull();
+  });
+
+  it('tells no results apart from nothing added yet', () => {
+    expect(boardEmpty({ ...base, filtered: true })).toBe('no-results');
+    expect(boardEmpty({ ...base, searching: true })).toBe('no-results');
+    expect(boardEmpty(base)).toBe('nothing-yet');
+  });
+
+  it('is caught up when only updated tasks are asked for', () => {
+    expect(boardEmpty({ ...base, updatedOnly: true })).toBe('caught-up');
+    expect(boardEmpty({ ...base, updatedOnly: true, searching: true })).toBe('no-results');
   });
 });

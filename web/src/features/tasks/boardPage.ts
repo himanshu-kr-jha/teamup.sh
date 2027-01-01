@@ -186,3 +186,21 @@ export function boardOrder(yoursFirst: boolean, sort: SortBy = 'manual', news?: 
 export function withMoved(moved: string[], id: string): string[] {
   return [...moved.filter((m) => m !== id), id].slice(-MAX_MOVED);
 }
+
+/**
+ * Why a board shows no task, so it can say so in words that fit: nothing
+ * matches what was asked for (a search or a filter), nothing with news is
+ * waiting, or nothing is here yet. Null while there are tasks, or none loaded.
+ */
+export function boardEmpty(facts: {
+  loaded: boolean;
+  total: number;
+  filtered: boolean;
+  searching: boolean;
+  updatedOnly: boolean;
+}): 'no-results' | 'caught-up' | 'nothing-yet' | null {
+  if (!facts.loaded || facts.total > 0) return null;
+  if (facts.searching) return 'no-results';
+  if (facts.updatedOnly) return 'caught-up';
+  return facts.filtered ? 'no-results' : 'nothing-yet';
+}

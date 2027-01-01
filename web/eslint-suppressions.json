@@ -685,32 +685,6 @@
       "count": 6
     }
   },
-  "src/features/tasks/BoardColumns.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 6
-    }
-  },
-  "src/features/tasks/BoardView.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 18
-    }
-  },
-  "src/features/tasks/DisplayMenu.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
-  "src/features/tasks/FilterMenu.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
   "src/features/tasks/LabelBadge.tsx": {
     "teamup/no-raw-colour": {
       "count": 1
@@ -724,24 +698,9 @@
       "count": 1
     }
   },
-  "src/features/tasks/TaskCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 5
-    }
-  },
-  "src/features/tasks/TaskList.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
   "src/features/tasks/UpdatedChip.tsx": {
     "teamup/no-raw-colour": {
       "count": 11
-    }
-  },
-  "src/features/tasks/ViewsBar.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
     }
   },
   "src/features/tasks/dashboard/ContributionTab.tsx": {
