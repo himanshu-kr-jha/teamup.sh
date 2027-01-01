@@ -162,7 +162,7 @@ test.describe('history', () => {
     });
 
     await page.goto(`/chat/${room.id}`);
-    await expect(page.getByText('Loading messages…')).toBeVisible();
+    await expect(page.getByRole('status', { name: 'Loading messages' })).toBeAttached();
     const text = `quick hello ${Date.now()}`;
     await composer(page).fill(text);
     await composer(page).press('Enter');

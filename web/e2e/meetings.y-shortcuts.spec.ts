@@ -286,7 +286,7 @@ test.describe('keyboard shortcuts', () => {
     await page.goto('/chat');
     const list = page.getByRole('main').locator('aside button[data-conversation]');
     await expect(list.nth(1)).toBeVisible();
-    const names = (await list.locator('span.flex-1').allInnerTexts()).map((t) => t.trim());
+    const names = (await list.locator('[data-name]').allInnerTexts()).map((t) => t.trim());
 
     await list.nth(0).click();
     await expect(page.getByRole('heading', { name: names[0] })).toBeVisible();
@@ -303,15 +303,15 @@ test.describe('keyboard shortcuts', () => {
     const alice = await apiAs('alice');
     const dm = await alice.post('/channels/direct', { userId: idOf('owner') });
     await alice.post(`/channels/${dm.id}/messages`, { content: 'Unread, for the keys', tempId: `keys-${Date.now()}` });
-    // The count beside a conversation's name; a presence dot is round too, so it is told apart by its width.
-    const badge = 'span[class*="min-w-[1.25rem]"]';
+    // The count beside a conversation's name.
+    const badge = '[data-unread-count]';
     const unreadMark = list.filter({ has: page.locator(badge) });
     await expect(unreadMark.first()).toBeVisible({ timeout: 15_000 });
     const expected = await list.evaluateAll((buttons, badge) => {
       const at = buttons.findIndex((b) => b.getAttribute('aria-current') === 'true');
       for (let i = 1; i <= buttons.length; i++) {
         const b = buttons[(at + i) % buttons.length];
-        if (b.querySelector(badge)) return b.querySelector('span.flex-1')?.textContent?.trim() ?? '';
+        if (b.querySelector(badge)) return b.querySelector('[data-name]')?.textContent?.trim() ?? '';
       }
       return '';
     }, badge);

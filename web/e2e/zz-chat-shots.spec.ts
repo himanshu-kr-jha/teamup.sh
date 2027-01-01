@@ -13,7 +13,7 @@ const OUT = process.env.CHAT_SHOTS_DIR ?? path.resolve('chat-shots');
 mkdirSync(OUT, { recursive: true });
 
 const ROOM = 'platform-shots';
-let ids: { room: string; empty: string; dm: string; root: string } | null = null;
+let ids: { room: string; empty: string; dm: string } | null = null;
 
 async function seed() {
   if (ids) return ids;
@@ -23,13 +23,12 @@ async function seed() {
   const rooms = (await owner.get('/channels')).channels as { id: string; name: string }[];
   let room = rooms.find((c) => c.name === ROOM)?.id;
   let empty = rooms.find((c) => c.name === 'quiet-corner')?.id;
-  let root = '';
   if (!room) {
     room = (await owner.post('/channels', { type: 'group', name: ROOM, description: 'Deploys and on-call' })).id as string;
     for (const who of ['alice', 'pat', 'mia'] as const) await owner.post(`/channels/${room}/members`, { userId: idOf(who) });
     const say = async (api: typeof owner, content: string, replyTo?: string) =>
       (await api.post(`/channels/${room}/messages`, { content, tempId: `s-${Date.now()}-${Math.random()}`, replyTo })).id as string;
-    root = await say(pat, 'Release 2.14 is on staging. Can someone run the call checks before 4?');
+    const root = await say(pat, 'Release 2.14 is on staging. Can someone run the call checks before 4?');
     await say(pat, 'The notes are in the usual place.');
     await alice.post(`/messages/${root}/reactions`, { emoji: '👍' });
     await owner.post(`/messages/${root}/reactions`, { emoji: '👍' });
@@ -46,9 +45,6 @@ async function seed() {
     await say(alice, 'Averyveryverylongwordwithoutanyspacesthatmustwrapinsteadofrunningoffthescreenedge_0123456789');
     await say(owner, '@alice thanks. Ship today, fix the reconnect in 2.14.1.');
     empty = (await owner.post('/channels', { type: 'group', name: 'quiet-corner' })).id as string;
-  } else {
-    const day = (await owner.get(`/channels/${room}/messages?unit=day`)) as { messages?: { id: string; replyCount?: number }[] };
-    root = day.messages?.find((m) => (m.replyCount ?? 0) > 0)?.id ?? '';
   }
   const dm = (await owner.post('/channels/direct', { userId: idOf('alice') })).id as string;
   const dmDay = (await owner.get(`/channels/${dm}/messages?unit=day`)) as { messages?: unknown[] };
@@ -59,7 +55,7 @@ async function seed() {
     await alice.post(`/channels/${dm}/messages`, { content: 'Will do 👍', tempId: `d4-${Date.now()}` });
   }
   await Promise.all([owner.dispose(), alice.dispose(), pat.dispose()]);
-  ids = { room: room!, empty: empty!, dm, root };
+  ids = { room: room!, empty: empty!, dm };
   return ids;
 }
 

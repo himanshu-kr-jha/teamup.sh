@@ -83,7 +83,9 @@ test('a message keeps its lines and formatting, typed, pasted or copied out', as
   await phone.goto(`/chat/${channelId}`);
   const phoneBox = phone.getByLabel('Message', { exact: true });
   await phoneBox.fill('A longer message on a phone, *bold* and _italic_,\nover a few lines\n- one\n- two');
-  await phone.getByRole('button', { name: 'Formatting' }).click();
+  // On a phone the formatting bar is under the + beside the box.
+  await phone.getByRole('button', { name: 'Attach a file' }).click();
+  await phone.getByRole('menuitem', { name: 'Formatting' }).click();
   await expect(phone.getByRole('toolbar', { name: 'Formatting' })).toBeVisible();
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await phone.screenshot({ path: 'test-results/formatting-phone.png' });

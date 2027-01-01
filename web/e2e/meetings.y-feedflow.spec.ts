@@ -390,7 +390,7 @@ test.describe.serial('feeds from code to deploy', () => {
       await page.goto(`/chat/${releaseFlow}`);
       await expect(cardFor(page, 'pull.opened').first()).toHaveAttribute('data-change', 'deployed');
       await shoot(page, `flow-thread-root-${v.tag}`, phone);
-      const conversations = page.getByRole('link', { name: 'Conversations', exact: true });
+      const conversations = page.getByRole('navigation', { name: 'Conversations', exact: true });
       if (!phone) await expect(conversations).toBeVisible();
       const thread = await openThread(page, 'pull.opened');
       await expect(thread.getByTestId('feed-card')).toHaveCount(6);
