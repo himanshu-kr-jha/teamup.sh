@@ -271,11 +271,11 @@ export function DriveShell() {
             </div>
           )}
           <div className="flex min-w-0 items-center lg:min-h-0 lg:flex-1 lg:flex-col lg:items-stretch">
-            <nav
-              aria-label="Drive sections"
-              data-scroll-x
-              className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto px-3 py-2 lg:flex-col lg:items-stretch lg:gap-0.5 lg:overflow-y-auto lg:overflow-x-visible lg:py-1"
-            >
+            <nav aria-label="Drive sections" className="flex min-w-0 flex-1 lg:min-h-0 lg:flex-col">
+              <div
+                data-scroll-x
+                className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto px-3 py-2 lg:flex-col lg:items-stretch lg:gap-0.5 lg:overflow-y-auto lg:overflow-x-visible lg:py-1"
+              >
               {SECTIONS.map((s) => (
                 <PlaceLink key={s.to} to={s.to} label={s.label} icon={s.icon} current={s.key === here} />
               ))}
@@ -295,6 +295,7 @@ export function DriveShell() {
                   />
                 </div>
               )}
+              </div>
             </nav>
             {!laptop && (
               <div className="flex shrink-0 items-center border-l border-border px-1">

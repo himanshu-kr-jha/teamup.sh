@@ -95,10 +95,15 @@ async function openMore(page: Page, name: string) {
   return page.getByRole('menu');
 }
 
-/** Opens the sharing dialog of a row from its More menu. */
+/** Opens the sharing dialog of a row from its More menu, which on a phone is a sheet of actions. */
 async function openShare(page: Page, name: string) {
-  const menu = await openMore(page, name);
-  await menu.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  if ((page.viewportSize()?.width ?? 1280) < 640) {
+    await row(page, name).getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
+    await page.getByRole('dialog', { name }).getByRole('button', { name: 'Share', exact: true }).click();
+  } else {
+    const menu = await openMore(page, name);
+    await menu.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  }
   const dialog = page.getByRole('dialog', { name: `Share ${name}` });
   await expect(dialog).toBeVisible();
   return dialog;

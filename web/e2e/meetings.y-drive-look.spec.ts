@@ -58,11 +58,11 @@ async function release(api: Api): Promise<{ folderId: string }> {
 }
 
 test.describe('Drive in the round-one look', () => {
-  test('LK-1: a laptop shows the table, the path as the title, sortable columns and the details panel with what is known', async ({ as }) => {
+  test('LK-1: a wide laptop shows the table, the path as the title, sortable columns and the details panel beside it with what is known', async ({ as }) => {
     const { person, api } = await newPerson('Table');
     const { folderId } = await release(api);
     for (const theme of ['light', 'dark'] as const) {
-      const { page } = await as(person, { width: 1280, height: 800, theme });
+      const { page } = await as(person, { width: 1440, height: 900, theme });
       await page.goto(`/drive/folder/${folderId}`);
       await expect(row(page, 'Release notes 2.14.pdf')).toBeVisible();
 
@@ -96,7 +96,7 @@ test.describe('Drive in the round-one look', () => {
 
       expect(await scrollsSideways(page)).toBe(false);
       expect((await layoutProblems(page)).problems).toEqual([]);
-      await shot(page, `laptop-1280-${theme}`);
+      await shot(page, `laptop-1440-${theme}`);
 
       // It closes, and stays closed in this browser.
       await details.getByRole('button', { name: 'Close details' }).click();
@@ -106,6 +106,34 @@ test.describe('Drive in the round-one look', () => {
       await expect(page.getByTestId('drive-details')).toHaveCount(0);
       await page.getByRole('button', { name: 'Show details' }).click();
       await expect(page.getByTestId('drive-details')).toBeVisible();
+    }
+    await api.dispose();
+  });
+
+  test('LK-1b: at 1280 the table keeps its room and the details come over it from the right when asked for', async ({ as }) => {
+    const { person, api } = await newPerson('Narrow');
+    const { folderId } = await release(api);
+    for (const theme of ['light', 'dark'] as const) {
+      const { page } = await as(person, { width: 1280, height: 800, theme });
+      await page.goto(`/drive/folder/${folderId}`);
+      await expect(row(page, 'Release notes 2.14.pdf')).toBeVisible();
+      await expect(page.getByTestId('drive-details')).toHaveCount(0);
+      // Every name can be read and clicked: the columns leave the name its room.
+      await expect(row(page, 'Screenshots').getByRole('link', { name: 'Screenshots', exact: true })).toBeVisible();
+      const name = (await row(page, 'Release notes 2.14.pdf').getByRole('button', { name: 'Release notes 2.14.pdf', exact: true }).boundingBox())!;
+      expect(name.width).toBeGreaterThan(120);
+      expect(await scrollsSideways(page)).toBe(false);
+      expect((await layoutProblems(page)).problems).toEqual([]);
+      await shot(page, `laptop-1280-${theme}`);
+
+      await row(page, 'Release notes 2.14.pdf').getByRole('checkbox', { name: 'Select Release notes 2.14.pdf' }).check();
+      await page.getByRole('button', { name: 'Show details' }).click();
+      const details = page.getByRole('dialog').getByTestId('drive-details');
+      await expect(details.getByRole('heading', { name: 'Release notes 2.14.pdf', level: 3 })).toBeVisible();
+      await expect(details.getByTestId('details-access')).toHaveText(new RegExp(`Only ${person.name}`));
+      await shot(page, `details-sheet-1280-${theme}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     }
     await api.dispose();
   });

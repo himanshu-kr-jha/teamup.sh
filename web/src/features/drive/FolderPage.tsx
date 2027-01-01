@@ -405,7 +405,8 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   }, [newActions, setNew]);
 
   // The details panel: beside the table on a wide screen, remembered there; over it, from the right, on a narrower one.
-  const wide = useMediaQuery('(min-width: 1280px)');
+  // Beside it only from 1440 px: at 1280 the app's and Drive's columns leave the table too little room for both.
+  const wide = useMediaQuery('(min-width: 1440px)');
   const [detailsWide, setDetailsWide] = useDetailsOpen();
   const [detailsSheet, setDetailsSheet] = useState(false);
   const detailsShown = wide ? detailsWide : detailsSheet;
