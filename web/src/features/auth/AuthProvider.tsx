@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, ReactNode 
 import { useAuthStore } from '@/shared/store/authStore';
 import { api } from '@/shared/api/client';
 import { isSignedOut, sessionUser, signOutLocally } from './session';
+import { applyDensity } from '@/shared/density';
 
 interface User {
   id: string;
@@ -61,6 +62,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshUser();
   }, [refreshUser]);
+
+  // Whoever signs in sees the page at their own density, chosen under Settings, Appearance.
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId) applyDensity(userId);
+  }, [userId]);
 
   const logout = async () => {
     try {
