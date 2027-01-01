@@ -406,7 +406,8 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'notes.txt')).toHaveCount(0);
 
     // New folder.
-    await page.getByRole('button', { name: 'New folder', exact: true }).first().click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'New folder' });
     await create.getByRole('textbox', { name: 'Name' }).fill('Plans');
     await create.getByRole('button', { name: 'Create', exact: true }).click();
@@ -415,7 +416,8 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'Plans')).toHaveAttribute('data-kind', 'folder');
 
     // A bad name is said beside the field, and nothing is sent.
-    await page.getByRole('button', { name: 'New folder', exact: true }).first().click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     await create.getByRole('textbox', { name: 'Name' }).fill('a/b');
     await create.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(create.getByTestId('name-error')).toHaveText('A name cannot contain /.');
@@ -567,17 +569,19 @@ test.describe('Drive stage 2: My files', () => {
         expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
         // Name on one line, size and date on the next.
         await expect(row(page, name)).toContainText(formatBytes(name === 'photo.png' ? PICTURE.length : onePagePdf('long').length));
-        const menu = await openMore(page, name);
-        for (const item of ['Rename', 'Move', 'Download', 'Move to trash']) {
-          await expect(menu.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+        // On a phone More opens a sheet from the foot of the screen, with the actions as buttons.
+        await row(page, name).getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
+        const sheet = page.getByRole('dialog', { name });
+        for (const item of ['Open', 'Rename', 'Move', 'Download', 'Move to trash']) {
+          await expect(sheet.getByRole('button', { name: item, exact: true })).toBeVisible();
         }
         if (theme === 'dark' && name === 'photo.png') await shot(page, 'phone-menu-dark');
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('menu')).toHaveCount(0);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
       }
-      const fab = page.getByTestId('drive-upload-fab');
+      const fab = page.getByTestId('drive-new-fab');
       await expect(fab).toBeVisible();
-      await expect(fab).toHaveAccessibleName('Upload');
+      await expect(fab).toHaveAccessibleName('New');
       const button = (await fab.boundingBox())!;
       const tabs = (await page.getByRole('navigation', { name: 'Sections', exact: true }).boundingBox())!;
       expect(button.y + button.height).toBeLessThanOrEqual(tabs.y);
