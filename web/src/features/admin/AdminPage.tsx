@@ -159,6 +159,8 @@ export function AdminPage() {
                 const next = new URLSearchParams(current);
                 next.delete('github');
                 next.delete('bitbucket');
+                // The section stays open once the outcome has been read off the address.
+                next.set('tab', 'integrations');
                 return next;
               },
               { replace: true }
