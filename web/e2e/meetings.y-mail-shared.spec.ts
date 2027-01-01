@@ -71,7 +71,16 @@ async function openOrganizationMail(page: Page) {
 
 async function openMail(page: Page) {
   await page.goto('/mail');
-  await expect(folders(page)).toBeVisible();
+  // The folder column on a laptop; on a phone the folders wait under the title, and the list is the page.
+  await expect(page.getByTestId('mail-page').getByRole('list', { name: 'Conversations' }).or(page.getByTestId('mail-empty'))).toBeVisible();
+}
+
+/** On a phone: opens the folder picker under the title and taps a mailbox's chip. */
+async function pickPhoneBox(page: Page, name: RegExp) {
+  await page.getByTestId('phone-folders').click();
+  const chip = page.getByRole('group', { name: 'Mailboxes', exact: true }).getByRole('link', { name });
+  await expect(chip).toBeVisible({ timeout: 30_000 });
+  await chip.click();
 }
 
 /** Picks a person or a team in Drive's people-and-teams picker: "Add people or teams", or "Add people" where only people fit. */
@@ -225,10 +234,7 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as(RAVI, { phone: 'android', width: 360, height: 800, theme });
       await openMail(phone.page);
-      const picker = phone.page.getByRole('combobox', { name: 'Mailbox', exact: true });
-      const orders = picker.locator('option', { hasText: /^Orders\b/ });
-      await expect(orders).toHaveCount(1, { timeout: 45_000 });
-      await picker.selectOption((await orders.getAttribute('value'))!);
+      await pickPhoneBox(phone.page, /^Orders\b/);
       await expect(thread(phone.page, first.subject)).toBeVisible({ timeout: 45_000 });
       await shot(phone.page, `phone-${theme}-shared-list`);
       await thread(phone.page, first.subject).click();
@@ -238,10 +244,10 @@ test.describe('TeamUp Mail stage 5: shared inboxes, aliases and team addresses',
       await shot(phone.page, `phone-${theme}-shared-conversation`);
     }
 
-    // A member on a laptop sees Orders under "Shared" in the folder column.
+    // A member on a laptop sees Orders under "Shared with you" in the folder column.
     const { page } = await as(ASHA);
     await openMail(page);
-    await expect(folders(page).getByText('Shared', { exact: true })).toBeVisible({ timeout: 45_000 });
+    await expect(folders(page).getByRole('heading', { name: 'Shared with you', exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(folder(page, 'Orders')).toBeVisible();
     await folder(page, 'Orders').click();
     await expect(thread(page, first.subject)).toBeVisible({ timeout: 45_000 });
