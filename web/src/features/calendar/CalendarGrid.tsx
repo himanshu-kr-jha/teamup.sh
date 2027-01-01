@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { format, isSameDay } from 'date-fns';
-import { Repeat } from 'lucide-react';
+import { NotebookPen, Repeat } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
 import {
   meetingMissed,
@@ -38,13 +39,20 @@ const INSET_PERCENT = 12;
 
 const EVENT_STYLE: Record<'busy' | 'focus' | 'entry' | 'google' | 'tentative', string> = {
   // An invitation by mail not yet accepted: outlined and light, because it does not take the time.
-  tentative:
-    'border-dashed border-y border-r border-primary/60 bg-background text-foreground hover:bg-accent dark:bg-background dark:hover:bg-accent',
-  busy: 'border-primary/60 bg-primary/15 text-foreground hover:bg-primary/25 dark:bg-primary/25 dark:hover:bg-primary/35',
-  focus: 'border-amber-500/70 bg-amber-100 text-amber-950 hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-50 dark:hover:bg-amber-900/70',
-  google: 'border-sky-500/70 bg-sky-100 text-sky-950 hover:bg-sky-200 dark:bg-sky-900/50 dark:text-sky-50 dark:hover:bg-sky-900/70',
-  entry: 'border-violet-500/70 bg-violet-100 text-violet-950 hover:bg-violet-200 dark:bg-violet-900/50 dark:text-violet-50 dark:hover:bg-violet-900/70',
+  tentative: 'border border-dashed border-primary/60 bg-background text-foreground hover:bg-accent',
+  busy: 'border border-primary/15 bg-primary-subtle text-primary-subtle-foreground hover:border-primary/60 hover:bg-primary-subtle',
+  focus: 'border border-warning/25 bg-warning-subtle text-warning-subtle-foreground hover:border-warning/60 hover:bg-warning-subtle',
+  google: 'border border-info/25 bg-info-subtle text-info-subtle-foreground hover:border-info/60 hover:bg-info-subtle',
+  entry: 'border border-foreground/15 bg-secondary text-secondary-foreground hover:border-foreground/40 hover:bg-secondary',
 };
+
+/**
+ * The library's button, made flat for a box on the grid: no 44 px touch ring
+ * around it (it would cover the meeting beside it), no sinking when pressed,
+ * its words wrapping from the top left.
+ */
+const GRID_BUTTON =
+  'h-auto items-stretch justify-start gap-0 whitespace-normal rounded-md px-1.5 py-1 text-left text-caption font-normal leading-tight shadow-none active:translate-y-0 coarse:after:content-none [&_svg]:size-2.5';
 
 function rangeText(item: CalendarItem): string {
   const range = `${formatTime(item.startsAt)} to ${formatTime(item.endsAt)}`;
@@ -127,11 +135,11 @@ export function CalendarGrid({
               {days.map((day) => {
                 const today = isSameDay(day, now);
                 return (
-                  <div key={dayLabelKey(day)} className="border-l border-border py-1.5 text-center">
-                    <div className="text-xs text-muted-foreground">{format(day, 'EEE')}</div>
+                  <div key={dayLabelKey(day)} className="border-l border-border py-2 text-center">
+                    <div className={cn('text-caption', today ? 'font-medium text-primary' : 'text-muted-foreground')}>{format(day, 'EEE')}</div>
                     <div
                       className={cn(
-                        'mx-auto flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium tabular-nums',
+                        'mx-auto mt-0.5 flex size-8 items-center justify-center rounded-full text-large font-semibold tabular-nums',
                         today && 'bg-primary text-primary-foreground'
                       )}
                       aria-current={today ? 'date' : undefined}
@@ -212,11 +220,11 @@ export function CalendarGrid({
           <ul className="space-y-1">
             {pile?.map((segment) => (
               <li key={itemKey(segment.item, segment.index)}>
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
                   // Named as on the grid, so a meeting reads the same folded or not.
                   aria-label={`${eventName(segment.item)}, ${rangeText(segment.item)}`}
-                  className="w-full rounded-md border border-border px-3 py-2 text-left text-sm hover:bg-accent"
+                  className="h-auto w-full flex-col items-stretch gap-0 whitespace-normal px-3 py-2 text-left text-small shadow-none"
                   onClick={() => {
                     setPile(null);
                     onSelect(segment.item);
@@ -226,8 +234,8 @@ export function CalendarGrid({
                     <span className="min-w-0 break-anywhere">{itemLabel(segment.item)}</span>
                     {segment.item.seriesId && <Repeat className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
                   </span>
-                  <span className="block text-xs tabular-nums text-muted-foreground">{rangeText(segment.item)}</span>
-                </button>
+                  <span className="block text-caption font-normal tabular-nums text-muted-foreground">{rangeText(segment.item)}</span>
+                </Button>
               </li>
             ))}
           </ul>
@@ -299,12 +307,12 @@ function DayColumn({
 
       {offset !== null && (
         <div
-          className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-red-500"
+          className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive"
           style={{ top: pixels(offset) }}
           aria-label={`Now, ${formatTime(now)}`}
           role="img"
         >
-          <span className="absolute -left-1 -top-[5px] h-2 w-2 rounded-full bg-red-500" />
+          <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-destructive" />
         </div>
       )}
     </div>
@@ -321,15 +329,18 @@ function positionStyle(startMinute: number, endMinute: number) {
 function OpenSlot({ segment, onSelect }: { segment: Segment; onSelect: (item: CalendarItem) => void }) {
   const { item } = segment;
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={() => onSelect(item)}
       aria-label={`${itemLabel(item)}, ${rangeText(item)}`}
       style={positionStyle(segment.startMinute, segment.endMinute)}
-      className="absolute inset-x-0.5 flex flex-col justify-start overflow-hidden rounded border border-dashed border-emerald-500/70 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgb(16_185_129/0.12)_6px,rgb(16_185_129/0.12)_12px)] px-1 py-0.5 text-left text-caption leading-tight text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300"
+      className={cn(
+        GRID_BUTTON,
+        'absolute inset-x-0.5 flex-col overflow-hidden border border-dashed border-success/70 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,hsl(var(--success)/0.12)_6px,hsl(var(--success)/0.12)_12px)] text-success-subtle-foreground hover:bg-success-subtle hover:text-success-subtle-foreground'
+      )}
     >
       <span className="block w-full truncate font-medium">{itemLabel(item)}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -362,14 +373,15 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
           : 'busy';
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={() => onSelect(item)}
       aria-label={`${eventName(item)}${inviteState ? `, ${inviteStateWord(inviteState)}` : ''}, ${rangeText(item)}`}
       data-invite-state={inviteState}
       style={{ ...positionStyle(segment.startMinute, segment.endMinute), left: `calc(${left}% + 1px)`, width: `calc(${width}% - 4px)` }}
       className={cn(
-        'absolute z-[1] flex flex-col justify-start overflow-hidden rounded border-l-2 px-1 py-0.5 text-left text-caption leading-tight shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        GRID_BUTTON,
+        'absolute z-[1] flex-col overflow-hidden focus-visible:ring-offset-0',
         EVENT_STYLE[kind],
         finished && 'opacity-70',
         inviteState === 'declined' && 'opacity-60'
@@ -377,8 +389,9 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
     >
       <Overrun segment={segment} />
       <span className="relative flex w-full min-w-0 items-center gap-0.5 font-medium">
-        <span className={cn('min-w-[4ch] truncate', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
-        {item.seriesId && <Repeat className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
+        {kind === 'entry' && <NotebookPen className="shrink-0 opacity-70" aria-hidden="true" />}
+        <span className={cn('min-w-[4ch] truncate font-semibold', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
+        {item.seriesId && <Repeat className="shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
         {inviteState && !stateLine && (
           <span className="min-w-0 truncate font-normal opacity-80" data-testid="invite-mark">
             · {inviteStateWord(inviteState)}
@@ -391,7 +404,7 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
         </span>
       )}
       {showTime && <span className="relative block w-full truncate tabular-nums opacity-80">{rangeText(item)}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -400,21 +413,22 @@ function AllDayChip({ item, onSelect }: { item: CalendarItem; onSelect: (item: C
   const inviteState = item.source === 'mail' ? normalizeInviteState(item.inviteState) : undefined;
   const tentative = item.source === 'mail' && !countsAsBusy(inviteState);
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={() => onSelect(item)}
       aria-label={`${eventName(item)}${inviteState ? `, ${inviteStateWord(inviteState)}` : ''}, all day`}
       data-invite-state={inviteState}
       data-testid="all-day-event"
       className={cn(
-        'flex w-full min-w-0 items-center gap-1 rounded border-l-2 px-1 py-0.5 text-left text-caption leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        GRID_BUTTON,
+        'flex w-full min-w-0 items-center gap-1 py-0.5 focus-visible:ring-offset-0',
         tentative ? EVENT_STYLE.tentative : EVENT_STYLE.busy,
         inviteState === 'declined' && 'opacity-60'
       )}
     >
       <span className={cn('min-w-[4ch] truncate font-medium', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
       {inviteState && <span className="min-w-0 truncate opacity-80">· {inviteStateWord(inviteState)}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -422,8 +436,8 @@ function Overflow({ chip, onPile }: { chip: OverflowChip; onPile: (segments: Seg
   const width = 100 / chip.columns;
   const label = `${chip.segments.length} more at this time`;
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       onClick={() => onPile(chip.segments)}
       aria-label={label}
       title={label}
@@ -432,10 +446,10 @@ function Overflow({ chip, onPile }: { chip: OverflowChip; onPile: (segments: Seg
         left: `calc(${chip.column * width}% + 1px)`,
         width: `calc(${width}% - 2px)`,
       }}
-      className="absolute z-[1] flex items-start justify-center overflow-hidden rounded border border-border bg-muted px-0.5 py-0.5 text-caption font-medium hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(GRID_BUTTON, 'absolute z-[1] items-start justify-center overflow-hidden border border-border bg-muted px-0.5 font-medium hover:bg-accent focus-visible:ring-offset-0')}
     >
       +{chip.segments.length}
-    </button>
+    </Button>
   );
 }
 

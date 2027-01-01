@@ -17,61 +17,9 @@
       "count": 2
     }
   },
-  "src/features/calendar/BlockDialog.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/calendar/CalendarGrid.tsx": {
-    "teamup/no-raw-button": {
-      "count": 5
-    },
-    "teamup/no-raw-colour": {
-      "count": 27
-    }
-  },
-  "src/features/calendar/CalendarPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 7
-    }
-  },
-  "src/features/calendar/DayMarkChip.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 15
-    }
-  },
-  "src/features/calendar/DueTasks.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 7
-    }
-  },
   "src/features/calendar/GoogleCalendar.tsx": {
     "teamup/no-raw-colour": {
-      "count": 16
-    }
-  },
-  "src/features/calendar/MonthGrid.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
-    },
-    "teamup/no-raw-colour": {
-      "count": 6
-    }
-  },
-  "src/features/calendar/RepeatControl.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/calendar/ScheduleDialog.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 11
+      "count": 4
     }
   },
   "src/features/calls/ActiveCallProvider.tsx": {

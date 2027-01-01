@@ -9,20 +9,20 @@ export function DayMarkChip({ mark, whose, compact }: { mark: DayMark; whose?: s
   return (
     <span
       className={cn(
-        'flex w-full min-w-0 items-center gap-1 rounded border px-1 py-0.5 text-left text-xs',
+        'flex w-full min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-left text-caption font-medium',
         mark.kind === 'holiday'
-          ? 'border-pink-500/40 bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200'
+          ? 'border-destructive/20 bg-destructive-subtle text-destructive-subtle-foreground'
           : mark.asked
             ? // Asked, not yet approved: the same colour, drawn with a dashed edge.
-              'border-dashed border-slate-400 bg-transparent text-slate-700 dark:border-slate-500 dark:text-slate-200'
-            : 'border-slate-400/50 bg-slate-100 text-slate-700 dark:border-slate-500/50 dark:bg-slate-800/60 dark:text-slate-200',
+              'border-dashed border-muted-foreground/60 bg-transparent text-foreground'
+            : 'border-border bg-muted text-foreground',
         // A phone's week has no room for words: the icon, and the words for a screen reader.
         compact && 'justify-center sm:justify-start'
       )}
       data-testid="day-mark"
       title={label}
     >
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
       {compact ? (
         <>
           <span className="sr-only">{label}</span>

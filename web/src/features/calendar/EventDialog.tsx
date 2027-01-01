@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { RichText } from '@/shared/richText/RichText';
-import { PERMS, can } from '@/shared/permissions';
+import { PERMS, can, readsNotes } from '@/shared/permissions';
 import { GuestAccess } from '@/features/calls/GuestAccess';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { CalendarClock, ExternalLink, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Link, useNavigate } from 'react-router-dom';
+import { CalendarClock, ExternalLink, NotebookPen, RotateCcwClock, LoaderCircle, Pencil, Repeat, Timer, Trash, Video } from 'lucide-react';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { calendarApi, meetingsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
-import { formatDate, formatTime } from '@/shared/utils/cn';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { AnswerButtons } from '@/features/mail/AnswerButtons';
 import { inviteStateWord, normalizeInviteState, type InviteState } from '@/features/mail/invites';
@@ -34,6 +34,20 @@ const SOURCE_LABEL: Record<string, string> = {
   google: 'From Google Calendar',
   mail: 'Invitation by mail',
 };
+
+type Swatch = 'busy' | 'focus' | 'entry' | 'google' | 'open';
+const SWATCH: Record<Swatch, string> = {
+  busy: 'bg-primary',
+  focus: 'bg-warning',
+  entry: 'bg-foreground/50',
+  google: 'bg-info',
+  open: 'border border-dashed border-success',
+};
+/** The colour the thing has on the grid, as a small square beside its name. */
+function swatchOf(item: CalendarItem): Swatch {
+  if (item.kind === 'focus' || item.kind === 'entry' || item.kind === 'open') return item.kind;
+  return item.source === 'google' ? 'google' : 'busy';
+}
 
 /** One thing on a calendar, and whatever may be done with it. */
 /** The days of an event of whole days: "Dec 27, 2026, all day", or from one day to its last. */
@@ -99,6 +113,11 @@ export function EventDialog({
     new Date(item.startsAt).getTime() - JOIN_EARLY_MINUTES * 60_000 > now.getTime();
 
   const sameDay = new Date(item.startsAt).toDateString() === new Date(item.endsAt).toDateString();
+  // The minutes of a meeting that happened, for whoever is given meeting notes.
+  const notesLink =
+    own && item.callId && item.status === 'ended' && !missed && (item.source === 'meeting' || item.source === 'call') && readsNotes(user)
+      ? `/calls/${item.callId}/minutes`
+      : null;
   const series = !!item.seriesId && item.source === 'meeting';
 
   const remove = async (scope?: SeriesScope) => {
@@ -124,8 +143,11 @@ export function EventDialog({
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="break-anywhere pr-6">{itemLabel(item)}</DialogTitle>
-            <DialogDescription className="tabular-nums">
+            <DialogTitle className="flex items-start gap-2.5 break-anywhere pr-6 text-section">
+              <span className={cn('mt-1.5 size-3 shrink-0 rounded-sm', SWATCH[swatchOf(item)])} aria-hidden="true" />
+              <span className="min-w-0">{itemLabel(item)}</span>
+            </DialogTitle>
+            <DialogDescription className="pl-[1.375rem] tabular-nums">
               {item.allDay ? (
                 allDayText(item)
               ) : (
@@ -137,7 +159,7 @@ export function EventDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="min-w-0 space-y-2 text-sm">
+          <div className="min-w-0 space-y-2 text-small">
             <p className="flex items-center gap-2 text-muted-foreground">
               <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
               {item.kind === 'entry'
@@ -160,7 +182,7 @@ export function EventDialog({
             {inviteState && (
               <p className="flex items-center gap-2 text-foreground">
                 <span className="text-muted-foreground">Your answer: </span>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium" data-testid="invite-state" data-state={inviteState}>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-caption font-medium" data-testid="invite-state" data-state={inviteState}>
                   {inviteStateWord(inviteState)}
                 </span>
               </p>
@@ -244,28 +266,11 @@ export function EventDialog({
               </Button>
             </DialogFooter>
           ) : (
-            (target || ownBlock || canChangeMeeting || hasLog) && (
-              <DialogFooter className="flex-row flex-wrap justify-end gap-2 sm:space-x-0">
-                {(ownBlock || canChangeMeeting) && (
-                  <Button variant="outline" onClick={() => setConfirming(true)}>
-                    <Trash className="mr-1 h-4 w-4" aria-hidden="true" />
-                    {ownBlock ? 'Remove' : 'Cancel meeting'}
-                  </Button>
-                )}
-                {(ownBlock || canChangeMeeting) && (
-                  <Button variant="outline" onClick={() => (ownBlock ? onEditBlock(item) : onEditMeeting(item))}>
-                    <Pencil className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Edit
-                  </Button>
-                )}
-                {hasLog && (
-                  <Button variant="outline" onClick={() => setShowingLog(true)}>
-                    <RotateCcwClock className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Log
-                  </Button>
-                )}
+            (target || ownBlock || canChangeMeeting || hasLog || notesLink) && (
+              <DialogFooter className="flex-row flex-wrap items-center gap-2 sm:justify-start sm:space-x-0">
                 {target && (
                   <Button
+                    className="min-w-32 flex-1"
                     disabled={joining !== null}
                     onClick={() => {
                       if (target.type === 'call') {
@@ -276,12 +281,33 @@ export function EventDialog({
                       }
                     }}
                   >
-                    {joining !== null ? (
-                      <LoaderCircle className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Video className="mr-1 h-4 w-4" aria-hidden="true" />
-                    )}
-                    Join
+                    {joining !== null ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Video aria-hidden="true" />}
+                    Join now
+                  </Button>
+                )}
+                {(ownBlock || canChangeMeeting) && (
+                  <IconButton label="Edit" variant="outline" onClick={() => (ownBlock ? onEditBlock(item) : onEditMeeting(item))}>
+                    <Pencil aria-hidden="true" />
+                  </IconButton>
+                )}
+                {hasLog && (
+                  <Button variant="outline" onClick={() => setShowingLog(true)}>
+                    <RotateCcwClock aria-hidden="true" />
+                    Log
+                  </Button>
+                )}
+                {notesLink && (
+                  <Button variant="outline" asChild>
+                    <Link to={notesLink} onClick={onClose}>
+                      <NotebookPen aria-hidden="true" />
+                      Notes
+                    </Link>
+                  </Button>
+                )}
+                {(ownBlock || canChangeMeeting) && (
+                  <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
+                    <Trash aria-hidden="true" />
+                    {ownBlock ? 'Remove' : 'Cancel meeting'}
                   </Button>
                 )}
               </DialogFooter>

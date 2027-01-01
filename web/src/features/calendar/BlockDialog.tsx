@@ -6,6 +6,7 @@ import { Label } from '@teamup/ui/label';
 import { Textarea } from '@teamup/ui/textarea';
 import { calendarApi } from '@/shared/api/client';
 import { useToast } from '@teamup/ui/use-toast';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { blockProblem, fromInputValue, toInputValue, type CalendarItem } from './layout';
 
@@ -86,19 +87,19 @@ export function BlockDialog({
         <legend className="text-sm font-medium">What is it?</legend>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {KINDS.map(([value, label, hint]) => (
-            <button
+            <Button
               key={value}
-              type="button"
+              variant="outline"
               aria-pressed={kind === value}
               onClick={() => setKind(value)}
               className={cn(
-                'flex flex-col justify-start rounded-md border p-2 text-left text-sm transition-colors',
-                kind === value ? 'border-primary bg-primary/10' : 'border-input hover:bg-accent'
+                'h-auto flex-col items-stretch justify-start gap-0.5 whitespace-normal p-2 text-left shadow-none active:translate-y-0',
+                kind === value ? 'border-primary bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle' : 'border-input'
               )}
             >
               <span className="block font-medium">{label}</span>
-              <span className="block text-xs text-muted-foreground">{hint}</span>
-            </button>
+              <span className={cn('block text-caption font-normal', kind === value ? 'opacity-80' : 'text-muted-foreground')}>{hint}</span>
+            </Button>
           ))}
         </div>
       </fieldset>
