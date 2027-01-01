@@ -433,11 +433,11 @@ test.describe('the new call features together', () => {
     const sam = await as('sam');
     await joinCall(sam.page, call.id);
     await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
-    await expect(badge(olivia.page, idOf('sam'))).toHaveText('1');
+    await expect(badge(olivia.page, idOf('sam'))).toHaveText(inLine(1));
     await sam.page.reload();
     await expect(leaveButton(sam.page)).toBeVisible({ timeout: 30_000 });
     await sam.page.waitForTimeout(6_000);
-    await expect(badge(olivia.page, idOf('sam'))).toHaveText('1');
+    await expect(badge(olivia.page, idOf('sam'))).toHaveText(inLine(1));
     await expect(sam.page.getByRole('button', { name: 'Lower your hand' })).toBeVisible();
     await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
     await owner.dispose();
@@ -602,11 +602,11 @@ test.describe('the new call features together', () => {
       await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
       await expect(guest.page.getByRole('button', { name: 'Leave' })).toBeVisible({ timeout: 30_000 });
       await expect(notesBanner(guest.page)).toContainText('Notes are being taken, including what you say', { timeout: 30_000 });
-      await expect(badge(guest.page, idOf('alice'))).toHaveText('1', { timeout: 20_000 });
+      await expect(badge(guest.page, idOf('alice'))).toHaveText(inLine(1), { timeout: 20_000 });
       await expect(guest.page.getByRole('button', { name: 'Pause notes' })).toHaveCount(0);
       // Olivia raises hers from the keyboard; the guest sees her second.
       await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-      await expect(badge(guest.page, idOf('owner'))).toHaveText('2', { timeout: 20_000 });
+      await expect(badge(guest.page, idOf('owner'))).toHaveText(inLine(2), { timeout: 20_000 });
       await expect(olivia.page.getByText('Pat Partner (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
       expect(await scrollsSideways(guest.page)).toBe(false);
       await still(guest.page);
