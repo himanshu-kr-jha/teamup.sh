@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { OWNER, PASSWORD, type Person } from './support/people';
+import { memberAction, memberMenuButton } from './support/settings';
 
 // TeamUp Drive, stage 7: Leaver hand-over in the deactivate flow
 // (.scratch/drive/spec.md section 7, criteria HO-16 to HO-18, and HO-19
@@ -87,9 +88,7 @@ const giveTo = 'Give their Drive files to';
 async function openDeactivate(page: Page, who: Someone) {
   await page.goto('/organization?tab=members');
   await page.getByRole('searchbox', { name: 'Search members' }).fill(who.name);
-  const button = page.getByRole('button', { name: `Deactivate ${who.name}`, exact: true });
-  await button.scrollIntoViewIfNeeded();
-  await button.click();
+  await memberAction(page, who.name, 'Deactivate…');
   const dialog = page.getByRole('dialog', { name: `Deactivate ${who.name}?` });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -148,7 +147,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       expect(new URL((await sent).url()).searchParams.get('filesTo')).toBe(ravi.id);
       await expect(dialog).toHaveCount(0);
       gone = true;
-      await expect(o.page.getByRole('button', { name: `Deactivate ${asha.name}`, exact: true })).toHaveCount(0);
+      await expect(memberMenuButton(o.page, asha.name)).toHaveCount(0);
 
       // The folder is in Ravi's Drive, named after Asha, saying where it came from, with her tree.
       const r = await as(ravi.person, { theme: 'dark' });
@@ -246,7 +245,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       expect(new URL((await sent).url()).searchParams.has('filesTo')).toBe(false);
       await expect(dialog).toHaveCount(0);
       gone = true;
-      await expect(o.page.getByRole('button', { name: `Deactivate ${nia.name}`, exact: true })).toHaveCount(0);
+      await expect(memberMenuButton(o.page, nia.name)).toHaveCount(0);
 
       // Mo was given nothing.
       const moRoot = await mo.api.get(`/drive/folders/${await myFiles(mo.api)}`);

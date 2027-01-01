@@ -5,6 +5,7 @@ import { layoutProblems } from './support/layout';
 import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { sectionLink, memberAction } from './support/settings';
 
 // TeamUp Mail, stage 8: audited access and leavers (.scratch/mail/spec.md section 8,
 // criteria ML-11 and ML-12). The test ids, labels and words are in
@@ -64,7 +65,7 @@ async function openMail(page: Page) {
 
 async function openOrganizationMail(page: Page) {
   await page.goto('/organization?tab=mail');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
   await expect(readCard(page)).toBeVisible();
 }
 
@@ -279,9 +280,7 @@ test.describe('TeamUp Mail stage 8: audited access and leavers', () => {
     const openDeactivate = async (page: Page) => {
       await page.goto('/organization?tab=members');
       await page.getByRole('searchbox', { name: 'Search members' }).fill(LEO.name);
-      const button = page.getByRole('button', { name: `Deactivate ${LEO.name}`, exact: true });
-      await button.scrollIntoViewIfNeeded();
-      await button.click();
+      await memberAction(page, LEO.name, 'Deactivate…');
       const dialog = page.getByRole('dialog', { name: `Deactivate ${LEO.name}?` });
       await expect(dialog).toBeVisible();
       return dialog;

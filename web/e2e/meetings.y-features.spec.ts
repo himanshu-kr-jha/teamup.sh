@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
 import { BASE_URL } from './support/api';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The status page, the organization's own colour and logo, reading PDFs and
 // saving files where they were sent, and the number of unread chats on the
@@ -202,7 +203,7 @@ test.describe('appearance', () => {
   }) => {
     const olivia = await as('owner');
     await olivia.page.goto('/organization');
-    await olivia.page.getByRole('tab', { name: 'Appearance' }).click();
+    await sectionLink(olivia.page, 'Appearance and logo').click();
     await olivia.page.getByRole('radio', { name: 'Teal' }).click();
     await olivia.page.getByLabel('Logo file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: LOGO_PNG });
 

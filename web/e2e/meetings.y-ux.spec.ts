@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, openTasks, test } from './support/fixtures';
 import { apiAs, idOf } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // A pass over the app as somebody running it from a laptop and from a phone.
 
@@ -132,7 +133,7 @@ test.describe('the organization on a phone', () => {
 
     const { page } = await as('owner', { phone: 'android' });
     await page.goto('/organization?tab=teams');
-    await expect(page.getByRole('tab', { name: 'Teams' })).toBeInViewport({ ratio: 1 });
+    await expect(sectionLink(page, 'Teams')).toBeInViewport({ ratio: 1 });
     // Nothing on the page reaches past the screen's edge.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     const row = page.locator('div.rounded-lg', { has: page.getByText(name, { exact: true }) }).last();

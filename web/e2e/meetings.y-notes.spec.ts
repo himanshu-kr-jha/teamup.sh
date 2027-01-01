@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from './support/fixtures';
 import { apiAs, createCall, idOf, joinCall, leaveCall } from './support/meetings';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // The meeting note-taker in a real call on the real LiveKit: it joins visibly,
 // sends what people say to speech to text, and when the call ends writes the
@@ -68,7 +69,7 @@ test.describe('meeting notes', () => {
     test.setTimeout(240_000);
     const olivia = await as('owner');
     await olivia.page.goto('/organization');
-    await olivia.page.getByRole('tab', { name: 'Meeting notes' }).click();
+    await sectionLink(olivia.page, 'Meeting notes').click();
     await olivia.page.getByLabel('Sarvam API key').fill('sk-sarvam-test');
     await olivia.page.getByLabel('API key', { exact: true }).fill('sk-ant-test');
     await olivia.page.getByRole('button', { name: 'Save' }).click();
@@ -86,7 +87,7 @@ test.describe('meeting notes', () => {
       },
     });
     await olivia.page.reload();
-    await olivia.page.getByRole('tab', { name: 'Meeting notes' }).click();
+    await sectionLink(olivia.page, 'Meeting notes').click();
     await expect(olivia.page.getByLabel('Sarvam API key')).toHaveAttribute('placeholder', /Saved/);
     await olivia.page.getByRole('switch').click();
     await expect(olivia.page.getByTestId('notetaker-state')).toHaveText('On, and ready.');

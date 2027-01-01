@@ -4,6 +4,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, createCall, idOf, joinCall } from './support/meetings';
 import { PEOPLE } from './support/people';
 import { nameplateLayout } from '../src/features/calls/nameplate';
+import { sectionLink } from './support/settings';
 
 // The owner's request of 17 November 2026: a company background behind
 // everybody's camera, like the two Cognecto pictures, each with that person's
@@ -200,7 +201,7 @@ test('an administrator puts in the company backgrounds, and a person in a call w
     // A large window, so Alice's video comes at a size her name can be read at.
     const olivia = await as('owner', { width: 1920, height: 1080 });
     await olivia.page.goto('/organization');
-    await olivia.page.getByRole('tab', { name: 'Appearance' }).click();
+    await sectionLink(olivia.page, 'Appearance and logo').click();
     const heading = olivia.page.getByText('Company backgrounds', { exact: true });
     await expect(olivia.page.getByText('No dark background')).toBeVisible();
     await olivia.page.getByLabel('Dark background file').setInputFiles(TEMPLATE('dark').pathname);
@@ -222,7 +223,7 @@ test('an administrator puts in the company backgrounds, and a person in a call w
     const alice = await as('alice');
     await alice.page.goto('/settings');
     await alice.page.getByLabel('Company role').fill('AI/ML Engineer');
-    await alice.page.getByRole('button', { name: 'Save Changes' }).click();
+    await alice.page.getByRole('button', { name: 'Save changes' }).click();
     await expect(alice.page.getByText('Your profile has been saved.').first()).toBeVisible();
 
     // Both in a call; Alice turns her camera on and chooses Company (dark).

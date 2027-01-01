@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -70,6 +70,12 @@ export function SettingsShell({
   const chosen = findSection(groups, page, tab);
   const current = chosen ?? groups.flatMap((g) => g.items).find((s) => s.page === page)!;
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const titleId = useId();
+  // The chosen section's link stays in sight in a long list, as when a link lands on System health.
+  const currentLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    currentLink.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [current.to]);
 
   return (
     <div data-settings-shell="" data-chosen={String(!!chosen)} className="flex h-full min-h-0 bg-background">
@@ -118,6 +124,7 @@ export function SettingsShell({
                     return (
                       <li key={item.to} className={cn(item.page === 'settings' && item.tab === 'profile' && user && 'hidden md:block')}>
                         <Link
+                          ref={on ? currentLink : undefined}
                           to={item.to}
                           aria-current={on ? 'page' : undefined}
                           className={cn(
@@ -152,7 +159,7 @@ export function SettingsShell({
       <div
         className={cn('min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden md:block', chosen ? 'block' : 'hidden')}
       >
-        <div className="mx-auto w-full max-w-5xl px-4 pb-10 pt-4 md:px-10 md:pt-8">
+        <section aria-labelledby={titleId} className="mx-auto w-full max-w-5xl px-4 pb-10 pt-4 md:px-10 md:pt-8">
           <Link
             to="/settings"
             className="-ml-1 mb-3 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-small font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:hidden"
@@ -162,13 +169,13 @@ export function SettingsShell({
           </Link>
           <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0 flex-1 basis-64">
-              <h1 className="break-words text-page font-semibold">{current.label}</h1>
+              <h1 id={titleId} className="break-words text-page font-semibold">{current.label}</h1>
               <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>
             </div>
             <div ref={setSlot} className="flex flex-wrap items-center gap-2 empty:hidden" />
           </header>
           <ActionsSlot.Provider value={slot}>{children}</ActionsSlot.Provider>
-        </div>
+        </section>
       </div>
     </div>
   );

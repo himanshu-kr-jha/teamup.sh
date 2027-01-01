@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { Api } from './support/api';
 import { PEOPLE, readState, TASKS } from './support/people';
 import { createTaskInUi, expect, localDay, openTasks, signIn, tabNames, test, tileCounts } from './support/fixtures';
+import { sectionLink, memberRow } from './support/settings';
 
 // One seeded organization, changed by some of these tests, so they run in file
 // order (one worker). A failure does not stop the ones after it: each says what
@@ -835,7 +836,7 @@ test.describe('51. the chosen theme', () => {
   test('changing it in Settings is reflected by the header toggle', async ({ as }) => {
     const { page } = await as('alice');
     await page.goto('/settings');
-    await page.getByRole('tab', { name: 'Appearance' }).click();
+    await sectionLink(page, 'Appearance').click();
     await pickOption(page, page.getByLabel('Theme'), 'Dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
     await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
@@ -905,8 +906,8 @@ test.describe('54. forgotten password', () => {
     // The owner resets it from the Organization page.
     const { page } = await as('owner');
     await page.goto('/organization');
-    const row = page.locator('div.rounded-lg', { hasText: email }).last();
-    await row.getByRole('button', { name: 'Reset password' }).click();
+    await memberRow(page, email).getByRole('button', { name: /^Actions for / }).click();
+    await page.getByRole('menuitem', { name: 'Reset password', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reset password' }).click();
     await expect(page.getByRole('heading', { name: 'Password reset' })).toBeVisible();
     const temporary = await page.getByLabel('Temporary password').inputValue();

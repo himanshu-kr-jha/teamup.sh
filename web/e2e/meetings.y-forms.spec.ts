@@ -1,5 +1,6 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { expect, test, openTasks, type Session } from './support/fixtures';
+import { sectionLink } from './support/settings';
 
 // product-gaps-dec section 2: the server decides what is wrong with a field
 // once, and the form shows it under that field.
@@ -122,7 +123,7 @@ test.describe('field errors from the server', () => {
 
     // New team.
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Teams' }).click();
+    await sectionLink(page, 'Teams').click();
     await page.getByRole('button', { name: 'New team' }).click();
     dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill(`Team ${stamp()}`);
@@ -146,7 +147,7 @@ test.describe('field errors from the server', () => {
     await page.keyboard.press('Escape');
 
     // New role.
-    await page.getByRole('tab', { name: 'Roles' }).click();
+    await sectionLink(page, 'Roles').click();
     await page.getByRole('button', { name: 'New role' }).click();
     dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill(`Role ${stamp()}`);
@@ -158,8 +159,8 @@ test.describe('field errors from the server', () => {
     await page.keyboard.press('Escape');
 
     // Organization name.
-    await page.getByRole('tab', { name: 'Appearance' }).click();
-    const card = page.getByRole('tabpanel').filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
+    await sectionLink(page, 'Appearance and logo').click();
+    const card = page.getByRole('region', { name: 'Appearance and logo', exact: true }).filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
     await page.route('**/api/org', (route) =>
       route.request().method() === 'PATCH' ? refuseField(400, 'name', word('organization name'))(route) : route.continue()
     );
@@ -175,7 +176,7 @@ test.describe('field errors from the server', () => {
     );
     const display = page.getByLabel('Display name');
     await display.fill(`Olivia ${stamp()}`);
-    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await page.getByRole('button', { name: 'Save changes' }).click();
     await saidUnder(page, display, word('display name'));
 
     forgive(olivia, /status of (400|409)/);

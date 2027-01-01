@@ -1,6 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 import { readState } from './support/people';
+import { sectionLink } from './support/settings';
 
 // product-gaps-dec QA, gaps found by reading the diff that the written acceptance tests do not cover.
 
@@ -46,7 +47,7 @@ test.describe('team rows on a phone', () => {
       const olivia = await as('owner', { width: 375, height: 812, phone: 'android' });
       const page = olivia.page;
       await page.goto('/organization');
-      await page.getByRole('tab', { name: 'Teams' }).click();
+      await sectionLink(page, 'Teams').click();
       const row = page.getByText(team.name, { exact: true }).first().locator('xpath=../..');
       await row.scrollIntoViewIfNeeded();
       const tops = new Set<number>();

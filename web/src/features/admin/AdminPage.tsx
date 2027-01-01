@@ -361,7 +361,7 @@ function MembersTab({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setFilter((f) => ({ ...f, query: '' }));
                 }}
-                placeholder="Search by name, email, company role or team"
+                placeholder="Search by name, email or team"
                 aria-label="Search members"
                 aria-keyshortcuts="/"
                 className="pl-9"

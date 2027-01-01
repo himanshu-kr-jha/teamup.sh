@@ -6,6 +6,7 @@ import { WEBHOOK_SECRET, fakeGitHub } from './support/github';
 import { layoutProblems } from './support/layout';
 import { apiAs, idOf } from './support/meetings';
 import { PEOPLE } from './support/people';
+import { sectionLink } from './support/settings';
 
 const SHOTS = process.env.E2E_FEED_SHOTS_DIR ?? 'test-results/feed-shots';
 
@@ -19,7 +20,7 @@ test('GitHub: a personal account goes to its own page, and a lost app says what 
     github.personalCodeIs('already-used');
     const { page } = await as('owner');
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await sectionLink(page, 'Integrations').click();
     await page.getByLabel('GitHub organization or account').fill('solo-dev');
     await page.getByRole('button', { name: 'Connect GitHub' }).click();
     const notice = page.getByRole('alert').filter({ hasText: 'GitHub made the app, but TeamUp could not take its keys.' });
@@ -49,7 +50,7 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/organization');
-    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await sectionLink(page, 'Integrations').click();
     await page.getByLabel('GitHub organization').fill('cognecto');
     await page.getByRole('button', { name: 'Connect GitHub' }).click();
     await expect(page.getByText('GitHub is connected.', { exact: false }).first()).toBeVisible({ timeout: 20_000 });
@@ -57,7 +58,7 @@ test('GitHub: connected once, then pull requests move tasks and reach reviewers'
     await page.screenshot({ path: 'test-results/github-connected.png' });
 
     // A project made of both repositories, keyed for its tasks.
-    await page.getByRole('tab', { name: 'Projects' }).click();
+    await sectionLink(page, 'Projects').click();
     await page.getByRole('button', { name: 'New project' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(`Photon ${key}`);

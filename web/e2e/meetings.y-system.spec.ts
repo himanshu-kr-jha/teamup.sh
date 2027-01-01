@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { test, expect } from './support/fixtures';
 import { apiAs, createCall, joinCall, leaveCall, sql } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // The System tab: how hard the server is working, for whoever may change the
 // organization's settings, and for nobody else.
@@ -18,7 +19,7 @@ test('an administrator sees the server, people, calls and the last backup, live'
   await olivia.page.goto('/organization?tab=system');
   const tab = olivia.page.getByTestId('system-tab');
   await expect(tab).toBeVisible();
-  await expect(olivia.page.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
+  await expect(sectionLink(olivia.page, 'System health')).toHaveAttribute('aria-current', 'page');
 
   // The machine, read from the server it runs on (the same machine as this
   // test). Processors need two readings fifteen seconds apart before they have

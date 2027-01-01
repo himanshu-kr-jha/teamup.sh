@@ -54,6 +54,9 @@ describe('SettingsShell', () => {
     await shell('organization', 'leave');
     const h1 = document.querySelector('h1')!;
     expect(h1.textContent).toBe('Leave and holidays');
+    // The section is a region named by its title, for screen readers and tests alike.
+    const region = h1.closest('section')!;
+    expect(region.getAttribute('aria-labelledby')).toBe(h1.id);
     expect(document.body.textContent).toContain('Leave types, allowances and the holidays everyone has.');
     expect(document.body.textContent).toContain('section body');
   });

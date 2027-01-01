@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test, openTasks } from './support/fixtures';
 import { apiAs, sql } from './support/meetings';
 import { BASE_URL } from './support/api';
+import { sectionLink } from './support/settings';
 
 // product-gaps-dec section 4: rename the organization from the UI and show
 // its subdomain; rename a team from its row.
@@ -20,20 +21,20 @@ const LOGO =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const orgCard = (page: Page) =>
-  page.getByRole('tabpanel').filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
+  page.getByRole('region', { name: 'Appearance and logo', exact: true }).filter({ has: page.getByRole('heading', { name: 'Organization', exact: true }) });
 /** A team's row on Organization > Teams: the block holding its name, its lines and its buttons. */
 const teamRow = (page: Page, name: string) =>
   page.getByText(name, { exact: true }).first().locator('xpath=../..');
 
 async function openAppearance(page: Page) {
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Appearance' }).click();
+  await sectionLink(page, 'Appearance and logo').click();
   await expect(orgCard(page)).toBeVisible();
 }
 
 async function openTeams(page: Page) {
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Teams' }).click();
+  await sectionLink(page, 'Teams').click();
 }
 
 test.describe('renaming the organization', () => {
@@ -78,7 +79,7 @@ test.describe('renaming the organization', () => {
     // Whether or not a member may open Organization at all, it offers her neither.
     await page.goto('/organization');
     await page.waitForLoadState('networkidle');
-    await expect(page.getByRole('tab', { name: 'Appearance' })).toHaveCount(0);
+    await expect(sectionLink(page, 'Appearance and logo')).toHaveCount(0);
     await expect(page.getByText('Chosen at setup. It cannot be changed here.')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Organization', exact: true, level: 3 })).toHaveCount(0);
   });

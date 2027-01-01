@@ -2,6 +2,7 @@ import { expect, test } from './support/fixtures';
 import { Api } from './support/api';
 import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { sectionLink } from './support/settings';
 
 // Somebody who forgot their password resets it themself, with a link emailed by
 // the organization's own mail server (Mailpit here); without mail, the
@@ -144,6 +145,6 @@ test.describe('forgotten password', () => {
     await expect(note).toContainText('Mail is not set up, so no reset link could be emailed.');
     await note.click();
     await expect(olivia.page).toHaveURL(/\/organization\?tab=members/);
-    await expect(olivia.page.getByRole('tab', { name: 'Members', selected: true })).toBeVisible();
+    await expect(sectionLink(olivia.page, 'Members')).toHaveAttribute('aria-current', 'page');
   });
 });

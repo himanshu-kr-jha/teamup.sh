@@ -5,6 +5,7 @@ import { layoutProblems } from './support/layout';
 import { MAIL_HOST, ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
+import { sectionLink } from './support/settings';
 
 // TeamUp Mail, stage 2: mailboxes, addresses and mail apps (.scratch/mail/spec.md
 // section 2, criteria MB-17 to MB-21). The test ids, labels and words are in
@@ -32,12 +33,12 @@ const mailboxRow = (page: Page, userId: string) => page.locator(`[data-testid="m
 
 async function openMail(page: Page) {
   await page.goto('/organization?tab=mail');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
 }
 
 async function openSettingsMail(page: Page) {
   await page.goto('/settings?tab=mail');
-  await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(sectionLink(page, 'Mail')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('mail-card')).toBeVisible();
 }
 
@@ -208,7 +209,7 @@ test.describe('TeamUp Mail stage 2: mailboxes, addresses and mail apps', () => {
     const mail = breakdown.locator('div', { has: page.getByRole('term').filter({ hasText: /^Mail$/ }) });
     await expect(mail).toHaveCount(1);
     await expect(mail.getByRole('definition')).toHaveText(/\d/);
-    await expect(page.getByRole('tab', { name: 'Mail', exact: true })).toBeVisible();
+    await expect(sectionLink(page, 'Mail')).toBeVisible();
   });
 
   test('MB-21: at 375 pixels the people list and Settings, Mail have no horizontal scrolling', async ({ as }) => {

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import { sql } from './support/meetings';
+import { sectionLink } from './support/settings';
 
 // An administrator sets up a mail server after first-time setup, and a new member is
 // emailed their sign-in details, which really work. Uses the Mailpit container from
@@ -28,7 +29,7 @@ async function bodyOf(id: string): Promise<string> {
 
 async function openEmailTab(page: Page) {
   await page.goto('/organization');
-  await page.getByRole('tab', { name: 'Email' }).click();
+  await sectionLink(page, 'Email').click();
   await expect(page.getByLabel('Mail server')).toBeVisible();
 }
 
@@ -43,7 +44,7 @@ async function fillMail(page: Page, port: number) {
 }
 
 async function addMember(page: Page, name: string, email: string) {
-  await page.getByRole('tab', { name: 'Members' }).click();
+  await sectionLink(page, 'Members').click();
   await page.getByRole('button', { name: /Add member/ }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill(name);
@@ -69,7 +70,7 @@ test.describe('welcome email', () => {
 
     // The password field is empty once saved, and says one is kept.
     await olivia.page.reload();
-    await olivia.page.getByRole('tab', { name: 'Email' }).click();
+    await sectionLink(olivia.page, 'Email').click();
     await expect(olivia.page.getByLabel('Password', { exact: true })).toHaveValue('');
     await expect(olivia.page.getByLabel('Password', { exact: true })).toHaveAttribute('placeholder', /Saved/);
 
