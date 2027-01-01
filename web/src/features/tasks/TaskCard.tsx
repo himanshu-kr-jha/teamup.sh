@@ -268,7 +268,7 @@ export function TaskCard({
             task={task}
             onUpdate={onUpdate}
            
-            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
+            className="-my-1 -mr-1.5 md:absolute md:right-2.5 md:top-2 md:my-0 md:mr-0 md:bg-card md:[@media(hover:hover)]:opacity-0 md:shadow-sm md:focus-visible:opacity-100 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:data-[state=open]:opacity-100"
           />
         </span>
       </div>

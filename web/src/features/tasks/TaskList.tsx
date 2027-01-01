@@ -110,7 +110,7 @@ export function TaskList({
                       </span>
                     )}
                     {has('assignee') && (
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground xl:w-36" title={task.assigneeName ?? 'Nobody'}>
+                      <span className="flex w-6 shrink-0 items-center gap-1.5 text-xs text-muted-foreground xl:w-36" title={task.assigneeName ?? 'Nobody'}>
                         {task.assigneeName ? (
                           <>
                             <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
@@ -118,11 +118,15 @@ export function TaskList({
                             <span className="sr-only truncate xl:not-sr-only">{task.assigneeName}</span>
                           </>
                         ) : (
-                          <span className="italic">Nobody</span>
+                          <>
+                            {/* An empty picture under xl keeps the column as wide as a picture. */}
+                            <span className="size-6 shrink-0 rounded-full border border-dashed border-muted-foreground/50 xl:hidden" aria-hidden="true" />
+                            <span className="sr-only italic xl:not-sr-only">Nobody</span>
+                          </>
                         )}
                       </span>
                     )}
-                    <TaskActions task={task} onUpdate={onUpdate} className="opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />
+                    <TaskActions task={task} onUpdate={onUpdate} className="[@media(hover:hover)]:opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100" />
                   </div>
                 </Fragment>
               );

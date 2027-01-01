@@ -141,7 +141,8 @@ export function BoardColumns<T extends { id: string }>({
               data-board-column={group.id}
               className="flex min-h-0 min-w-[13.5rem] max-w-[24rem] flex-1 basis-0 flex-col rounded-lg bg-muted/50 transition-shadow"
             >
-              <div className="flex items-center gap-2 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
+              {/* The news count moves under the title when both do not fit, so the status is never cut short. */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
                 <GroupMark group={group} />
                 <span className="min-w-0 truncate">{group.title}</span>
                 <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
