@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Archive, ChevronDown, Eye, FileText, Folder, Inbox, MailX, PenLine, Send, Trash, UserRoundX, UsersRound, type LucideIcon } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';

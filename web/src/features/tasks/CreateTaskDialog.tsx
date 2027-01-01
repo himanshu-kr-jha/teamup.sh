@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { MARKDOWN_HINT, MarkdownPreview } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { FormField } from '@/shared/components/FormField';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Textarea } from '@teamup/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { byName } from '@/shared/utils/peopleSearch';

@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
+import { Textarea } from '@teamup/ui/textarea';
+import { useToast } from '@teamup/ui/use-toast';
 import { mailApi } from './api';
 import { OOO_BODY_MAX, OOO_SUBJECT_MAX, emptyOutOfOffice, outOfOfficeProblem, problemField, todayAsDay, type OutOfOffice } from './outOfOffice';
 import { cn } from '@/shared/utils/cn';

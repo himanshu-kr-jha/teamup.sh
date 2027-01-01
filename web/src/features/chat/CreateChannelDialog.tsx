@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { channelsApi, orgApi } from '@/shared/api/client';
 import { PeoplePicker, addEach } from '@/shared/components/PeoplePicker';

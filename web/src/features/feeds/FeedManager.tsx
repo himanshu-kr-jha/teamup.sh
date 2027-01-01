@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, Funnel, RotateCcwClock, Pencil, Plus, Radio, RefreshCw, Send, Trash, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { eventCountLabel } from './eventChoice';

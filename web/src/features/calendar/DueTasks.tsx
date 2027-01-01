@@ -27,7 +27,7 @@ export function DueChip({ task, now, compact }: { task: DueTask; now: Date; comp
       title={`${task.key ? `${task.key} ` : ''}${task.title}, ${done ? 'done' : late ? 'overdue' : 'due'}`}
     >
       <SquareCheckBig className="h-3 w-3 shrink-0" aria-hidden="true" />
-      {!compact && task.key && <span className="shrink-0 font-mono text-[10px] opacity-70">{task.key}</span>}
+      {!compact && task.key && <span className="shrink-0 font-mono text-tiny opacity-70">{task.key}</span>}
       <span className={cn('min-w-0 truncate', done && 'line-through')}>{task.title}</span>
       <span className="sr-only">{done ? ', done' : late ? ', overdue' : ', due'}</span>
     </Link>

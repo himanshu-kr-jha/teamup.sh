@@ -56,16 +56,16 @@ import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './Role
 import { PERMS, can } from '@/shared/permissions';
 import { LEAVER_DEFAULT, leaverChoices, leaverParams, type LeaverMode } from '@/features/mail/access';
 import { UserAvatar } from '@/shared/components/UserAvatar';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
-import { Input } from '@/shared/components/ui/input';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Label } from '@/shared/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Badge } from '@/shared/components/ui/badge';
-import { Tabs, TabsContent, TabsTrigger } from '@/shared/components/ui/tabs';
-import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Input } from '@teamup/ui/input';
+import { Textarea } from '@teamup/ui/textarea';
+import { Label } from '@teamup/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Badge } from '@teamup/ui/badge';
+import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
+import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -73,14 +73,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { limitProblem } from '@/shared/utils/nameLimit';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
 import { authApi, leaveApi, localToday, orgApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';

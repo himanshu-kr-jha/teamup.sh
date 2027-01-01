@@ -45,7 +45,7 @@ export function TaskList({
         <section key={group.id} aria-label={group.title}>
           <h2 className="mb-1 flex items-center gap-2 px-1 text-sm font-medium">
             {group.priority && <PriorityMark priority={group.priority} word={false} />}
-            {group.person && <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />}
+            {group.person && <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5" fallbackClassName="text-tiny" decorative />}
             {group.title}
             <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.total}</span>
             {!!group.updated && <UpdatedCount n={group.updated} />}
@@ -91,9 +91,9 @@ export function TaskList({
                     {has('labels') && (
                       <span className="hidden min-w-0 max-w-[16rem] shrink items-center gap-1 lg:flex">
                         {shown.map((l) => (
-                          <LabelBadge key={l.name} name={l.name} color={l.color} className="min-w-0 px-1.5 text-[11px]" />
+                          <LabelBadge key={l.name} name={l.name} color={l.color} className="min-w-0 px-1.5 text-caption" />
                         ))}
-                        {more > 0 && <span className="shrink-0 text-[11px] text-muted-foreground">+{more}</span>}
+                        {more > 0 && <span className="shrink-0 text-caption text-muted-foreground">+{more}</span>}
                       </span>
                     )}
                     {has('project') && (
@@ -110,7 +110,7 @@ export function TaskList({
                       <span className="flex w-36 shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={task.assigneeName}>
                         {task.assigneeName ? (
                           <>
-                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5 shrink-0" fallbackClassName="text-[9px]" decorative />
+                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5 shrink-0" fallbackClassName="text-tiny" decorative />
                             <span className="truncate">{task.assigneeName}</span>
                           </>
                         ) : (

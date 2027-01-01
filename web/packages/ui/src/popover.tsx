@@ -1,7 +1,7 @@
 import * as React from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { cn } from '@/shared/utils/cn';
-import { keepOpenWhileSearchHasText } from '@/shared/components/search/escape';
+import { cn } from './cn';
+import { keepOpenWhileSearchHasText } from './search-escape';
 
 const Popover = PopoverPrimitive.Root;
 const PopoverTrigger = PopoverPrimitive.Trigger;
@@ -21,7 +21,7 @@ const PopoverContent = React.forwardRef<
         onEscapeKeyDown?.(event);
       }}
       className={cn(
-        'z-50 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none',
+        'z-50 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-menu outline-none',
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         className
       )}

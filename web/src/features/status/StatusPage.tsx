@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { TriangleExclamationPoint, CircleCheck, LoaderCircle, RefreshCw, CircleX } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { statusApi, type StatusReport } from '@/shared/api/client';
 import { cn } from '@/shared/utils/cn';
 import { BrandMark } from '@/features/branding/BrandMark';

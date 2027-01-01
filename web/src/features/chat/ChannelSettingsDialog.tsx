@@ -7,10 +7,10 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
-import { Badge } from '@/shared/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Badge } from '@teamup/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
@@ -19,7 +19,7 @@ import { NoMatch, useBrowseSearch } from '@/shared/components/search/listKeys';
 import { personFacts } from '@/shared/utils/peopleSearch';
 import { channelsApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { ImageGallery } from '@/features/files/ImageGallery';
 import { formatRelativeTime } from '@/shared/utils/cn';

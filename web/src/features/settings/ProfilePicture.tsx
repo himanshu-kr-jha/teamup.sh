@@ -1,11 +1,11 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, LoaderCircle, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { squareImage } from '@/shared/squareImage';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useFileDrop } from '@/features/files/useFileDrop';

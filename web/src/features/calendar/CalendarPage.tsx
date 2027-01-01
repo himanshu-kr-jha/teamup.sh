@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { addDays, format, isSameDay, isToday, parse, isValid } from 'date-fns';
 import { TriangleExclamationPoint, CalendarPlus, SquareCheckBig, ChevronLeft, ChevronRight, Eye, LoaderCircle, NotebookPen, TimerOff, TreePalm, PartyPopper } from 'lucide-react';
 import type { AxiosError } from 'axios';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
 import { usePeopleDirectory } from '@/shared/components/search/directory';
 import { personFacts } from '@/shared/utils/peopleSearch';
@@ -484,7 +484,7 @@ function DayStrip({ anchor, now, onPick }: { anchor: Date; now: Date; onPick: (d
               !chosen && !isToday(day) && 'text-muted-foreground'
             )}
           >
-            <span className="text-[10px] uppercase">{format(day, 'EEEEE')}</span>
+            <span className="text-tiny uppercase">{format(day, 'EEEEE')}</span>
             <span className="tabular-nums">{format(day, 'd')}</span>
           </button>
         );

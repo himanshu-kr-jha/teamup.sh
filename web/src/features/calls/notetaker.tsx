@@ -6,9 +6,9 @@ import { RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { NotebookPen, CirclePause } from 'lucide-react';
 import { callsApi, guestApi, type CallNotesState, type NotesPause } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
+import { useToast } from '@teamup/ui/use-toast';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
 import { cn } from '@/shared/utils/cn';
 import { samePerson } from './devices';
 

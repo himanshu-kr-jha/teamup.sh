@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, LoaderCircle, CircleCheckBig, TriangleExclamationPoint } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { cn } from '@/shared/utils/cn';
 import { api } from '@/shared/api/client';
 import { useFileDrop } from '@/features/files/useFileDrop';

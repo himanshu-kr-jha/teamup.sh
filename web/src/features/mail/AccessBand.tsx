@@ -3,7 +3,7 @@ import { Eye } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { mailAdminApi, ACCESS_LOG_KEY } from './admin/api';
 import { MAIL_KEYS } from './readApi';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { bandText, bareName, untilWords } from './access';
 

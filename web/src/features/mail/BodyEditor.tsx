@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { LetterB, Italic, LinkHorizontal, List, ListOrdered, Quote } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { escapeHtml, linkTarget, sanitizeHtml } from './sanitize';
 

@@ -1,16 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { AtSign, Bell, BellOff, Check } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import { channelsApi, type NotifyLevel } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 const LEVELS: { level: NotifyLevel; label: string; hint: string; Icon: typeof Bell }[] = [
   { level: 'all', label: 'All messages', hint: 'A sound and a notification for every message', Icon: Bell },

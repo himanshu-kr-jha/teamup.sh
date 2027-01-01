@@ -52,7 +52,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import '@livekit/components-styles';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -60,12 +60,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { callsApi, presenceApi, type OtherDevice } from '@/shared/api/client';
 import { useChime } from '@/shared/hooks/useChime';
 import { playSound, preloadSounds } from '@/shared/sounds';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useUIStore } from '@/shared/store';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
@@ -81,7 +81,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { MediaErrorBanner } from './MediaErrorBanner';
 import { forgetCall, recallCall, type CallMemory } from './callMemory';
@@ -1033,7 +1033,7 @@ function CallFrame({
                     </span>
                   )}
                 </span>
-                <span className={cn('block truncate text-muted-foreground', big ? 'text-xs' : 'text-[11px]')}>
+                <span className={cn('block truncate text-muted-foreground', big ? 'text-xs' : 'text-caption')}>
                   {reconnecting
                     ? 'Reconnecting to the call\u2026'
                     : alone

@@ -2,16 +2,16 @@ import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, typ
 import { BarChart3, FolderGit2, Loader2, Plus, Search } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
 import { byName } from '@/shared/utils/peopleSearch';
 import { orgApi, projectsApi, tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useDebounced } from '@/shared/hooks/useDebounced';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { keepShowing, tabScrollLeft } from '@/shared/components/ui/scroll-tabs-list';
+import { keepShowing, tabScrollLeft } from '@teamup/ui/scroll-tabs-list';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { usePresence } from '@/features/presence/usePresence';
 import { useTaskNews } from '@/features/notifications/unreadTasks';
@@ -842,7 +842,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 )}
               >
                 {column.title}
-                <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
+                <span className={cn('rounded-full px-1.5 text-caption tabular-nums', phoneStatus === column.id ? 'bg-primary-foreground/20' : 'bg-background/70')}>
                   {countIn(column.id)}
                 </span>
                 {(board?.updated?.[column.id] ?? 0) > 0 && (

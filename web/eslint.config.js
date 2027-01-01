@@ -3,6 +3,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
+import teamup from './eslint-rules/teamup.js';
 
 export default tseslint.config(
   { ignores: ['dist', 'dev-dist', 'node_modules', 'playwright-report', 'test-results'] },
@@ -29,6 +30,20 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
+  },
+  {
+    // The new look cannot drift: colours and text sizes from the tokens, buttons
+    // from the library. Older code is listed in eslint-suppressions.json.
+    files: ['src/**/*.tsx', 'packages/ui/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    plugins: { teamup },
+    rules: { 'teamup/no-raw-colour': 'error' },
+  },
+  {
+    files: ['src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    plugins: { teamup },
+    rules: { 'teamup/no-raw-button': 'error' },
   },
   {
     // Playwright's fixtures call their callback use(), which is not React's.

@@ -3,16 +3,16 @@ import { previewText } from '@/shared/richText/format';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck, LoaderCircle, X, BellRing } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import { notificationsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { formatRelativeTime, cn } from '@/shared/utils/cn';
 import { refreshTasksFor } from '@/features/tasks/liveQuery';
@@ -146,7 +146,7 @@ export function NotificationBell() {
         <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
           <Bell className="h-5 w-5" aria-hidden="true" />
           {unread > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground">
+            <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-tiny font-medium text-destructive-foreground">
               {unread > 99 ? '99+' : unread}
             </span>
           )}
@@ -221,7 +221,7 @@ export function NotificationBell() {
               <button onClick={() => open(n)} className="min-w-0 flex-1 text-left">
                 <p className="truncate text-sm font-medium">{n.title}</p>
                 <p className="truncate text-xs text-muted-foreground">{previewText(n.body)}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
+                <p className="mt-0.5 text-caption text-muted-foreground">{formatRelativeTime(n.createdAt)}</p>
               </button>
               <button
                 onClick={() => archive(n.id)}

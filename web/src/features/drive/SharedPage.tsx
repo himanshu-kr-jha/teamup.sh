@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { useSharedWithMe, type DriveItem, type SharedItem } from './api';
 import { useDriveSection } from './DriveShell';
 import { ListHeader, useDriveDownload } from './FolderPage';

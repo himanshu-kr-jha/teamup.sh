@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
 import type { ScanMark } from './risky';

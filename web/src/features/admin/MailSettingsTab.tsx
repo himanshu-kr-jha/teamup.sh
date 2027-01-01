@@ -1,13 +1,13 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, LoaderCircle, Send } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { orgApi, type MailSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 /** Why a welcome email did not go, in words for the administrator. */
 export function mailProblemText(problem?: string): string {

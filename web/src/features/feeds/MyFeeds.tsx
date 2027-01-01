@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { FeedManager } from './FeedManager';
 

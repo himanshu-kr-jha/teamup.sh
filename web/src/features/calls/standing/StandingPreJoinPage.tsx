@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle } from 'lucide-react';
 import { standingApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useActiveCall } from '../ActiveCallProvider';
 import { PreJoinScreen } from '../PreJoinScreen';
 import type { JoinChoice } from '../prejoin';

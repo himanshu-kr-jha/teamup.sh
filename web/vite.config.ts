@@ -65,7 +65,7 @@ export default defineConfig({
         short_name: 'TeamUp',
         description: 'Chat, calls, meetings and tasks for your team',
         categories: ['business', 'productivity'],
-        theme_color: '#4f46e5',
+        theme_color: '#0b7665',
         background_color: '#ffffff',
         display: 'standalone',
         // No orientation: a call turned sideways should fill the screen.
@@ -98,6 +98,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // The font comes in slices of Unicode (Latin, Devanagari, Cyrillic...), about
+        // 900 KB in all. Installing the app fetches none of them: each is cached the
+        // first time a page needs it (below), so a phone on a slow line downloads the
+        // Latin slice it reads and never the Greek one it does not.
+        globIgnores: ['**/ibm-plex-sans-*.woff2'],
         // A page the server makes, never the app's shell. Google sends people
         // back to /api/calendar/google/callback and /api/auth/callback/...;
         // answered with the cached index.html, the browser never reached the
@@ -107,6 +112,15 @@ export default defineConfig({
         // own worker instead would mean reimplementing everything below.
         importScripts: ['/push-sw.js'],
         runtimeCaching: [
+          {
+            // Named by their contents, so a cached one is never out of date.
+            urlPattern: /\/assets\/ibm-plex-sans-[^/]+\.woff2$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'fonts',
+              expiration: { maxEntries: 40, maxAgeSeconds: 365 * 24 * 60 * 60 },
+            },
+          },
           {
             urlPattern: /^https:\/\/.*\/api\/(channels|messages|tasks|users|presence)/,
             // Network first, the cache only when offline. Serving the cached
@@ -148,7 +162,8 @@ export default defineConfig({
           vendor: ['react', 'react-dom', 'react-router-dom'],
           query: ['@tanstack/react-query'],
           livekit: ['livekit-client', '@livekit/components-react'],
-          ui: ['@radix-ui/react-dialog', '@radix-ui/react-dropdown-menu', '@radix-ui/react-tooltip'],
+          // The menu and tooltip pieces bring their Radix parts with them.
+          ui: ['@radix-ui/react-dialog', '@teamup/ui/dropdown-menu', '@teamup/ui/tooltip'],
         },
       },
     },

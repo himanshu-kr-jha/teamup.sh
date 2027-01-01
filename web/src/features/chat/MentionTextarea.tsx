@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { Textarea } from '@/shared/components/ui/textarea';
+import { Textarea } from '@teamup/ui/textarea';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { insertMention, mentionQuery, suggestPeople, type Mentionable } from './mentions';
 import { MentionSuggestions, useMentionables } from './MentionUI';

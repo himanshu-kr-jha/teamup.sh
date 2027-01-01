@@ -124,7 +124,7 @@ export function VideoNotePlayer({
         <LoaderCircle className="pointer-events-none absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-spin text-white drop-shadow" aria-hidden="true" />
       )}
 
-      <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white backdrop-blur-sm" data-testid="video-time">
+      <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-caption font-medium tabular-nums text-white backdrop-blur-sm" data-testid="video-time">
         {clock(playing || position > 0 ? position : duration)}
       </span>
       <span className="absolute right-2 top-2 flex gap-1 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/video:opacity-100 [@media(hover:hover)]:group-focus-within/video:opacity-100">

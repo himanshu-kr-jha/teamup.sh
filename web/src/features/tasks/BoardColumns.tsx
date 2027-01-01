@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
-import { hiddenSides } from '@/shared/utils/hiddenSides';
+import { hiddenSides } from '@teamup/ui/hidden-sides';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { DropColumn } from './boardDrag';
 import { PRIORITY_DOT } from './TaskCard';
@@ -54,7 +54,7 @@ function useOverflow(el: HTMLElement | null) {
 
 function GroupMark<T extends { id: string }>({ group }: { group: BoardGroup<T> }) {
   if (group.person) {
-    return <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5 shrink-0" fallbackClassName="text-[9px]" decorative />;
+    return <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5 shrink-0" fallbackClassName="text-tiny" decorative />;
   }
   if (group.priority) return <span className={cn('h-2 w-2 shrink-0 rounded-full', PRIORITY_DOT[group.priority])} aria-hidden />;
   return null;
@@ -171,7 +171,7 @@ export function BoardColumns<T extends { id: string }>({
 export function UpdatedCount({ n, className }: { n: number; className?: string }) {
   return (
     <span
-      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 text-[11px] font-medium leading-5 tabular-nums text-amber-900 dark:bg-amber-400/15 dark:text-amber-200', className)}
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-5 tabular-nums text-amber-900 dark:bg-amber-400/15 dark:text-amber-200', className)}
       data-testid="column-updated"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />

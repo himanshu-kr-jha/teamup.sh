@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, CircleX, Copy, TriangleExclamationPoint } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { checkedAtKnown, dnsValues, isLongValue, recordLabel, stateWords, toneOf, type DnsCheck, type Tone } from './checks';
 

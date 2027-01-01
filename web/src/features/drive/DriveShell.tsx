@@ -3,14 +3,14 @@ import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-r
 import { useQueryClient } from '@tanstack/react-query';
 import { BuildingComplex, HardDrive, MessagesSquare, Search, Trash, Users, UsersRound, X } from 'lucide-react';
 import { create } from 'zustand';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { useStorageMe } from '@/features/storage/api';
 import { usageLine } from '@/features/storage/storage';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { driveApi, driveLink, refreshDrive, useSpaces } from './api';
 import { UNDO_MS } from './drive';
@@ -241,7 +241,7 @@ export function DriveShell() {
                     to={s.to}
                     aria-current={current ? 'page' : undefined}
                     className={cn(
-                      'flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 py-1.5 text-left text-[13px] font-medium leading-tight transition-colors',
+                      'flex min-h-11 min-w-0 items-center gap-2 rounded-md border px-3 py-1.5 text-left text-small font-medium leading-tight transition-colors',
                       'sm:min-h-10 sm:flex-1 sm:justify-center sm:border-0 sm:text-center sm:text-sm lg:flex-none lg:justify-start lg:py-2 lg:text-left',
                       current
                         ? 'border-primary bg-primary text-primary-foreground'

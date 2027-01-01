@@ -13,7 +13,7 @@ import { FormatBar, FormattedTextarea, useFormatting } from '@/shared/richText/c
 import { WordChips, useWordSuggestions } from '@/shared/wordSuggestions/useWordSuggestions';
 import { learnFrom } from '@/shared/wordSuggestions/store';
 import { canShare, copyFormatted, shareText } from '@/shared/richText/share';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { NotifyMenu } from './NotifyMenu';
 import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
@@ -23,20 +23,20 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { typingText, useTypingAnnouncer, useTypingIn } from './typing';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { callsApi, channelsApi, filesApi } from '@/shared/api/client';
 import { useUpload, type UploadedFile } from '@/features/files/useUpload';
-import { useToast, useToastStore } from '@/shared/hooks/useToast';
+import { useToast, useToastStore } from '@teamup/ui/use-toast';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
 import { ImageGallery } from '@/features/files/ImageGallery';
@@ -1548,7 +1548,7 @@ export function ChatPage() {
                               // person is around, which is the thing you want to
                               // know before starting to type.
                               <span className="relative -my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-tiny text-foreground" />
                                 <PresenceDot
                                   status={statusOf(channel.counterpartId)}
                                   note={personOf(channel.counterpartId)?.note}
@@ -1557,7 +1557,7 @@ export function ChatPage() {
                               </span>
                             ) : channel.type === 'self' ? (
                               <span className="-my-1 flex shrink-0">
-                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-[10px] text-foreground" />
+                                <PersonAvatar userId={channel.counterpartId} name={channel.name} className="h-6 w-6" fallbackClassName="text-tiny text-foreground" />
                               </span>
                             ) : channel.type === 'feed' ? (
                               <Bot className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
@@ -2579,7 +2579,7 @@ export function MessageBubble({
             <p className="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
               {bot ? bot.name : message.userName}
               {bot && (
-                <span className="rounded border border-border px-1 text-[0.65rem] font-semibold uppercase tracking-wide">
+                <span className="rounded border border-border px-1 text-tiny font-semibold uppercase tracking-wide">
                   Bot
                 </span>
               )}
@@ -2731,7 +2731,7 @@ export function MessageBubble({
             {!cardShown && (
               <span
                 className={cn(
-                  'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-[0.7rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
+                  'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-caption text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100',
                   isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
                   (message.pending || (isOwn && !deleted)) && 'opacity-100'
                 )}
@@ -3361,7 +3361,7 @@ function TypingLine({ names }: { names: string[] }) {
   const text = typingText(names);
   return (
     <div
-      className="pointer-events-none absolute bottom-0.5 left-[4.25rem] right-4 flex h-3.5 items-center gap-1.5 text-[11px] leading-[14px] text-muted-foreground"
+      className="pointer-events-none absolute bottom-0.5 left-[4.25rem] right-4 flex h-3.5 items-center gap-1.5 text-caption leading-[14px] text-muted-foreground"
       aria-live="polite"
       data-testid="typing-indicator"
     >

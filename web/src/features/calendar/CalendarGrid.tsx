@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { Repeat } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { cn, formatTime } from '@/shared/utils/cn';
 import {
   meetingMissed,
@@ -64,7 +64,7 @@ function Overrun({ segment }: { segment: Segment }) {
       style={{ top }}
       className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end border-t border-dashed border-current bg-[repeating-linear-gradient(135deg,transparent,transparent_4px,hsl(var(--primary)/0.28)_4px,hsl(var(--primary)/0.28)_8px)] px-1 pb-0.5"
     >
-      {tall && <span className="truncate text-[10px] font-semibold uppercase tracking-wide">Extended</span>}
+      {tall && <span className="truncate text-tiny font-semibold uppercase tracking-wide">Extended</span>}
     </span>
   );
 }
@@ -149,7 +149,7 @@ export function CalendarGrid({
               style={{ gridTemplateColumns: columns }}
               data-testid="due-row"
             >
-              <div className="py-1.5 pr-1.5 text-right text-[11px] text-muted-foreground">All day</div>
+              <div className="py-1.5 pr-1.5 text-right text-caption text-muted-foreground">All day</div>
               {days.map((day, i) => (
                 <ul key={dayLabelKey(day)} className="max-h-24 min-w-0 space-y-0.5 overflow-y-auto border-l border-border p-0.5">
                   {marksByDay[i].map((mark) => (
@@ -180,7 +180,7 @@ export function CalendarGrid({
             hour === 0 ? null : (
               <span
                 key={hour}
-                className="absolute right-1.5 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground"
+                className="absolute right-1.5 -translate-y-1/2 text-caption tabular-nums text-muted-foreground"
                 style={{ top: hour * HOUR_HEIGHT }}
               >
                 {format(new Date(2000, 0, 1, hour), 'h a')}
@@ -326,7 +326,7 @@ function OpenSlot({ segment, onSelect }: { segment: Segment; onSelect: (item: Ca
       onClick={() => onSelect(item)}
       aria-label={`${itemLabel(item)}, ${rangeText(item)}`}
       style={positionStyle(segment.startMinute, segment.endMinute)}
-      className="absolute inset-x-0.5 flex flex-col justify-start overflow-hidden rounded border border-dashed border-emerald-500/70 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgb(16_185_129/0.12)_6px,rgb(16_185_129/0.12)_12px)] px-1 py-0.5 text-left text-[11px] leading-tight text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300"
+      className="absolute inset-x-0.5 flex flex-col justify-start overflow-hidden rounded border border-dashed border-emerald-500/70 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgb(16_185_129/0.12)_6px,rgb(16_185_129/0.12)_12px)] px-1 py-0.5 text-left text-caption leading-tight text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300"
     >
       <span className="block w-full truncate font-medium">{itemLabel(item)}</span>
     </button>
@@ -369,7 +369,7 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
       data-invite-state={inviteState}
       style={{ ...positionStyle(segment.startMinute, segment.endMinute), left: `calc(${left}% + 1px)`, width: `calc(${width}% - 4px)` }}
       className={cn(
-        'absolute z-[1] flex flex-col justify-start overflow-hidden rounded border-l-2 px-1 py-0.5 text-left text-[11px] leading-tight shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'absolute z-[1] flex flex-col justify-start overflow-hidden rounded border-l-2 px-1 py-0.5 text-left text-caption leading-tight shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         EVENT_STYLE[kind],
         finished && 'opacity-70',
         inviteState === 'declined' && 'opacity-60'
@@ -407,7 +407,7 @@ function AllDayChip({ item, onSelect }: { item: CalendarItem; onSelect: (item: C
       data-invite-state={inviteState}
       data-testid="all-day-event"
       className={cn(
-        'flex w-full min-w-0 items-center gap-1 rounded border-l-2 px-1 py-0.5 text-left text-[11px] leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'flex w-full min-w-0 items-center gap-1 rounded border-l-2 px-1 py-0.5 text-left text-caption leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         tentative ? EVENT_STYLE.tentative : EVENT_STYLE.busy,
         inviteState === 'declined' && 'opacity-60'
       )}
@@ -432,7 +432,7 @@ function Overflow({ chip, onPile }: { chip: OverflowChip; onPile: (segments: Seg
         left: `calc(${chip.column * width}% + 1px)`,
         width: `calc(${width}% - 2px)`,
       }}
-      className="absolute z-[1] flex items-start justify-center overflow-hidden rounded border border-border bg-muted px-0.5 py-0.5 text-[11px] font-medium hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="absolute z-[1] flex items-start justify-center overflow-hidden rounded border border-border bg-muted px-0.5 py-0.5 text-caption font-medium hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       +{chip.segments.length}
     </button>

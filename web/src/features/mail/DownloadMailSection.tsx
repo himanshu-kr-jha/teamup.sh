@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Download, LoaderCircle, Trash2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { exportApi, exportBusy, exportProblem, exportStateLine, exportStateTitle, foldersToSend, MAIL_EXPORT_KEYS, type MailExport } from './exportMail';

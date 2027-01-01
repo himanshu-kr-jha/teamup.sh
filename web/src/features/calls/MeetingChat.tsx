@@ -33,10 +33,10 @@ import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { putBlob } from '@/features/files/useUpload';
 import { assertContentMatches, contentRefusal } from '@/features/files/contentCheck';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import {
@@ -288,7 +288,7 @@ export function MeetingChatButton() {
       <MessageSquareText className="h-5 w-5" aria-hidden="true" />
       {unread > 0 && !open && (
         <span
-          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground"
+          className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold leading-none text-primary-foreground"
           data-testid="meeting-chat-unread"
           aria-hidden="true"
         >
@@ -305,7 +305,7 @@ export function UnreadChatMark() {
   if (!unread) return null;
   return (
     <span
-      className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground"
+      className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold leading-none text-primary-foreground"
       aria-label={`${unread} new in the chat`}
       data-testid="meeting-chat-unread-compact"
     >
@@ -842,7 +842,7 @@ function ChatBubble({
         <time
           dateTime={m.createdAt}
           title={formatDate(m.createdAt)}
-          className={cn('mt-0.5 block text-right text-[10px] leading-none tabular-nums', mine ? 'text-primary-foreground/75' : 'text-muted-foreground')}
+          className={cn('mt-0.5 block text-right text-tiny leading-none tabular-nums', mine ? 'text-primary-foreground/75' : 'text-muted-foreground')}
         >
           {formatTime(m.createdAt)}
         </time>

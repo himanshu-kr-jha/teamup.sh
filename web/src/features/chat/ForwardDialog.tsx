@@ -8,12 +8,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { channelsApi, messagesApi } from '@/shared/api/client';
 import { ConversationPicker, MAX_FORWARD_TARGETS, toggleTarget } from './ConversationPicker';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { compareInstants } from '@/shared/utils/instants';
 import { plainText } from '@/shared/richText/format';

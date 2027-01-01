@@ -2,7 +2,7 @@ import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } f
 import { Link } from 'react-router-dom';
 import { Download, File as FileIcon, FileText, Film, Folder, FolderInput, ImageIcon, EllipsisVertical, EighthNotes, Pencil, RotateCcw, Send, Trash, UserPlus, Users } from 'lucide-react';
 import { format, isThisYear, isToday, parseISO } from 'date-fns';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { formatBytes } from '@/features/storage/storage';
 import { cn } from '@/shared/utils/cn';
 import type { Crumb, DriveItem } from './api';

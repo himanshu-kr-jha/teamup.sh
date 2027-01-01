@@ -5,11 +5,11 @@ import { ChevronDown, ChevronRight, HardDrive, Paperclip, RotateCcwClock, Upload
 import { tasksApi, filesApi, orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { previewText } from '@/shared/richText/format';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useWebSocket } from '@/features/websocket/WSProvider';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { ShowMoreButton, useShowMore } from '@/shared/components/ShowMore';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { AttachmentChip } from '@/features/files/AttachmentChip';
@@ -194,7 +194,7 @@ function ConversationTab({ value, label, count }: { value: Tab; label: string; c
       className="-mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:border-primary data-[state=active]:text-foreground"
     >
       <span>{label}</span>
-      <span className="rounded-full bg-muted px-1.5 py-px text-[11px] font-medium tabular-nums text-muted-foreground" aria-label={`(${count})`}>
+      <span className="rounded-full bg-muted px-1.5 py-px text-caption font-medium tabular-nums text-muted-foreground" aria-label={`(${count})`}>
         {count}
       </span>
     </TabsPrimitive.Trigger>

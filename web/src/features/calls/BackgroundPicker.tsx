@@ -9,8 +9,8 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dropdown-menu';
+import { useToast } from '@teamup/ui/use-toast';
 import { PERMS, can } from '@/shared/permissions';
 import { useAuthStore } from '@/shared/store/authStore';
 import { cn } from '@/shared/utils/cn';
@@ -328,7 +328,7 @@ export function BackgroundPicker({ variant = 'call' }: { variant?: 'call' | 'pre
             </div>
           </>
         )}
-        <p className="px-1 pt-2 text-[11px] leading-snug text-muted-foreground">
+        <p className="px-1 pt-2 text-caption leading-snug text-muted-foreground">
           Done on this device, before your video is sent. Others see the result.
         </p>
       </DropdownMenuContent>
@@ -434,7 +434,7 @@ function EffectsPreview({ track }: { track: LocalVideoTrack }) {
         className="absolute inset-0 h-full w-full object-cover opacity-0 data-[shown=true]:opacity-100"
       />
       {busy && (
-        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-caption font-medium text-white backdrop-blur">
           <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden="true" />
           Getting it ready…
         </span>
@@ -529,7 +529,7 @@ function Tile({
           </span>
         )}
       </span>
-      <span className="truncate px-0.5 text-center text-[11px] leading-tight text-foreground">{label}</span>
+      <span className="truncate px-0.5 text-center text-caption leading-tight text-foreground">{label}</span>
     </DropdownMenuItem>
   );
 }

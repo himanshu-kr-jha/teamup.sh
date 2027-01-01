@@ -7,8 +7,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { FieldErrorsProvider, useFieldErrors } from './FieldErrors';
 
 /** Thrown from onSubmit to keep the dialog open without an error: nothing was attempted. */

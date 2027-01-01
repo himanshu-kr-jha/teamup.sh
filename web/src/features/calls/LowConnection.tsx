@@ -12,9 +12,9 @@ import {
   type TrackPublication,
 } from 'livekit-client';
 import { AudioLines } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenuCheckboxItem } from '@/shared/components/ui/dropdown-menu';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenuCheckboxItem } from '@teamup/ui/dropdown-menu';
+import { useToast } from '@teamup/ui/use-toast';
 import { tabStorage } from './handProofStore';
 import {
   STILL_WEAK_TEXT,
@@ -537,7 +537,7 @@ export function TileNote({ text, reason, compact }: { text: string; reason: Paus
       </span>
       <span
         aria-hidden="true"
-        className="mt-1 hidden max-w-[90%] truncate rounded-full bg-black/55 px-2 py-0.5 text-center text-[11px] font-medium text-white/90 ring-1 ring-white/10 [@container(min-height:8rem)]:block"
+        className="mt-1 hidden max-w-[90%] truncate rounded-full bg-black/55 px-2 py-0.5 text-center text-caption font-medium text-white/90 ring-1 ring-white/10 [@container(min-height:8rem)]:block"
       >
         {text}
       </span>

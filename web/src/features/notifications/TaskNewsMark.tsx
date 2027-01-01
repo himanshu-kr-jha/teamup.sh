@@ -25,7 +25,7 @@ export function TaskNewsMark({ taskId, className }: { taskId: string; className?
   return (
     <span
       className={cn(
-        'relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-amber-100 px-1.5 text-[11px] font-medium leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200',
+        'relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200',
         className
       )}
       data-testid="task-news"

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { scrumsApi } from '@/shared/api/client';
 import { isClientError } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import type { ScrumOrder } from '@/shared/types/dashboard';
 
 const SAVING = ['scrumOrder', 'save'] as const;

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
-import { Button } from '@/shared/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import type { BoardFilter, Chip } from './boardState';
@@ -129,7 +129,7 @@ export function FilterMenu({
           {!compact && 'Filter'}
           {count > 0 &&
             (compact ? (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground" aria-hidden>
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-tiny font-semibold text-primary-foreground" aria-hidden>
                 {count}
               </span>
             ) : (

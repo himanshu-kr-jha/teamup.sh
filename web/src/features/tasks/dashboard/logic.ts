@@ -161,4 +161,4 @@ export function completedCaption(scope: DashboardScope, lastScrumAt: string | nu
   return `Done counts work since the last scrum on ${formatDate(lastScrumAt)}. In Progress includes In Review.`;
 }
 
-export { hiddenSides } from '@/shared/utils/hiddenSides';
+export { hiddenSides } from '@teamup/ui/hidden-sides';

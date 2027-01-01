@@ -3,10 +3,10 @@ import type { AxiosError } from 'axios';
 import { Link, useLocation } from 'react-router-dom';
 import { CircleExclamationPoint, LoaderCircle, MailCheck } from 'lucide-react';
 import { BrandMark } from '@/features/branding/BrandMark';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@teamup/ui/card';
 import { authApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 

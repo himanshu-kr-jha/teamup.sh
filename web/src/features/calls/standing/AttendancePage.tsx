@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, Download, RotateCcwClock, Video } from 'lucide-react';
-import { Badge } from '@/shared/components/ui/badge';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Badge } from '@teamup/ui/badge';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { SearchSelect, useTeamOptions } from '@/shared/components/SearchSelect';
 import { fieldWorkApi, standingApi } from '@/shared/api/client';
-import { Switch } from '@/shared/components/ui/switch';
+import { Switch } from '@teamup/ui/switch';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
 import {

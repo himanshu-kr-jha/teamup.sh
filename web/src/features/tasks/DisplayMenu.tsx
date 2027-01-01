@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Check, SlidersHorizontal } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
-import { Button } from '@/shared/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Button } from '@teamup/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { CARD_FIELDS, GROUP_WORDS, SORT_WORDS, sameDisplay, type BoardDisplay, type CardField, type GroupBy, type SortBy } from './boardState';

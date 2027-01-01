@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { tasksApi } from '@/shared/api/client';
 import type { TaskSummary } from '@/shared/types/dashboard';
 import { cn, formatDate } from '@/shared/utils/cn';
@@ -118,7 +118,7 @@ export function ContributionTab() {
                           update({ person: row.userId });
                         }}
                       >
-                        <PersonAvatar userId={row.userId} name={row.name} className="h-6 w-6 shrink-0" fallbackClassName="text-[10px]" decorative />
+                        <PersonAvatar userId={row.userId} name={row.name} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
                         <span className="truncate" title={row.name}>
                           {row.name}
                         </span>

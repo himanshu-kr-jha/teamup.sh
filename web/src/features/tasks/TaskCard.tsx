@@ -2,8 +2,8 @@ import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, EllipsisVertical, Lock } from 'lucide-react';
 import { previewText } from '@/shared/richText/format';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { QuickLookMenuItem } from './detail/QuickLook';
 import { cn } from '@/shared/utils/cn';
 import { NEWS_EDGE, TaskNewsMark, useHasNews } from '@/features/notifications/TaskNewsMark';
@@ -185,7 +185,7 @@ export function TaskCard({
           userId={task.assigneeId}
           name={task.assigneeName}
           className={compact ? 'h-5 w-5' : 'h-6 w-6'}
-          fallbackClassName={cn('text-[9px]', own.length > 0 && 'text-foreground')}
+          fallbackClassName={cn('text-tiny', own.length > 0 && 'text-foreground')}
           decorative
         />
         <span className="sr-only">Assigned to {task.assigneeName}</span>
@@ -223,7 +223,7 @@ export function TaskCard({
           <span className="sr-only">You cannot change this task</span>
         </span>
       )}
-      {type && <span className="shrink-0 rounded border border-border px-1 text-[11px] capitalize leading-4">{type}</span>}
+      {type && <span className="shrink-0 rounded border border-border px-1 text-caption capitalize leading-4">{type}</span>}
       {how.length > 0 && (
         <span id={howId} className="min-w-0 truncate" data-testid="task-mine">
           {how.map((m) => MINE_WORDS[m]).join(', ')}
@@ -290,9 +290,9 @@ export function TaskCard({
         <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5" data-testid="task-footer">
           <span className="flex min-w-0 max-w-full items-center gap-1">
             {has('labels') &&
-              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-[11px]" />)}
+              shown.map((label) => <LabelBadge key={label.name} name={label.name} color={label.color} className="min-w-[3rem] max-w-[7.5rem] px-1.5 text-caption" />)}
             {has('labels') && more > 0 && (
-              <span className="shrink-0 text-[11px] text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
+              <span className="shrink-0 text-caption text-muted-foreground" title={task.labels.slice(2).map((l) => l.name).join(', ')}>
                 +{more}
               </span>
             )}

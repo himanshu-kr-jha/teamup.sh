@@ -13,7 +13,10 @@ FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d943
 RUN npm install -g pnpm@9.15.9
 
 WORKDIR /src/web
-COPY web/package.json web/pnpm-lock.yaml ./
+# The workspace file and each package's manifest, so the install layer stays
+# cached until a dependency changes (web/packages/ui is the shared library).
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+COPY web/packages/ui/package.json ./packages/ui/
 # Fixes to dependencies, applied as they are installed (package.json, patchedDependencies).
 COPY web/patches ./patches
 RUN pnpm install --frozen-lockfile

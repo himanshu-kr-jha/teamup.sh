@@ -1,13 +1,13 @@
 import { useEffect, useState, type SVGProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, Check, CircleCheck, Copy, ExternalLink, LoaderCircle, RefreshCw, Unplug } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { integrationsApi, type CodeConnection } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 
 /**
@@ -112,7 +112,7 @@ export function BitbucketMark({ small }: { small?: boolean } = {}) {
     <span
       className={cn(
         'flex shrink-0 items-center justify-center rounded bg-[#2684FF] font-bold text-white',
-        small ? 'h-3.5 w-3.5 text-[8px]' : 'h-5 w-5 text-[11px]'
+        small ? 'h-3.5 w-3.5 text-tiny' : 'h-5 w-5 text-caption'
       )}
       aria-hidden="true"
     >

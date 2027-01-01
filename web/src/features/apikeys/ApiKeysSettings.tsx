@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TriangleExclamationPoint, KeyRound, Plus } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { limitProblem } from '@/shared/utils/nameLimit';
 import { cn } from '@/shared/utils/cn';
 import { apiKeysApi, type ApiKey, type KeyScope } from './api';

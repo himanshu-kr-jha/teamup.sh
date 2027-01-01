@@ -5,15 +5,15 @@ import { Archive, Check, FolderGit2, KeyRound, ListChecks, Pencil, Plus } from '
 import { Link } from 'react-router-dom';
 import { AccessLogCard, MyProjectAccess, PendingAccessRequests, ProjectAccessDialog } from './ProjectAccess';
 import { BitbucketMark, GithubMark } from './IntegrationsTab';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Card, CardContent } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
+import { Card, CardContent } from '@teamup/ui/card';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { projectsApi, integrationsApi, type Project } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 
 /** A key suggested from a name: Photon is PHO, Beta backend is BB. */

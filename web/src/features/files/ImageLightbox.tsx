@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, ImageOff, LoaderCircle, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
@@ -9,7 +9,7 @@ import { useRiskyDownload } from './RiskyDownload';
 import { VirusUnscanned } from './VirusUnscanned';
 import { galleryPosition, positionLabel, swipeStep, toFetch, type GalleryImage } from './gallery';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 
 export type { GalleryImage };
 

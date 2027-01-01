@@ -1,6 +1,6 @@
 import { Bell, BellOff, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { usePushSubscription } from './usePushSubscription';
 
 /**

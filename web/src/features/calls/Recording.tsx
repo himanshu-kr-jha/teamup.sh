@@ -11,7 +11,7 @@ import { RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { Download, LoaderCircle, Play, Trash, Video } from 'lucide-react';
 import { callsApi, type CallRecording, type CallRecordingNow, type RecordingSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -19,9 +19,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@teamup/ui/tooltip';
+import { useToast } from '@teamup/ui/use-toast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
@@ -337,7 +337,7 @@ export function RecMarkView({ overlay = false }: { overlay?: boolean }) {
       data-testid="rec-mark"
       title="This call is being recorded"
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-[10px] font-bold leading-none tracking-wide text-white',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-tiny font-bold leading-none tracking-wide text-white',
         overlay && 'pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 shadow-md'
       )}
     >

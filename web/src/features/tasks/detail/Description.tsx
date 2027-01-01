@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Pencil } from 'lucide-react';
 import { RichText, MarkdownPreview, MARKDOWN_HINT } from '@/shared/richText/RichText';
-import { Textarea } from '@/shared/components/ui/textarea';
+import { Textarea } from '@teamup/ui/textarea';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { foldDescription } from './descriptionFold';
 import { AddLink } from './parts';

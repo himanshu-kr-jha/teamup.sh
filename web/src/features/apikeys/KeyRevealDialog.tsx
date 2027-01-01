@@ -7,10 +7,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
+import { useToast } from '@teamup/ui/use-toast';
 import { claudeCodeSnippet, curlSnippet, cursorSnippet, genericSnippet, mcpUrl } from './keys';
 
 function CopyButton({ text, label }: { text: string; label: string }) {
