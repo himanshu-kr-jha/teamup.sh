@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -103,4 +104,27 @@ func (s *Service) sessionsEnded(userID string) {
 	for _, fn := range s.sessionsEndedHooks {
 		fn(userID)
 	}
+}
+
+// The account's own counter (mail stage 9). A person may type either of two
+// addresses at sign-in, their work address or their personal email, and
+// counting a wrong password under both strings would let a guesser learn
+// that the two belong together (one would be refused for too many tries
+// only because of guesses at the other). So the address typed keeps its own
+// count, as an unknown address does, and the account has a second count, by
+// its id, which no address shares.
+func accountCounter(userID uuid.UUID) string { return "account:" + userID.String() }
+
+// tooManyAccountFailures says whether the account has had too many wrong
+// passwords, whichever of its addresses was typed.
+func (s *Service) tooManyAccountFailures(ctx context.Context, userID uuid.UUID) bool {
+	return s.tooManyFailures(ctx, accountCounter(userID))
+}
+
+func (s *Service) recordAccountFailure(ctx context.Context, userID uuid.UUID) {
+	s.recordFailure(ctx, accountCounter(userID))
+}
+
+func (s *Service) clearAccountFailures(ctx context.Context, userID uuid.UUID) {
+	s.clearFailures(ctx, accountCounter(userID))
 }

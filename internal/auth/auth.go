@@ -25,6 +25,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/oauth2"
 
+	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/observability"
 	"github.com/teamup/teamup/internal/websocket"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -828,12 +829,27 @@ func GetAndClearPKCECookie(w http.ResponseWriter, r *http.Request) (string, erro
 
 // userColumns is shared by the by-id and by-email loads. Roles come from the
 // RBAC join table; without them every permission check downstream sees an
-// empty role list.
-const userColumns = `
+// empty role list. The sign-in address is the work address of somebody with
+// a mailbox of their own while mailboxes are on (mail stage 9), else the
+// email; and somebody may change their recovery email when they sign in
+// with a work address, when their email is on TeamUp Mail (which turning
+// mailboxes on asks them to change), or when they are the owner of an
+// organization with a proved mail domain.
+var userColumns = `
 	SELECT u.id, u.org_id, u.email, u.name, COALESCE(u.avatar_url, ''), u.job_title,
 	       COALESCE(u.password_hash, ''), COALESCE(u.is_active, true),
 	       COALESCE(u.must_change_password, false), u.tour_completed_at, u.whats_new_seen,
-	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}') AS roles
+	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}') AS roles,
+	       COALESCE(` + mail.WorkAddressSQL("u.id") + `, u.email) AS sign_in,
+	       (` + mail.WorkAddressSQL("u.id") + ` IS NOT NULL
+	        OR (BOOL_OR(r.name = 'owner') AND EXISTS (
+	            SELECT 1 FROM mail_domains md
+	            WHERE md.org_id = u.org_id AND md.verified_at IS NOT NULL AND md.removed_at IS NULL))
+	        OR EXISTS (
+	            SELECT 1 FROM mail_domains md
+	            WHERE md.org_id = u.org_id AND md.verified_at IS NOT NULL AND md.removed_at IS NULL
+	              AND md.name = LOWER(split_part(u.email, '@', 2)))
+	        OR EXISTS (SELECT 1 FROM mail_addresses ma WHERE ma.address = LOWER(u.email) AND ma.released_at IS NULL)) AS recovery_editable
 	FROM users u
 	LEFT JOIN user_roles ur ON ur.user_id = u.id
 	LEFT JOIN roles r ON r.id = ur.role_id
@@ -842,14 +858,17 @@ const userColumns = `
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
+	var editable *bool
 	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.AvatarURL, &u.JobTitle,
-		&u.PasswordHash, &u.IsActive, &u.MustChangePassword, &u.TourCompletedAt, &u.WhatsNewSeen, &u.Roles)
+		&u.PasswordHash, &u.IsActive, &u.MustChangePassword, &u.TourCompletedAt, &u.WhatsNewSeen, &u.Roles,
+		&u.SignInEmail, &editable)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
 		}
 		return nil, err
 	}
+	u.RecoveryEditable = editable != nil && *editable
 	return &u, nil
 }
 
@@ -1060,15 +1079,15 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, currentP
 	}
 	// The same counter as signing in, keyed on the same account, so a stolen
 	// session cannot guess the password here without the limit sign-in has.
-	if s.tooManyFailures(ctx, user.Email) {
+	if s.tooManyAccountFailures(ctx, user.ID) {
 		return apperrors.New(apperrors.CodeRateLimited,
 			"too many wrong passwords for this account; try again in 15 minutes")
 	}
 	if err := s.VerifyPassword(user, currentPassword); err != nil {
-		s.recordFailure(ctx, user.Email)
+		s.recordAccountFailure(ctx, user.ID)
 		return apperrors.New(apperrors.CodeUnauthorized, "your current password is not correct")
 	}
-	s.clearFailures(ctx, user.Email)
+	s.clearAccountFailures(ctx, user.ID)
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {

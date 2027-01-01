@@ -1,6 +1,7 @@
 # Mail stage 6: the test contract
 
-Status: tests not yet written.
+Status: tests written and the code built to them (24 December 2026); the Go tests and the e2e spec run on CI.
+Beside the contract's names, `TestOutOfOfficeDaysAreThePersonsDays` (internal/mailbox) checks the reply's days are the person's days.
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "6. Mail and the rest of TeamUp (stage 6)", criteria MI-1 to MI-11.
 
@@ -35,7 +36,7 @@ MI-5 approves leave through `leave.Service.Decide`, then delivers mail from an o
 
 - The task's description starts "From mail: <subject>, sent by <name> <address> on <date>".
 - The task page's line for a person who cannot open the mailbox: "From a mail you cannot open".
-- The chat card is a message with `kind` `mail_card` and `{"from", "subject", "date", "excerpt"}`; the excerpt is cut at a word boundary with "..." when longer than 300 characters.
+- The chat card is a message with `kind` `mail_card` whose `content` is the JSON `{"from", "subject", "date", "excerpt"}`; the excerpt is cut at a word boundary with "..." when longer than 300 characters, so it is at most 303.
 - The leave-made reply: subject "Away until <last day>", body "I am on leave until <last day>. I will reply when I am back.", the day written as "Friday 26 December".
 - Routes as the spec gives them; `GET /api/mail/me/out-of-office` answers `{"on", "source", "startsOn", "endsOn", "subject", "body"}`.
 

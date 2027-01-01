@@ -191,13 +191,16 @@ func (s *Service) seriesLink(ctx context.Context, token string) (*guestLinkRow, 
 }
 
 // seriesOccurrenceFor is the occurrence a series-wide email is about: the next
-// one still in its time, else the last.
+// one still in its time; else, for a series cancelled from now on, the first
+// one that was to come; else the last.
 func (s *Service) seriesOccurrenceFor(ctx context.Context, seriesID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := s.db.QueryRow(ctx, `
 		SELECT id FROM calls WHERE series_id = $1
 		ORDER BY (status <> 'cancelled' AND scheduled_end > $2) DESC,
 		         CASE WHEN status <> 'cancelled' AND scheduled_end > $2 THEN scheduled_start END ASC NULLS LAST,
+		         (scheduled_end > $2) DESC,
+		         CASE WHEN scheduled_end > $2 THEN scheduled_start END ASC NULLS LAST,
 		         scheduled_start DESC
 		LIMIT 1`, seriesID, s.clock()).Scan(&id)
 	if err != nil {
@@ -223,8 +226,15 @@ func (s *Service) GuestsSeriesChanged(ctx context.Context, orgID, seriesID uuid.
 }
 
 // GuestsSeriesSplit invites a series' guests to the series that carries it on,
-// and sends them the old one ending.
+// with its guest list hidden or shown as it was, and sends them the old one
+// ending.
 func (s *Service) GuestsSeriesSplit(ctx context.Context, orgID, from, to uuid.UUID) {
+	if _, err := s.db.Exec(ctx, `
+		UPDATE meeting_series SET hide_guest_list = (SELECT hide_guest_list FROM meeting_series WHERE id = $1)
+		WHERE id = $2`, from, to); err != nil {
+		s.logger.Warn().Err(err).Msg("could not carry a series' guest list choice on")
+		return
+	}
 	if _, err := s.db.Exec(ctx, `
 		INSERT INTO meeting_series_guest_invites (series_id, email, time_zone, invited_by, created_at)
 		SELECT $2, email, time_zone, invited_by, created_at FROM meeting_series_guest_invites WHERE series_id = $1

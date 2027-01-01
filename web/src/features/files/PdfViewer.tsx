@@ -6,12 +6,16 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@/shared/hooks/useToast';
 import { downloadAttachment } from './download';
 import { useFileLinks } from './fileLinks';
+import type { ScanMark } from './risky';
+import { VirusUnscanned } from './VirusUnscanned';
 
 export interface ViewedPdf {
   objectKey: string;
   filename: string;
   /** The copy it was picked from, when it has not been sent yet: read from here, not from storage. */
   local?: File;
+  /** What the virus scanner said of it, when the place knows. */
+  scan?: ScanMark;
 }
 
 /**
@@ -178,6 +182,8 @@ export function PdfViewer({ file, onClose }: { file: ViewedPdf | null; onClose: 
           <X className="h-4 w-4" />
         </Button>
       </div>
+
+      <VirusUnscanned scan={file.scan} onDark className="px-3 pb-2" />
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto px-4 pb-6" data-testid="pdf-pages">
         {failed ? (

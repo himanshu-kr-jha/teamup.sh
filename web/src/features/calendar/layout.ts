@@ -1,5 +1,6 @@
 import { addDays, addMinutes, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { formatTime } from '@/shared/utils/cn';
+import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
 import type { Repeat } from './recurrence';
 
 /**
@@ -9,7 +10,7 @@ import type { Repeat } from './recurrence';
  */
 
 export type CalendarKind = 'busy' | 'focus' | 'open' | 'entry';
-export type CalendarSource = 'block' | 'meeting' | 'call' | 'standing' | 'google';
+export type CalendarSource = 'block' | 'meeting' | 'call' | 'standing' | 'google' | 'mail';
 
 /**
  * One thing on somebody's calendar. Without authority over that person the server
@@ -44,6 +45,33 @@ export interface CalendarItem {
   repeats?: string;
   repeat?: Repeat;
   timeZone?: string;
+  /** On an event made from an invitation by mail: the invitation, and where it stands for this person. */
+  inviteId?: string;
+  inviteState?: string;
+  /** Where an invitation by mail says it is, and who sent it. */
+  location?: string;
+  organizer?: string;
+  /** An event of whole days (an invitation by mail): it goes in the all-day row, never as a 24-hour block. */
+  allDay?: boolean;
+}
+
+const HALF_DAY = 12 * 60 * 60 * 1000;
+
+/**
+ * Whether an event of whole days is on a day: it covers most of it. Its days
+ * start at midnight on its person's clock, so in another zone it overlaps the
+ * day before or after by a few hours, which does not make it that day's too.
+ */
+export function allDayCovers(item: Pick<CalendarItem, 'startsAt' | 'endsAt'>, day: Date): boolean {
+  const from = startOfDay(day).getTime();
+  const to = addDays(startOfDay(day), 1).getTime();
+  const overlap = Math.min(to, new Date(item.endsAt).getTime()) - Math.max(from, new Date(item.startsAt).getTime());
+  return overlap >= HALF_DAY;
+}
+
+/** The events of whole days on one day. */
+export function allDayOn<T extends Pick<CalendarItem, 'startsAt' | 'endsAt' | 'allDay'>>(items: T[], day: Date): T[] {
+  return items.filter((item) => item.allDay && allDayCovers(item, day));
 }
 
 export type CalendarView = 'month' | 'week' | 'day';
@@ -93,12 +121,14 @@ export function shiftDays(anchor: Date, view: CalendarView, direction: number): 
  * block over several days shows on each of them. Open time is left out, as it
  * is a background in the other views and not something that happens.
  */
-export function itemsOnDay<T extends Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt'>>(items: T[], day: Date): T[] {
+export function itemsOnDay<T extends Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt' | 'allDay'>>(items: T[], day: Date): T[] {
   const from = startOfDay(day).getTime();
   const to = addDays(startOfDay(day), 1).getTime();
   return items
     .filter((item) => item.kind !== 'open')
-    .filter((item) => new Date(item.startsAt).getTime() < to && new Date(item.endsAt).getTime() > from)
+    .filter((item) =>
+      item.allDay ? allDayCovers(item, day) : new Date(item.startsAt).getTime() < to && new Date(item.endsAt).getTime() > from
+    )
     .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 }
 
@@ -134,6 +164,8 @@ export function segmentsForDay(items: CalendarItem[], day: Date): Segment[] {
   const dayEnd = addDays(startOfDay(day), 1).getTime();
   const segments: Segment[] = [];
   items.forEach((item, index) => {
+    // Whole days have a row of their own above the hours.
+    if (item.allDay) return;
     const start = new Date(item.startsAt);
     const end = new Date(item.endsAt);
     const instant = start.getTime() === end.getTime();
@@ -343,7 +375,7 @@ const RANK: Record<Availability, number> = { free: 0, open: 1, focus: 2, busy: 3
 
 export interface AvailabilityPerson {
   userId: string;
-  items: Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt'>[];
+  items: Pick<CalendarItem, 'kind' | 'startsAt' | 'endsAt' | 'inviteState'>[];
 }
 
 type Slot = Pick<CalendarItem, 'startsAt' | 'endsAt'>;
@@ -354,6 +386,8 @@ export function availabilityAt(items: AvailabilityPerson['items'], start: Date, 
   for (const item of items) {
     if (ignore && item.kind === 'busy' && sameInstant(item.startsAt, ignore.startsAt) && sameInstant(item.endsAt, ignore.endsAt)) continue;
     if (!hasOverlap(start, end, new Date(item.startsAt), new Date(item.endsAt))) continue;
+    // An invitation by mail takes the time only once it is accepted.
+    if (!countsAsBusy(normalizeInviteState(item.inviteState))) continue;
     // The server tells nobody else what an entry is; it is busy time.
     const kind = item.kind === 'entry' ? 'busy' : item.kind;
     if (RANK[kind] > RANK[answer]) answer = kind;

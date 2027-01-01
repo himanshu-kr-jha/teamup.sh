@@ -1226,8 +1226,9 @@ func TestRolePermissionsMigrationTranslatesOldNames(t *testing.T) {
 	}
 	// Every migration runs, so the admin also has what later ones gave it
 	// (0050: attendance.review and attendance.view; 0051: notes.read_own;
-	// 0060: leave.approve; 0069: storage.manage; 0079: api_keys.manage).
-	if got := perms("admin"); got != "api_keys.manage,attendance.review,attendance.view,calls.record,channels.all,leave.approve,meetings.all,members.manage,notes.read_all,notes.read_own,notes.settings,org.settings,roles.manage,storage.manage,tasks.all,teams.manage" {
+	// 0060: leave.approve; 0069: storage.manage; 0079: api_keys.manage;
+	// 0087: mail.manage).
+	if got := perms("admin"); got != "api_keys.manage,attendance.review,attendance.view,calls.record,channels.all,leave.approve,mail.manage,meetings.all,members.manage,notes.read_all,notes.read_own,notes.settings,org.settings,roles.manage,storage.manage,tasks.all,teams.manage" {
 		t.Errorf("admin: %s", got)
 	}
 	if got := perms("member"); got != "" {
@@ -1428,6 +1429,90 @@ func TestCallNamesMigrationClearsOnlyConversationNames(t *testing.T) {
 	if got := titles()["f4"]; got != "<none>" {
 		t.Errorf("up again from there: %q", got)
 	}
+}
+
+// Migration 0102 (mail stage 11) keeps what the virus scanner said: the
+// sources a block can come from, the marks a stored file can carry, and the
+// reason infected for an import's problem. A block names nobody and nothing.
+// Going back drops it all, and the problems listed as infected with it.
+func TestVirusScanningMigrationIsReversible(t *testing.T) {
+	const version = 102
+	f := newMigrateFixture(t)
+	f.mustRun("up")
+	f.downTo(version)
+	conn := f.conn()
+	ctx := context.Background()
+	if _, err := conn.Exec(ctx, `
+		WITH o AS (INSERT INTO organizations (id, name, subdomain) VALUES ('00000000-0000-0000-0000-0000000000a1', 'Virus', 'virus') RETURNING id),
+		m AS (INSERT INTO mailboxes (org_id, kind, name) SELECT id, 'shared', 'Sales' FROM o RETURNING id, org_id),
+		i AS (INSERT INTO mail_imports (id, org_id, mailbox_id, source) SELECT '00000000-0000-0000-0000-0000000000a2', org_id, id, 'imap' FROM m RETURNING id)
+		INSERT INTO mail_import_problems (import_id, reason, folder, signature) SELECT id, 'infected', 'INBOX', 'Win.Test.EICAR_HDB-1' FROM i;
+		INSERT INTO virus_blocks (org_id, source, signature) VALUES ('00000000-0000-0000-0000-0000000000a1', 'drive', 'Win.Test.EICAR_HDB-1');
+		INSERT INTO virus_blocks (org_id, source) VALUES ('00000000-0000-0000-0000-0000000000a1', 'mail_in');
+		INSERT INTO virus_scanner_state (answering) VALUES (true);
+	`); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	refused := func(what, sql string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql); err == nil {
+			t.Errorf("%s is refused", what)
+		}
+	}
+	refused("a source not in the list", `INSERT INTO virus_blocks (source, signature) VALUES ('email', 'x')`)
+	refused("a second scanner state", `INSERT INTO virus_scanner_state (id) VALUES (false)`)
+	refused("an import problem of no known reason", `INSERT INTO mail_import_problems (import_id, reason, folder) VALUES ('00000000-0000-0000-0000-0000000000a2', 'sick', 'INBOX')`)
+	var infected int
+	if err := conn.QueryRow(ctx, `SELECT infected FROM mail_imports WHERE id = '00000000-0000-0000-0000-0000000000a2'`).Scan(&infected); err != nil || infected != 0 {
+		t.Errorf("an import counts no infected message to start with: %d %v", infected, err)
+	}
+	var columns []string
+	rows, err := conn.Query(ctx, `SELECT column_name FROM information_schema.columns WHERE table_name = 'virus_blocks' ORDER BY ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, c)
+	}
+	rows.Close()
+	if got := strings.Join(columns, ","); got != "id,org_id,source,signature,created_at" {
+		t.Errorf("a block is a count, naming nobody and nothing: %s", got)
+	}
+	for _, table := range []string{"attachments", "drive_items", "call_message_files"} {
+		var def string
+		if err := conn.QueryRow(ctx, `
+			SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
+			JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+			WHERE c.conrelid = $1::regclass AND c.contype = 'c' AND a.attname = 'scan'`, table).Scan(&def); err != nil {
+			t.Errorf("%s.scan has a check: %v", table, err)
+			continue
+		}
+		for _, mark := range []string{"clean", "too_large", "off"} {
+			if !strings.Contains(def, "'"+mark+"'") {
+				t.Errorf("%s.scan may be %s: %s", table, mark, def)
+			}
+		}
+	}
+
+	f.downTo(version - 1)
+	var problems, tables, scanColumns int
+	if err := conn.QueryRow(ctx, `
+		SELECT (SELECT COUNT(*) FROM mail_import_problems),
+		       (SELECT COUNT(*) FROM information_schema.tables WHERE table_name IN ('virus_blocks', 'virus_scanner_state')),
+		       (SELECT COUNT(*) FROM information_schema.columns WHERE column_name = 'scan'
+		            AND table_name IN ('attachments', 'drive_items', 'call_message_files'))`).Scan(&problems, &tables, &scanColumns); err != nil {
+		t.Fatal(err)
+	}
+	if problems != 0 || tables != 0 || scanColumns != 0 {
+		t.Errorf("going back drops the infected problem, the tables and the marks: %d %d %d", problems, tables, scanColumns)
+	}
+	refused("an infected problem after going back", `INSERT INTO mail_import_problems (import_id, reason, folder) VALUES ('00000000-0000-0000-0000-0000000000a2', 'infected', 'INBOX')`)
+	f.mustRun("up")
+	f.assertAt(versionsOnDisk(t)[len(versionsOnDisk(t))-1])
 }
 
 // Every command closes what it opened. The database driver held a connection

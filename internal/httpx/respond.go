@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
@@ -26,6 +27,7 @@ const StatusClientClosedRequest = 499
 // replaced by fallback so internal detail - constraint names, driver text -
 // never reaches the caller.
 func Error(c *gin.Context, err error, fallback string) {
+	err = appendOnly(err)
 	// The caller went away (a search box cancelling words since replaced), and
 	// the work stopped with its context: not a server failure, so not a 500 in
 	// the error rate. Nobody reads the answer.
@@ -57,7 +59,32 @@ func Error(c *gin.Context, err error, fallback string) {
 			body["filename"] = v
 		}
 	}
+	// A virus found, or a scanner that does not answer, is said in place
+	// too, on the file it names when it names one.
+	if code := apperrors.GetCode(err); code == apperrors.CodeInfected || code == apperrors.CodeScannerUnavailable {
+		body["code"] = code
+		for _, k := range []string{"filename", "signature"} {
+			if v, ok := apperrors.GetDetails(err)[k]; ok {
+				body[k] = v
+			}
+		}
+	}
 	c.JSON(status, body)
+}
+
+// SentenceAppendOnly answers a change the database refused because it would
+// change or delete the record of somebody reading another person's mail
+// (migration 0093): deleting an organization or a person that has such rows.
+const SentenceAppendOnly = "This holds a permanent record of reading somebody's mail, which cannot be changed or deleted. Ask the server's operator."
+
+// appendOnly turns the database's refusal to change or delete a mail access
+// audit row into a conflict with a sentence, rather than a server error.
+func appendOnly(err error) error {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && strings.Contains(pg.Message, "mail access audit rows cannot be changed or deleted") {
+		return apperrors.New(apperrors.CodeConflict, SentenceAppendOnly)
+	}
+	return err
 }
 
 // Bind reads the request's JSON body into req, and answers 400 itself when it

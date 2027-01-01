@@ -29,6 +29,7 @@ import (
 
 	"github.com/teamup/teamup/internal/files"
 	"github.com/teamup/teamup/internal/httpx"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -43,9 +44,11 @@ type MeetingFileStore interface {
 	PresignMeetingFileUpload(ctx context.Context, key string, size int64, contentType string) (url string, headers map[string]string, expiresAt time.Time, err error)
 	// StoredSize is how large what is at key really is; an error if nothing is.
 	StoredSize(ctx context.Context, key string) (int64, error)
-	// VerifyContent refuses, with apperrors.CodeFileMismatch, a file shown in
-	// place that is not what its name says.
-	VerifyContent(ctx context.Context, key, name string, size int64, outcome string) error
+	// CheckStored checks a copy of the staging key under a key nobody was
+	// given a URL for, and answers that key and its scan mark. A refused file
+	// (files.Refused) is the caller's to throw away; while the scanner does
+	// not answer the staging bytes stay for a retry.
+	CheckStored(ctx context.Context, f files.Stored) (files.Checked, error)
 	// PresignMeetingFileRead is a link to read key for expiry, shown in place
 	// when inline and safe to, and otherwise downloaded under filename.
 	PresignMeetingFileRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
@@ -93,6 +96,9 @@ type ChatFile struct {
 	Filename    string    `json:"filename,omitempty"`
 	ContentType string    `json:"contentType,omitempty"`
 	SizeBytes   int64     `json:"sizeBytes,omitempty"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// absent for a file from before stage 11.
+	Scan *string `json:"scan,omitempty"`
 	// Removed is a file its sender took away. It keeps its place in its
 	// message as {id, removed: true}, with nothing else.
 	Removed bool `json:"removed,omitempty"`
@@ -283,7 +289,7 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 		want = append(want, id)
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT id, object_key, filename, content_type FROM call_message_files
+		SELECT id, object_key, filename, content_type, scan FROM call_message_files
 		WHERE id = ANY($1) AND call_id = $2 AND org_id = $3 AND message_id IS NULL
 		  AND (uploaded_by_user = $4 OR uploaded_by_guest = $5)
 	`, want, call.ID, call.OrgID, from.userID, from.guestID)
@@ -293,7 +299,7 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 	found := map[uuid.UUID]pendingFile{}
 	for rows.Next() {
 		var f pendingFile
-		if err := rows.Scan(&f.ID, &f.key, &f.Filename, &f.ContentType); err != nil {
+		if err := rows.Scan(&f.ID, &f.key, &f.Filename, &f.ContentType, &f.Scan); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("find files to send: %w", err)
 		}
@@ -321,15 +327,44 @@ func (s *Service) claimChatFiles(ctx context.Context, call *CallModel, from chat
 			s.discardChatFile(ctx, f.ID, f.key)
 			return nil, tooLarge(f.Filename, size, limit)
 		}
-		// Shown in place only if it really is what its name says; one that is
-		// not is thrown away, since nobody may ever open it.
-		if err := s.meetingFiles.VerifyContent(ctx, f.key, f.Filename, size, "sent"); err != nil {
-			if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+		// Shown in place only if it really is what its name says, and never
+		// carrying a virus; one refused is thrown away, since nobody may ever
+		// open it. One the scanner could not look at waits for the next send.
+		f.SizeBytes = size
+		// Checked already, by a send that did not go through: its row holds
+		// the checked copy, which no browser can write to.
+		if f.Scan != nil {
+			out = append(out, f)
+			continue
+		}
+		checked, err := s.meetingFiles.CheckStored(ctx, files.Stored{
+			OrgID: call.OrgID, Key: f.key, Name: f.Filename, Size: size, Outcome: "sent", Source: virusscan.SourceMeeting,
+		})
+		if err != nil {
+			if files.Refused(err) {
 				s.discardChatFile(ctx, f.ID, f.key)
 			}
 			return nil, err
 		}
-		f.SizeBytes = size
+		// The row holds the checked copy from now on, and the staging bytes,
+		// which the browser could still write to, go.
+		if checked.Key != f.key {
+			tag, err := s.db.Exec(ctx, `UPDATE call_message_files SET object_key = $2, scan = $3 WHERE id = $1 AND message_id IS NULL`,
+				f.ID, checked.Key, checked.Mark)
+			if err != nil {
+				s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), checked.Key)
+				return nil, fmt.Errorf("keep a checked meeting file: %w", err)
+			}
+			if tag.RowsAffected() != 1 {
+				// Sent from another tab meanwhile, or thrown away: this copy
+				// is nobody's.
+				s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), checked.Key)
+				return nil, errUnknownChatFile
+			}
+			s.meetingFiles.RemoveStored(context.WithoutCancel(ctx), f.key)
+		}
+		f.key = checked.Key
+		f.Scan = checked.Mark
 		out = append(out, f)
 	}
 	return out, nil
@@ -346,9 +381,9 @@ func attachChatFiles(ctx context.Context, tx pgx.Tx, messageID uuid.UUID, fs []p
 			}
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE call_message_files SET message_id = $2, position = $3, size_bytes = $4
+			UPDATE call_message_files SET message_id = $2, position = $3, size_bytes = $4, scan = $5
 			WHERE id = $1 AND message_id IS NULL
-		`, f.ID, messageID, i, f.SizeBytes)
+		`, f.ID, messageID, i, f.SizeBytes, f.Scan)
 		if err != nil {
 			return fmt.Errorf("attach a file to its message: %w", err)
 		}
@@ -371,7 +406,7 @@ func (s *Service) discardChatFile(ctx context.Context, id uuid.UUID, key string)
 // filesOf is the files of a call's messages, by message, in the order sent.
 func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID][]ChatFile, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT message_id, id, filename, content_type, size_bytes, removed_at IS NOT NULL FROM call_message_files
+		SELECT message_id, id, filename, content_type, size_bytes, scan, removed_at IS NOT NULL FROM call_message_files
 		WHERE call_id = $1 AND message_id IS NOT NULL
 		ORDER BY message_id, position
 	`, callID)
@@ -383,7 +418,7 @@ func (s *Service) filesOf(ctx context.Context, callID uuid.UUID) (map[uuid.UUID]
 	for rows.Next() {
 		var msg uuid.UUID
 		var f ChatFile
-		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes, &f.Removed); err != nil {
+		if err := rows.Scan(&msg, &f.ID, &f.Filename, &f.ContentType, &f.SizeBytes, &f.Scan, &f.Removed); err != nil {
 			return nil, fmt.Errorf("read meeting files: %w", err)
 		}
 		if f.Removed {

@@ -257,7 +257,7 @@ func TestLiveQ36ALinkFetchedBeforeTheRemovalStopsWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	link, err := svc.GenerateDownloadURL(ctx, org.ID.String(), bob.String(), up.ObjectKey, "report.pdf", false)
+	link, err := svc.GenerateDownloadURL(ctx, org.ID.String(), bob.String(), att.ObjectKey, "report.pdf", false)
 	if err != nil {
 		t.Fatalf("Bob's link: %v", err)
 	}
@@ -270,7 +270,7 @@ func TestLiveQ36ALinkFetchedBeforeTheRemovalStopsWorking(t *testing.T) {
 	if code := getStatus(t, link); code != http.StatusNotFound {
 		t.Errorf("Q-36: the link Bob fetched before answers 404 from storage after: %d", code)
 	}
-	if _, err := core.StatObject(ctx, svc.bucketName, up.ObjectKey, minio.StatObjectOptions{}); err == nil {
+	if _, err := core.StatObject(ctx, svc.bucketName, att.ObjectKey, minio.StatObjectOptions{}); err == nil {
 		t.Errorf("Q-34: the object is gone from the bucket")
 	}
 }

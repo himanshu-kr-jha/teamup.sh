@@ -41,7 +41,7 @@ func (s *Service) FilesSentToSelf(ctx context.Context, orgID, userID uuid.UUID, 
 	}
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT id, filename, content_type, size_bytes, object_key FROM attachments
+			SELECT id, filename, content_type, size_bytes, object_key, scan FROM attachments
 			WHERE id = ANY($1) AND org_id = $2 AND uploaded_by = $3 AND category = 'chat'
 			  AND message_id IS NOT NULL AND drive_item_id IS NULL
 			  AND removed_at IS NULL AND deleted_at IS NULL
@@ -54,11 +54,14 @@ func (s *Service) FilesSentToSelf(ctx context.Context, orgID, userID uuid.UUID, 
 			id                     uuid.UUID
 			name, contentType, key string
 			size                   int64
+			// scan is what the virus scanner said of the chat file, kept on
+			// the Drive file that is the same object.
+			scan *string
 		}
 		var todo []sent
 		for rows.Next() {
 			var f sent
-			if err := rows.Scan(&f.id, &f.name, &f.contentType, &f.size, &f.key); err != nil {
+			if err := rows.Scan(&f.id, &f.name, &f.contentType, &f.size, &f.key, &f.scan); err != nil {
 				rows.Close()
 				return fmt.Errorf("drive: files sent to yourself: %w", err)
 			}
@@ -84,9 +87,9 @@ func (s *Service) FilesSentToSelf(ctx context.Context, orgID, userID uuid.UUID, 
 			id := uuid.New()
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO drive_items (id, org_id, space_kind, space_user_id, parent_id, kind, name,
-				                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-				VALUES ($1, $2, 'personal', $3, $4, 'file', $5, $3, $6, $7, $8, $3, $3)`,
-				id, orgID, userID, folder, name, f.key, truncate(f.contentType, 128), f.size); err != nil {
+				                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+				VALUES ($1, $2, 'personal', $3, $4, 'file', $5, $3, $6, $7, $8, $3, $3, $9)`,
+				id, orgID, userID, folder, name, f.key, truncate(f.contentType, 128), f.size, f.scan); err != nil {
 				return fmt.Errorf("drive: record a file sent to yourself: %w", err)
 			}
 			if _, err := tx.Exec(ctx, `UPDATE attachments SET drive_item_id = $2 WHERE id = $1`, f.id, id); err != nil {

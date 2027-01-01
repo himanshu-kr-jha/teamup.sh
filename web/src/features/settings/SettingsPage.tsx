@@ -2,7 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { LeaveBalances } from '@/features/leave/LeavePage';
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { User, Bell, Shield, Palette, LoaderCircle, Save, Monitor, HardDrive, KeyRound } from 'lucide-react';
+import { User, Bell, Shield, Palette, LoaderCircle, Save, Monitor, HardDrive, Mail, KeyRound } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
@@ -24,9 +24,14 @@ import { applyTheme } from '@/shared/theme';
 import { formatRelativeTime } from '@/shared/utils/cn';
 import { ProfilePicture } from './ProfilePicture';
 import { ConnectedAccounts } from './ConnectedAccounts';
+import { SignInFields } from './SignInFields';
 import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
+import { useMailMe } from '@/features/mail/api';
+import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
+import { ImportCard } from '@/features/mail/ImportCard';
+import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
 import { TourAgain } from '@/features/tour/TourAgain';
 import { InstallCard } from '@/features/install/InstallApp';
 import { Switch } from '@/shared/components/ui/switch';
@@ -44,12 +49,18 @@ export function SettingsPage() {
   // A key's expiry warning links straight to API keys.
   const [params] = useSearchParams();
   const askedFor = params.get('tab');
-  const asked = askedFor === 'appearance' || askedFor === 'storage' || askedFor === 'api-keys' ? askedFor : null;
+  const asked =
+    askedFor === 'appearance' || askedFor === 'storage' || askedFor === 'mail' || askedFor === 'api-keys' ? askedFor : null;
   const [activeTab, setActiveTab] = useState(() => asked ?? 'profile');
   // Followed from the cheat sheet or a banner while already here, too.
   useEffect(() => {
     if (asked) setActiveTab(asked);
   }, [asked, params]);
+  // Mail shows only for somebody with a mailbox; a server without TeamUp Mail answers 404.
+  const mailMe = useMailMe();
+  const mail = mailMe.data?.on ? mailMe.data : null;
+  // Asked for Mail without a mailbox: Profile, once that is known.
+  const shownTab = activeTab === 'mail' && !mail && !mailMe.isPending ? 'profile' : activeTab;
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [jobTitle, setJobTitle] = useState(user?.jobTitle || '');
@@ -68,7 +79,7 @@ export function SettingsPage() {
   }, [user?.jobTitle]);
 
   // The save used to PATCH a path that carried the API prefix twice, against a
-  // route that does not exist, and swallow the 404 into the console — so it
+  // route that does not exist, and swallow the 404 into the console, so it
   // always looked like it worked. Address the signed-in user by id.
   const handleSave = async () => {
     if (!user?.id) return;
@@ -99,14 +110,16 @@ export function SettingsPage() {
       </div>
 
       <FieldErrorsProvider api={fields.api}>
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 overflow-auto">
+      <Tabs value={shownTab} onValueChange={setActiveTab} className="flex-1 overflow-auto">
         <div className="border-b border-border px-4 py-3 md:px-6">
-        <ScrollTabsList value={activeTab} aria-label="Settings sections">
+        {/* Mounted again once Mail is known, so a link to it scrolls its tab into view. */}
+        <ScrollTabsList key={mail ? 'with-mail' : 'without-mail'} value={shownTab} aria-label="Settings sections">
           <TabsTrigger value="profile"><User className="mr-2 h-4 w-4" />Profile</TabsTrigger>
           <TabsTrigger value="notifications"><Bell className="mr-2 h-4 w-4" />Notifications</TabsTrigger>
           <TabsTrigger value="security"><Shield className="mr-2 h-4 w-4" />Security</TabsTrigger>
           <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>
           <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>
+          {mail && <TabsTrigger value="mail"><Mail className="mr-2 h-4 w-4" />Mail</TabsTrigger>}
           <TabsTrigger value="api-keys"><KeyRound className="mr-2 h-4 w-4" />API keys</TabsTrigger>
         </ScrollTabsList>
         </div>
@@ -132,13 +145,12 @@ export function SettingsPage() {
                   onChange={(e) => setJobTitle(e.target.value)}
                 />
               </FormField>
-              <div className="space-y-2">
-                <Label htmlFor="profileEmail">Email</Label>
-                <Input id="profileEmail" value={user?.email || ''} disabled />
-                <p className="text-xs text-muted-foreground">
-                  Your email comes from your sign-in account and cannot be changed here.
-                </p>
-              </div>
+              <SignInFields
+                email={user?.email || ''}
+                signInEmail={user?.signInEmail}
+                recoveryEditable={user?.recoveryEditable}
+                isOwner={!!user?.roles?.includes('owner')}
+              />
             </CardContent>
           </Card>
 
@@ -164,6 +176,7 @@ export function SettingsPage() {
 
         <TabsContent value="notifications" className="p-4 md:p-6 space-y-6 max-w-2xl">
           <PushSettings />
+          <MailNotifySettings />
         </TabsContent>
 
         <TabsContent value="security" className="p-4 md:p-6 space-y-6 max-w-2xl">
@@ -186,6 +199,13 @@ export function SettingsPage() {
         <TabsContent value="storage" className="p-4 md:p-6 space-y-6 max-w-2xl">
           <StorageCard />
         </TabsContent>
+
+        {mail && (
+          <TabsContent value="mail" className="p-4 md:p-6 space-y-6 max-w-2xl">
+            <MailSettingsCard me={mail} />
+            <ImportCard me={mail} />
+          </TabsContent>
+        )}
 
         <TabsContent value="api-keys" className="p-4 md:p-6 space-y-6 max-w-2xl">
           <ApiKeysSettings />

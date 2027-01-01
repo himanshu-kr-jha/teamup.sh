@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { usePresence } from '@/features/presence/usePresence';
 import { AvailabilityButton } from '@/features/presence/AvailabilityPicker';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/shared/components/ui/dropdown-menu';
 import { UserAvatar } from '@/shared/components/UserAvatar';
@@ -13,6 +14,7 @@ import { applyTheme, useIsDark } from '@/shared/theme';
 import { useOrganizationAccess } from './useOrganizationAccess';
 import { useLeaveRequestCount } from '@/features/leave/LeavePage';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
+import { useHasMailbox } from '@/features/mail/readApi';
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -21,6 +23,7 @@ export function Header() {
   const { allowed: mayAdminister } = useOrganizationAccess();
   // Whoever decides somebody's leave has their requests a click away.
   const { data: requests } = useLeaveRequestCount();
+  const hasMailbox = useHasMailbox();
   const isDark = useIsDark();
   const showShortcuts = useShortcutPanels((s) => s.setHelp);
 
@@ -35,7 +38,8 @@ export function Header() {
       <div className="flex min-w-0 flex-1 items-center gap-4">
         {/* Below a large screen there is no sidebar to carry the name, and with
             the menu button gone this corner was simply empty. */}
-        <Link to="/chat" className="flex shrink-0 items-center lg:hidden" aria-label="Home">
+        {/* It gives up width before the controls do: a long name is cut short rather than running under them. */}
+        <Link to="/chat" className="flex min-w-0 shrink items-center lg:hidden" aria-label="Home">
           <BrandMark size="sm" />
         </Link>
         <SearchBox />
@@ -72,7 +76,9 @@ export function Header() {
           <DropdownMenuContent align="end" className="w-56">
             <div className="p-2 border-b border-border">
               <p className="font-medium">{user?.name}</p>
-              <p className="text-sm text-muted-foreground truncate">{user?.email}</p>
+              <p className="text-sm text-muted-foreground">
+                <EmailAddress value={user?.signInEmail || user?.email || ''} />
+              </p>
             </div>
             <DropdownMenuSeparator />
             {/* These did nothing at all before. They are also the only way to
@@ -91,6 +97,12 @@ export function Header() {
                     {requests.pending}
                   </span>
                 )}
+              </DropdownMenuItem>
+            )}
+            {/* With a mailbox, Mail takes Settings' place along the bottom of a phone. */}
+            {hasMailbox && (
+              <DropdownMenuItem className="lg:hidden" onSelect={() => navigate('/settings')}>
+                Settings
               </DropdownMenuItem>
             )}
             {mayAdminister && (

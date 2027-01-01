@@ -3,11 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { filesApi, type MultipartUpload, type PartUpload } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
+import { finishWhileScannerDown } from './scannerRetry';
 import { assertContentMatches, contentRefusal } from './contentCheck';
 import { humanSize } from './size';
 
 /** Why an upload was refused where it was tried: storage is full, or the file is not what its name says. */
-export type RefusalKind = 'quota' | 'mismatch';
+export type RefusalKind = 'quota' | 'mismatch' | 'virus';
 
 export interface UploadedFile {
   /** The attachment row's id — what binds the file to a message when sent. */
@@ -183,7 +184,7 @@ export function useUpload(category: string, refId: string) {
         refuse(full, 'quota');
         refreshStorage(queryClient);
       } else if (fake) {
-        refuse(fake.message, 'mismatch');
+        refuse(fake.message, fake.kind);
       } else {
         setError(apiErrorMessage(err, 'Could not upload that file.'));
       }
@@ -259,18 +260,23 @@ async function uploadInOnePut(
     onProgress(percent(loaded, file.size))
   );
 
-  const { data: recorded } = await filesApi.record({
-    category,
-    refId,
-    objectKey: presigned.objectKey,
-    filename: file.name,
-    contentType,
-    size: file.size,
-  });
+  // Finishing scans the file for viruses; while the scanner does not answer,
+  // the same record is asked for again rather than the file sent again.
+  const { data: recorded } = await finishWhileScannerDown(() =>
+    filesApi.record({
+      category,
+      refId,
+      objectKey: presigned.objectKey,
+      filename: file.name,
+      contentType,
+      size: file.size,
+    })
+  );
 
   return {
     id: recorded.id,
-    objectKey: presigned.objectKey,
+    // What was recorded: a checked copy, not the key the bytes went up to.
+    objectKey: recorded.objectKey,
     filename: file.name,
     contentType,
     // What storage says is there, not what we claimed on the way in.
@@ -292,7 +298,7 @@ async function uploadInParts(
 
   await sendMissingParts(file, upload, onProgress);
 
-  const { data: recorded } = await filesApi.completeMultipart(upload.id);
+  const { data: recorded } = await finishWhileScannerDown(() => filesApi.completeMultipart(upload.id));
   forgetUpload(category, refId, file);
 
   return {

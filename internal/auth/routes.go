@@ -44,6 +44,9 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/password/forgot", h.ForgotPassword)
 	rg.POST("/password/reset/check", h.CheckPasswordReset)
 	rg.POST("/password/reset", h.ResetPassword)
+	// The link that makes a new recovery email, opened on any device (mail stage 9).
+	rg.POST("/recovery-email/confirm", h.ConfirmRecoveryEmail)
+	rg.POST("/recovery-email/cancel", h.CancelRecoveryEmail)
 
 	// Protected routes (require auth)
 	protected := rg.Group("/")
@@ -52,6 +55,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 		protected.GET("/me", h.GetCurrentUser)
 		protected.GET("/sessions", h.ListSessions)
 		protected.POST("/password", h.ChangePassword)
+		protected.POST("/recovery-email", h.ChangeRecoveryEmail)
 		protected.POST("/tour", h.SetTour)
 		protected.POST("/whats-new", h.SetWhatsNew)
 		protected.DELETE("/sessions/:sessionId", h.RevokeSession)
@@ -73,7 +77,7 @@ func (h *Handler) LoginWithPassword(c *gin.Context) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many wrong passwords for this account; try again in 15 minutes"})
 		return
 	}
-	user, err := h.service.GetUserByEmail(ctx, req.Email)
+	user, instead, err := h.service.findSignIn(ctx, req.Email)
 	if err != nil {
 		// As long as a wrong password takes, so the answer's timing does not
 		// say whether there is an account at this address.
@@ -83,15 +87,35 @@ func (h *Handler) LoginWithPassword(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
+	// Wrong passwords count against the account, by its id, as well as
+	// against the address typed, so moving between its two addresses does
+	// not double the guesses. A locked account answers as a wrong password
+	// does, in the same time and without counting, so the lock says nothing
+	// about which addresses belong together (mail stage 9).
+	if h.service.tooManyAccountFailures(ctx, user.ID) {
+		spendCompareTime(req.Password)
+		h.logger.Info().Str("user_id", user.ID.String()).Msg("sign-in refused: too many wrong passwords for this account")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
+		return
+	}
 
 	// Verify password
 	if err := h.service.VerifyPassword(user, req.Password); err != nil {
 		h.service.recordFailure(ctx, req.Email)
+		h.service.recordAccountFailure(ctx, user.ID)
 		h.logger.Info().Str("user_id", user.ID.String()).Msg("sign-in refused: wrong password")
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
 		return
 	}
+	// The right password at an address they no longer sign in with: they
+	// are told which, and only now, so it says nothing to a guesser.
+	if instead != "" {
+		h.logger.Info().Str("user_id", user.ID.String()).Msg("sign-in refused: they sign in with their work address")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": SentenceSignInWith(instead), "signInWith": instead})
+		return
+	}
 	h.service.clearFailures(ctx, req.Email)
+	h.service.clearAccountFailures(ctx, user.ID)
 
 	// Generate token pair
 	sessionID := uuid.New().String()
@@ -343,6 +367,12 @@ type User struct {
 	// WhatsNewSeen is the newest "What's new" entry they have seen; nil
 	// until they have seen one.
 	WhatsNewSeen *string `json:"whatsNewSeen"`
+	// SignInEmail is the address they sign in with: their work address
+	// while they have a mailbox of their own (mail stage 9), Email
+	// otherwise. Email then stays their personal, recovery, email.
+	SignInEmail string `json:"signInEmail"`
+	// RecoveryEditable says whether they may change their recovery email.
+	RecoveryEditable bool `json:"recoveryEditable"`
 }
 
 // ForgotPassword asks for a reset link. The answer is the same whether or not

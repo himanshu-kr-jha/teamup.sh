@@ -39,6 +39,11 @@ import (
 // now is when a message is dated. A variable so a test can fix it.
 var now = time.Now
 
+// Compose is the whole message from an address as it goes over SMTP, for a
+// sender other than this package's own (TeamUp Mail hands it to the engine
+// as a member's message).
+func Compose(from string, msg Message) string { return compose(from, msg) }
+
 // compose builds the whole message, headers and body, with CRLF line endings.
 // It does not escape a line that is a lone full stop: the SMTP client's data
 // writer does that on the way out (net/textproto's DotWriter).

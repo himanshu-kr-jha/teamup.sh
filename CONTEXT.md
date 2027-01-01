@@ -57,6 +57,14 @@ _Avoid_: admin access, impersonation.
 **Leaver's mailbox**:
 A deactivated person's mailbox, which forwards for 30 days, keeps receiving or stops receiving, as the administrator chose, and stays readable by a receiver.
 
+**Sign-in address**:
+The address a person signs in with: their mailbox's main address while their organization has mailboxes on and they have a mailbox of their own, their personal email otherwise.
+_Avoid_: login, username.
+
+**Personal email** (also **recovery email**):
+The email a person's account was made with, outside TeamUp Mail, where their welcome and password reset links go even when they sign in with a work address.
+_Avoid_: private email, backup email.
+
 **Joining by domain**:
 The admin's setting, Off or Admin approval, for whether somebody signing in with an address on a verified domain may join the organization.
 

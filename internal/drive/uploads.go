@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/files"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -176,10 +177,26 @@ func (s *Service) removeBytes(ctx context.Context, key string) {
 // the caller must still be able to edit the folder, the stored size must be
 // the declared one, and it must fit their storage, checked under a lock on
 // them. A name already taken in the folder is numbered.
+//
+// Completing the same upload again, after an answer that was lost or at the
+// same moment as another request, answers the item the first made: the item
+// takes the upload's id, so only one is ever written, charged once.
 func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*Item, error) {
 	if err := s.requireActive(ctx, orgID, userID); err != nil {
 		return nil, err
 	}
+	it, err := s.completeUpload(ctx, orgID, userID, id)
+	if err != nil {
+		var done bool
+		if qerr := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drive_items WHERE id = $1 AND org_id = $2 AND created_by = $3)`,
+			id, orgID, userID).Scan(&done); qerr == nil && done {
+			return s.itemFor(ctx, orgID, userID, id)
+		}
+	}
+	return it, err
+}
+
+func (s *Service) completeUpload(ctx context.Context, orgID, userID, id uuid.UUID) (*Item, error) {
 	p, err := s.loadPending(ctx, orgID, userID, id)
 	if err != nil {
 		return nil, err
@@ -196,6 +213,12 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		if err != nil {
 			return nil, err
 		}
+		// Assembled, its parts are one object: a retry of this completion
+		// (the scanner not answering) finds it as a single upload's.
+		if _, err := s.db.Exec(ctx, `UPDATE drive_uploads SET multipart_id = NULL WHERE id = $1`, p.ID); err != nil {
+			return nil, fmt.Errorf("drive: note an assembled upload: %w", err)
+		}
+		p.MultipartID = nil
 	} else {
 		size, err = s.store.StoredSize(ctx, p.ObjectKey)
 		if err != nil {
@@ -207,10 +230,15 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		s.throwAway(ctx, p)
 		return nil, apperrors.New(apperrors.CodeBadRequest, "That upload is not the size it said it would be.")
 	}
-	// A file shown in place has to really be what its name says; one that is
-	// not goes, bytes and all. A check that could not be made is left to retry.
-	if err := s.store.VerifyContent(ctx, p.ObjectKey, p.Name, size, "added"); err != nil {
-		if apperrors.IsCode(err, apperrors.CodeFileMismatch) {
+	// What is recorded is a checked copy under a key the browser never had a
+	// URL for: it really is what its name says, and carries no virus. One
+	// refused goes, bytes and all. A check that could not be made (the
+	// scanner not answering) is left to retry, the staging bytes kept.
+	checked, err := s.store.CheckStored(ctx, files.Stored{
+		OrgID: orgID, Key: p.ObjectKey, Name: p.Name, Size: size, Outcome: "added", Source: virusscan.SourceDrive,
+	})
+	if err != nil {
+		if files.Refused(err) {
 			s.throwAway(ctx, p)
 		}
 		return nil, err
@@ -232,10 +260,10 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
-			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			p.ID, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, name,
-			userID, p.ObjectKey, p.ContentType, size); err != nil {
+			userID, checked.Key, p.ContentType, size, checked.Mark); err != nil {
 			return fmt.Errorf("drive: record file: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM drive_uploads WHERE id = $1`, p.ID); err != nil {
@@ -244,13 +272,16 @@ func (s *Service) CompleteUpload(ctx context.Context, orgID, userID, id uuid.UUI
 		return nil
 	})
 	if err != nil {
-		// Refused (the quota, or the folder gone meanwhile): nobody could ever
-		// reach these bytes, so they go.
+		// Nobody can reach the checked copy without its item. Refused (the
+		// quota, or the folder gone meanwhile): the staging bytes go too.
+		s.removeBytes(ctx, checked.Key)
 		if apperrors.HTTPStatus(err) < 500 {
 			s.throwAway(ctx, p)
 		}
 		return nil, err
 	}
+	// The staging bytes are done with: the item holds the checked copy.
+	s.removeBytes(ctx, p.ObjectKey)
 	return s.itemFor(ctx, orgID, userID, p.ID)
 }
 

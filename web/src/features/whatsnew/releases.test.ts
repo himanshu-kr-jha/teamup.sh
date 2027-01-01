@@ -20,6 +20,26 @@ describe("what's new", () => {
     expect(drive.some((c) => c.link === '/drive')).toBe(true);
   });
 
+  // Mail stage 10: bringing old mail in and taking it out.
+  it('tells people how to bring old mail in and take it out, and the administrators about the export', () => {
+    const newest = RELEASES[0].changes.filter((c) => c.area === 'mail');
+    const text = newest.map((c) => `${c.title} ${c.body}`).join(' ');
+    expect(text).toMatch(/old mail/i);
+    expect(text).toMatch(/Other folders/);
+    expect(text).toMatch(/Download my mail/);
+    expect(newest.some((c) => c.permission === 'mail.access' && /export/i.test(c.title))).toBe(true);
+  });
+
+  // TeamUp Mail reaches main as one announcement, newer than anything main said before it, so
+  // everybody who has seen main's latest is shown it once.
+  it('announces TeamUp Mail as the newest update, with every mail change in it', () => {
+    expect(LATEST).toBe('2027-01-01-mail');
+    expect(RELEASES[0].title).toBe('TeamUp Mail');
+    expect(unseen('2027-01-01-chat').map((r) => r.id)).toEqual(['2027-01-01-mail']);
+    // No mail change is left in an older release, where somebody past it would never see it.
+    expect(RELEASES.slice(1).flatMap((r) => r.changes).filter((c) => c.area === 'mail')).toEqual([]);
+  });
+
   it('shows what came since somebody last looked, and only the newest to somebody who never has', () => {
     expect(unseen(LATEST)).toEqual([]);
     expect(unseen(null).map((r) => r.id)).toEqual([LATEST]);

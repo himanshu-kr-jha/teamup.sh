@@ -244,6 +244,193 @@ services:
           cpus: '1'
           memory: 1G
 
+  # TeamUp Mail's engine (.scratch/mail/spec.md; ADR 0002): Stalwart,
+  # unmodified, driven by the app over its API on the compose network. Both
+  # services are in the compose profile "mail", so a plain `docker compose up
+  # -d` (and so `make deploy`) never starts them and their memory stays free.
+  # Turn the engine on as docs/DEPLOYMENT.md, "Installing TeamUp Mail", says:
+  # COMPOSE_PROFILES=mail and TEAMUP_MAIL_ENGINE_URL=http://stalwart:8080 in
+  # .env, after the owner has approved the infrastructure it needs.
+  #
+  # stalwart-db makes the engine's own role and database, stalwart, on the
+  # same Postgres, when they are missing; a migration cannot, because it runs
+  # in a transaction. The role cannot connect to teamup.
+  stalwart-db:
+    image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
+    profiles: ["mail"]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["sh", "/stalwart-db.sh"]
+    configs:
+      - source: stalwart-db
+        target: /stalwart-db.sh
+    environment:
+      PGHOST: postgres
+      PGUSER: teamup
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      STALWART_DB_PASSWORD: ${STALWART_DB_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          pids: 32
+
+  # The engine. It reads only its data store from config.json (below); the
+  # app applies everything else through the API at start and every 10
+  # minutes (internal/mailhost, Apply). Its API and JMAP on 8080 stay on the
+  # compose network, and nginx has no route to them. teamup-engine, the
+  # account the app signs in as, is the engine's recovery administrator.
+  stalwart:
+    image: stalwartlabs/stalwart:v1.3.2@sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a
+    profiles: ["mail"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      STALWART_RECOVERY_ADMIN: teamup-engine:${STALWART_ENGINE_SECRET:-}
+      # The keys of the bucket message bodies are kept in (the Drive bucket,
+      # under mail/), read by the engine from here, never stored in its
+      # database. TeamUp tells the engine where the bucket is.
+      TEAMUP_BLOB_ACCESS_KEY: ${FILES_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}
+      TEAMUP_BLOB_SECRET_KEY: ${FILES_SECRET_KEY:-${MINIO_SECRET_KEY:-}}
+    configs:
+      - source: stalwart-config
+        target: /etc/stalwart/config.json
+    # The compose network for Postgres, the app and the bucket, mail-dns,
+    # where the engine asks unbound (below) for every DNS answer, and clamav,
+    # where it reaches the virus scanner's milter.
+    networks:
+      default:
+      mail-dns:
+      clamav:
+    volumes:
+      - stalwart-data:/var/lib/stalwart
+      # The mail host's certificate, which certbot's renewal hook copies here
+      # (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
+      - ./certs/mail:/etc/stalwart/certs:ro
+    # SMTP from other servers, submission (implicit TLS and STARTTLS) and
+    # IMAP over TLS. 143, 110, 995 and 4190 stay closed.
+    ports:
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+    depends_on:
+      stalwart-db:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      unbound:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          # The engine sizes its buffers and caches from this (spec S-16).
+          memory: 768M
+          pids: 512
+        reservations:
+          cpus: '0.25'
+          memory: 256M
+
+  # The mail engine's own recursive DNS resolver. DNS blocklists (Spamhaus,
+  # DNSWL, SenderScore) refuse questions from public resolvers such as
+  # 1.1.1.1, 8.8.8.8 or the cloud's, so through those every blocklist answers
+  # "blocked" and does nothing (found on the first real install, 27 December
+  # 2026). Unbound asks the authoritative servers itself, from this server's
+  # own address. Only the engine reaches it, on mail-dns at a fixed address,
+  # because the engine takes a resolver by address alone: TeamUp points the
+  # engine at it (TEAMUP_MAIL_ENGINE_DNS, internal/mailhost, Apply). Nothing
+  # publishes port 53.
+  unbound:
+    image: klutchell/unbound:1.26.3@sha256:327a63933b64ec218b1e5908904ea84ba49995a04fff3b867f7c17e6bc754856
+    profiles: ["mail"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    configs:
+      - source: unbound-teamup
+        target: /etc/unbound/custom.conf.d/teamup.conf
+    networks:
+      mail-dns:
+        ipv4_address: ${MAIL_DNS_IP:-10.53.53.53}
+    healthcheck:
+      test: ["CMD", "drill-hc", "@127.0.0.1", "dnssec.works"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          # The caches below, and room for the resolver itself.
+          memory: 128M
+          pids: 64
+        reservations:
+          memory: 32M
+
+  # The virus scanner (.scratch/mail/spec.md, section 11): clamd, which the
+  # app asks about every upload, and clamav-milter, which the mail engine
+  # puts in front of every message at DATA. In its own compose profile,
+  # "clamav", apart from "mail", because it scans chat and Drive on a server
+  # that never turns mail on; a plain `docker compose up -d` (and so `make
+  # deploy`) never starts it. It needs 3 GiB, the official minimum, so it
+  # waits for the server's move to t3.large (owner decision 4 of 30 December
+  # 2026); then COMPOSE_PROFILES=mail,clamav, TEAMUP_CLAMD_ADDR=clamav:3310
+  # and TEAMUP_CLAMAV_MILTER=clamav:7357 in .env.
+  #
+  # Only the app and the engine reach it, on the network clamav, and nothing
+  # is published: clamd's socket has no authentication and takes SHUTDOWN
+  # from anybody who reaches it. The network is not internal, because
+  # freshclam fetches signatures from database.clamav.net.
+  #
+  # The _base image has no signatures; the image's start script fills the
+  # volume clamav-db once, at the first start (about 110 MB), and freshclam
+  # updates it after. That start script passes --checks from FRESHCLAM_CHECKS
+  # (its default 1), which overrides Checks in freshclam.conf, so both say 4:
+  # every 6 hours (owner decision 5 of 31 December 2026).
+  clamav:
+    image: clamav/clamav:1.4.7_base@sha256:6a9f4d117ac4a9714276effa0ef72e9569c70960c3c97a290d891832f02685c7
+    profiles: ["clamav"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CLAMAV_NO_MILTERD: "false"
+      FRESHCLAM_CHECKS: "4"
+    configs:
+      - source: clamd-conf
+        target: /etc/clamav/clamd.conf
+      - source: clamav-milter-conf
+        target: /etc/clamav/clamav-milter.conf
+      - source: freshclam-conf
+        target: /etc/clamav/freshclam.conf
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks:
+      - clamav
+    healthcheck:
+      # The image's own check: clamd answers PONG on 3310. The first start
+      # downloads and loads the whole database first.
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          # "Minimum: 3 GiB": about 1.2 GiB to hold the signatures, and
+          # freshclam's test load of a new database beside them.
+          # ConcurrentDatabaseReload no keeps clamd from holding a second.
+          memory: 3G
+          pids: 256
+        reservations:
+          cpus: '0.25'
+          memory: 1536M
+
   # Applies pending migrations and exits. The server does not migrate on its
   # own, and on an empty database it exits at once, so it waits for this.
   # This is what makes `docker compose up -d` the whole upgrade.
@@ -371,6 +558,38 @@ services:
       TEAMUP_GCAL_CLIENT_ID: ${GCAL_CLIENT_ID:-}
       TEAMUP_GCAL_CLIENT_SECRET: ${GCAL_CLIENT_SECRET:-}
       TEAMUP_GCAL_TOKEN_KEY: ${GCAL_TOKEN_KEY:-}
+      # TeamUp Mail. Empty TEAMUP_MAIL_ENGINE_URL, as on every server until
+      # the owner installs it: every mail route answers 404, the admin screen
+      # says it is not installed, and the organization's own messages go
+      # through the setup wizard's mail server exactly as before.
+      TEAMUP_MAIL_ENGINE_URL: ${TEAMUP_MAIL_ENGINE_URL:-}
+      TEAMUP_MAIL_ENGINE_SECRET: ${STALWART_ENGINE_SECRET:-}
+      TEAMUP_MAIL_EVENTS_URL: http://teamup:8080/internal/mail/events
+      TEAMUP_MAIL_EVENTS_SECRET: ${STALWART_WEBHOOK_SECRET:-}
+      TEAMUP_MAIL_HOSTNAME: ${MAIL_HOSTNAME:-}
+      TEAMUP_PUBLIC_IP: ${TEAMUP_PUBLIC_IP:-}
+      TEAMUP_MAIL_TLS_CERT: ${MAIL_TLS_CERT:-}
+      TEAMUP_MAIL_TLS_KEY: ${MAIL_TLS_KEY:-}
+      # The engine's own resolver, the unbound service on mail-dns.
+      TEAMUP_MAIL_ENGINE_DNS: ${MAIL_DNS_IP:-10.53.53.53}
+      # Where the engine keeps message bodies: the Drive bucket under mail/,
+      # as the engine reaches it. With an outside bucket, set MAIL_BLOB_URL to
+      # its endpoint with https:// (docs/DEPLOYMENT.md, "Installing TeamUp Mail").
+      TEAMUP_MAIL_BLOB_URL: ${MAIL_BLOB_URL:-http://minio:9000}
+      TEAMUP_MAIL_BLOB_BUCKET: ${FILES_BUCKET:-teamup-files}
+      TEAMUP_MAIL_BLOB_REGION: ${FILES_REGION:-us-east-1}
+      # The virus scanner (the clamav service above), empty until .env names
+      # it: clamd, which scans uploads, and the milter the engine is given.
+      TEAMUP_CLAMD_ADDR: ${TEAMUP_CLAMD_ADDR:-}
+      TEAMUP_CLAMAV_MILTER: ${TEAMUP_CLAMAV_MILTER:-}
+      # "Turn on mailboxes" waits for both to answer; false only for the
+      # owner's own trial before the server is resized (spec, section 11).
+      TEAMUP_MAIL_REQUIRE_SCANNER: ${TEAMUP_MAIL_REQUIRE_SCANNER:-true}
+      # Where files are copied to be scanned: the scan-spool volume, on disk,
+      # since /tmp here is memory inside the container's limit.
+      TEAMUP_SCAN_SPOOL_DIR: /var/lib/teamup/scan-spool
+      # What the daily sweep does with stored objects no row holds: log, then move.
+      TEAMUP_SWEEP_UNHELD: ${TEAMUP_SWEEP_UNHELD:-log}
       # Web push (docs/DEPLOYMENT.md, "Web push"). All optional. The subject is
       # the contact every push is signed with; empty means https://TEAMUP_DOMAIN,
       # which Apple accepts. The keys are used only when the setup wizard
@@ -380,6 +599,15 @@ services:
       TEAMUP_VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       TEAMUP_VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       TEAMUP_VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    # The one writable place on disk: copies waiting to be scanned, each
+    # removed once scanned (the image makes the directory, owned by the
+    # server's user, which the volume takes on when first made).
+    volumes:
+      - scan-spool:/var/lib/teamup/scan-spool
+    # The compose network, and clamav, where the virus scanner is.
+    networks:
+      default:
+      clamav:
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -534,12 +762,29 @@ services:
         reservations:
           cpus: '0.05'
           memory: 64M
+# mail-dns joins the mail engine to its resolver at a fixed address. The
+# small subnet is taken only while the mail profile runs; if it overlaps a
+# network the server already has, set MAIL_DNS_SUBNET and MAIL_DNS_IP (an
+# address inside it) in .env.
+networks:
+  mail-dns:
+    ipam:
+      config:
+        - subnet: ${MAIL_DNS_SUBNET:-10.53.53.48/29}
+  # The virus scanner's, shared with the app and the engine alone.
+  clamav:
 
 volumes:
   postgres-data:
   redis-data:
   minio-data:
   egress-tmp:
+  stalwart-data:
+  # The virus scanner's signatures, kept so a new container does not fetch
+  # them all again.
+  clamav-db:
+  # Files waiting to be scanned for viruses (TEAMUP_SCAN_SPOOL_DIR).
+  scan-spool:
   monitor-data:
 
 # Put into the container by Compose from .env when it creates it, so the
@@ -549,3 +794,36 @@ configs:
   redis-conf:
     content: |
       requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  # The engine's data store, its only start-up setting: the stalwart database
+  # on the same Postgres, as the role stalwart-db makes.
+  stalwart-config:
+    content: |
+      {"@type": "PostgreSql", "host": "postgres", "port": 5432, "database": "stalwart",
+       "authUsername": "stalwart", "authSecret": {"@type": "Value", "secret": "${STALWART_DB_PASSWORD:-}"}}
+  # The mail engine's resolver, on top of the image's own settings (which
+  # answer private addresses only): smaller caches, for a 128 MB container.
+  unbound-teamup:
+    content: |
+      server:
+          msg-cache-size: 16m
+          rrset-cache-size: 32m
+  # The virus scanner's configuration, TeamUp's own (scripts/clamav), which
+  # the tests run as well.
+  clamd-conf:
+    file: ./scripts/clamav/clamd.conf
+  clamav-milter-conf:
+    file: ./scripts/clamav/clamav-milter.conf
+  freshclam-conf:
+    file: ./scripts/clamav/freshclam.conf
+  # Makes the engine's role and database when missing, and keeps the role out
+  # of TeamUp's own database. Safe to run on every start.
+  stalwart-db:
+    content: |
+      set -eu
+      [ -n "$${STALWART_DB_PASSWORD}" ] || { echo "set STALWART_DB_PASSWORD in .env" >&2; exit 1; }
+      psql -d teamup -v ON_ERROR_STOP=1 -q -v pw="$${STALWART_DB_PASSWORD}" <<'SQL'
+      SELECT format('CREATE ROLE stalwart LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'stalwart') \gexec
+      SELECT format('ALTER ROLE stalwart PASSWORD %L', :'pw') \gexec
+      SELECT 'CREATE DATABASE stalwart OWNER stalwart' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'stalwart') \gexec
+      REVOKE CONNECT ON DATABASE teamup FROM PUBLIC;
+      SQL

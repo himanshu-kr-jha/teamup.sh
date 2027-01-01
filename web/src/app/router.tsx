@@ -5,6 +5,7 @@ import { LoginPage } from '@/features/auth/LoginPage';
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage';
 import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
+import { ConfirmEmailPage } from '@/features/auth/ConfirmEmailPage';
 import { WizardPage } from '@/features/wizard/WizardPage';
 import { ChatPage } from '@/features/chat/ChatPage';
 import { CallsPage } from '@/features/calls/CallsPage';
@@ -34,6 +35,7 @@ import { SearchPage as DriveSearchPage } from '@/features/drive/SearchPage';
 import { SharedPage } from '@/features/drive/SharedPage';
 import { ConversationsPage } from '@/features/drive/ConversationsPage';
 import { TrashPage } from '@/features/drive/TrashPage';
+import { MailPage } from '@/features/mail/MailPage';
 import { NotFoundPage } from '@/features/layout/NotFoundPage';
 import { useAuthStore } from '@/shared/store/authStore';
 import { loginPathFor } from '@/features/auth/nextPath';
@@ -89,6 +91,12 @@ export const router = createBrowserRouter([
   {
     path: '/reset-password',
     element: <ResetPasswordPage />,
+    errorElement: <ErrorPage />,
+  },
+  // The link that makes a new recovery email (mail stage 9), opened on any device.
+  {
+    path: '/confirm-email',
+    element: <ConfirmEmailPage />,
     errorElement: <ErrorPage />,
   },
   // Open to anybody: whether something is down matters most when signing in is
@@ -163,6 +171,9 @@ export const router = createBrowserRouter([
           { path: 'search', element: <DriveSearchPage /> },
         ],
       },
+      { path: 'mail', element: <MailPage /> },
+      { path: 'mail/:box/:folder', element: <MailPage /> },
+      { path: 'mail/:box/:folder/:thread', element: <MailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'whats-new', element: <WhatsNewPage /> },
       { path: 'share', element: <SharePage /> },

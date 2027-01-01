@@ -54,7 +54,11 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSo
 	}
 
 	id := uuid.New()
-	key := s.store.DriveObjectKey(orgID, id, name)
+	// What a file is shown as is decided by its key's extension, and the
+	// source was checked as what its own key says; the name a file goes by
+	// may have been changed since. So the copy's key keeps the source key's
+	// extension: a text file renamed "notes.pdf" is never shown as a PDF.
+	key := s.store.DriveObjectKey(orgID, id, strings.TrimSuffix(name, path.Ext(name))+path.Ext(src.key))
 	if err := s.store.CopyObject(ctx, src.key, key); err != nil {
 		return nil, err
 	}
@@ -74,10 +78,10 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSo
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO drive_items (id, org_id, space_kind, space_user_id, space_team_id, parent_id, kind, name,
-			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8)`,
+			                         owner_id, object_key, content_type, size_bytes, created_by, updated_by, scan)
+			VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8, $9, $10, $11, $8, $8, $12)`,
 			id, orgID, parent.SpaceKind, parent.SpaceUserID, parent.SpaceTeamID, parent.ID, free,
-			userID, key, truncate(src.contentType, 128), src.size); err != nil {
+			userID, key, truncate(src.contentType, 128), src.size, src.scan); err != nil {
 			return fmt.Errorf("drive: record saved file: %w", err)
 		}
 		return nil

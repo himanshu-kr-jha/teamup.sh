@@ -269,10 +269,12 @@ test.describe('files in a meeting chat', () => {
       await expect(sent.getByRole('button', { name: `Open ${longName}` })).toBeVisible({ timeout: 15_000 });
       await expect.poll(async () => sent.locator('img').first().evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 15_000 }).toBe(true);
 
-      // The long name is cut short with an ellipsis, inside the chat, and the page does not scroll sideways.
+      // The long name is cut short with an ellipsis, inside the chat, and the page does not scroll sideways. On a
+      // phone a name has two lines before it is cut (the attachment chip, stage 6 of Mail), so it overflows downwards.
       const name = sent.getByRole('button', { name: `Open ${longName}` }).locator('span.truncate');
       expect(await name.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
-      expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)).toBe(true);
+      expect(await name.evaluate((el) => el.getBoundingClientRect().height <= 2 * parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
       const bubble = (await sent.boundingBox())!;
       expect(bubble.x).toBeGreaterThanOrEqual(0);
       expect(bubble.x + bubble.width).toBeLessThanOrEqual(375.5);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarDays, SquareCheckBig, GitPullRequest, HardDrive, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarDays, SquareCheckBig, GitPullRequest, HardDrive, Mail, MessageSquare, Sparkles, Video, type LucideIcon } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -9,6 +9,7 @@ import { useAuthStore } from '@/shared/store/authStore';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useActiveCall } from '@/features/calls/ActiveCallProvider';
 import { cn } from '@/shared/utils/cn';
+import { can, type PermissionKey } from '@/shared/permissions';
 import { LATEST, RELEASES, unseen, type Area, type Change, type Release } from './releases';
 
 const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
@@ -18,6 +19,7 @@ const AREAS: Record<Area, { Icon: LucideIcon; label: string; tone: string }> = {
   calendar: { Icon: CalendarDays, label: 'Calendar', tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   code: { Icon: GitPullRequest, label: 'Code', tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400' },
   drive: { Icon: HardDrive, label: 'Drive', tone: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400' },
+  mail: { Icon: Mail, label: 'Mail', tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
   app: { Icon: Sparkles, label: 'TeamUp', tone: 'bg-primary/10 text-primary' },
 };
 
@@ -42,7 +44,10 @@ function useMarkSeen() {
 }
 
 function ChangeItem({ change, onGo }: { change: Change; onGo?: () => void }) {
+  const user = useAuthStore((s) => s.user);
   const area = AREAS[change.area];
+  // A change for administrators, with its link to their screen, is theirs only.
+  if (change.permission && !can(user, change.permission as PermissionKey)) return null;
   return (
     <li className="flex gap-3" data-testid="whats-new-change">
       <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', area.tone)} title={area.label}>

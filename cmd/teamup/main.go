@@ -40,6 +40,10 @@ import (
 	"github.com/teamup/teamup/internal/integrations"
 	"github.com/teamup/teamup/internal/leave"
 	"github.com/teamup/teamup/internal/mail"
+	"github.com/teamup/teamup/internal/mailbox"
+	"github.com/teamup/teamup/internal/mailhost"
+	"github.com/teamup/teamup/internal/mailimport"
+	"github.com/teamup/teamup/internal/mailsetup"
 	"github.com/teamup/teamup/internal/notetaker"
 	"github.com/teamup/teamup/internal/notifications"
 	"github.com/teamup/teamup/internal/observability"
@@ -50,6 +54,8 @@ import (
 	"github.com/teamup/teamup/internal/status"
 	"github.com/teamup/teamup/internal/system"
 	"github.com/teamup/teamup/internal/tasks"
+	"github.com/teamup/teamup/internal/virusscan"
+	"github.com/teamup/teamup/internal/webmail"
 	"github.com/teamup/teamup/internal/websocket"
 	"github.com/teamup/teamup/internal/wizard"
 	apperrors "github.com/teamup/teamup/pkg/errors"
@@ -192,6 +198,9 @@ type Config struct {
 	// parts. Also what the reverse proxy's client_max_body_size has to cover,
 	// since above it no single request is ever larger than one part.
 	MultipartThresholdBytes int64 `env:"TEAMUP_MULTIPART_THRESHOLD_BYTES" envDefault:"16777216"`
+	// The largest file sent to the scanner; a larger one is stored marked
+	// "too_large" (owner decision 4 of 31 December 2026: 256 MiB).
+	VirusScanMaxBytes int64 `env:"TEAMUP_VIRUS_SCAN_MAX_BYTES" envDefault:"268435456"`
 
 	// LiveKit
 	LiveKitURL       string `env:"TEAMUP_LIVEKIT_URL,required"`
@@ -287,6 +296,69 @@ type Config struct {
 	SMTPUser     string `env:"TEAMUP_SMTP_USER"`
 	SMTPPassword string `env:"TEAMUP_SMTP_PASSWORD"`
 	SMTPFrom     string `env:"TEAMUP_SMTP_FROM"`
+
+	// TeamUp Mail (.scratch/mail/spec.md). Off unless the engine's address
+	// is set: then every mail route answers 404 and the admin screen says
+	// TeamUp Mail is not installed on this server.
+	MailEngineURL    string `env:"TEAMUP_MAIL_ENGINE_URL"`
+	MailEngineSecret string `env:"TEAMUP_MAIL_ENGINE_SECRET"`
+	// How many imports of old mail run at once on this server (stage 10):
+	// 2 on the production server's 2 vCPUs, so calls come first.
+	MailImportWorkers int `env:"TEAMUP_MAIL_IMPORT_WORKERS" envDefault:"2"`
+	// Where the engine posts its events (this server's /internal/mail/events
+	// on the compose network) and the key it signs them with.
+	MailEventsURL    string `env:"TEAMUP_MAIL_EVENTS_URL"`
+	MailEventsSecret string `env:"TEAMUP_MAIL_EVENTS_SECRET"`
+	// The mail host name every domain's MX points to, and the server's
+	// public address, which the DNS checks compare against.
+	MailHostname string `env:"TEAMUP_MAIL_HOSTNAME"`
+	PublicIP     string `env:"TEAMUP_PUBLIC_IP"`
+	// The resolvers the DNS checks ask, not the container's.
+	MailDNSServers []string `env:"TEAMUP_MAIL_DNS_SERVERS" envSeparator:","`
+	// The recursive resolver the mail engine asks (an IP address), the
+	// server's own, so DNS blocklists answer it; empty leaves the engine's.
+	MailEngineDNS string `env:"TEAMUP_MAIL_ENGINE_DNS"`
+	// Where the port-25 test connects; empty is the first MX of gmail.com.
+	MailPort25Probe string `env:"TEAMUP_MAIL_PORT25_PROBE"`
+	// The engine's outbound route without a relay; tests route to Mailpit.
+	MailDefaultRoute string `env:"TEAMUP_MAIL_DEFAULT_ROUTE" envDefault:"mx"`
+	// Where TeamUp's own messages enter the engine, over TLS; empty is the
+	// engine's host on 465.
+	MailSubmission string `env:"TEAMUP_MAIL_SUBMISSION"`
+	// The mail host's certificate as paths inside the engine's container.
+	MailTLSCert string `env:"TEAMUP_MAIL_TLS_CERT"`
+	MailTLSKey  string `env:"TEAMUP_MAIL_TLS_KEY"`
+	// The bucket the engine keeps message bodies in, as the engine reaches
+	// it: the Drive bucket under mail/ (TEAMUP_MAIL_BLOB_URL empty leaves the
+	// engine's store as it is). Its keys are in the engine's own environment.
+	MailBlobURL    string `env:"TEAMUP_MAIL_BLOB_URL"`
+	MailBlobRegion string `env:"TEAMUP_MAIL_BLOB_REGION" envDefault:"us-east-1"`
+	MailBlobBucket string `env:"TEAMUP_MAIL_BLOB_BUCKET"`
+	MailBlobPrefix string `env:"TEAMUP_MAIL_BLOB_PREFIX" envDefault:"mail/"`
+
+	// Virus scanning (.scratch/mail/spec.md, section 11). clamd's address
+	// (clamav:3310 in production); empty is a server without a scanner,
+	// which stores what it is given as it did before.
+	ClamdAddr string `env:"TEAMUP_CLAMD_ADDR"`
+	// clamav-milter as the mail engine reaches it (clamav:7357); empty puts
+	// no milter in front of the engine.
+	ClamavMilter string `env:"TEAMUP_CLAMAV_MILTER"`
+	// clamav-milter as this server reaches it, for the scanner's monitor to
+	// see it answers; empty is TEAMUP_CLAMAV_MILTER, which is the same
+	// address in production (both on the clamav network). It differs only
+	// where the engine and this server see the milter at different places,
+	// as the test services do (the engine at <prefix>-clamav:7357, this
+	// machine at 127.0.0.1:<port>).
+	ClamavMilterCheck string `env:"TEAMUP_CLAMAV_MILTER_CHECK"`
+	// Whether "Turn on mailboxes" waits for both to answer; false only for
+	// the owner's own trial before the server is resized.
+	MailRequireScanner bool `env:"TEAMUP_MAIL_REQUIRE_SCANNER" envDefault:"true"`
+	// Where files are copied to be scanned: a directory on a disk volume in
+	// production, since /tmp there is memory; empty is the system's own.
+	ScanSpoolDir string `env:"TEAMUP_SCAN_SPOOL_DIR"`
+	// What the daily sweep does with stored objects no row holds: off, log
+	// (name each, touch nothing) or move (to trash/, deleted 30 days later).
+	SweepUnheld string `env:"TEAMUP_SWEEP_UNHELD" envDefault:"log"`
 
 	// Web Push (VAPID). The keys here are used only when the setup wizard
 	// stored none with the organization; stored keys win (useStoredVAPIDKeys).
@@ -583,6 +655,28 @@ func runServer(cmd *cobra.Command, args []string) error {
 	chatService := chat.NewService(dbPool, redisClient)
 	callsService := calls.NewService(dbPool, cfg.CallsConfig())
 	filesService := files.NewService(cfg.FilesConfig())
+	// The one virus scanner every path uses (stage 11): clamd at
+	// TEAMUP_CLAMD_ADDR, or virusscan.Off without it.
+	// Its monitor (stage 11d) looks at clamd and the milter every 30 seconds
+	// for the admin card, "Turn on mailboxes" and the alerts, and at once
+	// when a scan finds the scanner not answering, which is why everything
+	// scans through the monitor's scanner.
+	virusMonitor := virusscan.NewMonitor(dbPool, virusscan.New(cfg.ClamdAddr), virusscan.MonitorOptions{
+		Milter: cfg.MilterCheckAddr(),
+		OnError: func(err error) {
+			logger.Warn().Err(err).Msg("the virus scanner's monitor could not look")
+		},
+	})
+	virusScanner := virusMonitor.Scanner()
+	if virusscan.Enabled(virusScanner) {
+		logger.Info().Str("clamd", cfg.ClamdAddr).Msg("Virus scanning is on")
+	}
+	if cfg.ClamavMilter != "" && cfg.ClamdAddr == "" {
+		logger.Warn().Str("milter", cfg.ClamavMilter).Msg("TEAMUP_CLAMAV_MILTER is set without TEAMUP_CLAMD_ADDR: mail passes the milter, but uploads, the composer and imports are not scanned")
+	}
+	// Files, pictures, check-in photos and BIMI logos pass the same scanner.
+	filesService.SetScanner(virusScanner, cfg.VirusScanMaxBytes)
+	orgService.SetScanner(virusScanner)
 	// The presigned-URL access checks are database-backed, so without this the
 	// file endpoints fail closed.
 	filesService.SetDB(dbPool)
@@ -630,6 +724,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	orgService.SetStorageUsage(quotaService)
 	// Field work counts somebody working away for the day's stand-ups.
 	fieldWorkService := fieldwork.NewService(dbPool).WithGeocoder(fieldwork.NewGeocoder(cfg.GeocoderURL, version))
+	// A check-in's photo passes the same virus scanner.
+	fieldWorkService.SetScanner(virusScanner)
 	presenceService.SetLeave(leaveService)
 	wizardService := wizard.NewService(dbPool, redisClient, &authCfg, logger)
 
@@ -766,6 +862,71 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Outgoing mail reads its settings from the organization, which is where
 	// the setup wizard puts them.
 	mailService := mail.NewService(orgService, cfg.BaseURL, logger)
+	// TeamUp Mail's setup. Without an engine it is "not installed", and the
+	// organization's own messages keep going through the wizard's server.
+	mailSetup, err := newMailSetup(&cfg, dbPool, logger)
+	if err != nil {
+		return err
+	}
+	mailSetup.SetNotifier(notificationsService)
+	// An uploaded BIMI logo passes the same virus scanner.
+	mailSetup.SetBIMIScanner(virusScanner)
+	// Mail administrators are told when the scanner stops, comes back or
+	// its signatures are out of date.
+	virusMonitor.SetTell(mailSetup.TellVirusScanning)
+	// The mailboxes (stage 2): a member's is made with them and a leaver's
+	// closed to them in the same transaction.
+	mailboxService := mailbox.NewService(dbPool, mailSetup, quotaService)
+	mailboxService.SetLogger(logger)
+	// Stage 9: people are told at their personal email when they sign in
+	// with a work address from now on, or with their personal email again.
+	mailboxService.SetNotices(mailService)
+	orgService.SetMemberMail(mailboxService)
+	// Team addresses (stage 5) follow their team's members and manager.
+	orgService.SetTeamMail(mailboxService)
+	// Approved leave turns on an automatic reply, and cancelled leave takes
+	// it off (stage 6).
+	leaveService.SetMail(mailboxService)
+	// Reading mail in TeamUp (stage 3): the mail screens' routes, and new
+	// mail's live updates and notifications.
+	webmailService := webmail.NewService(dbPool, mailboxService, mailSetup.Engine())
+	webmailService.SetLogger(logger)
+	webmailService.SetBroadcaster(wsHub)
+	webmailService.SetNotifier(notificationsService)
+	webmailService.Listen(mailSetup)
+	// The composer's attachments are scanned as they are added (stage 11).
+	webmailService.SetScanner(virusScanner)
+	webmailService.SetSpool(cfg.ScanSpoolDir, webmail.DefaultSpools)
+	webmailService.SetMilter(cfg.ClamavMilter != "")
+	// Old mail brought in (stage 10): the imports' routes and worker.
+	mailImportService, err := mailimport.NewService(dbPool, mailboxService, mailSetup.Engine(), cfg.AuthSecret)
+	if err != nil {
+		return err
+	}
+	mailImportService.SetLogger(logger)
+	mailImportService.SetBroadcaster(wsHub)
+	mailImportService.SetNotifier(notificationsService)
+	mailImportService.Workers = cfg.MailImportWorkers
+	// Every imported message is scanned before it is written (stage 11).
+	mailImportService.SetScanner(virusScanner)
+	mailImportService.SetStaging(filesService)
+	// The start screen's estimate says how much room the mailbox has.
+	mailImportService.SetRoom(quotaService)
+	// Download my mail (stage 10): the zip is built straight into the bucket.
+	mailImportService.SetExportStore(filesService)
+	// Writing mail (stage 4): Drive links and Attach from Drive.
+	webmailService.SetDrive(driveService, cfg.BaseURL)
+	// Mail and the rest of TeamUp (stage 6): a task made from a message, a
+	// message shared into chat, attachments saved to Drive, and the task
+	// page's link back to the mail.
+	webmailService.SetTasks(tasksService)
+	webmailService.SetChat(chatService)
+	webmailService.SetStore(filesService, quotaService)
+	tasksService.SetMailSources(webmailService)
+	mailService.SetNoreply(func(ctx context.Context, orgID uuid.UUID) (mail.EngineSender, bool) {
+		n, ok := mailSetup.Noreply(ctx, orgID)
+		return mail.EngineSender{Addr: n.Addr, Username: n.Username, Password: n.Password, From: n.From}, ok
+	})
 	// Somebody who forgot their password is emailed a link, or, where mail is
 	// not set up, the administrators are asked to reset it for them.
 	authService.SetPasswordResets(mailService, notificationsService.NotifyMany)
@@ -798,6 +959,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// meeting moves or is cancelled.
 	callsService.SetGuestMailer(mailService, cfg.BaseURL)
 	calendarService.SetGuestNotifier(callsService)
+	// Calendar invitations by mail (stage 7): with mailboxes on, guests'
+	// invitations go from the organizer's own address, and their answers,
+	// arriving in the organizer's mailbox, are recorded on the meeting.
+	callsService.SetOrganizerMail(webmailService)
+	webmailService.SetGuestReplies(callsService)
 	// A comment should appear for everybody following the task, not on their
 	// next reload.
 	tasksService.SetBroadcaster(wsHub)
@@ -864,6 +1030,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	limiter := ratelimit.New(redisClient, logger)
 	// A feed's own limits count its events whatever address they come from.
 	feedsService.SetLimiter(limiter)
+	// Starting an import signs in to old mail: a password check, so limited.
+	mailImportService.SetLimiter(limiter)
 	router.Use(limiter.Handler(publicLimits...))
 	authService.AfterSignedIn(limiter.Handler(memberLimits...))
 
@@ -883,6 +1051,11 @@ func runServer(cmd *cobra.Command, args []string) error {
 	}
 	if target := liveKitProxyTarget(cfg.LiveKitURL); target != nil {
 		readyDeps = append(readyDeps, observability.HTTPCheck("livekit", target.String()))
+	}
+	// The mail engine is its own line and never fails readiness: a stopped
+	// Stalwart must not take TeamUp itself out of service.
+	if engine := mailSetup.Engine(); engine != nil {
+		readyDeps = append(readyDeps, observability.Dependency{Name: "mail-engine", Check: engine.Ready, Optional: true})
 	}
 	readiness := observability.NewReadiness(readyDeps...)
 	readyHandler := readiness.Handler
@@ -979,9 +1152,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 		{
 			org.RegisterRoutes(protected, orgService, func(h *org.Handler) {
 				h.SetMailer(mailService)
+				// A member who signs in with a work address is welcomed with a
+				// link to choose their password (mail stage 9).
+				h.SetPasswordLinks(authService)
 				h.SetLogger(logger)
 				h.SetWriteTimeout(serverWriteTimeout)
 			})
+			// An administrator asks for somebody's outside recovery email (mail stage 9).
+			auth.RegisterMemberRoutes(protected, authService)
 			chat.RegisterRoutes(protected, chatService)
 			calls.RegisterRoutes(protected, callsService)
 			files.RegisterRoutes(protected, filesService)
@@ -992,6 +1170,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 			leave.RegisterRoutes(protected, leaveService)
 			quota.RegisterRoutes(protected, quotaService)
 			drive.RegisterRoutes(protected, driveService)
+			mailsetup.RegisterRoutes(protected, mailSetup)
+			mailbox.RegisterRoutes(protected, mailboxService)
+			webmail.RegisterRoutes(protected, webmailService)
+			mailimport.RegisterRoutes(protected, mailImportService)
 			fieldwork.RegisterRoutes(protected, fieldWorkService)
 			gcal.RegisterRoutes(protected, api, gcalService)
 			integrations.RegisterRoutes(protected, api, integrationsService)
@@ -1007,6 +1189,10 @@ func runServer(cmd *cobra.Command, args []string) error {
 		// Nor have the tools that post to a feed: the token in the path is its secret.
 		feeds.RegisterHook(api, feedsService)
 	}
+	// The mail engine's events, signed; nginx keeps /internal/ to the compose network.
+	mailsetup.RegisterEvents(router, mailSetup, cfg.MailEventsSecret)
+	// BIMI logos, fetched by receivers from anywhere with no session.
+	mailsetup.RegisterPublic(router, mailSetup)
 
 	// WebSocket endpoint. Sessions are tracked so shutdown can close them; see
 	// wsSessions for why http.Server cannot do it.
@@ -1170,7 +1356,38 @@ func runServer(cmd *cobra.Command, args []string) error {
 		}
 	}()
 
+	// Once a day, the objects under the upload prefixes that no row holds:
+	// uploads never recorded, and staging keys put again after their file
+	// was recorded. It lists the bucket, so it has its own goroutine, and
+	// does with them what TEAMUP_SWEEP_UNHELD says (log by default).
+	filesService.SetUnheldSweep(cfg.SweepUnheld)
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sweepCtx.Done():
+				return
+			case <-ticker.C:
+				rep, err := filesService.SweepUnheldObjects(sweepCtx, files.UnheldKept)
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not sweep objects nobody holds")
+					continue
+				}
+				logger.Info().Str("mode", cfg.SweepUnheld).Int("listed", rep.Listed).Int("unheld", rep.Unheld).Int("moved", rep.Moved).
+					Bool("stopped", rep.Stopped).Int("trash_deleted", rep.TrashDeleted).Msg("swept objects nobody holds")
+			}
+		}
+	}()
+
 	// Meeting reminders. Every replica sweeps, and claiming one is atomic.
+	// Mail: the outbox to the engine, its settings, and the daily DNS recheck.
+	go mailSetup.Run(sweepCtx)
+	go virusMonitor.Run(sweepCtx)
+	go mailboxService.Run(sweepCtx)
+	if mailImportService.Installed() || mailImportService.ExportsInstalled() {
+		go mailImportService.Run(sweepCtx)
+	}
 	go calendarService.RunReminders(sweepCtx, 30*time.Second)
 	// A year of occurrences ahead of every recurring meeting. Every replica
 	// sweeps, and each series is extended by one of them at a time.
@@ -1481,4 +1698,57 @@ func useStoredVAPIDKeys(ctx context.Context, orgService *org.Service, notifier *
 	if notifier.HasVAPIDKeys() {
 		logger.Info().Msg("Web push enabled using the organization's stored VAPID keys")
 	}
+}
+
+// newMailSetup is TeamUp Mail's setup, with the engine when this server has
+// one (TEAMUP_MAIL_ENGINE_URL), or "not installed".
+func newMailSetup(cfg *Config, db *pgxpool.Pool, logger zerolog.Logger) (*mailsetup.Service, error) {
+	var engine *mailhost.Client
+	submission := cfg.MailSubmission
+	if cfg.MailEngineURL != "" {
+		engine = mailhost.New(cfg.MailEngineURL, cfg.MailEngineSecret)
+		if submission == "" {
+			if u, err := url.Parse(cfg.MailEngineURL); err == nil && u.Hostname() != "" {
+				submission = net.JoinHostPort(u.Hostname(), "465")
+			}
+		}
+	}
+	svc, err := mailsetup.NewService(db, engine, mailsetup.Config{
+		OwnHost:      cfg.BaseURL,
+		MailHostname: cfg.MailHostname,
+		PublicIP:     cfg.PublicIP,
+		DNSServers:   cfg.MailDNSServers,
+		Port25Probe:  cfg.MailPort25Probe,
+		DefaultRoute: cfg.MailDefaultRoute,
+		Submission:   submission,
+		EventsURL:    cfg.MailEventsURL,
+		EventsSecret: cfg.MailEventsSecret,
+		CertFile:     cfg.MailTLSCert,
+		KeyFile:      cfg.MailTLSKey,
+		Blobs:        mailBlobs(cfg),
+		EngineDNS:    cfg.MailEngineDNS,
+		SiteURL:      cfg.BaseURL,
+		// Mail is scanned by clamav-milter in front of the engine, and is
+		// turned on only once it and clamd answer (stage 11).
+		Milter:         cfg.ClamavMilter,
+		ScannerOn:      cfg.ClamdAddr != "",
+		RequireScanner: cfg.MailRequireScanner,
+	}, cfg.AuthSecret)
+	if err != nil {
+		return nil, err
+	}
+	svc.SetLogger(logger)
+	if engine != nil {
+		logger.Info().Str("engine", cfg.MailEngineURL).Msg("TeamUp Mail is installed on this server")
+	}
+	return svc, nil
+}
+
+// mailBlobs is the bucket the engine keeps message bodies in, or nil to leave
+// the engine's store as it is.
+func mailBlobs(cfg *Config) *mailhost.BlobStore {
+	if cfg.MailBlobURL == "" || cfg.MailBlobBucket == "" {
+		return nil
+	}
+	return &mailhost.BlobStore{URL: cfg.MailBlobURL, Region: cfg.MailBlobRegion, Bucket: cfg.MailBlobBucket, KeyPrefix: cfg.MailBlobPrefix}
 }

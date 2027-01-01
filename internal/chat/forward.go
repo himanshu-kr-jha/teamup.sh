@@ -101,8 +101,14 @@ func (s *Service) ForwardMessages(ctx context.Context, orgID uuid.UUID, messageI
 
 	sent := make([]*Message, 0, len(targets)*len(originals))
 	for _, target := range targets {
+		var last time.Time
 		for _, orig := range originals {
-			msg, err := s.forwardOne(ctx, orgID, userID, target, orig)
+			// A client keeps a message's time to the millisecond and breaks a
+			// tie by id, which is random, so copies made back to back are
+			// each given a millisecond of their own to keep their order.
+			at := nextStamp(last)
+			last = at
+			msg, err := s.forwardOne(ctx, orgID, userID, target, orig, at)
 			if err != nil {
 				return sent, err
 			}
@@ -150,8 +156,19 @@ func (s *Service) loadForwardable(ctx context.Context, orgID, messageID, userID 
 	return out, err
 }
 
+// nextStamp is now, or the first millisecond after last when that is not
+// already later. The database keeps microseconds, so now is rounded the same
+// way first, or two stamps could land on one stored millisecond.
+func nextStamp(last time.Time) time.Time {
+	at := time.Now().Round(time.Microsecond)
+	if floor := last.Truncate(time.Millisecond).Add(time.Millisecond); !last.IsZero() && at.Before(floor) {
+		return floor
+	}
+	return at
+}
+
 // forwardOne posts one original into one target, with copies of its files.
-func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUID, orig forwardable) (*Message, error) {
+func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUID, orig forwardable, at time.Time) (*Message, error) {
 	msg := &Message{
 		ID:        uuid.New(),
 		ChannelID: target,
@@ -159,7 +176,7 @@ func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUI
 		Content:   orig.content,
 		Forwarded: true,
 		Reactions: map[string][]string{},
-		CreatedAt: time.Now(),
+		CreatedAt: at,
 	}
 
 	copies := make([]Attachment, 0, len(orig.files))
@@ -180,10 +197,10 @@ func (s *Service) forwardOne(ctx context.Context, orgID, userID, target uuid.UUI
 	msg.Attachments = []Attachment{}
 	for _, c := range copies {
 		if err := s.db.QueryRow(ctx, `
-			INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id)
-			VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8)
+			INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes, message_id, scan)
+			VALUES ($1, $2, 'chat', $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id
-		`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID).Scan(&c.ID); err != nil {
+		`, orgID, userID, target.String(), c.ObjectKey, c.Filename, c.ContentType, c.SizeBytes, msg.ID, c.Scan).Scan(&c.ID); err != nil {
 			return nil, fmt.Errorf("record forwarded file: %w", err)
 		}
 		msg.Attachments = append(msg.Attachments, c)
@@ -219,7 +236,7 @@ func (s *Service) checkForwardFits(ctx context.Context, orgID, userID uuid.UUID,
 
 func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Attachment, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, filename, content_type, size_bytes, object_key, thumbnail_key
+		SELECT id, filename, content_type, size_bytes, object_key, thumbnail_key, scan
 		FROM attachments WHERE message_id = $1 AND deleted_at IS NULL
 		  -- A file its sender removed is not there to copy.
 		  AND removed_at IS NULL
@@ -232,7 +249,7 @@ func (s *Service) messageFiles(ctx context.Context, messageID uuid.UUID) ([]Atta
 	var out []Attachment
 	for rows.Next() {
 		var a Attachment
-		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey); err != nil {
+		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Scan); err != nil {
 			return nil, fmt.Errorf("scan file to forward: %w", err)
 		}
 		out = append(out, a)

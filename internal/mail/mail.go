@@ -82,7 +82,30 @@ type Service struct {
 	logger zerolog.Logger
 	// baseURL is where people should go to sign in.
 	baseURL string
+	// noreply, when set, says how an organization that switched on TeamUp
+	// Mail's noreply@ sends its own messages through the mail engine.
+	noreply NoreplySource
 }
+
+// EngineSender is how one organization's own messages reach the mail
+// engine (TeamUp Mail, internal/mailsetup): its submission port over TLS,
+// signed in as noreply@ the primary domain with the app password TeamUp
+// holds for it.
+type EngineSender struct {
+	Addr     string // host:port, on the compose network
+	Username string
+	Password string
+	From     string
+}
+
+// NoreplySource answers an organization's EngineSender when it has switched
+// noreply@ on, and false otherwise.
+type NoreplySource func(ctx context.Context, orgID uuid.UUID) (EngineSender, bool)
+
+// SetNoreply lets organizations send their own messages from noreply@ on
+// their own domain through the mail engine. Organizations that have not
+// switched it on keep the setup wizard's mail server exactly as before.
+func (s *Service) SetNoreply(src NoreplySource) { s.noreply = src }
 
 func NewService(config ConfigReader, baseURL string, logger zerolog.Logger) *Service {
 	return &Service{config: config, baseURL: baseURL, logger: logger}
@@ -91,6 +114,11 @@ func NewService(config ConfigReader, baseURL string, logger zerolog.Logger) *Ser
 // ErrNotConfigured means this installation has no mail server, which is a
 // normal state rather than a failure. Callers report it rather than retry.
 var ErrNotConfigured = fmt.Errorf("no mail server is configured")
+
+// ErrNotSent is wrapped by an error that says a message definitely did not
+// go, so it may be sent another way without reaching anybody twice. An
+// error without it leaves open whether it went.
+var ErrNotSent = errors.New("the message was not sent")
 
 // The kinds of failure an administrator is told about. Send's errors carry the
 // mail server's own words for the log; Problem turns them into one of these for
@@ -163,13 +191,27 @@ type Calendar struct {
 	ICS string
 }
 
-// Send delivers a message using the organization's own settings.
+// Send delivers a message using the organization's own settings: from
+// noreply@ through the mail engine when the organization switched that on,
+// otherwise (and whenever the engine cannot take it) through the setup
+// wizard's mail server.
 func (s *Service) Send(ctx context.Context, orgID uuid.UUID, msg Message) error {
 	var settings Settings
-	if err := s.config.GetConfigInto(ctx, orgID, "smtp", &settings); err != nil {
-		return ErrNotConfigured
+	wizard := s.config.GetConfigInto(ctx, orgID, "smtp", &settings) == nil && settings.configured()
+	if s.noreply != nil {
+		if engine, ok := s.noreply(ctx, orgID); ok {
+			err := sendToEngine(engine, msg)
+			if err == nil {
+				return nil
+			}
+			if !wizard {
+				return err
+			}
+			s.logger.Warn().Err(err).Str("org_id", orgID.String()).
+				Msg("mail: the mail engine did not take the message from noreply@; sending through the setup wizard's mail server instead")
+		}
 	}
-	if !settings.configured() {
+	if !wizard {
 		return ErrNotConfigured
 	}
 	return send(settings, msg)
@@ -194,6 +236,11 @@ func (s *Service) SendTest(ctx context.Context, orgID uuid.UUID, to string) erro
 // Configured reports whether mail can be sent for this organization, so a
 // caller can tell somebody up front rather than after the fact.
 func (s *Service) Configured(ctx context.Context, orgID uuid.UUID) bool {
+	if s.noreply != nil {
+		if _, ok := s.noreply(ctx, orgID); ok {
+			return true
+		}
+	}
 	var settings Settings
 	if err := s.config.GetConfigInto(ctx, orgID, "smtp", &settings); err != nil {
 		return false
@@ -201,18 +248,48 @@ func (s *Service) Configured(ctx context.Context, orgID uuid.UUID) bool {
 	return settings.configured()
 }
 
+// engineDialTimeout bounds reaching the mail engine on the compose network,
+// so a stopped engine falls back quickly.
+const engineDialTimeout = 5 * time.Second
+
+// sendToEngine hands a message to the mail engine's submission port. The
+// engine is TeamUp's own, on the compose network, at an address that comes
+// from the server's configuration rather than from an administrator, so it
+// is not dialled through safedial. Its certificate names the mail host, not
+// the compose name, so it is not checked; the connection is still encrypted,
+// and the password never crosses a network outside the server.
+func sendToEngine(e EngineSender, msg Message) error {
+	host, portText, err := net.SplitHostPort(e.Addr)
+	if err != nil {
+		return failed(ErrUnreachable, "the mail engine's address %q: %w", e.Addr, err)
+	}
+	port, _ := strconv.Atoi(portText)
+	ctx, cancel := context.WithTimeout(context.Background(), engineDialTimeout)
+	defer cancel()
+	conn, err := (&net.Dialer{Timeout: engineDialTimeout}).DialContext(ctx, "tcp", e.Addr)
+	if err != nil {
+		return failed(ErrUnreachable, "could not reach the mail engine at %s: %w", e.Addr, err)
+	}
+	tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: true}) //nolint:gosec // the engine on the compose network, see above
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return failed(ErrUnreachable, "could not reach the mail engine at %s over TLS: %w", e.Addr, err)
+	}
+	return deliver(tlsConn, Settings{Host: host, Port: port, User: e.Username, Pass: e.Password, From: e.From}, msg, true)
+}
+
 func send(settings Settings, msg Message) error {
 	if !settings.configured() {
 		return ErrNotConfigured
 	}
-	from, err := netmail.ParseAddress(settings.From)
-	if err != nil {
+	if _, err := netmail.ParseAddress(settings.From); err != nil {
 		return fmt.Errorf("the from address %q is not an email address", settings.From)
 	}
 	port := settings.Port
 	if port == 0 {
 		port = 587
 	}
+	settings.Port = port
 	addr := dialAddress(settings.Host, port)
 
 	// The checked dialer refuses loopback, private and metadata addresses
@@ -224,19 +301,30 @@ func send(settings Settings, msg Message) error {
 	if err != nil {
 		return failed(ErrUnreachable, "could not reach %s: %w", addr, err)
 	}
-	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
-	// A server that stops responding must not hold the request open.
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-
 	encrypted := implicitTLS(port)
 	if encrypted {
 		tlsConn := tls.Client(conn, tlsConfig(settings.Host))
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
 			return failed(ErrUnreachable, "could not reach %s over TLS: %w", addr, err)
 		}
 		conn = tlsConn
 	}
 
+	return deliver(conn, settings, msg, encrypted)
+}
+
+// deliver speaks SMTP on conn: STARTTLS when it is not encrypted yet and the
+// server offers it, the sign-in, and the message. It closes conn.
+func deliver(conn net.Conn, settings Settings, msg Message, encrypted bool) error {
+	defer func() { _ = conn.Close() }() // nothing to recover if closing fails
+	// A server that stops responding must not hold the request open.
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	port := settings.Port
+	from, err := netmail.ParseAddress(settings.From)
+	if err != nil {
+		return fmt.Errorf("the from address %q is not an email address", settings.From)
+	}
 	client, err := smtp.NewClient(conn, settings.Host)
 	if err != nil {
 		return failed(ErrUnreachable, "smtp handshake: %w", err)
@@ -285,23 +373,23 @@ func sanitizeHeader(value string) string {
 }
 
 // WelcomeMessage is what a new member receives: how to get in, and enough about
-// the platform to know what they have been given access to.
-func (s *Service) WelcomeMessage(orgName, name, email, temporaryPassword string) Message {
-	signIn := strings.TrimSuffix(s.baseURL, "/") + "/login"
-
+// the platform to know what they have been given access to. It goes to email;
+// signIn is the address they sign in with, which is their work address while
+// they have a mailbox (mail stage 9) and email otherwise. Paragraphs are one
+// line each, so every mail program wraps them to its own width.
+func (s *Service) WelcomeMessage(orgName, name, email, signIn, temporaryPassword string) Message {
+	if signIn == "" {
+		signIn = email
+	}
 	body := fmt.Sprintf(`Hello %s,
 
-You have been added to %s on TeamUp, a private workspace your organization
-runs itself for chat, calls, meetings and work tracking.
+You have been added to %s on TeamUp, a private workspace your organization runs itself for chat, calls, meetings and work tracking.
 
-Sign in here:  %s
+Sign in to TeamUp with %s
+Password: %s
+Sign in here: %s
 
-  Email     %s
-  Password  %s
-
-That password was generated for you. You will be asked to replace it with
-one of your own the first time you sign in, and it will stop working then,
-so there is no need to keep this message.
+That password was generated for you. You will be asked to replace it with one of your own the first time you sign in, and it will stop working then, so there is no need to keep this message.
 
 Once you are in you can:
 
@@ -311,9 +399,8 @@ Once you are in you can:
   • See your meetings on your own calendar, and block time for focused work
   • See the work assigned to you, and comment on it
 
-If you were not expecting this, tell whoever runs %s. The account exists
-already and can be removed.
-`, name, orgName, signIn, email, temporaryPassword, orgName)
+If you were not expecting this, tell whoever runs %s. The account exists already and can be removed.
+`, name, orgName, signIn, temporaryPassword, s.link("/login"), orgName)
 
 	return Message{
 		To:      email,
@@ -332,16 +419,13 @@ func (s *Service) PasswordResetMessage(orgName, name, email, token string, valid
 
 	body := fmt.Sprintf(`Hello %s,
 
-Somebody asked to reset the password of your %s account on TeamUp.
-If it was you, choose a new password here:
+Somebody asked to reset the password of your %s account on TeamUp. If it was you, choose a new password here:
 
-  %s
+%s
 
-The link works once, for the next %d minutes. Using it signs you out
-everywhere you are signed in.
+The link works once, for the next %d minutes. Using it signs you out everywhere you are signed in.
 
-If you did not ask for this, you can ignore this message: your password
-has not changed, and nobody can change it without this link.
+If you did not ask for this, you can ignore this message: your password has not changed, and nobody can change it without this link.
 `, name, orgName, link, minutes)
 
 	return Message{
@@ -358,19 +442,16 @@ func (s *Service) PasswordChangedMessage(orgName, name, email string) Message {
 
 	body := fmt.Sprintf(`Hello %s,
 
-The password of your %s account on TeamUp was just changed, using a
-reset link sent to this address. Every place you were signed in has been
-signed out.
+The password of your %s account on TeamUp was just changed, using a reset link sent to this address. Every place you were signed in has been signed out.
 
-If that was you, there is nothing to do. Sign in here:  %s
+If that was you, there is nothing to do. Sign in here: %s
 
-If it was not you, tell whoever runs %s straight away, so they can reset
-your password and look into it.
+If it was not you, tell whoever runs %s straight away, so they can reset your password and look into it.
 `, name, orgName, signIn, orgName)
 
 	return Message{
 		To:      email,
-		Subject: fmt.Sprintf("Your %s password was changed", orgName),
+		Subject: fmt.Sprintf("Your %s password on TeamUp was changed", orgName),
 		Body:    body,
 	}
 }

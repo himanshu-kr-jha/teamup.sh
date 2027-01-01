@@ -145,11 +145,14 @@ func limitBodies() gin.HandlerFunc {
 	}
 }
 
-// webhookRoutes take what GitHub, Bitbucket and LiveKit send, and cap it themselves.
+// webhookRoutes take what GitHub, Bitbucket and LiveKit send, and cap it
+// themselves; so does a mail attachment's upload, which streams up to the
+// organization's attachment limit to the mail engine.
 var webhookRoutes = []string{
 	"/api/integrations/github/hook/:hookKey",
 	"/api/integrations/bitbucket/hook/:hookKey",
 	"/api/livekit/webhook",
+	"/api/mail/boxes/:box/uploads",
 }
 
 // keyInURL is an API key's shape, so a search for the letters "tuk_" is not taken for one.

@@ -1,6 +1,6 @@
 # Mail stage 2: the test contract
 
-Status: tests not yet written.
+Status: tests written on branch `mail-stage-2`; they run on CI only.
 Date: 2026-12-20
 Spec: `.scratch/mail/spec.md`, section "2. Mailboxes, addresses and mail apps (stage 2)", criteria MB-1 to MB-21.
 
@@ -23,13 +23,14 @@ The builder implements to this file; a change to anything here is a change to th
 | `web/src/features/mail/settings.test.ts` | App password grouping, connection settings text, usage line |
 | `web/e2e/meetings.y-mail-mailboxes.spec.ts` | MB-17 to MB-21 |
 
-Test support: `mailboxes`, `mail_addresses`, `mail_app_passwords`, `mail_usage`, `mail_sends` join `tablesToClean`; `mailtest.Deliver(t, to, msg)` sends to Stalwart's port 25; `mailtest.IMAP(t, user, password)` logs in with `github.com/emersion/go-imap/v2` and lists a folder.
+Test support: `mailboxes`, `mail_addresses`, `mail_app_passwords`, `mail_usage`, `mail_sends` join `tablesToClean`; `mailtest.Send(t, Msg)` and `mailtest.DeliverMsg(t, Msg)` send to Stalwart's port 25 (stage 1's `mailtest.Deliver` stays for its tests), with `Msg.Verdict` asking the test engine's spam filter for ham or spam; `mailtest.Submit` hands mail in over submission as a mail app; `mailtest.IMAP(t, user, password, folder)` logs in with `github.com/emersion/go-imap/v2` and lists a folder's subjects; `mailtest.ListenForEvents` receives the engine's events inside `WithServerSettings`.
 
 ## How the Go tests run
 
 As stage 1, plus IMAP and SMTP against Stalwart's test ports with its self-signed certificate trusted by the helpers only.
-MB-12 sets the person's quota so that their files leave 1 MB, waits for the quota worker (`Service.SyncQuota(ctx, userID)` is called directly), and delivers 2 MB.
-MB-13 and MB-14 run inside `WithServerSettings` (largest message 1 MB, cap 25, Junk purge after 1 minute with the purge run forced through the management API).
+MB-12 sets the person's quota so that their files leave 1 MB, waits for the quota worker (`Service.SyncQuota(ctx, userID)` is called directly), and delivers 2 MB; the engine refuses it at delivery (`451 Mailbox over quota.` in its queue) rather than at SMTP, which the test checks through the queue.
+MB-13 and MB-14 run inside `WithServerSettings` (largest message from 1 MB of attachments, cap 25, Junk purge after 2 seconds with the purge run forced through the management API).
+MB-11's Drive refusal is the quota check every Drive upload path calls (`quota.Service.Check`).
 
 ## Test names
 
@@ -40,6 +41,7 @@ MB-13 and MB-14 run inside `WithServerSettings` (largest message 1 MB, cap 25, J
 - `TestMailFromOutsideArrivesInInbox`, `TestTooLargeMessageIsRefused`, `TestDailyCapRefusesOverSubmission`, `TestSpamLandsInJunk`, `TestJunkIsPurged`.
 - `TestMailCountsInUsage`, `TestFullMailboxRefusesMail`, `TestDriveUploadRefusedWhenFilesPlusMailFill`.
 - `TestDeactivatingRevokesAppPasswordsAndKeepsReceiving`.
+- `internal/quota/mail_usage_test.go`: `TestMailIsASourceInTheBreakdown`, `TestSharedAndLeaverMailboxesCountOnlyForTheOrganization`.
 
 ## Fixed here
 

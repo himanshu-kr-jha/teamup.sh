@@ -383,6 +383,12 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 	if err != nil {
 		return nil, nil, err
 	}
+	// The guest list as the guests will be told of it, before they are; a
+	// series that carries this one on copies it. Every edit of a series tells
+	// its guests, so hiding it needs no update of its own.
+	if _, err := saveGuestListChoice(ctx, tx, m.ID, m.SeriesID, p.HideGuestList); err != nil {
+		return nil, nil, err
+	}
 
 	start, end := m.StartsAt, m.EndsAt
 	if p.StartsAt != nil {
@@ -518,6 +524,11 @@ func (s *Service) updateSeries(ctx context.Context, orgID uuid.UUID, m *Meeting,
 			return nil, nil, fmt.Errorf("add series invitees: %w", err)
 		}
 		if replan {
+			// A new time or rule asks the guests again: their answers were to
+			// the old one.
+			if _, err := tx.Exec(ctx, `UPDATE meeting_series_guest_invites SET response = NULL, responded_at = NULL WHERE series_id = $1`, st.ID); err != nil {
+				return nil, nil, fmt.Errorf("clear the guests' answers: %w", err)
+			}
 			// The occurrences to come are made again from the new rule.
 			if _, err := tx.Exec(ctx, `DELETE FROM calls WHERE series_id = $1 AND recurrence_id > $2 AND `+stillToCome, st.ID, now); err != nil {
 				return nil, nil, fmt.Errorf("replan series: %w", err)

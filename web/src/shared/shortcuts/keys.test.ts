@@ -414,3 +414,42 @@ describe('held keys (Space to talk)', () => {
     expect(release).not.toHaveBeenCalled();
   });
 });
+
+// TeamUp Mail stage 3: Shift+I and Shift+U are how capital I and U are typed,
+// so they behave like single keys: they never fire while somebody writes.
+describe('Shift with a letter and nothing else', () => {
+  it('fires on a page, with Shift held', () => {
+    const t = setup();
+    const { handler } = t.bind('shift+i');
+    const e = key('I', { shiftKey: true });
+    expect(t.engine.keyDown(e)).toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(e.prevented).toBe(true);
+  });
+
+  it('does not fire without Shift, nor with Ctrl added', () => {
+    const t = setup();
+    const { handler } = t.bind('shift+i');
+    t.engine.keyDown(key('i'));
+    t.engine.keyDown(key('I', { shiftKey: true, ctrlKey: true }));
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('leaves a capital letter typed into a text box alone', () => {
+    const t = setup();
+    const { handler } = t.bind('shift+u');
+    expect(t.engine.keyDown(key('U', { shiftKey: true, target: textarea as any }))).toBe(false);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('is off with the single keys switch, and waits behind a dialog', () => {
+    const t = setup({ singleKeys: false });
+    const { handler } = t.bind('shift+i');
+    t.engine.keyDown(key('I', { shiftKey: true }));
+    expect(handler).not.toHaveBeenCalled();
+    t.state.singleKeys = true;
+    t.state.dialog = true;
+    t.engine.keyDown(key('I', { shiftKey: true }));
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

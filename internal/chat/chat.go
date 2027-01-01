@@ -198,6 +198,9 @@ type Attachment struct {
 	SizeBytes    int64   `json:"sizeBytes,omitempty"`
 	ObjectKey    string  `json:"objectKey,omitempty"`
 	ThumbnailKey *string `json:"thumbnailKey,omitempty"`
+	// Scan is what the virus scanner said of it: clean, too_large or off;
+	// absent for a file from before stage 11. A forwarded copy keeps it.
+	Scan *string `json:"scan,omitempty"`
 	// Removed is a file its sender took away. It keeps its place among the
 	// message's files as {id, removed: true}, with nothing else.
 	Removed bool `json:"removed,omitempty"`
@@ -566,7 +569,11 @@ func (s *Service) createMessage(ctx context.Context, msg *Message) error {
 	// the access check resolves a chat ref through channel_members, where a
 	// message id can never match.
 
-	s.notifyMentions(ctx, msg)
+	// A shared mail's words are its sender's, not a mention by whoever
+	// shared it.
+	if msg.Kind != KindMailCard {
+		s.notifyMentions(ctx, msg)
+	}
 	// An announcement is meant to reach people who are not watching the
 	// channel, so everybody in it hears about it — not only those named.
 	// Anywhere else there is nobody extra to tell, and asking costs a query.
@@ -1959,7 +1966,7 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 
 	rows, err := s.db.Query(ctx, `
 		SELECT message_id, id, filename, content_type, size_bytes, object_key, thumbnail_key,
-		       removed_at IS NOT NULL
+		       scan, removed_at IS NOT NULL
 		FROM attachments a
 		WHERE a.message_id = ANY($1) AND a.deleted_at IS NULL
 		  -- A message deleted before its files went with it still hides them.
@@ -1975,7 +1982,7 @@ func (s *Service) attachFiles(ctx context.Context, messages []Message) ([]Messag
 		var messageID uuid.UUID
 		var a Attachment
 		if err := rows.Scan(&messageID, &a.ID, &a.Filename, &a.ContentType,
-			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Removed); err != nil {
+			&a.SizeBytes, &a.ObjectKey, &a.ThumbnailKey, &a.Scan, &a.Removed); err != nil {
 			return nil, fmt.Errorf("scan message attachment: %w", err)
 		}
 		// A file its sender removed keeps its place and nothing else.
@@ -2172,7 +2179,7 @@ func (s *Service) bindAttachments(ctx context.Context, msg *Message, attachmentI
 		  AND ref_id = $4
 		  AND message_id IS NULL
 		  AND deleted_at IS NULL
-		RETURNING id, filename, content_type, size_bytes, object_key, thumbnail_key
+		RETURNING id, filename, content_type, size_bytes, object_key, thumbnail_key, scan
 	`, msg.ID, attachmentIDs, msg.UserID, msg.ChannelID.String())
 	if err != nil {
 		return fmt.Errorf("bind attachments: %w", err)
@@ -2183,7 +2190,7 @@ func (s *Service) bindAttachments(ctx context.Context, msg *Message, attachmentI
 	for rows.Next() {
 		var a Attachment
 		if err := rows.Scan(&a.ID, &a.Filename, &a.ContentType, &a.SizeBytes,
-			&a.ObjectKey, &a.ThumbnailKey); err != nil {
+			&a.ObjectKey, &a.ThumbnailKey, &a.Scan); err != nil {
 			return fmt.Errorf("scan bound attachment: %w", err)
 		}
 		msg.Attachments = append(msg.Attachments, a)
@@ -2399,6 +2406,9 @@ func (s *Service) pushToChannel(ctx context.Context, channelID, senderID uuid.UU
 	// A file on its own is a message with nothing to quote. A notification
 	// shows only text, so formatting marks are taken off.
 	body := richtext.Plain(msg.Content)
+	if msg.Kind == KindMailCard {
+		body = cardSummary(msg.Content)
+	}
 	if body == "" {
 		body = "Sent a file"
 	}
@@ -2452,9 +2462,10 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	var channelID uuid.UUID
 	var createdAt time.Time
 	var deletedAt *time.Time
+	var kind string
 	err := s.db.QueryRow(ctx,
-		`SELECT user_id, channel_id, created_at, deleted_at FROM messages WHERE id = $1`, messageID).
-		Scan(&owner, &channelID, &createdAt, &deletedAt)
+		`SELECT user_id, channel_id, created_at, deleted_at, COALESCE(kind, 'user') FROM messages WHERE id = $1`, messageID).
+		Scan(&owner, &channelID, &createdAt, &deletedAt, &kind)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return apperrors.ErrNotFound
@@ -2470,6 +2481,11 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	}
 	if deletedAt != nil {
 		return apperrors.New(apperrors.CodeBadRequest, "that message was deleted")
+	}
+	// A shared mail's card is what the mail said, and an event is what
+	// happened: neither is somebody's words to change.
+	if kind != "user" {
+		return apperrors.New(apperrors.CodeBadRequest, "only messages somebody wrote can be edited")
 	}
 	if time.Since(createdAt) > ChangeWindow {
 		return ErrPastEditWindow
@@ -2728,7 +2744,10 @@ type SearchResult struct {
 	UserName    string    `json:"userName"`
 	Content     string    `json:"content"`
 	Highlight   string    `json:"highlight"`
-	CreatedAt   time.Time `json:"createdAt"`
+	// Kind is the message's kind: "user", or "mail_card" for a shared mail,
+	// whose Content is then "Mail: <subject>".
+	Kind      string    `json:"kind"`
+	CreatedAt time.Time `json:"createdAt"`
 	// ThreadRootID is the message this one replies to; absent for a message
 	// that is not a reply.
 	ThreadRootID *uuid.UUID `json:"threadRootId,omitempty"`
@@ -2788,8 +2807,13 @@ const searchVisibleSQL = `
 		    AND (c.type = 'public'
 		         OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $3))
 		)
-		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, COALESCE(m.sender_name, u.name, ''), m.content,
-		       ts_headline('english', m.content, websearch_to_tsquery('english', $2),
+		SELECT m.id, m.channel_id, COALESCE(c.name, ''), m.user_id, COALESCE(m.sender_name, u.name, ''), m.content, COALESCE(m.kind, 'user'),
+		       -- A shared mail's card is JSON: its subject and excerpt are its words.
+		       ts_headline('english',
+		                   CASE WHEN m.kind = 'mail_card'
+		                        THEN COALESCE(m.content::jsonb->>'subject', '') || ': ' || COALESCE(m.content::jsonb->>'excerpt', '')
+		                        ELSE m.content END,
+		                   websearch_to_tsquery('english', $2),
 		                   'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxFragments=2, MaxWords=18, MinWords=5'),
 		       m.created_at, m.reply_to,
 		       (m.content_search @@ websearch_to_tsquery('english', $2)) AS exact
@@ -2964,10 +2988,17 @@ func querySearch(ctx context.Context, tx pgx.Tx, sql string, orgID uuid.UUID, te
 		var exact bool
 		var author uuid.NullUUID
 		if err := rows.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &author, &r.UserName,
-			&r.Content, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
+			&r.Content, &r.Kind, &r.Highlight, &r.CreatedAt, &r.ThreadRootID, &exact); err != nil {
 			return nil, fmt.Errorf("scan search result: %w", err)
 		}
 		r.UserID = author.UUID // uuid.Nil for a bot message
+		// A shared mail is found as the screens show it, never as its JSON.
+		if r.Kind == KindMailCard {
+			r.Content = cardSummary(r.Content)
+			if exact {
+				r.Highlight = "Mail: " + r.Highlight
+			}
+		}
 		// ts_headline only marks up what the query actually matched, so an
 		// approximate hit comes back with nothing highlighted. Show the message
 		// rather than an empty fragment.

@@ -33,8 +33,10 @@ func HTTPStatus(err error) int {
 		return http.StatusNotImplemented
 	case CodeQuotaExceeded:
 		return http.StatusRequestEntityTooLarge
-	case CodeFileMismatch:
+	case CodeFileMismatch, CodeInfected:
 		return http.StatusUnprocessableEntity
+	case CodeScannerUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusInternalServerError
 	}
@@ -48,7 +50,9 @@ func PublicMessage(err error, fallback string) string {
 	if !errors.As(err, &appErr) {
 		return fallback
 	}
-	if HTTPStatus(err) >= http.StatusInternalServerError {
+	// A scanner that does not answer is a server condition, but its words are
+	// for the person whose upload waits on it.
+	if HTTPStatus(err) >= http.StatusInternalServerError && appErr.Code != CodeScannerUnavailable {
 		return fallback
 	}
 	return appErr.Message

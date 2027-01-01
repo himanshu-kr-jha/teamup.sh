@@ -14,7 +14,8 @@ test.describe("what's new", () => {
     const dialog = alice.page.getByTestId('whats-new-dialog');
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await expect(dialog).toContainText(RELEASES[0].title);
-    await expect(dialog.getByTestId('whats-new-change')).toHaveCount(RELEASES[0].changes.length);
+    // Alice manages nobody: changes for administrators are not hers.
+    await expect(dialog.getByTestId('whats-new-change')).toHaveCount(RELEASES[0].changes.filter((c) => !c.permission).length);
     await dialog.getByRole('button', { name: 'Got it' }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => sql(`SELECT whats_new_seen FROM users WHERE email = 'alice@e2e.test'`)).toBe(LATEST);
@@ -31,7 +32,7 @@ test.describe("what's new", () => {
     const dialog = ann.page.getByTestId('whats-new-dialog');
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await expect(dialog).toContainText(`${RELEASES.length - 1} updates since you last looked.`);
-    const missed = RELEASES.slice(0, -1).reduce((n, r) => n + r.changes.length, 0);
+    const missed = RELEASES.slice(0, -1).reduce((n, r) => n + r.changes.filter((c) => !c.permission).length, 0);
     await expect(dialog.getByTestId('whats-new-change')).toHaveCount(missed);
     await dialog.getByRole('button', { name: 'All updates' }).click();
     await expect(ann.page).toHaveURL(/\/whats-new$/);

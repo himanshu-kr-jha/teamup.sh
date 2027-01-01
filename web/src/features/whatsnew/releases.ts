@@ -6,7 +6,7 @@
  * and a new id is what makes What's new open by itself, once, for everybody.
  */
 
-export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'drive' | 'app';
+export type Area = 'meetings' | 'chat' | 'tasks' | 'calendar' | 'code' | 'drive' | 'mail' | 'app';
 
 export interface Change {
   area: Area;
@@ -14,6 +14,8 @@ export interface Change {
   body: string;
   /** Where to try it, if there is one place. */
   link?: string;
+  /** Shown only to people who may do it, such as members.manage for adding members. */
+  permission?: string;
 }
 
 export interface Release {
@@ -25,6 +27,170 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    id: '2027-01-01-mail',
+    date: '2027-01-01',
+    title: 'TeamUp Mail',
+    changes: [
+      {
+        area: 'mail',
+        title: 'Mail',
+        body: 'If you have a mailbox, Mail is in the menu after Chat, and on a phone it takes the place of Settings along the bottom, which moves into your user menu. Folders are on the left, your conversations in the middle and the one you opened on the right; on a phone each is a screen of its own. Opening a conversation reads it everywhere, including in your mail app.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Archive, trash and spam, with Undo',
+        body: 'Archive, move to trash or report spam from a conversation, or swipe a row to the left on a phone to archive it. Undo stays for ten seconds. On a laptop, J and K move through the list, Enter opens, E archives, # moves to trash, Shift+I and Shift+U mark read and unread, and / searches. Press ? for all of them.',
+      },
+      {
+        area: 'mail',
+        title: 'Pictures stay hidden until you say so',
+        body: 'Pictures that live on other websites are not loaded until you press Show pictures, because loading one tells the sender you opened the mail. Always show pictures from this sender remembers a sender you trust. Settings, Notifications now says which new mail you want to hear about: all of it, only mail from inside the organization, or none.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Write, reply and forward',
+        body: 'Press Compose in Mail, or C on a laptop, to write a message. On a laptop it opens as a panel at the bottom right, and you can keep several open while you read other mail; on a phone it takes the whole screen with Send at the top right. Reply, Reply all and Forward are under every conversation, with the message quoted below your answer. People in your organization show by name; any other address stays as you typed it.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Drafts keep themselves',
+        body: 'What you write is saved every few seconds and when you leave, and Saved shows beside Send. Closing a message keeps it in Drafts, and opening it from Drafts carries on where you stopped. Discard asks first and deletes it.',
+      },
+      {
+        area: 'mail',
+        title: 'Attachments, Drive files and your signature',
+        body: 'Attach files from your computer or from Drive. A message can carry 25 MB of attachments in all; a larger file is offered as a link to Drive instead, which people inside your organization can open, but people outside cannot, and the message says so. Your signature is in Settings, Mail, and goes below your new text and above the quote.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Shared inboxes',
+        body: 'An address like orders@ can now be read by a group. People and teams who were given it see it under Shared in Mail, with its own unread count, and each conversation says who replied or who marked it handled. With the right to reply, pick the shared address in From when you write. Nobody is told about new mail there until they switch on Notify me about new mail here.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Aliases and team addresses',
+        body: 'Administrators can make an alias that delivers to several people, and a team address such as sales@ that reaches a whole team and keeps up as people join and leave. Both are under Organization, Mail, next to shared inboxes.',
+        link: '/organization',
+      },
+      {
+        area: 'mail',
+        title: 'Make a task, share to chat, save to Drive',
+        body: 'Under More on a message in Mail: Make a task opens the task form with the subject and the sender filled in, and the task keeps a link back to the mail for people who can open it. Share to chat posts a card with the sender, subject and the start of the text into any conversation, and never links into your mailbox. Save to Drive, on an attachment or for all of them, puts a copy in a folder you can edit.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Automatic reply',
+        body: 'Under Settings, Mail, turn on Automatic reply for the days you are away. When your leave is approved, one is made for those days and says so; you can change the words or turn it off. People who write to you get one answer, and mailing lists get none.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Answer an invitation in your mail',
+        body: "A message that carries a calendar invitation now shows it in place: the title, the time in your own time zone (and the organizer's when it differs), the place or link, and who sent it. Accept, Maybe or Decline sends your answer from your own address, and the event goes on your calendar. A moved invitation updates it and a cancelled one takes it off.",
+        link: '/mail',
+      },
+      {
+        area: 'calendar',
+        title: 'Invited events wait for your answer',
+        body: 'An event that came by mail shows as Invited, Accepted, Maybe or Declined, with the same three buttons. Until you accept it, it is drawn outlined and does not count as busy time.',
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'See who answered your guests',
+        body: "When your organization has mailboxes, guests from outside are invited from your own address, and their Accept or Decline shows in the meeting's guest list as Accepted, Declined, Maybe or No answer yet.",
+      },
+      {
+        area: 'mail',
+        title: 'Choose what happens to a leaver\'s mail',
+        body: 'When you deactivate somebody who has a mailbox, the dialog asks what to do with their mail: forward new mail to their manager for 30 days with an automatic reply and then keep it read-only, keep receiving it read-only for somebody, or stop receiving. The person who gets it finds it in Mail as the leaver\'s name followed by (left), and what they read there is recorded. The address stays reserved.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Read a mailbox, on the record',
+        body: 'People who have the Read somebody else\'s mail permission can open one person\'s mailbox read-only under Organization, Mail, with a reason of at least 10 characters and for 1 hour to 7 days. A red band says the reading is recorded, nothing is marked read, Spam is not shown and pictures from outside never load. Every opening and everything listed, read or downloaded is kept there for good, and the person is not told. The owner\'s mailbox cannot be opened this way.',
+        link: '/organization?tab=mail',
+      },
+      {
+        area: 'mail',
+        title: 'Your work address is how you sign in',
+        body: 'Once your organization turns on TeamUp Mail mailboxes, you sign in with your work address instead of your personal email; your password stays the same, and an email at your personal address tells you when it changes. Your personal email becomes your recovery email: password reset links still go there, so you can always get back in. You can change it under Settings, Profile, by a link sent to the new one.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'New members get their work address at once',
+        permission: 'members.manage',
+        body: 'With mailboxes on, Add member asks for the person\'s personal email and proposes their work address from their name, which you can edit before saving. Their mailbox is made with their account, and their welcome goes to their personal email with the address to sign in with and a link to choose their password.',
+        link: '/organization',
+      },
+      {
+        area: 'mail',
+        title: 'See who wrote, at a glance',
+        body: "In Mail, a message from a colleague shows their TeamUp picture, in the list and in the conversation, and one from your organization itself (noreply@, a shared inbox, a team address) shows its logo. Everybody else is shown by their initials: TeamUp never fetches a picture from outside, so a colleague whose picture lives on another site shows initials until they upload one in Settings, and a message that only claims to be from a colleague keeps its initials and says it could not be confirmed.",
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Your logo in the inboxes your mail reaches',
+        permission: 'mail.manage',
+        body: 'Under Organization, Mail, Brand logo in inboxes (BIMI) takes a logo for each of your domains as an SVG Tiny PS file, serves it, and shows the TXT record to add, with a live check. Yahoo, AOL and Fastmail can show it with that alone; Gmail also needs a VMC or CMC certificate, and Apple Mail a VMC, which your organization buys. Inboxes keep their own copy, so a new logo can take up to two days to show.',
+        link: '/organization?tab=mail',
+      },
+      {
+        area: 'meetings',
+        title: 'Guests see who else is invited',
+        body: "A guest's invitation and calendar now list everybody taking part, with the answers already in. People from your organization are listed by name, with their work address when they have a TeamUp Mail mailbox. Other guests are listed by email address. The guest page still names the people from your organization and only counts the guests.",
+        link: '/calendar',
+      },
+      {
+        area: 'meetings',
+        title: 'Hide guest list',
+        body: "Turn on Hide guest list under a meeting's Guests to keep guests from seeing each other. Each invitation then names only the organizer and that guest, and the guest page names nobody else. Guests already invited get a short update, so their calendars drop the others. Your organization still sees every guest.",
+        link: '/calendar',
+      },
+      {
+        area: 'mail',
+        title: 'Bring your old mail into TeamUp Mail',
+        body: 'In Settings, Mail, choose Bring my old mail to copy the mail you already have into TeamUp. It can come from another mail service over IMAP with an app password, or from a file you saved from your old account, a .mbox or a Google Takeout .zip. You see how many messages are coming and how far the copy is, a copy that stops can be resumed, and at the end you see anything that could not be copied and why. Your old password is kept encrypted only while the copy may still need it, and is deleted when you cancel or 30 days after it last ran.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Other folders',
+        body: 'Folders that came in with your old mail, or that your mail app made, now sit under Other folders in the folder list in Mail, with their unread counts and the folders inside them. On a phone, tap Other folders to open the row.',
+        link: '/mail',
+      },
+      {
+        area: 'mail',
+        title: 'Download my mail',
+        body: 'In Settings, Mail, Download my mail puts all your mail, or only the folders you choose, into one .zip file you can keep or use to move to another service. You get a notification when it is ready, and the link works for 7 days. Spam is left out.',
+        link: '/settings',
+      },
+      {
+        area: 'mail',
+        title: 'Bring in the mail of many people',
+        body: 'Under Organization, Mail you can connect Google Workspace or Microsoft 365 and copy the mail of several people at once. You pick the people, see a count for each, and no subjects are shown to you.',
+        link: '/organization?tab=mail',
+        permission: 'mail.manage',
+      },
+      {
+        area: 'mail',
+        title: 'Export mailboxes',
+        body: 'People who may read other people’s mail can export a mailbox with a reason, and the owner can export every mailbox. Each export is recorded permanently with who asked, whose mail and why, and the person is not told. The owner also gets a short checklist for leaving TeamUp Mail.',
+        link: '/organization?tab=mail',
+        permission: 'mail.access',
+      },
+    ],
+  },
   {
     id: '2027-01-01-chat',
     date: '2027-01-01',

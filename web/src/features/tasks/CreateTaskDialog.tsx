@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MARKDOWN_HINT, MarkdownPreview } from '@/shared/richText/RichText';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Input } from '@/shared/components/ui/input';
@@ -18,6 +18,25 @@ interface Props {
   onCreated?: (taskId: string) => void;
   /** The project a new task starts in: the board's, when it is filtered to exactly one. */
   initialProjectId?: string;
+  /** The form already filled, as when a task is made from a mail. */
+  initial?: { title: string; description: string };
+  /** More fields, below the others. */
+  extra?: ReactNode;
+  /** Makes the task some other way than POST /tasks, from the form's fields. */
+  create?: (fields: TaskFields) => Promise<{ id: string }>;
+  /** In place of "New task" and its sentence. */
+  heading?: { title: string; description: string };
+}
+
+/** What the form holds, as POST /tasks takes it. */
+export interface TaskFields {
+  title: string;
+  description?: string;
+  priority: string;
+  taskType: string;
+  assigneeId?: string;
+  projectId?: string;
+  dueDate?: string;
 }
 
 /** The longest a task's title may be; the server holds the same number. */
@@ -26,10 +45,10 @@ const MAX_TITLE = 500;
 const UNASSIGNED = 'unassigned';
 const NO_PROJECT = 'none';
 
-export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProjectId }: Props) {
+export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProjectId, initial, extra, create, heading }: Props) {
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
   const [priority, setPriority] = useState('medium');
   const [taskType, setTaskType] = useState('task');
   const [assigneeId, setAssigneeId] = useState(UNASSIGNED);
@@ -76,12 +95,12 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProject
         if (!o) reset();
         onOpenChange(o);
       }}
-      title="New task"
-      description="Only a title is required."
+      title={heading?.title ?? 'New task'}
+      description={heading?.description ?? 'Only a title is required.'}
       submitLabel="Create task"
       disabledReason={titleProblem || (!title.trim() ? 'Give the task a title' : undefined)}
       onSubmit={async () => {
-        const res = await tasksApi.create({
+        const fields: TaskFields = {
           title: title.trim(),
           description: description.trim() || undefined,
           priority,
@@ -90,10 +109,11 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProject
           projectId: projectId === NO_PROJECT ? undefined : projectId,
           // The API takes RFC3339; a date input gives us a plain day.
           dueDate: dueDate ? endOfDueDay(dueDate) : undefined,
-        });
+        };
+        const id = create ? (await create(fields)).id : (await tasksApi.create(fields)).data.id;
         await queryClient.invalidateQueries({ queryKey: ['tasks'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-        onCreated?.(res.data.id);
+        onCreated?.(id);
         reset();
       }}
     >
@@ -107,7 +127,7 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProject
           id="taskDescription"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          rows={3}
+          rows={initial ? 6 : 3}
           aria-describedby="taskDescriptionHint"
         />
         <p id="taskDescriptionHint" className="text-xs text-muted-foreground">
@@ -173,6 +193,8 @@ export function CreateTaskDialog({ open, onOpenChange, onCreated, initialProject
           <Input id="taskDueDate" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </FormField>
       </div>
+
+      {extra}
     </FormDialog>
   );
 }

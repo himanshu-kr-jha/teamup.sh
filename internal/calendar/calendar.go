@@ -99,6 +99,10 @@ type GuestNotifier interface {
 	// changing this and the following meetings, carries on: its guests are
 	// invited to the new one.
 	GuestsSeriesSplit(ctx context.Context, orgID, from, to uuid.UUID)
+	// GuestListMadePrivate is an edit that hid the guest list of the meeting
+	// (or of its series) and changed nothing the guests are told of
+	// otherwise: they get a quiet update naming only the organizer and them.
+	GuestListMadePrivate(ctx context.Context, orgID, callID uuid.UUID)
 }
 
 func (s *Service) SetGuestNotifier(g GuestNotifier) { s.guests = g }
@@ -150,6 +154,19 @@ type Item struct {
 	Repeats  string     `json:"repeats,omitempty"`
 	Repeat   *Repeat    `json:"repeat,omitempty"`
 	TimeZone string     `json:"timeZone,omitempty"`
+	// An invitation that arrived by mail (source "mail") carries its id, its
+	// state in words (Invited, Accepted, Maybe, Declined), where it is, who
+	// sent it and whether it lasts whole days.
+	InviteID      *uuid.UUID `json:"inviteId,omitempty"`
+	InviteState   string     `json:"inviteState,omitempty"`
+	Location      string     `json:"location,omitempty"`
+	OrganizerName string     `json:"organizerName,omitempty"`
+	Organizer     string     `json:"organizer,omitempty"` // the organizer's address
+	AllDay        bool       `json:"allDay,omitempty"`
+	// notBusy is an item on the person's own calendar that does not take
+	// their time: an invitation by mail not accepted. Availability and
+	// conflicts leave it out.
+	notBusy bool
 	// present is who has a row on the call. It decides the log's rule for a
 	// standing meeting, and it is not for the wire: that list is attendance.
 	present []uuid.UUID
@@ -384,6 +401,9 @@ func (s *Service) Availability(ctx context.Context, orgID uuid.UUID, userIDs []u
 	for _, id := range inOrg {
 		items := make([]Item, 0, len(byPerson[id]))
 		for _, item := range byPerson[id] {
+			if item.notBusy {
+				continue
+			}
 			items = append(items, item.shape())
 		}
 		people = append(people, PersonAvailability{UserID: id, Items: items})
@@ -437,6 +457,9 @@ func (s *Service) loadItems(ctx context.Context, orgID uuid.UUID, people []uuid.
 		return nil, err
 	}
 	if err := s.loadStanding(ctx, orgID, people, from, to, attended, out); err != nil {
+		return nil, err
+	}
+	if err := s.loadMailInvites(ctx, orgID, people, from, to, out); err != nil {
 		return nil, err
 	}
 	for id := range out {
@@ -1076,7 +1099,7 @@ func (s *Service) conflicts(ctx context.Context, orgID uuid.UUID, people []uuid.
 	for _, person := range people {
 		seen := map[string]bool{}
 		for _, item := range byPerson[person] {
-			if item.CallID != nil && *item.CallID == except {
+			if (item.CallID != nil && *item.CallID == except) || item.notBusy {
 				continue
 			}
 			kind := ""
@@ -1084,7 +1107,7 @@ func (s *Service) conflicts(ctx context.Context, orgID uuid.UUID, people []uuid.
 			case item.Kind == "focus":
 				kind = "focus"
 			// An entry is usually a meeting held somewhere else.
-			case item.Source == "meeting" || item.Source == "standing" || item.Source == "google" || item.Kind == "entry":
+			case item.Source == "meeting" || item.Source == "standing" || item.Source == "google" || item.Source == "mail" || item.Kind == "entry":
 				kind = "meeting"
 			}
 			if kind != "" && !seen[kind] {
@@ -1136,6 +1159,29 @@ type MeetingPatch struct {
 	// last two.
 	Scope  string
 	Repeat *Repeat
+	// HideGuestList, when set, hides the guest list from the guests (or shows
+	// it again), saved with the rest of the edit, before any guest is told of
+	// it. For an occurrence of a series it is the series' choice, whatever the
+	// scope.
+	HideGuestList *bool
+}
+
+// saveGuestListChoice saves an edit's Hide guest list on the meeting or its
+// series, in the edit's transaction, and says whether it hid a list that was
+// shown.
+func saveGuestListChoice(ctx context.Context, tx pgx.Tx, callID uuid.UUID, seriesID *uuid.UUID, hide *bool) (bool, error) {
+	if hide == nil {
+		return false, nil
+	}
+	q, key := `UPDATE calls x SET hide_guest_list = $2 FROM calls old WHERE old.id = x.id AND x.id = $1 RETURNING old.hide_guest_list`, callID
+	if seriesID != nil {
+		q, key = `UPDATE meeting_series x SET hide_guest_list = $2 FROM meeting_series old WHERE old.id = x.id AND x.id = $1 RETURNING old.hide_guest_list`, *seriesID
+	}
+	var was bool
+	if err := tx.QueryRow(ctx, q, key, *hide).Scan(&was); err != nil {
+		return false, fmt.Errorf("save whether the guest list is hidden: %w", err)
+	}
+	return *hide && !was, nil
 }
 
 // errStarted is changing a meeting that is already under way or over.
@@ -1199,6 +1245,18 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	if tag.RowsAffected() == 0 {
 		return nil, nil, errStarted
 	}
+	// The guest list as the guests will be told of it, before they are.
+	madePrivate, err := saveGuestListChoice(ctx, tx, id, m.SeriesID, p.HideGuestList)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A new time asks the guests again: an answer was to the old one. (An
+	// occurrence of a series keeps the series' answers; its email asks again.)
+	if moved && m.SeriesID == nil {
+		if _, err := tx.Exec(ctx, `UPDATE call_guest_invites SET response = NULL, responded_at = NULL WHERE call_id = $1`, id); err != nil {
+			return nil, nil, fmt.Errorf("clear the guests' answers: %w", err)
+		}
+	}
 	if p.InviteeIDs != nil {
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM call_participants WHERE call_id = $1 AND user_id <> $2 AND NOT (user_id = ANY($3))`,
@@ -1234,8 +1292,13 @@ func (s *Service) UpdateMeeting(ctx context.Context, orgID, id, actor uuid.UUID,
 	}
 	// Guests from outside were sent the meeting as a calendar event, which a
 	// new name changes as much as a new time.
-	if (moved || title != oldTitle) && s.guests != nil {
-		s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
+	if s.guests != nil {
+		switch {
+		case moved || title != oldTitle:
+			s.guests.GuestsMeetingChanged(ctx, orgID, id, false)
+		case madePrivate:
+			s.guests.GuestListMadePrivate(ctx, orgID, id)
+		}
 	}
 	return m, conflicts, nil
 }

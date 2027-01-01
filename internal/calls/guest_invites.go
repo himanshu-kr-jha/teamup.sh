@@ -41,13 +41,13 @@ func (s *Service) SetGuestMailer(m GuestMailer, baseURL string) {
 
 func (s *Service) guestInvites(ctx context.Context, h guestHome) ([]GuestInvite, error) {
 	table, column, key := h.invites()
-	rows, err := s.db.Query(ctx, fmt.Sprintf(`SELECT email, emailed_at FROM %s WHERE %s = $1 ORDER BY created_at, email`, table, column), key)
+	rows, err := s.db.Query(ctx, fmt.Sprintf(`SELECT email, emailed_at, COALESCE(response, ''), responded_at FROM %s WHERE %s = $1 ORDER BY created_at, email`, table, column), key)
 	if err != nil {
 		return nil, fmt.Errorf("read invitations: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (GuestInvite, error) {
 		var g GuestInvite
-		return g, r.Scan(&g.Email, &g.EmailedAt)
+		return g, r.Scan(&g.Email, &g.EmailedAt, &g.Response, &g.RespondedAt)
 	})
 	if out == nil {
 		out = []GuestInvite{}
@@ -279,12 +279,22 @@ func (s *Service) GuestsMeetingChanged(ctx context.Context, orgID, callID uuid.U
 // emailGuests sends one kind of email to each address, when mail is set up. A
 // failure is logged and does not undo anything.
 func (s *Service) emailGuests(ctx context.Context, orgID uuid.UUID, h guestHome, emails []string, kind guestMailKind, occ *occurrenceNews) {
-	if s.guestMail == nil || !s.guestMail.Configured(ctx, orgID) || len(emails) == 0 {
+	if len(emails) == 0 {
 		return
 	}
 	facts, err := s.meetingFactsFor(ctx, orgID, h.callID)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("could not read a meeting to email its guests")
+		return
+	}
+	// With mailboxes on, the organizer's own address sends it and is the
+	// event's ORGANIZER, so the guests' answers come back to their mailbox.
+	own := s.organizerAddress(ctx, orgID, facts.organizerID)
+	if own != "" {
+		facts.organizer.Email = own
+	}
+	wizard := s.guestMail != nil && s.guestMail.Configured(ctx, orgID)
+	if own == "" && !wizard {
 		return
 	}
 	if h.seriesID != nil {
@@ -304,7 +314,7 @@ func (s *Service) emailGuests(ctx context.Context, orgID uuid.UUID, h guestHome,
 		if !ok {
 			continue // the link was turned off: nothing to join with
 		}
-		if err := s.guestMail.Send(ctx, orgID, msg); err != nil {
+		if err := s.sendGuestEmail(ctx, orgID, facts.organizerID, own, wizard, msg); err != nil {
 			s.logger.Warn().Err(err).Msg("could not email a guest")
 			continue
 		}

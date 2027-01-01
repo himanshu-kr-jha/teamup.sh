@@ -1,0 +1,16 @@
+BEGIN:VCALENDAR
+PRODID:-//Small Client//EN
+VERSION:2.0
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:lenient-summary@outside.test
+DTSTAMP:20261226T090000Z
+DTSTART;TZID=Central European Standard Time:20270115T090000
+DTEND;TZID=Central European Standard Time:20270115T100000
+SEQUENCE:0
+SUMMARY:Lunch, then planning; bring numbers
+LOCATION:Room 4, second floor
+ORGANIZER;CN=Klaus:mailto:klaus@outside.test
+ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:asha@teamup.test
+END:VEVENT
+END:VCALENDAR

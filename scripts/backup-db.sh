@@ -26,6 +26,27 @@ docker compose exec -T postgres pg_dump -U teamup -Fc teamup > "$DUMP.part" </de
 mv "$DUMP.part" "$DUMP"
 echo "$(date '+%F %T %Z') database: $DUMP ($(du -h "$DUMP" | cut -f1))"
 
+# TeamUp Mail's engine keeps its own database, stalwart, on the same server
+# (.scratch/mail/spec.md, "Backups"). Dumped beside teamup when it exists;
+# a server that never installed mail has none, and that is no failure.
+if docker compose exec -T postgres psql -U teamup -d teamup -tAc \
+  "SELECT 1 FROM pg_database WHERE datname = 'stalwart'" </dev/null 2>/dev/null | grep -q 1; then
+  MAILDUMP="backups/stalwart-$D.dump"
+  docker compose exec -T postgres pg_dump -U teamup -Fc stalwart > "$MAILDUMP.part" </dev/null
+  mv "$MAILDUMP.part" "$MAILDUMP"
+  echo "$(date '+%F %T %Z') mail database: $MAILDUMP ($(du -h "$MAILDUMP" | cut -f1))"
+  if [ -n "${FILES_BUCKET:-}" ]; then
+    code=$(printf 'user = "%s:%s"\n' "$FILES_ACCESS_KEY" "$FILES_SECRET_KEY" |
+      curl -K - -s --max-time 900 -o /dev/null -w '%{http_code}' \
+        --aws-sigv4 "aws:amz:$FILES_REGION:s3" \
+        -H "x-amz-content-sha256: $(sha256sum "$MAILDUMP" | cut -d' ' -f1)" \
+        -H 'Content-Type: application/octet-stream' \
+        -T "$MAILDUMP" "https://$FILES_ENDPOINT/$FILES_BUCKET/_backups/stalwart-db.dump" || true)
+    [ "$code" = 200 ] && echo "$(date '+%F %T %Z') bucket: $FILES_BUCKET/_backups/stalwart-db.dump" ||
+      echo "$(date '+%F %T %Z') mail database bucket upload FAILED (answered ${code:-nothing})" >&2
+  fi
+fi
+
 if [ "${MINIO_REPLICAS:-1}" != 0 ]; then
   docker compose stop minio
   docker run --rm -v teamup_minio-data:/data:ro -v "$PWD/backups":/backup alpine:3.20 \

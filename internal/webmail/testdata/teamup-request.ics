@@ -1,0 +1,31 @@
+BEGIN:VCALENDAR
+PRODID:-//TeamUp//Meetings//EN
+VERSION:2.0
+CALSCALE:GREGORIAN
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:6f1c2a52-3c1e-4b8e-9d3a-0c2b7a1d9e10@teamup.example
+SEQUENCE:0
+DTSTAMP:20261228T090000Z
+DTSTART:20270120T100000Z
+DTEND:20270120T103000Z
+SUMMARY:Quarterly review with Northwind
+DESCRIPTION:Ravi Kumar from Contoso invites you to a meeting.\n\nJoin from
+  your browser\, no account needed:\nhttps://teamup.example/join/d1r3ct
+LOCATION:https://teamup.example/join/d1r3ct
+URL:https://teamup.example/join/d1r3ct
+ORGANIZER;CN=Ravi Kumar:mailto:Ravi.Kumar@Contoso.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FAL
+ SE;CN=Ravi Kumar:mailto:Ravi.Kumar@Contoso.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP
+ =FALSE;CN=Meera Iyer:mailto:meera.iyer@contoso.com
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED;RSVP=TRU
+ E;CN=dan@client.example:mailto:dan@client.example
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP
+ =TRUE;CN=asha@teamup.test:mailto:asha@teamup.test
+ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=TENTATIVE;RSVP=TR
+ UE;CN=lee@agency.test:mailto:lee@agency.test
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+END:VEVENT
+END:VCALENDAR

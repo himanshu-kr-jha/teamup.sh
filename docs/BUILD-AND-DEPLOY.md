@@ -166,6 +166,38 @@ With no domain of your own, `<a>-<b>-<c>-<d>.sslip.io` resolves to the IP `a.b.c
 Everybody signs in again at the new address.
 A fixed address avoids all of this.
 
+### Installing TeamUp Mail
+
+A deploy never starts TeamUp Mail's engine and needs no new setting: its services are in the compose profile `mail`, and with `TEAMUP_MAIL_ENGINE_URL` empty the app says mail is not installed and sends each organization's messages as before.
+Turning it on is a step on the server, after the owner approves the infrastructure it needs; `docs/DEPLOYMENT.md`, "Installing TeamUp Mail", gives the profile, the secrets, the ports, the certificate and the PTR record.
+The engine (Stalwart) is pinned by tag and digest, and moves to a new minor only in a pull request that runs the whole mail suite against it.
+CI's Go job runs that suite against the same image, started by `scripts/stalwart/test-engine.sh`, as `scripts/test-services.sh up` does locally.
+
+### Virus scanning
+
+ClamAV runs in its own compose profile, `clamav`, which needs the server resized to t3.large first (`.scratch/mail/spec.md`, section 11).
+A deploy does not turn it on; these settings in `.env` do, together with `COMPOSE_PROFILES=mail,clamav`:
+
+- `TEAMUP_CLAMD_ADDR=clamav:3310`: the scanner every upload, attachment and imported message goes through; empty stores files unscanned, as before.
+- `TEAMUP_CLAMAV_MILTER=clamav:7357`: put in front of the mail engine, so mail from outside and mail sent is scanned too; empty puts none.
+  The server refuses to start with either set to something that is not a host and port, and warns when the milter is set without the scanner.
+- `TEAMUP_CLAMAV_MILTER_CHECK`, empty by default: where the server itself opens the milter's port to see that it answers.
+  Empty is `TEAMUP_CLAMAV_MILTER`, which is right whenever the server and the mail engine reach the milter at the same address, as in production; it is set only where they do not, as in the test services.
+- `TEAMUP_SWEEP_UNHELD`, `log` by default: what the daily sweep does with stored files no record holds (uploads never finished, and old upload keys written again).
+  `log` names each in the server's log and touches nothing; `move` moves each to `trash/` in the bucket, where it is deleted after 30 days; `off` does nothing.
+  Start with `log`, read a few days of "an object nobody holds" lines, and switch to `move` only when every one named is truly nobody's.
+  A run that would move more than 1000 files, or more than a tenth of what it listed (as a database restored from an old copy would make it), moves nothing and says so in the log.
+- The server looks at the scanner and the milter every 30 seconds; if either has not answered for 10 minutes, everybody holding mail.manage is told once, and once more when it answers again, and once when its signatures are more than 3 days old.
+  Organization, Mail, "Virus scanning" shows what it last saw and what was blocked in the last 30 days.
+- `TEAMUP_MAIL_REQUIRE_SCANNER`, true by default: "Turn on mailboxes" is refused until the scanner and the milter answer.
+  The owner's trial server sets it to `false` until it is resized; every customer's keeps it true.
+- `TEAMUP_SCAN_SPOOL_DIR`: where files are copied to be scanned; `docker-compose.prod.yml` sets it to the `scan-spool` volume, because `/tmp` in the container is memory.
+- `TEAMUP_VIRUS_SCAN_MAX_BYTES`, 256 MiB by default: a larger file is stored unscanned, with "This file was too large to check for viruses." above its Download; the server refuses to start with it above clamd's `StreamMaxLength` (260M).
+
+Deploy the version with migration 0102 (the first with virus scanning) when nobody is uploading.
+From then on a file is recorded as a checked copy that no upload URL can write to.
+A file the old version recorded in the 15 minutes before is recorded at the key its upload URL wrote to, which that URL can still write to until it expires, and keeps a NULL scan mark, as every file from before stage 11 does.
+
 ## Telling TeamUp about a deploy
 
 A feed turns what a script reports into a card in a channel, a person's feed or a team's.

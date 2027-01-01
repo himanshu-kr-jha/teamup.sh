@@ -258,7 +258,9 @@ test.describe('service status', () => {
       await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toBeVisible();
     }
     const raw = await (await stranger.request.get(`${BASE_URL}/api/status`)).text();
-    expect(raw).not.toMatch(/localhost|55463|"message"/);
+    expect(raw).not.toMatch(/localhost|"message"/);
+    // Nor the object store's port, whichever test slot runs.
+    expect(raw).not.toContain(String(process.env.E2E_MINIO_SERVICE_PORT ?? 55463));
     await stranger.close();
   });
 

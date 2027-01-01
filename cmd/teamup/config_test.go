@@ -201,9 +201,18 @@ func TestServerConfigRejectsUnusableValues(t *testing.T) {
 		{"livekit URL with no host", func(c *Config) { c.LiveKitURL = "ws://" }, "TEAMUP_LIVEKIT_URL"},
 		{"livekit URL with no scheme", func(c *Config) { c.LiveKitURL = "livekit:7880" }, "TEAMUP_LIVEKIT_URL"},
 		{"port that is not a number", func(c *Config) { c.Port = "http" }, "TEAMUP_PORT"},
+		{"a virus scanner address with no port", func(c *Config) { c.ClamdAddr = "clamav" }, "TEAMUP_CLAMD_ADDR"},
+		{"a milter address with a port out of range", func(c *Config) { c.ClamavMilter = "clamav:73570" }, "TEAMUP_CLAMAV_MILTER"},
+		{"a milter check address with no port", func(c *Config) { c.ClamavMilter = "clamav:7357"; c.ClamavMilterCheck = "127.0.0.1" }, "TEAMUP_CLAMAV_MILTER_CHECK"},
+		{"a sweep mode it does not know", func(c *Config) { c.SweepUnheld = "delete" }, "TEAMUP_SWEEP_UNHELD"},
+		{"a milter check address without a milter", func(c *Config) { c.ClamavMilterCheck = "127.0.0.1:7357" }, "TEAMUP_CLAMAV_MILTER_CHECK"},
 		{"port out of range", func(c *Config) { c.Port = "70000" }, "TEAMUP_PORT"},
 		{"smtp port out of range", func(c *Config) { c.SMTPHost = "smtp.example.com"; c.SMTPPort = 70000 }, "TEAMUP_SMTP_PORT"},
 		{"auth secret too short to be a key", func(c *Config) { c.AuthSecret = "changeme" }, "TEAMUP_AUTH_SECRET"},
+		// The virus scanner's file limit (.scratch/mail/spec.md, section
+		// 11): no limit past what clamd takes.
+		{"a scan limit above clamd's StreamMaxLength", func(c *Config) { c.VirusScanMaxBytes = 260<<20 + 1 }, "TEAMUP_VIRUS_SCAN_MAX_BYTES"},
+		{"a scan limit of nothing", func(c *Config) { c.VirusScanMaxBytes = 0 }, "TEAMUP_VIRUS_SCAN_MAX_BYTES"},
 		{"insecure cookies in production", func(c *Config) {
 			c.Environment = "production"
 			c.InsecureCookies = true

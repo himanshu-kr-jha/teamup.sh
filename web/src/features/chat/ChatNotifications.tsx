@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { plainText } from '@/shared/richText/format';
+import { mailCardPreview } from '@/features/mail/mailLinks';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -44,10 +45,10 @@ export function ChatNotifications() {
         userId?: string;
         userName?: string;
         content?: string;
+        kind?: string;
         attachments?: unknown[];
         replyTo?: string;
         createdAt?: string;
-        kind?: string;
         card?: { alert?: boolean } | null;
       };
       if (!incoming?.id || !incoming.channelId) return;
@@ -73,9 +74,11 @@ export function ChatNotifications() {
         ping();
         if (watchingThisConversation) return;
 
-        const body = incoming.content?.trim()
-          ? plainText(incoming.content)
-          : incoming.attachments?.length
+        const body = incoming.kind === 'mail_card'
+          ? mailCardPreview(incoming.content)
+          : incoming.content?.trim()
+            ? plainText(incoming.content)
+            : incoming.attachments?.length
             ? 'Sent a file'
             : 'Sent a message';
 

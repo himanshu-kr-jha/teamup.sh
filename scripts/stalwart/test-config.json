@@ -1,0 +1,1 @@
+{"@type": "PostgreSql", "host": "__PG_HOST__", "port": __PG_PORT__, "database": "stalwart_test", "poolMaxConnections": 4, "authUsername": "teamup", "authSecret": {"@type": "Value", "secret": "teamup"}}

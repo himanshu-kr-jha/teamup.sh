@@ -1054,6 +1054,129 @@ Without them a deleted recording is still hidden from everybody and its link ref
 Egress reaches LiveKit over the compose network, but LiveKit advertises its public address (`use_external_ip: true`) for media.
 If a recording ends at once as failed with a connection error, the media path from inside Docker to the public address is blocked; add the compose network's address as an internal candidate in LiveKit's `rtc` configuration and try again.
 
+### Installing TeamUp Mail
+
+TeamUp Mail gives an organization mailboxes on its own domains (`.scratch/mail/spec.md`).
+Its engine is Stalwart, unmodified, in its own container; TeamUp drives it only over its API on the compose network and never shows its own screens to anybody (ADR 0002).
+Every server ships with it off: the `stalwart`, `stalwart-db` and `unbound` services of `docker-compose.prod.yml` are in the compose profile `mail`, so a plain `docker compose up -d`, and so `make deploy`, never starts them.
+With `TEAMUP_MAIL_ENGINE_URL` empty, every mail route answers 404, Organization, Mail says "TeamUp Mail is not installed on this server.", and each organization's own messages go through its mail server under Organization, Email, exactly as before.
+
+Nothing below is done by a deploy.
+Each step is something the owner approves first (spec, "Infrastructure the owner must approve").
+
+#### What it needs
+
+- Outbound port 25, or a relay.
+  AWS blocks outbound port 25 on EC2 until the account asks with "Request to remove email sending limitations", naming the Elastic IP and the reverse DNS name.
+  Until it is lifted, Organization, Mail, Sending says the port is blocked, and mail goes out through Amazon SES or Postmark instead.
+- The reverse DNS (PTR) of the Elastic IP set to the mail host name, such as `mail.cognecto.com`, with "Update reverse DNS" on the Elastic IP.
+  It needs the A record first.
+- The security group open for inbound TCP 25, 465, 587 and 993 from anywhere.
+  143, 110, 995 and 4190 stay closed, and Stalwart's web port is never published.
+  Docker's published ports bypass ufw, so the security group is the real gate.
+- An A record (not a CNAME) for the mail host name, pointing at the Elastic IP.
+- About 900 MB of memory: 768 MB for the engine and 128 MB for its DNS resolver, the limits in the compose file, inside the 2.4 GB free on a t3.medium.
+- Outbound DNS (UDP and TCP 53) from the server to the internet, for the engine's own resolver below.
+
+#### The settings
+
+The secrets are already in `.env` on a server made by `scripts/new-server.sh`; on an older one, add them with `openssl rand -hex 32` (and `-hex 24` for the database password):
+
+```
+STALWART_ENGINE_SECRET=<64 hex characters>
+STALWART_DB_PASSWORD=<48 hex characters>
+STALWART_WEBHOOK_SECRET=<64 hex characters>
+```
+
+Then turn the engine on in `.env`:
+
+```
+COMPOSE_PROFILES=mail
+TEAMUP_MAIL_ENGINE_URL=http://stalwart:8080
+MAIL_HOSTNAME=mail.cognecto.com
+TEAMUP_PUBLIC_IP=13.207.85.73
+MAIL_TLS_CERT=/etc/stalwart/certs/fullchain.pem
+MAIL_TLS_KEY=/etc/stalwart/certs/privkey.pem
+```
+
+Message bodies and attachments are kept in the Drive bucket under `mail/`, which the engine reaches with the same keys as TeamUp (`FILES_*`, or MinIO's).
+With the built-in MinIO nothing more is needed; with an outside bucket, also set its endpoint as the engine reaches it:
+
+```
+MAIL_BLOB_URL=https://s3.ap-south-1.amazonaws.com
+```
+
+`STALWART_ENGINE_SECRET` is the password of `teamup-engine`, the engine's recovery administrator and the only account TeamUp signs in as; it travels only on the compose network.
+`STALWART_WEBHOOK_SECRET` signs the events the engine posts to `/internal/mail/events`, which nginx refuses from outside.
+`.env` is in the nightly backup, so the secrets are too.
+
+#### The engine's DNS resolver
+
+The engine looks every sender up in DNS blocklists (Spamhaus, DNSWL, SenderScore and others), and those refuse questions that come through a public resolver such as 1.1.1.1, 8.8.8.8 or the cloud's own.
+Asked that way, each one answers "blocked" (`DBL_BLOCKED_OPENRESOLVER`, `RBL_SPAMHAUS_BLOCKED_OPENRESOLVER`, `DNSWL_BLOCKED` in a message's `X-Spam-Result`) and does nothing.
+So the `unbound` service, in the same `mail` profile, is the engine's own recursive resolver: it asks the authoritative servers itself, from this server's address, and validates DNSSEC.
+TeamUp switches off one list, SenderScore's reputation (`STWT_RBL_SENDERSCORE_REPUT_IP`), because it scores the shared addresses of large providers such as Gmail low; every other list stays on.
+Only the engine reaches it, on the small `mail-dns` network at `10.53.53.53`, and nothing publishes port 53.
+TeamUp points the engine at it with the rest of the engine's settings (`TEAMUP_MAIL_ENGINE_DNS`, set by the compose file).
+
+If `10.53.53.48/29` overlaps a network the server already has, `docker compose up` says the pool overlaps; pick another small subnet and an address inside it in `.env`:
+
+```
+MAIL_DNS_SUBNET=10.199.53.48/29
+MAIL_DNS_IP=10.199.53.53
+```
+
+To see it answer, ask Spamhaus for its test entry from inside the resolver; `127.0.0.2` is a working blocklist, `127.255.255.254` a refused one:
+
+```sh
+docker compose exec unbound drill @127.0.0.1 2.0.0.127.zen.spamhaus.org A
+```
+
+Spamhaus also refuses some cloud address ranges outright, whichever resolver asks.
+If it still answers `127.255.255.254` from this server, its free Data Query Service key is the next step, and no other blocklist is affected.
+
+#### The certificate
+
+certbot issues one for the mail host name next to the site's, and its renewal hook copies it to `certs/mail/`, which the engine reads:
+
+```sh
+sudo certbot certonly --standalone -d mail.cognecto.com --pre-hook "cd /opt/teamup && docker compose stop nginx" --post-hook "cd /opt/teamup && docker compose start nginx"
+mkdir -p certs/mail
+sudo install -m 644 /etc/letsencrypt/live/mail.cognecto.com/fullchain.pem certs/mail/fullchain.pem
+sudo install -m 644 /etc/letsencrypt/live/mail.cognecto.com/privkey.pem certs/mail/privkey.pem
+printf '#!/bin/sh\n[ "$RENEWED_LINEAGE" = /etc/letsencrypt/live/mail.cognecto.com ] || exit 0\ninstall -m 644 "$RENEWED_LINEAGE/fullchain.pem" /opt/teamup/certs/mail/fullchain.pem\ninstall -m 644 "$RENEWED_LINEAGE/privkey.pem" /opt/teamup/certs/mail/privkey.pem\ncd /opt/teamup && docker compose restart stalwart\n' | sudo tee /etc/letsencrypt/renewal-hooks/deploy/teamup-mail.sh >/dev/null
+sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/teamup-mail.sh
+```
+
+#### Starting it
+
+```sh
+docker compose up -d
+docker compose logs -f teamup | grep -i mail
+```
+
+`stalwart-db` makes the `stalwart` role and database on the same Postgres and exits; the role cannot connect to `teamup`.
+The engine's first start makes its tables, which takes a minute or more.
+TeamUp then applies the engine's settings (the 587 listener, the bucket for message bodies, the largest message, the daily sending cap, the webhook, the certificate, the DNS resolver, and the spam filter's trust in the server's own domains, which takes effect at once without a restart) at start and every 10 minutes, changing only what differs.
+The 587 listener and the bucket are taken only when the engine starts again, so restart it once after the first start, when the log says so, and before anybody turns mailboxes on:
+
+```sh
+docker compose restart stalwart
+```
+
+`/readyz` reports the engine on a line of its own, `mail-engine`, which never fails readiness: a stopped engine does not take TeamUp down.
+`scripts/backup-db.sh` dumps the `stalwart` database next to `teamup` every night, and before every deploy.
+
+Then, in TeamUp, an administrator holding "Manage mail" opens Organization, Mail, adds the domain and follows the checks.
+Nothing asks for an MX change until mailboxes are on, so nobody's mail moves.
+"Turn on mailboxes" waits until every check but MX is green and the engine keeps mail in the bucket; it then makes everybody's mailbox, and the MX row says where to point MX.
+TeamUp never moves mail between buckets: once mailboxes hold mail, the bucket stays.
+
+#### Upgrading the engine
+
+The engine is pinned by tag and digest.
+It moves to a new minor version only in a monthly pull request that runs the whole mail suite against it, never by hand on the server (owner decision 4).
+
 ### Web push
 
 Phones and closed browsers are reached through their vendor's push service (Apple, Google's FCM, Mozilla, Microsoft), and every push is signed with a key pair and a contact address, the subject.

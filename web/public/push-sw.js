@@ -92,7 +92,12 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const data = event.notification.data || {};
-  const target = safeTarget(data.url);
+  // New mail names its mailbox and conversation and opens that conversation.
+  const mailTarget =
+    data.boxId && data.threadId
+      ? `/mail/${encodeURIComponent(data.boxId)}/inbox/${encodeURIComponent(data.threadId)}`
+      : '';
+  const target = data.url ? safeTarget(data.url) : mailTarget || safeTarget(undefined);
 
   event.waitUntil(
     (async () => {

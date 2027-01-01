@@ -3,6 +3,7 @@ package files
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -215,8 +216,15 @@ func TestLiveMultipartUploadResumesAndRecordsTheMeasuredSize(t *testing.T) {
 		t.Errorf("recorded %d bytes, want %d", att.SizeBytes, total)
 	}
 
+	t.Cleanup(func() { _ = core.RemoveObject(ctx, svc.bucketName, att.ObjectKey, minio.RemoveObjectOptions{}) })
+
 	// Independently of anything this package returned: what is actually there?
-	info, err := core.StatObject(ctx, svc.bucketName, up.ObjectKey, minio.StatObjectOptions{})
+	// What was recorded is the checked copy of the assembled object; the key
+	// the parts went up to is gone with the record.
+	if _, err := core.StatObject(ctx, svc.bucketName, up.ObjectKey, minio.StatObjectOptions{}); err == nil {
+		t.Error("the staging key the parts went up to is still in storage")
+	}
+	info, err := core.StatObject(ctx, svc.bucketName, att.ObjectKey, minio.StatObjectOptions{})
 	if err != nil {
 		t.Fatalf("stat the assembled object: %v", err)
 	}
@@ -225,7 +233,7 @@ func TestLiveMultipartUploadResumesAndRecordsTheMeasuredSize(t *testing.T) {
 	}
 
 	// And in the right order, which is the one thing part numbers are for.
-	obj, err := core.Client.GetObject(ctx, svc.bucketName, up.ObjectKey, minio.GetObjectOptions{})
+	obj, err := core.Client.GetObject(ctx, svc.bucketName, att.ObjectKey, minio.GetObjectOptions{})
 	if err != nil {
 		t.Fatalf("get the assembled object: %v", err)
 	}
@@ -386,5 +394,46 @@ func TestRemoveAllVersionsLeavesNoVersionInAVersionedBucket(t *testing.T) {
 			t.Fatal(obj.Err)
 		}
 		t.Errorf("a version is left: %s %s (delete marker %v)", obj.Key, obj.VersionID, obj.IsDeleteMarker)
+	}
+}
+
+// IE-17 against real MinIO: a staged mail import file is read at any place
+// through the internal client, and once deleted it is missing, not an error
+// to try again.
+func TestLiveMailImportFileIsReadAndDeleted(t *testing.T) {
+	svc, core := liveService(t)
+	ctx := context.Background()
+	key := "org-" + uuid.NewString() + "/mail_import/" + uuid.NewString() + "/takeout.mbox"
+	body := bytes.Repeat([]byte("From a Mon Mar  4 05:06:07 2019\nSubject: x\n\nbody\n\n"), 1000)
+	if _, err := core.PutObject(ctx, svc.bucketName, key, bytes.NewReader(body), int64(len(body)), "", "", minio.PutObjectOptions{}); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	f, err := svc.OpenMailImportFile(ctx, key)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if f.Size() != int64(len(body)) {
+		t.Errorf("size %d, want %d", f.Size(), len(body))
+	}
+	got := make([]byte, 40)
+	if _, err := f.ReadAt(got, 12345); err != nil {
+		t.Fatalf("read at: %v", err)
+	}
+	if !bytes.Equal(got, body[12345:12385]) {
+		t.Errorf("read at 12345: %q", got)
+	}
+	tail := make([]byte, 100)
+	n, err := f.ReadAt(tail, int64(len(body)-10))
+	if n != 10 || !errors.Is(err, io.EOF) {
+		t.Errorf("the end: %d %v", n, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteStored(ctx, key); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := svc.OpenMailImportFile(ctx, key); !errors.Is(err, ErrStoredFileMissing) {
+		t.Errorf("a deleted file is missing: %v", err)
 	}
 }

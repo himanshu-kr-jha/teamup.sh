@@ -59,11 +59,14 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // A guest has no session to refresh: their 401 is a wrong passcode.
+    // A guest has no session to refresh: their 401 is a wrong passcode. Nor
+    // has somebody signing in, whose 401 is the answer to show them: refreshing
+    // first used to replace "invalid credentials" with "missing refresh token".
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/refresh') &&
+      !originalRequest.url?.startsWith('/auth/login') &&
       !originalRequest.url?.startsWith('/guest/')
     ) {
       if (isRefreshing) {
@@ -115,6 +118,17 @@ export const authApi = {
     api.post<{ email: string }>('/auth/password/reset/check', { token }),
   resetPassword: (data: { token: string; newPassword: string }) =>
     api.post('/auth/password/reset', data),
+  /** Sends the link that makes email the recovery email (mail stage 9); nothing changes until it is opened. */
+  changeRecoveryEmail: (data: { email: string; password: string }) =>
+    api.post<{ message: string }>('/auth/recovery-email', data),
+  /** Opens that link: the new recovery email, or a 400 when it no longer works. */
+  confirmRecoveryEmail: (token: string) =>
+    api.post<{ email: string; signInChanged: boolean }>('/auth/recovery-email/confirm', { token }),
+  /** The "this was not me" link the old recovery email is sent: stops the change. */
+  cancelRecoveryEmail: (token: string) => api.post<{ message: string }>('/auth/recovery-email/cancel', { token }),
+  /** An administrator asks for the link that makes email somebody's recovery email; they confirm it. */
+  setMemberRecoveryEmail: (userId: string, email: string) =>
+    api.post<{ message: string }>(`/users/${userId}/recovery-email`, { email }),
 };
 
 /** One permission a role can have (internal/auth/permissions.go). */
@@ -350,10 +364,12 @@ export const orgApi = {
   get: () => api.get('/org'),
   update: (data: { name?: string; logoUrl?: string }) => api.patch('/org', data),
   listUsers: () => getList('/users', 'users'),
-  addMember: (data: { name: string; email: string; role?: string }) =>
+  addMember: (data: { name: string; email: string; role?: string; workLocalPart?: string }) =>
     api.post<{
       user: { id: string; name: string; email: string };
       temporaryPassword: string;
+      /** The address they sign in with, while mailboxes are on (mail stage 9). */
+      workAddress?: string | null;
       /** Whether the credentials were posted to them, or need passing on by hand. */
       emailed: boolean;
       /** Why not: "not_configured", or what the mail server said. */
@@ -415,8 +431,9 @@ export const orgApi = {
   removeAvatar: (id: string) => api.delete(`/users/${id}/avatar`),
   // Deactivating somebody hands their Drive files to filesTo, or without one to
   // their nearest manager (or, with none, to whoever deactivates them).
-  deactivateUser: (id: string, filesTo?: string) =>
-    api.delete(`/users/${id}`, { params: filesTo ? { filesTo } : undefined }),
+  // A person with a mailbox also says what happens to their mail: mail=forward|keep|close and, for the first two, mailTo.
+  deactivateUser: (id: string, filesTo?: string, mail?: { mail: 'forward' | 'keep' | 'close'; mailTo?: string }) =>
+    api.delete(`/users/${id}`, { params: filesTo || mail ? { ...(filesTo ? { filesTo } : {}), ...(mail ?? {}) } : undefined }),
   // What deactivating somebody would hand over from their Drive, to whom by
   // default, and who could receive it with what they use.
   userHandover: (id: string) =>
@@ -424,7 +441,9 @@ export const orgApi = {
       defaultReceiverId: string;
       fileCount: number;
       bytes: number;
-      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null }[];
+      receivers: { id: string; name: string; usedBytes: number; quotaBytes: number | null; hasMailbox?: boolean }[];
+      /** Present once TeamUp Mail is installed: whether they have a mailbox; their mail goes to defaultReceiverId by default. */
+      mail?: { hasMailbox: boolean };
     }>(`/users/${id}/handover`),
   /** Ends their sessions; the password in the response is never visible again. */
   resetPassword: (id: string) => api.post<{ temporaryPassword: string }>(`/users/${id}/reset-password`),
@@ -782,11 +801,16 @@ export interface GuestLink {
   passcode?: string;
   canManage: boolean;
   /** People from outside invited by email. */
-  invites: Array<{ email: string; emailedAt?: string }>;
+  invites: Array<{ email: string; emailedAt?: string; response?: 'accepted' | 'declined' | 'tentative' | null; respondedAt?: string | null }>;
   /** Whether invitations can be emailed; without mail they are sent by hand. */
   mailConfigured: boolean;
   /** For a recurring meeting, whose link and invitations are for every meeting in it: "Every Tuesday". */
   repeats?: string;
+  /**
+   * Hide guest list: each guest's invitation names only the organizer and that
+   * guest, and guests see nobody else invited. Off, everybody is listed.
+   */
+  hideGuestList: boolean;
 }
 
 export interface GuestMeeting {
@@ -936,6 +960,8 @@ export interface MeetingChatFile {
   sizeBytes: number;
   /** Taken back by its sender: the server sends only the id, and nothing can open it. */
   removed?: boolean;
+  /** What the virus scanner said of it; absent for a file from before scanning began. */
+  scan?: 'clean' | 'too_large' | 'off' | null;
 }
 
 /** A meeting's chat, and the largest file it takes (0: files cannot be shared on this server). */
@@ -983,6 +1009,8 @@ export const callsApi = {
   inviteGuests: (id: string, emails: string[]) =>
     api.post<GuestLink>(`/calls/${id}/guest-invites`, { emails, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   removeGuestInvite: (id: string, email: string) => api.delete<GuestLink>(`/calls/${id}/guest-invites`, { params: { email } }),
+  /** Hides the guest list from the guests, or shows it again; a recurring meeting's is the series'. */
+  setGuestListHidden: (id: string, hidden: boolean) => api.put<GuestLink>(`/calls/${id}/guest-list`, { hidden }),
   list: (params?: { status?: string; channelId?: string }) => getList('/calls', 'calls', params),
   create: (data: { title?: string; channelId?: string; callType: 'video' | 'audio'; invitees?: string[]; takeNotes?: boolean }) =>
     api.post<{ id: string; roomName: string }>('/calls', data),
@@ -1104,6 +1132,11 @@ export interface MeetingBody {
   timeZone?: string;
   /** For an occurrence of a recurring meeting: which of them the edit is for. */
   scope?: SeriesScope;
+  /**
+   * An edit's Hide guest list, saved before the guests are told of the rest of
+   * it; for an occurrence of a series, the series' choice whatever the scope.
+   */
+  hideGuestList?: boolean;
 }
 
 export interface MeetingConflict {

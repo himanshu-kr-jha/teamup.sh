@@ -163,9 +163,16 @@ func (s *Service) Decide(ctx context.Context, orgID uuid.UUID, a Actor, id uuid.
 	if err := record(ctx, tx, orgID, id, a.ID, action, in); err != nil {
 		return nil, err
 	}
+	var mailDone func(context.Context)
+	if approve {
+		if mailDone, err = s.mailApproved(ctx, tx, orgID, current.UserID, id, current.StartsOn, current.EndsOn); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	afterCommit(ctx, mailDone)
 	s.tellDecision(ctx, orgID, a.ID, current, approve, note)
 	return s.read(ctx, orgID, id)
 }

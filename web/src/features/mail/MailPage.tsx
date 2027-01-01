@@ -1,0 +1,464 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { LoaderCircle, PenLine, Search, Trash, X } from 'lucide-react';
+import { Switch } from '@/shared/components/ui/switch';
+import { Button } from '@/shared/components/ui/button';
+import { Input } from '@/shared/components/ui/input';
+import { cn } from '@/shared/utils/cn';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
+import { useToast } from '@/shared/hooks/useToast';
+import { useMailMe } from './api';
+import { openDraft, useOpenCompose } from './composeOpen';
+import { Conversation, NothingOpen } from './Conversation';
+import { FolderNav } from './FolderNav';
+import { ThreadList } from './ThreadList';
+import { MAIL_REFRESH_MS, isFolderKey, isOtherFolder, mailHref, stepCursor, type FolderKey } from './list';
+import { UndoToast, refreshMail, useMailMoves } from './moves';
+import { AccessBand } from './AccessBand';
+import { accessOver, bareName, endedAccessName, endedSentence, rememberOpened } from './access';
+import { canWrite, isAccess, isOwn, isShared, mayTidy } from './shared';
+import { MAIL_KEYS, mailError, mailReadApi, mailStatus, mailUnreachable, useMailBoxes, type ThreadPage } from './readApi';
+
+/** How long typing rests before the results follow it. */
+const SEARCH_PAUSE_MS = 300;
+
+/** A key pressed on a button, link or menu item means that control, not "open the row". */
+function onControl(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el?.closest?.('a, button, [role="menuitem"], [role="option"], [role="tab"]');
+}
+
+function SearchBox({ q, onSearch, inputRef }: { q: string; onSearch: (q: string) => void; inputRef: RefObject<HTMLInputElement> }) {
+  const [text, setText] = useState(q);
+  const sent = useRef(q);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  // The address is the truth: Back, or a link, puts its words in the box.
+  useEffect(() => {
+    if (q !== sent.current) {
+      sent.current = q;
+      setText(q);
+    }
+  }, [q]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const go = (value: string) => {
+    clearTimeout(timer.current);
+    if (value === sent.current) return;
+    sent.current = value;
+    onSearch(value);
+  };
+
+  return (
+    <div role="search" className="shrink-0 border-b border-border px-3 py-2">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input
+          ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          aria-label="Search mail"
+          placeholder="Search mail"
+          value={text}
+          onChange={(e) => {
+            const value = e.target.value;
+            setText(value);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => go(value), SEARCH_PAUSE_MS);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') go(text);
+            if (e.key === 'Escape') {
+              if (text) {
+                setText('');
+                go('');
+              } else (e.target as HTMLElement).blur();
+            }
+          }}
+          className="h-9 pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {text && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+            onClick={() => {
+              setText('');
+              go('');
+              inputRef.current?.focus();
+            }}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** "Notify me about new mail here": nobody is told about a shared inbox until they switch this on. */
+function WatchSwitch({ box }: { box: { id: string; watching?: boolean; role?: string } }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const id = useId();
+  const [on, setOn] = useState(!!box.watching);
+  const [busy, setBusy] = useState(false);
+  // The server's answer wins when the list of boxes comes again.
+  useEffect(() => setOn(!!box.watching), [box.watching]);
+  // The switch moves once the server has kept the choice, so it never shows a choice that a
+  // reload or a dropped request would lose.
+  const change = async (next: boolean) => {
+    setBusy(true);
+    try {
+      await mailReadApi.watch(box.id, next);
+      setOn(next);
+      await client.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
+    } catch (err) {
+      toast.error(mailError(err, 'Could not change that.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer text-sm">
+        Notify me about new mail here
+      </label>
+      {/* A read grant reads, archives, marks and moves, but neither replies nor deletes for good. */}
+      {box.role === 'read' && (
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground" title="You can read and tidy this inbox, but not reply from it.">
+          Read only
+        </span>
+      )}
+      <Switch id={id} checked={on} disabled={busy} onCheckedChange={(next) => void change(next)} />
+    </div>
+  );
+}
+
+function EmptyTrash({ box }: { box: string }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      await mailReadApi.emptyTrash(box);
+      setAsking(false);
+    } catch (err) {
+      toast.error(mailError(err, 'Could not empty the trash.'));
+    } finally {
+      setBusy(false);
+      refreshMail(client);
+    }
+  };
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1">Mail in the trash is deleted after 30 days.</span>
+        <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => setAsking(true)}>
+          <Trash className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          Empty trash
+        </Button>
+      </div>
+      <Dialog open={asking} onOpenChange={(next) => !busy && setAsking(next)}>
+        <DialogContent role="alertdialog" className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Empty the trash?</DialogTitle>
+            <DialogDescription>Everything in the trash is deleted for good. This cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAsking(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={() => void run()} disabled={busy}>
+              {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              Empty trash
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * TeamUp Mail: folders on the left, the folder's conversations in the middle,
+ * the open conversation on the right. On a phone these are one screen at a
+ * time: the folder picker and the list, or the conversation full screen.
+ */
+export function MailPage() {
+  const { box: boxParam, folder: folderParam, thread: threadId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') ?? '';
+  const me = useMailMe();
+  const boxes = useMailBoxes();
+
+  if (me.isLoading) return null;
+  // Mail is for people who have a mailbox; anybody else has nothing here.
+  if (me.data?.on !== true) return <Navigate to="/chat" replace />;
+  if (boxes.isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center text-muted-foreground" role="status">
+        <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+        Loading
+      </div>
+    );
+  }
+  if (boxes.error || !boxes.data) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center" role="alert" data-testid="mail-error">
+        <p className="max-w-sm text-sm text-muted-foreground">{mailError(boxes.error, 'Could not load your mail.')}</p>
+        <Button size="sm" variant="outline" onClick={() => void boxes.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  rememberOpened(boxes.data);
+  const own = boxes.data.find(isOwn) ?? boxes.data[0];
+  if (!own) return <Navigate to="/chat" replace />;
+  if (!boxParam || !isFolderKey(folderParam)) {
+    return <Navigate to={mailHref(boxParam ?? own.id, 'inbox', undefined, q)} replace />;
+  }
+  const box = boxes.data.find((b) => b.id === boxParam);
+  // A mailbox opened for reading whose opening has ended says so, rather than the page moving on without a word.
+  if (!box && endedAccessName(boxParam)) return <AccessEnded name={endedAccessName(boxParam)} ownId={own.id} />;
+  if (!box) return <Navigate to={mailHref(own.id, 'inbox')} replace />;
+  // A folder besides the six that the mailbox no longer has goes back to the Inbox.
+  if (isOtherFolder(folderParam) && !box.otherFolders?.some((f) => `folder-${f.id}` === folderParam)) {
+    return <Navigate to={mailHref(box.id, 'inbox', undefined, q)} replace />;
+  }
+
+  return (
+    <MailScreen
+      box={box.id}
+      boxes={boxes.data}
+      folder={folderParam}
+      threadId={threadId}
+      q={q}
+      onSearch={(value) =>
+        setParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            if (value.trim()) next.set('q', value.trim());
+            else next.delete('q');
+            return next;
+          },
+          { replace: true }
+        )
+      }
+    />
+  );
+}
+
+/** In place of a mailbox whose opening has ended: whose it was, and the way back to the person's own mail. */
+function AccessEnded({ name, ownId }: { name: string; ownId: string }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center" role="status" data-testid="access-ended">
+      <p className="max-w-sm text-sm text-muted-foreground">{endedSentence(name)}</p>
+      <Button size="sm" variant="outline" onClick={() => void navigate(mailHref(ownId, 'inbox'))}>
+        Go to your Inbox
+      </Button>
+    </div>
+  );
+}
+
+/** Now, again every 30 seconds, so a page left open notices an opening's time is over. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  return now;
+}
+
+function MailScreen({
+  box,
+  boxes,
+  folder,
+  threadId,
+  q,
+  onSearch,
+}: {
+  box: string;
+  boxes: NonNullable<ReturnType<typeof useMailBoxes>['data']>;
+  folder: FolderKey;
+  threadId?: string;
+  q: string;
+  onSearch: (q: string) => void;
+}) {
+  const navigate = useNavigate();
+  const { move, mark } = useMailMoves(box, folder);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const { compose } = useOpenCompose(box);
+  const write = useCallback(() => void compose(), [compose]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const here = boxes.find((b) => b.id === box);
+  const watchBox = isShared(here) ? here : undefined;
+  // A mailbox opened for reading is looked at, never changed: no shortcut writes, moves or flags in it.
+  const tidy = mayTidy(here);
+  const reading = isAccess(here);
+  const recorded = reading || here?.kind === 'left';
+  const now = useNow();
+
+  const list = useInfiniteQuery({
+    queryKey: [...MAIL_KEYS.threads, box, folder, q],
+    queryFn: ({ pageParam }) => mailReadApi.threads(box, folder, q, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: ThreadPage) => last.next,
+    staleTime: 15_000,
+    // Every page listed in a mailbox whose reading is recorded is a row of the record: it is listed when asked, not
+    // again by itself.
+    refetchInterval: recorded ? false : MAIL_REFRESH_MS,
+    refetchOnWindowFocus: !recorded,
+    retry: (count, err) => !mailUnreachable(err) && mailStatus(err) !== 409 && !(reading && mailStatus(err) === 404) && count < 1,
+  });
+  // A search page whose place in the list has gone (409) starts again from the top.
+  const listClient = useQueryClient();
+  const changed = mailStatus(list.error) === 409;
+  useEffect(() => {
+    if (changed) void listClient.resetQueries({ queryKey: [...MAIL_KEYS.threads, box, folder, q] });
+  }, [changed, listClient, box, folder, q]);
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    return (list.data?.pages ?? []).flatMap((p) => p.threads).filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)));
+  }, [list.data]);
+  const ids = useMemo(() => items.map((t) => t.id), [items]);
+  // The opening is over (its time has passed, or the server no longer opens the mailbox): the box goes from the list,
+  // and the page says so in its place.
+  const accessEnded = reading && (accessOver(here?.until, now) || mailStatus(list.error) === 404);
+  useEffect(() => {
+    if (accessEnded) void listClient.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
+  }, [accessEnded, listClient]);
+
+  // A new folder or a new search starts at the top.
+  useEffect(() => {
+    setCursor(null);
+  }, [box, folder, q]);
+
+  const open = useCallback(
+    (id: string) => {
+      // A draft is continued, not read.
+      if (folder === 'drafts') {
+        const item = items.find((t) => t.id === id);
+        openDraft(box, item?.messageIds?.[item.messageIds.length - 1] ?? id);
+        return;
+      }
+      void navigate(mailHref(box, folder, id, q));
+    },
+    [navigate, box, folder, q, items]
+  );
+  const toList = useCallback(() => void navigate(mailHref(box, folder, undefined, q)), [navigate, box, folder, q]);
+  const target = threadId ?? cursor;
+
+  // After something moved out of the list, the cursor lands on its neighbour.
+  const neighbour = (id: string) => {
+    const at = ids.indexOf(id);
+    return ids[at + 1] ?? ids[at - 1] ?? null;
+  };
+
+  const act = async (to: 'archive' | 'trash', id: string) => {
+    if (id === threadId) toList();
+    setCursor(neighbour(id));
+    await move([id], to);
+  };
+
+  useShortcut('mail.compose', () => {
+    if (reading) return false;
+    write();
+  });
+  useShortcut('mail.next', () => {
+    const next = stepCursor(ids, threadId ?? cursor, 1);
+    if (!next) return false;
+    setCursor(next);
+    if (threadId) open(next);
+  });
+  useShortcut('mail.previous', () => {
+    const prev = stepCursor(ids, threadId ?? cursor, -1);
+    if (!prev) return false;
+    setCursor(prev);
+    if (threadId) open(prev);
+  });
+  useShortcut('mail.open', (e) => {
+    if (threadId || !cursor || onControl(e.target)) return false;
+    open(cursor);
+  });
+  useShortcut('mail.archive', () => {
+    if (!tidy || !target || folder !== 'inbox') return false;
+    void act('archive', target);
+  });
+  useShortcut('mail.trash', () => {
+    if (!tidy || !target || folder === 'trash' || folder === 'sent' || folder === 'drafts') return false;
+    void act('trash', target);
+  });
+  useShortcut('mail.markRead', () => {
+    if (!tidy || !target) return false;
+    void mark([target], true);
+  });
+  useShortcut('mail.markUnread', () => {
+    if (!tidy || !target) return false;
+    void mark([target], false);
+  });
+  useShortcut('mail.search', () => {
+    if (!searchRef.current) return false;
+    searchRef.current.focus();
+  });
+
+  if (accessEnded) {
+    return <AccessEnded name={bareName(here?.name || here?.address || '')} ownId={(boxes.find(isOwn) ?? boxes[0]).id} />;
+  }
+  return (
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-testid="mail-page">
+      {reading && here && !accessEnded && <AccessBand name={here.name || here.address || ''} until={here.until} sessionId={here.sessionId} />}
+      <div className="relative flex min-h-0 flex-1">
+      {/* The folders and the list: all of a phone's screen until a conversation is opened. */}
+      <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
+        <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[18rem] lg:flex-none lg:border-r lg:border-border xl:w-[20rem] 2xl:w-[26rem]">
+          {watchBox && <WatchSwitch box={watchBox} />}
+          <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} />
+          {folder === 'trash' && items.length > 0 && !q && here?.role !== 'read' && here?.kind !== 'left' && tidy && <EmptyTrash box={box} />}
+          <ThreadList
+            box={box}
+            folder={folder}
+            items={items}
+            q={q}
+            openId={threadId}
+            cursorId={cursor}
+            loading={list.isLoading}
+            error={list.error}
+            hasMore={!!list.hasNextPage}
+            loadingMore={list.isFetchingNextPage}
+            onMore={() => void list.fetchNextPage()}
+            onRetry={() => void list.refetch()}
+            onArchive={(id) => void act('archive', id)}
+            tidy={tidy}
+          />
+        </div>
+      </div>
+      {threadId ? (
+        <Conversation key={`${box}/${threadId}`} box={box} folder={folder} threadId={threadId} q={q} />
+      ) : (
+        <NothingOpen />
+      )}
+      {/* On a phone Compose floats over the list, above the bottom bar. */}
+      {!threadId && canWrite(boxes) && !reading && (
+        <Button
+          type="button"
+          onClick={write}
+          className="absolute bottom-[calc(1rem+var(--update-offer-lift,0px))] right-4 z-20 h-12 gap-2 rounded-full px-5 shadow-lg lg:hidden"
+        >
+          <PenLine className="h-5 w-5" aria-hidden="true" />
+          Compose
+        </Button>
+      )}
+      </div>
+      <UndoToast />
+    </div>
+  );
+}

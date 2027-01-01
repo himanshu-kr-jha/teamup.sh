@@ -6,6 +6,7 @@ import type { BlockedOn } from '@/shared/types/dashboard';
 import type { TaskAbilities } from '../abilities';
 import { liveTaskQuery } from '../liveQuery';
 import type { Priority, Status, TaskType } from './parts';
+import type { TaskMailSource } from '@/features/mail/mailLinks';
 
 export interface TaskDetail {
   id: string;
@@ -30,6 +31,8 @@ export interface TaskDetail {
   can?: TaskAbilities;
   /** What it is blocked on, when it is blocked. */
   blockedOn?: BlockedOn;
+  /** The mail it was made from, when it was made from one. */
+  mailSource?: TaskMailSource | null;
 }
 
 export type TaskChange = Partial<Pick<TaskDetail, 'title' | 'description' | 'status' | 'priority' | 'taskType'>> & {

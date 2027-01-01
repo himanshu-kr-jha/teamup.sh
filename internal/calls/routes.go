@@ -50,7 +50,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PUT("/calls/:id/notes", h.putNotes)
 	rg.GET("/notes-default", h.notesDefault)
 	rg.GET("/calls/:id/chat", h.listChat)
-	rg.POST("/calls/:id/chat", h.sendChat)
+	rg.POST("/calls/:id/chat", httpx.LongWrite(httpx.ScanDeadline), h.sendChat)
 	rg.POST("/calls/:id/chat/files", h.prepareChatFile)
 	rg.GET("/calls/:id/chat/files/:fileId", h.chatFileLink)
 	rg.DELETE("/calls/:id/chat/files/:fileId", h.discardChatFile)

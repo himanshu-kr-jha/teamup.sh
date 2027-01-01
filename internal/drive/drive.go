@@ -58,9 +58,11 @@ type Storage interface {
 	AssembleDriveMultipart(ctx context.Context, orgID, userID, id uuid.UUID) (int64, error)
 	AbortDriveMultipart(ctx context.Context, orgID, id uuid.UUID)
 	StoredSize(ctx context.Context, key string) (int64, error)
-	// VerifyContent refuses, with apperrors.CodeFileMismatch, a file shown in
-	// place that is not what its name says; the caller deletes it.
-	VerifyContent(ctx context.Context, key, name string, size int64, outcome string) error
+	// CheckStored checks a copy of the staging key under a key nobody was
+	// given a URL for, and answers that key, to record, and its scan mark. A
+	// refused file (files.Refused) is the caller's to delete; a moment's
+	// trouble (files.Retryable) leaves the staging bytes for a retry.
+	CheckStored(ctx context.Context, f files.Stored) (files.Checked, error)
 	PresignDriveRead(ctx context.Context, key, filename string, inline bool, expiry time.Duration) (string, error)
 	DeleteStored(ctx context.Context, key string) error
 	OpenStored(ctx context.Context, key string) (io.ReadCloser, error)
@@ -72,6 +74,10 @@ type Storage interface {
 	AttachmentObjectKey(orgID uuid.UUID, category, refID, filename string) string
 	RecordAttachment(ctx context.Context, rec files.AttachmentRecord) (*files.Attachment, error)
 	RequireParentAccess(ctx context.Context, orgID uuid.UUID, userID, category, refID string) error
+
+	// For mail (TeamUp Mail stage 6): writing bytes that pass through this
+	// server, a mail's attachment, under a key.
+	PutStored(ctx context.Context, key string, body io.Reader, size int64, contentType string) (int64, error)
 	// TellRemoved tells the conversation a file of it was removed: a file
 	// sent to yourself, deleted forever in Drive.
 	TellRemoved(ctx context.Context, f files.RemovedFile)

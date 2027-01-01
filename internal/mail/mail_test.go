@@ -48,7 +48,7 @@ func TestHeadersCannotBeInjected(t *testing.T) {
 
 func TestTheWelcomeMessageSaysHowToSignInAndWithWhat(t *testing.T) {
 	s := NewService(nil, "https://teamup.example.test/", zerolog_())
-	msg := s.WelcomeMessage("Acme", "Ada", "ada@example.test", "temp-password-123")
+	msg := s.WelcomeMessage("Acme", "Ada", "ada@example.test", "ada@example.test", "temp-password-123")
 
 	for _, want := range []string{
 		"Ada",

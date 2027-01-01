@@ -23,7 +23,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/teamup/teamup/internal/auth"
+	"github.com/teamup/teamup/internal/mail"
 	"github.com/teamup/teamup/internal/secretbox"
+	"github.com/teamup/teamup/internal/virusscan"
 	apperrors "github.com/teamup/teamup/pkg/errors"
 )
 
@@ -38,11 +40,19 @@ type Service struct {
 	// transaction, and what people use, for the dialog; see leavers.go.
 	leaverFiles LeaverFiles
 	usage       StorageUsage
+	// TeamUp Mail's mailboxes: a new member's, and a leaver's; see leavers.go.
+	memberMail MemberMail
+	// TeamUp Mail's team addresses, told when a team's people change; see
+	// team_mail.go.
+	teamMail TeamMail
 	// Told when somebody is deactivated.
 	onDeactivated   []func(ctx context.Context, orgID, userID uuid.UUID)
 	onSessionsEnded []func(ctx context.Context, orgID, userID uuid.UUID)
 	// Seals secret settings at rest; nil stores them plain. See config_seal.go.
 	configBox *secretbox.Box
+	// The virus scanner pictures pass; nil passes them unscanned. See
+	// pictures_scan.go.
+	scanner virusscan.Scanner
 }
 
 type Organization struct {
@@ -79,6 +89,14 @@ type User struct {
 	// True while the member is still on the password an administrator
 	// generated for them.
 	MustChangePassword bool `json:"mustChangePassword"`
+
+	// WorkAddress is the address they sign in with while they have a
+	// mailbox of their own (mail stage 9); Email is then their personal,
+	// recovery, email. Nil otherwise.
+	WorkAddress *string `json:"workAddress,omitempty"`
+	// RecoveryOnMail says their email is on TeamUp Mail, so it is no way
+	// back in: turning mailboxes on waits for an outside one (mail stage 9).
+	RecoveryOnMail bool `json:"recoveryOnMail,omitempty"`
 }
 
 type Role struct {
@@ -217,11 +235,17 @@ func (s *Service) UpdateOrganization(ctx context.Context, id uuid.UUID, name, lo
 
 // userColumns aggregates RBAC role names alongside the row, so callers see the
 // roles a user actually holds rather than only the legacy single-role column.
-const userColumns = `
+// The work address is the one they sign in with while they have a mailbox
+// of their own (mail stage 9); email stays their personal email.
+var userColumns = `
 	SELECT u.id, u.org_id, u.name, u.email, u.avatar_url, u.job_title, u.role,
 	       COALESCE(u.is_admin, false), COALESCE(u.is_active, true),
 	       u.created_at, u.updated_at, COALESCE(u.must_change_password, false),
-	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}')
+	       COALESCE(ARRAY_REMOVE(ARRAY_AGG(r.name), NULL), '{}'),
+	       ` + mail.WorkAddressSQL("u.id") + `,
+	       (EXISTS (SELECT 1 FROM mail_domains md WHERE md.org_id = u.org_id AND md.verified_at IS NOT NULL
+	                AND md.removed_at IS NULL AND md.name = LOWER(split_part(u.email, '@', 2)))
+	        OR EXISTS (SELECT 1 FROM mail_addresses ma WHERE ma.address = LOWER(u.email) AND ma.released_at IS NULL))
 	FROM users u
 	LEFT JOIN user_roles ur ON ur.user_id = u.id
 	LEFT JOIN roles r ON r.id = ur.role_id
@@ -231,7 +255,7 @@ const userColumns = `
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles)
+		&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress, &u.RecoveryOnMail)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, apperrors.ErrNotFound
@@ -276,7 +300,7 @@ func (s *Service) ListUsers(ctx context.Context, orgID uuid.UUID) ([]User, error
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.OrgID, &u.Name, &u.Email, &u.AvatarURL, &u.JobTitle, &u.Role,
-			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles); err != nil {
+			&u.IsAdmin, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.MustChangePassword, &u.Roles, &u.WorkAddress, &u.RecoveryOnMail); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
 		users = append(users, u)
@@ -319,6 +343,12 @@ func (s *Service) addTeams(ctx context.Context, orgID uuid.UUID, users []User) e
 // MaxJobTitle is how long a company role may be, in characters.
 const MaxJobTitle = 80
 
+// passwordCost is how hard a temporary password's hash is to work out:
+// bcrypt's default. The package's tests lower it (main_test.go), since they
+// make hundreds of people under the race detector, where each default hash
+// takes most of a second and the package ran into go test's ten minutes.
+var passwordCost = bcrypt.DefaultCost
+
 func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name, avatarURL, jobTitle *string) (*User, error) {
 	if name != nil {
 		tidy, err := tidyName(*name, MaxUserName)
@@ -354,14 +384,17 @@ func (s *Service) UpdateUser(ctx context.Context, orgID, userID uuid.UUID, name,
 // This is the deactivation alone: the person's Drive files are left as they
 // are. The members screen deactivates with DeactivateUserHandingOver, which
 // hands them over in the same transaction.
+//
+// Their mailbox, if they have one, keeps receiving, read by nobody.
 func (s *Service) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) error {
-	return s.deactivateUser(ctx, orgID, userID, nil)
+	return s.deactivateUser(ctx, orgID, userID, uuid.Nil, MailChoice{Mode: "keep"}, nil)
 }
 
-// deactivateUser is DeactivateUser with, when handOver is not nil, more to do
-// in its transaction, once the person is deactivated and their sessions
-// revoked; an error from it rolls everything back, and nothing is told.
-func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, handOver func(tx pgx.Tx) error) error {
+// deactivateUser is DeactivateUser by actorID (uuid.Nil for nobody), with
+// mail chosen for their mailbox and, when handOver is not nil, more to do in
+// its transaction, once the person is deactivated and their sessions
+// revoked; an error from either rolls everything back, and nothing is told.
+func (s *Service) deactivateUser(ctx context.Context, orgID, userID, actorID uuid.UUID, mail MailChoice, handOver func(tx pgx.Tx) error) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -387,8 +420,26 @@ func (s *Service) deactivateUser(ctx context.Context, orgID, userID uuid.UUID, h
 			return err
 		}
 	}
+	var afterMail func(context.Context)
+	if s.memberMail != nil {
+		receiver, err := mailReceiver(ctx, tx, orgID, userID, actorID, mail)
+		if err != nil {
+			return err
+		}
+		fn, err := s.memberMail.LeaverTx(ctx, tx, orgID, actorID, userID, mail.Mode, receiver)
+		if err != nil {
+			if apperrors.HTTPStatus(err) < 500 {
+				return err
+			}
+			return fmt.Errorf("close their mailbox to them: %w", err)
+		}
+		afterMail = fn
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	// What they have open elsewhere goes too. Revoking sessions stops HTTP at once,
 	// but a socket and a connection to a room carry on by themselves.
@@ -661,6 +712,10 @@ func (s *Service) DeleteRole(ctx context.Context, orgID, roleID uuid.UUID, held 
 // another.
 func (s *Service) AssignRole(ctx context.Context, orgID, userID, roleID, assignedBy uuid.UUID, held []string) error {
 	if err := s.roleWithin(ctx, orgID, roleID, held); err != nil {
+		return err
+	}
+	// The owner can never be locked out (mail stage 9).
+	if err := ownerNeedsOutsideEmail(ctx, s.db, orgID, userID, roleID); err != nil {
 		return err
 	}
 	var assigner any
@@ -962,8 +1017,17 @@ func (s *Service) UpdateTeam(ctx context.Context, orgID, teamID uuid.UUID, actor
 		}
 		return nil, fmt.Errorf("update team: %w", err)
 	}
+	var afterMail func(context.Context)
+	if managerID != nil {
+		if afterMail, err = s.teamChanged(ctx, tx, orgID, teamID); err != nil {
+			return nil, fmt.Errorf("tell mail who runs the team: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("update team: %w", err)
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	return &t, nil
 }
@@ -1192,7 +1256,21 @@ func (s *Service) deleteTeam(ctx context.Context, orgID, teamID uuid.UUID, handO
 		return fmt.Errorf("delete team: %w", err)
 	}
 
-	return tx.Commit(ctx)
+	var afterMail func(context.Context)
+	if s.teamMail != nil {
+		fn, err := s.teamMail.TeamDeletedTx(ctx, tx, orgID, teamID)
+		if err != nil {
+			return fmt.Errorf("retire the team's addresses: %w", err)
+		}
+		afterMail = fn
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
+	}
+	return nil
 }
 
 // requireSameOrgUser and requireSameOrgTeam guard the nullable foreign keys.
@@ -1232,7 +1310,12 @@ func (s *Service) requireSameOrgTeam(ctx context.Context, orgID uuid.UUID, teamI
 
 // AddTeamMember is idempotent and refuses users from another organization.
 func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.UUID) error {
-	tag, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("add team member: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO team_members (team_id, user_id, joined_at)
 		SELECT t.id, u.id, NOW()
 		FROM teams t JOIN users u ON u.org_id = t.org_id
@@ -1245,7 +1328,7 @@ func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.
 	}
 	if tag.RowsAffected() == 0 {
 		var exists bool
-		if err := s.db.QueryRow(ctx,
+		if err := tx.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2)`,
 			teamID, userID).Scan(&exists); err != nil {
 			return fmt.Errorf("verify team membership: %w", err)
@@ -1253,6 +1336,22 @@ func (s *Service) AddTeamMember(ctx context.Context, orgID, teamID, userID uuid.
 		if !exists {
 			return apperrors.New(apperrors.CodeNotFound, "team or user not found in this organization")
 		}
+		return nil
+	}
+	return s.commitTeamChange(ctx, tx, orgID, teamID)
+}
+
+// commitTeamChange tells mail that a team's members changed and commits tx.
+func (s *Service) commitTeamChange(ctx context.Context, tx pgx.Tx, orgID, teamID uuid.UUID) error {
+	afterMail, err := s.teamChanged(ctx, tx, orgID, teamID)
+	if err != nil {
+		return fmt.Errorf("tell mail who is in the team: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("change team members: %w", err)
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 	return nil
 }
@@ -1299,14 +1398,22 @@ func (s *Service) AddTeamMemberAs(ctx context.Context, orgID, teamID uuid.UUID, 
 }
 
 func (s *Service) RemoveTeamMember(ctx context.Context, orgID, teamID, userID uuid.UUID) error {
-	_, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("remove team member: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
+	tag, err := tx.Exec(ctx, `
 		DELETE FROM team_members tm USING teams t
 		WHERE tm.team_id = t.id AND tm.team_id = $1 AND tm.user_id = $2 AND t.org_id = $3
 	`, teamID, userID, orgID)
 	if err != nil {
 		return fmt.Errorf("remove team member: %w", err)
 	}
-	return nil
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return s.commitTeamChange(ctx, tx, orgID, teamID)
 }
 
 func (s *Service) ListTeamMembers(ctx context.Context, orgID, teamID uuid.UUID) ([]User, error) {
@@ -1466,6 +1573,13 @@ const temporaryPasswordLength = 16
 // emailed invitation would fail silently on most installs. The administrator
 // passes the password on however they already communicate.
 func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, roleName string) (*User, string, error) {
+	return s.AddMemberAs(ctx, orgID, name, email, roleName, "")
+}
+
+// AddMemberAs is AddMember with the local part of the work address the
+// administrator chose for them while mailboxes are on ("" for the address
+// pattern's; mail stage 9). Their email is then their personal email.
+func (s *Service) AddMemberAs(ctx context.Context, orgID uuid.UUID, name, email, roleName, workLocalPart string) (*User, string, error) {
 	name = strings.TrimSpace(name)
 	email = strings.TrimSpace(email)
 	if name == "" || email == "" {
@@ -1492,11 +1606,20 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 		return nil, "", fmt.Errorf("look up role: %w", err)
 	}
 
+	// Their email is where their reset links go, and their sign-in address
+	// without a mailbox: never an address on TeamUp Mail, whatever this
+	// organization's mail setting (mail stage 9).
+	if on, err := isTeamUpMailAddress(ctx, tx, email); err != nil {
+		return nil, "", fmt.Errorf("check their email: %w", err)
+	} else if on {
+		return nil, "", apperrors.Field(apperrors.CodeValidation, "email", SentencePersonalOnMail)
+	}
+
 	password, err := generateTemporaryPassword()
 	if err != nil {
 		return nil, "", fmt.Errorf("generate temporary password: %w", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return nil, "", fmt.Errorf("hash temporary password: %w", err)
 	}
@@ -1524,9 +1647,25 @@ func (s *Service) AddMember(ctx context.Context, orgID uuid.UUID, name, email, r
 	`, userID, roleID); err != nil {
 		return nil, "", fmt.Errorf("assign role: %w", err)
 	}
+	// With TeamUp Mail's mailboxes on, their mailbox is made with them.
+	var afterMail func(context.Context)
+	if s.memberMail != nil {
+		fn, err := s.memberMail.ProvisionAsTx(ctx, tx, orgID, userID, workLocalPart)
+		if err != nil {
+			// The field it is about (the address, or their email) says why.
+			if len(apperrors.GetFields(err)) > 0 {
+				return nil, "", err
+			}
+			return nil, "", fmt.Errorf("make their mailbox: %w", err)
+		}
+		afterMail = fn
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, "", err
+	}
+	if afterMail != nil {
+		afterMail(context.WithoutCancel(ctx))
 	}
 
 	// A new member belongs in the channels that belong to everybody, so the
@@ -1567,7 +1706,7 @@ func (s *Service) ResetMemberPassword(ctx context.Context, orgID, userID uuid.UU
 	if err != nil {
 		return "", fmt.Errorf("generate temporary password: %w", err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
 	if err != nil {
 		return "", fmt.Errorf("hash temporary password: %w", err)
 	}

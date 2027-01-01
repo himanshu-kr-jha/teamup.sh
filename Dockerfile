@@ -56,12 +56,17 @@ WORKDIR /app
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${BUILD_DATE}" \
     -o /teamup ./cmd/teamup
+RUN mkdir /scan-spool
 
 # Runtime stage (distroless for minimal attack surface)
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 
 COPY --from=builder /teamup /teamup
 COPY --from=builder /app/migrations /migrations
+# Where files are copied to be scanned for viruses (TEAMUP_SCAN_SPOOL_DIR):
+# made here, owned by the user the server runs as, so the named volume
+# docker-compose.prod.yml mounts on it starts out writable by that user.
+COPY --from=builder --chown=65532:65532 /scan-spool /var/lib/teamup/scan-spool
 
 EXPOSE 8080
 

@@ -3,9 +3,9 @@
 //
 // It exists because every package used to carry its own copy of the same
 // connect-and-skip helper, and all of those copies shared one database. Tests
-// in different packages then interfered with each other — seeding an
+// in different packages then interfered with each other - seeding an
 // organization in one package broke another package's assertion that only one
-// organization existed — and the suite had to be pinned to serial execution to
+// organization existed - and the suite had to be pinned to serial execution to
 // hide it.
 //
 // Sharing one database and truncating between tests does not fix that: with
@@ -44,14 +44,17 @@ const EnvDatabaseURL = "TEAMUP_TEST_DATABASE_URL"
 // CASCADE handles ordering itself, but naming them explicitly keeps schema
 // migrations honest: a new table holding state has to be added here.
 var tablesToClean = []string{
-	"attendance_reviews", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
+	"virus_scanner_state", "virus_blocks", "attendance_reviews", "recovery_email_changes", "previous_sign_in_emails", "sign_in_notices", "field_checkins", "password_resets", "standing_rings", "leave_changes", "leave_periods", "org_holidays",
+	"mail_access_sessions", "mail_calendar_invites", "mail_list_people", "mail_lists", "mail_inbox_watchers", "mail_handled", "mail_inbox_grants", "mail_out_of_office",
+	"mail_sends", "mail_usage", "mail_app_passwords", "mail_addresses", "mailboxes", "mail_trusted_senders", "mail_notify_prefs",
+	"mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",
 	"org_storage_settings", "storage_quotas", "drive_grants", "drive_uploads", "drive_items",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
 	"notifications", "push_subscriptions", "user_presence",
 	"call_message_files", "call_recordings", "recording_settings", "call_notes_changes", "call_events", "call_sessions", "call_knock_requests", "call_participants", "calls",
 	"meeting_series_guest_invites", "meeting_series_invitees", "meeting_series", "meeting_series_guest_links", "standing_meeting_schedules", "standing_meeting_teams", "standing_meeting_people", "standing_meetings", "backup_runs", "calendar_blocks",
 	"scrum_people_orders", "scrum_task_orders", "scrum_entries", "scrum_participants", "scrums",
-	"sprint_tasks", "task_branches", "task_key_aliases", "task_activities", "task_watchers", "task_attachments",
+	"sprint_tasks", "task_mail_sources", "task_branches", "task_key_aliases", "task_activities", "task_watchers", "task_attachments",
 	"task_comments", "task_labels", "labels", "tasks", "sprints", "projects",
 	"feed_inboxes", "feed_events", "feeds", "api_key_settings", "api_keys",
 	"multipart_uploads", "attachments", "message_reactions", "messages",
@@ -141,7 +144,7 @@ func openPackageDB(templateDSN, pkg string) (*pgxpool.Pool, error) {
 	// Build the pool from a parsed config rather than a connection string:
 	// pgx's ConnString() returns the DSN it was parsed from, so overriding
 	// .Database on a copy and handing back ConnString() silently reconnects to
-	// the template — which is exactly the shared-database collision this
+	// the template - which is exactly the shared-database collision this
 	// harness exists to prevent.
 	poolCfg, err := pgxpool.ParseConfig(templateDSN)
 	if err != nil {

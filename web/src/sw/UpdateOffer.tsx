@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { useActiveCall } from '@/features/calls/ActiveCallProvider';
@@ -10,9 +10,29 @@ export function UpdateOffer() {
   const { activeCall, joining } = useActiveCall();
   const [dismissed, setDismissed] = useState(false);
 
-  if (!ready || dismissed || activeCall || joining) return null;
+  const shown = ready && !dismissed && !activeCall && !joining;
+  const box = useRef<HTMLDivElement>(null);
+
+  // While the offer shows, --update-offer-lift is its height and the gap above it, so a
+  // button floating at the bottom of a page (Mail's Compose) can sit above it, not under it.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!shown || !element) return;
+    const root = document.documentElement;
+    const place = () => root.style.setProperty('--update-offer-lift', `${element.offsetHeight + 8}px`);
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(element);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty('--update-offer-lift');
+    };
+  }, [shown]);
+
+  if (!shown) return null;
   return (
     <div
+      ref={box}
       role="status"
       className="fixed bottom-[calc(var(--toast-bottom)+1rem)] left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2 rounded-lg border bg-card py-2 pl-4 pr-2 text-sm text-card-foreground shadow-lg"
     >

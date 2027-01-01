@@ -318,6 +318,15 @@ describe('availability', () => {
     expect(answers).toEqual({ free: 'free', busy: 'busy', focus: 'focus', open: 'open', both: 'busy' });
   });
 
+  it('counts an invitation by mail as busy only once it is accepted', () => {
+    const mine = (inviteState?: string) => [{ ...item(at(9), at(10)), inviteState }];
+    expect(availabilityAt(mine('invited'), at(9), at(10))).toBe('free');
+    expect(availabilityAt(mine('tentative'), at(9), at(10))).toBe('free');
+    expect(availabilityAt(mine('declined'), at(9), at(10))).toBe('free');
+    expect(availabilityAt(mine('accepted'), at(9), at(10))).toBe('busy');
+    expect(availabilityAt(mine(undefined), at(9), at(10))).toBe('busy');
+  });
+
   it('counts only busy and focus as conflicts', () => {
     expect(conflictsAt(people, at(9), at(10))).toEqual([
       { userId: 'busy', state: 'busy' },

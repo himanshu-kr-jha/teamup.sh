@@ -17,6 +17,33 @@ func registerGuestRoutes(rg *gin.RouterGroup, h *Handler) {
 	rg.POST("/calls/:id/guests/:guestId/remove", h.removeGuest)
 	rg.POST("/calls/:id/guest-invites", h.inviteGuests)
 	rg.DELETE("/calls/:id/guest-invites", h.removeGuestInvite)
+	rg.PUT("/calls/:id/guest-list", h.putGuestList)
+}
+
+// putGuestList hides the meeting's guest list from its guests
+// ({"hidden": true}) or shows it again, and answers the guest link.
+func (h *Handler) putGuestList(c *gin.Context) {
+	orgID, userID, ok := caller(c)
+	if !ok {
+		return
+	}
+	id, ok := pathID(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Hidden *bool `json:"hidden"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Hidden == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
+		return
+	}
+	link, err := h.service.SetGuestListHidden(c.Request.Context(), orgID, id, userID, isAdmin(c), *req.Hidden)
+	if err != nil {
+		httpx.Error(c, err, "failed to change who guests see")
+		return
+	}
+	c.JSON(http.StatusOK, link)
 }
 
 func (h *Handler) inviteGuests(c *gin.Context) {
@@ -69,7 +96,7 @@ func RegisterGuestRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.GET("/guest/:token", h.guestMeeting)
 	rg.POST("/guest/:token/join", h.joinAsGuest)
 	rg.GET("/guest/:token/chat", h.listGuestChat)
-	rg.POST("/guest/:token/chat", h.sendGuestChat)
+	rg.POST("/guest/:token/chat", httpx.LongWrite(httpx.ScanDeadline), h.sendGuestChat)
 	rg.POST("/guest/:token/chat/files", h.prepareGuestChatFile)
 	rg.GET("/guest/:token/chat/files/:fileId", h.guestChatFileLink)
 	rg.DELETE("/guest/:token/chat/files/:fileId", h.discardGuestChatFile)

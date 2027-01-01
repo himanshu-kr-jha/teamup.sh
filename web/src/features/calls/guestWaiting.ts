@@ -64,16 +64,16 @@ export function zoneName(at: Date, timeZone?: string): string {
 }
 
 /**
- * "Alice Adams, Bob Brown and 2 guests", of the people invited, for a line of
- * text beside their pictures.
+ * The people invited, one to an item beside their pictures: the names, how
+ * many more, and the guests counted. A list, not a sentence joined with
+ * commas, so a name with a comma in it ("Zoë O'Brien, Jr.") reads as one
+ * person.
  */
-export function invitedLine(names: string[], more: number, guests: number): string {
+export function invitedItems(names: string[], more: number, guests: number): string[] {
   const items = [...names];
   if (more > 0) items.push(`${more} more`);
   if (guests > 0) items.push(guests === 1 ? '1 guest' : `${guests} guests`);
-  if (items.length === 0) return '';
-  if (items.length === 1) return items[0];
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return items;
 }
 
 /** What a guest agrees to by joining, matching what TeamUp does in the meeting. */

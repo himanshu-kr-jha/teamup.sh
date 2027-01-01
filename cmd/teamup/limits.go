@@ -43,6 +43,9 @@ var publicLimits = []ratelimit.Rule{
 	{Name: "password-forgot", Method: http.MethodPost, Route: "/api/auth/password/forgot", Limit: per(20, hour), Who: ratelimit.ByAddress},
 	{Name: "password-reset", Method: http.MethodPost, Route: "/api/auth/password/reset/check", Limit: per(60, hour), Who: ratelimit.ByAddress},
 	{Name: "password-reset", Method: http.MethodPost, Route: "/api/auth/password/reset", Limit: per(60, hour), Who: ratelimit.ByAddress},
+	// The link that makes a new recovery email (mail stage 9), guessed at.
+	{Name: "recovery-confirm", Method: http.MethodPost, Route: "/api/auth/recovery-email/confirm", Limit: per(60, hour), Who: ratelimit.ByAddress},
+	{Name: "recovery-confirm", Method: http.MethodPost, Route: "/api/auth/recovery-email/cancel", Limit: per(60, hour), Who: ratelimit.ByAddress},
 
 	// Guests: the link is all they have, so a link guessed or shared too widely
 	// is the thing to slow.
@@ -101,6 +104,8 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "import-members", Method: http.MethodPost, Route: "/api/users/import", Limit: per(10, hour), Who: ratelimit.ByUser},
 	{Name: "reset-password", Method: http.MethodPost, Route: "/api/users/:id/reset-password", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "change-password", Method: http.MethodPost, Route: "/api/auth/password", Limit: per(10, hour), Who: ratelimit.ByUser},
+	{Name: "recovery-email", Method: http.MethodPost, Route: "/api/auth/recovery-email", Limit: per(10, hour), Who: ratelimit.ByUser},
+	{Name: "member-recovery-email", Method: http.MethodPost, Route: "/api/users/:id/recovery-email", Limit: per(60, hour), Who: ratelimit.ByUser},
 	{Name: "integration-sync", Method: http.MethodPost, Route: "/api/integrations/:provider/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "calendar-sync", Method: http.MethodPost, Route: "/api/calendar/google/sync", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "access-request", Method: http.MethodPost, Route: "/api/projects/:id/access/requests", Limit: per(30, hour), Who: ratelimit.ByUser},
@@ -119,6 +124,16 @@ var memberLimits = []ratelimit.Rule{
 	{Name: "branding", Method: http.MethodPut, Route: "/api/org/branding", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "call-background", Method: http.MethodPut, Route: "/api/org/call-backgrounds/:theme", Limit: per(30, hour), Who: ratelimit.ByUser},
 	{Name: "call-picture", Method: http.MethodPost, Route: "/api/org/call-pictures", Limit: per(120, hour), Who: ratelimit.ByUser},
+	// Mail attachments stream through the server to the mail engine.
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/uploads", Limit: per(300, hour), Who: ratelimit.ByUser},
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/uploads/drive", Limit: per(300, hour), Who: ratelimit.ByUser},
+	// A mail's attachments copied onto a task, into chat or into Drive pass
+	// through the server as uploads do.
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/task", Limit: per(300, hour), Who: ratelimit.ByUser},
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/share", Limit: per(300, hour), Who: ratelimit.ByUser},
+	{Name: "mail-upload", Method: http.MethodPost, Route: "/api/mail/boxes/:box/messages/:id/attachments/save", Limit: per(300, hour), Who: ratelimit.ByUser},
+	// Below the organization's daily cap, a burst of sends from one person.
+	{Name: "mail-send", Method: http.MethodPost, Route: "/api/mail/boxes/:box/drafts/:id/send", Limit: per(120, hour), Who: ratelimit.ByUser},
 
 	// API keys: an agent is a script, so it gets less than a person, and its
 	// changes less again. Making keys is rare, and each one is a secret to keep.

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog"
 
@@ -62,6 +63,18 @@ func wantLine(t *testing.T, line map[string]any, want map[string]string) {
 
 func chatKey(orgID, channel string, name string) string {
 	return "org-" + orgID + "/chat/" + channel + "/20260101T000000Z-" + name
+}
+
+// recorded gives a chat key the attachments row recording it, without which
+// it is never handed out (.scratch/mail/spec.md, section 11, V-19).
+func recorded(t *testing.T, pool *pgxpool.Pool, org *testsupport.Org, channel uuid.UUID, key string) string {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO attachments (org_id, uploaded_by, category, ref_id, object_key, filename, content_type, size_bytes)
+		VALUES ($1, $2, 'chat', $3, $4, 'notes.txt', 'text/plain', 1)`, org.ID, org.OwnerID, channel.String(), key); err != nil {
+		t.Fatalf("record %s: %v", key, err)
+	}
+	return key
 }
 
 // Section 7, criterion 1.
@@ -188,7 +201,7 @@ func TestFileLogsNeverHoldAPresignedURL(t *testing.T) {
 	org := testsupport.SeedOrg(t, pool)
 	outsider := testsupport.SeedUser(t, pool, org, "presign-outsider@example.test", "member")
 	channel := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
-	key := chatKey(org.ID.String(), channel.String(), "notes.txt")
+	key := recorded(t, pool, org, channel, chatKey(org.ID.String(), channel.String(), "notes.txt"))
 
 	allowed, err := svc.GenerateDownloadURL(ctx, org.ID.String(), org.OwnerID.String(), key, "", false)
 	if err != nil {
@@ -238,7 +251,7 @@ func TestAnAllowedRequestIsNotLoggedAsRefused(t *testing.T) {
 	org := testsupport.SeedOrg(t, pool)
 	outsider := testsupport.SeedUser(t, pool, org, "allowed-outsider@example.test", "member")
 	channel := testsupport.SeedChannel(t, pool, org, "general", org.OwnerID)
-	key := chatKey(org.ID.String(), channel.String(), "notes.txt")
+	key := recorded(t, pool, org, channel, chatKey(org.ID.String(), channel.String(), "notes.txt"))
 
 	if _, err := svc.GenerateDownloadURL(ctx, org.ID.String(), org.OwnerID.String(), key, "", false); err != nil {
 		t.Fatalf("an allowed download: %v", err)

@@ -9,11 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/shared/components/ui/dialog';
-import { riskyWarning } from './risky';
+import { riskyWarning, type ScanMark } from './risky';
+import { VirusUnscanned } from './VirusUnscanned';
 
 interface Asking {
   filename: string;
   warning: string;
+  scan?: ScanMark;
   go: () => unknown;
 }
 
@@ -34,6 +36,7 @@ function RiskyDownloadDialog({ asking, open, onClose }: { asking: Asking | null;
           </DialogTitle>
           <DialogDescription className="break-anywhere">{asking?.warning}</DialogDescription>
         </DialogHeader>
+        <VirusUnscanned scan={asking?.scan} />
         <DialogFooter>
           <Button variant="outline" onClick={onClose} autoFocus>
             Cancel
@@ -59,24 +62,25 @@ function RiskyDownloadDialog({ asking, open, onClose }: { asking: Asking | null;
  * runs `go` at once for an ordinary file, and for a risky one only once the
  * person has read what it is and pressed Download anyway. `from` is who sent
  * or shared it, named in the warning when known, or `false` for a file of
- * your own, whose warning names nobody. Render `element` once
- * wherever the hook is used.
+ * your own, whose warning names nobody. `scan` is the file's scan mark: a
+ * risky file TeamUp did not check for viruses says so in the warning too.
+ * Render `element` once wherever the hook is used.
  */
 export function useRiskyDownload(): {
-  guard: (filename: string, go: () => unknown, from?: string | null | false) => void;
+  guard: (filename: string, go: () => unknown, from?: string | null | false, scan?: ScanMark) => void;
   element: ReactNode;
 } {
   // The file asked about stays after the dialog closes, so its words do not
   // vanish while it fades out.
   const [asking, setAsking] = useState<Asking | null>(null);
   const [open, setOpen] = useState(false);
-  const guard = useCallback((filename: string, go: () => unknown, from?: string | null | false) => {
+  const guard = useCallback((filename: string, go: () => unknown, from?: string | null | false, scan?: ScanMark) => {
     const warning = riskyWarning(filename, from);
     if (!warning) {
       go();
       return;
     }
-    setAsking({ filename, warning, go });
+    setAsking({ filename, warning, scan, go });
     setOpen(true);
   }, []);
   const element = <RiskyDownloadDialog asking={asking} open={open} onClose={() => setOpen(false)} />;

@@ -19,6 +19,8 @@ export const PERMS = {
   attendance: 'attendance.review',
   leaveApprove: 'leave.approve',
   storage: 'storage.manage',
+  mail: 'mail.manage',
+  mailAccess: 'mail.access',
   apiKeys: 'api_keys.manage',
 } as const;
 

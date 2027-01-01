@@ -67,3 +67,37 @@ describe('the conversation list order', () => {
     unsubscribe();
   });
 });
+
+// The list is read again when the socket comes up, to catch what was missed.
+// A message that arrives while that read is on its way is newer than what the
+// read will bring back, and must not be lost to it.
+describe('a message that arrives while the list is being read again', () => {
+  it('is not lost to the older answer', async () => {
+    const stale = { data: [{ ...quiet }, { ...general }] };
+    const current = { data: [{ ...quiet, lastMessageAt: '2026-11-28T10:00:00Z' }, { ...general }] };
+    let reads = 0;
+    let answerFirstRead!: () => void;
+    const client = new QueryClient();
+    client.setQueryData(['channels'], stale);
+    const observer = new QueryObserver(client, {
+      queryKey: ['channels'],
+      queryFn: () => {
+        reads++;
+        if (reads === 1) return new Promise<typeof stale>((resolve) => { answerFirstRead = () => resolve(stale); });
+        return Promise.resolve(current);
+      },
+    });
+    const stop = observer.subscribe(() => {});
+    // The read is on its way, and has not yet seen the message.
+    await Promise.resolve();
+    expect(reads).toBe(1);
+
+    touchConversation(client, 'quiet', '2026-11-28T10:00:00Z');
+    answerFirstRead();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const list = (client.getQueryData(['channels']) as typeof stale).data;
+    expect(byRecentActivity(list).map((c) => c.id)).toEqual(['quiet', 'general']);
+    stop();
+  });
+});

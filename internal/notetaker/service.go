@@ -760,8 +760,9 @@ func (s *Service) meeting(ctx context.Context, callID uuid.UUID) (string, time.T
 	if started != nil {
 		when = *started
 	}
+	// The minutes go to the work mailbox of somebody who has one (mail stage 9).
 	rows, err := s.db.Query(ctx, `
-		SELECT u.id, u.name, u.email FROM call_participants p JOIN users u ON u.id = p.user_id
+		SELECT u.id, u.name, `+mail.ContactSQL("u")+` FROM call_participants p JOIN users u ON u.id = p.user_id
 		WHERE p.call_id = $1 AND p.joined_at IS NOT NULL ORDER BY p.joined_at`, callID)
 	if err != nil {
 		return "", time.Time{}, nil, err

@@ -33,8 +33,8 @@ function Keys({ text }: { text: string }) {
 }
 
 const COLUMNS: ShortcutSection[][] = [
-  ['Anywhere', 'Tasks', 'Task board'],
-  ['Go to', 'In a call', 'Chat', 'Drive'],
+  ['Anywhere', 'Tasks', 'Task board', 'Drive'],
+  ['Go to', 'In a call', 'Chat', 'Mail'],
 ];
 
 function Row({ shortcut }: { shortcut: ShortcutInfo }) {
@@ -58,7 +58,10 @@ export function CheatSheet({ open, onOpenChange }: { open: boolean; onOpenChange
   const places = usePlaces();
   const singleKeys = useSingleKeys();
   const shown = SHORTCUTS.filter(
-    (s) => (s.id !== 'go.notes' || places.notes) && (s.id !== 'go.organization' || places.organization)
+    (s) =>
+      (s.id !== 'go.notes' || places.notes) &&
+      (s.id !== 'go.organization' || places.organization) &&
+      ((s.section !== 'Mail' && s.id !== 'go.mail') || places.mail)
   );
 
   return (
@@ -84,6 +87,8 @@ export function CheatSheet({ open, onOpenChange }: { open: boolean; onOpenChange
               {column.map((name) => {
                 const section = SECTIONS.find((s) => s.name === name)!;
                 const rows = shown.filter((s) => s.section === name);
+                // Mail's keys are only for people with a mailbox.
+                if (rows.length === 0) return null;
                 const headingId = `shortcuts-${name.replace(/\s+/g, '-').toLowerCase()}`;
                 return (
                   <section key={name} aria-labelledby={headingId} className="min-w-0">

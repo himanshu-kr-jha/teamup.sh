@@ -25,6 +25,8 @@ function fileFrom(raw: unknown): MeetingChatFile | null {
     filename: f.filename,
     contentType: typeof f.contentType === 'string' ? f.contentType : '',
     sizeBytes: typeof f.sizeBytes === 'number' ? f.sizeBytes : 0,
+    // Only when the server says: a file from before scanning began has none.
+    ...(f.scan === 'clean' || f.scan === 'too_large' || f.scan === 'off' ? { scan: f.scan } : {}),
   };
 }
 

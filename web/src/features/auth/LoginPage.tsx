@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { api } from '@/shared/api/client';
 import { useAuthStore } from '@/shared/store/authStore';
 import { safeNext } from './nextPath';
+import { EmailAddress } from '@/shared/components/EmailAddress';
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -19,11 +20,15 @@ export function LoginPage() {
   const [email, setEmail] = useState(arrived?.email ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  // With mailboxes on, somebody who typed their personal email is told the
+  // work address they sign in with (mail stage 9), and offered to use it.
+  const [useInstead, setUseInstead] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setUseInstead('');
     setLoading(true);
 
     try {
@@ -31,7 +36,11 @@ export function LoginPage() {
       setUser({ ...res.data.user, permissions: res.data.permissions ?? [] });
       navigate(safeNext(params.get('next')));
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Login failed');
+      // The server's word for every failed sign-in, in a sentence.
+      const said = err.response?.data?.error;
+      setError(said === 'invalid credentials' ? 'Wrong email or password.' : said || 'Could not sign in. Try again.');
+      const instead = err.response?.data?.signInWith;
+      if (typeof instead === 'string') setUseInstead(instead);
     } finally {
       setLoading(false);
     }
@@ -90,9 +99,41 @@ export function LoginPage() {
               </div>
             )}
             {error && (
-              <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-                <CircleExclamationPoint className="h-4 w-4" />
-                <span>{error}</span>
+              <div className="space-y-2">
+                <div className="flex items-start gap-2 text-sm text-destructive" role="alert">
+                  <CircleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" />
+                  {useInstead ? (
+                    // The address on a line of its own, broken only at its @
+                    // if it must be: it is what they are to type.
+                    <span className="min-w-0">
+                      <span>Sign in with </span>
+                      <span className="block font-medium">
+                        <EmailAddress value={useInstead} />.
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="min-w-0 break-words">{error}</span>
+                  )}
+                </div>
+                {useInstead && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto w-full max-w-full justify-start whitespace-normal py-1.5 text-left"
+                    // Named as one string: the address's two halves are boxes of their own.
+                    aria-label={`Use ${useInstead}`}
+                    onClick={() => {
+                      setEmail(useInstead);
+                      setError('');
+                      setUseInstead('');
+                    }}
+                  >
+                    <span className="min-w-0">
+                      Use <EmailAddress value={useInstead} />
+                    </span>
+                  </Button>
+                )}
               </div>
             )}
             <Button type="submit" className="w-full" disabled={loading}>

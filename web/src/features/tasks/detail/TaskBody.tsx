@@ -22,6 +22,7 @@ import { Description, stillEditing } from './Description';
 import { FOLDED_PROPERTIES, Properties, type ShortcutProperty } from './Properties';
 import { Kbd } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
+import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
 
 export type TaskBodyVariant = 'page' | 'peek';
 
@@ -241,15 +242,19 @@ function LoadedBody({
       changed={changed}
     />
   );
+  // A task made from a mail says which, just above its description.
   const description = (
-    <Description
-      text={task.description ?? ''}
-      editing={editing !== null}
-      focus={editing === 'description'}
-      mayChange={mayChange}
-      onEdit={() => setEditing('description')}
-      onDone={saveDescription}
-    />
+    <>
+      <TaskSourceLine source={task.mailSource} />
+      <Description
+        text={task.description ?? ''}
+        editing={editing !== null}
+        focus={editing === 'description'}
+        mayChange={mayChange}
+        onEdit={() => setEditing('description')}
+        onDone={saveDescription}
+      />
+    </>
   );
   const conversationEl = <Conversation ref={conversation} taskId={task.id} taskKey={task.key} since={since} changesFirst={changesFirst} />;
 
