@@ -111,7 +111,7 @@ function QuickLookPanel({
       role="complementary"
       aria-label="Quick look"
       data-testid="quick-look"
-      className="fixed inset-0 z-50 flex flex-col bg-background outline-none duration-200 animate-in fade-in-0 slide-in-from-bottom-4 md:bottom-0 md:left-auto md:right-0 md:top-16 md:z-40 md:w-[min(40rem,calc(100vw-4rem))] md:border-l md:border-border md:shadow-2xl md:slide-in-from-bottom-0 md:slide-in-from-right-8 xl:w-[44rem]"
+      className="fixed inset-0 z-50 flex flex-col bg-background outline-none duration-200 animate-in fade-in-0 slide-in-from-bottom-4 md:bottom-0 md:left-auto md:right-0 md:top-16 md:z-40 lg:top-0 md:w-[min(40rem,calc(100vw-4rem))] md:border-l md:border-border md:shadow-2xl md:slide-in-from-bottom-0 md:slide-in-from-right-8 xl:w-[44rem]"
     >
       {isError && byKey ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">

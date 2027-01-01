@@ -20,7 +20,7 @@ export function Header() {
     // z-50, above the page: sticky positioning makes this a stacking context,
     // so the search results inside it could never rise above their parent
     // otherwise - they came out behind the conversations.
-    <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-3 lg:hidden">
+    <header className="sticky top-0 z-50 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-background px-3 lg:hidden">
       {/* It gives up width before the controls do: a long name is cut short rather than running under them. */}
       <Link to="/chat" className="flex min-w-0 shrink items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Home">
         <BrandMark size="sm" />
