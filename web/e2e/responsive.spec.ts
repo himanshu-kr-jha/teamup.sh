@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { readState, type PersonKey } from './support/people';
 import { expect, test, type Session } from './support/fixtures';
-import { activity, openAccount, openAvailability } from './support/frame';
+import { accountEntry, activity, openAccount, openAvailability } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall } from './support/meetings';
 
@@ -277,12 +277,8 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      // A phone has no keyboard worth a cheat sheet, so More does not offer it; ? still opens it.
-      if ((await openAccount(p)) === 'menu') await p.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
-      else {
-        await p.keyboard.press('Escape');
-        await p.keyboard.press('?');
-      }
+      // From the account menu on a computer, from More on a tablet or a phone.
+      await (await accountEntry(p, /Keyboard shortcuts/)).click();
       await dialog(p);
     },
     close: escape,
