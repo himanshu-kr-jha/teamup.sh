@@ -220,7 +220,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await phone.page.goto('/chat');
       await bar.getByRole('link', { name: /^Mail/ }).click();
       await expect(phone.page).toHaveURL(/\/mail(\/|$)/);
-      await expect(phone.page.getByRole('navigation', { name: 'Mail folders' })).toBeVisible();
+      await expect(phone.page.getByTestId('phone-folders')).toBeVisible();
     });
 
     test('MR-15: HTML with an outside picture shows "Show pictures", and pressing it shows the picture', async ({ as }) => {

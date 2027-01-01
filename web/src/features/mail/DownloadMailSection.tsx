@@ -77,7 +77,7 @@ export function DownloadMailSection() {
     });
 
   return (
-    <section aria-label="Download my mail" className="space-y-3" data-testid="mail-export-section">
+    <div className="space-y-3" data-testid="mail-export-section">
       <div className="space-y-2">
         <div className="flex items-start gap-2">
           <input
@@ -165,7 +165,7 @@ export function DownloadMailSection() {
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
