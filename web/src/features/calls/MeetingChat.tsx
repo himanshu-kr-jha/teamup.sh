@@ -345,7 +345,7 @@ function ChatPreview({ message, onOpen, onDismiss }: { message: MeetingChatMessa
       <Button
         type="button"
         variant="ghost"
-        className="h-auto min-w-0 flex-1 flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent"
+        className="h-auto min-w-0 flex-1 shrink flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent"
         onClick={onOpen}
       >
         <span className="block w-full truncate text-sm font-medium">

@@ -1015,7 +1015,7 @@ function CallFrame({
                     <Button
                       type="button"
                       variant="ghost"
-                      className="group h-auto min-w-0 justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
+                      className="group h-auto min-w-0 max-w-full shrink justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
                       onClick={() => setRenaming(true)}
                       title={`${shownTitle}. Rename the call`}
                       aria-label={`${shownTitle}. Rename the call`}
