@@ -351,7 +351,7 @@ test.describe('TeamUp Mail stage 6: mail and the rest of TeamUp', () => {
     await reply.click();
     await expect(reply).not.toBeChecked();
     const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/mail/me/out-of-office' && r.ok());
-    await card.getByRole('button', { name: 'Save', exact: true }).click();
+    await card.getByRole('button', { name: 'Save changes', exact: true }).click();
     await saved;
     await page.reload();
     await expect(page.getByTestId('mail-card').getByRole('switch', { name: 'Automatic reply', exact: true })).not.toBeChecked();

@@ -1,9 +1,11 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { Copy, KeyRound, LoaderCircle, Plus } from 'lucide-react';
+import { Copy, KeyRound, LoaderCircle, Plus, TriangleAlert } from 'lucide-react';
+import { Badge } from '@teamup/ui/badge';
+import { SettingsSection as Section } from './SettingsSection';
+import { ImportCard } from './ImportCard';
 import { Button } from '@teamup/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
@@ -15,10 +17,11 @@ import { cn } from '@/shared/utils/cn';
 import { useStorageMe } from '@/features/storage/api';
 import { MAIL_ME_KEY, mailApi, type AppPassword, type MailMeOn } from './api';
 import { DownloadMailSection } from './DownloadMailSection';
-import { OutOfOfficeSection } from './OutOfOfficeSection';
-import { MAIL_KEYS, mailReadApi } from './readApi';
+import { OOO_KEY, OutOfOfficeFields } from './OutOfOfficeSection';
+import { emptyOutOfOffice, outOfOfficeChanged, outOfOfficeProblem, todayAsDay, type OutOfOffice } from './outOfOffice';
+import { MAIL_KEYS, mailError, mailReadApi } from './readApi';
 import { SIGNATURE_MAX, signatureProblem } from './settings';
-import { addressKindNote, connectionSettings, groupSecret, LABEL_MAX, labelProblem, mailUsageLine } from './settings';
+import { addressKindNote, connectionSettings, groupSecret, LABEL_MAX, labelProblem, mailUsageLine, unsavedLine } from './settings';
 
 const NOT_ANSWERING = 'The mail server is not answering. Try again in a few minutes.';
 
@@ -49,7 +52,7 @@ function CopyButton({ value, name, className, withText }: { value: string; name:
       title={name}
       onClick={() => void copy()}
     >
-      <Copy className={cn('h-4 w-4', withText && 'mr-2')} aria-hidden="true" />
+      <Copy aria-hidden="true" />
       {withText && 'Copy'}
     </Button>
   );
@@ -62,9 +65,143 @@ function madeOn(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : `Made ${dateFormat.format(d)}`;
 }
 
+/** The automatic reply as the form starts it: what the server holds, or an empty one for today. */
+function replyForm(data: OutOfOffice | undefined): OutOfOffice {
+  if (!data) return emptyOutOfOffice(todayAsDay());
+  return { ...data, startsOn: data.startsOn || todayAsDay(), endsOn: data.endsOn || data.startsOn || todayAsDay() };
+}
+
 /**
- * Settings, Mail: the person's addresses, how much their mail uses, what a
- * mail app needs to reach it, and their app passwords
+ * The signature and the automatic reply, written on the page and saved
+ * together with one Save. What the server holds fills them once it is known,
+ * and again when it changes elsewhere.
+ */
+function useMailDrafts() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const signature = useQuery({ queryKey: MAIL_KEYS.signature, queryFn: mailReadApi.signature });
+  const reply = useQuery({ queryKey: OOO_KEY, queryFn: mailApi.outOfOffice });
+  const savedSignature = signature.data ?? '';
+  const savedReply = useMemo(() => replyForm(reply.data), [reply.data]);
+  const [text, setText] = useState('');
+  const [form, setForm] = useState<OutOfOffice>(savedReply);
+  const [asked, setAsked] = useState(false);
+  const [signatureError, setSignatureError] = useState('');
+  const [replyError, setReplyError] = useState('');
+  useEffect(() => setText(savedSignature), [savedSignature]);
+  useEffect(() => setForm(savedReply), [savedReply]);
+
+  const signatureChanged = text.trim() !== savedSignature.trim();
+  const replyChanged = outOfOfficeChanged(form, savedReply);
+  const signatureTrouble = signatureProblem(text);
+  const replyTrouble = asked ? outOfOfficeProblem(form) : '';
+
+  const discard = () => {
+    setText(savedSignature);
+    setForm(savedReply);
+    setAsked(false);
+    setSignatureError('');
+    setReplyError('');
+  };
+
+  const save = async () => {
+    setAsked(true);
+    if ((replyChanged && outOfOfficeProblem(form)) || (signatureChanged && signatureTrouble)) return;
+    const jobs: Promise<boolean>[] = [];
+    if (signatureChanged) {
+      jobs.push(
+        mailReadApi.setSignature(text.trim()).then(
+          () => {
+            setSignatureError('');
+            qc.setQueryData(MAIL_KEYS.signature, text.trim());
+            return true;
+          },
+          (err) => {
+            setSignatureError(refusal(err, 'Could not save the signature.'));
+            return false;
+          }
+        )
+      );
+    }
+    if (replyChanged) {
+      const { source: _source, ...body } = form;
+      jobs.push(
+        mailApi.setOutOfOffice({ ...body, subject: body.subject.trim(), body: body.body.trim() }).then(
+          (kept) => {
+            setReplyError('');
+            qc.setQueryData(OOO_KEY, kept);
+            return true;
+          },
+          (err) => {
+            setReplyError(mailError(err, 'Could not save the automatic reply.'));
+            return false;
+          }
+        )
+      );
+    }
+    const done = await Promise.all(jobs);
+    if (done.every(Boolean)) {
+      setAsked(false);
+      toast.success('Mail settings saved.');
+    }
+  };
+
+  return {
+    signature: {
+      text,
+      change: (next: string) => {
+        setText(next);
+        setSignatureError('');
+      },
+      changed: signatureChanged,
+      problem: signatureTrouble || signatureError,
+    },
+    reply: {
+      form,
+      change: (patch: Partial<OutOfOffice>) => {
+        setForm((f) => ({ ...f, ...patch }));
+        setReplyError('');
+      },
+      changed: replyChanged,
+      problem: replyTrouble,
+      error: replyError,
+      loadFailed: reply.isError && !reply.data,
+    },
+    save,
+    discard,
+  };
+}
+
+/** Across the foot of the page while something is not saved: what, and the one Save. */
+function SaveBar({ parts, onSave, onDiscard }: { parts: string[]; onSave: () => Promise<void>; onDiscard: () => void }) {
+  if (parts.length === 0) return null;
+  return (
+    <div
+      role="region"
+      aria-label="Changes not saved"
+      data-testid="mail-save-bar"
+      className="sticky bottom-3 z-10 mt-2 flex flex-wrap items-center gap-3 rounded-lg bg-foreground px-4 py-3 text-small text-background shadow-dialog"
+    >
+      <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <p aria-live="polite" className="min-w-0 flex-1 basis-48">
+        {unsavedLine(parts)}
+      </p>
+      <div className="flex shrink-0 gap-2">
+        <Button size="sm" variant="ghost" className="text-background hover:bg-background/15 hover:text-background" onClick={onDiscard}>
+          Discard
+        </Button>
+        <Button size="sm" onClick={onSave}>
+          Save changes
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Settings, Mail: the person's addresses, their signature and automatic
+ * reply (saved together with one Save), what a mail app needs to reach their
+ * mail with their app passwords, and a download of it all
  * (.scratch/mail/spec.md, section 2). Shown only to somebody with a mailbox.
  */
 export function MailSettingsCard({ me }: { me: MailMeOn }) {
@@ -73,107 +210,141 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
   const [revoking, setRevoking] = useState<AppPassword | null>(null);
   const qc = useQueryClient();
   const toast = useToast();
+  const drafts = useMailDrafts();
+  const signatureId = useId();
+  const unsaved = [drafts.signature.changed && 'Signature', drafts.reply.changed && 'Automatic reply'].filter(Boolean) as string[];
 
   return (
-    <Card data-testid="mail-card">
-      <CardHeader>
-        <CardTitle>Mail</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <section aria-label="Your addresses" className="space-y-2">
-          <h4 className="text-sm font-medium">{me.addresses.length === 1 ? 'Your address' : 'Your addresses'}</h4>
-          <ul className="space-y-1.5">
-            {me.addresses.map((a) => (
-              <li key={a.address} data-testid="mail-address" data-kind={a.kind} className="min-w-0">
-                <span className="break-all font-mono text-sm">{a.address}</span>
-                {addressKindNote(a.kind) && (
-                  <span className="ml-2 inline-block rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                    {addressKindNote(a.kind)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">Your organization&apos;s mail administrators can change these.</p>
-          <p data-testid="mail-usage" className="text-sm">
-            {mailUsageLine(me.mailbox.usedBytes, storage.data?.quotaBytes ?? null)}
+    <div data-testid="mail-card" className="min-w-0">
+      <header className="pb-4">
+        <h2 className="text-page font-semibold">Mail</h2>
+        <p className="mt-1 text-small text-muted-foreground">
+          Your signature and automatic reply save together with one button. Mail apps and downloads act at once.
+        </p>
+      </header>
+
+      <Section title={me.addresses.length === 1 ? 'Your address' : 'Your addresses'} description="Your organization's mail administrators can change these.">
+        <ul className="space-y-2">
+          {me.addresses.map((a) => (
+            <li
+              key={a.address}
+              data-testid="mail-address"
+              data-kind={a.kind}
+              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border px-3 py-2"
+            >
+              <span className="min-w-0 break-all text-body font-medium">{a.address}</span>
+              {a.kind === 'main' ? <Badge>Main</Badge> : addressKindNote(a.kind) && <span className="text-small text-muted-foreground">{addressKindNote(a.kind)}</span>}
+              <CopyButton value={a.address} name={`Copy ${a.address}`} withText className="ml-auto" />
+            </li>
+          ))}
+        </ul>
+        <p data-testid="mail-usage" className="text-small text-muted-foreground">
+          {mailUsageLine(me.mailbox.usedBytes, storage.data?.quotaBytes ?? null)}
+        </p>
+      </Section>
+
+      <Section title="Signature" description="Added under every email you write." unsaved={drafts.signature.changed} testId="mail-signature">
+        <Label htmlFor={signatureId}>Signature</Label>
+        <Textarea
+          id={signatureId}
+          value={drafts.signature.text}
+          rows={4}
+          maxLength={SIGNATURE_MAX}
+          placeholder="Your name, your role"
+          aria-invalid={drafts.signature.problem ? true : undefined}
+          onChange={(e) => drafts.signature.change(e.target.value)}
+        />
+        <p className="text-caption text-muted-foreground">Plain text, below what you write and above the quoted message in a reply.</p>
+        {drafts.signature.problem && (
+          <p role="alert" className="text-small text-destructive">
+            {drafts.signature.problem}
           </p>
-        </section>
+        )}
+      </Section>
 
-        <section aria-label="Mail app settings" className="space-y-3">
-          <div className="space-y-1">
-            <h4 className="text-sm font-medium">Reading mail in a mail app</h4>
-            <p className="text-sm text-muted-foreground">
-              Thunderbird, Outlook or your phone&apos;s own mail app asks for these. Sign in with an app password, never your
-              TeamUp password.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {connectionSettings(me.connect).map((group) => (
-              <div
-                key={group.title}
-                data-testid="mail-connect"
-                className={cn('min-w-0 space-y-2 rounded-lg border border-border p-3', group.title === 'Signing in' && 'sm:col-span-2')}
-              >
-                <p className="text-sm font-medium">{group.title}</p>
-                <dl className="space-y-2 text-sm sm:space-y-1">
-                  {group.rows.map((row) => (
-                    // On a phone the label sits above its value, so the value has the whole width;
-                    // wider, they share a line. Every row is as tall as a Copy button.
-                    <div
-                      key={row.label}
-                      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
-                    >
-                      <dt className="col-span-2 text-xs text-muted-foreground sm:col-span-1 sm:text-sm">{row.label}</dt>
-                      <dd className={cn('flex min-h-8 min-w-0 items-center', row.copy ? 'break-all font-mono text-xs' : 'break-words')}>
-                        {row.value}
-                      </dd>
-                      {row.copy ? <CopyButton value={row.value} name={row.copy} /> : <span aria-hidden="true" className="w-8" />}
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
-        </section>
+      <Section
+        title="Automatic reply"
+        description="Sent once to each person who writes while you are away."
+        unsaved={drafts.reply.changed}
+        testId="mail-ooo"
+      >
+        <OutOfOfficeFields
+          form={drafts.reply.form}
+          onChange={drafts.reply.change}
+          problem={drafts.reply.problem}
+          error={drafts.reply.error}
+          loadFailed={drafts.reply.loadFailed}
+        />
+      </Section>
 
-        <SignatureSection />
+      <Section
+        title="Mail apps"
+        description="Read this mailbox in Apple Mail, Outlook, Thunderbird or your phone's own mail app. Changes here happen at once."
+      >
+        <div aria-label="Mail app settings" role="group" className="space-y-3">
+          {connectionSettings(me.connect).map((group) => (
+            <div key={group.title} data-testid="mail-connect" className="min-w-0 rounded-lg bg-muted px-3 py-2">
+              <p className="text-small font-medium">{group.title}</p>
+              <dl className="mt-1 space-y-1 text-small">
+                {group.rows.map((row) => (
+                  // On a phone the label sits above its value, so the value has the whole width; wider, they share a line.
+                  <div key={row.label} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto]">
+                    <dt className="col-span-2 text-caption text-muted-foreground sm:col-span-1 sm:text-small">{row.label}</dt>
+                    <dd className={cn('flex min-h-8 min-w-0 items-center', row.copy ? 'break-all font-mono text-caption' : 'break-words')}>{row.value}</dd>
+                    {row.copy ? <CopyButton value={row.value} name={row.copy} /> : <span aria-hidden="true" className="w-8" />}
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
 
-        <OutOfOfficeSection />
-
-        <section aria-label="App passwords" className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-medium">App passwords</h4>
-            <Button size="sm" onClick={() => setMaking(true)}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-              Make an app password
-            </Button>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            One for each mail app, so you can stop one without changing the others. You can have up to 10.
+        <div aria-label="App passwords" role="group" className="space-y-2 pt-2">
+          <h4 className="text-small font-medium">App passwords</h4>
+          <p className="text-small text-muted-foreground">
+            Sign in to a mail app with one of these, never your TeamUp password. One for each app, so you can stop one without changing the others; up to 10.
           </p>
           {me.appPasswords.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No app passwords yet.</p>
+            <p className="text-small text-muted-foreground">No app passwords yet.</p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="divide-y divide-border rounded-lg border border-border">
               {me.appPasswords.map((p) => (
-                <li key={p.id} data-testid="app-password" className="flex min-w-0 items-center gap-3 rounded-lg border border-border p-3">
+                <li key={p.id} data-testid="app-password" className="flex min-w-0 items-center gap-3 px-3 py-2">
                   <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-medium">{p.label}</p>
-                    <p className="text-xs text-muted-foreground">{madeOn(p.createdAt)}</p>
+                    <p className="break-words text-small font-medium">{p.label}</p>
+                    <p className="text-caption text-muted-foreground">{madeOn(p.createdAt)}</p>
                   </div>
-                  <Button size="sm" variant="outline" className="shrink-0" aria-label={`Revoke ${p.label}`} onClick={() => setRevoking(p)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0 text-destructive hover:text-destructive"
+                    aria-label={`Revoke ${p.label}`}
+                    onClick={() => setRevoking(p)}
+                  >
                     Revoke
                   </Button>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+          <Button size="sm" variant="outline" onClick={() => setMaking(true)}>
+            <Plus aria-hidden="true" />
+            Make an app password
+          </Button>
+        </div>
+      </Section>
 
+      <ImportCard me={me} />
+
+      <Section
+        title="Download my mail"
+        description="Every folder, or the ones you choose, as one .zip with a .mbox file for each folder. Spam is left out; the file is kept for 7 days."
+      >
         <DownloadMailSection />
-      </CardContent>
+      </Section>
+
+      <SaveBar parts={unsaved} onSave={drafts.save} onDiscard={drafts.discard} />
 
       {making && <MakeAppPasswordDialog onClose={() => setMaking(false)} />}
       <FormDialog
@@ -191,66 +362,7 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
           toast.success(`${revoking.label} was revoked.`);
         }}
       />
-    </Card>
-  );
-}
-
-/** The person's signature: plain text, added below what they write and above what they quote. */
-function SignatureSection() {
-  const id = useId();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const { data } = useQuery({ queryKey: MAIL_KEYS.signature, queryFn: mailReadApi.signature });
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const saved = data ?? '';
-  // The saved text fills the box once it is known, and again when it changes elsewhere.
-  useEffect(() => {
-    setText(saved);
-  }, [saved]);
-  const problem = signatureProblem(text);
-  const save = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await mailReadApi.setSignature(text.trim());
-      await qc.invalidateQueries({ queryKey: MAIL_KEYS.signature });
-      toast.success('Signature saved.');
-    } catch (err) {
-      setError(refusal(err, 'Could not save the signature.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section aria-label="Signature" className="space-y-2" data-testid="mail-signature">
-      <Label htmlFor={id} className="text-sm font-medium">
-        Signature
-      </Label>
-      <Textarea
-        id={id}
-        value={text}
-        rows={4}
-        maxLength={SIGNATURE_MAX}
-        placeholder="Your name, your role"
-        onChange={(e) => {
-          setText(e.target.value);
-          setError('');
-        }}
-        className="max-w-xl"
-      />
-      <p className="text-sm text-muted-foreground">Plain text. It is added below what you write in a new message, and above the quoted message in a reply.</p>
-      {(problem || error) && (
-        <p role="alert" className="text-sm text-destructive">
-          {problem || error}
-        </p>
-      )}
-      <Button size="sm" onClick={() => void save()} disabled={busy || !!problem || text.trim() === saved.trim()}>
-        {busy && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-        Save signature
-      </Button>
-    </section>
+    </div>
   );
 }
 
@@ -304,7 +416,7 @@ function MakeAppPasswordDialog({ onClose }: { onClose: () => void }) {
               </code>
               <CopyButton value={secret} name="Copy" withText />
             </div>
-            <p className="text-sm font-medium text-amber-700 dark:text-amber-300">You will not see this again.</p>
+            <p className="text-small font-medium text-warning-subtle-foreground">You will not see this again.</p>
             <DialogFooter>
               <Button type="button" onClick={onClose}>
                 Done

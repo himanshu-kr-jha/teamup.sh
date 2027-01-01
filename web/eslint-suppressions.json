@@ -538,22 +538,9 @@
       "count": 4
     }
   },
-  "src/features/mail/DownloadMailSection.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
   "src/features/mail/FolderNav.tsx": {
     "teamup/no-raw-button": {
       "count": 1
-    }
-  },
-  "src/features/mail/ImportCard.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 8
     }
   },
   "src/features/mail/InviteCard.tsx": {
@@ -564,11 +551,6 @@
   "src/features/mail/MailPage.tsx": {
     "teamup/no-raw-button": {
       "count": 1
-    }
-  },
-  "src/features/mail/MailSettingsCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
     }
   },
   "src/features/mail/RecipientField.tsx": {
