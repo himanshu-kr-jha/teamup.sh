@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dismissMovedNotice, MOVED_NOTICE, shouldShowMovedNotice } from './movedNotice';
+import { dismissMovedNotice, MOVED_NOTICE, shouldShowMovedNotice } from './movedNoticeRules';
 
 beforeEach(() => localStorage.clear());
 

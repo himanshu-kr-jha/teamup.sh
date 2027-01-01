@@ -41,7 +41,15 @@ function calendarLink(startsAt?: string) {
  * all, even though notifications were already being stored and pushed over the
  * socket. This connects the two.
  */
-export function NotificationBell() {
+export function NotificationBell({
+  variant = 'icon',
+  collapsed = false,
+}: {
+  /** icon: a bell in a header. nav: a row of the sidebar. tab: a tab along the bottom of a phone. */
+  variant?: 'icon' | 'nav' | 'tab';
+  /** In the sidebar collapsed to icons: the bell alone, named on hover. */
+  collapsed?: boolean;
+} = {}) {
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -140,22 +148,61 @@ export function NotificationBell() {
     }
   };
 
+  const spoken = unread === 1 ? '1 unread notification' : `${unread} unread notifications`;
+  const count = unread > 99 ? '99+' : String(unread);
+  const redCount = (placement: string) =>
+    unread > 0 && (
+      <span
+        className={cn('flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-tiny font-semibold leading-none text-destructive-foreground tabular-nums', placement)}
+        data-testid="activity-unread-badge"
+        aria-hidden="true"
+      >
+        {count}
+      </span>
+    );
+  const label = `Activity${unread ? `, ${spoken}` : ''}`;
+
   return (
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
-          <Bell className="h-5 w-5" aria-hidden="true" />
-          {unread > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-tiny font-medium text-destructive-foreground">
-              {unread > 99 ? '99+' : unread}
+        {variant === 'nav' ? (
+          // A row of the sidebar, until Activity has a page of its own.
+          <Button
+            variant="ghost"
+            aria-label={label}
+            title={collapsed ? 'Activity' : undefined}
+            className={cn(
+              'h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 font-medium text-foreground/80 data-[state=open]:bg-accent',
+              collapsed && 'relative w-10 justify-center px-0 mx-auto'
+            )}
+          >
+            <Bell aria-hidden="true" />
+            {!collapsed && <span className="flex-1 text-left">Activity</span>}
+            {redCount(collapsed ? 'absolute -right-0.5 -top-0.5' : '')}
+          </Button>
+        ) : variant === 'tab' ? (
+          <Button
+            variant="ghost"
+            aria-label={label}
+            className="h-auto min-w-0 flex-1 flex-col gap-0.5 rounded-none px-0.5 py-2 text-caption font-medium text-muted-foreground hover:bg-transparent"
+          >
+            <span className="relative">
+              <Bell className="size-5" aria-hidden="true" />
+              {redCount('absolute -right-2.5 -top-1.5')}
             </span>
-          )}
-        </Button>
+            <span className="whitespace-nowrap">Activity</span>
+          </Button>
+        ) : (
+          <Button variant="ghost" size="icon" className="relative" aria-label={label}>
+            <Bell className="h-5 w-5" aria-hidden="true" />
+            {redCount('absolute -right-1 -top-1')}
+          </Button>
+        )}
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-80 p-0">
+      <DropdownMenuContent side={variant === 'nav' ? 'right' : variant === 'tab' ? 'top' : 'bottom'} align={variant === 'icon' ? 'end' : 'start'} className="w-80 max-w-[calc(100vw-1rem)] p-0">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <span className="text-sm font-medium">Notifications</span>
+          <span className="text-sm font-medium">Activity</span>
           {unread > 0 && (
             <Button variant="ghost" size="sm" onClick={markAll} className="h-7 text-xs">
               <CheckCheck className="mr-1 h-3 w-3" />

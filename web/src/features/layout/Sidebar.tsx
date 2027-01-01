@@ -1,162 +1,157 @@
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, Mail, MessageSquare, Video, SquareCheckBig, Settings, Users, ChevronLeft, ChevronRight, NotebookPen, FolderGit2, HardDrive } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { CalendarDays, HardDrive, Mail, MessageSquare, PanelLeftClose, PanelLeftOpen, Search, SquareCheckBig, type LucideIcon } from 'lucide-react';
+import { IconButton } from '@teamup/ui/button';
 import { useUIStore } from '@/shared/store';
-import { useAuth } from '@/features/auth/AuthProvider';
-import { EmailAddress } from '@/shared/components/EmailAddress';
-import { readsNotes } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
-import { useOrganizationAccess } from './useOrganizationAccess';
 import { BrandMark } from '@/features/branding/BrandMark';
-import { UserAvatar } from '@/shared/components/UserAvatar';
-import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
-import { useUnreadTasks } from '@/features/notifications/unreadTasks';
-import { navBadge, navTarget } from './navBadge';
-import { useHasMailbox, useUnreadMail } from '@/features/mail/readApi';
+import { badgeText } from '@/features/chat/useUnreadChats';
+import { useHasMailbox } from '@/features/mail/readApi';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
+import { SearchBox } from '@/features/search/SearchBox';
 import { shortcutHint, type ShortcutId } from '@/shared/shortcuts/catalogue';
+import { navBadge, navTarget, type NavBadge } from './navBadge';
+import { currentPlace, sidebarPlaces, type PlaceId } from './places';
+import { useFrameCounts } from './useFrameCounts';
+import { NewMenu } from './NewMenu';
+import { AccountMenu } from './AccountMenu';
+import { MovedNotice } from './MovedNotice';
 
-/** The G-then-letter key for each place, shown when hovering its link. */
-const GO_KEYS: Record<string, ShortcutId> = {
-  '/chat': 'go.chat',
-  '/mail': 'go.mail',
-  '/meeting-notes': 'go.notes',
-  '/calendar': 'go.calendar',
-  '/tasks': 'go.tasks',
-  '/drive': 'go.drive',
-  '/projects': 'go.projects',
-  '/organization': 'go.organization',
-  '/settings': 'go.settings',
+const ICONS: Partial<Record<PlaceId, LucideIcon>> = {
+  chat: MessageSquare,
+  mail: Mail,
+  meetings: CalendarDays,
+  tasks: SquareCheckBig,
+  drive: HardDrive,
 };
 
+/** The G-then-letter key for each place, shown when hovering its link. */
+const GO_KEYS: Partial<Record<PlaceId, ShortcutId>> = {
+  chat: 'go.chat',
+  mail: 'go.mail',
+  meetings: 'go.calendar',
+  tasks: 'go.tasks',
+  drive: 'go.drive',
+};
+
+/** What a place shows when something in it is new: a grey number, or a dot with the number spoken. */
+function Mark({ badge, collapsed }: { badge: NavBadge; collapsed: boolean }) {
+  if (badge.look === 'dot' || collapsed) {
+    return (
+      <span
+        className={cn('size-2 shrink-0 rounded-full bg-foreground', collapsed ? 'absolute right-1.5 top-1.5 ring-2 ring-sidebar' : 'ml-auto')}
+        data-testid={badge.testId}
+        data-count={badge.count}
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <span className="ml-auto text-caption font-semibold tabular-nums text-foreground" data-testid={badge.testId} aria-hidden="true">
+      {badgeText(badge.count)}
+    </span>
+  );
+}
+
+/**
+ * The sidebar of a computer: New, the search box, the six places and your
+ * account. Collapsed it is a column of icons (remembered); in focus view it is
+ * not there at all. A phone has tabs along the bottom instead (BottomNav).
+ */
 export function Sidebar() {
-  const { sidebarOpen, toggleSidebar } = useUIStore();
-  const { user, isAuthenticated, isLoading } = useAuth();
-
-  // A member cannot change anything on the Organization screen, so it is not
-  // offered to them; administrators and whoever runs a team still have it.
-  const { allowed: mayAdminister } = useOrganizationAccess();
-  const unreadChats = useUnreadChatCount();
-  const unreadTasks = useUnreadTasks().size;
+  const { sidebarOpen, toggleSidebar, setSidebarOpen, focusView } = useUIStore();
   const hasMailbox = useHasMailbox();
-  const unreadMail = useUnreadMail();
-  // A call's minutes live under /calls but belong with the meeting notes.
-  const onMinutes = useLocation().pathname.endsWith('/minutes');
+  const counts = useFrameCounts();
+  const { pathname } = useLocation();
+  const places = sidebarPlaces({ hasMailbox });
+  const current = currentPlace(pathname, places);
+  const collapsed = !sidebarOpen;
 
-  const navItems = [
-    { path: '/chat', label: 'Chat', icon: MessageSquare },
-    ...(hasMailbox ? [{ path: '/mail', label: 'Mail', icon: Mail }] : []),
-    { path: '/calls', label: 'Calls', icon: Video },
-    ...(readsNotes(user) ? [{ path: '/meeting-notes', label: 'Meeting notes', icon: NotebookPen }] : []),
-    { path: '/calendar', label: 'Calendar', icon: CalendarDays },
-    { path: '/tasks', label: 'Tasks', icon: SquareCheckBig },
-    { path: '/drive', label: 'Drive', icon: HardDrive },
-    { path: '/projects', label: 'Projects', icon: FolderGit2 },
-    ...(mayAdminister ? [{ path: '/organization', label: 'Organization', icon: Users }] : []),
-    { path: '/settings', label: 'Settings', icon: Settings },
-  ];
+  if (focusView) return null;
+
+  const toggle = (
+    <IconButton
+      label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+      aria-expanded={sidebarOpen}
+      {...shortcutHint('view.sidebar', sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar')}
+      onClick={toggleSidebar}
+      size="sm"
+      className={cn('text-muted-foreground', collapsed && 'mx-auto')}
+    >
+      {sidebarOpen ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
+    </IconButton>
+  );
 
   return (
     <aside
       className={cn(
-        // Not on a phone at all any more. It used to be a drawer that covered
-        // the page, which is what the sections along the bottom replaced; two
-        // ways to the same four places, one of them hiding what you were
-        // looking at, is worse than one.
-        'fixed left-0 top-0 z-50 hidden h-viewport border-r border-border bg-card transition-all duration-200 lg:block',
-        sidebarOpen ? 'w-64' : 'w-16'
+        // Not on a phone, which has the tabs along the bottom instead.
+        'fixed left-0 top-0 z-50 hidden h-viewport flex-col gap-1 border-r border-border bg-sidebar py-3 transition-[width] duration-200 lg:flex',
+        sidebarOpen ? 'w-60 px-2.5' : 'w-16 px-2'
       )}
       aria-label="Main navigation"
     >
-      <div className="flex h-full flex-col">
-        {/* Logo */}
-        <div className={cn('flex h-16 items-center justify-between px-4 border-b border-border', !sidebarOpen && 'justify-center')}>
-          <Link to="/chat" className="flex min-w-0 items-center gap-2" aria-label="Home">
-            <BrandMark showName={sidebarOpen} />
-          </Link>
-          <button
-            onClick={toggleSidebar}
-            className={cn(
-              'rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors',
-              !sidebarOpen && 'mx-auto'
-            )}
-            aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-            aria-expanded={sidebarOpen}
-          >
-            {sidebarOpen ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
-          </button>
+      <div className={cn('flex items-center gap-2 pb-2', sidebarOpen ? 'px-1.5' : 'justify-center')}>
+        <Link to="/chat" className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Home">
+          <BrandMark size="sm" showName={sidebarOpen} className={cn(collapsed && 'mx-auto')} />
+        </Link>
+        {sidebarOpen && toggle}
+      </div>
+
+      <NewMenu collapsed={collapsed} />
+      {sidebarOpen ? (
+        <div className="pb-2 pt-1.5">
+          <SearchBox variant="sidebar" />
         </div>
+      ) : (
+        // Collapsed, the search box needs room: the sidebar opens and the box takes the focus.
+        <IconButton
+          label="Search"
+          variant="ghost"
+          className="mx-auto my-1 text-muted-foreground"
+          onClick={() => {
+            setSidebarOpen(true);
+            requestAnimationFrame(() => document.querySelector<HTMLInputElement>('aside [role="combobox"]')?.focus());
+          }}
+        >
+          <Search aria-hidden="true" />
+        </IconButton>
+      )}
 
-        {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto p-2 space-y-1" aria-label="Main">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={navTarget(item.path, { tasks: unreadTasks })}
-              data-tour={item.path.slice(1)}
-              title={GO_KEYS[item.path] ? shortcutHint(GO_KEYS[item.path], item.label).title : sidebarOpen ? undefined : item.label}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  (item.path === '/meeting-notes' ? isActive || onMinutes : isActive && !(item.path === '/calls' && onMinutes))
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                  !sidebarOpen && 'justify-center px-2'
-                )
-              }
+      {sidebarOpen && <MovedNotice className="mb-2" />}
+
+      <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" aria-label="Main">
+        {places.map((place) => {
+          if (place.id === 'activity') return <NotificationBell key="activity" variant="nav" collapsed={collapsed} />;
+          const Icon = ICONS[place.id]!;
+          const path = place.path!;
+          const here = current?.id === place.id;
+          const badge = navBadge(path, counts);
+          const go = GO_KEYS[place.id];
+          return (
+            <Link
+              key={place.id}
+              to={navTarget(path, counts)}
+              data-tour={place.id}
+              aria-current={here ? 'page' : undefined}
+              title={go ? shortcutHint(go, place.label).title : place.label}
+              className={cn(
+                'relative flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-small transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                here ? 'bg-accent font-semibold text-foreground' : 'font-medium text-foreground/80 hover:bg-accent hover:text-foreground',
+                collapsed && 'mx-auto w-10 justify-center px-0'
+              )}
             >
-              {({ isActive }) => {
-                const badge = navBadge(item.path, { chats: unreadChats, tasks: unreadTasks, mail: unreadMail });
-                return (
-                  <>
-                    <span className="relative flex-shrink-0">
-                      <item.icon className="h-5 w-5" aria-hidden="true" />
-                      {badge && !sidebarOpen && (
-                        <span
-                          className="absolute -right-2 -top-2 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-tiny font-semibold leading-none text-destructive-foreground"
-                          data-testid={badge.testId}
-                        >
-                          {badgeText(badge.count)}
-                        </span>
-                      )}
-                    </span>
-                    {sidebarOpen && <span className="flex-1">{item.label}</span>}
-                    {badge && sidebarOpen && (
-                      <span
-                        className={cn(
-                          'flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-xs font-semibold',
-                          isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-destructive text-destructive-foreground'
-                        )}
-                        data-testid={badge.testId}
-                      >
-                        {badgeText(badge.count)}
-                      </span>
-                    )}
-                    {badge && <span className="sr-only">, {badge.spoken}</span>}
-                  </>
-                );
-              }}
-            </NavLink>
-          ))}
+              <Icon className="size-[1.125rem] shrink-0" aria-hidden="true" />
+              {collapsed ? <span className="sr-only">{place.label}</span> : <span className="min-w-0 flex-1 truncate">{place.label}</span>}
+              {badge && <Mark badge={badge} collapsed={collapsed} />}
+              {badge && <span className="sr-only">, {badge.spoken}</span>}
+            </Link>
+          );
+        })}
+      </nav>
 
-
-        </nav>
-
-        {/* User status - only show when authenticated and sidebar open */}
-        {sidebarOpen && !isLoading && isAuthenticated && user && (
-          <div className="p-4 border-t border-border">
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <UserAvatar name={user.name} src={user.avatarUrl} className="h-10 w-10" fallbackClassName="bg-primary/20 text-primary" />
-                <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-green-500 border-2 border-card" aria-label="Online" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{user.name}</p>
-                <p className="text-xs text-muted-foreground">
-                  <EmailAddress value={user.signInEmail || user.email} />
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className={cn('flex flex-col gap-1 pt-2', collapsed && 'items-center')}>
+        {collapsed && toggle}
+        <AccountMenu collapsed={collapsed} />
       </div>
     </aside>
   );

@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The sidebar of round one's new look (ticket 05): Activity, Chat, Mail,
+// Meetings, Tasks and Drive, in that order; collapses to icons, remembered;
+// gone altogether in focus view. What is inside each place is its own page's.
+
+const state = vi.hoisted(() => ({
+  hasMailbox: true,
+  tourCompletedAt: null as string | null,
+  counts: { chats: 0, tasks: 0, mail: 0, activity: 0 },
+}));
+
+vi.mock('@/features/mail/readApi', () => ({ useHasMailbox: () => state.hasMailbox }));
+vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => state.counts }));
+vi.mock('./useOrganizationAccess', () => ({ useOrganizationAccess: () => ({ allowed: false, resolved: true }) }));
+vi.mock('@/features/auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { id: 'me', name: 'Himanshu', email: 'h@x.test', tourCompletedAt: state.tourCompletedAt }, isAuthenticated: true, isLoading: false }),
+}));
+vi.mock('@/features/branding/BrandMark', () => ({ BrandMark: () => <span>Brand</span> }));
+vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => null }));
+// The pieces with a life of their own are stood in for: each has its own tests.
+vi.mock('@/features/notifications/NotificationBell', () => ({
+  NotificationBell: ({ variant, collapsed }: { variant?: string; collapsed?: boolean }) => (
+    <button type="button" data-variant={variant} data-collapsed={collapsed ? 'yes' : 'no'}>
+      Activity
+    </button>
+  ),
+}));
+vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input aria-label="Search people, groups, messages, files and tasks" /> }));
+vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
+vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">Your account</button> }));
+vi.mock('@/shared/hooks/useMediaQuery', () => ({ useMediaQuery: () => true }));
+
+import { Sidebar } from './Sidebar';
+import { useUIStore } from '@/shared/store';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+
+async function render(path = '/chat') {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <MemoryRouter initialEntries={[path]}>
+        <Sidebar />
+      </MemoryRouter>
+    )
+  );
+  return host;
+}
+
+const nav = () => host!.querySelector('nav[aria-label="Main"]')!;
+const names = () =>
+  Array.from(nav().querySelectorAll<HTMLElement>('a, button')).map((el) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim());
+const link = (name: string) => Array.from(nav().querySelectorAll('a')).find((a) => a.textContent?.trim().startsWith(name))!;
+
+beforeEach(() => {
+  localStorage.clear();
+  state.hasMailbox = true;
+  state.tourCompletedAt = null;
+  state.counts = { chats: 0, tasks: 0, mail: 0, activity: 0 };
+  useUIStore.setState({ sidebarOpen: true, focusView: false });
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+describe('the sidebar', () => {
+  it('lists Activity, Chat, Mail, Meetings, Tasks and Drive, in that order', async () => {
+    await render();
+    expect(names()).toEqual(['Activity', 'Chat', 'Mail', 'Meetings', 'Tasks', 'Drive']);
+  });
+
+  it('has no Mail without a mailbox', async () => {
+    state.hasMailbox = false;
+    await render();
+    expect(names()).toEqual(['Activity', 'Chat', 'Meetings', 'Tasks', 'Drive']);
+  });
+
+  it('no longer lists the places that moved', async () => {
+    await render();
+    for (const gone of ['Calls', 'Calendar', 'Meeting notes', 'Projects', 'Settings', 'Organization']) expect(names()).not.toContain(gone);
+  });
+
+  it('takes Meetings to the calendar, and marks it current on calls and notes too', async () => {
+    await render('/calls/c1/minutes');
+    expect(link('Meetings').getAttribute('href')).toBe('/calendar');
+    expect(link('Meetings').getAttribute('aria-current')).toBe('page');
+    expect(link('Chat').getAttribute('aria-current')).toBeNull();
+  });
+
+  it('marks Tasks current on Projects', async () => {
+    await render('/projects');
+    expect(link('Tasks').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('holds the New button, the search box and the account menu', async () => {
+    await render();
+    const aside = host!.querySelector('aside[aria-label="Main navigation"]')!;
+    expect(aside.textContent).toContain('New');
+    expect(aside.querySelector('input[aria-label^="Search people"]')).not.toBeNull();
+    expect(aside.textContent).toContain('Your account');
+  });
+});
+
+describe('what is new in each place', () => {
+  it('shows Chat as a dot, with the number said to a screen reader', async () => {
+    state.counts = { chats: 3, tasks: 0, mail: 0, activity: 0 };
+    await render('/tasks');
+    const badge = link('Chat').querySelector('[data-testid="chat-unread-badge"]')!;
+    expect(badge.getAttribute('data-count')).toBe('3');
+    expect(badge.textContent).toBe('');
+    expect(link('Chat').textContent).toContain('3 chats with unread messages');
+  });
+
+  it('shows Mail and Tasks as a grey number, never red', async () => {
+    state.counts = { chats: 0, tasks: 2, mail: 12, activity: 0 };
+    await render();
+    const mail = link('Mail').querySelector('[data-testid="mail-unread-badge"]')!;
+    expect(mail.textContent).toBe('9+');
+    expect(mail.className).not.toMatch(/destructive/);
+    expect(link('Tasks').querySelector('[data-testid="tasks-unread-badge"]')!.className).not.toMatch(/destructive/);
+  });
+
+  it('keeps Tasks going straight to the tasks with news', async () => {
+    state.counts = { chats: 0, tasks: 2, mail: 0, activity: 0 };
+    await render();
+    expect(link('Tasks').getAttribute('href')).toBe('/tasks?updated=1');
+  });
+});
+
+describe('collapsing to icons', () => {
+  it('is a real button that says what it does and whether the sidebar is open', async () => {
+    await render();
+    const toggle = host!.querySelector<HTMLButtonElement>('button[aria-label="Collapse sidebar"]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-keyshortcuts')).toMatch(/\\/);
+    await act(async () => toggle.click());
+    expect(useUIStore.getState().sidebarOpen).toBe(false);
+    const expand = host!.querySelector<HTMLButtonElement>('button[aria-label="Expand sidebar"]')!;
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    expect(localStorage.getItem('teamup.sidebar')).toBe('collapsed');
+  });
+
+  it('keeps every place reachable, named for a screen reader and on hover', async () => {
+    useUIStore.setState({ sidebarOpen: false });
+    await render();
+    const chat = link('Chat');
+    expect(chat.getAttribute('aria-label') ?? chat.textContent).toContain('Chat');
+    expect(chat.getAttribute('title')).toMatch(/^Chat/);
+    expect(host!.querySelector('[data-variant="nav"]')!.getAttribute('data-collapsed')).toBe('yes');
+    expect(host!.textContent).toContain('New (icon)');
+  });
+});
+
+describe('focus view', () => {
+  it('hides the sidebar altogether', async () => {
+    useUIStore.setState({ focusView: true });
+    await render();
+    expect(host!.querySelector('aside[aria-label="Main navigation"]')).toBeNull();
+  });
+});
+
+describe('the notice of where things moved', () => {
+  it('is not shown to somebody new', async () => {
+    await render();
+    expect(host!.textContent).not.toContain('together under Meetings');
+  });
+
+  it('is shown once to somebody who knew the old sidebar, until they dismiss it', async () => {
+    state.tourCompletedAt = '2026-12-01T10:00:00Z';
+    await render();
+    expect(host!.textContent).toContain('together under Meetings');
+    const gotIt = Array.from(host!.querySelectorAll('button')).find((b) => b.textContent === 'Got it')!;
+    await act(async () => gotIt.click());
+    expect(host!.textContent).not.toContain('together under Meetings');
+    act(() => root?.unmount());
+    host?.remove();
+    await render();
+    expect(host!.textContent).not.toContain('together under Meetings');
+  });
+});

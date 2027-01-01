@@ -66,3 +66,22 @@ describe('Mail in the shortcuts', () => {
     expect(parseCombo('#')).toEqual({ kind: 'single', key: '#' });
   });
 });
+
+// Round one of the new look: the sidebar collapses to icons and focus view
+// hides it, each with keys that work anywhere, even while typing (a chord).
+describe('the sidebar in the shortcuts', () => {
+  it('collapses or opens the sidebar with Ctrl+\\, as the sidebar’s tooltip says', () => {
+    expect(shortcutInfo('view.sidebar')).toMatchObject({ section: 'Anywhere', label: 'Collapse or open the sidebar', keys: ['mod+\\'] });
+    expect(parseCombo('mod+\\')).toMatchObject({ kind: 'chord', mod: true, key: '\\' });
+  });
+
+  it('turns focus view on or off with Ctrl+.', () => {
+    expect(shortcutInfo('view.focus')).toMatchObject({ section: 'Anywhere', label: 'Focus view: hide the sidebar, or bring it back', keys: ['mod+.'] });
+  });
+
+  it('uses keys no other shortcut uses', () => {
+    const all = SHORTCUTS.flatMap((s) => s.keys.map((k) => `${s.section}:${k}`));
+    for (const k of ['mod+\\', 'mod+.']) expect(SHORTCUTS.filter((s) => s.keys.includes(k))).toHaveLength(1);
+    expect(all.length).toBeGreaterThan(0);
+  });
+});
