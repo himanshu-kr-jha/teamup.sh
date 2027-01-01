@@ -10,15 +10,17 @@ export type ControlTone = 'normal' | 'off' | 'active' | 'raised' | 'leave';
 const BASE =
   'rounded-full p-0 shadow-none focus-visible:ring-offset-background [&_svg]:size-5 disabled:opacity-50';
 
+// Each hover is said for the dark too: the call is always dark, and the library's
+// quiet button turns grey under the pointer there, which would hide the state.
 const TONES: Record<ControlTone, string> = {
   // On and quiet: a microphone that is on, a chat that is closed.
   normal: 'size-12 bg-secondary text-foreground hover:bg-accent',
   // A camera or microphone that is off: nobody sees or hears you.
-  off: 'size-12 bg-destructive-subtle text-destructive-subtle-foreground hover:bg-destructive-subtle/80',
+  off: 'size-12 bg-destructive-subtle text-destructive-subtle-foreground hover:bg-destructive-subtle/80 dark:hover:bg-destructive-subtle/80',
   // Doing something everyone can see: sharing your screen, the chat open.
-  active: 'size-12 bg-primary text-primary-foreground hover:bg-primary/90',
+  active: 'size-12 bg-primary text-primary-foreground hover:bg-primary/90 dark:hover:bg-primary/90',
   // Your hand is up.
-  raised: 'size-12 bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle/80',
+  raised: 'size-12 bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle/80 dark:hover:bg-warning-subtle/80',
   // Leaving: wider than the rest and apart from them, so it is never pressed by mistake.
   leave: 'h-12 w-16 bg-destructive text-destructive-foreground hover:bg-destructive/90',
 };

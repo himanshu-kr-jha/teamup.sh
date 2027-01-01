@@ -143,7 +143,7 @@ function WithDeviceMenu({ source, kind, label, menu }: { source: ToggleSource; k
       )}
       data-testid={`device-pill-${kind}`}
     >
-      <ToggleView source={source} state={state} className="rounded-r-none bg-transparent hover:bg-foreground/10" />
+      <ToggleView source={source} state={state} className="rounded-r-none bg-transparent hover:bg-foreground/10 dark:hover:bg-foreground/10" />
       <span className="h-6 w-px bg-current opacity-20" aria-hidden="true" />
       {menu ?? (
         <MediaDeviceMenu kind={kind} aria-label={label} title={label} className={DEVICE_MENU_CLASS}>

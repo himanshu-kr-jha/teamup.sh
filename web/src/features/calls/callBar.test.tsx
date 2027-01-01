@@ -144,6 +144,9 @@ describe('where the raised hands go', () => {
     const bar = host.querySelector('[role="group"]') as HTMLElement;
     expect(bar.querySelector('[data-testid="hands-chip"]')?.textContent).toContain('1 hand raised');
     expect(host.querySelector('[data-testid="hands-strip"]')).toBeNull();
+    // Amber under the pointer too: the call is dark, where a quiet button turns grey.
+    const chip = bar.querySelector('[data-testid="hands-chip"]') as HTMLElement;
+    expect(chip.className.split(' ')).not.toContain('dark:hover:bg-accent');
   });
 
   it('in a row of its own above the people on a phone, where the bar has no room', () => {

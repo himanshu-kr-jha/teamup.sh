@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { buttonVariants } from '@teamup/ui/button';
+import { cn } from '@teamup/ui/cn';
 import { DEVICE_MENU_CLASS, NAME_CHIP, controlClass, tileFrameClass } from './controlLook';
 
 // Round one, ticket 09: one control bar under the call. Every button in it is
@@ -40,6 +42,23 @@ describe('a button in the call control bar', () => {
   it('keeps the same shape in every state, so nothing jumps when it changes', () => {
     for (const tone of ['normal', 'off', 'active', 'raised'] as const) {
       expect(controlClass(tone)).toMatch(/\bsize-12\b/);
+    }
+  });
+});
+
+describe('a control under the pointer', () => {
+  // The call is always drawn dark, and the library's quiet button turns grey under
+  // the pointer in the dark: a microphone that is off, a raised hand or a shared
+  // screen went grey while the mouse was on it, just after being pressed.
+  it('keeps the colour of its state in the dark call, as the library button merges it', () => {
+    const shown = (tone: Parameters<typeof controlClass>[0]) => cn(buttonVariants({ variant: 'secondary' }), controlClass(tone)).split(' ');
+    for (const [tone, colour] of [
+      ['off', 'bg-destructive-subtle/80'],
+      ['active', 'bg-primary/90'],
+      ['raised', 'bg-warning-subtle/80'],
+    ] as const) {
+      expect(shown(tone)).not.toContain('dark:hover:bg-accent');
+      expect(shown(tone)).toContain(`dark:hover:${colour}`);
     }
   });
 });

@@ -434,7 +434,7 @@ export function HandsChip() {
           type="button"
           variant="secondary"
           size="sm"
-          className="rounded-full bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle/80"
+          className="rounded-full bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle/80 dark:hover:bg-warning-subtle/80"
           data-testid="hands-chip"
         >
           <Hand aria-hidden="true" />
