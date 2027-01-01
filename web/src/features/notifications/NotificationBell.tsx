@@ -173,7 +173,7 @@ export function NotificationBell({
             data-tour="activity"
             title={collapsed ? 'Activity' : undefined}
             className={cn(
-              'h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 font-medium text-foreground/80 data-[state=open]:bg-accent',
+              'h-9 w-full justify-start gap-2.5 rounded-lg px-2.5 text-small font-medium text-foreground/80 hover:text-foreground data-[state=open]:bg-accent [&_svg]:size-[1.125rem]',
               collapsed && 'relative w-10 justify-center px-0 mx-auto'
             )}
           >
@@ -186,7 +186,7 @@ export function NotificationBell({
             variant="ghost"
             aria-label={label}
             data-tour="activity"
-            className="h-auto min-w-0 flex-1 flex-col gap-0.5 rounded-none px-0.5 py-2 text-caption font-medium text-muted-foreground hover:bg-transparent"
+            className="h-auto min-w-0 flex-1 flex-col gap-0.5 rounded-none px-0.5 py-2 text-caption font-medium text-muted-foreground hover:bg-transparent [&_svg]:size-5"
           >
             <span className="relative flex">
               <Bell className="size-5" aria-hidden="true" />

@@ -82,7 +82,8 @@ export function BottomNav() {
                 aria-expanded={moreOpen}
                 aria-current={here ? 'page' : undefined}
                 onClick={() => setMoreOpen(true)}
-                className={cn(TAB, 'h-auto rounded-none hover:bg-transparent', here ? 'text-primary' : 'text-muted-foreground')}
+                // The library's button draws its icon smaller than a tab's: the same size as the others here.
+                className={cn(TAB, 'h-auto rounded-none hover:bg-transparent [&_svg]:size-5', here ? 'text-primary' : 'text-muted-foreground')}
               >
                 <Menu className="size-5" aria-hidden="true" />
                 <span className="whitespace-nowrap">More</span>

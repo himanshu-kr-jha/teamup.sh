@@ -16,7 +16,7 @@ export function MovedNotice({ className, frame = 'computer' }: { className?: str
   return (
     <section aria-label="Some places moved" className={cn('rounded-lg border border-primary/25 bg-primary-subtle p-3 text-small text-primary-subtle-foreground', className)}>
       <p className="font-semibold">Some places moved</p>
-      <ul className="mt-1 space-y-1">
+      <ul className="mt-1 space-y-0.5 text-caption">
         {movedNotice(frame).map((line) => (
           <li key={line}>{line}</li>
         ))}
