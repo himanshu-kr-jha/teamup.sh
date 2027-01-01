@@ -322,7 +322,7 @@ export function MessageBubble({
       {isOwn && !deleted && (
         <span title={message.readCount ? `Read by ${message.readCount}` : 'Not read yet'} className="inline-flex">
           {message.readCount ? (
-            <CheckCheck className="size-3.5 text-primary" aria-label={`Read by ${message.readCount}`} />
+            <CheckCheck className="size-3.5 text-primary" aria-label="Read" />
           ) : (
             <Check className="size-3.5" aria-label="Sent" />
           )}
@@ -440,7 +440,9 @@ export function MessageBubble({
             size="sm"
             // Clicking a reaction you are already on takes it back;
             // that is the whole interaction, in one control.
-            onClick={() => onToggleReaction(message.id, pill.emoji, message.reactions)}
+            // The count changes at once; a busy spinner in place of the emoji
+            // while the server answers would only make it flicker.
+            onClick={() => void onToggleReaction(message.id, pill.emoji, message.reactions)}
             title={`${who} reacted with ${pill.emoji}`}
             aria-label={`${pill.emoji}, ${who}`}
             aria-pressed={pill.mine}
@@ -623,7 +625,7 @@ export function MessageBubble({
                 {message.editedAt && <span>edited</span>}
                 {isOwn &&
                   (message.readCount ? (
-                    <CheckCheck className="size-3.5 text-primary" aria-label={`Read by ${message.readCount}`} />
+                    <CheckCheck className="size-3.5 text-primary" aria-label="Read" />
                   ) : (
                     <Check className="size-3.5" aria-label="Sent" />
                   ))}

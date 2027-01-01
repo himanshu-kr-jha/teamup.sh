@@ -450,7 +450,9 @@ export function VideoNoteDialog({ open, onDone, onClose }: { open: boolean; onDo
             <Button
               type="button"
               variant="outline"
-              onClick={recording ? finish : record}
+              // Recording runs until it is stopped: the button is not busy meanwhile,
+              // it is the way to stop.
+              onClick={() => void (recording ? finish() : record())}
               disabled={!recording && (!cameraReady || !!problem)}
               aria-label={recording ? 'Stop' : 'Record'}
               title={recording ? 'Stop recording' : 'Start recording'}

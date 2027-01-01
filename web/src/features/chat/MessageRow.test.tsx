@@ -247,3 +247,16 @@ describe('the menu on a laptop', () => {
     expect(toolbar(host)!.className).toContain('has-[[aria-expanded=true]]:opacity-100');
   });
 });
+
+describe('a reaction', () => {
+  it('stays as it is while its change is on the way, with no spinner in place of the emoji', async () => {
+    const { host } = await row({
+      message: message({ reactions: { '👍': ['u3'] } }),
+      onToggleReaction: vi.fn(() => new Promise<void>(() => {})),
+    });
+    const pill = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('👍'))!;
+    await act(async () => pill.click());
+    expect(pill.getAttribute('aria-busy')).toBeNull();
+    expect(pill.textContent).toContain('👍');
+  });
+});
