@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { TriangleExclamationPoint, CalendarClock, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
+import { TriangleExclamationPoint, Clock, ExternalLink, Globe, MapPin, RefreshCw, User } from 'lucide-react';
+import { Badge } from '@teamup/ui/badge';
 import { cn } from '@/shared/utils/cn';
 import { AnswerButtons } from './AnswerButtons';
 import {
+  inviteDayTile,
   inviteOrganizerTime,
   inviteStateWord,
   inviteTime,
@@ -13,12 +15,12 @@ import {
   type MailInvite,
 } from './invites';
 
-const STATE_STYLE: Record<InviteState, string> = {
-  invited: 'bg-muted text-muted-foreground',
-  accepted: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100',
-  tentative: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100',
-  declined: 'bg-rose-100 text-rose-900 dark:bg-rose-900/40 dark:text-rose-100',
-  cancelled: 'bg-rose-100 text-rose-900 dark:bg-rose-900/40 dark:text-rose-100',
+const STATE_BADGE: Record<InviteState, 'secondary' | 'success' | 'warning' | 'destructive'> = {
+  invited: 'secondary',
+  accepted: 'success',
+  tentative: 'warning',
+  declined: 'destructive',
+  cancelled: 'destructive',
 };
 
 /** A link worth opening: a web address and nothing else. */
@@ -39,6 +41,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
   useEffect(() => setState(normalizeInviteState(invite.state) ?? 'invited'), [invite.state, invite.id]);
 
   const zone = viewerZone();
+  const tile = inviteDayTile(invite, zone);
   const theirs = inviteOrganizerTime(invite, zone);
   // An unchecked cancellation took nothing off the calendar, so it is not shown as one.
   const cancelled = state === 'cancelled' && !invite.unverified;
@@ -57,15 +60,23 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
       data-testid="invite-card"
       data-state={state}
       aria-label={`Invitation: ${invite.title}`}
-      className={cn('mt-3 min-w-0 rounded-lg border border-border bg-muted/30 p-3 text-sm', cancelled && 'opacity-90')}
+      className={cn('mt-3 flex min-w-0 gap-3 rounded-xl border border-border bg-card p-3 text-small shadow-raised sm:gap-4 sm:p-4', cancelled && 'opacity-90')}
     >
+      <div
+        aria-hidden="true"
+        className="flex h-16 w-14 shrink-0 flex-col items-center justify-center rounded-lg bg-primary-subtle text-primary-subtle-foreground"
+      >
+        <span className="text-tiny font-bold uppercase">{tile.month}</span>
+        <span className="text-section font-bold leading-none">{tile.day}</span>
+        <span className="text-tiny">{tile.weekday}</span>
+      </div>
+      <div className="min-w-0 flex-1">
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
-        <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h3 className={cn('min-w-0 flex-1 basis-40 break-words text-sm font-semibold', cancelled && 'line-through')}>{invite.title}</h3>
+        <h3 className={cn('min-w-0 flex-1 basis-40 break-words text-body font-semibold', cancelled && 'line-through')}>{invite.title}</h3>
         {!reply && !invite.unverified && (
-          <span data-testid="invite-card-state" className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', STATE_STYLE[state])}>
+          <Badge data-testid="invite-card-state" variant={STATE_BADGE[state]} className="shrink-0">
             {inviteStateWord(state)}
-          </span>
+          </Badge>
         )}
       </div>
       {reply && (
@@ -74,19 +85,19 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         </p>
       )}
       {invite.unverified && (
-        <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-unverified">
+        <p className="mt-1.5 flex items-start gap-1.5 text-caption font-medium text-warning-subtle-foreground" data-testid="invite-unverified">
           <TriangleExclamationPoint className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {invite.warning}
         </p>
       )}
       {invite.stale && !cancelled && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-stale">
+        <p className="mt-1.5 flex items-center gap-1.5 text-caption font-medium text-warning-subtle-foreground" data-testid="invite-stale">
           <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           A newer version of this invitation came since.
         </p>
       )}
       {invite.updated && !invite.stale && !cancelled && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="invite-updated">
+        <p className="mt-1.5 flex items-center gap-1.5 text-caption font-medium text-warning-subtle-foreground" data-testid="invite-updated">
           <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {invite.answerCleared ? 'Updated. The time changed, so your earlier answer was cleared.' : 'Updated.'}
         </p>
@@ -97,7 +108,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         </p>
       )}
       {cancelled && (
-        <p className="mt-1.5 text-xs font-medium text-rose-800 dark:text-rose-300" data-testid="invite-cancelled">
+        <p className="mt-1.5 text-caption font-medium text-destructive" data-testid="invite-cancelled">
           The organizer cancelled this event. It has been taken off your calendar.
         </p>
       )}
@@ -148,6 +159,7 @@ export function InviteCard({ invite }: { invite: MailInvite }) {
         )}
       </dl>
       {answerable && invite.id && <AnswerButtons inviteId={invite.id} state={state} onState={setState} className="mt-3" />}
+      </div>
     </section>
   );
 }

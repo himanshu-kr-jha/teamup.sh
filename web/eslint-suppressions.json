@@ -504,11 +504,6 @@
       "count": 6
     }
   },
-  "src/features/mail/AnswerButtons.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 19
-    }
-  },
   "src/features/mail/BodyEditor.tsx": {
     "teamup/no-raw-button": {
       "count": 1
@@ -520,11 +515,6 @@
     },
     "teamup/no-raw-colour": {
       "count": 4
-    }
-  },
-  "src/features/mail/InviteCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 24
     }
   },
   "src/features/mail/RecipientField.tsx": {
