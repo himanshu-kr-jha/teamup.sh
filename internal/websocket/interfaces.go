@@ -73,8 +73,9 @@ type PresenceRefresher interface {
 // organization, so the id needs no further qualification. Who a message is
 // then delivered to remains organization-checked in the hub.
 type PresenceSessions interface {
-	// AddSession records a socket that has just opened.
-	AddSession(userID, sessionID string) error
+	// AddSession records a socket that has just opened and reports how many
+	// the person now has anywhere in the cluster, this one included.
+	AddSession(userID, sessionID string) (live int, err error)
 	// TouchSession keeps a live socket's claim from expiring.
 	TouchSession(userID, sessionID string) error
 	// RemoveSession gives up a socket and reports how many the person has left

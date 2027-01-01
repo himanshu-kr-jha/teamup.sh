@@ -798,6 +798,14 @@ func runServer(cmd *cobra.Command, args []string) error {
 		logger,
 	)
 	go wsHub.Run()
+	// Presence: a status change is announced to whoever shows the person (a
+	// call, a chosen status, leave), and every change, this process's or
+	// another replica's, drops the cached availability list. docs/PRESENCE.md.
+	presenceService.SetAnnouncer(wsHub)
+	wsHub.OnPresenceDelta(presenceService.Forget)
+	leaveService.OnChange(func(_ context.Context, orgID, userID uuid.UUID) {
+		wsHub.AnnouncePresence(orgID.String(), userID.String())
+	})
 
 	// Cross-process delivery, over the Redis this server already requires.
 	//
@@ -1462,11 +1470,15 @@ func runServer(cmd *cobra.Command, args []string) error {
 	defer cancelDrain()
 
 	// WebSocket sessions first, and while the database and Redis are still
-	// open: ending a session unregisters it from the hub, which writes the
-	// user's presence and tells their colleagues they have gone.
+	// open: ending a session unregisters it from the hub and gives up its
+	// claim in the session registry.
 	//
 	// Each client is told the server is going away before its session is
 	// cancelled, so it sees a close frame (1001) rather than a dropped socket.
+	// Nobody is announced as gone because this process is: they reconnect to
+	// whoever is next within seconds, and announcing them gone and back would
+	// flap every dot in the company. Their entry expires if they never do.
+	wsHub.BeginShutdown()
 	wsHub.CloseAll(drainCtx, nhws.StatusGoingAway, "server restarting")
 	if closed := sessions.CloseAll(); closed > 0 {
 		logger.Info().Int("sessions", closed).Msg("Closing WebSocket sessions")

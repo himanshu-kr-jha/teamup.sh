@@ -28,6 +28,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PATCH("/presence", h.UpdatePresence)
 	rg.GET("/presence/org/online", h.ListOnline)
 	rg.GET("/presence/availability", h.ListAvailability)
+	rg.POST("/presence/availability/lookup", h.LookupAvailability)
 	rg.PUT("/presence/availability", h.SetAvailability)
 	rg.PUT("/presence/zone", h.SetZone)
 }
@@ -119,7 +120,46 @@ func (h *Handler) ListAvailability(c *gin.Context) {
 		return
 	}
 
-	people, err := h.service.ListOrgAvailability(c.Request.Context(), orgID, leave.Today(c.Query("today"), time.Now()))
+	people, err := h.service.CachedOrgAvailability(c.Request.Context(), orgID, leave.Today(c.Query("today"), time.Now()))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list availability"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"people": people})
+}
+
+// maxLookup is the most people one lookup answers for, the same bound as a
+// socket's subscription.
+const maxLookup = 5000
+
+// LookupAvailability answers for the people named only: what a page showing a
+// conversation list or a board reads, instead of the whole organization.
+// A POST because a long list of ids does not fit in an address.
+func (h *Handler) LookupAvailability(c *gin.Context) {
+	orgID, err := uuid.Parse(auth.GetUserFromContext(c).OrgID)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid session"})
+		return
+	}
+	var req struct {
+		IDs   []string `json:"ids"`
+		Today string   `json:"today"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(req.IDs) > maxLookup {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ask for at most 5000 people at once"})
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(req.IDs))
+	for _, raw := range req.IDs {
+		if id, err := uuid.Parse(raw); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	people, err := h.service.LookupAvailability(c.Request.Context(), orgID, leave.Today(req.Today, time.Now()), ids)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list availability"})
 		return

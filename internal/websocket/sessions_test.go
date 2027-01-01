@@ -79,18 +79,19 @@ func (p *clusterPresence) HandlePresenceUpdate(context.Context, WSConnection, *p
 func (p *clusterPresence) GetPresence(string, string) (*Presence, error) { return nil, nil }
 func (p *clusterPresence) GetAllOnline(string) ([]Presence, error)       { return nil, nil }
 
-func (p *clusterPresence) AddSession(userID, sessionID string) error {
+func (p *clusterPresence) AddSession(userID, sessionID string) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.sessions[userID] == nil {
 		p.sessions[userID] = map[string]bool{}
 	}
 	p.sessions[userID][sessionID] = true
-	return nil
+	return len(p.sessions[userID]), nil
 }
 
 func (p *clusterPresence) TouchSession(userID, sessionID string) error {
-	return p.AddSession(userID, sessionID)
+	_, err := p.AddSession(userID, sessionID)
+	return err
 }
 
 func (p *clusterPresence) RemoveSession(userID, sessionID string) (int, error) {
@@ -122,8 +123,14 @@ func (p *clusterPresence) wasMarkedOffline(userID string) bool {
 
 // twoHubsSharing returns two hubs backed by one presence store, which is two
 // replicas of the server.
+//
+// With no grace period: these are about who announces a departure, and the
+// grace period is covered on its own in presence_test.go.
 func twoHubsSharing(pres *clusterPresence) (*Hub, *Hub) {
-	return NewHub(nil, pres, nil, zerolog.Nop()), NewHub(nil, pres, nil, zerolog.Nop())
+	a, b := NewHub(nil, pres, nil, zerolog.Nop()), NewHub(nil, pres, nil, zerolog.Nop())
+	a.SetOfflineGrace(0)
+	b.SetOfflineGrace(0)
+	return a, b
 }
 
 // Closing a tab served by one replica used to publish the person as offline,

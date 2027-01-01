@@ -52,6 +52,10 @@ type Hub struct {
 	userConns   map[string]map[string]*Connection // userID -> connectionID -> Connection
 	channelSubs map[string]map[string]*Connection // channelID -> userID -> Connection
 
+	// presence is who is watching whom, and who is about to go offline; see
+	// presence.go.
+	presence presenceState
+
 	stop     chan struct{}
 	stopOnce sync.Once
 }
@@ -83,6 +87,10 @@ type Connection struct {
 	// Only the read loop touches them.
 	frames   frameBucket
 	typingAt map[string]time.Time
+
+	// presence is the people this socket shows, once it has said; see
+	// presence.go.
+	presence connPresence
 }
 
 // staleAfter is how long a connection may go without saying anything before it
@@ -184,6 +192,7 @@ func NewHub(
 		connections:     make(map[string]*Connection),
 		userConns:       make(map[string]map[string]*Connection),
 		channelSubs:     make(map[string]map[string]*Connection),
+		presence:        newPresenceState(),
 		stop:            make(chan struct{}),
 	}
 
@@ -267,6 +276,7 @@ func (h *Hub) Register(conn *Connection) {
 		h.userConns[conn.UserID()] = make(map[string]*Connection)
 	}
 	h.userConns[conn.UserID()][conn.ID] = conn
+	local := len(h.userConns[conn.UserID()])
 	observability.SetWSUsers(len(h.userConns))
 
 	h.mu.Unlock()
@@ -274,18 +284,21 @@ func (h *Hub) Register(conn *Connection) {
 	// Claim this socket in the shared registry before saying they are online,
 	// so that a concurrent unregister on another replica counting what is left
 	// can already see it.
+	first := local == 1
 	if h.sessions != nil {
-		if err := h.sessions.AddSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn)); err != nil {
+		anywhere, err := h.sessions.AddSession(sessionSubject(conn.OrgID(), conn.UserID()), h.sessionID(conn))
+		if err != nil {
 			h.logger.Warn().Err(err).
 				Str("user", conn.UserID()).
 				Msg("could not record the session: the other replicas may not see this person as reachable")
+		} else {
+			first = first && anywhere <= 1
 		}
 	}
 
-	if err := h.presenceService.SetOnline(conn.UserID(), conn.OrgID()); err != nil {
-		h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person online")
-	}
-	h.broadcastPresence(conn.OrgID(), conn.UserID(), "online", "")
+	// Only a change is announced: a second tab, or a reconnect inside the
+	// grace period, changes nothing anybody sees. See presence.go.
+	h.cameOnline(conn, first)
 
 	// Anybody who called while they were away may still be waiting, so their
 	// phone rings now rather than never.
@@ -426,11 +439,11 @@ func (h *Hub) Unregister(conn *Connection) {
 		}
 	}
 
+	h.forgetPresence(conn)
 	if lastAnywhere {
-		if err := h.presenceService.SetOffline(conn.UserID(), conn.OrgID()); err != nil {
-			h.logger.Warn().Err(err).Str("user", conn.UserID()).Msg("could not mark a person offline")
-		}
-		h.broadcastPresence(conn.OrgID(), conn.UserID(), "offline", "")
+		// Not at once: a reconnect at token expiry or after a blip is back
+		// within the grace period, and then nothing is announced at all.
+		h.wentOffline(conn.OrgID(), conn.UserID())
 	}
 }
 
@@ -648,6 +661,13 @@ func (h *Hub) BroadcastToOrg(orgID string, msg *protocol.Message, excludeUserID 
 // organization's business by definition — out of another tenant's sockets when
 // it arrives over Redis.
 func (h *Hub) deliverToOrg(orgID string, msg *protocol.Message, excludeUserID string) {
+	// Presence is addressed to the organization on the wire, so replicas of
+	// the previous release still carry it, but here it goes only to whoever
+	// shows the person; see presence.go.
+	if msg.Type == protocol.TypePresenceChanged {
+		h.deliverPresence(orgID, msg)
+		return
+	}
 	h.mu.RLock()
 	conns := make([]*Connection, 0, len(h.userConns))
 	for userID, userConns := range h.userConns {
@@ -665,27 +685,6 @@ func (h *Hub) deliverToOrg(orgID string, msg *protocol.Message, excludeUserID st
 	for _, conn := range conns {
 		conn.Enqueue(msg)
 	}
-}
-
-// broadcastPresence tells one organization that somebody's status changed.
-//
-// It used to tell every connected client on the server, whichever tenant they
-// belonged to, leaking user ids and their online and offline timing across
-// organizations. Nothing surfaced it because no browser could open a socket at
-// all, so the loop never had anybody to send to.
-//
-// It goes through the ordinary organization broadcast, which means it crosses
-// to the other replicas like everything else. Presence that did not would be
-// worse than no presence: whether a colleague shows as online would depend on
-// which replica each of the two of you happened to land on, and it would
-// change under you on a reconnect. The list of who is online is read from
-// Redis and was already shared; this is the event that says it changed.
-func (h *Hub) broadcastPresence(orgID, userID, status, customStatus string) {
-	h.BroadcastToOrg(orgID, protocol.NewMessage(protocol.TypePresenceChanged, protocol.PresenceChangedPayload{
-		UserID:       userID,
-		Status:       status,
-		CustomStatus: customStatus,
-	}), "")
 }
 
 // publish tells the other replicas about a broadcast that has just been
@@ -939,6 +938,8 @@ func (c *Connection) handleMessage(msg *protocol.Message) {
 
 	case protocol.TypePresenceUpdate:
 		c.hub.presenceService.HandlePresenceUpdate(ctx, c, msg)
+	case protocol.TypePresenceSubscribe:
+		c.handleSubscribe(msg)
 
 	case protocol.TypeCallInvite:
 		c.hub.services.HandleCallInvite(ctx, c, msg)

@@ -156,6 +156,7 @@ func (failingPresence) SetOffline(string, string) error { return errPresenceDown
 func TestAPresenceFailureIsLoggedNotSwallowed(t *testing.T) {
 	logs := &lockedBuffer{}
 	hub := NewHub(nil, failingPresence{}, nil, zerolog.New(logs).Level(zerolog.DebugLevel))
+	hub.SetOfflineGrace(0)
 	conn := testConnection(hub, "conn-1", "user-presence-1", "org-1")
 	conn.logger = zerolog.New(logs).Level(zerolog.DebugLevel)
 
