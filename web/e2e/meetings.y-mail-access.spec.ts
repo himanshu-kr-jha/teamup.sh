@@ -69,6 +69,8 @@ async function pickPhoneBox(page: Page, name: RegExp) {
   const chip = page.getByRole('group', { name: 'Mailboxes', exact: true }).getByRole('link', { name });
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.click();
+  // Picking closes the picker; wait until it has faded, so a screenshot shows the mailbox.
+  await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
 }
 
 async function openOrganizationMail(page: Page) {
