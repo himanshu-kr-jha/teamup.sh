@@ -134,6 +134,7 @@ test.describe('Drive in the round-one look', () => {
       const details = page.getByRole('dialog').getByTestId('drive-details');
       await expect(details.getByRole('heading', { name: 'Release notes 2.14.pdf', level: 3 })).toBeVisible();
       await expect(details.getByTestId('details-access')).toHaveText(new RegExp(`Only ${person.name}`));
+      await page.getByRole('dialog').evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
       await shot(page, `details-sheet-1280-${theme}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
