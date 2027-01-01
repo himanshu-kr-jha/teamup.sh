@@ -54,7 +54,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import '@livekit/components-styles';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -1012,9 +1012,10 @@ function CallFrame({
               <span className="min-w-0 flex-1 leading-tight" data-testid="call-heading">
                 <span className="flex min-w-0 items-center gap-1">
                   {big && canRename ? (
-                    <button
+                    <Button
                       type="button"
-                      className="group flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      variant="ghost"
+                      className="group h-auto min-w-0 justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
                       onClick={() => setRenaming(true)}
                       title={`${shownTitle}. Rename the call`}
                       aria-label={`${shownTitle}. Rename the call`}
@@ -1025,7 +1026,7 @@ function CallFrame({
                         className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
                         aria-hidden="true"
                       />
-                    </button>
+                    </Button>
                   ) : (
                     <span
                       className={cn('truncate', big ? 'text-body font-semibold' : 'text-xs font-medium')}
@@ -1217,19 +1218,20 @@ function CallFrame({
         onPointerCancel={endGesture}
       >
         {!expanded && (
-          <button
+          <IconButton
             type="button"
-            aria-label="Resize the call window"
+            label="Resize the call window"
             title="Drag to resize"
-            className="absolute left-1 top-1.5 z-10 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+            size="sm"
+            className="absolute left-1 top-1.5 z-10 size-7 cursor-nwse-resize text-muted-foreground coarse:size-8 [&_svg]:size-3.5"
             onPointerDown={startGesture('resize')}
             onPointerMove={onGesture}
             onPointerUp={endGesture}
             onPointerCancel={endGesture}
             onKeyDown={resizeByKey}
           >
-            <MoveDiagonal2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <MoveDiagonal2 aria-hidden="true" />
+          </IconButton>
         )}
         {content}
       </div>

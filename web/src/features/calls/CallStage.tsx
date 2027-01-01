@@ -18,7 +18,8 @@ import { isNotetaker, useNotesPaused } from './notetaker';
 import { HandBadge, HandsStrip } from './Hands';
 import { SpeakingBars } from './SpeakingBars';
 import { PresentingCard } from './PresentingCard';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
+import { NAME_CHIP, tileFrameClass } from './controlLook';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
@@ -140,7 +141,7 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
 
   if (cameras.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center bg-muted/30 text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center text-small text-muted-foreground">
         Waiting for someone to join…
       </div>
     );
@@ -162,7 +163,7 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   // The corner window has room for the stage and nothing else.
   if (compact) {
     return (
-      <div className="h-full bg-muted/30 p-1">
+      <div className="h-full p-1">
         <ParticipantPanel track={stage} callId={callId} compact pinned presenting={stageIsShare} />
       </div>
     );
@@ -172,7 +173,7 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
   const otherCameras = cameras.filter((t) => stageIsShare || t.participant.identity !== stage.participant.identity);
 
   return (
-    <div className="flex h-full flex-col gap-2 bg-muted/30 p-2 lg:flex-row">
+    <div className="flex h-full flex-col gap-3 px-3 py-2 sm:px-5 lg:flex-row">
       <div className="min-h-0 flex-1">
         <ParticipantPanel
           track={stage}
@@ -187,13 +188,14 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
       </div>
 
       {(otherShares.length > 0 || otherCameras.length > 0) && (
-        <div className="flex shrink-0 gap-2 overflow-x-auto lg:h-full lg:w-48 lg:flex-col lg:overflow-y-auto lg:overflow-x-visible">
+        <div className="flex shrink-0 gap-2 overflow-x-auto lg:h-full lg:w-60 lg:flex-col lg:overflow-y-auto lg:overflow-x-visible" data-testid="camera-strip">
           {otherShares.map((track) => (
-            <div key={trackKey(track)} className="relative h-24 w-40 shrink-0 lg:h-28 lg:w-full">
+            <div key={trackKey(track)} className="relative h-24 w-40 shrink-0 lg:h-36 lg:w-full">
               <ParticipantPanel track={track} callId={callId} compact pinned={false} presenting />
-              <button
+              <Button
                 type="button"
-                className="absolute inset-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                variant="ghost"
+                className="absolute inset-0 h-full w-full rounded-xl p-0 hover:bg-foreground/5"
                 aria-label={`Show ${nameOf(track)}'s screen on stage`}
                 title="Show on stage"
                 onClick={() => setChosenShare(trackKey(track))}
@@ -201,7 +203,7 @@ function Stage({ callId, compact }: { callId: string; compact: boolean }) {
             </div>
           ))}
           {otherCameras.map((track) => (
-            <div key={trackKey(track)} className="h-24 w-40 shrink-0 lg:h-28 lg:w-full">
+            <div key={trackKey(track)} className="h-24 w-40 shrink-0 lg:h-36 lg:w-full">
               <ParticipantPanel
                 track={track}
                 callId={callId}
@@ -276,7 +278,7 @@ function TileGrid({
   const small = compact || grid.tileHeight < 130;
 
   return (
-    <div className={cn('flex h-full flex-col bg-muted/30', compact ? 'p-1' : 'p-2')}>
+    <div className={cn('flex h-full flex-col', compact ? 'p-1' : 'px-3 py-2 sm:px-5')}>
       <div ref={ref} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {grid.tileWidth > 0 && (
           <div className="flex flex-wrap content-center justify-center" style={{ width: rowWidth, gap: TILE_GAP }}>
@@ -295,30 +297,30 @@ function TileGrid({
         )}
       </div>
       {pages > 1 && !compact && (
-        <nav className="mt-2 flex shrink-0 items-center justify-center gap-2 text-sm" aria-label="Pages of people">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
+        <nav className="mt-2 flex shrink-0 items-center justify-center gap-3 text-small" aria-label="Pages of people">
+          <IconButton
+            label="Previous page of people"
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
             disabled={page === 0}
-            aria-label="Previous page of people"
             onClick={() => setPage(page - 1)}
           >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
+            <ChevronLeft aria-hidden="true" />
+          </IconButton>
           <span className="tabular-nums text-muted-foreground">
             Page {page + 1} of {pages}
           </span>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
+          <IconButton
+            label="Next page of people"
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
             disabled={page >= pages - 1}
-            aria-label="Next page of people"
             onClick={() => setPage(page + 1)}
           >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
+            <ChevronRight aria-hidden="true" />
+          </IconButton>
         </nav>
       )}
     </div>
@@ -438,12 +440,10 @@ function ParticipantPanel({
     <TrackRefContext.Provider value={track}>
       <div
         className={cn(
+          tileFrameClass({ speaking, presenting: !!presenting }),
           // A size container, so a small tile's picture grows with the tile:
           // the minimised call window can be made bigger.
-          'group relative h-full w-full overflow-hidden rounded-lg bg-black/80 [container-type:size]',
-          // Whoever is talking is outlined, so a room of faces still tells you
-          // where to look.
-          speaking && !presenting ? 'ring-2 ring-green-500' : 'ring-1 ring-border/50'
+          '[container-type:size]'
         )}
         data-testid={presenting ? 'screen-tile' : 'participant-tile'}
         data-identity={participant.identity}
@@ -470,7 +470,7 @@ function ParticipantPanel({
             {notes ? (
               <span
                 className={cn(
-                  'flex items-center justify-center rounded-full bg-primary/20 font-semibold text-primary',
+                  'flex items-center justify-center rounded-full bg-primary-subtle font-semibold text-primary-subtle-foreground',
                   compact ? cn(SMALL_PICTURE, SMALL_INITIALS) : 'h-20 w-20 text-2xl'
                 )}
               >
@@ -484,11 +484,11 @@ function ParticipantPanel({
                 // Initials from the name, not from "Alice Archer (laptop)".
                 name={nameOf(track)}
                 className={compact ? SMALL_PICTURE : 'h-20 w-20'}
-                fallbackClassName={cn('bg-primary/20 font-semibold text-primary', compact ? SMALL_INITIALS : 'text-2xl')}
+                fallbackClassName={cn('bg-primary-subtle font-semibold text-primary-subtle-foreground', compact ? SMALL_INITIALS : 'text-2xl')}
               />
             )}
             {startingBackground && (
-              <p role="status" data-testid="starting-background" className="mt-2 flex items-center gap-1.5 px-2 text-center text-xs text-white/85">
+              <p role="status" data-testid="starting-background" className="mt-2 flex items-center gap-1.5 px-2 text-center text-xs text-muted-foreground">
                 <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
                 <span className={cn(compact && 'sr-only')}>Starting your background…</span>
               </p>
@@ -501,18 +501,20 @@ function ParticipantPanel({
 
         {/* The name, and whether they can be heard. Your own share's card says it already. */}
         {!ownShare && (
-        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-white">
-          {!presenting && !notes && (
-            <SpeakingBars participant={participant} speaking={speaking} muted={microphoneOff} size={compact ? 'sm' : 'md'} />
-          )}
-          {presenting && <MonitorUp className="h-3.5 w-3.5 shrink-0 text-white/80" aria-hidden="true" />}
-          <span className="truncate text-xs font-medium text-white" title={fullCaption}>
-            {caption}
-            {jobTitle && <span className="font-normal text-white/70"> · {jobTitle}</span>}
+        <div className={cn('absolute inset-x-0 bottom-0 flex items-end gap-1.5', compact ? 'p-1' : 'p-2')}>
+          <span className={cn(NAME_CHIP, compact && 'px-1.5 py-0.5')}>
+            {!presenting && !notes && (
+              <SpeakingBars participant={participant} speaking={speaking} muted={microphoneOff} size={compact ? 'sm' : 'md'} />
+            )}
+            {presenting && <MonitorUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            <span className="truncate" title={fullCaption}>
+              {caption}
+              {jobTitle && <span className="font-normal text-muted-foreground"> · {jobTitle}</span>}
+            </span>
           </span>
           {/* A small tile keeps its width for the name. */}
           {!compact && (
-            <span className="ml-auto shrink-0">
+            <span className="ml-auto shrink-0 rounded-md bg-background/80 p-1">
               <ConnectionQualityIndicator participant={participant} />
             </span>
           )}
@@ -522,12 +524,12 @@ function ParticipantPanel({
         {/* Controls, out of the way until wanted. A touch screen has no hover, so
             there they simply stay. */}
         {!compact && !notes && (
-          <div className="absolute right-1 top-1 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+          <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
             {onTogglePin && (
               <Button
-                size="icon"
+                size="icon-sm"
                 variant="secondary"
-                className="h-7 w-7"
+                className="rounded-full bg-background/80 hover:bg-background"
                 onClick={onTogglePin}
                 aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
                 title={pinned ? 'Unpin' : 'Pin'}
@@ -539,9 +541,9 @@ function ParticipantPanel({
                 but only its owner can turn it back on. */}
             {guest && !isLocal && viewer.canRemoveGuests && (
               <Button
-                size="icon"
+                size="icon-sm"
                 variant="secondary"
-                className="h-7 w-7"
+                className="rounded-full bg-background/80 hover:bg-background"
                 disabled={removing}
                 onClick={remove}
                 aria-label={`Remove ${name} from the meeting`}
@@ -552,9 +554,9 @@ function ParticipantPanel({
             )}
             {!isLocal && !microphoneOff && !viewer.asGuest && (
               <Button
-                size="icon"
+                size="icon-sm"
                 variant="secondary"
-                className="h-7 w-7"
+                className="rounded-full bg-background/80 hover:bg-background"
                 disabled={muting}
                 onClick={mute}
                 aria-label={`Mute ${name}`}

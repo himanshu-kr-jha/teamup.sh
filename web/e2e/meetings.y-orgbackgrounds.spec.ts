@@ -196,6 +196,8 @@ test.describe('the organization’s background pictures', () => {
     await alice.page.keyboard.press('Escape');
     const narrow = await as('pat', { width: 390, height: 844, theme: 'dark' });
     await joinCall(narrow.page, call.id);
+    // On a narrow window the background is under More (round one, ticket 09).
+    await narrow.page.getByRole('button', { name: 'More call controls' }).click();
     await narrow.page.getByTestId('background-effects').click();
     await expect(menuOf(narrow.page).getByRole('menuitemradio', { name: 'Lobby', exact: true })).toBeVisible();
     const box = (await menuOf(narrow.page).boundingBox())!;
@@ -203,6 +205,7 @@ test.describe('the organization’s background pictures', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     await narrow.page.waitForTimeout(500);
     await narrow.page.screenshot({ path: 'test-results/orgbg-picker-phone-dark.png' });
+    await narrow.page.keyboard.press('Escape');
     await narrow.page.keyboard.press('Escape');
     await leaveCall(narrow.page);
     await leaveCall(alice.page);

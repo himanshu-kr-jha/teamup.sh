@@ -81,7 +81,7 @@ test.describe('speaking and raised hands', () => {
     // Alice turns her microphone on and talks: her tile's bars light up and move.
     await alice.page.getByRole('button', { name: 'Turn your microphone on' }).click();
     await expect(bars(olivia.page, 'alice')).toHaveAttribute('data-speaking', 'true', { timeout: 20_000 });
-    await expect(tile(olivia.page, 'alice')).toHaveClass(/ring-green-500/);
+    await expect(tile(olivia.page, 'alice')).toHaveClass(/ring-primary/);
     await expect.poll(() => tallestBar(olivia.page, 'alice'), { message: 'the bars to rise with her voice', timeout: 15_000 }).toBeGreaterThan(6);
     // Her own button shows her voice going out, and so does her own tile.
     const aliceMic = alice.page.getByRole('button', { name: 'Turn your microphone off' });

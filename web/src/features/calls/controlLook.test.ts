@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlClass } from './controlLook';
+import { NAME_CHIP, controlClass, tileFrameClass } from './controlLook';
 
 // Round one, ticket 09: one control bar under the call. Every button in it is
 // the same round shape, big enough for a finger, and its colour says its state
@@ -41,5 +41,30 @@ describe('a button in the call control bar', () => {
     for (const tone of ['normal', 'off', 'active', 'raised'] as const) {
       expect(controlClass(tone)).toMatch(/\bsize-12\b/);
     }
+  });
+});
+
+describe('a tile in the call', () => {
+  it('is a rounded dark card, outlined in Pine while its person speaks', () => {
+    const quiet = tileFrameClass({ speaking: false, presenting: false });
+    expect(quiet).toMatch(/\brounded-xl\b/);
+    expect(quiet).toMatch(/\bbg-secondary\b/);
+    expect(quiet).not.toMatch(/ring-primary/);
+    const speaking = tileFrameClass({ speaking: true, presenting: false });
+    expect(speaking).toMatch(/\bring-2\b/);
+    expect(speaking).toMatch(/\bring-primary\b/);
+    expect(speaking).not.toMatch(/green-\d/);
+  });
+
+  it('does not outline a shared screen, which is not a person talking', () => {
+    expect(tileFrameClass({ speaking: true, presenting: true })).not.toMatch(/ring-primary/);
+  });
+
+  it('puts the name on a small dark chip, readable over any video', () => {
+    const chip = NAME_CHIP;
+    expect(chip).toMatch(/\brounded-md\b/);
+    expect(chip).toMatch(/\bbg-background\/80\b/);
+    expect(chip).toMatch(/\btext-foreground\b/);
+    expect(chip).not.toMatch(/gradient/);
   });
 });

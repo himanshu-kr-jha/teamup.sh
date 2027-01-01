@@ -26,3 +26,19 @@ const TONES: Record<ControlTone, string> = {
 export function controlClass(tone: ControlTone): string {
   return `${BASE} ${TONES[tone]}`;
 }
+
+/**
+ * The card a person or a shared screen sits on. Whoever is talking is outlined
+ * in Pine, so a room of faces still tells you where to look; a shared screen is
+ * not a person talking, so it never is.
+ */
+export function tileFrameClass({ speaking, presenting }: { speaking: boolean; presenting: boolean }): string {
+  return [
+    'group relative h-full w-full overflow-hidden rounded-xl bg-secondary',
+    speaking && !presenting ? 'ring-2 ring-primary' : 'ring-1 ring-border/60',
+  ].join(' ');
+}
+
+/** The name at the bottom left of a tile, on a chip of its own so it reads over any video. */
+export const NAME_CHIP =
+  'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-caption font-medium text-foreground backdrop-blur-sm';

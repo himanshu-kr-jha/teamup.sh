@@ -33,7 +33,7 @@ import { useFileDrop } from '@/features/files/useFileDrop';
 import { DropOverlay } from '@/features/files/DropOverlay';
 import { putBlob } from '@/features/files/useUpload';
 import { assertContentMatches, contentRefusal } from '@/features/files/contentCheck';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { RichText } from '@/shared/richText/RichText';
 import { useFormatting } from '@/shared/richText/composer';
 import { useToast } from '@teamup/ui/use-toast';
@@ -342,21 +342,21 @@ function ChatPreview({ message, onOpen, onDismiss }: { message: MeetingChatMessa
       className="absolute bottom-3 right-3 z-10 flex w-[min(20rem,calc(100%-1.5rem))] items-start gap-2 rounded-lg border border-border bg-background p-3 text-left text-foreground shadow-lg"
       data-testid="meeting-chat-preview"
     >
-      <button type="button" className="min-w-0 flex-1 text-left" onClick={onOpen}>
-        <span className="block truncate text-sm font-medium">
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto min-w-0 flex-1 flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent"
+        onClick={onOpen}
+      >
+        <span className="block w-full truncate text-sm font-medium">
           {message.senderName}
           {message.guest && <span className="font-normal text-muted-foreground"> (guest)</span>}
         </span>
         <span className="line-clamp-2 break-anywhere text-sm text-muted-foreground">{previewText(message)}</span>
-      </button>
-      <button
-        type="button"
-        className="-m-1 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-        aria-label="Dismiss"
-        onClick={onDismiss}
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Button>
+      <IconButton label="Dismiss" size="sm" className="-m-1 text-muted-foreground" onClick={onDismiss}>
+        <X aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }
@@ -771,14 +771,9 @@ function Composer({
               </>
             )}
           </span>
-          <button
-            type="button"
-            className="-m-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label="Dismiss"
-            onClick={uploads.dismissProblem}
-          >
-            <X className="h-3 w-3" aria-hidden="true" />
-          </button>
+          <IconButton label="Dismiss" size="sm" className="-m-1.5 size-6 text-muted-foreground [&_svg]:size-3" onClick={uploads.dismissProblem}>
+            <X aria-hidden="true" />
+          </IconButton>
         </p>
       )}
     </form>

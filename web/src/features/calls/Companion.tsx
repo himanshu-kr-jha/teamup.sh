@@ -89,12 +89,13 @@ function ChoiceButton({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="outline"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-detail`}
       onClick={onClick}
-      className="flex w-full items-start gap-3 rounded-lg border border-border bg-background p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="h-auto w-full items-start justify-start gap-3 whitespace-normal rounded-lg p-3 text-left font-normal shadow-none"
     >
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">{icon}</span>
       <span className="min-w-0">
@@ -105,7 +106,7 @@ function ChoiceButton({
           {detail}
         </span>
       </span>
-    </button>
+    </Button>
   );
 }
 

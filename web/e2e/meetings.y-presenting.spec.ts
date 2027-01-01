@@ -105,7 +105,10 @@ test('on a phone-sized window the card fits, and stopping from it stops the shar
     const call = await createCall(owner, `Presenting narrow ${Date.now()}`, [idOf('alice')]);
     await joinCall(olivia.page, call.id);
     await joinCall(alice.page, call.id);
-    await alice.page.getByRole('button', { name: 'Share your screen' }).click();
+    // On a narrow window sharing is under More (round one, ticket 09).
+    await alice.page.getByRole('button', { name: 'More call controls' }).click();
+    await alice.page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Share your screen' }).click();
+    await alice.page.keyboard.press('Escape');
     const card = alice.page.getByTestId('presenting-card');
     await expect(card).toBeVisible();
     await expect.poll(() => ownCaptureVideos(alice.page)).toBe(0);
@@ -114,7 +117,9 @@ test('on a phone-sized window the card fits, and stopping from it stops the shar
     await alice.page.waitForTimeout(500);
     await alice.page.screenshot({ path: 'test-results/presenting-card-phone.png' });
     await card.getByRole('button', { name: 'Stop presenting' }).click();
-    await expect(alice.page.getByRole('button', { name: 'Share your screen' })).toBeVisible();
+    await alice.page.getByRole('button', { name: 'More call controls' }).click();
+    await expect(alice.page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Share your screen' })).toBeVisible();
+    await alice.page.keyboard.press('Escape');
     await expect(olivia.page.getByText(`${PEOPLE.alice.name} is presenting`)).toHaveCount(0);
     await leaveCall(alice.page);
     await leaveCall(olivia.page);

@@ -133,45 +133,14 @@
       "count": 11
     }
   },
-  "src/features/calls/ActiveCallProvider.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
-  "src/features/calls/AddPeople.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
   "src/features/calls/BackgroundPicker.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
     "teamup/no-raw-colour": {
       "count": 16
-    }
-  },
-  "src/features/calls/CallControls.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/calls/CallStage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 1
     }
   },
   "src/features/calls/CallsPage.tsx": {
     "teamup/no-raw-colour": {
       "count": 28
-    }
-  },
-  "src/features/calls/Companion.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
     }
   },
   "src/features/calls/CreateCallDialog.tsx": {
@@ -195,35 +164,6 @@
       "count": 13
     }
   },
-  "src/features/calls/Hands.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 8
-    }
-  },
-  "src/features/calls/LowConnection.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 17
-    }
-  },
-  "src/features/calls/MediaErrorBanner.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
-  "src/features/calls/MeetingChat.tsx": {
-    "teamup/no-raw-button": {
-      "count": 4
-    }
-  },
   "src/features/calls/MeetingNotesPage.tsx": {
     "teamup/no-raw-button": {
       "count": 1
@@ -232,43 +172,12 @@
       "count": 8
     }
   },
-  "src/features/calls/NoiseControls.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
   "src/features/calls/PreJoinScreen.tsx": {
     "teamup/no-raw-button": {
       "count": 2
     },
     "teamup/no-raw-colour": {
       "count": 3
-    }
-  },
-  "src/features/calls/PresentingCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/calls/Recording.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 18
-    }
-  },
-  "src/features/calls/SpeakingBars.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/calls/notetaker.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 6
     }
   },
   "src/features/calls/standing/AttendanceDetails.tsx": {
