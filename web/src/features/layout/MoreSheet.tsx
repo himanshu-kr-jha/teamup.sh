@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, FolderGit2, HardDrive, Inbox, Keyboard, Plane, Settings, Sparkles, Users, type LucideIcon } from 'lucide-react';
+import { Activity, FolderGit2, HardDrive, Inbox, Keyboard, LogOut, Plane, Settings, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { SegmentedControl } from '@teamup/ui/segmented-control';
@@ -134,12 +134,13 @@ export function MoreSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
               </Button>
               <Button
                 variant="ghost"
-                className="h-12 justify-start rounded-none px-3 font-normal text-destructive hover:text-destructive"
+                className="h-12 justify-start gap-3 rounded-none px-3 font-normal text-destructive hover:text-destructive"
                 onClick={() => {
                   close();
                   void logout();
                 }}
               >
+                <LogOut aria-hidden="true" />
                 Sign out
               </Button>
             </div>
