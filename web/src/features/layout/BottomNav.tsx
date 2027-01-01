@@ -1,46 +1,66 @@
-import { NavLink } from 'react-router-dom';
-import { CalendarDays, MessageSquare, Video, SquareCheckBig, HardDrive, Mail, Settings } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { CalendarDays, Mail, Menu, MessageSquare, SquareCheckBig, type LucideIcon } from 'lucide-react';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
-import { badgeText, useUnreadChatCount } from '@/features/chat/useUnreadChats';
-import { useUnreadTasks } from '@/features/notifications/unreadTasks';
-import { navBadge, navTarget } from './navBadge';
-import { useHasMailbox, useUnreadMail } from '@/features/mail/readApi';
+import { badgeText } from '@/features/chat/useUnreadChats';
+import { useHasMailbox } from '@/features/mail/readApi';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
+import { navBadge, navTarget, type NavBadge } from './navBadge';
+import { currentPlace, phoneTabs, type PlaceId } from './places';
+import { useFrameCounts } from './useFrameCounts';
+import { MoreSheet } from './MoreSheet';
+import { useIsWide } from './useIsWide';
+
+const ICONS: Partial<Record<PlaceId, LucideIcon>> = {
+  chat: MessageSquare,
+  mail: Mail,
+  meetings: CalendarDays,
+  tasks: SquareCheckBig,
+};
+
+const TAB = 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-caption font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+
+/** A tab's mark: a dot for Chat, with the number spoken; a small number for Mail and Tasks. */
+function Mark({ badge }: { badge: NavBadge }) {
+  if (badge.look === 'dot') {
+    return (
+      <span
+        className="absolute -right-1 -top-0.5 size-2 rounded-full bg-foreground ring-2 ring-card"
+        data-testid={badge.testId}
+        data-count={badge.count}
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <span
+      className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-tiny font-semibold leading-none text-background tabular-nums"
+      data-testid={badge.testId}
+      aria-hidden="true"
+    >
+      {badgeText(badge.count)}
+    </span>
+  );
+}
 
 /**
- * The places worth going, along the bottom of a phone.
- *
- * Getting anywhere used to mean opening the drawer, which covers the page, and
- * choosing from it - two taps and a moment of not being able to see where you
- * were. These are one tap and always visible, at the end of the screen a thumb
- * actually reaches.
- *
- * Organization is deliberately not here. It is for administrators, it is the
- * one destination most people never need, and six tabs is as many as fit a
- * 360-pixel screen with their words whole. Drive is one of the six because
- * files are something people reach for on a phone: a photo to share, a PDF to
- * read.
- *
- * Somebody with a mailbox has Mail as the sixth tab in place of Settings, the
- * tab people open least; Settings is then in the user menu, next to
- * Organization.
+ * The places along the bottom of a phone: five tabs, as many as fit 360
+ * pixels with their words whole. With a mailbox they are Chat, Mail,
+ * Meetings, Tasks and More, and Activity is the bell in the header; without
+ * one Activity keeps its tab. More holds Drive, Projects, Leave, Settings and
+ * what the account menu holds on a computer.
  */
-const tabs = [
-  { path: '/chat', label: 'Chat', icon: MessageSquare },
-  { path: '/calls', label: 'Calls', icon: Video },
-  { path: '/calendar', label: 'Calendar', icon: CalendarDays },
-  { path: '/tasks', label: 'Tasks', icon: SquareCheckBig },
-  { path: '/drive', label: 'Drive', icon: HardDrive },
-  { path: '/settings', label: 'Settings', icon: Settings },
-];
-
-const mailTab = { path: '/mail', label: 'Mail', icon: Mail };
-
 export function BottomNav() {
-  const unreadChats = useUnreadChatCount();
-  const unreadTasks = useUnreadTasks().size;
   const hasMailbox = useHasMailbox();
-  const unreadMail = useUnreadMail();
-  const shown = hasMailbox ? [...tabs.slice(0, -1), mailTab] : tabs;
+  const counts = useFrameCounts();
+  const { pathname } = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const tabs = phoneTabs({ hasMailbox });
+  const current = currentPlace(pathname, tabs);
+  const wide = useIsWide();
+  if (wide) return null;
+
   return (
     <nav
       // Part of the page's column rather than floating over it, so nothing ends
@@ -50,45 +70,48 @@ export function BottomNav() {
       aria-label="Sections"
     >
       <div className="flex items-stretch">
-        {shown.map((tab) => (
-          <NavLink
-            key={tab.path}
-            to={navTarget(tab.path, { tasks: unreadTasks })}
-            data-tour={tab.path.slice(1)}
-            className={({ isActive }) =>
-              cn(
-                // A 56px target: comfortably tappable without eating the screen.
-                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-caption font-medium transition-colors',
-                isActive ? 'text-primary' : 'text-muted-foreground'
-              )
-            }
-          >
-            {({ isActive }) => {
-              const badge = navBadge(tab.path, { chats: unreadChats, tasks: unreadTasks, mail: unreadMail });
-              return (
-                <>
-                  <span className="relative">
-                    <tab.icon
-                      className={cn('h-5 w-5', isActive && 'fill-primary/10')}
-                      aria-hidden="true"
-                    />
-                    {badge && (
-                      <span
-                        className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-tiny font-semibold leading-none text-destructive-foreground"
-                        data-testid={badge.testId}
-                      >
-                        {badgeText(badge.count)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="whitespace-nowrap">{tab.label}</span>
-                  {badge && <span className="sr-only">, {badge.spoken}</span>}
-                </>
-              );
-            }}
-          </NavLink>
-        ))}
+        {tabs.map((tab) => {
+          if (tab.id === 'activity') return <NotificationBell key="activity" variant="tab" />;
+          const here = current?.id === tab.id;
+          if (tab.id === 'more') {
+            return (
+              <Button
+                key="more"
+                variant="ghost"
+                aria-haspopup="dialog"
+                aria-expanded={moreOpen}
+                aria-current={here ? 'page' : undefined}
+                onClick={() => setMoreOpen(true)}
+                className={cn(TAB, 'h-auto rounded-none hover:bg-transparent', here ? 'text-primary' : 'text-muted-foreground')}
+              >
+                <Menu className="size-5" aria-hidden="true" />
+                <span className="whitespace-nowrap">More</span>
+              </Button>
+            );
+          }
+          const Icon = ICONS[tab.id]!;
+          const path = tab.path!;
+          const badge = navBadge(path, counts);
+          return (
+            <Link
+              key={tab.id}
+              to={navTarget(path, counts)}
+              data-tour={tab.id}
+              aria-current={here ? 'page' : undefined}
+              // A 56px target: comfortably tappable without eating the screen.
+              className={cn(TAB, here ? 'text-primary' : 'text-muted-foreground')}
+            >
+              <span className="relative">
+                <Icon className={cn('size-5', here && 'fill-primary/10')} aria-hidden="true" />
+                {badge && <Mark badge={badge} />}
+              </span>
+              <span className="whitespace-nowrap">{tab.label}</span>
+              {badge && <span className="sr-only">, {badge.spoken}</span>}
+            </Link>
+          );
+        })}
       </div>
+      <MoreSheet open={moreOpen} onOpenChange={setMoreOpen} />
     </nav>
   );
 }

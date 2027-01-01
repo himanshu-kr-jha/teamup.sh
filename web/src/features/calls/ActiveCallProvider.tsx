@@ -66,7 +66,7 @@ import { useChime } from '@/shared/hooks/useChime';
 import { playSound, preloadSounds } from '@/shared/sounds';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
 import { useToast } from '@teamup/ui/use-toast';
-import { useUIStore } from '@/shared/store';
+import { frameLeft, useUIStore } from '@/shared/store';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
 import { CameraBackground } from './BackgroundPicker';
@@ -774,7 +774,7 @@ function CallFrame({
     if (!alone) setSomebodyCame(true);
   }, [alone]);
   const reachNow = somebodyCame ? null : reachable;
-  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const pageLeft = useUIStore((s) => frameLeft(s));
   useJoinAnnouncements();
   const rings = useAddedRings(callId);
   const connection = useConnectionState(room);
@@ -1180,7 +1180,7 @@ function CallFrame({
             popped.document.body
           )}
           {expanded ? (
-            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', sidebarOpen ? 'lg:left-64' : 'lg:left-16')}>
+            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', pageLeft)}>
               <PoppedOutNote expanded onBringBack={bringBack} />
             </div>
           ) : (
@@ -1195,7 +1195,7 @@ function CallFrame({
         className={cn(
           'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
           expanded
-            ? cn('fixed inset-0', sidebarOpen ? 'lg:left-64' : 'lg:left-16')
+            ? cn('fixed inset-0', pageLeft)
             : // touch-none: a finger on it moves the window rather than scrolling the page.
               'fixed touch-none select-none rounded-xl border border-border'
         )}

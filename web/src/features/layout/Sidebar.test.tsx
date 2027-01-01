@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   counts: { chats: 0, tasks: 0, mail: 0, activity: 0 },
 }));
 
+vi.mock('./useIsWide', () => ({ useIsWide: () => true }));
 vi.mock('@/features/mail/readApi', () => ({ useHasMailbox: () => state.hasMailbox }));
 vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => state.counts }));
 vi.mock('./useOrganizationAccess', () => ({ useOrganizationAccess: () => ({ allowed: false, resolved: true }) }));
@@ -33,7 +34,6 @@ vi.mock('@/features/notifications/NotificationBell', () => ({
 vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input aria-label="Search people, groups, messages, files and tasks" /> }));
 vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">Your account</button> }));
-vi.mock('@/shared/hooks/useMediaQuery', () => ({ useMediaQuery: () => true }));
 
 import { Sidebar } from './Sidebar';
 import { useUIStore } from '@/shared/store';

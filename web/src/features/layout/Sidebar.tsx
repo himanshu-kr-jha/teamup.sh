@@ -15,6 +15,7 @@ import { useFrameCounts } from './useFrameCounts';
 import { NewMenu } from './NewMenu';
 import { AccountMenu } from './AccountMenu';
 import { MovedNotice } from './MovedNotice';
+import { useIsWide } from './useIsWide';
 
 const ICONS: Partial<Record<PlaceId, LucideIcon>> = {
   chat: MessageSquare,
@@ -65,8 +66,11 @@ export function Sidebar() {
   const places = sidebarPlaces({ hasMailbox });
   const current = currentPlace(pathname, places);
   const collapsed = !sidebarOpen;
+  const wide = useIsWide();
 
-  if (focusView) return null;
+  // Only on a large screen, and not in focus view. Mounted only then, so its
+  // search box and bell are the only ones bound to their keys.
+  if (focusView || !wide) return null;
 
   const toggle = (
     <IconButton

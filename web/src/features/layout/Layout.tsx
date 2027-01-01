@@ -3,6 +3,8 @@ import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
 import { Header } from "./Header";
 import { useUIStore } from "@/shared/store";
+import { useDocumentTitle } from "./useDocumentTitle";
+import { FocusViewBar, FrameKeys } from "./FrameKeys";
 import { useAuthStore } from "@/shared/store/authStore";
 import { IncomingCallDialog } from "@/features/calls/IncomingCallDialog";
 import { ActiveCallProvider } from "@/features/calls/ActiveCallProvider";
@@ -26,6 +28,9 @@ import { AppShortcuts } from "@/features/shortcuts/AppShortcuts";
 
 export function Layout() {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const focusView = useUIStore((s) => s.focusView);
+  // Each page's name in the browser tab (ticket 71).
+  useDocumentTitle();
   // A push subscription can be dropped by the browser at any time, and going
   // silently deaf is the worst way for notifications to fail. Somebody who has
   // already agreed to them is re-registered here on every load.
@@ -56,7 +61,7 @@ export function Layout() {
         <div
           className={cn(
             "flex min-w-0 flex-1 flex-col overflow-hidden transition-all duration-200",
-            sidebarOpen ? "lg:ml-64" : "lg:ml-16",
+            focusView ? "lg:ml-0" : sidebarOpen ? "lg:ml-60" : "lg:ml-16",
           )}
         >
           <Header />
@@ -72,7 +77,7 @@ export function Layout() {
           {/* On a phone, a suggestion to put TeamUp on the home screen: in
               the column too, so the page ends above it rather than under it. */}
           <InstallBanner />
-          {/* On a phone the four sections sit along the bottom. It is a sibling
+          {/* On a phone the five tabs sit along the bottom. It is a sibling
               of the page rather than something floating over it, so a page that
               fills the screen still ends above it. */}
           <BottomNav />
@@ -97,6 +102,9 @@ export function Layout() {
         <WhatsNewAfterUpdate />
         {/* Keys for getting around without the mouse, with ? for the list. */}
         <AppShortcuts />
+        {/* Ctrl+\ and Ctrl+., and the way back out of focus view. */}
+        <FrameKeys />
+        <FocusViewBar />
       </div>
     </ActiveCallProvider>
     </ShortcutsProvider>
