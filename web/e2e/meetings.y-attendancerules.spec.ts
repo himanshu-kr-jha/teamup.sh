@@ -68,7 +68,7 @@ test.describe('attendance rules', () => {
     // The switch is in the stand-up's own settings.
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New', exact: true }).click();
+    await olivia.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
     const dialog = olivia.page.getByRole('dialog');
     await expect(dialog.getByRole('switch', { name: /Camera must be on/ })).toHaveAttribute('aria-checked', 'false');
     await dialog.getByRole('button', { name: 'Cancel' }).click();

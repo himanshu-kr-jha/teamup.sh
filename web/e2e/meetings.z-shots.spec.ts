@@ -106,7 +106,7 @@ for (const viewport of VIEWPORTS) {
       await owner.page.goto('/calls');
       await expect(owner.page.getByRole('region', { name: 'Standing meetings' }).getByRole('heading', { name: standing.name })).toBeVisible();
       await shoot(owner, 'admin', 'calls-standing');
-      await owner.page.getByRole('button', { name: 'New', exact: true }).click();
+      await owner.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
       await expect(owner.page.getByRole('dialog')).toBeVisible();
       await shoot(owner, 'admin', 'standing-dialog');
       await owner.page.keyboard.press('Escape');

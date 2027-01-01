@@ -29,7 +29,7 @@ test('a manager makes a stand-up for their team: the team sees it, nobody else d
   const name = `Backend stand-up ${Date.now()}`;
   const mia = await as('mia');
   await mia.page.goto('/calls');
-  await mia.page.getByRole('button', { name: 'New', exact: true }).click();
+  await mia.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
   const dialog = mia.page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill(name);
   await dialog.getByLabel('Time', { exact: true }).fill(timeNow());

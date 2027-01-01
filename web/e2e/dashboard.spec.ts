@@ -253,7 +253,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     // Done since last scrum resets, and the New badges clear.
     await expect(mia.page.getByText(/^0 done/)).toBeVisible();
     await expect(mia.page.getByText(/Done since the last scrum, /)).toBeVisible();
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(0);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(0);
     await expect(scrumCard(mia.page, 'Alice Archer')).not.toContainText(TASKS.aliceReport);
 
     // History lists it.
@@ -292,7 +292,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     await openTasks(mia.page, '?tab=scrum');
     await expect(scrumCard(mia.page, 'Alice Archer')).toContainText('Alice build API (renamed)');
     await expect(scrumCard(mia.page, 'Pat Platform')).not.toContainText(TASKS.patLogs);
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(0);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(0);
   });
 
   test('after a scrum only work created since is New', async ({ as }) => {
@@ -308,7 +308,7 @@ test.describe('5a and 4. finishing work, completing a scrum, and what is frozen'
     const fresh = scrumCard(mia.page, 'Alice Archer').locator('td', { hasText: title });
     await expect(fresh).toBeVisible({ timeout: 45_000 });
     await expect(fresh.getByText('New', { exact: true })).toBeVisible();
-    await expect(mia.page.getByText('New', { exact: true })).toHaveCount(1);
+    await expect(mia.page.getByRole('main').getByText('New', { exact: true })).toHaveCount(1);
   });
 
   test('the scrum cannot be edited or deleted over the API', async ({ as }) => {

@@ -733,7 +733,7 @@ function timeOfDay(offsetMinutes: number): string {
 
 async function createStandingInUi(page: Page, name: string, time: string, length = '30') {
   await page.goto('/calls');
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill(name);
   await dialog.getByLabel('Time', { exact: true }).fill(time);
@@ -789,7 +789,7 @@ test.describe('7. the standing meeting', () => {
     await alice.page.goto('/calls');
     await expect(alice.page.getByRole('heading', { name: MORNING })).toBeVisible();
     await expect(alice.page.getByRole('heading', { name: EVENING })).toBeVisible();
-    await expect(alice.page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(alice.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await expect(alice.page.getByRole('button', { name: /^(Edit|Archive) / })).toHaveCount(0);
 
     const owner = await apiAs('owner');

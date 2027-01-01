@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * The app frame of round one's new look: on a computer, the sidebar with the
@@ -13,11 +13,14 @@ export const activity = (page: Page): Locator => page.getByRole('button', { name
 /** Opens the account menu on a computer, or More on a phone; says which. */
 export async function openAccount(page: Page): Promise<'menu' | 'more'> {
   const account = page.getByRole('button', { name: 'Your account' });
+  const more = page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('button', { name: 'More' });
+  // Whichever the frame shows, once the page has drawn it.
+  await expect(account.or(more).first()).toBeVisible();
   if (await account.isVisible()) {
     await account.click();
     return 'menu';
   }
-  await page.getByRole('navigation', { name: 'Sections', exact: true }).getByRole('button', { name: 'More' }).click();
+  await more.click();
   return 'more';
 }
 
