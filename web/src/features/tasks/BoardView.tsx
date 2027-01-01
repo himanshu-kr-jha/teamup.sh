@@ -74,19 +74,6 @@ import { UpdatedChip } from './UpdatedChip';
 import { ViewsBar } from './ViewsBar';
 import { useSavedViewChanges, useSavedViews } from './useSavedViews';
 
-// Spelled out in full, class by class: Tailwind only generates what it can read
-// in the source, so building these by adding '/50' to a name produced nothing.
-// Light mode tints the whole column faintly. Dark mode keeps the body neutral
-// and gives the header only a soft wash of the status colour: solid -950
-// fills were the loudest thing on a dark board.
-const STATUS_TINT: Record<string, { head: string; body: string }> = {
-  todo: { head: 'bg-gray-100 dark:bg-white/5', body: 'bg-gray-100/50 dark:bg-muted/40' },
-  in_progress: { head: 'bg-blue-100 dark:bg-blue-500/15', body: 'bg-blue-100/50 dark:bg-muted/40' },
-  in_review: { head: 'bg-purple-100 dark:bg-purple-500/15', body: 'bg-purple-100/50 dark:bg-muted/40' },
-  blocked: { head: 'bg-red-100 dark:bg-red-500/15', body: 'bg-red-100/50 dark:bg-muted/40' },
-  done: { head: 'bg-green-100 dark:bg-green-500/15', body: 'bg-green-100/50 dark:bg-muted/40' },
-};
-
 /** Cards per column when the board is grouped by something other than status, and has to hold them all to group. */
 const GROUPED_PAGE = 200;
 
@@ -438,7 +425,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           total: countIn(s.id),
           updated: board?.updated?.[s.id] ?? items.filter((i) => news.has(i.task.id)).length,
           dropStatus: s.id,
-          ...STATUS_TINT[s.id],
+          status: s.id,
         };
       });
     }

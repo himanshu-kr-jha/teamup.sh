@@ -4,9 +4,10 @@ import { cn } from '@/shared/utils/cn';
 import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
 import { useTaskNews } from '@/features/notifications/unreadTasks';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
+import { TaskStatusIcon } from '@teamup/ui/status-icon';
 import { MINE_WORDS, ownKinds } from './boardFilters';
 import type { BoardDisplay } from './boardState';
-import { UpdatedCount, type BoardGroup } from './BoardColumns';
+import { GroupMark, UpdatedCount, type BoardGroup } from './BoardColumns';
 import { OWN_CARD, PriorityMark, TaskActions, cardLabels, type BoardTask, type CardMarks } from './TaskCard';
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
@@ -37,20 +38,20 @@ export function TaskList({
   const has = (f: string) => display.fields.includes(f as never);
   const news = useTaskNews();
   const shownGroups = groups.filter((g) => g.total > 0 || g.items.length > 0);
-  if (shownGroups.length === 0) return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
+  if (shownGroups.length === 0)
+    return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
 
   return (
-    <div className="space-y-5" data-testid="task-list">
+    <div className="space-y-4" data-testid="task-list">
       {shownGroups.map((group) => (
         <section key={group.id} aria-label={group.title}>
-          <h2 className="mb-1 flex items-center gap-2 px-1 text-sm font-medium">
-            {group.priority && <PriorityMark priority={group.priority} word={false} />}
-            {group.person && <PersonAvatar userId={group.person.id} name={group.person.name} className="h-5 w-5" fallbackClassName="text-tiny" decorative />}
-            {group.title}
-            <span className="text-xs font-normal tabular-nums text-muted-foreground">{group.total}</span>
+          <h2 className="flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm font-semibold">
+            <GroupMark group={group} />
+            <span className="min-w-0 truncate">{group.title}</span>
+            <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
             {!!group.updated && <UpdatedCount n={group.updated} />}
           </h2>
-          <div role="list" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card" data-board-group={group.id}>
+          <div role="list" className="divide-y divide-border border-b border-border" data-board-group={group.id}>
             {group.items.map(({ task, after }) => {
               const due = has('due') ? dueLabel(task) : null;
               const own = marks === 'own' && ownKinds(task.mine).length > 0;
@@ -65,15 +66,17 @@ export function TaskList({
                     data-task-id={task.id}
                     {...itemProps(task, group.id)}
                     className={cn(
-                      'group flex items-center gap-3 px-3 outline-none hover:bg-muted/40 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                      'group flex items-center gap-3 px-3 outline-none transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                       display.size === 'compact' ? 'h-9' : 'h-11',
                       own && OWN_CARD,
                       // A faint wash of the news colour: the left edge is already the stripe of your own.
-                      news.has(task.id) && 'bg-amber-50/70 dark:bg-amber-400/[0.06]'
+                      news.has(task.id) && 'bg-warning-subtle/40'
                     )}
                   >
                     {has('priority') && <PriorityMark priority={task.priority} word={false} />}
-                    <span className="w-20 shrink-0 truncate font-mono text-xs text-muted-foreground">{task.key}</span>
+                    <span className="w-20 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{task.key}</span>
+                    {/* A status section already says it in its header. */}
+                    <TaskStatusIcon status={task.status} decorative={!!group.status} />
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 truncate text-sm font-medium hover:underline" title={task.title}>
                         {task.title}
@@ -107,11 +110,12 @@ export function TaskList({
                       </span>
                     )}
                     {has('assignee') && (
-                      <span className="flex w-36 shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={task.assigneeName}>
+                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground xl:w-36" title={task.assigneeName ?? 'Nobody'}>
                         {task.assigneeName ? (
                           <>
-                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-5 w-5 shrink-0" fallbackClassName="text-tiny" decorative />
-                            <span className="truncate">{task.assigneeName}</span>
+                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
+                            {/* Under xl only the picture shows; the name is still said. */}
+                            <span className="sr-only truncate xl:not-sr-only">{task.assigneeName}</span>
                           </>
                         ) : (
                           <span className="italic">Nobody</span>

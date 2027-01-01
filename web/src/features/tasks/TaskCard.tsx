@@ -54,13 +54,29 @@ export interface BoardTask {
  */
 export type CardMarks = 'own' | 'how' | 'none';
 
-/** A priority as a coloured dot, so it reads at a glance without another pill. */
-export const PRIORITY_DOT: Record<Priority, string> = {
-  urgent: 'bg-red-500',
-  high: 'bg-orange-500',
-  medium: 'bg-blue-500',
-  low: 'bg-gray-400 dark:bg-gray-500',
-};
+/**
+ * A priority as a shape: one, two or three bars for low, medium and high, and
+ * a filled square with a mark for urgent, so it reads without its colour.
+ */
+export function PriorityIcon({ priority, className }: { priority: Priority; className?: string }) {
+  if (priority === 'urgent') {
+    return (
+      <svg viewBox="0 0 16 16" className={cn('size-4 shrink-0 text-destructive', className)} aria-hidden="true" data-urgent="">
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="currentColor" />
+        <path d="M8 4.5v4.25" className="stroke-destructive-foreground" strokeWidth="1.75" strokeLinecap="round" />
+        <circle cx="8" cy="11.25" r="1" className="fill-destructive-foreground" />
+      </svg>
+    );
+  }
+  const bars = priority === 'high' ? 3 : priority === 'medium' ? 2 : 1;
+  return (
+    <svg viewBox="0 0 16 16" className={cn('size-4 shrink-0 text-foreground', className)} aria-hidden="true" data-bars={bars}>
+      {[5, 8, 11].map((h, i) => (
+        <rect key={h} x={2 + i * 4.5} y={14 - h} width="3" height={h} rx="0.75" fill="currentColor" opacity={i < bars ? 1 : 0.22} />
+      ))}
+    </svg>
+  );
+}
 
 export function PriorityMark({ priority, className, word = true }: { priority: Priority; className?: string; word?: boolean }) {
   return (
@@ -69,7 +85,7 @@ export function PriorityMark({ priority, className, word = true }: { priority: P
       title={word ? undefined : `${PRIORITY_WORDS[priority]} priority`}
       data-testid="task-priority"
     >
-      <span className={cn('h-2 w-2 rounded-full', PRIORITY_DOT[priority])} aria-hidden />
+      <PriorityIcon priority={priority} />
       {word ? PRIORITY_WORDS[priority] : <span className="sr-only">{PRIORITY_WORDS[priority]} priority</span>}
     </span>
   );
