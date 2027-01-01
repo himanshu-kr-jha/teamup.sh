@@ -29,8 +29,8 @@ import {
 } from './importOrg';
 
 const TONE = {
-  good: 'text-green-700 dark:text-green-400',
-  warn: 'text-amber-700 dark:text-amber-400',
+  good: 'text-success',
+  warn: 'text-warning-subtle-foreground',
   bad: 'text-destructive',
   busy: 'text-foreground',
   idle: 'text-muted-foreground',
@@ -111,7 +111,7 @@ export function ImportOrgCard() {
             {steps.map((s, i) => (
               <li key={s.title} className="flex gap-2 text-sm" data-done={s.done === null ? 'unchecked' : String(s.done)}>
                 {s.done === true ? (
-                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-green-600 dark:text-green-400" aria-label="Done" />
+                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Done" />
                 ) : s.done === false ? (
                   <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label="Not yet" />
                 ) : (
@@ -183,19 +183,20 @@ function AddConnection({ onDone }: { onDone: () => void }) {
     >
       <div role="radiogroup" aria-label="Provider" className="grid gap-2 sm:grid-cols-2">
         {(Object.keys(PROVIDER_NAMES) as Provider[]).map((p) => (
-          <button
+          <Button
             key={p}
             type="button"
+            variant="outline"
             role="radio"
             aria-checked={form.provider === p}
             onClick={() => setForm({ ...emptyConnectionForm(p), label: form.label })}
             className={cn(
-              'rounded-md border px-3 py-2 text-left text-sm font-medium transition-colors',
-              form.provider === p ? 'border-primary bg-primary/10' : 'hover:bg-muted',
+              'h-auto justify-start whitespace-normal px-3 py-2 text-left text-small font-medium',
+              form.provider === p && 'border-primary bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle',
             )}
           >
             {PROVIDER_NAMES[p]}
-          </button>
+          </Button>
         ))}
       </div>
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
@@ -291,9 +292,9 @@ function ConnectionRow({ conn }: { conn: ImportConnection }) {
           {PROVIDER_NAMES[conn.provider]} · {conn.checkedAt ? `checked ${formatRelativeTime(conn.checkedAt)}` : 'not tested yet'}
         </span>
       </div>
-      {conn.checkError && !result && <p className="text-sm text-amber-700 dark:text-amber-400">{conn.checkError}</p>}
+      {conn.checkError && !result && <p className="text-sm text-warning-subtle-foreground">{conn.checkError}</p>}
       {conn.remind && (
-        <p role="status" className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
+        <p role="status" className="flex items-start gap-2 text-sm text-warning-subtle-foreground">
           <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>The copies through this connection ended over 30 days ago. Once the old subscription is cancelled, remove it.</span>
         </p>

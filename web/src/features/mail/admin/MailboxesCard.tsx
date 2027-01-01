@@ -177,7 +177,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
   return (
     <div className="space-y-4">
       {needs && (
-        <p id={needsId} data-testid="mailboxes-needs" className="text-sm text-amber-700 dark:text-amber-300">
+        <p id={needsId} data-testid="mailboxes-needs" className="text-sm text-warning-subtle-foreground">
           {needs}
         </p>
       )}
@@ -215,7 +215,7 @@ function TurnOn({ settings }: { settings: MailSettings }) {
                     <p className="truncate font-medium">{p.name}</p>
                     <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.email}</p>
                     {p.needsRecovery && (
-                      <p data-testid="needs-recovery" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                      <p data-testid="needs-recovery" className="text-xs font-medium text-warning-subtle-foreground">
                         Needs a recovery email outside TeamUp Mail
                       </p>
                     )}
@@ -290,7 +290,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
   return (
     <div className="space-y-4">
       {primary && mx?.state !== 'ok' && (
-        <p data-testid="mx-sentence" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
+        <p data-testid="mx-sentence" className="rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-small text-warning-subtle-foreground">
           {mxSentence(primary.name, settings.mailHostname)}
         </p>
       )}
@@ -312,7 +312,7 @@ function PeopleList({ settings }: { settings: MailSettings }) {
       {list.isPending && <LoaderCircle role="img" className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
       {list.isError && <p className="text-sm text-destructive">{apiErrorMessage(list.error, 'Could not load the mailboxes.')}</p>}
       {(list.data?.notTold?.length ?? 0) > 0 && (
-        <div data-testid="not-told" role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
+        <div data-testid="not-told" role="status" className="rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-small text-warning-subtle-foreground">
           <p>These people could not be emailed where they sign in now. Tell them yourself:</p>
           <ul className="mt-1 list-disc pl-5">
             {list.data!.notTold!.map((n) => (
@@ -489,7 +489,7 @@ function EditAddressDialog({ row, onClose }: { row: MailboxRow; onClose: () => v
                 type="checkbox"
                 checked={release}
                 onChange={(e) => setRelease(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[hsl(var(--primary))]"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
               />
               <Label htmlFor={ids.release} className="font-normal leading-snug">
                 {RELEASE_WORDS}

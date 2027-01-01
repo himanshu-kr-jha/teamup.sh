@@ -16,7 +16,7 @@ export function RecoveryNeeds({ needs }: { needs: string[] }) {
   return (
     <div
       data-testid="recovery-needs"
-      className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-50"
+      className="space-y-1 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-small text-warning-subtle-foreground"
     >
       <p>Password reset links go to each person's email, so these need one outside TeamUp Mail first:</p>
       <ul className="list-disc space-y-1 pl-5">

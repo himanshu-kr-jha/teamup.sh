@@ -504,44 +504,6 @@
       "count": 6
     }
   },
-  "src/features/mail/admin/ImportOrgCard.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 10
-    }
-  },
-  "src/features/mail/admin/MailTab.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/mail/admin/MailboxesCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 13
-    }
-  },
-  "src/features/mail/admin/RecoveryNeeds.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
-  "src/features/mail/admin/SharedCards.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    }
-  },
-  "src/features/mail/admin/VirusScanningCard.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
-  "src/features/mail/admin/dnsParts.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 6
-    }
-  },
   "src/features/notifications/NotificationBell.tsx": {
     "teamup/no-raw-button": {
       "count": 3

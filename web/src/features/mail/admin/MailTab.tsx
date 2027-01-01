@@ -521,7 +521,7 @@ function SendingCard({ settings }: { settings: MailSettings }) {
                     value={k.value}
                     checked={form.kind === k.value}
                     onChange={() => setForm((f) => ({ ...f, kind: k.value, secret: '' }))}
-                    className="h-4 w-4 accent-[hsl(var(--primary))]"
+                    className="h-4 w-4 accent-primary"
                   />
                   {k.label}
                 </label>
