@@ -142,15 +142,15 @@ export const Conversation = forwardRef<
       onDone={() => setComposing(false)}
     />
   ) : (
-    <button
-      type="button"
+    <Button
+      variant="outline"
       onClick={() => setComposing(true)}
       {...shortcutHint('task.comment', 'Add comment')}
       aria-label="Add comment"
-      className="flex h-10 w-full items-center rounded-md border border-input bg-background px-3 text-left text-sm text-muted-foreground transition-colors hover:border-ring/50 hover:bg-accent/40"
+      className="h-10 w-full justify-start px-3 text-left font-normal text-muted-foreground shadow-none hover:border-ring/50 hover:bg-accent/40 active:translate-y-0"
     >
       Add a comment… Type @ to mention someone.
-    </button>
+    </Button>
   );
 
   const historyCount = events.length;
@@ -220,10 +220,10 @@ function lineAt<T>(all: T[], visible: T[], isNew: (item: T) => boolean): number 
 /** The line above what came since you last opened the task, as a conversation has above unread messages. */
 function NewSince() {
   return (
-    <li role="separator" aria-label="New since you last looked" className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300" data-testid="new-since">
-      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+    <li role="separator" aria-label="New since you last looked" className="flex items-center gap-2 text-xs font-medium text-warning-subtle-foreground" data-testid="new-since">
+      <span className="h-px flex-1 bg-warning/70" aria-hidden="true" />
       New since you last looked
-      <span className="h-px flex-1 bg-amber-400/70 dark:bg-amber-400/50" aria-hidden="true" />
+      <span className="h-px flex-1 bg-warning/70" aria-hidden="true" />
     </li>
   );
 }
@@ -412,15 +412,16 @@ function HistoryRow({ item, nameOf }: { item: HistoryItem; nameOf: (id: string) 
             <span className="font-medium">{whoDid(first)}</span> {first.viaApiKey && <ViaKey name={first.viaApiKey} />}
             {bundleSummary(item.events)} <When at={last.createdAt} />
           </p>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            className="-ml-1 mt-0.5 inline-flex h-6 items-center gap-0.5 rounded px-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="-ml-1 mt-0.5 h-6 gap-0.5 rounded px-1 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
           >
             {open ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
             {open ? 'Hide the changes' : `${item.events.length} changes`}
-          </button>
+          </Button>
           {open && (
             <ul className="mt-1 space-y-1 border-l border-border pl-3" aria-label="Changes">
               {item.events.map((a) => (

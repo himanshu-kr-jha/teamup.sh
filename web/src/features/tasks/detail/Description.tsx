@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@teamup/ui/button';
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Pencil } from 'lucide-react';
 import { RichText, MarkdownPreview, MARKDOWN_HINT } from '@/shared/richText/RichText';
@@ -45,15 +46,15 @@ export function Description({
   return (
     <section aria-label="Description" className="group/description relative">
       {mayChange && (
-        <button
-          type="button"
+        <IconButton
+          size="sm"
           onClick={onEdit}
-          aria-label="Edit the description"
+          label="Edit the description"
           {...shortcutHint('task.edit', 'Edit the description')}
-          className="absolute -right-1 -top-1 z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/description:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute -right-1 -top-1 z-10 size-7 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/description:opacity-100 [@media(hover:none)]:opacity-100 [&_svg]:size-3.5"
         >
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+          <Pencil aria-hidden="true" />
+        </IconButton>
       )}
       <div className="relative">
         <RichText
@@ -67,15 +68,16 @@ export function Description({
         )}
       </div>
       {fold.folded && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="mt-1 inline-flex h-7 items-center gap-1 rounded-md px-2 -ml-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="-ml-2 mt-1 h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
         >
           {open ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
           {open ? 'Show less' : `Show more (${fold.hiddenLines} ${fold.hiddenLines === 1 ? 'line' : 'lines'})`}
-        </button>
+        </Button>
       )}
     </section>
   );

@@ -1,3 +1,4 @@
+import { Button } from '@teamup/ui/button';
 import { forwardRef, useEffect, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { cn } from '@/shared/utils/cn';
@@ -137,18 +138,16 @@ export function PlainValue({ children, className }: { children: ReactNode; class
 export const AddLink = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'button'> & { children: ReactNode }>(
   function AddLink({ children, className, ...rest }, ref) {
     return (
-      <button
+      <Button
         ref={ref}
-        type="button"
-        className={cn(
-          '-ml-2 inline-flex h-8 max-w-full items-center gap-1 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          className
-        )}
+        variant="ghost"
+        size="sm"
+        className={cn('-ml-2 max-w-full justify-start gap-1 px-2 font-normal text-muted-foreground hover:text-foreground active:translate-y-0 [&_svg]:size-3.5', className)}
         {...rest}
       >
-        <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <Plus aria-hidden="true" />
         <span className="truncate">{children}</span>
-      </button>
+      </Button>
     );
   }
 );
