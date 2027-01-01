@@ -47,11 +47,18 @@ func RegisterEvents(r *gin.Engine, s *Service, secret string) {
 	r.POST("/internal/mail/events", gin.WrapH(mailhost.EventHandler(secret, s.HandleEvents)))
 }
 
+// AbortMailOff answers a mail route on a server that does not run Mail: 404,
+// the sentence above, the code, and installed false for the screens that key
+// off it. The routes of the mail packages share it so they all say it alike.
+func AbortMailOff(c *gin.Context) {
+	c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": SentenceNotInstalled, "code": CodeMailOff, "installed": false})
+}
+
 type handler struct{ s *Service }
 
 func (h *handler) guard(c *gin.Context) {
 	if !h.s.Installed() {
-		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": SentenceNotInstalled, "installed": false})
+		AbortMailOff(c)
 		return
 	}
 	if !auth.GetUserFromContext(c).Can(auth.PermMail) {

@@ -21,6 +21,8 @@ interface User {
   signInEmail?: string;
   /** Whether they may change their recovery email, which is email. */
   recoveryEditable?: boolean;
+  /** What this server runs, from the server itself: Mail is there only when its engine is. */
+  features?: { mail: boolean };
 }
 
 interface AuthState {

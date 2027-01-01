@@ -29,6 +29,7 @@ import { MyFeeds } from '@/features/feeds/MyFeeds';
 import { ApiKeysSettings } from '@/features/apikeys/ApiKeysSettings';
 import { StorageCard } from '@/features/storage/StorageCard';
 import { useMailMe } from '@/features/mail/api';
+import { useMailOn } from '@/features/mail/useMailOn';
 import { MailSettingsCard } from '@/features/mail/MailSettingsCard';
 import { ImportCard } from '@/features/mail/ImportCard';
 import { MailNotifySettings } from '@/features/mail/MailNotifySettings';
@@ -60,7 +61,8 @@ export function SettingsPage() {
   const mailMe = useMailMe();
   const mail = mailMe.data?.on ? mailMe.data : null;
   // Asked for Mail without a mailbox: Profile, once that is known.
-  const shownTab = activeTab === 'mail' && !mail && !mailMe.isPending ? 'profile' : activeTab;
+  const mailOn = useMailOn();
+  const shownTab = activeTab === 'mail' && !mail && !(mailOn && mailMe.isPending) ? 'profile' : activeTab;
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [jobTitle, setJobTitle] = useState(user?.jobTitle || '');

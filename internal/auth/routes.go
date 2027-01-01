@@ -145,7 +145,7 @@ func (h *Handler) LoginWithPassword(c *gin.Context) {
 	if err != nil {
 		perms = []string{}
 	}
-	c.JSON(http.StatusOK, gin.H{"user": user, "permissions": perms})
+	c.JSON(http.StatusOK, gin.H{"user": user, "permissions": perms, "features": h.service.features})
 }
 
 func (h *Handler) RefreshToken(c *gin.Context) {
@@ -205,7 +205,7 @@ func (h *Handler) GetCurrentUser(c *gin.Context) {
 		return
 	}
 	// The pages offer only what the server will allow; the server still checks.
-	c.JSON(http.StatusOK, gin.H{"user": user, "permissions": perms})
+	c.JSON(http.StatusOK, gin.H{"user": user, "permissions": perms, "features": h.service.features})
 }
 
 // SetTour records that the caller finished or skipped the welcome tour, or, with

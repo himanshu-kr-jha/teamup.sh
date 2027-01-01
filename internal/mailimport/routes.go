@@ -157,7 +157,7 @@ type handler struct{ s *Service }
 
 func (h *handler) installed(c *gin.Context) {
 	if !h.s.Installed() {
-		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": mailsetup.SentenceNotInstalled, "installed": false})
+		mailsetup.AbortMailOff(c)
 		return
 	}
 	c.Next()
@@ -358,7 +358,7 @@ func (h *handler) catchUp(c *gin.Context) {
 
 func (h *handler) exportsInstalled(c *gin.Context) {
 	if !h.s.ExportsInstalled() {
-		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": mailsetup.SentenceNotInstalled, "installed": false})
+		mailsetup.AbortMailOff(c)
 		return
 	}
 	c.Next()

@@ -85,12 +85,26 @@ type Service struct {
 	keys     KeyAuthenticator
 	verifier *oidc.IDTokenVerifier
 
+	// features is what this server runs, told to the web app with the person.
+	features Features
+
 	// Forgotten passwords: see reset.go.
 	resetMailer  ResetMailer
 	notifyAdmins AdminNotifier
 	resets       resetRequests
 	runReset     func(work func(ctx context.Context))
 }
+
+// Features is what this server runs that the web app has to know to show the
+// right screens. It rides on /auth/me and the sign-in answer, so it is known
+// before the first screen is drawn.
+type Features struct {
+	// Mail is true when TeamUp Mail runs here (TEAMUP_MAIL_ENGINE_URL is set).
+	Mail bool `json:"mail"`
+}
+
+// SetFeatures tells the service what this server runs.
+func (s *Service) SetFeatures(f Features) { s.features = f }
 
 type Provider interface {
 	Name() string

@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { api } from '@/shared/api/client';
 import { useAuthStore } from '@/shared/store/authStore';
 import { safeNext } from './nextPath';
+import { sessionUser } from './session';
 import { EmailAddress } from '@/shared/components/EmailAddress';
 
 export function LoginPage() {
@@ -33,7 +34,7 @@ export function LoginPage() {
 
     try {
       const res = await api.post('/auth/login', { email, password });
-      setUser({ ...res.data.user, permissions: res.data.permissions ?? [] });
+      setUser(sessionUser(res.data));
       navigate(safeNext(params.get('next')));
     } catch (err: any) {
       // The server's word for every failed sign-in, in a sentence.
