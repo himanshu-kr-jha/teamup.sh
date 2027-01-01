@@ -504,24 +504,6 @@
       "count": 6
     }
   },
-  "src/features/mail/BodyEditor.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/mail/ComposeHost.tsx": {
-    "teamup/no-raw-button": {
-      "count": 9
-    },
-    "teamup/no-raw-colour": {
-      "count": 4
-    }
-  },
-  "src/features/mail/RecipientField.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
   "src/features/mail/admin/ImportOrgCard.tsx": {
     "teamup/no-raw-button": {
       "count": 1
