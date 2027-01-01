@@ -1,12 +1,4 @@
 {
-  "src/features/admin/AdminPage.tsx": {
-    "teamup/no-raw-button": {
-      "count": 2
-    },
-    "teamup/no-raw-colour": {
-      "count": 6
-    }
-  },
   "src/features/admin/AppearanceTab.tsx": {
     "teamup/no-raw-button": {
       "count": 1

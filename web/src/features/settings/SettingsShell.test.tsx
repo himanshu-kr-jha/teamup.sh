@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { cleanup, render } from '../feeds/testing';
-import { SettingsShell } from './SettingsShell';
+import { SettingsActions, SettingsShell } from './SettingsShell';
 import type { SettingsAccess } from './sections';
 
 const admin: SettingsAccess = {
@@ -78,6 +78,21 @@ describe('SettingsShell', () => {
     expect(document.querySelector('[data-settings-shell]')!.getAttribute('data-chosen')).toBe('true');
     const back = Array.from(document.querySelectorAll('a')).find((a) => a.textContent?.includes('All settings'))!;
     expect(back.getAttribute('href')).toBe('/settings');
+  });
+
+  it('puts a section’s own buttons in the page header, beside its title', async () => {
+    await render(
+      <MemoryRouter>
+        <SettingsShell page="organization" tab="members" access={admin}>
+          <SettingsActions>
+            <button type="button">Add member</button>
+          </SettingsActions>
+        </SettingsShell>
+      </MemoryRouter>
+    );
+    const header = document.querySelector('header')!;
+    expect(header.querySelector('h1')!.textContent).toBe('Members');
+    expect(header.textContent).toContain('Add member');
   });
 
   it('shows a member only their own account', async () => {

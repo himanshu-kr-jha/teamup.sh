@@ -5,9 +5,6 @@ import { JoiningField } from './LeaveSettings';
 import { joiningProblem } from '@/features/leave/leave';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Users,
-  Shield,
-  UsersRound,
   Trash,
   Plus,
   Copy,
@@ -15,22 +12,10 @@ import {
   Download,
   Upload,
   CornerDownRight,
+  X,
   Pencil,
   UserCog,
-  Mail,
-  Palette,
-  NotebookPen,
-  FolderGit2,
-  Plug,
-  Gauge,
-  HardDrive,
-  AtSign,
-  TreePalm,
-  Radio,
-  KeyRound,
   Search,
-  X,
-  Video,
 } from 'lucide-react';
 import { filtering, memberMatches, type MemberFilter } from './memberSearch';
 import { byName, indexBy, personFacts, rankBy, search, teamFacts } from '@/shared/utils/peopleSearch';
@@ -48,23 +33,27 @@ import { FeedsAdminTab } from '@/features/feeds/FeedsAdminTab';
 import { ApiKeysAdminTab } from '@/features/apikeys/ApiKeysAdminTab';
 import { StorageTab } from './StorageTab';
 import { MailTab } from '@/features/mail/admin/MailTab';
+import { SettingsActions, SettingsShell, useSettingsAccess } from '@/features/settings/SettingsShell';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { useMailOn } from '@/features/mail/useMailOn';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { MemberRow } from './MemberRow';
+import { memberActions, type MemberAbilities, type MemberActionKey } from './memberActions';
+import { findSection, settingsGroups } from '@/features/settings/sections';
+import { Banner } from '@teamup/ui/banner';
 import { useNewMemberAddress, WorkAddressField } from './WorkAddressField';
-import { EmailAddress } from '@/shared/components/EmailAddress';
 import { filesAndSize, overQuotaWarning } from '@/features/storage/storage';
 import { RolesTab, roleSummary, usePermissionCatalog, withinReach } from './RolesTab';
 import { PERMS, can } from '@/shared/permissions';
 import { LEAVER_DEFAULT, leaverChoices, leaverParams, type LeaverMode } from '@/features/mail/access';
 import { UserAvatar } from '@/shared/components/UserAvatar';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { Input } from '@teamup/ui/input';
 import { Textarea } from '@teamup/ui/textarea';
 import { Label } from '@teamup/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Badge } from '@teamup/ui/badge';
-import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
-import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import {
   Dialog,
@@ -94,28 +83,27 @@ import { DropNotice, DropOverlay } from '@/features/files/DropOverlay';
  */
 export function AdminPage() {
   const { user } = useAuth();
-  // Back from GitHub, the Integrations tab says how it went.
+  // Back from GitHub, the Integrations section says how it went.
   const [params, setParams] = useSearchParams();
   const githubOutcome = params.get('github');
   const bitbucketOutcome = params.get('bitbucket');
-  const [tab, setTab] = useState(() => params.get('tab') ?? (githubOutcome || bitbucketOutcome ? 'integrations' : 'members'));
-  const mailOn = useMailOn();
+  const asked = params.get('tab') ?? (githubOutcome || bitbucketOutcome ? 'integrations' : null);
+  const access = useSettingsAccess();
   const may = {
-    settings: can(user, PERMS.orgSettings),
+    settings: access.settings,
     members: can(user, PERMS.members),
     roles: can(user, PERMS.roles),
     teams: can(user, PERMS.teams),
-    notes: can(user, PERMS.notesSettings),
-    leave: can(user, PERMS.leaveApprove),
-    storage: can(user, PERMS.storage),
-    // Mail is there only on a server that runs it; the Email tab is outgoing mail and stays.
-    mail: mailOn && (can(user, PERMS.mail) || can(user, PERMS.mailAccess)),
-    feeds: can(user, PERMS.channelsAll),
-    apiKeys: can(user, PERMS.apiKeys),
+    notes: access.notes,
+    leave: access.leave,
+    storage: access.storage,
+    mail: access.mail,
+    feeds: access.feeds,
+    apiKeys: access.apiKeys,
   };
   const mayAnything = Object.values(may).some(Boolean);
-  // A link to the Mail tab of a server without Mail lands on the first tab, not on nothing.
-  const shownTab = tab === 'mail' && !may.mail ? 'members' : tab;
+  // A link to a section this person may not open, or to Mail on a server without it, lands on Members.
+  const section = findSection(settingsGroups(access), 'organization', asked)?.tab ?? 'members';
   // Somebody who runs a team can manage that team without administering the
   // organization, so the notice has to allow for it.
   const { data: managedData } = useQuery({
@@ -125,138 +113,63 @@ export function AdminPage() {
   const managedTeamIds = new Set<string>((managedData?.data ?? []).map((t: any) => String(t.id)));
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex h-16 items-center justify-between border-b border-border px-4 md:px-6">
-        <h1 className="text-2xl font-bold">Organization</h1>
-      </div>
-
+    <SettingsShell page="organization" tab={asked} access={access} user={user}>
       {!mayAnything && (
-        <div className="border-b border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground md:px-6">
+        <Banner tone="neutral" className="mb-6">
           {managedTeamIds.size > 0
             ? 'You can see who is here, and manage the teams you run.'
             : 'You can see who is here, but your role does not let you change anything.'}
-        </div>
+        </Banner>
       )}
 
-      <Tabs value={shownTab} onValueChange={setTab} className="flex-1 overflow-y-auto overflow-x-hidden">
-        {/* Nine tabs are wider than a phone, so the row scrolls rather than the page. */}
-        <div className="border-b border-border px-4 py-3 md:px-6">
-        <ScrollTabsList value={shownTab} aria-label="Organization sections">
-          <TabsTrigger value="members"><Users className="mr-2 h-4 w-4" />Members</TabsTrigger>
-          <TabsTrigger value="roles"><Shield className="mr-2 h-4 w-4" />Roles</TabsTrigger>
-          <TabsTrigger value="teams"><UsersRound className="mr-2 h-4 w-4" />Teams</TabsTrigger>
-          {(may.members || may.settings || may.leave) && (
-            <TabsTrigger value="leave"><TreePalm className="mr-2 h-4 w-4" />Leave &amp; holidays</TabsTrigger>
-          )}
-          {may.settings && <TabsTrigger value="email"><Mail className="mr-2 h-4 w-4" />Email</TabsTrigger>}
-          {may.settings && <TabsTrigger value="appearance"><Palette className="mr-2 h-4 w-4" />Appearance</TabsTrigger>}
-          {may.settings && <TabsTrigger value="calls"><Video className="mr-2 h-4 w-4" />Calls</TabsTrigger>}
-          {may.storage && <TabsTrigger value="storage"><HardDrive className="mr-2 h-4 w-4" />Storage</TabsTrigger>}
-          {may.mail && <TabsTrigger value="mail"><AtSign className="mr-2 h-4 w-4" />Mail</TabsTrigger>}
-          {may.notes && <TabsTrigger value="notes"><NotebookPen className="mr-2 h-4 w-4" />Meeting notes</TabsTrigger>}
-          <TabsTrigger value="projects"><FolderGit2 className="mr-2 h-4 w-4" />Projects</TabsTrigger>
-          {may.settings && <TabsTrigger value="integrations"><Plug className="mr-2 h-4 w-4" />Integrations</TabsTrigger>}
-          {may.feeds && <TabsTrigger value="feeds"><Radio className="mr-2 h-4 w-4" />Feeds</TabsTrigger>}
-          {may.apiKeys && <TabsTrigger value="api-keys"><KeyRound className="mr-2 h-4 w-4" />API keys</TabsTrigger>}
-          {may.settings && <TabsTrigger value="system"><Gauge className="mr-2 h-4 w-4" />System</TabsTrigger>}
-        </ScrollTabsList>
-        </div>
-
-        <TabsContent value="members" className="p-4 md:p-6">
-          <MembersTab
-            canMembers={may.members}
-            canRoles={may.roles}
-            canLeave={may.leave}
-            isOwner={user?.roles?.includes('owner') ?? false}
-            currentUserId={user?.id}
-            held={user?.permissions}
-          />
-        </TabsContent>
-        <TabsContent value="roles" className="p-4 md:p-6">
-          <RolesTab canManage={may.roles} />
-        </TabsContent>
-        <TabsContent value="teams" className="p-4 md:p-6">
-          <TeamsTab isAdmin={may.teams} managedTeamIds={managedTeamIds} />
-        </TabsContent>
-        {(may.members || may.settings || may.leave) && (
-          <TabsContent value="leave" className="p-4 md:p-6">
-            <OrganizationLeave
-              keepsHolidays={may.settings}
-              keepsTypes={may.settings}
-              keepsAllowances={may.members || may.leave}
-              readsEverybody={may.members || may.leave}
-            />
-          </TabsContent>
-        )}
-        {may.settings && (
-          <TabsContent value="email" className="p-4 md:p-6">
-            <MailSettingsTab />
-          </TabsContent>
-        )}
-        {may.settings && (
-          <TabsContent value="appearance" className="p-4 md:p-6">
-            <AppearanceTab />
-          </TabsContent>
-        )}
-        {may.settings && (
-          <TabsContent value="calls" className="p-4 md:p-6">
-            <CallRecordingTab />
-          </TabsContent>
-        )}
-        {may.notes && (
-          <TabsContent value="notes" className="p-4 md:p-6">
-            <NotetakerTab />
-          </TabsContent>
-        )}
-        {may.mail && (
-          <TabsContent value="mail" className="p-4 md:p-6">
-            <MailTab />
-          </TabsContent>
-        )}
-        {may.storage && (
-          <TabsContent value="storage" className="p-4 md:p-6">
-            <StorageTab />
-          </TabsContent>
-        )}
-        <TabsContent value="projects" className="p-4 md:p-6">
-          <ProjectsTab canManage={may.settings} userId={user?.id} />
-        </TabsContent>
-        {may.settings && (
-          <TabsContent value="integrations" className="p-4 md:p-6">
-            <IntegrationsTab
-              outcome={githubOutcome}
-              bitbucketOutcome={bitbucketOutcome}
-              onOutcomeSeen={() =>
-                setParams(
-                  (current) => {
-                    const next = new URLSearchParams(current);
-                    next.delete('github');
-                    next.delete('bitbucket');
-                    return next;
-                  },
-                  { replace: true }
-                )
-              }
-            />
-          </TabsContent>
-        )}
-        {may.apiKeys && (
-          <TabsContent value="api-keys" className="p-4 md:p-6">
-            <ApiKeysAdminTab />
-          </TabsContent>
-        )}
-        {may.feeds && (
-          <TabsContent value="feeds" className="p-4 md:p-6">
-            <FeedsAdminTab />
-          </TabsContent>
-        )}
-        {may.settings && (
-          <TabsContent value="system" className="p-4 md:p-6">
-            <SystemTab />
-          </TabsContent>
-        )}
-      </Tabs>
-    </div>
+      {section === 'members' && (
+        <MembersTab
+          canMembers={may.members}
+          canRoles={may.roles}
+          canLeave={may.leave}
+          isOwner={user?.roles?.includes('owner') ?? false}
+          currentUserId={user?.id}
+          held={user?.permissions}
+        />
+      )}
+      {section === 'roles' && <RolesTab canManage={may.roles} />}
+      {section === 'teams' && <TeamsTab isAdmin={may.teams} managedTeamIds={managedTeamIds} />}
+      {section === 'leave' && (
+        <OrganizationLeave
+          keepsHolidays={may.settings}
+          keepsTypes={may.settings}
+          keepsAllowances={may.members || may.leave}
+          readsEverybody={may.members || may.leave}
+        />
+      )}
+      {section === 'email' && <MailSettingsTab />}
+      {section === 'appearance' && <AppearanceTab />}
+      {section === 'calls' && <CallRecordingTab />}
+      {section === 'notes' && <NotetakerTab />}
+      {section === 'mail' && <MailTab />}
+      {section === 'storage' && <StorageTab />}
+      {section === 'projects' && <ProjectsTab canManage={may.settings} userId={user?.id} />}
+      {section === 'integrations' && (
+        <IntegrationsTab
+          outcome={githubOutcome}
+          bitbucketOutcome={bitbucketOutcome}
+          onOutcomeSeen={() =>
+            setParams(
+              (current) => {
+                const next = new URLSearchParams(current);
+                next.delete('github');
+                next.delete('bitbucket');
+                return next;
+              },
+              { replace: true }
+            )
+          }
+        />
+      )}
+      {section === 'api-keys' && <ApiKeysAdminTab />}
+      {section === 'feeds' && <FeedsAdminTab />}
+      {section === 'system' && <SystemTab />}
+    </SettingsShell>
   );
 }
 
@@ -308,7 +221,7 @@ function MembersTab({
       workAddress?: string;
     } | null
   >(null);
-  const { data: usersData, isLoading } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
+  const { data: usersData, isLoading, isError, refetch } = useQuery({ queryKey: ['users'], queryFn: () => orgApi.listUsers() });
   const { data: rolesData } = useQuery({ queryKey: ['roles'], queryFn: () => orgApi.listRoles() });
   const users = useMemo(() => usersData?.data ?? [], [usersData]);
   // Everybody listed, so everybody's dot is read and followed: a page that lists the company subscribes to it.
@@ -390,207 +303,151 @@ function MembersTab({
     toast.success('Member deactivated.');
   };
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading members…</p>;
+  const may: MemberAbilities = { canMembers, canRoles, canLeave, isOwner, currentUserId };
+  const openEdit = (u: any) => {
+    setTitleDraft(u.jobTitle ?? '');
+    setJoinedDraft(null);
+    setJoinedWas(null);
+    setTitleFor(u);
+    leaveApi
+      .joining(u.id)
+      .then((j) => {
+        setJoinedWas(j);
+        setJoinedDraft(j.joinedOn ?? '');
+      })
+      .catch(() => setJoinedDraft(''));
+  };
+  const act = (key: MemberActionKey, u: any) => {
+    if (key === 'edit') openEdit(u);
+    else if (key === 'assign') setAssignFor(u);
+    else if (key === 'reset') setResetFor(u);
+    else if (key === 'recovery') setRecoveryFor(u);
+    else setDeactivating(u);
+  };
+
+  if (isLoading) return <SkeletonRows rows={5} label="Loading members" className="px-0" />;
+  if (isError) {
+    return (
+      <Banner tone="danger" title="The members could not be loaded." action={<Button variant="link" onClick={() => void refetch()}>Retry</Button>}>
+        Check your connection, then try again.
+      </Banner>
+    );
+  }
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-          <CardTitle>Members</CardTitle>
-          {canMembers && (
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => setImporting(true)}>
-                <Upload className="mr-2 h-4 w-4" />
-                Import CSV
-              </Button>
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <UserPlus className="mr-2 h-4 w-4" />
-                Add member
-              </Button>
+      {canMembers && (
+        <SettingsActions>
+          <Button variant="outline" onClick={() => setImporting(true)}>
+            <Upload aria-hidden="true" />
+            Import CSV
+          </Button>
+          <Button onClick={() => setAdding(true)}>
+            <UserPlus aria-hidden="true" />
+            Add member
+          </Button>
+        </SettingsActions>
+      )}
+      <div className="space-y-4">
+        {users.length > 0 && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="relative min-w-0 flex-1 sm:min-w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input
+                ref={searchRef}
+                type="search"
+                value={filter.query}
+                onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setFilter((f) => ({ ...f, query: '' }));
+                }}
+                placeholder="Search by name, email, company role or team"
+                aria-label="Search members"
+                aria-keyshortcuts="/"
+                className="pl-9"
+              />
             </div>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {users.length > 0 && (
-            <div className="flex flex-col gap-2 pb-2 sm:flex-row sm:items-center">
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  ref={searchRef}
-                  type="search"
-                  value={filter.query}
-                  onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setFilter((f) => ({ ...f, query: '' }));
-                  }}
-                  placeholder="Search by name, email, company role or team"
-                  aria-label="Search members"
-                  aria-keyshortcuts="/"
-                  className="pl-9"
-                />
-              </div>
-              <div className="flex gap-2">
-                {teamNames.length > 0 && (
-                  <Select value={filter.team || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, team: v === ANY ? '' : v }))}>
-                    <SelectTrigger className="w-full sm:w-44" aria-label="Team">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ANY}>All teams</SelectItem>
-                      {teamNames.map((t) => (
-                        <SelectItem key={t} value={t}>{t}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-                <Select value={filter.role || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, role: v === ANY ? '' : v }))}>
-                  <SelectTrigger className="w-full sm:w-36" aria-label="Role">
+            <div className="flex gap-2">
+              {teamNames.length > 0 && (
+                <Select value={filter.team || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, team: v === ANY ? '' : v }))}>
+                  <SelectTrigger className="w-full sm:w-44" aria-label="Team">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={ANY}>All roles</SelectItem>
-                    {roleNames.map((r) => (
-                      <SelectItem key={r} value={r}>{r}</SelectItem>
+                    <SelectItem value={ANY}>All teams</SelectItem>
+                    {teamNames.map((t) => (
+                      <SelectItem key={t} value={t}>{t}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
+              )}
+              <Select value={filter.role || ANY} onValueChange={(v) => setFilter((f) => ({ ...f, role: v === ANY ? '' : v }))}>
+                <SelectTrigger className="w-full sm:w-36" aria-label="Role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY}>All roles</SelectItem>
+                  {roleNames.map((r) => (
+                    <SelectItem key={r} value={r}>{r}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-          )}
-          {users.length > 0 && (
-            <p className="text-xs text-muted-foreground" aria-live="polite">
+            <p className="text-small text-muted-foreground sm:ml-auto" aria-live="polite">
               {filtering(filter)
                 ? `${shown.length} of ${users.length} ${users.length === 1 ? 'member' : 'members'}`
                 : `${users.length} ${users.length === 1 ? 'member' : 'members'}`}
             </p>
-          )}
-          {users.length === 0 && <p className="text-sm text-muted-foreground">No members yet.</p>}
-          {users.length > 0 && shown.length === 0 && (
-            <div className="flex flex-col items-start gap-2 py-6 text-sm text-muted-foreground">
-              <p>{filter.query.trim() ? `No one matches “${filter.query.trim()}”.` : 'No one matches these filters.'}</p>
-              <Button variant="outline" size="sm" onClick={() => setFilter({ query: '', team: '', role: '' })}>
+          </div>
+        )}
+        {users.length === 0 && (
+          <EmptyState icon={<UserPlus />} title="Nobody here yet">
+            {canMembers ? 'Add the people you work with, one at a time or from a CSV file.' : 'Nobody has been added to your organization yet.'}
+          </EmptyState>
+        )}
+        {users.length > 0 && shown.length === 0 && (
+          <EmptyState
+            icon={<Search />}
+            title={filter.query.trim() ? `No one matches “${filter.query.trim()}”` : 'No one matches these filters'}
+            actions={
+              <Button variant="outline" onClick={() => setFilter({ query: '', team: '', role: '' })}>
                 Clear the search
               </Button>
+            }
+          />
+        )}
+        {shown.length > 0 && (
+          <div className="md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-card">
+            <div
+              aria-hidden="true"
+              className="hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] md:gap-4"
+            >
+              <span>Name</span>
+              <span>Roles</span>
+              <span>Team</span>
+              <span />
             </div>
-          )}
-          <div role="list" aria-label="Members" className="space-y-2">
-          {shown.map((u: any) => (
-            <div key={u.id} role="listitem" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border p-3">
-              <div className="relative shrink-0">
-                <UserAvatar name={u.name} src={u.avatarUrl} className="h-9 w-9" />
-                <PresenceDot status={statusOf(u.id)} className="absolute -bottom-0.5 -right-0.5" />
-              </div>
-              <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-[14rem]">
-                <p className="truncate font-medium">{u.name}</p>
-                {u.jobTitle && <p className="truncate text-sm" data-testid="member-job-title">{u.jobTitle}</p>}
-                {(u.teams ?? []).length > 0 && (
-                  <p className="truncate text-xs text-muted-foreground" data-testid="member-teams">{u.teams.join(', ')}</p>
-                )}
-                {u.workAddress ? (
-                  <>
-                    <p className="text-sm">
-                      <span className="text-muted-foreground">Signs in with </span>
-                      <EmailAddress value={u.workAddress} className="font-medium" testId="member-work-address" />
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Recovery email <EmailAddress value={u.email} />
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    <EmailAddress value={u.email} />
-                  </p>
-                )}
-                {u.recoveryOnMail && (
-                  <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="member-recovery-on-mail">
-                    Their email is on TeamUp Mail, so password reset links would not reach them outside it.
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(u.roles ?? []).map((roleName: string) => {
-                  const role = roles.find((r: any) => r.name === roleName);
-                  return (
-                    <Badge key={roleName} variant="secondary" className="gap-1">
-                      {roleName}
-                      {canRoles && role && withinReach(role, held) && (
-                        <button
-                          onClick={() => removeRole(u.id, role.id)}
-                          aria-label={`Remove ${roleName} from ${u.name}`}
-                          title={`Remove ${roleName}`}
-                          // A whole hit area rather than the width of an ×,
-                          // which was seven pixels and easy to miss on a phone.
-                          className="-my-1 -mr-1.5 ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full opacity-60 hover:bg-background/60 hover:opacity-100 [@media(pointer:coarse)]:h-7 [@media(pointer:coarse)]:w-7"
-                        >
-                          <X className="h-3 w-3" aria-hidden="true" />
-                        </button>
-                      )}
-                    </Badge>
-                  );
-                })}
-                {(u.roles ?? []).length === 0 && (
-                  <span className="text-xs text-muted-foreground">no roles</span>
-                )}
-              </div>
-              {(canMembers || canRoles || canLeave) && (
-                <div className="flex flex-wrap gap-2">
-                  {(canMembers || canLeave) && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Edit ${u.name}`}
-                      onClick={() => {
-                        setTitleDraft(u.jobTitle ?? '');
-                        setJoinedDraft(null);
-                        setJoinedWas(null);
-                        setTitleFor(u);
-                        leaveApi
-                          .joining(u.id)
-                          .then((j) => {
-                            setJoinedWas(j);
-                            setJoinedDraft(j.joinedOn ?? '');
-                          })
-                          .catch(() => setJoinedDraft(''));
-                      }}
-                    >
-                      Edit
-                    </Button>
-                  )}
-                  {canRoles && (
-                    <Button variant="outline" size="sm" onClick={() => setAssignFor(u)}>
-                      Assign role
-                    </Button>
-                  )}
-                  {canMembers && u.id !== currentUserId && (isOwner || !(u.roles ?? []).includes('owner')) && (
-                    <Button variant="outline" size="sm" onClick={() => setResetFor(u)}>
-                      Reset password
-                    </Button>
-                  )}
-                  {canMembers && u.id !== currentUserId && (u.workAddress || u.recoveryOnMail) &&
-                    (isOwner || !(u.roles ?? []).includes('owner')) && (
-                      <Button variant="outline" size="sm" onClick={() => setRecoveryFor(u)}>
-                        Recovery email
-                      </Button>
-                    )}
-                  {canMembers && u.id !== currentUserId && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeactivating(u)}
-                      aria-label={`Deactivate ${u.name}`}
-                      title="Deactivate"
-                    >
-                      <Trash className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              )}
+            <div role="list" aria-label="Members" className="space-y-3 md:space-y-0 md:divide-y md:divide-border">
+              {shown.map((u: any) => (
+                <MemberRow
+                  key={u.id}
+                  member={u}
+                  status={statusOf(u.id)}
+                  actions={memberActions(u, may)}
+                  onAction={(key) => act(key, u)}
+                  roleBadges={(u.roles ?? []).map((roleName: string) => {
+                    const role = roles.find((r: any) => r.name === roleName);
+                    return {
+                      name: roleName,
+                      onRemove: canRoles && role && withinReach(role, held) ? () => removeRole(u.id, role.id) : undefined,
+                    };
+                  })}
+                />
+              ))}
             </div>
-          ))}
           </div>
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
       <MemberRecoveryDialog member={recoveryFor} onOpenChange={(o) => !o && setRecoveryFor(null)} />
 
@@ -695,7 +552,7 @@ function MembersTab({
               <p
                 data-testid="handover-over-quota"
                 role="status"
-                className="break-anywhere rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-50"
+                className="break-anywhere rounded-md border border-warning/25 bg-warning-subtle px-3 py-2 text-caption text-warning-subtle-foreground"
               >
                 {overQuota}
               </p>
@@ -2058,13 +1915,9 @@ function TeamMembersDialog({
                 </p>
               </div>
               {canRemove && (
-                <button
-                  onClick={() => remove(m.id)}
-                  aria-label={`Remove ${m.name} from the team`}
-                  className="shrink-0 text-muted-foreground hover:text-foreground"
-                >
-                  ×
-                </button>
+                <IconButton label={`Remove ${m.name} from the team`} size="sm" onClick={() => remove(m.id)} className="text-muted-foreground">
+                  <X aria-hidden="true" />
+                </IconButton>
               )}
             </li>
           ))}

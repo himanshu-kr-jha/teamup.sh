@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@teamup/ui/cn';
@@ -31,6 +32,17 @@ export function useSettingsAccess(): SettingsAccess {
   };
 }
 
+const ActionsSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * A section's own buttons (Add member, New team), shown in the page header
+ * beside the section's title, though the section renders them.
+ */
+export function SettingsActions({ children }: { children: ReactNode }) {
+  const slot = useContext(ActionsSlot);
+  return slot ? createPortal(children, slot) : null;
+}
+
 /**
  * Settings and Organization: a grouped list on the left and one section on
  * the right. On a phone the list is a page of its own, and a chosen section
@@ -57,6 +69,7 @@ export function SettingsShell({
   const groups = settingsGroups(access);
   const chosen = findSection(groups, page, tab);
   const current = chosen ?? groups.flatMap((g) => g.items).find((s) => s.page === page)!;
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   return (
     <div data-settings-shell="" data-chosen={String(!!chosen)} className="flex h-full min-h-0 bg-background">
@@ -147,11 +160,14 @@ export function SettingsShell({
             <ChevronLeft className="size-4" aria-hidden="true" />
             All settings
           </Link>
-          <header className="mb-6">
-            <h1 className="break-words text-page font-semibold">{current.label}</h1>
-            <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div className="min-w-0 flex-1 basis-64">
+              <h1 className="break-words text-page font-semibold">{current.label}</h1>
+              <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>
+            </div>
+            <div ref={setSlot} className="flex flex-wrap items-center gap-2 empty:hidden" />
           </header>
-          {children}
+          <ActionsSlot.Provider value={slot}>{children}</ActionsSlot.Provider>
         </div>
       </div>
     </div>
