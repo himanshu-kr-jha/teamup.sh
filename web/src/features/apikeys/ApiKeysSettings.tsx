@@ -43,7 +43,7 @@ export function Choice<T extends string | number>({
           <input
             type="radio"
             name={name}
-            className="mt-0.5 accent-[hsl(var(--primary))]"
+            className="mt-0.5 accent-primary"
             checked={value === o.value}
             disabled={!!o.disabled}
             onChange={() => onChange(o.value)}
@@ -105,13 +105,13 @@ export function ApiKeysSettings() {
       </CardHeader>
       <CardContent className="space-y-3">
         {off && (
-          <div role="status" data-testid="api-keys-off" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+          <div role="status" data-testid="api-keys-off" className="flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground">
             <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             API keys are turned off for your organization, so your keys do not work for now. An administrator can turn them back on.
           </div>
         )}
         {soon.length > 0 && !off && (
-          <div role="status" data-testid="api-keys-expiring" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+          <div role="status" data-testid="api-keys-expiring" className="flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground">
             <TriangleExclamationPoint className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="break-anywhere">
               {soon.length === 1 ? `${soon[0].name} expires within a week.` : `${soon.length} of your keys expire within a week.`} Make a new one and

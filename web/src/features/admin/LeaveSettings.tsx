@@ -208,19 +208,21 @@ export function WorkingDays() {
           {WEEKDAYS.map((d) => {
             const on = days.includes(d.iso);
             return (
-              <button
+              <Button
                 key={d.iso}
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-pressed={on}
                 aria-label={d.long}
                 onClick={() => setDays(on ? days.filter((x) => x !== d.iso) : [...days, d.iso].sort())}
                 className={cn(
-                  'min-w-10 rounded px-1.5 py-1.5 text-sm font-medium transition-colors',
-                  on ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                  'h-auto min-w-10 rounded px-1.5 py-1.5',
+                  on ? 'bg-background shadow-raised hover:bg-background' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 {d.short}
-              </button>
+              </Button>
             );
           })}
         </div>

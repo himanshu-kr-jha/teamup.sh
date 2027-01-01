@@ -134,7 +134,7 @@ export function NotetakerTab() {
               </Label>
               <p className="mt-1 text-sm text-muted-foreground" data-testid="notetaker-state">
                 {saved?.ready ? (
-                  <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                  <span className="flex items-center gap-1 text-success">
                     <CircleCheck className="h-4 w-4" aria-hidden="true" />
                     On, and ready.
                   </span>

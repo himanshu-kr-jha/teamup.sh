@@ -8,57 +8,6 @@
     }
   },
   "src/features/admin/IntegrationsTab.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 19
-    }
-  },
-  "src/features/admin/LeaveSettings.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/admin/MailSettingsTab.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/admin/NotetakerTab.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/admin/ProjectAccess.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    },
-    "teamup/no-raw-colour": {
-      "count": 21
-    }
-  },
-  "src/features/admin/RolesTab.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/admin/SystemTab.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 21
-    }
-  },
-  "src/features/apikeys/ApiKeysSettings.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 9
-    }
-  },
-  "src/features/apikeys/KeyList.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 2
-    }
-  },
-  "src/features/apikeys/KeyRevealDialog.tsx": {
     "teamup/no-raw-colour": {
       "count": 1
     }
@@ -394,31 +343,6 @@
     },
     "teamup/no-raw-colour": {
       "count": 40
-    }
-  },
-  "src/features/feeds/FeedEvents.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 16
-    }
-  },
-  "src/features/feeds/FeedForm.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
-    }
-  },
-  "src/features/feeds/FeedManager.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 10
-    }
-  },
-  "src/features/feeds/FeedSecretDialog.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 1
-    }
-  },
-  "src/features/feeds/destinations.tsx": {
-    "teamup/no-raw-button": {
-      "count": 1
     }
   },
   "src/features/files/AttachmentChip.tsx": {

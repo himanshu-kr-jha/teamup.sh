@@ -149,7 +149,7 @@ export function MailSettingsTab() {
             </div>
 
             {result && (
-              <p role="status" className={result.ok ? 'flex items-start gap-2 text-sm text-emerald-700 dark:text-emerald-400' : 'text-sm text-destructive'}>
+              <p role="status" className={result.ok ? 'flex items-start gap-2 text-sm text-success' : 'text-sm text-destructive'}>
                 {result.ok && <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
                 <span className="min-w-0 break-anywhere">{result.text}</span>
               </p>

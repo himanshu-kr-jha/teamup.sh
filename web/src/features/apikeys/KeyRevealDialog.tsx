@@ -33,7 +33,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         }
       }}
     >
-      {copied ? <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+      {copied ? <Check className="mr-1.5 h-3.5 w-3.5 text-success" aria-hidden="true" /> : <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
       {copied ? 'Copied' : 'Copy'}
     </Button>
   );

@@ -243,13 +243,14 @@ function RoleEditor({
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.area}</p>
                 {reachable.length > 0 && (
-                  <button
+                  <Button
                     type="button"
-                    className="text-xs text-primary hover:underline"
+                    variant="link"
+                    className="text-xs"
                     onClick={() => reachable.forEach((p) => toggle(p.key, !allOn))}
                   >
                     {allOn ? 'None' : 'All'}
-                  </button>
+                  </Button>
                 )}
               </div>
               <ul className="divide-y divide-border rounded-md border border-border">

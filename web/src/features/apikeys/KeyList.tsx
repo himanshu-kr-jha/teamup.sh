@@ -6,7 +6,7 @@ import { keyStatus, scopeLabel } from './keys';
 
 const TONE = {
   ok: 'text-muted-foreground',
-  warn: 'font-semibold text-amber-700 dark:text-amber-400',
+  warn: 'font-semibold text-warning-subtle-foreground',
   off: 'text-muted-foreground',
 } as const;
 
