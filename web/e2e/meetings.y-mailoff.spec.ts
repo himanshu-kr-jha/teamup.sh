@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, followWorkAddresses, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { apiAs } from './support/meetings';
-import { settingsNav, sectionLink } from './support/settings';
+import { settingsNav, sectionLink, expectSection } from './support/settings';
 
 // "Mail off": a server without the mail engine (TEAMUP_MAIL_ENGINE_URL empty)
 // shows no Mail anywhere and answers every Mail route with one clear error.
@@ -93,7 +93,7 @@ test.describe('Mail off', () => {
     await expect(sectionLink(page, 'Profile')).toBeVisible();
     await expect(sectionLink(page, 'Mail')).toHaveCount(0);
     await page.goto('/settings?tab=mail');
-    await expect(sectionLink(page, 'Profile')).toHaveAttribute('aria-current', 'page');
+    await expectSection(page, 'Profile');
     await shot(page, 'settings');
 
     // The route itself: no Mail screen, no empty frame.
@@ -191,6 +191,6 @@ test.describe('Mail off', () => {
     await expect(tabs.getByRole('link', { name: 'Mail for everyone', exact: true })).toBeVisible();
     await expect(tabs.getByRole('link', { name: 'Email', exact: true })).toBeVisible();
     await page.goto('/organization?tab=mail');
-    await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
+    await expectSection(page, 'Mail for everyone');
   });
 });

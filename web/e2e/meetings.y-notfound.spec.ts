@@ -1,7 +1,7 @@
 import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { PEOPLE } from './support/people';
-import { sectionLink } from './support/settings';
+import { expectSection } from './support/settings';
 
 /**
  * Addresses the app does not have. /admin, the Organization screen's old name,
@@ -12,7 +12,7 @@ test('the old /admin address opens Organization, keeping the tab it asked for', 
   await page.goto('/admin?tab=roles');
   await expect(page).toHaveURL(/\/organization\?tab=roles$/);
   await expect(page.getByRole('heading', { name: 'Roles', level: 1 })).toBeVisible();
-  await expect(sectionLink(page, 'Roles')).toHaveAttribute('aria-current', 'page');
+  await expectSection(page, 'Roles');
 
   // Somebody who may not administer still ends up somewhere, not on a blank page.
   const alice = await as('alice');

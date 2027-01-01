@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
-import { sectionLink } from './support/settings';
+import { expectSection } from './support/settings';
 
 // Leave and holidays in attendance: the owner's decision of 15 November 2026.
 // People write their own leave; whoever manages them, and administrators, can add
@@ -128,7 +128,7 @@ test.describe('leave and holidays', () => {
     await olivia.page.goto('/leave');
     await expect(olivia.page.getByRole('button', { name: 'Add holiday' })).toHaveCount(0);
     await olivia.page.getByRole('link', { name: 'Organization, Leave & holidays' }).click();
-    await expect(sectionLink(olivia.page, 'Leave and holidays')).toHaveAttribute('aria-current', 'page');
+    await expectSection(olivia.page, 'Leave and holidays');
     const holidays = olivia.page.getByRole('region', { name: 'Holidays' });
     await holidays.getByLabel('Date').fill(day);
     await holidays.getByLabel('Name').fill("Founders' day");

@@ -4,7 +4,7 @@ import { expect, test } from './support/fixtures';
 import { apiAs, ensureMember, idOf, iso, passPrejoin } from './support/meetings';
 import { genuine } from './support/content';
 import { PASSWORD } from './support/people';
-import { settingsNav, sectionLink } from './support/settings';
+import { settingsNav, sectionLink, expectSection } from './support/settings';
 
 // TeamUp Drive, stage 1: quotas and usage, and removing a file you sent
 // (.scratch/drive/spec.md section 1, criteria Q-26 to Q-33 and Q-45 to Q-47).
@@ -135,7 +135,7 @@ test.describe('Drive stage 1: storage', () => {
 
     const { page } = await as(QUINN);
     await page.goto('/settings?tab=storage');
-    await expect(sectionLink(page, 'Storage')).toHaveAttribute('aria-current', 'page');
+    await expectSection(page, 'Storage');
     const card = storageCard(page);
     await expect(card.getByText('Storage', { exact: true }).first()).toBeVisible();
     await expect(card.getByTestId('storage-usage')).toHaveText(`${formatBytes(usage.usedBytes)} of 5 GB used`);

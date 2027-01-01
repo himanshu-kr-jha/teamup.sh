@@ -3,7 +3,7 @@ import { expect, test, followWorkAddresses } from './support/fixtures';
 import { clearMail, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink } from './support/settings';
+import { expectSection } from './support/settings';
 
 // TeamUp Mail, stage 10, slice 10f: the administrator's export (.scratch/mail/spec.md section 10,
 // "Export", and criterion IE-30). A holder of mail.access exports Quentin's mailbox with a reason,
@@ -102,7 +102,7 @@ test.describe('TeamUp Mail stage 10f: export mailboxes', () => {
     // A member with only mail.manage does not see the card, and the server refuses the request too.
     const manu = await as(MANU);
     await manu.page.goto('/organization?tab=mail');
-    await expect(sectionLink(manu.page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
+    await expectSection(manu.page, 'Mail for everyone');
     await expect(exportCard(manu.page)).toHaveCount(0);
     const manuApi = await apiAs(MANU);
     try {

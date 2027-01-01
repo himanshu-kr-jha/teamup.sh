@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { expect } from './fixtures';
 
 /**
  * The grouped list on the left of Settings and Organization (on a phone, the
@@ -23,4 +24,13 @@ export async function memberAction(page: Page, name: string, action: string) {
   await menu.scrollIntoViewIfNeeded();
   await menu.click();
   await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+/**
+ * The open section is this one: its title is the page heading, and, where the
+ * list is on screen beside it (not on a phone), its link is the current page.
+ */
+export async function expectSection(page: Page, name: string) {
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+  if (await settingsNav(page).isVisible()) await expect(sectionLink(page, name)).toHaveAttribute('aria-current', 'page');
 }

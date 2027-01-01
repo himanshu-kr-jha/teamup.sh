@@ -4,7 +4,7 @@ import { expect, test } from './support/fixtures';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink } from './support/settings';
+import { sectionLink, expectSection } from './support/settings';
 
 // TeamUp Mail, stage 1: mail domains, their DNS checks, sending and noreply@
 // (.scratch/mail/spec.md section 1, criteria MD-20 to MD-25). Written before
@@ -41,7 +41,7 @@ const check = (page: Page, record: string) => domainCard(page).locator(`[data-te
 
 async function openMail(page: Page) {
   await page.goto('/organization?tab=mail');
-  await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
+  await expectSection(page, 'Mail for everyone');
 }
 
 interface Domain {

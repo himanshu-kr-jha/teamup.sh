@@ -5,7 +5,7 @@ import { layoutProblems } from './support/layout';
 import { clearMail, deliver, mailAdmin, mailboxesReady, ours, provenDomain, turnMailboxesOff, turnMailboxesOn } from './support/mail';
 import { apiAs, ensureMember, sql } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink, memberAction } from './support/settings';
+import { memberAction, expectSection } from './support/settings';
 
 // TeamUp Mail, stage 8: audited access and leavers (.scratch/mail/spec.md section 8,
 // criteria ML-11 and ML-12). The test ids, labels and words are in
@@ -65,7 +65,7 @@ async function openMail(page: Page) {
 
 async function openOrganizationMail(page: Page) {
   await page.goto('/organization?tab=mail');
-  await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
+  await expectSection(page, 'Mail for everyone');
   await expect(readCard(page)).toBeVisible();
 }
 

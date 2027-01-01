@@ -5,7 +5,7 @@ import { layoutProblems } from './support/layout';
 import { MAIL_HOST, ours, provenDomain, turnMailboxesOff } from './support/mail';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
-import { sectionLink } from './support/settings';
+import { sectionLink, expectSection } from './support/settings';
 
 // TeamUp Mail, stage 2: mailboxes, addresses and mail apps (.scratch/mail/spec.md
 // section 2, criteria MB-17 to MB-21). The test ids, labels and words are in
@@ -33,12 +33,12 @@ const mailboxRow = (page: Page, userId: string) => page.locator(`[data-testid="m
 
 async function openMail(page: Page) {
   await page.goto('/organization?tab=mail');
-  await expect(sectionLink(page, 'Mail for everyone')).toHaveAttribute('aria-current', 'page');
+  await expectSection(page, 'Mail for everyone');
 }
 
 async function openSettingsMail(page: Page) {
   await page.goto('/settings?tab=mail');
-  await expect(sectionLink(page, 'Mail')).toHaveAttribute('aria-current', 'page');
+  await expectSection(page, 'Mail');
   await expect(page.getByTestId('mail-card')).toBeVisible();
 }
 
