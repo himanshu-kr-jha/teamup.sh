@@ -550,7 +550,9 @@ export function MessageBubble({
             <span
               className={cn(
                 'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-caption text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
-                isOwn ? 'right-full mr-2 coarse:mr-10' : 'left-full ml-2 max-sm:hidden',
+                // On a touch screen the tools sit in this box, before your bubble,
+                // so the time goes left of them with no extra room of its own.
+                isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
                 (message.pending || (isOwn && !deleted)) && 'opacity-100'
               )}
             >
