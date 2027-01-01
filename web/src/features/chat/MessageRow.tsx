@@ -15,6 +15,7 @@ import {
 } from '@teamup/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
+import { SkeletonRows } from '@teamup/ui/skeleton';
 import { useToast, useToastStore } from '@teamup/ui/use-toast';
 import { channelsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -541,6 +542,16 @@ export function MessageBubble({
             data-state={message.pending ? 'sending' : 'sent'}
           >
             {body}
+            {/* Their time, inside the bubble on a phone: beside it there is no room
+                and no pointer to bring it up with. Yours is always beside it. */}
+            {!isOwn && !cardShown && !message.pending && (
+              <time
+                dateTime={message.createdAt}
+                className="mt-0.5 block text-right text-tiny text-muted-foreground sm:hidden"
+              >
+                {time}
+              </time>
+            )}
           </div>
 
           {tools}
@@ -552,7 +563,7 @@ export function MessageBubble({
                 'pointer-events-none absolute bottom-0 flex items-center gap-1 whitespace-nowrap text-caption text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
                 // On a touch screen the tools sit in this box, before your bubble,
                 // so the time goes left of them with no extra room of its own.
-                isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden',
+                isOwn ? 'right-full mr-2' : 'left-full ml-2 max-sm:hidden coarse:opacity-100',
                 (message.pending || (isOwn && !deleted)) && 'opacity-100'
               )}
             >
@@ -802,7 +813,12 @@ function MessageTools({
   from: string | false;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const tools = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button[data-tool]') ?? []);
+  // Only the tools in sight: on a touch screen all but the last are hidden, and
+  // Tab resting on a hidden one would leave the toolbar with no stop at all.
+  const tools = () =>
+    Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button[data-tool]') ?? []).filter(
+      (t) => getComputedStyle(t).display !== 'none'
+    );
 
   // One tool takes Tab at a time: the one last used, else the first.
   useLayoutEffect(() => {
@@ -1031,15 +1047,15 @@ function ReadByDialog({ messageId, onClose }: { messageId: string | null; onClos
             Everybody in this conversation who has read as far as this message.
           </DialogDescription>
         </DialogHeader>
-        {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+        {isLoading && <SkeletonRows rows={3} label="Loading who has read it" className="px-0" />}
         {!isLoading && reads.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nobody has read it yet.</p>
+          <p className="text-small text-muted-foreground">Nobody has read it yet.</p>
         )}
         <ul className="max-h-64 space-y-1 overflow-y-auto">
           {reads.map((r: any) => (
-            <li key={r.userId} className="flex items-center justify-between gap-3 text-sm">
+            <li key={r.userId} className="flex items-center justify-between gap-3 text-small">
               <span className="truncate">{r.name}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">
+              <span className="shrink-0 text-caption text-muted-foreground">
                 {formatRelativeTime(r.readAt)}
               </span>
             </li>

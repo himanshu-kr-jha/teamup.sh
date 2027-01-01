@@ -176,6 +176,19 @@ describe('a direct message', () => {
     expect(theirs.host.querySelector('[data-testid="message"]')?.className).toContain('bg-muted');
   });
 
+  it("shows their time inside the bubble, so a phone that cannot point still sees when it came", async () => {
+    const { host } = await row({ layout: 'bubble' });
+    const inBubble = host.querySelector('[data-testid="message"] time');
+    expect(inBubble?.getAttribute('datetime')).toBeTruthy();
+  });
+
+  it('on a touch screen keeps the time beside their bubble in sight rather than on hover', async () => {
+    const { host } = await row({ layout: 'bubble' });
+    const beside = Array.from(host.querySelectorAll('time')).find((t) => !t.closest('[data-testid="message"]'))!;
+    const box = beside.closest('span.absolute')!;
+    expect(box.className).toContain('coarse:opacity-100');
+  });
+
   it('has the same toolbar as a channel message', async () => {
     const { host } = await row({ layout: 'bubble' });
     expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'Message actions']);
@@ -220,6 +233,19 @@ describe('on a phone', () => {
     const labels = Array.from(document.querySelectorAll('[role="dialog"] button')).map((b) => b.textContent?.trim());
     expect(labels).toContain('Edit');
     expect(labels).toContain('Delete for everyone');
+  });
+
+  it('gives Tab to the actions button when the other tools are hidden on a touch screen', async () => {
+    const style = document.createElement('style');
+    style.textContent = '.coarse\\:hidden { display: none; }';
+    document.head.appendChild(style);
+    try {
+      const { host } = await row({ layout: 'channel' });
+      const actions = host.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]')!;
+      expect(actions.tabIndex).toBe(0);
+    } finally {
+      style.remove();
+    }
   });
 
   it('keeps the actions button in sight, as a phone cannot hover', async () => {
