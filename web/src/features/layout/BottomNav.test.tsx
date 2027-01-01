@@ -26,13 +26,6 @@ vi.mock('@/features/presence/usePresence', () => ({ usePresence: () => ({ person
 vi.mock('@/features/presence/AvailabilityPicker', () => ({ AvailabilityPicker: () => <div role="dialog" aria-label="Your availability" /> }));
 vi.mock('@/features/leave/LeavePage', () => ({ useLeaveRequestCount: () => ({ data: { approver: false, pending: 0 } }) }));
 vi.mock('@/shared/components/UserAvatar', () => ({ UserAvatar: () => null }));
-vi.mock('@/features/notifications/NotificationBell', () => ({
-  NotificationBell: ({ variant }: { variant?: string }) => (
-    <button type="button" data-variant={variant}>
-      Activity
-    </button>
-  ),
-}));
 
 import { BottomNav } from './BottomNav';
 import { useShortcutPanels } from '@/shared/shortcuts/ShortcutsProvider';
@@ -83,7 +76,19 @@ describe('the tabs', () => {
     state.hasMailbox = false;
     await render();
     expect(tabNames()).toEqual(['Activity', 'Chat', 'Meetings', 'Tasks', 'More']);
-    expect(tab('Activity').getAttribute('data-variant')).toBe('tab');
+    expect(tab('Activity').getAttribute('href')).toBe('/activity');
+  });
+
+  it('take Activity to its page, current there, with a red number', async () => {
+    state.hasMailbox = false;
+    state.counts = { chats: 0, tasks: 0, mail: 0, activity: 3 };
+    await render('/activity');
+    const activity = bar().querySelector<HTMLAnchorElement>('a[href="/activity"]')!;
+    expect(activity.getAttribute('aria-current')).toBe('page');
+    const badge = activity.querySelector('[data-testid="activity-unread-badge"]')!;
+    expect(badge.textContent).toBe('3');
+    expect(badge.className).toContain('bg-destructive');
+    expect(activity.textContent).toContain('3 unread notifications');
   });
 
   it('take Meetings to the calendar and mark it current on a call', async () => {

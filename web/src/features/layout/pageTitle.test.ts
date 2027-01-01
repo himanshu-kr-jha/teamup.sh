@@ -3,6 +3,7 @@ import { pageTitle } from './pageTitle';
 
 describe('the title of each page', () => {
   const cases: [string, string][] = [
+    ['/activity', 'Activity - TeamUp'],
     ['/chat', 'Chat - TeamUp'],
     ['/mail', 'Mail - TeamUp'],
     ['/mail/b1/INBOX/t1', 'Mail - TeamUp'],

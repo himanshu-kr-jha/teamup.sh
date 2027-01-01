@@ -378,16 +378,6 @@
       "count": 6
     }
   },
-  "src/features/notifications/NotificationBell.tsx": {
-    "teamup/no-raw-button": {
-      "count": 3
-    }
-  },
-  "src/features/notifications/TaskNewsMark.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 10
-    }
-  },
   "src/features/presence/AvailabilityPicker.tsx": {
     "teamup/no-raw-button": {
       "count": 1

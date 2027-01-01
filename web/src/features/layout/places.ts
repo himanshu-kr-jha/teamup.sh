@@ -13,13 +13,13 @@ export type PlaceId = 'activity' | 'chat' | 'mail' | 'meetings' | 'tasks' | 'dri
 export interface Place {
   id: PlaceId;
   label: string;
-  /** Where its link goes; null for Activity, which opens the notifications in place for now. */
+  /** Where its link goes; null for More, which opens a sheet. */
   path: string | null;
   /** The addresses that make it the current place. */
   prefixes: string[];
 }
 
-const ACTIVITY: Place = { id: 'activity', label: 'Activity', path: null, prefixes: [] };
+const ACTIVITY: Place = { id: 'activity', label: 'Activity', path: '/activity', prefixes: ['/activity'] };
 const CHAT: Place = { id: 'chat', label: 'Chat', path: '/chat', prefixes: ['/chat'] };
 const MAIL: Place = { id: 'mail', label: 'Mail', path: '/mail', prefixes: ['/mail'] };
 // The Meetings page joins these three; until it is built the calendar stands in.

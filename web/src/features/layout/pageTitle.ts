@@ -6,6 +6,7 @@
 
 /** Most specific first: the first pattern that matches names the page. */
 const PAGES: [RegExp, string][] = [
+  [/^\/activity$/, 'Activity'],
   [/^\/chat(\/|$)/, 'Chat'],
   [/^\/mail(\/|$)/, 'Mail'],
   [/^\/calendar$/, 'Calendar'],
