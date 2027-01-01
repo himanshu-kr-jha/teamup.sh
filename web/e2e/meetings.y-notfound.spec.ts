@@ -25,8 +25,8 @@ test('an unknown address says so inside the app, with a way home, also on a phon
   await page.goto('/no/such/page-anywhere-in-teamup');
   await expect(page.getByRole('heading', { name: 'Page not found', level: 1 })).toBeVisible();
   await expect(page.getByText('/no/such/page-anywhere-in-teamup')).toBeVisible();
-  // The app's own frame is there: the header and the sections along the bottom.
-  await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible();
+  // The app's own frame is there: the bar across the top and the tabs along the bottom.
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Home' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Sections', exact: true })).toBeVisible();
   expect((await layoutProblems(page, { phone: true })).problems).toEqual([]);
 

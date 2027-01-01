@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Bot, Hash, LoaderCircle, Megaphone, Paperclip, Search, SquareCheckBig, TriangleExclamationPoint, X } from 'lucide-react';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
+import { Kbd } from '@teamup/ui/kbd';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { channelsApi, messagesApi, orgApi, type SearchHit } from '@/shared/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -75,7 +76,8 @@ function Row({ picture, title, detail, end }: { picture: ReactNode; title: React
  * they show as you type; messages, files and tasks are asked of the server
  * once typing pauses.
  */
-export function SearchBox() {
+export function SearchBox({ variant = 'bar' }: { variant?: 'bar' | 'sidebar' } = {}) {
+  const inSidebar = variant === 'sidebar';
   const navigate = useNavigate();
   const { user } = useAuth();
   const openChat = useOpenChat();
@@ -359,6 +361,7 @@ export function SearchBox() {
 
   return (
     <>
+    {!inSidebar && (
     <Button
       variant="ghost"
       size="icon"
@@ -371,10 +374,13 @@ export function SearchBox() {
     >
       <Search className="h-5 w-5" />
     </Button>
+    )}
     <div
       ref={containerRef}
       className={cn(
-        expanded
+        inSidebar
+          ? 'relative w-full min-w-0'
+          : expanded
           ? 'fixed inset-x-0 top-[env(safe-area-inset-top)] z-[60] flex h-16 items-center gap-2 border-b border-border bg-background px-3 md:relative md:inset-auto md:h-auto md:w-96 md:min-w-0 md:shrink md:border-0 md:p-0'
           : 'relative hidden min-w-0 shrink md:block md:w-96'
       )}
@@ -397,11 +403,31 @@ export function SearchBox() {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        placeholder="Search people, groups, messages…"
+        placeholder={inSidebar ? 'Search or jump to' : 'Search people, groups, messages…'}
         aria-label={SEARCH_LABEL}
         {...shortcutHint('search', SEARCH_LABEL)}
-        className="pl-10"
+        className={cn('pl-10', inSidebar && 'h-9 bg-background pr-9 text-small [&::-webkit-search-cancel-button]:hidden')}
       />
+      {inSidebar && !searching && !term && (
+        <Kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" aria-hidden="true">
+          /
+        </Kbd>
+      )}
+      {/* TeamUp's own clear in place of the browser's blue cross. */}
+      {inSidebar && !searching && term && (
+        <IconButton
+          label="Clear search"
+          variant="ghost"
+          size="sm"
+          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground"
+          onClick={() => {
+            setTerm('');
+            inputRef.current?.focus();
+          }}
+        >
+          <X aria-hidden="true" />
+        </IconButton>
+      )}
       {searching && <LoaderCircle className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
       </div>
       {expanded && (
@@ -416,7 +442,11 @@ export function SearchBox() {
           id={LISTBOX_ID}
           role="listbox"
           aria-label="Search results"
-          className="absolute left-0 right-0 top-full z-50 mx-2 mt-1 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover text-popover-foreground shadow-lg md:mx-0 md:max-h-[min(36rem,calc(100dvh-6rem))]"
+          className={cn(
+            'absolute left-0 top-full z-50 mt-1 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover text-popover-foreground shadow-lg md:max-h-[min(36rem,calc(100dvh-6rem))]',
+            // From the sidebar the results open wider than it, over the page.
+            inSidebar ? 'w-[min(28rem,calc(100vw-2rem))]' : 'right-0 mx-2 md:mx-0'
+          )}
         >
           {SECTIONS.map((s) => {
             const rows = results.filter((r) => r.section === s);

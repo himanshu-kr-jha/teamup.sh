@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { Api } from './support/api';
 import { expect, test } from './support/fixtures';
+import { activity } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { ensureMember } from './support/meetings';
 import { OWNER, PASSWORD, type Person } from './support/people';
@@ -271,7 +272,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       // Mo is told, and the notification opens the folder.
       const m = await as(mo.person);
       await m.page.goto('/chat');
-      await m.page.getByRole('button', { name: /^Notifications/ }).click();
+      await activity(m.page).click();
       const note = m.page.getByText(words(`${asha.name}'s files are now in your Drive, in the folder ${asha.name}.`));
       await expect(note).toBeVisible();
       await shot(m.page, 'notification-desktop-light');

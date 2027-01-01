@@ -3,6 +3,7 @@ import { request, type JSHandle, type Locator, type Page } from '@playwright/tes
 import { Api, BASE_URL } from './support/api';
 import { genuine } from './support/content';
 import { expect, test, type Session } from './support/fixtures';
+import { accountEntry } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember, iso } from './support/meetings';
 import { PASSWORD, type Person } from './support/people';
@@ -180,7 +181,7 @@ function deletesOnLabel(deletesOn: string): string {
 }
 
 test.describe('Drive stage 2: My files', () => {
-  test('MF-26: Drive is in the sidebar after Tasks, and in the phone tabs between Tasks and Settings, all six labels whole at 360 pixels', async ({ as }) => {
+  test('MF-26: Drive is in the sidebar after Tasks, and under More on a phone, whose five tabs keep their words whole at 360 pixels', async ({ as }) => {
     const { person } = await newPerson('Nav');
     const { page } = await as(person);
     await page.goto('/chat');
@@ -199,8 +200,7 @@ test.describe('Drive stage 2: My files', () => {
     const phone = await as(person, { phone: 'android', width: 360, height: 800 });
     await phone.page.goto('/chat');
     const bar = phone.page.getByRole('navigation', { name: 'Sections', exact: true });
-    await expect(bar.getByRole('link', { name: 'Drive' })).toBeVisible();
-    const tabs = await bar.getByRole('link').evaluateAll((links) =>
+    const tabs = await bar.locator('a, button').evaluateAll((links) =>
       links.map((a) => {
         const box = a.getBoundingClientRect();
         // The tab's own words: the child that holds neither the icon (with its
@@ -221,8 +221,9 @@ test.describe('Drive stage 2: My files', () => {
       })
     );
     const inOrder = [...tabs].sort((a, b) => a.left - b.left);
-    expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/calls', '/calendar', '/tasks', '/drive', '/settings']);
-    expect(inOrder.map((t) => t.text)).toEqual(['Chat', 'Calls', 'Calendar', 'Tasks', 'Drive', 'Settings']);
+    // Round one's new look: somebody without a mailbox has Activity as a tab, and More holds Drive.
+    expect(inOrder.map((t) => t.href)).toEqual([null, '/chat', '/calendar', '/tasks', null]);
+    expect(inOrder.map((t) => t.text)).toEqual(['Activity', 'Chat', 'Meetings', 'Tasks', 'More']);
     for (const [i, t] of inOrder.entries()) {
       expect(t.clipped, `${t.text} is cut off`).toBe(false);
       // The words sit inside their own tab, and the tabs inside the screen.
@@ -234,7 +235,7 @@ test.describe('Drive stage 2: My files', () => {
     expect(inOrder[inOrder.length - 1].right).toBeLessThanOrEqual(360);
     expect(await scrollsSideways(phone.page)).toBe(false);
     await shot(phone.page, 'tabs-phone-360');
-    await bar.getByRole('link', { name: 'Drive' }).click();
+    await (await accountEntry(phone.page, 'Drive')).click();
     await expect(phone.page).toHaveURL(/\/drive$/);
   });
 

@@ -59,7 +59,7 @@ test.describe('presence follows the people a page shows', () => {
     const heard = frames.about(idOf('pat')).length;
     const second = await pat.context.newPage();
     await second.goto('/chat');
-    await expect(second.getByRole('button', { name: 'Set your availability' })).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Your account' })).toBeVisible();
     await owner.page.waitForTimeout(3_000);
     expect(frames.about(idOf('pat')).length, "Pat's second tab was announced").toBe(heard);
     await second.close();

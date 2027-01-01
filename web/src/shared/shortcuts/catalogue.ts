@@ -11,6 +11,8 @@ export type ShortcutId =
   | 'help'
   | 'search'
   | 'close'
+  | 'view.sidebar'
+  | 'view.focus'
   | 'go.chat'
   | 'go.mail'
   | 'go.tasks'
@@ -75,6 +77,8 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { id: 'help', section: 'Anywhere', label: 'Show keyboard shortcuts', keys: ['?', 'mod+/'] },
   { id: 'search', section: 'Anywhere', label: 'Search on this page', keys: ['/'] },
   { id: 'close', section: 'Anywhere', label: 'Close a dialog, menu or panel', keys: ['escape'] },
+  { id: 'view.sidebar', section: 'Anywhere', label: 'Collapse or open the sidebar', keys: ['mod+\\'] },
+  { id: 'view.focus', section: 'Anywhere', label: 'Focus view: hide the sidebar, or bring it back', keys: ['mod+.'] },
 
   { id: 'go.chat', section: 'Go to', label: 'Chat', keys: ['g c'] },
   { id: 'go.mail', section: 'Go to', label: 'Mail', keys: ['g e'] },

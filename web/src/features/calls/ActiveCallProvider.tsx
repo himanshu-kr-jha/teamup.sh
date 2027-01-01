@@ -66,7 +66,7 @@ import { useChime } from '@/shared/hooks/useChime';
 import { playSound, preloadSounds } from '@/shared/sounds';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
 import { useToast } from '@teamup/ui/use-toast';
-import { useUIStore } from '@/shared/store';
+import { frameLeft, useUIStore } from '@/shared/store';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { cn } from '@/shared/utils/cn';
 import { CameraBackground } from './BackgroundPicker';
@@ -774,7 +774,7 @@ function CallFrame({
     if (!alone) setSomebodyCame(true);
   }, [alone]);
   const reachNow = somebodyCame ? null : reachable;
-  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
+  const pageLeft = useUIStore((s) => frameLeft(s));
   useJoinAnnouncements();
   const rings = useAddedRings(callId);
   const connection = useConnectionState(room);
@@ -817,14 +817,13 @@ function CallFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
   // The browser tab says which call it is, as a phone's call screen does.
+  // The frame keeps the tab's title (useDocumentTitle); the call takes its place while it is open.
+  const setTabTitle = useUIStore((s) => s.setTabTitle);
   useEffect(() => {
     if (!shownTitle) return;
-    const before = document.title;
-    document.title = callTabTitle(shownTitle);
-    return () => {
-      document.title = before;
-    };
-  }, [shownTitle]);
+    setTabTitle(callTabTitle(shownTitle));
+    return () => setTabTitle(null);
+  }, [shownTitle, setTabTitle]);
   // The call floating over other tabs and apps, in a window of its own (CallPopout).
   const { supported: canPopOut, popped, popOut, bringBack } = useCallPopout(shownTitle);
   // The phone app keeps a call going while it is out of sight (BackgroundCall).
@@ -1180,7 +1179,7 @@ function CallFrame({
             popped.document.body
           )}
           {expanded ? (
-            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', sidebarOpen ? 'lg:left-64' : 'lg:left-16')}>
+            <div className={cn('fixed inset-0 z-50 bg-background text-foreground', pageLeft)}>
               <PoppedOutNote expanded onBringBack={bringBack} />
             </div>
           ) : (
@@ -1195,7 +1194,7 @@ function CallFrame({
         className={cn(
           'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
           expanded
-            ? cn('fixed inset-0', sidebarOpen ? 'lg:left-64' : 'lg:left-16')
+            ? cn('fixed inset-0', pageLeft)
             : // touch-none: a finger on it moves the window rather than scrolling the page.
               'fixed touch-none select-none rounded-xl border border-border'
         )}

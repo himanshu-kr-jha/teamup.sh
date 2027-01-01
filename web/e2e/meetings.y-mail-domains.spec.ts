@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { Api } from './support/api';
 import { expect, test } from './support/fixtures';
+import { openAccount } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, ensureMember } from './support/meetings';
 import { PASSWORD } from './support/people';
@@ -128,7 +129,10 @@ test.describe('TeamUp Mail stage 1: domains and DNS checks', () => {
     const sam = await as(SAM);
     await sam.page.goto('/organization?tab=mail');
     await expect(sam.page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-    await expect(sam.page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organization' })).toHaveCount(0);
+    await openAccount(sam.page);
+    await expect(sam.page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+    await expect(sam.page.getByRole('menuitem', { name: 'Organization' })).toHaveCount(0);
+    await sam.page.keyboard.press('Escape');
     await expect(sectionLink(sam.page, 'Mail for everyone')).toHaveCount(0);
     const samApi = await apiAs(SAM);
     expect(await samApi.status('get', '/mail/admin/settings')).toBe(403);

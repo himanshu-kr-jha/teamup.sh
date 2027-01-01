@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { accountEntry, activity, openAccount } from './support/frame';
 import { apiAs, idOf, sql } from './support/meetings';
 import { PEOPLE } from './support/people';
 
@@ -109,11 +110,10 @@ test.describe('leave approvals', () => {
     // 3. Max is told, finds it under Leave requests from his profile menu, and approves it.
     const max = await as('max');
     await max.page.goto('/chat');
-    await max.page.getByRole('button', { name: /^Notifications/ }).click();
+    await activity(max.page).click();
     await expect(max.page.getByText(`${NAME('sam')} asked for leave`)).toBeVisible();
     await max.page.keyboard.press('Escape');
-    await max.page.getByRole('button', { name: 'User menu' }).click();
-    await max.page.getByRole('menuitem', { name: /^Leave requests/ }).click();
+    await (await accountEntry(max.page, /^Leave requests/)).click();
     await expect(max.page).toHaveURL(/\/leave\/requests$/);
     const waiting = max.page.getByRole('region', { name: 'Waiting' });
     const request = waiting.getByRole('listitem').filter({ hasText: 'Family visit' });
@@ -178,7 +178,7 @@ test.describe('leave approvals', () => {
     await session.page.getByRole('dialog').getByRole('button', { name: 'Withdraw' }).click();
     await expect(session.page.getByText('No leave coming up.')).toBeVisible();
 
-    await session.page.getByRole('button', { name: 'User menu' }).click();
+    await openAccount(session.page);
     await expect(session.page.getByRole('menuitem', { name: 'Leave', exact: true })).toBeVisible();
     await expect(session.page.getByRole('menuitem', { name: /^Leave requests/ })).toHaveCount(0);
     expect(await sam.status('post', `/leave/${asked.id}/approve`, {})).toBe(404);

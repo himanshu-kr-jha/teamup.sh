@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { activity } from './support/frame';
 import type { Api } from './support/api';
 import {
   botMessages,
@@ -183,7 +184,7 @@ test.describe('feeds', () => {
     // The bell shows them, and opening one goes to the channel.
     const p = await as('pat');
     await p.page.goto('/tasks');
-    await p.page.getByRole('button', { name: /^Notifications/ }).click();
+    await activity(p.page).click();
     const rollbackTitle = `#${devteamName}: billing-api: Rolled back to 1.4.2`;
     await expect(p.page.getByText(rollbackTitle)).toBeVisible();
     await expect(p.page.getByText(`#${devteamName}: billing-api: Deploy failed 1.4.3`)).toBeVisible();

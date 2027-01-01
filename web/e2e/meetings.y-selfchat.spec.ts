@@ -15,7 +15,8 @@ import { PASSWORD, type Person } from './support/people';
 const SHOTS = 'test-results/selfchat';
 
 /** The box in the top bar, on a laptop. */
-const box = (page: Page) => page.locator('header input[type="search"]');
+// The frame's search: in the sidebar on a computer, across the top on a phone.
+const box = (page: Page) => page.locator(':is(header, aside[aria-label="Main navigation"]) input[type="search"]');
 const people = (page: Page) => page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'People' });
 const driveRow = (page: Page, name: string) => page.locator(`[data-testid="drive-row"][data-name="${name}"]`);
 /** Nothing on the page is wider than the screen. */

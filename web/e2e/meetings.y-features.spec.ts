@@ -150,8 +150,9 @@ test.describe('unread chats', () => {
         expect
           .poll(async () => {
             const { count } = await unread();
-            const shown = (await badge.isVisible()) ? await badge.textContent() : '0';
-            return `badge ${shown}, server ${count > 9 ? '9+' : count}`;
+            // Chat wears a dot in the new look; the number it stands for is kept on it.
+            const shown = (await badge.count()) > 0 ? await badge.getAttribute('data-count') : '0';
+            return `badge ${shown}, server ${count}`;
           }, { message: 'the badge counts what the server says is unread' })
           .toMatch(/^badge (\S+), server \1$/);
 

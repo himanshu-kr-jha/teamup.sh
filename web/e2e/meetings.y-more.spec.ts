@@ -357,7 +357,7 @@ test.describe('profile pictures', () => {
     await sam.page.goto('/settings?tab=profile');
     await sam.page.getByLabel('Profile picture file').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: await landscapePng(sam.page) });
     await expect(sam.page.getByText('Your picture has been updated.').first()).toBeVisible();
-    const header = sam.page.getByRole('button', { name: 'User menu' }).getByRole('img');
+    const header = sam.page.getByRole('button', { name: 'Your account' }).getByRole('img', { name: /picture/ });
     await expect(header).toBeVisible();
     const size = await header.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]);
     expect(size).toEqual([256, 256]);
@@ -375,7 +375,7 @@ test.describe('profile pictures', () => {
     // And back to initials.
     await sam.page.getByRole('button', { name: 'Remove' }).click();
     await expect(sam.page.getByText('Your picture has been removed.').first()).toBeVisible();
-    await expect(sam.page.getByRole('button', { name: 'User menu' }).getByRole('img')).toHaveCount(0);
+    await expect(sam.page.getByRole('button', { name: 'Your account' }).getByRole('img', { name: /picture/ })).toHaveCount(0);
   });
 });
 

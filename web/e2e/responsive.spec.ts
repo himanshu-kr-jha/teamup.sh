@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { readState, type PersonKey } from './support/people';
 import { expect, test, type Session } from './support/fixtures';
+import { accountEntry, activity, openAccount, openAvailability } from './support/frame';
 import { layoutProblems } from './support/layout';
 import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall } from './support/meetings';
 
@@ -231,14 +232,14 @@ const SCREENS: Screen[] = [
     close: escape,
   },
 
-  // The header's menus.
+  // The frame's menus: the account menu on a computer, More on a phone.
   {
     name: 'user-menu',
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await p.getByRole('button', { name: 'User menu' }).click();
-      await expect(p.getByRole('menu')).toBeVisible();
+      const where = await openAccount(p);
+      await expect(where === 'menu' ? p.getByRole('menu') : p.getByRole('dialog', { name: 'More' })).toBeVisible();
     },
     close: escape,
   },
@@ -247,7 +248,7 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await p.getByRole('button', { name: /^Notifications/ }).click();
+      await activity(p).click();
       await p.waitForTimeout(300);
     },
     close: escape,
@@ -257,7 +258,7 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await p.getByRole('button', { name: 'Set your availability' }).click();
+      await openAvailability(p);
       await p.waitForTimeout(300);
     },
     close: escape,
@@ -280,8 +281,8 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await p.getByRole('button', { name: 'User menu' }).click();
-      await p.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
+      // From the account menu on a computer, from More on a tablet or a phone.
+      await (await accountEntry(p, /Keyboard shortcuts/)).click();
       await dialog(p);
     },
     close: escape,
