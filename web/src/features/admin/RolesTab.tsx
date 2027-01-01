@@ -5,7 +5,6 @@ import { Button } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
 import { Badge } from '@teamup/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
@@ -15,6 +14,8 @@ import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { EVERY, grants } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { SettingsActions } from '@/features/settings/SettingsShell';
 
 /** Every permission, as the server lists them; the same query everywhere. */
 export function usePermissionCatalog(): PermissionInfo[] {
@@ -74,30 +75,27 @@ export function RolesTab({ canManage }: { canManage: boolean }) {
     }
   };
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading roles…</p>;
+  if (isLoading) return <SkeletonRows rows={4} avatar={false} label="Loading roles" className="px-0" />;
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-          <div>
-            <CardTitle>Roles</CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              What somebody may do beyond their own work. Everybody can chat, join calls they are invited to and run their own tasks.
-            </p>
-          </div>
-          {canManage && (
-            <Button size="sm" onClick={() => setEditing('new')}>
-              <Plus className="mr-1 h-4 w-4" />
-              New role
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-2">
+      {canManage && (
+        <SettingsActions>
+          <Button onClick={() => setEditing('new')}>
+            <Plus aria-hidden="true" />
+            New role
+          </Button>
+        </SettingsActions>
+      )}
+      <div className="space-y-3">
+        <p className="max-w-prose text-small text-muted-foreground">
+          Everybody can chat, join calls they are invited to and run their own tasks. A role adds what somebody may do beyond that.
+        </p>
+        <div className="space-y-2">
           {roles.map((r) => {
             const mine = withinReach(r, user?.permissions);
             return (
-              <div key={r.id} className="flex items-start gap-3 rounded-lg border border-border p-3" data-testid="role">
+              <div key={r.id} className="flex items-start gap-3 rounded-xl border border-border bg-card p-4" data-testid="role">
                 <Shield className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -120,8 +118,8 @@ export function RolesTab({ canManage }: { canManage: boolean }) {
               </div>
             );
           })}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       <RoleEditor
         role={editing}

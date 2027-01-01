@@ -12,6 +12,7 @@ import {
   Download,
   Upload,
   CornerDownRight,
+  UsersRound,
   X,
   Pencil,
   UserCog,
@@ -52,7 +53,6 @@ import { cn } from '@/shared/utils/cn';
 import { Input } from '@teamup/ui/input';
 import { Textarea } from '@teamup/ui/textarea';
 import { Label } from '@teamup/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { Badge } from '@teamup/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import {
@@ -1474,21 +1474,24 @@ function TeamsTab({
     toast.success('Team deleted.');
   };
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading teams…</p>;
+  if (isLoading) return <SkeletonRows rows={4} label="Loading teams" className="px-0" />;
 
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Teams</CardTitle>
-          {canCreate && (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-1 h-4 w-4" />New team
-            </Button>
+      {canCreate && (
+        <SettingsActions>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden="true" />
+            New team
+          </Button>
+        </SettingsActions>
+      )}
+      <div className="space-y-2">
+          {teams.length === 0 && (
+            <EmptyState icon={<UsersRound />} title="No teams yet">
+              {canCreate ? 'Make a team for each group that works together, then add its people.' : 'Nobody has made a team yet.'}
+            </EmptyState>
           )}
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {teams.length === 0 && <p className="text-sm text-muted-foreground">No teams yet.</p>}
           {teams.length > 1 && (
             <div className="pb-2">
               <SearchInput
@@ -1591,8 +1594,7 @@ function TeamsTab({
               )}
             </div>
           ))}
-        </CardContent>
-      </Card>
+      </div>
 
       <FormDialog
         open={!!movingTeam}
