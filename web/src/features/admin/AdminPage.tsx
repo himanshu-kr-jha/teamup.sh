@@ -38,7 +38,7 @@ import { SettingsActions, SettingsShell, useSettingsAccess } from '@/features/se
 import { SkeletonRows } from '@teamup/ui/skeleton';
 import { useMailOn } from '@/features/mail/useMailOn';
 import { EmptyState } from '@teamup/ui/empty-state';
-import { MemberRow } from './MemberRow';
+import { MEMBER_GRID, MemberRow } from './MemberRow';
 import { memberActions, type MemberAbilities, type MemberActionKey } from './memberActions';
 import { findSection, settingsGroups } from '@/features/settings/sections';
 import { Banner } from '@teamup/ui/banner';
@@ -422,11 +422,13 @@ function MembersTab({
           <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-border lg:bg-card">
             <div
               aria-hidden="true"
-              className="hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground lg:grid lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] lg:gap-4"
+              className={cn('hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground lg:grid lg:gap-4', MEMBER_GRID)}
             >
               <span>Name</span>
               <span>Roles</span>
               <span>Team</span>
+              <span>Joined</span>
+              <span>Status</span>
               <span />
             </div>
             <div role="list" aria-label="Members" className="space-y-3 lg:space-y-0 lg:divide-y lg:divide-border">
