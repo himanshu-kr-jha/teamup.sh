@@ -14,7 +14,7 @@ import (
 func TestStandupRatesCountOnlyStandupsThatTakeAttendance(t *testing.T) {
 	w := newScrumWorld(t)
 	code, off := w.standingAttendanceSwitch(t, http.MethodPost, "/api/standing-meetings",
-		`{"name":"Coffee","timeOfDay":"16:00","timeZone":"Asia/Kolkata","weekdays":[0,1,2,3,4,5,6],"takeAttendance":false}`)
+		`{"name":"Coffee","timeOfDay":"16:00","timeZone":"Asia/Kolkata","weekdays":[1,2,3,4,5],"takeAttendance":false}`)
 	if code != http.StatusCreated {
 		t.Fatalf("create a meeting without attendance: %d", code)
 	}
