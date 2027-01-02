@@ -124,7 +124,7 @@ test.describe('Send later', () => {
     await openInbox(page);
     await page.getByTestId('phone-folders').click();
     await page.getByRole('link', { name: 'Scheduled', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Scheduled' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Scheduled', exact: true })).toBeVisible();
     await expect(page.getByText('Nothing scheduled')).toBeVisible();
     await shot(page, 'phone-empty');
   });

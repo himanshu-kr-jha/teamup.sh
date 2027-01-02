@@ -9,6 +9,8 @@ const stamp = String(Date.now()).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
 const word = `okapi${stamp}`;
 const blockedWord = `tapir${stamp}`;
 const made: string[] = [];
+// Tasks a test makes for itself, cleaned up with the rest.
+const extra: string[] = [];
 
 test.beforeAll(async () => {
   const owner = await apiAs('owner');
@@ -20,7 +22,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   const owner = await apiAs('owner');
-  for (const id of made) await owner.del(`/tasks/${id}`).catch(() => {});
+  for (const id of [...made, ...extra]) await owner.del(`/tasks/${id}`).catch(() => {});
   await owner.dispose();
 });
 
@@ -66,7 +68,7 @@ test('deleted tasks come back with Undo, with their comments', async ({ as }) =>
   const owner = await apiAs('owner');
   const title = `${word} undo`;
   const id = (await owner.post('/tasks', { title, status: 'todo' })).id as string;
-  made.push(id);
+  extra.push(id);
   await owner.post(`/tasks/${id}/comments`, { content: 'kept through undo' });
   const { page } = await as('owner', { width: 1280, height: 800 });
   await openTasks(page, '?view=all');
