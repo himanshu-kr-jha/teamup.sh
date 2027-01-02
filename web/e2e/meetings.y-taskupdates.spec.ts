@@ -51,13 +51,16 @@ function toolbarProblems(page: Page): Promise<string[]> {
         if (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1) problems.push(`${name(b)} has its text cut off`);
       }
     });
+    // A phone keeps the box folded behind its header's search button until tapped.
     const search = row.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
-    const style = getComputedStyle(search);
-    const room = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    if (room < 64) problems.push(`the search box has only ${room}px to type in`);
-    if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
+    if (search.getClientRects().length > 0) {
+      const style = getComputedStyle(search);
+      const room = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      if (room < 64) problems.push(`the search box has only ${room}px to type in`);
+      if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
+    }
     // The views: the strip starts on a whole tab, not a piece of one ("verdue").
     // Its own couple of pixels of padding scroll with it, so a tab may end inside those.
     const strip = document.querySelector('[role="tablist"][aria-label="Views"]')!;
