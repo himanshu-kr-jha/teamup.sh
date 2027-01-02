@@ -113,6 +113,14 @@ describe('the left column', () => {
     expect(aside.textContent).toContain('Focus time');
     expect(aside.textContent).toContain('Times in');
   });
+
+  it('keeps the date range the only heading under Meetings, the key a labelled list', async () => {
+    await render();
+    const aside = host!.querySelector('aside[aria-label="Calendar options"]')!;
+    expect(aside.querySelector('h1, h2, h3, h4')).toBeNull();
+    expect(aside.querySelector('section[aria-labelledby="calendar-key"]')).not.toBeNull();
+    expect(Array.from(host!.querySelectorAll('h2')).map((h) => h.textContent)).toEqual(['Dec 28, 2026 - Jan 3, 2027']);
+  });
 });
 
 describe('on a phone', () => {

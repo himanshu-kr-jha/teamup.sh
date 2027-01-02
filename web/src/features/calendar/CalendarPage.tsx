@@ -248,9 +248,10 @@ export function CalendarPage() {
           </div>
         )}
         <section aria-labelledby="calendar-key">
-          <h3 id="calendar-key" className="mb-2 text-caption font-semibold text-muted-foreground">
+          {/* A label for the list, not a heading: the date range is the heading under Meetings. */}
+          <p id="calendar-key" className="mb-2 text-caption font-semibold text-muted-foreground">
             Key
-          </h3>
+          </p>
           <Legend />
         </section>
         <p className="mt-auto text-caption text-muted-foreground">Times in {zoneLabel(timeZone)}</p>
