@@ -289,12 +289,14 @@ export function PeoplePanel({ chatUnread, onChat }: { chatUnread: number; onChat
 function WaitingRow({ prompt }: { prompt: KnockPrompt }) {
   const setPrompts = useKnockPrompts((s) => s.set);
   const { answering, answer } = useAnswerKnock(prompt, () => setPrompts((all) => removePrompt(all, prompt.requestId)));
+  // Who they are at the company under their name, as the board has a guest's email there.
+  const jobTitle = useJobTitles()(prompt.userId);
   return (
     <li className="flex items-center gap-2.5 text-small">
       <Face name={prompt.userName} userId={prompt.userId} />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate">{prompt.userName}</span>
-        <span className="block truncate text-caption text-muted-foreground">Asks to join</span>
+        <span className="block truncate text-caption text-muted-foreground">{jobTitle ? `${jobTitle} \u00b7 asks to join` : 'Asks to join'}</span>
       </span>
       <KnockAnswers name={prompt.userName} answering={answering} onAnswer={answer} size="sm" />
     </li>
