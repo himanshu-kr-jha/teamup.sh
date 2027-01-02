@@ -51,6 +51,7 @@ import {
   unreadCount,
 } from './meetingChatModel';
 import { personOf } from './devices';
+import { useCloseMore } from './CallBar';
 import { CallPanelTabs, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
 
 /**
@@ -274,6 +275,7 @@ function countLabel(n: number) {
 /** The button among the call controls that opens and closes the chat. */
 export function MeetingChatButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
   const chat = useChat();
+  const closeMore = useCloseMore();
   if (!chat) return null;
   const { open, setOpen, unread } = chat;
   const label = open ? 'Close the chat' : unread ? `Open the chat, ${unread} new` : 'Open the chat';
@@ -286,7 +288,10 @@ export function MeetingChatButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
       aria-label={label}
       aria-pressed={open}
       {...shortcutHint('call.chat', open ? 'Close the chat' : 'Chat with everyone')}
-      onClick={() => setOpen(!open)}
+      onClick={() => {
+        setOpen(!open);
+        closeMore();
+      }}
       data-testid="meeting-chat-button"
     >
       <MessageSquareText aria-hidden="true" />

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Ellipsis, PhoneOff } from 'lucide-react';
 import { IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@teamup/ui/sheet';
@@ -81,9 +81,17 @@ export function GuestLeaveView({ onLeave }: { onLeave: () => void }) {
  * sharing, which microphone and camera) are under More, in a sheet from the
  * bottom, each with its name under it.
  */
+const CloseMoreContext = createContext<(() => void) | null>(null);
+
+/** Closes More, for a control in it that opens something of its own over the call (the chat). */
+export function useCloseMore(): () => void {
+  return useContext(CloseMoreContext) ?? (() => undefined);
+}
+
 export function PhoneMoreControls({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
+    <CloseMoreContext.Provider value={() => setOpen(false)}>
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <IconButton label="More call controls" variant="secondary" className={controlClass('normal')}>
@@ -94,6 +102,7 @@ export function PhoneMoreControls({ children }: { children: ReactNode }) {
         <div className="flex flex-wrap items-start justify-center gap-4 pb-2">{children}</div>
       </SheetContent>
     </Sheet>
+    </CloseMoreContext.Provider>
   );
 }
 

@@ -136,7 +136,10 @@ test.describe('meeting chat', () => {
     await olivia.page.getByRole('button', { name: /^Join( now)?$/ }).click();
     await expect(inACall(olivia.page)).toBeVisible({ timeout: 30_000 });
 
-    await chatButton(olivia.page).click();
+    // Five buttons under the call on a phone (PhoneCall board): the chat is under More.
+    await expect(chatButton(olivia.page)).toHaveCount(0);
+    await olivia.page.getByRole('button', { name: 'More call controls' }).click();
+    await olivia.page.getByRole('dialog', { name: 'More' }).getByTestId('meeting-chat-button').click();
     const panel = chat(olivia.page);
     await expect(panel).toBeVisible();
     const box = (await panel.boundingBox())!;
@@ -146,9 +149,8 @@ test.describe('meeting chat', () => {
     expect(await olivia.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     await say(olivia.page, 'Typed on a phone');
     await expect(panel).toContainText('Typed on a phone');
-    // The controls stay below it, so the chat can be closed from either place.
-    await expect(chatButton(olivia.page)).toBeVisible();
-    await chatButton(olivia.page).click();
+    // Closed from its own tab row, which brings the video back.
+    await panel.getByRole('button', { name: 'Close the chat' }).click();
     await expect(panel).toHaveCount(0);
 
     await olivia.page.getByRole('button', { name: 'Leave the call' }).click();

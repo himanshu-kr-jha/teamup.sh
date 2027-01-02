@@ -52,23 +52,40 @@ test.describe('the call, round one', () => {
         const frameIsDark = await page.evaluate(() => !!document.querySelector('.dark [data-testid="participant-tile"]'));
         expect(frameIsDark, 'the call is drawn dark').toBe(true);
 
+        if (width < 1024) {
+          // Below a laptop the raised hands sit above the people, so the bar never moves.
+          await expect(page.getByTestId('hands-strip').getByTestId('hands-chip')).toHaveText(/1 hand raised/);
+        }
         if (width < 640) {
-          // One row on a phone, the rest under More.
+          // Five in one row on a phone (PhoneCall): the chat and the rest under More.
           const box = (await bar(page).boundingBox())!;
           expect(box.height, 'the controls are one row').toBeLessThan(64);
-          await expect(page.getByTestId('hands-strip').getByTestId('hands-chip')).toHaveText(/1 hand raised/);
+          await expect(buttons).toHaveCount(5);
           await page.getByRole('button', { name: 'More call controls' }).click();
           const sheet = page.getByRole('dialog', { name: 'More' });
           await expect(sheet.getByRole('button', { name: 'Background effects' })).toBeVisible();
+          await expect(sheet.getByTestId('meeting-chat-button')).toBeVisible();
+          // Dark as the call, not the app's theme.
+          expect(await sheet.evaluate((el) => el.classList.contains('call-surface'))).toBe(true);
           await expect(sheet.getByRole('button', { name: 'Choose a camera' })).toBeVisible();
           await page.waitForTimeout(400); // the sheet slides up
           await page.screenshot({ path: `${SHOTS}/call-more-${width}-${theme}.png` });
           await page.keyboard.press('Escape');
           await expect(sheet).toHaveCount(0);
-        } else {
+        } else if (width >= 1024) {
           // The hands chip at the left of the bar, not over the people.
           await expect(bar(page).getByTestId('hands-chip')).toHaveText(/1 hand raised/);
           await expect(page.getByTestId('hands-strip')).toHaveCount(0);
+        }
+        if (width >= 640) {
+          // The People panel, with everybody in the call, beside the chat as a tab.
+          await page.getByTestId('people-button').last().click();
+          const panel = page.getByTestId('people-panel');
+          await expect(panel.getByTestId('people-row')).toHaveCount(3);
+          await expect(panel.getByRole('button', { name: 'Add people or invite a guest' })).toBeVisible();
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: `${SHOTS}/call-people-${width}-${theme}.png` });
+          await panel.getByRole('button', { name: 'Close the people list' }).click();
         }
         await expect(page.getByTestId('hand-badge')).toHaveCount(1);
 

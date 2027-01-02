@@ -15,6 +15,8 @@ import { ConnectionQuality, Track, type Participant } from 'livekit-client';
 import type { TrackReferenceOrPlaceholder } from '@livekit/components-react';
 import { ChevronLeft, ChevronRight, LoaderCircle, MicOff, MonitorUp, NotebookPen, Pin, PinOff, UserX } from 'lucide-react';
 import { useStartingBackground } from './background';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { usePeoplePanel } from './PeoplePanel';
 import { isNotetaker, useNotesPaused } from './notetaker';
 import { HandBadge, HandsStrip } from './Hands';
 import { SpeakingBars } from './SpeakingBars';
@@ -29,6 +31,7 @@ import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
 import {
   MAX_TILES_COMPACT,
   MAX_TILES_PER_PAGE,
+  MAX_TILES_PHONE,
   TILE_GAP,
   bestGrid,
   clampPage,
@@ -248,7 +251,14 @@ function TileGrid({
   onPin: (identity: string) => void;
 }) {
   const { ref, width, height } = useMeasured();
-  const pageSize = compact ? MAX_TILES_COMPACT : MAX_TILES_PER_PAGE;
+  const phone = useMediaQuery('(max-width: 639px)');
+  const people = usePeoplePanel();
+  // On a laptop with more people than fit, the last tile is "23 others", which
+  // opens the people list (CallGrid), in place of pages.
+  const others = !compact && !phone && !!people && cameras.length > MAX_TILES_PER_PAGE;
+  const pageSize = compact ? MAX_TILES_COMPACT : phone ? MAX_TILES_PHONE : others ? MAX_TILES_PER_PAGE - 1 : MAX_TILES_PER_PAGE;
+  // A phone pages with a swipe across the people (PhoneCallGrid).
+  const swipeFrom = useRef<number | null>(null);
 
   const identities = cameras.map((t) => t.participant.identity);
   const [storedOrder, setStoredOrder] = useState<string[]>(identities);
@@ -273,14 +283,29 @@ function TileGrid({
     .map((identity) => byIdentity.get(identity))
     .filter((t): t is TrackReferenceOrPlaceholder => !!t);
 
-  const grid = bestGrid(visible.length, width, height, TILE_GAP, compact ? CORNER_TILE_MIN_WIDTH : undefined);
+  const grid = bestGrid(visible.length + (others ? 1 : 0), width, height, TILE_GAP, compact ? CORNER_TILE_MIN_WIDTH : undefined);
   const rowWidth = grid.columns * grid.tileWidth + (grid.columns - 1) * TILE_GAP;
   // A tile too small for a big circle and for hover controls is drawn as a small one.
   const small = compact || grid.tileHeight < 130;
 
   return (
     <div className={cn('flex h-full flex-col', compact ? 'p-1' : 'px-3 py-2 sm:px-5')}>
-      <div ref={ref} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <div
+        ref={ref}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+        onTouchStart={phone ? (e) => (swipeFrom.current = e.touches[0]?.clientX ?? null) : undefined}
+        onTouchEnd={
+          phone
+            ? (e) => {
+                const from = swipeFrom.current;
+                swipeFrom.current = null;
+                const to = e.changedTouches[0]?.clientX;
+                if (from === null || to === undefined || Math.abs(to - from) < 48) return;
+                setPage(clampPage(page + (to < from ? 1 : -1), order.length, pageSize));
+              }
+            : undefined
+        }
+      >
         {grid.tileWidth > 0 && (
           <div className="flex flex-wrap content-center justify-center" style={{ width: rowWidth, gap: TILE_GAP }}>
             {visible.map((track) => (
@@ -294,10 +319,35 @@ function TileGrid({
                 />
               </div>
             ))}
+            {others && people && (
+              <div style={{ width: grid.tileWidth, height: grid.tileHeight }}>
+                <OthersTile count={order.length - visible.length} names={order.slice(visible.length, visible.length + 3).map((id) => byIdentity.get(id)).filter((t): t is TrackReferenceOrPlaceholder => !!t).map(nameOf)} onOpen={() => people.setOpen(true)} />
+              </div>
+            )}
           </div>
         )}
       </div>
-      {pages > 1 && !compact && (
+      {pages > 1 && !compact && phone && (
+        <nav className="mt-2.5 flex shrink-0 flex-col items-center gap-1.5" aria-label="Pages of people" data-testid="people-pages">
+          <span className="flex gap-1.5">
+            {Array.from({ length: pages }, (_, i) => (
+              <IconButton
+                key={i}
+                label={`Page ${i + 1} of ${pages}`}
+                aria-current={i === page ? 'page' : undefined}
+                className={cn('size-2 min-h-0 min-w-0 rounded-full p-0', i === page ? 'bg-foreground' : 'bg-muted-foreground/50')}
+                onClick={() => setPage(i)}
+              >
+                <span className="sr-only">{i + 1}</span>
+              </IconButton>
+            ))}
+          </span>
+          <span className="text-center text-caption text-muted-foreground">
+            Swipe for the next {MAX_TILES_PHONE} \u00b7 the speaker always moves to page 1
+          </span>
+        </nav>
+      )}
+      {pages > 1 && !compact && !phone && !others && (
         <nav className="mt-2 flex shrink-0 items-center justify-center gap-3 text-small" aria-label="Pages of people">
           <IconButton
             label="Previous page of people"
@@ -595,5 +645,30 @@ function WeakConnectionMark({ participant }: { participant: Participant }) {
     <span className="ml-auto shrink-0 rounded-lg bg-call-chip/70 p-1" data-testid="weak-connection">
       <ConnectionQualityIndicator participant={participant} />
     </span>
+  );
+}
+
+/** The last tile when more are here than fit: three faces, "23 others", and the people list behind it. */
+function OthersTile({ count, names, onOpen }: { count: number; names: string[]; onOpen: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="flex h-full w-full flex-col items-center justify-center gap-2.5 rounded-[14px] bg-call-raised p-0 text-foreground hover:bg-accent"
+      onClick={onOpen}
+      data-testid="others-tile"
+    >
+      <span className="flex" aria-hidden="true">
+        {names.map((name, i) => (
+          <span
+            key={name + i}
+            className={cn('size-10 rounded-full border-[3px] border-call-raised bg-[var(--tint)]', i > 0 && '-ml-3')}
+            style={{ '--tint': avatarTint(name) } as React.CSSProperties}
+          />
+        ))}
+      </span>
+      <b className="text-body font-semibold">{count} others</b>
+      <span className="text-caption font-normal text-muted-foreground">Open the people list</span>
+    </Button>
   );
 }
