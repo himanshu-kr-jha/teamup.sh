@@ -43,7 +43,7 @@ async function seed() {
   ];
   const values = rows.map(
     ([type, title, body, data, read, ago]) =>
-      `(${q(type)}, ${q(title)}, ${q(body)}, ${q(JSON.stringify(data))}::jsonb, ${read ? `now() - interval ${q(ago)}` : 'NULL'}::timestamptz, now() - interval ${q(ago)})`
+      `(${q(type)}, ${q(title)}, ${q(body)}, ${q(JSON.stringify(data))}::jsonb, (${read ? `now() - interval ${q(ago)}` : 'NULL'})::timestamptz, now() - interval ${q(ago)})`
   );
   sql(`INSERT INTO notifications (org_id, user_id, type, title, body, data, read_at, created_at)
        SELECT u.org_id, u.id, v.type, v.title, v.body, v.data, v.read_at, v.created_at
