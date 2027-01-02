@@ -130,8 +130,34 @@ func (s *Service) Send(ctx context.Context, orgID, userID uuid.UUID, itemIDs, ch
 			return sent, err
 		}
 		sent = append(sent, msg)
+		s.recordSent(ctx, orgID, userID, items, ch)
 	}
 	return sent, nil
+}
+
+// recordSent notes in each file's history where it was sent. Anybody who
+// can see the file reads its history, so only a public channel is named
+// ("# release"); a private channel is "a private channel" and a direct or
+// group message "a conversation". Best effort.
+func (s *Service) recordSent(ctx context.Context, orgID, userID uuid.UUID, items []*row, channelID uuid.UUID) {
+	where := "a conversation"
+	var name *string
+	var kind string
+	if err := s.db.QueryRow(ctx, `SELECT name, type FROM channels WHERE id = $1 AND org_id = $2`,
+		channelID, orgID).Scan(&name, &kind); err == nil && name != nil && *name != "" {
+		switch kind {
+		case "public", "announcement":
+			where = "# " + *name
+		case "dm", "self":
+		default:
+			where = "a private channel"
+		}
+	}
+	for _, it := range items {
+		if err := record(ctx, s.db, orgID, it.ID, userID, ActSent, where); err != nil {
+			s.logger.Warn().Err(err).Msg("drive: could not note a file sent")
+		}
+	}
 }
 
 // Attach puts a copy of a Drive file onto a task, in a new comment from the

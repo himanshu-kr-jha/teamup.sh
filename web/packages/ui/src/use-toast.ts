@@ -14,6 +14,8 @@ export interface ToastMessage {
   status?: boolean;
   /** One thing to do about it, such as Undo, as a button in the toast. */
   action?: ToastActionSpec;
+  /** How long it shows, in milliseconds, when not the usual. */
+  duration?: number;
 }
 
 export interface ToastActionSpec {
@@ -53,8 +55,8 @@ export function useToast() {
     success: (description: string, title?: string) => push({ description, title, variant: 'success' }),
     status: (description: string, title?: string) => push({ description, title, variant: 'default', status: true }),
     /** A change that can be taken back, with the button that takes it back. */
-    undoable: (description: string, action: ToastActionSpec) =>
-      push({ description, variant: 'default', status: true, action }),
+    undoable: (description: string, action: ToastActionSpec, duration?: number) =>
+      push({ description, variant: 'default', status: true, action, duration }),
     error: (description: string, title = 'Something went wrong') =>
       push({ description, title, variant: 'destructive' }),
     dismiss,

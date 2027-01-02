@@ -128,6 +128,8 @@ test.describe('Drive in the round-one look', () => {
       expect(name.width).toBeGreaterThan(120);
       expect(await scrollsSideways(page)).toBe(false);
       expect((await layoutProblems(page)).problems).toEqual([]);
+      // One Share for the open folder beside its name, not two.
+      await expect(page.getByRole('main').getByRole('button', { name: /^Share\b/ })).toHaveCount(1);
       await shot(page, `laptop-1280-${theme}`);
 
       await row(page, 'Release notes 2.14.pdf').getByRole('checkbox', { name: 'Select Release notes 2.14.pdf' }).check();
@@ -167,7 +169,7 @@ test.describe('Drive in the round-one look', () => {
           const sheet = page.getByRole('dialog', { name: 'Release notes 2.14.pdf' });
           await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
           await expect(sheet.getByTestId('sheet-facts')).toHaveText(new RegExp(`^412 KB · ${person.name} · Today, \\d\\d:\\d\\d$`));
-          await expect(sheet.getByTestId('sheet-action')).toHaveText(['Open', 'Send to...', 'Share', 'Download', 'Rename', 'Move', 'Move to trash']);
+          await expect(sheet.getByTestId('sheet-action')).toHaveText(['Open', 'Send to...', 'Share', 'Add star', 'Download', 'Rename', 'Move', 'Move to trash']);
           await shot(page, `sheet-${size.width}-${theme}`);
           await page.keyboard.press('Escape');
           await expect(page.getByRole('dialog')).toHaveCount(0);

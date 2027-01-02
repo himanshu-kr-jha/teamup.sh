@@ -84,7 +84,7 @@ func (s *Service) Save(ctx context.Context, orgID, userID uuid.UUID, from SaveSo
 			userID, key, truncate(src.contentType, 128), src.size, src.scan); err != nil {
 			return fmt.Errorf("drive: record saved file: %w", err)
 		}
-		return nil
+		return record(ctx, tx, orgID, id, userID, ActUploaded, "")
 	})
 	if err != nil {
 		// Nothing points at the copy, so it goes.

@@ -131,6 +131,9 @@ func (s *Service) Search(ctx context.Context, orgID, userID uuid.UUID, q string)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.decorate(ctx, userID, found); err != nil {
+		return nil, err
+	}
 	out := make([]SearchItem, 0, len(found))
 	for _, r := range found {
 		// The SQL rule and roleOf say the same; this keeps them honest.

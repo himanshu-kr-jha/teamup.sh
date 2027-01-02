@@ -75,6 +75,9 @@ func (s *Service) Trash(ctx context.Context, orgID, userID uuid.UUID, ids []uuid
 				WHERE id IN (SELECT id FROM under)`, p.it.ID, now, userID); err != nil {
 				return fmt.Errorf("drive: trash: %w", err)
 			}
+			if err := record(ctx, tx, orgID, p.it.ID, userID, ActTrashed, ""); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -167,6 +170,9 @@ func (s *Service) Restore(ctx context.Context, orgID, userID uuid.UUID, ids []uu
 					return clash(name)
 				}
 				return fmt.Errorf("drive: restore: %w", err)
+			}
+			if err := record(ctx, tx, orgID, it.ID, userID, ActRestored, ""); err != nil {
+				return err
 			}
 		}
 		return nil

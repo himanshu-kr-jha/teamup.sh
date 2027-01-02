@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DriveSharing } from './api';
+import type { DriveEvent, DriveSharing } from './api';
 import { DetailsPanel } from './DetailsPanel';
 import { byName, cleanup, click, driveItem, render, settle } from './testing';
 
@@ -8,13 +8,18 @@ import { byName, cleanup, click, driveItem, render, settle } from './testing';
 // folder, beside the table: owner, modified, size, location, who has access.
 
 const sharing = vi.fn<(id: string) => Promise<{ data: DriveSharing }>>();
+const activity = vi.fn<(id: string) => Promise<{ data: { events: DriveEvent[] } }>>();
 
 vi.mock('./api', async (importOriginal) => {
   const real = await importOriginal<typeof import('./api')>();
-  return { ...real, driveApi: { ...real.driveApi, sharing: (id: string) => sharing(id) } };
+  return { ...real, driveApi: { ...real.driveApi, sharing: (id: string) => sharing(id), activity: (id: string) => activity(id) } };
 });
 
-beforeEach(() => sharing.mockReset());
+beforeEach(() => {
+  sharing.mockReset();
+  activity.mockReset();
+  activity.mockResolvedValue({ data: { events: [] } });
+});
 afterEach(cleanup);
 
 const PATH = [
@@ -97,5 +102,35 @@ describe('DetailsPanel', () => {
     const host = await render(<DetailsPanel item={null} count={3} path={PATH} onClose={vi.fn()} />);
     expect(host.textContent).toContain('3 items selected');
     expect(sharing).not.toHaveBeenCalled();
+  });
+
+  it('shows a file\'s activity, newest first, as the board words it', async () => {
+    sharing.mockResolvedValue({ data: { owner: { id: 'u1', name: 'Mia Kapoor' }, linkAccess: 'none', grants: [] } });
+    activity.mockResolvedValue({
+      data: {
+        events: [
+          { action: 'opened', actorName: 'Alice Archer', detail: '', at: '2026-12-30T10:02:00' },
+          { action: 'sent', actorName: 'Mia Kapoor', detail: '# release', at: '2026-12-30T09:14:00' },
+        ],
+      },
+    });
+    const host = await render(<DetailsPanel item={driveItem({ id: 'a1' })} path={PATH} onClose={vi.fn()} />);
+    await settle();
+    expect(activity).toHaveBeenCalledWith('a1');
+    const lines = Array.from(host.querySelectorAll('[data-testid="details-activity"] li')).map((l) => l.textContent);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('Alice opened it');
+    expect(lines[1]).toContain('Mia sent it to # release');
+  });
+
+  it('says only the time of what happened today, as the board does', async () => {
+    sharing.mockResolvedValue({ data: { owner: { id: 'u1', name: 'Mia Kapoor' }, linkAccess: 'none', grants: [] } });
+    const today = new Date();
+    today.setHours(9, 14, 0, 0);
+    activity.mockResolvedValue({ data: { events: [{ action: 'sent', actorName: 'Mia Kapoor', detail: '# release', at: today.toISOString() }] } });
+    const host = await render(<DetailsPanel item={driveItem({ id: 'a2' })} path={PATH} onClose={vi.fn()} />);
+    await settle();
+    const line = host.querySelector('[data-testid="details-activity"] li')?.textContent;
+    expect(line).toBe('Mia sent it to # release · 09:14');
   });
 });

@@ -28,3 +28,12 @@ export function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   else next.add(id);
   return next;
 }
+
+/** How long a deleted task can be taken back from its toast. */
+export const TASK_UNDO_MS = 10_000;
+
+/** 'Deleted "Fix login"', or "Deleted 3 tasks". */
+export function deletedWords(titles: string[]): string {
+  if (titles.length === 1) return titles[0] ? `Deleted "${titles[0]}"` : 'Deleted 1 task';
+  return `Deleted ${titles.length} tasks`;
+}

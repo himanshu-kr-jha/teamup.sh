@@ -16,6 +16,7 @@ import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { canChange } from './sharing';
 import { FileViewer } from './viewers';
+import { useStarToggle } from './stars';
 
 type Open = { kind: 'rename'; item: DriveItem } | { kind: 'move'; item: DriveSearchItem } | null;
 
@@ -32,6 +33,7 @@ export function SearchPage() {
   const toast = useToast();
   const { download, element: downloadWarning } = useDriveDownload();
   const showUndo = useUndoTrash((s) => s.show);
+  const toggleStar = useStarToggle();
   const { data, isError, isFetching, refetch } = useDriveSearch(q);
   const items = useMemo(() => data ?? [], [data]);
   const files = useMemo(() => items.filter((i) => i.kind === 'file'), [items]);
@@ -90,6 +92,7 @@ export function SearchPage() {
                   actions={{
                     onOpen: () => (item.kind === 'folder' ? void navigate(`/drive/folder/${item.id}`) : setViewing(item.id)),
                     onShare: editable ? () => setSharing(item) : undefined,
+                    onStar: () => void toggleStar(item),
                     onRename: editable ? () => setOpen({ kind: 'rename', item }) : undefined,
                     onMove: takeOut ? () => setOpen({ kind: 'move', item }) : undefined,
                     onDownload: () => void download([item]),

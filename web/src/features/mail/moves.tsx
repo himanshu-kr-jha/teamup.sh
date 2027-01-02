@@ -35,6 +35,8 @@ export function refreshMail(client: QueryClient) {
   void client.invalidateQueries({ queryKey: MAIL_KEYS.threads });
   void client.invalidateQueries({ queryKey: MAIL_KEYS.boxes });
   void client.invalidateQueries({ queryKey: MAIL_KEYS.unread });
+  // A draft saved or sent may have been one waiting in Scheduled.
+  void client.invalidateQueries({ queryKey: ['mail', 'scheduled'] });
 }
 
 /** Takes conversations out of every cached list of this mailbox, so a row goes at once. */

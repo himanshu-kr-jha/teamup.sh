@@ -27,6 +27,15 @@ export function MailLive() {
     });
   }, [has, on, client]);
 
+  // A scheduled message went, or could not: the Scheduled folder is read again.
+  useEffect(() => {
+    if (!has) return;
+    return on('mail.scheduled', () => {
+      void client.invalidateQueries({ queryKey: ['mail', 'scheduled'] });
+      refreshMail(client);
+    });
+  }, [has, on, client]);
+
   // After the socket was down, whatever arrived meanwhile is asked for.
   useEffect(() => {
     if (has && state === 'ready') refreshMail(client);

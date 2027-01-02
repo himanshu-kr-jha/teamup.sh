@@ -49,11 +49,18 @@ type Draft = {
 | `PUT /boxes/:box/drafts/:id` | `DraftBody` | `Draft`, with a new `id` |
 | `DELETE /boxes/:box/drafts/:id` | | 204 (Discard) |
 | `POST /boxes/:box/drafts/:id/send` | none | `{id, threadId, sentAt}`: the message as it is in Sent |
+| `POST /boxes/:box/drafts/:id/schedule` | `{sendAt}` (RFC 3339, ahead, at most 366 days) | 201 `Scheduled`: Send later; the draft stays in Drafts until the server sends it at that time through the send above. Scheduling it again moves the time |
+| `GET /boxes/:box/scheduled` | | `{scheduled: Scheduled[]}`, soonest first |
+| `DELETE /boxes/:box/scheduled/:id` | | 204: not sent, still in Drafts |
+| `POST /boxes/:box/scheduled/:id/send` | none | as `drafts/:id/send`: Send now |
 | `POST /boxes/:box/uploads` | multipart, one part `file` | 201 `Attached` |
 | `POST /boxes/:box/uploads/drive` | `{itemId}` | 201 `Attached` (Attach from Drive copies the bytes) |
 | `GET /contacts` | `?q=as` | `{contacts: [{name, address, member}]}`: members first, then recent addresses |
 | `GET /signature`, `PUT /signature` | `{signature}` | `{signature}` (plain text) |
 | `GET /prefs`, `PUT /prefs` | stage 3's, plus `signature` | the same signature, read and set with the other choices |
+
+`Scheduled` is `{id, draftId, sendAt, subject, to: string[], failure, failedAt}`; `failure` says why a send at its time was refused for good (the draft is gone, the daily cap), and the event `mail.scheduled {boxId}` tells the person's pages that a scheduled message went or failed.
+Scheduled messages live in `mail_scheduled` (migration 0121), so a restart loses none, and nothing is sent while Mail is off.
 
 ```ts
 type ComposeStart = {

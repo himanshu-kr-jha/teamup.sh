@@ -2,7 +2,7 @@ import axios from 'axios';
 import { waitOrUndo } from './undoSend';
 import { create } from 'zustand';
 import { ATTACH_LIMIT_BYTES, adoptAttachments, autosaveDue, isBlank, type Recipient, type TooBig } from './compose';
-import { asAddresses, composeApi, type DraftBody, type DraftDoc, type DriveLink, type SendAnswer } from './composeApi';
+import { asAddresses, composeApi, type DraftBody, type DraftDoc, type DriveLink, type ScheduledMail, type SendAnswer } from './composeApi';
 import { mailError } from './readApi';
 
 /** A file on the message: uploading, or kept by the server under `blobId`. */
@@ -338,6 +338,38 @@ export async function sendMessage(key: string): Promise<SendAnswer | null> {
       holding: false,
       error: mailError(err, 'Could not send the message.'),
     });
+    return null;
+  }
+}
+
+/**
+ * Send later: saves, then hands the draft to the server to send at `at`. The
+ * window closes; the message waits in Scheduled, and in Drafts until it goes.
+ */
+export async function scheduleMessage(key: string, at: Date): Promise<ScheduledMail | null> {
+  const first = win(key);
+  if (!first || first.sending || first.loading) return null;
+  if (first.attachments.some((a) => a.uploading)) {
+    useCompose.getState().patch(key, { error: 'Wait for the attachments to finish uploading.' });
+    return null;
+  }
+  useCompose.getState().patch(key, { sending: true, error: '' });
+  await saveDraft(key, true, true);
+  const w = win(key);
+  if (!w) return null;
+  if (w.error || !w.draftId) {
+    useCompose.getState().patch(key, { sending: false });
+    return null;
+  }
+  try {
+    const answer = await composeApi.schedule(w.box, w.draftId, at);
+    useCompose.getState().close(key);
+    chain.delete(key);
+    lastSaved.delete(key);
+    onKept?.();
+    return answer;
+  } catch (err) {
+    useCompose.getState().patch(key, { sending: false, error: mailError(err, 'Could not schedule the message.') });
     return null;
   }
 }

@@ -128,13 +128,13 @@ export function Toaster() {
 
   return (
     <ToastProvider>
-      {toasts.map(({ id, title, description, variant, status, action }) => (
+      {toasts.map(({ id, title, description, variant, status, action, duration }) => (
         <Toast
           key={id}
           variant={variant}
           role={status ? 'status' : undefined}
           // Long enough to reach for its button.
-          duration={variant === 'destructive' || action ? 8000 : 4000}
+          duration={duration ?? (variant === 'destructive' || action ? 8000 : 4000)}
           onOpenChange={(open) => {
             if (!open) dismiss(id);
           }}

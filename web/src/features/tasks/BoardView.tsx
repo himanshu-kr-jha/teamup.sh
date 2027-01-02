@@ -959,7 +959,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
       </BoardDnd>
 
       {(wide ? display.layout === 'list' : true) && selected.size > 0 && (
-        <BulkBar ids={[...selected]} onClear={() => setPicked({ showing, ids: new Set() })} />
+        <BulkBar ids={[...selected]} onClear={() => setPicked({ showing, ids: new Set() })} titleOf={(id) => tasks.find((t) => t.id === id)?.title} />
       )}
       {/* The bar takes the bottom while tasks are picked. */}
       {!wide && selected.size === 0 && (

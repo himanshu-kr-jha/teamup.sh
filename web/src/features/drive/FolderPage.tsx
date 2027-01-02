@@ -25,6 +25,7 @@ import { ItemCard, ItemRow, ListHeader } from './ItemRow';
 import { countLabel } from './look';
 import { NewMenu, useDriveNew } from './NewMenu';
 import { DriveEmpty, ListSkeleton, LoadError } from './states';
+import { useStarToggle } from './stars';
 import { ShareDialog } from './ShareDialog';
 import { SendToDialog } from './SendToDialog';
 import { NOT_FOUND, canChange } from './sharing';
@@ -418,6 +419,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [detailsSheet, setDetailsSheet] = useState(false);
   const detailsShown = wide ? detailsWide : detailsSheet;
   const showDetails = (on: boolean) => (wide ? setDetailsWide(on) : setDetailsSheet(on));
+  const toggleStar = useStarToggle();
   const detailsOf = (item: DriveItem) => {
     setSelected(new Set([item.id]));
     setAnchor(item.id);
@@ -539,17 +541,11 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* Share this folder, beside its name (Drive board), by somebody who may change it. */}
           {folder && !isRoot && canChange(folder.role) && (
             <Button variant="outline" onClick={() => setSharing(folder)} aria-label={`Share ${folder.name}`} className="max-sm:size-11 max-sm:px-0">
               <UserPlus aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
-            </Button>
-          )}
-          {/* Share this folder, beside its name (Drive board): a folder inside a space, by somebody who may change it. */}
-          {view && laptop && folder && crumbs.length > 1 && canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setSharing(folder)}>
-              <UserPlus aria-hidden="true" />
-              Share
             </Button>
           )}
           {view && laptop && (
@@ -715,6 +711,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
+                      onStar: () => void toggleStar(item),
                     }}
                   />
                 ))}
@@ -755,6 +752,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
+                      onStar: () => void toggleStar(item),
                     }}
                   />
                 ))}

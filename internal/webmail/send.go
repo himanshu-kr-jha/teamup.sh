@@ -135,6 +135,7 @@ func (s *Service) SendDraft(ctx context.Context, orgID, userID, boxID uuid.UUID,
 		return nil, err
 	}
 	s.markOriginal(ctx, w, d)
+	s.forgetSchedule(ctx, w.opened.ID, d.ID)
 	if w.opened.Kind == mailbox.KindShared && len(d.InReplyTo) > 0 && sent.ThreadID != "" {
 		// A reply from a shared inbox says who replied, for everybody in it.
 		if err := s.recordHandled(ctx, w.opened.ID, sent.ThreadID, StateReplied, userID); err != nil {

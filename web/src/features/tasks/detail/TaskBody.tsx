@@ -25,6 +25,7 @@ import { FOLDED_PROPERTIES, FOLDED_ROWS, Properties, StatusPill, type ShortcutPr
 import { Kbd, TaskCrumb } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
 import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
+import { deletedWords, TASK_UNDO_MS } from '../bulk';
 
 export type TaskBodyVariant = 'page' | 'peek';
 
@@ -159,6 +160,23 @@ function LoadedBody({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      const id = task.id;
+      toast.undoable(
+        deletedWords([task.title]),
+        {
+          label: 'Undo',
+          onClick: () => {
+            tasksApi
+              .restore(id)
+              .then(() => {
+                queryClient.invalidateQueries({ queryKey: ['tasks'] });
+                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              })
+              .catch((err) => toast.error(apiErrorMessage(err, 'Could not bring that task back.')));
+          },
+        },
+        TASK_UNDO_MS
+      );
       if (onClose) onClose();
       else navigate('/tasks');
     },

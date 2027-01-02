@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DriveItem, DriveSharing } from './api';
-import { accessSummary, columnSort, countLabel, detailFacts, fileKind, firstSentence, KIND_TONE, nextSort, whenLong } from './look';
+import { accessSummary, activityWords, columnSort, countLabel, detailFacts, fileCountLabel, fileKind, firstSentence, KIND_TONE, nextSort, whenLong } from './look';
 
 // The round-one look of Drive (ticket 11): the rules behind the table, its
 // sortable columns, the phone cards and the details panel. Pure.
@@ -175,5 +175,22 @@ describe('firstSentence', () => {
       'Everybody on the team can add files here.',
     ]);
     expect(firstSentence('No files or folders called "a. b".')).toEqual(['No files or folders called "a. b".', '']);
+  });
+});
+
+describe('folder counts and file activity (the boards)', () => {
+  it('counts a folder\'s files as the table shows them', () => {
+    expect(fileCountLabel(0)).toBe('No files');
+    expect(fileCountLabel(1)).toBe('1 file');
+    expect(fileCountLabel(14)).toBe('14 files');
+  });
+  it('says each line of activity by the first name, as the board does', () => {
+    const at = '2026-12-30T09:14:00';
+    expect(activityWords({ action: 'sent', actorName: 'Mia Kapoor', detail: '# release', at })).toBe('Mia sent it to # release');
+    expect(activityWords({ action: 'opened', actorName: 'Alice Archer', detail: '', at })).toBe('Alice opened it');
+    expect(activityWords({ action: 'renamed', actorName: 'Pat Lee', detail: 'notes.pdf', at })).toBe('Pat renamed it from notes.pdf');
+    expect(activityWords({ action: 'moved', actorName: 'Pat Lee', detail: 'Release', at })).toBe('Pat moved it to Release');
+    expect(activityWords({ action: 'uploaded', actorName: '', detail: '', at })).toBe('Somebody uploaded it');
+    expect(activityWords({ action: 'shared', actorName: 'Pat Lee', detail: '', at }, 'Pat Lee')).toBe('You shared it');
   });
 });

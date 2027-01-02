@@ -15,6 +15,7 @@ import { FOLDER_LABEL, FOLDER_ROLES, folderLabel, mailHref, mailStorageLine, oth
 import type { MailBox, MailFolder } from './readApi';
 import { accessTitle, bareName, untilWords } from './access';
 import { canWrite, isAccess, isOwn, isShared } from './shared';
+import { ScheduledLink } from './Scheduled';
 
 const ICONS: Record<FolderRole, LucideIcon> = {
   inbox: Inbox,
@@ -367,6 +368,7 @@ export function FolderNav({
             <>
               {own.address && <p className="truncate px-3 pb-1 text-caption font-medium text-muted-foreground">{own.address}</p>}
               {folders(own, q)}
+              <ScheduledLink box={own.id} />
               <OtherFolders box={own} q={q} />
             </>
           )}
@@ -467,6 +469,7 @@ export function PhoneFolderPicker({ box, boxes, folder, q }: { box: string; boxe
           {current?.address && <p className="truncate px-3 pb-1 text-caption text-muted-foreground">{current.address}</p>}
           <div className="contents" onClick={picked}>
             {folders(current, q, current && !isOwn(current) ? boxName(current) : undefined, false, true)}
+            {current && isOwn(current) && <ScheduledLink box={current.id} roomy />}
             <OtherFolders box={current} q={q} />
           </div>
         </nav>

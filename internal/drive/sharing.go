@@ -256,6 +256,9 @@ func (s *Service) SetSharing(ctx context.Context, orgID, userID, id uuid.UUID, g
 			return fmt.Errorf("drive: save link access: %w", err)
 		}
 		it.LinkAccess = *linkAccess
+		if err := record(ctx, tx, orgID, it.ID, userID, ActShared, ""); err != nil {
+			return err
+		}
 		out, err = sharingOf(ctx, tx, orgID, it)
 		return err
 	})

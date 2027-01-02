@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { BuildingComplex, HardDrive, MessagesSquare, Search, Trash, Users, UsersRound, X } from 'lucide-react';
+import { BuildingComplex, Clock, HardDrive, MessagesSquare, Search, Star, Trash, Users, UsersRound, X } from 'lucide-react';
 import { create } from 'zustand';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
@@ -150,7 +150,7 @@ function DriveSearch({ phone, autoFocus, onClose }: { phone: boolean; autoFocus:
  * A section of Drive: My files, Shared with me, Shared in conversations, the
  * trash, or a team's or the organization's folder, named by its root's id.
  */
-type Section = 'mine' | 'shared' | 'conversations' | 'trash' | (string & {});
+type Section = 'mine' | 'recent' | 'starred' | 'shared' | 'conversations' | 'trash' | (string & {});
 
 /** Which section a folder or file belongs to: anything but the trash and the conversations' files, which are not folders. */
 export type FolderSection = Exclude<Section, 'trash' | 'conversations'>;
@@ -197,6 +197,8 @@ function PlaceLink({ to, label, current, icon: Icon }: { to: string; label: stri
 
 const SECTIONS: { key: Section; to: string; label: string; icon: typeof HardDrive }[] = [
   { key: 'mine', to: '/drive', label: 'My files', icon: HardDrive },
+  { key: 'recent', to: '/drive/recent', label: 'Recent', icon: Clock },
+  { key: 'starred', to: '/drive/starred', label: 'Starred', icon: Star },
   { key: 'shared', to: '/drive/shared', label: 'Shared with me', icon: Users },
   { key: 'conversations', to: '/drive/conversations', label: 'Shared in conversations', icon: MessagesSquare },
   { key: 'trash', to: '/drive/trash', label: 'Trash', icon: Trash },
@@ -262,6 +264,10 @@ export function DriveShell() {
       ? 'trash'
       : pathname.startsWith('/drive/shared')
         ? 'shared'
+        : pathname.startsWith('/drive/recent')
+          ? 'recent'
+          : pathname.startsWith('/drive/starred')
+            ? 'starred'
         : pathname.startsWith('/drive/conversations')
           ? 'conversations'
           : folderSection;

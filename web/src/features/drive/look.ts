@@ -4,7 +4,7 @@
 
 import { format, parseISO } from 'date-fns';
 import { formatBytes } from '@/features/storage/storage';
-import type { Crumb, DriveItem, DriveSharing } from './api';
+import type { Crumb, DriveEvent, DriveItem, DriveSharing } from './api';
 import { viewerFor } from './drive';
 import type { DriveSort } from './find';
 
@@ -163,4 +163,35 @@ export function firstSentence(words: string): [string, string] {
     if (!quoted && ch === '.' && words[i + 1] === ' ') return [words.slice(0, i + 1), words.slice(i + 2).trim()];
   }
   return [words, ''];
+}
+
+/** A folder's file count as the table shows it: "14 files". */
+export function fileCountLabel(n: number): string {
+  if (n === 0) return 'No files';
+  return n === 1 ? '1 file' : `${n} files`;
+}
+
+/**
+ * One line of a file's activity, by the person's first name as the board
+ * writes it: "Mia sent it to # release", "Alice opened it". The caller's own
+ * lines say You.
+ */
+export function activityWords(e: DriveEvent, myName?: string): string {
+  const who = !e.actorName ? 'Somebody' : myName && e.actorName === myName ? 'You' : e.actorName.trim().split(/\s+/)[0];
+  switch (e.action) {
+    case 'sent':
+      return `${who} sent it to ${e.detail || 'a conversation'}`;
+    case 'renamed':
+      return e.detail ? `${who} renamed it from ${e.detail}` : `${who} renamed it`;
+    case 'moved':
+      return e.detail ? `${who} moved it to ${e.detail}` : `${who} moved it`;
+    case 'created':
+      return `${who} made it`;
+    case 'trashed':
+      return `${who} moved it to the trash`;
+    case 'restored':
+      return `${who} took it out of the trash`;
+    default:
+      return `${who} ${e.action} it`;
+  }
 }
