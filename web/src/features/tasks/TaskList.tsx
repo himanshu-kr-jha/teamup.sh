@@ -71,10 +71,11 @@ export function TaskList({
                     className={cn(
                       'group flex items-center gap-3 px-3 outline-none transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                       display.size === 'compact' ? 'h-9' : 'h-[2.8125rem]',
-                      selection?.has(task.id) && 'bg-primary-subtle/60',
                       own && OWN_CARD,
                       // A faint wash of the news colour: the left edge is already the stripe of your own.
-                      news.has(task.id) && 'bg-warning-subtle/40'
+                      news.has(task.id) && 'bg-warning-subtle/40',
+                      // Picked wins over news, so what the bar acts on is plain to see.
+                      selection?.has(task.id) && 'bg-primary-subtle/60'
                     )}
                   >
                     {selection && (
@@ -121,7 +122,9 @@ export function TaskList({
                     )}
                     {has('due') && (
                       <span className={cn('min-w-[4.5rem] shrink-0 whitespace-nowrap text-right text-small tabular-nums text-muted-foreground', due?.overdue && DANGER_TEXT)}>
-                        {due?.text}
+                        {/* The date alone, as the boards draw the column; the word is still said. */}
+                        {due && <span className="sr-only">{due.overdue ? 'Overdue ' : 'Due '}</span>}
+                        {due?.date}
                       </span>
                     )}
                     {has('assignee') && (

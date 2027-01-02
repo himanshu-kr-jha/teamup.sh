@@ -90,7 +90,7 @@ test.describe('dragging a task to another column changes its status', () => {
     const swipedId = await make(swiped);
     const { page } = await as('alice', { phone: 'android' });
     await openTasks(page, '?tab=board');
-    await expect(page.getByTestId('phone-hint')).toHaveText('Swipe right to mark done · press and hold to change status');
+    await expect(page.getByTestId('phone-hint')).toHaveText('Swipe right to mark done · press and hold to change status or select several');
 
     const cdp = await page.context().newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
@@ -130,6 +130,43 @@ test.describe('dragging a task to another column changes its status', () => {
     await expect(page.getByText('Moved to Done.', { exact: true })).toBeVisible();
     expect(await statusOf(swipedId)).toBe('done');
     await expect(page).toHaveURL(/\/tasks(\?|$)/);
+  });
+
+  test('on a phone, held down it picks several, which the bar moves together', async ({ as }) => {
+    const first = `Picked first ${stamp}`;
+    const second = `Picked second ${stamp}`;
+    const firstId = await make(first);
+    const secondId = await make(second);
+    const { page } = await as('alice', { phone: 'android' });
+    await openTasks(page, '?tab=board');
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+
+    await phoneRow(page, first).scrollIntoViewIfNeeded();
+    const from = await phoneRow(page, first).boundingBox();
+    if (!from) throw new Error('row not drawn');
+    await touch('touchStart', from.x + 40, from.y + 20);
+    await page.waitForTimeout(800);
+    await touch('touchEnd');
+    await page.getByRole('menuitem', { name: 'Select several' }).click();
+    const bar = page.getByTestId('bulk-bar');
+    await expect(bar).toContainText('1 selected');
+    // While picking, a tap picks a row rather than opening it, and its box says so.
+    await phoneRow(page, second).getByText(second).tap();
+    await expect(bar).toContainText('2 selected');
+    await expect(page).toHaveURL(/\/tasks(\?|$)/);
+    await expect(phoneRow(page, second).getByRole('checkbox', { name: new RegExp(second) })).toBeChecked();
+    // No new-task button under the bar.
+    await expect(page.getByRole('button', { name: 'New task' })).toHaveCount(0);
+
+    await bar.getByRole('button', { name: /^Status/ }).tap();
+    await page.getByRole('menuitem', { name: 'In review' }).tap();
+    await expect(page.getByText('Moved to In review: 2 tasks.', { exact: true })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    expect(await statusOf(firstId)).toBe('in_review');
+    expect(await statusOf(secondId)).toBe('in_review');
+    await expect(page.getByRole('button', { name: 'New task' })).toBeVisible();
   });
 });
 

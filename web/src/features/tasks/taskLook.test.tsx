@@ -20,6 +20,7 @@ vi.mock('./boardDrag', () => ({
 
 import { PhoneTaskRow, PriorityMark, type BoardTask } from './TaskCard';
 import { TaskList } from './TaskList';
+import { PhoneList } from './PhoneList';
 import { BoardColumns, type BoardGroup } from './BoardColumns';
 import { BoardHeader } from './BoardHeader';
 import { ViewsBar } from './ViewsBar';
@@ -138,6 +139,32 @@ describe('the board', () => {
   });
 });
 
+
+describe('the list', () => {
+  const list = (over: Partial<BoardTask> = {}, picked = false) =>
+    html(
+      <TaskList
+        groups={[{ id: 'todo', title: 'To do', status: 'todo', dropStatus: 'todo', total: 1, updated: 0, items: [{ task: task({ status: 'todo', ...over }), after: false }] }]}
+        display={{ fields: ['priority', 'due', 'assignee'], size: 'comfortable' }}
+        marks="none"
+        onUpdate={() => {}}
+        itemProps={() => ({})}
+        separator={null}
+        selection={{ has: () => picked, toggle: () => {} }}
+      />
+    );
+
+  it('shows the date alone in its column, as the boards do, and still says due or overdue', () => {
+    const out = list({ dueDate: '2020-01-01' });
+    expect(out).toMatch(/<span class="sr-only">Overdue <\/span>/);
+    expect(out).not.toMatch(/>Overdue [A-Z]/);
+  });
+
+  it('tints a picked row in the primary token', () => {
+    expect(list({}, true)).toContain('bg-primary-subtle');
+    expect(list({}, false)).not.toContain('bg-primary-subtle');
+  });
+});
 
 describe('the page header', () => {
   const header = (layout: 'board' | 'list') => html(<BoardHeader layout={layout} onLayout={() => {}} onNew={() => {}} />);
@@ -283,6 +310,27 @@ describe('a task on a phone', () => {
 
   it('keeps a long title to two lines, so it cannot push the row wider', () => {
     expect(row({ title: 'x'.repeat(300) })).toContain('line-clamp-2');
+  });
+
+  it('shows a box to pick it while several are being picked, ticked when it is', () => {
+    const picking = (selected: boolean) =>
+      html(
+        <PhoneTaskRow
+          task={task()}
+          onUpdate={() => {}}
+          display={{ fields: ['priority'], size: 'comfortable' }}
+          selection={{ selecting: true, selected, onToggle: () => {}, onStart: () => {} }}
+        />
+      );
+    expect(row()).not.toContain('type="checkbox"');
+    expect(picking(false)).toMatch(/type="checkbox"[^>]*aria-label="Select PHO-212 Reconnect loops on 2G networks"/);
+    expect(picking(true)).toMatch(/type="checkbox"[^>]*checked=""/);
+  });
+
+  it('ends the list with how a finger works it, as the boards word it', () => {
+    const groups: BoardGroup<BoardTask>[] = [{ id: 'todo', title: 'To do', status: 'todo', dropStatus: 'todo', total: 1, updated: 0, items: [{ task: task(), after: false }] }];
+    const out = html(<PhoneList groups={groups} renderItem={(t) => <p>{t.title}</p>} separator={null} />);
+    expect(out).toContain('Swipe right to mark done · press and hold to change status or select several');
   });
 });
 

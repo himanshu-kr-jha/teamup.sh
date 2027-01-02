@@ -99,6 +99,7 @@ export function TaskActions({
   className,
   open,
   onOpenChange,
+  onSelectSeveral,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
@@ -106,6 +107,8 @@ export function TaskActions({
   /** Opened from outside too: a press and hold on a phone's row. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Starts picking several tasks, this one first: a phone's way to the bar. */
+  onSelectSeveral?: () => void;
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -129,6 +132,7 @@ export function TaskActions({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        {onSelectSeveral && <DropdownMenuItem onSelect={onSelectSeveral}>Select several</DropdownMenuItem>}
         <QuickLookMenuItem task={task} />
         <DropdownMenuItem asChild>
           <Link to={`/tasks/${task.id}`}>
@@ -333,14 +337,21 @@ export function PhoneTaskRow({
   marks = 'none',
   presence,
   display,
+  selection,
 }: {
   task: BoardTask;
   onUpdate: (data: { id: string; data: { status: string } }) => void;
   marks?: CardMarks;
   presence?: ReturnType<typeof usePresence>;
   display: Pick<BoardDisplay, 'size' | 'fields'>;
+  /**
+   * Picking several tasks for the bar: started from the row's menu; while
+   * picking, a tap or a hold picks the row rather than opening it.
+   */
+  selection?: { selecting: boolean; selected: boolean; onToggle: () => void; onStart: () => void };
 }) {
   const has = (f: CardField) => display.fields.includes(f);
+  const selecting = !!selection?.selecting;
   const own = marks === 'own' ? ownKinds(task.mine) : [];
   const how: Mine[] = marks === 'own' ? own : marks === 'how' ? (task.mine ?? []).filter((m) => m !== 'assigned') : [];
   const due = has('due') ? dueLabel(task) : null;
@@ -350,7 +361,7 @@ export function PhoneTaskRow({
   const [dx, setDx] = useState(0);
   const finger = useRef<{ x: number; y: number; t: number; gesture: Gesture; timer: number } | null>(null);
   const swallowClick = useRef(false);
-  const canSwipe = task.status !== 'done' && task.can?.edit !== false;
+  const canSwipe = !selecting && task.status !== 'done' && task.can?.edit !== false;
   const stop = () => {
     if (finger.current) window.clearTimeout(finger.current.timer);
     finger.current = null;
@@ -368,7 +379,8 @@ export function PhoneTaskRow({
           if (!f || f.gesture !== 'pending') return;
           f.gesture = 'hold';
           swallowClick.current = true;
-          setMenuOpen(true);
+          if (selecting) selection?.onToggle();
+          else setMenuOpen(true);
         }, HOLD_MS);
         finger.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, gesture: 'pending', timer };
       }}
@@ -402,10 +414,19 @@ export function PhoneTaskRow({
         stop();
       }}
       onClickCapture={(e) => {
-        if (!swallowClick.current || !e.currentTarget.contains(e.target as Node)) return;
-        swallowClick.current = false;
-        e.preventDefault();
-        e.stopPropagation();
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (swallowClick.current) {
+          swallowClick.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // While picking, a tap picks; the box does that itself.
+        if (selecting && !(e.target as HTMLElement).closest('input[type="checkbox"]')) {
+          e.preventDefault();
+          e.stopPropagation();
+          selection?.onToggle();
+        }
       }}
       // A long press on a link would open the phone's own link menu over ours.
       onContextMenu={(e) => e.currentTarget.contains(e.target as Node) && (e.nativeEvent as PointerEvent).pointerType !== 'mouse' && e.preventDefault()}
@@ -424,9 +445,20 @@ export function PhoneTaskRow({
           'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background py-3 transition-transform',
           dx && 'transition-none',
           own.length > 0 && cn(OWN_CARD, 'pl-3'),
-          news && 'bg-warning-subtle/40'
+          news && 'bg-warning-subtle/40',
+          selection?.selected && 'bg-primary-subtle/60'
         )}
       >
+        {selecting && (
+          <input
+            type="checkbox"
+            className="size-5 shrink-0 rounded border-border accent-primary"
+            checked={!!selection?.selected}
+            onChange={() => selection?.onToggle()}
+            aria-label={`Select ${task.key ? `${task.key} ` : ''}${task.title}`}
+            data-testid="task-select"
+          />
+        )}
         <div className="min-w-0 flex-1">
           <TaskNewsMark taskId={task.id} className="mb-1 flex w-fit" />
           <Link
@@ -466,6 +498,7 @@ export function PhoneTaskRow({
           onUpdate={onUpdate}
           open={menuOpen}
           onOpenChange={setMenuOpen}
+          onSelectSeveral={selection && !selecting ? selection.onStart : undefined}
           className="pointer-events-none absolute right-0 top-1/2 size-9 -translate-y-1/2 bg-background opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 data-[state=open]:opacity-0"
         />
       </div>

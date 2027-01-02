@@ -102,7 +102,7 @@ export function Properties({
   );
   const assignee = (
     <PropertyRow label="Assignee" testId="prop-assignee" key="assignee" changed={lit('assignee')}>
-      <AssigneeValue task={task} onChange={(assigneeId) => update({ assigneeId })} />
+      <AssigneeValue task={task} large={rows} onChange={(assigneeId) => update({ assigneeId })} />
     </PropertyRow>
   );
   const due = (
@@ -396,7 +396,7 @@ function TypeValue({ type, disabled, onChange }: { type: TaskType; disabled: boo
   );
 }
 
-function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assigneeId: string) => void }) {
+function AssigneeValue({ task, onChange, large = false }: { task: TaskDetail; onChange: (assigneeId: string) => void; large?: boolean }) {
   // Only the people the org chart will actually accept. Offering everybody in
   // the organisation meant the picker could hand back a name the PATCH refuses.
   const { data } = useQuery({ queryKey: ['assignable-users'], queryFn: () => tasksApi.assignableUsers() });
@@ -411,7 +411,7 @@ function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assign
   const who = task.assigneeName ? (
     <span className="flex min-w-0 items-center gap-2" title={presence ? presenceWords(presence.status, presence.note, presence.until) : undefined}>
       <span className="relative inline-flex shrink-0">
-        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className="h-5 w-5" fallbackClassName="text-tiny"/>
+        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className={large ? 'size-[1.625rem]' : 'h-5 w-5'} fallbackClassName="text-tiny" />
         {presence && <PresenceDot status={presence.status} note={presence.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card" />}
       </span>
       <span className="truncate" data-testid="task-assignee">{task.assigneeName}</span>

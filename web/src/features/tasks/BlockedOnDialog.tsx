@@ -27,6 +27,8 @@ export function BlockedOnDialog({
   taskTitle,
   current,
   editing = false,
+  description,
+  alsoExcluding = [],
   onSave,
 }: {
   open: boolean;
@@ -37,6 +39,10 @@ export function BlockedOnDialog({
   current?: BlockedOn | null;
   /** Changing the reason of a task that is already blocked, rather than blocking it. */
   editing?: boolean;
+  /** What the dialog says under its title, when it is not about one task: several picked at once. */
+  description?: string;
+  /** More tasks that cannot be what these wait for: the others picked with it. */
+  alsoExcluding?: string[];
   onSave: (blockedOn: BlockedOnInput) => Promise<void>;
 }) {
   const [note, setNote] = useState('');
@@ -67,7 +73,7 @@ export function BlockedOnDialog({
   const { data: tasks, isFetching: findingTasks } = useQuery({ ...taskSearch(taskTerm), enabled: open && asksServer(taskTerm) });
   const typedEnough = asksServer(taskQuery);
   const taskOptions: SelectOption[] = useMemo(() => {
-    const found = (typedEnough ? (tasks?.data ?? []) : []).filter((t) => t.id !== taskId && t.status !== 'done');
+    const found = (typedEnough ? (tasks?.data ?? []) : []).filter((t) => t.id !== taskId && !alsoExcluding.includes(t.id) && t.status !== 'done');
     const option = (t: { id: string; title: string; key?: string }): SelectOption => ({
       key: t.id,
       value: t.id,
@@ -77,7 +83,7 @@ export function BlockedOnDialog({
     // The task it waits for now stays to be seen, ticked, whatever is typed.
     const chosen = current?.task && current.task.id === waitTaskId && !found.some((t) => t.id === waitTaskId) ? [option(current.task)] : [];
     return [{ key: 'none', value: NOBODY, label: 'No task', facts: { primary: ['No task'] } }, ...chosen, ...found.map(option)];
-  }, [tasks, taskId, typedEnough, current, waitTaskId]);
+  }, [tasks, taskId, alsoExcluding, typedEnough, current, waitTaskId]);
   const taskHint = !typedEnough
     ? `Type ${SERVER_MIN_LETTERS} letters or more of a task's title or key to find it.`
     : findingTasks || taskQuery.trim() !== taskTerm
@@ -95,7 +101,7 @@ export function BlockedOnDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={editing ? 'What is it blocked on?' : 'Mark blocked'}
-      description={`Say what "${taskTitle}" is waiting for. It shows on the task and in the scrum.`}
+      description={description ?? `Say what "${taskTitle}" is waiting for. It shows on the task and in the scrum.`}
       submitLabel={editing ? 'Save' : 'Mark blocked'}
       disabledReason={!trimmed ? 'Say what it is blocked on' : tooLong ? 'That note is too long' : undefined}
       onSubmit={() =>

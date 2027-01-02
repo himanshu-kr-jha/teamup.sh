@@ -7,12 +7,13 @@ import { apiAs, idOf } from './support/meetings';
 
 const stamp = String(Date.now()).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
 const word = `okapi${stamp}`;
+const blockedWord = `tapir${stamp}`;
 const made: string[] = [];
 
 test.beforeAll(async () => {
   const owner = await apiAs('owner');
-  for (const n of ['one', 'two', 'three']) {
-    made.push((await owner.post('/tasks', { title: `${word} ${n}`, status: 'todo', assigneeId: idOf('alice') })).id);
+  for (const title of [`${word} one`, `${word} two`, `${word} three`, `${blockedWord} four`, `${blockedWord} five`]) {
+    made.push((await owner.post('/tasks', { title, status: 'todo', assigneeId: idOf('alice') })).id);
   }
   await owner.dispose();
 });
@@ -58,5 +59,32 @@ test('picked in the list, several tasks move to a status and are deleted togethe
   await confirm.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Deleted: 2 tasks.', { exact: true })).toBeVisible();
   await expect(boxes).toHaveCount(1);
+  await owner.dispose();
+});
+
+test('several tasks marked Blocked together are asked the reason once, and each keeps it', async ({ as }) => {
+  const { page } = await as('owner', { width: 1280, height: 800 });
+  await openTasks(page, '?view=all');
+  await page.getByRole('radiogroup', { name: 'Layout' }).first().getByRole('radio', { name: 'List' }).click();
+  await page.getByRole('textbox', { name: 'Search tasks' }).fill(blockedWord);
+  const boxes = page.getByTestId('task-select');
+  await expect(boxes).toHaveCount(2);
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+
+  await page.getByTestId('bulk-bar').getByRole('button', { name: /^Status/ }).click();
+  await page.getByRole('menuitem', { name: 'Blocked' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Mark blocked' });
+  await expect(dialog).toContainText('Say what these 2 tasks are waiting for.');
+  await dialog.getByLabel('Blocked on', { exact: true }).fill('Waiting for the vendor');
+  await dialog.getByRole('button', { name: 'Mark blocked' }).click();
+  await expect(page.getByText('Moved to Blocked: 2 tasks.', { exact: true })).toBeVisible();
+
+  const owner = await apiAs('owner');
+  for (const id of made.slice(3)) {
+    const t = await owner.get(`/tasks/${id}`);
+    expect(t.status).toBe('blocked');
+    expect(t.blockedOn?.note).toBe('Waiting for the vendor');
+  }
   await owner.dispose();
 });

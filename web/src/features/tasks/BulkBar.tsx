@@ -13,6 +13,7 @@ import { byName } from '@/shared/utils/peopleSearch';
 import { cn } from '@/shared/utils/cn';
 import { STATUSES } from './boardState';
 import { applyToEach, bulkWords } from './bulk';
+import { BlockedOnDialog } from './BlockedOnDialog';
 
 type Menu = 'status' | 'assign' | 'labels' | 'move' | null;
 
@@ -28,6 +29,8 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
   const [menu, setMenu] = useState<Menu>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Blocked asks what they wait for, once for all of them.
+  const [blocking, setBlocking] = useState(false);
   const { data: people } = useQuery({ queryKey: ['assignable-users'], queryFn: () => tasksApi.assignableUsers(), enabled: menu === 'assign' });
   const { data: labelsData } = useQuery({ queryKey: ['labels'], queryFn: () => tasksApi.listLabels(), enabled: menu === 'labels' });
   const { data: projectsData } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), enabled: menu === 'move' });
@@ -53,7 +56,7 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
   // S, A, L and M open their menus, Delete deletes, Esc lets go of the tasks.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || busy || confirming) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || busy || confirming || blocking) return;
       if (e.key === 'Escape' && !menu && !overlayOpen()) {
         onClear();
         return;
@@ -103,8 +106,11 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
         'status',
         'Status',
         's',
-        STATUSES.filter((s) => s.id !== 'blocked').map((s) => (
-          <DropdownMenuItem key={s.id} onSelect={() => void run(`Moved to ${s.title}`, (id) => tasksApi.update(id, { status: s.id }))}>
+        STATUSES.map((s) => (
+          <DropdownMenuItem
+            key={s.id}
+            onSelect={() => (s.id === 'blocked' ? setBlocking(true) : void run(`Moved to ${s.title}`, (id) => tasksApi.update(id, { status: s.id })))}
+          >
             <TaskStatusIcon status={s.id} decorative className="mr-2" />
             {s.title}
           </DropdownMenuItem>
@@ -163,6 +169,20 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
       <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-8 justify-center bg-transparent px-0')} aria-label="Clear selection" title="Clear selection (Esc)">
         <X className="size-4" aria-hidden="true" />
       </Button>
+      {blocking && (
+        <BlockedOnDialog
+          open
+          onOpenChange={(o) => !o && setBlocking(false)}
+          taskId={ids[0]}
+          taskTitle=""
+          alsoExcluding={ids}
+          description={`Say what ${ids.length === 1 ? 'this task is' : `these ${ids.length} tasks are`} waiting for. It shows on each task and in the scrum.`}
+          onSave={async (blockedOn) => {
+            setBlocking(false);
+            await run('Moved to Blocked', (id) => tasksApi.update(id, { status: 'blocked', blockedOn }));
+          }}
+        />
+      )}
       {confirming && (
         <FormDialog
           open
@@ -186,7 +206,7 @@ const BAR_BUTTON =
 
 function BarKey({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-background/30 px-1 font-sans text-tiny font-medium text-background/70" aria-hidden="true">
+    <kbd className="hidden h-4 min-w-4 items-center justify-center rounded border border-background/30 md:inline-flex px-1 font-sans text-tiny font-medium text-background/70" aria-hidden="true">
       {children}
     </kbd>
   );

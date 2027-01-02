@@ -600,6 +600,12 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
           marks={marks}
           presence={presence}
           display={display}
+          selection={{
+            selecting: selected.size > 0,
+            selected: selected.has(task.id),
+            onToggle: () => selection.toggle(task.id),
+            onStart: () => setPicked({ showing, ids: new Set([task.id]) }),
+          }}
         />
       ) : (
         <TaskCard task={task} onUpdate={changeTask} marks={marks} presence={presence} display={display} />
@@ -940,10 +946,11 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         </DragOverlay>
       </BoardDnd>
 
-      {wide && display.layout === 'list' && selected.size > 0 && (
+      {(wide ? display.layout === 'list' : true) && selected.size > 0 && (
         <BulkBar ids={[...selected]} onClear={() => setPicked({ showing, ids: new Set() })} />
       )}
-      {!wide && (
+      {/* The bar takes the bottom while tasks are picked. */}
+      {!wide && selected.size === 0 && (
         <Button
           size="icon"
           onClick={() => setCreateOpen(true)}

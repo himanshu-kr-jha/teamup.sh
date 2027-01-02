@@ -46,7 +46,8 @@ export function PhoneHeader({
 /**
  * A phone's tasks: one list of every status, each a section with its shape,
  * name and count, what is moving first. A row swipes right to Done and opens
- * its menu when held; the line at the end says so.
+ * its menu when held, where it changes status or starts picking several; the
+ * line at the end says so.
  */
 export function PhoneList<T extends { id: string }>({
   groups,
@@ -88,7 +89,7 @@ export function PhoneList<T extends { id: string }>({
       ))}
       {shown.length > 0 && (
         <p className="px-4 py-4 text-center text-small text-muted-foreground" data-testid="phone-hint">
-          Swipe right to mark done · press and hold to change status
+          Swipe right to mark done · press and hold to change status or select several
         </p>
       )}
     </div>
