@@ -25,7 +25,7 @@ import { useToast } from '@teamup/ui/use-toast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
-import { controlClass } from './controlLook';
+import { CALL_SURFACE, controlClass } from './controlLook';
 import { useAuth } from '@/features/auth/AuthProvider';
 import {
   afterStartFailed,
@@ -214,7 +214,7 @@ function RecordingPrompt({
   return (
     <Dialog open={open} modal={false} onOpenChange={(o) => !o && onOK()}>
       <DialogContent
-        className="max-w-sm"
+        className={cn(CALL_SURFACE, 'max-w-sm')}
         data-testid="recording-prompt"
         // OK or Leave call: a click elsewhere in the call is not an answer.
         onInteractOutside={(e) => e.preventDefault()}
@@ -301,27 +301,30 @@ export function RecordingNotice() {
   const narrow = useNarrow();
   if (!rec?.shown) return null;
   const since = rec.at && !Number.isNaN(Date.parse(rec.at)) ? formatTime(rec.at) : '';
+  const who = rec.startedByName ? `Started by ${rec.startedByName}${since ? ` at ${since}` : ''}` : '';
+  // Beside the call's name, as the boards draw it: red words under the name on a
+  // phone, a red pill on anything wider. Who started it is a hover away.
+  if (narrow) {
+    return (
+      <span role="status" data-testid="recording-notice" title={who || undefined} className="inline-flex shrink-0 items-center gap-1 text-caption text-call-rec-foreground">
+        <span className="h-[7px] w-[7px] rounded-full bg-call-dot motion-safe:animate-pulse" aria-hidden="true" />
+        <span className="font-medium">Recording</span>
+      </span>
+    );
+  }
   return (
-    <div
+    <span
       role="status"
       data-testid="recording-notice"
-      className="mx-auto mt-2 flex max-w-[calc(100%-1rem)] shrink-0 items-center justify-center gap-2 rounded-full bg-destructive-subtle px-3 py-1 text-center text-caption text-destructive-subtle-foreground"
+      title={['This call is being recorded', who].filter(Boolean).join('. ')}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-call-rec px-2.5 py-[3px] text-caption font-semibold text-call-rec-foreground"
     >
-      <RecDot className="h-2 w-2" />
-      {narrow ? (
-        <span className="font-medium">Recording</span>
-      ) : (
-        <>
-          <span className="font-medium">This call is being recorded</span>
-          {rec.startedByName && (
-            <span className="truncate">
-              Started by {rec.startedByName}
-              {since && ` at ${since}`}
-            </span>
-          )}
-        </>
-      )}
-    </div>
+      <span className="h-2 w-2 rounded-full bg-call-dot motion-safe:animate-pulse" aria-hidden="true" />
+      <span aria-hidden="true">Recording</span>
+      <span className="sr-only">
+        This call is being recorded{who && `. ${who}`}
+      </span>
+    </span>
   );
 }
 
@@ -468,7 +471,7 @@ export function RecordButton({ callId }: { callId: string }) {
         button
       )}
       <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')}>
           <DialogHeader>
             <DialogTitle>Start recording?</DialogTitle>
             <DialogDescription>Everybody in the call, including guests, will be told.</DialogDescription>
@@ -633,7 +636,7 @@ function RecordingRow({ callId, recording: r }: { callId: string; recording: Cal
         <video src={playing} controls autoPlay playsInline className="mt-3 aspect-video w-full max-w-full rounded-md bg-black" />
       )}
       <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="max-w-sm" role="alertdialog">
+        <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')} role="alertdialog">
           <DialogHeader>
             <DialogTitle>Delete this recording?</DialogTitle>
             <DialogDescription>It is deleted for everybody, for good, and cannot be brought back.</DialogDescription>

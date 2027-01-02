@@ -9,6 +9,9 @@ export const MAX_TILES_PER_PAGE = 16;
 /** The corner window has room for this many and no room for paging controls. */
 export const MAX_TILES_COMPACT = 4;
 
+/** A phone holds six people a page, two across, and the rest are a swipe away (PhoneCallGrid). */
+export const MAX_TILES_PHONE = 6;
+
 const ASPECT = 16 / 9;
 
 export interface Grid {
@@ -102,6 +105,14 @@ export function promoteSpeakers(order: string[], page: number, pageSize: number,
     next[swap] = speaker;
   }
   return next;
+}
+
+/**
+ * The page a speaker is brought onto: on a phone always the first, as its pages
+ * say ("the speaker always moves to page 1"); on a laptop the page in view.
+ */
+export function speakerPage(page: number, phone: boolean): number {
+  return phone ? 0 : page;
 }
 
 /** Keeps everybody where they were, drops who left and adds who came at the end. */

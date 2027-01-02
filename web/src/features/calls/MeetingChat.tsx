@@ -51,6 +51,8 @@ import {
   unreadCount,
 } from './meetingChatModel';
 import { personOf } from './devices';
+import { useCloseMore } from './CallBar';
+import { CallPanelTabs, MeetingInfoPanel, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
 
 /**
  * A meeting's own chat, beside the video, as in a video meeting's side panel:
@@ -271,8 +273,9 @@ function countLabel(n: number) {
 }
 
 /** The button among the call controls that opens and closes the chat. */
-export function MeetingChatButton() {
+export function MeetingChatButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
   const chat = useChat();
+  const closeMore = useCloseMore();
   if (!chat) return null;
   const { open, setOpen, unread } = chat;
   const label = open ? 'Close the chat' : unread ? `Open the chat, ${unread} new` : 'Open the chat';
@@ -280,11 +283,15 @@ export function MeetingChatButton() {
     <Button
       type="button"
       variant="secondary"
-      className={controlClass(open ? 'active' : 'normal')}
+      // Beside People at the right of the bar it is 40 px, as CallGrid draws it.
+      className={cn(controlClass(open ? 'active' : 'normal'), size === 'sm' && 'size-10 [&_svg]:size-[18px]')}
       aria-label={label}
       aria-pressed={open}
       {...shortcutHint('call.chat', open ? 'Close the chat' : 'Chat with everyone')}
-      onClick={() => setOpen(!open)}
+      onClick={() => {
+        setOpen(!open);
+        closeMore();
+      }}
       data-testid="meeting-chat-button"
     >
       <MessageSquareText aria-hidden="true" />
@@ -323,12 +330,27 @@ export function UnreadChatMark() {
  */
 export function StageWithChat({ children }: { children: ReactNode }) {
   const chat = useChat();
+  const people = usePeoplePanel();
+  // One column at a time: opening the people closes the chat, and the other way round.
+  // The people or the meeting's info: either is the column.
+  const peopleOpen = !!people?.view;
+  const chatOpen = !!chat?.open;
+  const setChatOpen = chat?.setOpen;
+  const setPeopleOpen = people?.setOpen;
+  useEffect(() => {
+    if (peopleOpen && setChatOpen) setChatOpen(false);
+  }, [peopleOpen, setChatOpen]);
+  useEffect(() => {
+    if (chatOpen && setPeopleOpen) setPeopleOpen(false);
+  }, [chatOpen, setPeopleOpen]);
   return (
-    <div className="relative flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0 lg:pb-0">
       <div className="relative min-w-0 flex-1">
         {children}
-        {chat && !chat.open && chat.preview && <ChatPreview message={chat.preview} onOpen={() => chat.setOpen(true)} onDismiss={chat.dismissPreview} />}
+        {chat && !chat.open && !peopleOpen && chat.preview && <ChatPreview message={chat.preview} onOpen={() => chat.setOpen(true)} onDismiss={chat.dismissPreview} />}
       </div>
+      {people?.view === 'people' && <PeoplePanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
+      {people?.view === 'info' && <MeetingInfoPanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
       {chat?.open && <ChatPanel chat={chat} />}
     </div>
   );
@@ -510,6 +532,7 @@ function useUploads(transport: () => ChatTransport, maxFileBytes: number): Uploa
 
 function ChatPanel({ chat }: { chat: ChatState }) {
   const { messages, loaded, me, setOpen } = chat;
+  const people = usePeoplePanel();
   const list = useRef<HTMLOListElement>(null);
   const panel = useRef<HTMLElement>(null);
   const composer = useRef<HTMLDivElement>(null);
@@ -554,15 +577,20 @@ function ChatPanel({ chat }: { chat: ChatState }) {
     <aside
       ref={panel}
       aria-label="Meeting chat"
-      className="absolute inset-0 z-20 flex flex-col bg-background text-foreground lg:static lg:z-auto lg:w-80 lg:shrink-0 lg:border-l lg:border-border"
+      className={SIDE_PANEL_CLASS}
       data-testid="meeting-chat"
     >
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">In-call messages</h2>
-        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close the chat" onClick={() => setOpen(false)}>
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+      {/* In a member's call the chat is a tab beside the people (the Call board). */}
+      {people ? (
+        <CallPanelTabs active="chat" chatUnread={0} onChat={() => undefined} onClose={() => setOpen(false)} />
+      ) : (
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">In-call messages</h2>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Close the chat" onClick={() => setOpen(false)}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
       <p className="shrink-0 border-b border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
         Everyone in the call can see these, guests included. They stay with the call afterwards.
       </p>

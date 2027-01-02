@@ -15,6 +15,7 @@ import { Switch } from '@teamup/ui/switch';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
+import { CALL_SURFACE } from './controlLook';
 import { deviceLabel } from './prejoin';
 import { RNNOISE, applyNoiseCancellation } from './noiseApply';
 import { paceFrames, stopPacing } from './framePacing';
@@ -211,7 +212,7 @@ export function MicrophoneMenu({ label, className, icon }: { label: string; clas
           {icon ?? <ChevronUp aria-hidden="true" />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-72 max-w-[calc(100vw-1rem)] p-1">
+      <DropdownMenuContent side="top" align="end" sideOffset={8} className={cn(CALL_SURFACE, 'w-72 max-w-[calc(100vw-1rem)] p-1')}>
         <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">Microphone</DropdownMenuLabel>
         {devices.map((device, i) => {
           const selected = device.deviceId === active;

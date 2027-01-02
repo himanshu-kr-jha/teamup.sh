@@ -29,7 +29,9 @@ import { apiErrorMessage } from "@/shared/api/errors";
 import { BlockedAudioPrompt, liveKitURL, useToastsAbove } from "./ActiveCallProvider";
 import { CallStage } from "./CallStage";
 import { HandsInBar, HandsProvider } from "./Hands";
-import { CallBar, GuestLeaveView } from "./CallBar";
+import { CallBar, GuestLeaveView, MoreItem } from "./CallBar";
+import { CALL_SURFACE } from "./controlLook";
+import { cn } from "@/shared/utils/cn";
 import { CallControls, CallShortcuts, ShareUnavailableNote } from "./CallControls";
 import { ShortcutsProvider } from "@/shared/shortcuts/ShortcutsProvider";
 import {
@@ -400,7 +402,7 @@ function GuestRoom({
         else onLeft("lost");
       }}
       onError={(err) => setProblem(err.message)}
-      className="dark flex h-viewport flex-col bg-background text-foreground"
+      className={cn(CALL_SURFACE, "flex h-viewport flex-col bg-background text-foreground")}
     >
       <LowConnectionProvider
         storageKey={`guest.${joined.link}`}
@@ -429,7 +431,7 @@ function GuestRoom({
                   <EllipsisVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" className={CALL_SURFACE}>
                 <AudioOnlyMenuItem />
               </DropdownMenuContent>
             </DropdownMenu>
@@ -451,7 +453,14 @@ function GuestRoom({
           </div>
           <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5 sm:pb-4">
             <CallBar status={<HandsInBar />} leave={<LeaveButton />}>
-              <CallControls>
+              {/* The chat in the row on a laptop, under More on a phone (PhoneCall). */}
+              <CallControls
+                more={
+                  <MoreItem label="Chat">
+                    <MeetingChatButton />
+                  </MoreItem>
+                }
+              >
                 <MeetingChatButton />
               </CallControls>
             </CallBar>
@@ -561,7 +570,7 @@ function LeaveOnBack() {
   };
   return (
     <Dialog open={asking} onOpenChange={(open) => !open && stay()}>
-      <DialogContent className="max-w-sm" data-testid="guest-leave-confirm">
+      <DialogContent className={cn(CALL_SURFACE, 'max-w-sm')} data-testid="guest-leave-confirm">
         <DialogHeader>
           <DialogTitle>Leave the meeting?</DialogTitle>
           <DialogDescription>You are still in it. Stay to carry on, or leave the meeting.</DialogDescription>

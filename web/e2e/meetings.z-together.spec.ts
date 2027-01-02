@@ -27,8 +27,8 @@ const tile = (page: Page, id: string) => page.locator(`[data-testid="participant
 const bars = (page: Page, id: string) => tile(page, id).getByTestId('speaking-bars');
 const badge = (page: Page, id: string) => tile(page, id).getByTestId('hand-badge');
 
-/** A hand's place in the queue on its tile: "Hand 1st" on a big tile, "1" on a small one (round one, ticket 09). */
-const inLine = (n: number) => new RegExp(`^(?:${n}|Hand ${n}(?:st|nd|rd|th))$`);
+/** A hand's place in the queue on its tile: "Hand raised · 1st" on a big tile, "1" on a small one (the Call board). */
+const inLine = (n: number) => new RegExp(`^(?:${n}|Hand raised · ${n}(?:st|nd|rd|th))$`);
 const chip = (page: Page) => page.getByTestId('hands-chip');
 const notesBanner = (page: Page) => page.getByTestId('notes-banner');
 const mediaBanner = (page: Page) => page.getByTestId('media-error');
@@ -330,7 +330,7 @@ test.describe('the new call features together', () => {
         await expect(hers(page)).toHaveCount(2, { timeout: 20_000 });
         await expect(page.getByTestId('call-heading')).toContainText(/4/);
       }
-      await expect(olivia.page.getByTestId('call-heading')).toContainText('In a call · 4');
+      await expect(olivia.page.getByTestId('call-heading')).toHaveAttribute('data-people', '4');
       await expect(alice.page.getByText(`${PEOPLE.owner.name} (phone)`, { exact: true })).toBeVisible();
       await expect(alice.page.getByText(`${PEOPLE.owner.name} (laptop)`, { exact: true })).toBeVisible();
       await still(phone.page);

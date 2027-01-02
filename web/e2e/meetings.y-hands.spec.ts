@@ -15,8 +15,8 @@ const tile = (page: Page, who: PersonKey) =>
 const bars = (page: Page, who: PersonKey) => tile(page, who).getByTestId('speaking-bars');
 const badge = (page: Page, who: PersonKey) => tile(page, who).getByTestId('hand-badge');
 
-/** A hand's place in the queue on its tile: "Hand 1st" on a big tile, "1" on a small one (round one, ticket 09). */
-const inLine = (n: number) => new RegExp(`^(?:${n}|Hand ${n}(?:st|nd|rd|th))$`);
+/** A hand's place in the queue on its tile: "Hand raised · 1st" on a big tile, "1" on a small one (the Call board). */
+const inLine = (n: number) => new RegExp(`^(?:${n}|Hand raised · ${n}(?:st|nd|rd|th))$`);
 const chip = (page: Page) => page.getByTestId('hands-chip');
 
 /** The tallest the three bars on a tile have been over a short while, in pixels. */

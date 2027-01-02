@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@teamup/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage, isClientError } from '@/shared/api/errors';
-import { formatDate, formatTime } from '@/shared/utils/cn';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
+import { CALL_SURFACE } from './controlLook';
 import { describeEvent, formatMinutes, orderEvents, peopleFromSessions } from './callLog';
 import { callName } from './callTitle';
 import { ChatTranscript } from './MeetingChat';
@@ -39,7 +40,7 @@ export function CallLogDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className={cn(live && CALL_SURFACE, 'max-w-xl')}>
         <DialogHeader>
           <DialogTitle>Call log</DialogTitle>
           <DialogDescription className="break-anywhere">

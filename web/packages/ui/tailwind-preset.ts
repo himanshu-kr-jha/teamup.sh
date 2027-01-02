@@ -52,6 +52,22 @@ export default {
         accent: { DEFAULT: token('accent'), foreground: token('accent-foreground') },
         popover: { DEFAULT: token('popover'), foreground: token('popover-foreground') },
         card: { DEFAULT: token('card'), foreground: token('card-foreground') },
+        // A call's own dark (the app's globals.css, .call-surface): only inside a call.
+        call: {
+          tile: token('call-tile'),
+          raised: token('call-raised'),
+          tab: token('call-tab'),
+          rec: token('call-rec'),
+          'rec-foreground': token('call-rec-foreground'),
+          dot: token('call-dot'),
+          waiting: token('call-waiting'),
+          ink: token('call-ink'),
+          icon: token('call-icon'),
+          hover: token('call-hover'),
+          soft: token('call-soft'),
+          time: token('call-time'),
+          chip: token('call-chip'),
+        },
       },
       fontFamily: {
         sans: [
