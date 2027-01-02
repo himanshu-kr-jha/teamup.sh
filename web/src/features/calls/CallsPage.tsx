@@ -376,11 +376,11 @@ function People({ call, max = 4 }: { call: Call; max?: number }) {
     <span className="flex items-center -space-x-1.5" aria-label={`${people.length} ${people.length === 1 ? 'person' : 'people'}`}>
       {people.slice(0, max).map((p) => (
         <span key={p.userId} title={p.userName} aria-hidden="true">
-          <PersonAvatar userId={p.userId} name={p.userName} className="size-7 border-2 border-background text-tiny" fallbackClassName="bg-primary-subtle font-medium text-primary-subtle-foreground" />
+          <PersonAvatar userId={p.userId} name={p.userName} className="size-6 border-2 border-background text-tiny" fallbackClassName="bg-primary-subtle font-semibold text-primary-subtle-foreground" />
         </span>
       ))}
       {people.length > max && (
-        <span className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-tiny font-medium text-muted-foreground" aria-hidden="true">
+        <span className="flex size-6 items-center justify-center rounded-full border-2 border-background bg-muted text-tiny font-medium text-muted-foreground" aria-hidden="true">
           +{people.length - max}
         </span>
       )}
@@ -429,7 +429,7 @@ function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boo
       >
         <span
           className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-lg [&_svg]:size-5',
+            'flex size-9 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[1.125rem]',
             missedCall ? 'bg-destructive-subtle text-destructive-subtle-foreground' : 'bg-primary-subtle text-primary-subtle-foreground'
           )}
           aria-hidden="true"
