@@ -168,6 +168,9 @@ type MessageData struct {
 	Content     string       `json:"content"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	ReplyTo     *string      `json:"replyTo,omitempty"`
+	// Mentions are the ids of the people the message names, so each of their
+	// conversation lists can move its red count as the message arrives.
+	Mentions []string `json:"mentions,omitempty"`
 	// Forwarded says it was passed on from another conversation.
 	Forwarded bool                `json:"forwarded,omitempty"`
 	Reactions map[string][]string `json:"reactions,omitempty"` // emoji -> userIDs

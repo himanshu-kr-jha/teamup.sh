@@ -24,6 +24,23 @@ export interface ThreadEntry extends HistoryEntry {
   replyCount?: number;
   /** When the thread last moved, so "3 replies" can say how long ago. */
   lastReplyAt?: string;
+  /** Up to three of the people who answered, the most recent first. */
+  repliers?: ThreadPerson[];
+}
+
+/** Somebody who answered in a thread, as its link shows them. */
+export interface ThreadPerson {
+  id: string;
+  name: string;
+  avatar?: string;
+}
+
+/** How many faces the thread link shows, as the server sends. */
+export const MAX_REPLIERS = 3;
+
+/** The faces after `who` answered: them first, each person once, three at most. */
+export function withReplier(repliers: ThreadPerson[] | undefined, who: ThreadPerson): ThreadPerson[] {
+  return [who, ...(repliers ?? []).filter((p) => p.id !== who.id)].slice(0, MAX_REPLIERS);
 }
 
 /** Whether this message belongs inside a thread rather than the timeline. */
@@ -83,7 +100,13 @@ export function partitionThreads<T extends ThreadEntry>(
  * number to move, React has no re-render to do, and the count is right again
  * as soon as that part of the history is read.
  */
-export function bumpReplyCount<T extends ThreadEntry>(messages: T[], rootId: string, at: string): T[] {
+export function bumpReplyCount<T extends ThreadEntry>(
+  messages: T[],
+  rootId: string,
+  at: string,
+  /** Who answered, put first among the faces on the link; absent for a reply with no person behind it. */
+  who?: ThreadPerson
+): T[] {
   let found = false;
   const next = messages.map((message) => {
     if (message.id !== rootId) return message;
@@ -95,6 +118,7 @@ export function bumpReplyCount<T extends ThreadEntry>(messages: T[], rootId: str
       // quiet at the moment it did not is worse than one whose clock is coarse.
       lastReplyAt:
         message.lastReplyAt && message.lastReplyAt > at ? message.lastReplyAt : at,
+      ...(who ? { repliers: withReplier(message.repliers, who) } : {}),
     };
   });
   return found ? next : messages;

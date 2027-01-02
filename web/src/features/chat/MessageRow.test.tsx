@@ -281,6 +281,28 @@ describe('the way into a thread', () => {
     expect(link.textContent).toContain('›');
   });
 
+  it('shows the faces of up to three people who answered, as Main draws them', async () => {
+    const repliers = [
+      { id: 'u7', name: 'Mia Kapoor' },
+      { id: 'u8', name: 'Pat Lee' },
+      { id: 'u9', name: 'Sam Okafor' },
+    ];
+    const { host } = await row({ layout: 'channel', message: message({ replyCount: 4, repliers }) });
+    const link = byText('button', '4 replies', host)!;
+    const faces = link.querySelectorAll('[data-replier]');
+    expect(faces.length).toBe(3);
+    expect(faces[0].getAttribute('data-replier')).toBe('u7');
+  });
+
+  it('on a phone shows no faces, as the phone board does', async () => {
+    phone(true);
+    const { host } = await row({
+      layout: 'channel',
+      message: message({ replyCount: 1, repliers: [{ id: 'u7', name: 'Mia Kapoor' }] }),
+    });
+    expect(byText('button', '1 reply', host)!.querySelector('[data-replier]')).toBeNull();
+  });
+
   it("says the last reply's time of day when it came today", async () => {
     const lastReplyAt = new Date();
     lastReplyAt.setHours(10, 41, 0, 0);

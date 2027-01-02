@@ -65,7 +65,7 @@ export function sameDay(a: string, b: string) {
 const clock = (at: string) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 /** When a thread last moved: its time of day today, else how long ago. */
-function lastReplyText(at: string): string {
+export function lastReplyText(at: string): string {
   return sameDay(at, new Date().toISOString()) ? clock(at) : formatRelativeTime(at);
 }
 
@@ -468,6 +468,17 @@ export function MessageBubble({
         bubble && isOwn && 'ml-0 self-end'
       )}
     >
+      {/* The faces of who answered, overlapping, as Main draws them. A phone
+          has room for the count alone. */}
+      {!phone && (message.repliers?.length ?? 0) > 0 && (
+        <span className="flex" aria-hidden="true">
+          {message.repliers!.slice(0, 3).map((p, i) => (
+            <span key={p.id} data-replier={p.id} title={p.name} className={cn('rounded-full ring-2 ring-background', i > 0 && '-ml-1.5')}>
+              <PersonAvatar userId={p.id} name={p.name} src={p.avatar} className="size-[18px]" fallbackClassName="bg-primary/35 text-transparent" decorative />
+            </span>
+          ))}
+        </span>
+      )}
       {replyCountLabel(message.replyCount ?? 0)}
       {/* A phone has room for the count alone, and an arrow to say it leads somewhere. */}
       {phone ? (

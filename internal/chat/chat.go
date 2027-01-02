@@ -71,65 +71,126 @@ func (s *Service) SetObjectCopier(c ObjectCopier) { s.copier = c }
 // mentionPattern matches @-mentions of a channel member by name.
 var mentionPattern = regexp.MustCompile(`@([A-Za-z0-9._-]+)`)
 
-// notifyMentions raises a notification for each channel member named in the
-// message. Best effort, and never notifies the author about themselves.
+// notifyMentions records who the message names and raises a notification for
+// each of them. Best effort, and never counts or notifies the author about
+// themselves.
 //
 // Somebody is named by their username, the part of their email before the @
 // (@alice), or by their name with the spaces taken out (@AliceArcher), in any
 // case. A full stop or comma straight after a name ends the sentence, not the name.
+//
+// Who was named is kept (message_mentions) for the conversation list's red
+// count, and set on msg.Mentions so the live frame carries it. A person who
+// turned the conversation's notifications off is still counted, as their
+// plain unread count still counts; they are only not notified.
 func (s *Service) notifyMentions(ctx context.Context, msg *Message) {
-	if s.notifier == nil {
-		return
-	}
-	names := mentionPattern.FindAllStringSubmatch(msg.Content, -1)
-	if len(names) == 0 {
-		return
-	}
-	handles := make([]string, 0, len(names))
-	for _, m := range names {
-		if h := strings.TrimRight(m[1], "._-"); h != "" {
-			handles = append(handles, h)
-		}
-	}
-
-	rows, err := s.db.Query(ctx, `
-		SELECT u.id, c.org_id, COALESCE(c.name, 'a channel')
-		FROM channel_members cm
-		JOIN users u ON u.id = cm.user_id
-		JOIN channels c ON c.id = cm.channel_id
-		WHERE cm.channel_id = $1 AND u.id <> $2
-		  -- Somebody who turned this conversation's notifications off hears
-		  -- nothing from it, mentions included.
-		  AND COALESCE(cm.notify_level, 'all') <> 'none'
-		  AND (REPLACE(LOWER(u.name), ' ', '') = ANY($3)
-		       OR LOWER(split_part(u.email, '@', 1)) = ANY($3))
-	`, msg.ChannelID, msg.UserID, lowerAll(handles))
+	named, err := s.recordMentions(ctx, msg)
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("mention lookup failed")
 		return
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var userID, orgID uuid.UUID
-		var channelName string
-		if err := rows.Scan(&userID, &orgID, &channelName); err != nil {
+	if s.notifier == nil {
+		return
+	}
+	for _, m := range named {
+		// Somebody who turned this conversation's notifications off hears
+		// nothing from it, mentions included.
+		if m.muted {
 			continue
 		}
-		if err := s.notifier.Notify(ctx, orgID, userID, "chat.mention",
-			"You were mentioned in "+channelName, msg.Content,
+		if err := s.notifier.Notify(ctx, m.orgID, m.userID, "chat.mention",
+			"You were mentioned in "+m.channelName, msg.Content,
 			map[string]any{"channelId": msg.ChannelID.String(), "messageId": msg.ID.String()}); err != nil {
 			s.logger.Warn().Err(err).Msg("mention notification failed")
 		}
 	}
 }
 
-func lowerAll(in []string) []string {
-	out := make([]string, len(in))
-	for i, s := range in {
-		out[i] = strings.ToLower(s)
+// mentioned is one person a message names.
+type mentioned struct {
+	userID, orgID uuid.UUID
+	channelName   string
+	muted         bool
+}
+
+// mentionHandles is what a message's text names, lowered, in the forms
+// notifyMentions matches.
+func mentionHandles(content string) []string {
+	names := mentionPattern.FindAllStringSubmatch(content, -1)
+	handles := make([]string, 0, len(names))
+	for _, m := range names {
+		if h := strings.TrimRight(m[1], "._-"); h != "" {
+			handles = append(handles, strings.ToLower(h))
+		}
 	}
-	return out
+	return handles
+}
+
+// recordMentions works out who in the conversation msg names, replaces what
+// was stored for it with that, and sets msg.Mentions. An edit calls it again,
+// so a name taken out stops counting.
+func (s *Service) recordMentions(ctx context.Context, msg *Message) ([]mentioned, error) {
+	q := s.db
+	msg.Mentions = nil
+	if _, err := q.Exec(ctx, `DELETE FROM message_mentions WHERE message_id = $1`, msg.ID); err != nil {
+		return nil, fmt.Errorf("clear mentions: %w", err)
+	}
+	handles := mentionHandles(msg.Content)
+	if len(handles) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT u.id, c.org_id, COALESCE(c.name, 'a channel'), COALESCE(cm.notify_level, 'all') = 'none'
+		FROM channel_members cm
+		JOIN users u ON u.id = cm.user_id
+		JOIN channels c ON c.id = cm.channel_id
+		WHERE cm.channel_id = $1 AND u.id IS DISTINCT FROM $2
+		  AND (REPLACE(LOWER(u.name), ' ', '') = ANY($3)
+		       OR LOWER(split_part(u.email, '@', 1)) = ANY($3))
+		ORDER BY u.id
+	`, msg.ChannelID, nullableUser(msg.UserID), handles)
+	if err != nil {
+		return nil, err
+	}
+	var named []mentioned
+	for rows.Next() {
+		var m mentioned
+		if err := rows.Scan(&m.userID, &m.orgID, &m.channelName, &m.muted); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		named = append(named, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(named) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(named))
+	for i, m := range named {
+		ids[i] = m.userID
+	}
+	if _, err := q.Exec(ctx, `
+		INSERT INTO message_mentions (message_id, user_id, channel_id, root_id, created_at)
+		SELECT m.id, u, m.channel_id, m.reply_to, m.created_at
+		FROM messages m, unnest($2::uuid[]) AS u
+		WHERE m.id = $1
+		ON CONFLICT DO NOTHING
+	`, msg.ID, ids); err != nil {
+		return nil, fmt.Errorf("record mentions: %w", err)
+	}
+	msg.Mentions = ids
+	return named, nil
+}
+
+// nullableUser is a message's author for SQL: nobody for a bot message.
+func nullableUser(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // JSON tags matter here: these structs are serialised straight onto the wire
@@ -162,9 +223,22 @@ type Message struct {
 	// Only ever set on a thread root, because a reply cannot have replies.
 	ReplyCount  int        `json:"replyCount"`
 	LastReplyAt *time.Time `json:"lastReplyAt,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	EditedAt    *time.Time `json:"editedAt,omitempty"`
-	DeletedAt   *time.Time `json:"deletedAt,omitempty"`
+	// Repliers are up to three of the people who answered in the thread, the
+	// most recent first, each once: the faces on the thread link.
+	Repliers []Person `json:"repliers,omitempty"`
+	// Mentions are the people the message names. Only set on a message just
+	// written, for the live frame; a page read back leaves it empty.
+	Mentions  []uuid.UUID `json:"-"`
+	CreatedAt time.Time   `json:"createdAt"`
+	EditedAt  *time.Time  `json:"editedAt,omitempty"`
+	DeletedAt *time.Time  `json:"deletedAt,omitempty"`
+}
+
+// Person is somebody as a message shows them: an id, a name and a picture.
+type Person struct {
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Avatar string    `json:"avatar,omitempty"`
 }
 
 // Thread is one conversation hanging off a message: the message it started
@@ -219,6 +293,14 @@ type Channel struct {
 	MaxMembers  int        `json:"maxMembers"`
 	MemberCount int        `json:"memberCount"`
 	UnreadCount int        `json:"unreadCount"`
+	// MentionCount is how many of the asker's unread messages here name them:
+	// the red count in the conversation list. A mention in a thread reply
+	// counts until the thread is read, since reading the timeline does not
+	// pass it.
+	MentionCount int `json:"mentionCount"`
+	// ThreadMentionCount is the part of MentionCount that is in thread
+	// replies, which reading the timeline does not clear.
+	ThreadMentionCount int `json:"threadMentionCount"`
 	// NotifyLevel is what the asker hears about from this conversation (see
 	// NotifyLevels); nil where they are not a member, as in a public channel
 	// they can read but have not joined.
@@ -823,6 +905,7 @@ func (s *Service) messageToData(msg *Message) protocol.MessageData {
 		Bot:         botToProtocol(msg.Bot),
 		Card:        msg.Card,
 		ReplyTo:     replyToString(msg.ReplyTo),
+		Mentions:    uuidStrings(msg.Mentions),
 		Forwarded:   msg.Forwarded,
 		CreatedAt:   msg.CreatedAt,
 		EditedAt:    msg.EditedAt,
@@ -836,6 +919,17 @@ func defaultKind(kind string) string {
 		return "user"
 	}
 	return kind
+}
+
+func uuidStrings(ids []uuid.UUID) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
 }
 
 func replyToString(id *uuid.UUID) *string {
@@ -898,6 +992,7 @@ const listChannelsSQL = `
 		            -- A bot message has no author, and is unread like anybody's.
 		            AND msg.user_id IS DISTINCT FROM $2
 		            AND msg.created_at > COALESCE(cm.last_read_at, 'epoch'::timestamptz)),
+		       mentions.n, mentions.in_threads,
 		       -- A direct message has no name of its own; each side sees the
 		       -- other person, and needs their id to show their availability.
 		       -- Your own chat is you.
@@ -934,6 +1029,18 @@ const listChannelsSQL = `
 		                      AND COALESCE(c0.is_archived, false) = false
 		                    LIMIT 1) c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
+		-- Unread messages that name the asker, and how many of them are thread
+		-- replies. A reply is read by reading its thread, so its mention is
+		-- measured from there, and reading the timeline leaves it counted.
+		CROSS JOIN LATERAL (SELECT COUNT(*) AS n,
+		                           COUNT(*) FILTER (WHERE mm.root_id IS NOT NULL) AS in_threads
+		                    FROM message_mentions mm
+		                    JOIN messages mmsg ON mmsg.id = mm.message_id AND mmsg.deleted_at IS NULL
+		                    LEFT JOIN thread_reads tr ON tr.root_id = mm.root_id AND tr.user_id = $2
+		                    WHERE mm.user_id = $2 AND mm.channel_id = c.id
+		                      AND mm.created_at > CASE WHEN mm.root_id IS NULL
+		                            THEN COALESCE(cm.last_read_at, 'epoch'::timestamptz)
+		                            ELSE COALESCE(tr.last_read_at, 'epoch'::timestamptz) END) mentions
 		-- The timeline only, as with the unread count: a thread reply does not
 		-- take the conversation to the top of the list.
 		CROSS JOIN LATERAL (SELECT MAX(last.created_at) AS at FROM messages last
@@ -964,7 +1071,7 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		var counterpartID *uuid.UUID
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
-			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount,
+			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount, &c.MentionCount, &c.ThreadMentionCount,
 			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall,
 			&c.HiddenAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
@@ -1816,7 +1923,11 @@ func (s *Service) hydrate(ctx context.Context, channelID uuid.UUID, messages []M
 	if err != nil {
 		return nil, err
 	}
-	return s.attachReplyCounts(ctx, withReads)
+	withReplies, err := s.attachReplyCounts(ctx, withReads)
+	if err != nil {
+		return nil, err
+	}
+	return s.attachRepliers(ctx, withReplies)
 }
 
 // attachReplyCounts tells each message how big a thread hangs off it, for the
@@ -2495,6 +2606,11 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 	if err != nil {
 		return err
 	}
+	// Who it names follows the words: a name added counts, one taken out stops.
+	edited := &Message{ID: messageID, ChannelID: channelID, UserID: userID, Content: stored}
+	if _, err := s.recordMentions(ctx, edited); err != nil {
+		s.logger.Warn().Err(err).Msg("could not update who an edited message mentions")
+	}
 
 	// An edit travels as a partial chat.message: no author, no createdAt. That
 	// missing author is how a client tells it from a new message.
@@ -2505,6 +2621,9 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 				ChannelID: channelID.String(),
 				Content:   stored,
 				EditedAt:  &now,
+				// Who it names now, so a list that counted it can correct
+				// its red count.
+				Mentions: uuidStrings(edited.Mentions),
 			},
 		}), userID.String())
 	}

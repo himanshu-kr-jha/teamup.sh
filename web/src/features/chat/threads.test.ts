@@ -6,6 +6,7 @@ import {
   partitionThreads,
   replyCountLabel,
   threadIdOf,
+  type ThreadEntry,
 } from './threads';
 
 const msg = (id: string, createdAt: string, extra: Record<string, unknown> = {}) => ({
@@ -147,5 +148,27 @@ describe('replyCountLabel', () => {
   // reads "0 replies" if something does is better than one that reads "1 reply".
   it('says nothing about a thread that does not exist', () => {
     expect(replyCountLabel(0)).toBe('0 replies');
+  });
+});
+
+describe('bumpReplyCount with who answered', () => {
+  const mia = { id: 'u-mia', name: 'Mia Kapoor' };
+  const pat = { id: 'u-pat', name: 'Pat Lee' };
+  const sam = { id: 'u-sam', name: 'Sam Okafor' };
+  const ada = { id: 'u-ada', name: 'Ada Obi' };
+
+  it('puts the person who answered first among the faces, once, and keeps three', () => {
+    const root: ThreadEntry = msg('r', '2026-08-01T10:00:00.000Z', { replyCount: 3, repliers: [pat, sam, ada] });
+    const [bumped] = bumpReplyCount([root], 'r', '2026-08-01T10:05:00.000Z', mia);
+    expect(bumped.repliers?.map((p) => p.id)).toEqual(['u-mia', 'u-pat', 'u-sam']);
+    const [again] = bumpReplyCount([bumped], 'r', '2026-08-01T10:06:00.000Z', sam);
+    expect(again.repliers?.map((p) => p.id)).toEqual(['u-sam', 'u-mia', 'u-pat']);
+  });
+
+  it('leaves the faces alone when nobody is given, as for a feed reply', () => {
+    const root: ThreadEntry = msg('r', '2026-08-01T10:00:00.000Z', { replyCount: 1, repliers: [pat] });
+    const [bumped] = bumpReplyCount([root], 'r', '2026-08-01T10:05:00.000Z');
+    expect(bumped.repliers).toEqual([pat]);
+    expect(bumped.replyCount).toBe(2);
   });
 });

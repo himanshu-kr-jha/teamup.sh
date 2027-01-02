@@ -44,6 +44,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.POST("/messages/forward", h.ForwardMessages)
 	rg.GET("/messages/:id/reads", h.MessageReads)
 	rg.GET("/messages/:id/thread", h.GetThread)
+	rg.GET("/channels/:id/threads", h.ListThreads)
 	rg.POST("/messages/:id/thread/read", h.MarkThreadRead)
 	rg.POST("/messages/:id/reactions", h.AddReaction)
 	rg.DELETE("/messages/:id/reactions/:emoji", h.RemoveReaction)
@@ -824,6 +825,57 @@ func (h *Handler) MarkRead(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "read"})
+}
+
+// ListThreads lists a conversation's threads for the Threads panel, the one
+// that moved last first. Gated exactly as reading the conversation is.
+// ?before= (a time, the last thread's lastReplyAt) and ?beforeId= (its root's
+// id, which breaks a tie) read the next page;
+// ?limit= is at most 100.
+func (h *Handler) ListThreads(c *gin.Context) {
+	cl, ok := callerFrom(c)
+	if !ok {
+		return
+	}
+	channelID, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	if !h.requireMembership(c, cl, channelID, false) {
+		return
+	}
+	var before *ThreadsCursor
+	if b := c.Query("before"); b != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, b)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "before must be a time such as 2026-12-13T10:00:00Z"})
+			return
+		}
+		before = &ThreadsCursor{At: parsed}
+		if id := c.Query("beforeId"); id != "" {
+			parsed, err := uuid.Parse(id)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "beforeId must be the last thread's root id"})
+				return
+			}
+			before.RootID = parsed
+		}
+	}
+	limit := 0
+	if l := c.Query("limit"); l != "" {
+		parsed, err := strconv.Atoi(l)
+		if err != nil || parsed < 1 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be a positive number"})
+			return
+		}
+		limit = parsed
+	}
+	threads, err := h.service.ListThreads(c.Request.Context(), cl.OrgID, channelID, cl.UserID, before, limit)
+	if err != nil {
+		httpx.Error(c, err, "failed to list the threads")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"threads": threads})
 }
 
 // MarkThreadRead records that the caller has read a thread as far as the

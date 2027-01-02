@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Send, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { EmptyState } from '@teamup/ui/empty-state';
@@ -80,6 +80,8 @@ export function ThreadPanel({
   });
 
   const root = data?.data?.root as Message | undefined;
+  const threadChannelId = data?.data?.channelId;
+  const queryClient = useQueryClient();
   const replies = useMemo<Message[]>(() => (data?.data?.replies as Message[]) ?? [], [data]);
   // The thread's people are followed too: a reply from somebody not in the
   // conversation's loaded messages would otherwise have no dot or name.
@@ -125,14 +127,26 @@ export function ThreadPanel({
     if (!newestSentId) return;
     const read = () => {
       if (document.visibilityState !== 'visible') return;
-      channelsApi.markThreadRead(newestSentId).catch(() => {
-        // Marked again on the next reply, or the next time the thread opens.
-      });
+      channelsApi
+        .markThreadRead(newestSentId)
+        .then(() => {
+          // Reading a thread clears what it held: its "new" in the Threads
+          // list, and a mention of you in it from the red count.
+          if (!threadChannelId) return;
+          const list = queryClient.getQueryData<any>(['channels']);
+          if (list?.data?.some((c: any) => c.id === threadChannelId && c.mentionCount)) {
+            void queryClient.invalidateQueries({ queryKey: ['channels'] });
+          }
+          void queryClient.invalidateQueries({ queryKey: ['threads', threadChannelId] });
+        })
+        .catch(() => {
+          // Marked again on the next reply, or the next time the thread opens.
+        });
     };
     read();
     document.addEventListener('visibilitychange', read);
     return () => document.removeEventListener('visibilitychange', read);
-  }, [newestSentId]);
+  }, [newestSentId, threadChannelId, queryClient]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
