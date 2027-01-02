@@ -356,7 +356,7 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
 
       const { page } = await as(person);
       await page.goto('/drive');
-      await page.getByRole('button', { name: 'New', exact: true }).click();
+      await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
       await expect(page.getByRole('menuitem', { name: 'Upload a folder', exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       const input = page.locator('input[type="file"][aria-label="Upload a folder"]');
@@ -461,7 +461,7 @@ test.describe('Drive stage 3: finding, sorting, folders in and out', () => {
     // A laptop has it.
     const { page } = await as(person);
     await page.goto('/drive');
-    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Upload a folder', exact: true })).toBeVisible();
     await expect(page.locator('input[webkitdirectory]')).toHaveCount(1);
     await api.dispose();

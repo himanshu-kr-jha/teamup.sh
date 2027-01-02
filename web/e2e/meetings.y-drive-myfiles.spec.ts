@@ -407,7 +407,7 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'notes.txt')).toHaveCount(0);
 
     // New folder.
-    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'New folder' });
     await create.getByRole('textbox', { name: 'Name' }).fill('Plans');
@@ -417,7 +417,7 @@ test.describe('Drive stage 2: My files', () => {
     await expect(row(page, 'Plans')).toHaveAttribute('data-kind', 'folder');
 
     // A bad name is said beside the field, and nothing is sent.
-    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
     await page.getByRole('menuitem', { name: 'New folder', exact: true }).click();
     await create.getByRole('textbox', { name: 'Name' }).fill('a/b');
     await create.getByRole('button', { name: 'Create', exact: true }).click();

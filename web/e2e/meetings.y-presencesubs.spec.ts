@@ -9,7 +9,9 @@ import { apiAs, idOf } from './support/meetings';
 const SHOTS = 'test-results/presencesubs';
 const dotIn = (scope: Locator) => scope.getByRole('img', { name: /^(Available|Busy|Away|On leave)/ });
 const listDot = (page: Page, conversationId: string) => dotIn(page.locator(`[data-conversation="${conversationId}"]`));
-const headerDot = (page: Page, name: RegExp) => dotIn(page.getByRole('heading', { level: 2, name }));
+// The dot sits on the person's photo, beside the name in the conversation's header.
+const headerDot = (page: Page, name: RegExp) =>
+  dotIn(page.locator('header').filter({ has: page.getByRole('heading', { level: 2, name }) }));
 
 /** Every presence frame a page's socket receives, as the people each names. */
 function presenceFrames(page: Page) {

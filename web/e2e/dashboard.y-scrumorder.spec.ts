@@ -102,7 +102,7 @@ test.describe('the scrum table', () => {
     // Blocked work is in its own last column, in red, with what it is blocked on.
     await expect(alice.locator('td[data-task]', { hasText: TASKS.aliceBlocked })).toHaveCount(0);
     const blocked = alice.getByTestId('scrum-blocked').locator('li', { hasText: TASKS.aliceBlocked });
-    await expect(blocked.getByRole('link', { name: TASKS.aliceBlocked })).toHaveClass(/text-red-600/);
+    await expect(blocked.getByRole('link', { name: TASKS.aliceBlocked })).toHaveClass(/text-destructive/);
     await expect(blocked).toContainText('No reason given');
     await expect(
       row(page, PEOPLE.pat.name).locator('td[data-task]', {

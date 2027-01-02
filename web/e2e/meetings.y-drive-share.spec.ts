@@ -156,7 +156,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await expect(b.page).toHaveURL(new RegExp(`/drive/folder/${plans.id}$`));
     await expect(b.page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     // An editor may upload here.
-    await expect(b.page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+    await expect(b.page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toBeVisible();
 
     // And under Shared with me, with who shared it and Bee's role.
     await sections(b.page).getByRole('link', { name: 'Shared with me' }).click();
@@ -190,7 +190,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await page.goto(`/drive/folder/${plans.id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     await expect(row(page, 'brief.txt')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
     await expect(page.locator('input[type="file"][aria-label="Upload files"]')).toHaveCount(0);
@@ -239,7 +239,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await page.goto(`/drive/folder/${empty.id}`);
     await expect(page.getByTestId('drive-empty')).toHaveText('This folder is empty.');
     await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
 
     // A phone shows no upload button either.
     const phone = await as(bee.person, { phone: 'android', theme: 'dark', ...PHONE });
@@ -332,7 +332,7 @@ test.describe('Drive stage 4: Sharing', () => {
     await c.page.reload();
     await expect(c.page.getByRole('heading', { level: 1, name: 'Plans' })).toBeVisible();
     await expect(row(c.page, 'brief.txt')).toBeVisible();
-    await expect(c.page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+    await expect(c.page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
     await expect(c.page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
     const menu = await openMore(c.page, 'brief.txt');
     await expect(menu.getByRole('menuitem', { name: 'Download', exact: true })).toBeVisible();

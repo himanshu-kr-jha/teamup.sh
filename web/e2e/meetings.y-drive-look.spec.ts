@@ -72,7 +72,7 @@ test.describe('Drive in the round-one look', () => {
       await expect(path.getByRole('heading', { level: 1, name: 'Release 2.14' })).toBeVisible();
 
       // New, in Drive's column, offers today's three ways to add.
-      await page.getByRole('button', { name: 'New', exact: true }).click();
+      await page.getByRole('main').getByRole('button', { name: 'New', exact: true }).click();
       await expect(page.getByRole('menuitem')).toHaveText(['New folder', 'Upload files', 'Upload a folder']);
       await page.keyboard.press('Escape');
 

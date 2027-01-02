@@ -127,7 +127,7 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       const teamEmpty = words(`Nothing in ${alpha.name}'s folder yet. Everybody on the team can add files here.`).source.replace(/\$$/, '');
       await expect(page.getByTestId('drive-empty')).toHaveText(new RegExp(teamEmpty));
       await expect(page.getByRole('button', { name: 'Upload', exact: true }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'New', exact: true })).toBeVisible();
+      await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toBeVisible();
       await shot(page, 'team-empty-desktop-light');
 
       // The organization folder opens from its entry.
@@ -231,7 +231,7 @@ test.describe('Drive stage 5: Team folders and the organization folder', () => {
       await expect(page.getByTestId('drive-empty')).toHaveText(ORG_EMPTY);
       await expect(page.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'New folder', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
       await expect(uploadInput(page)).toHaveCount(0);
       await shot(page, 'org-viewer-desktop-light');
 
