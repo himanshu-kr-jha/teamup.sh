@@ -15,8 +15,8 @@ const heightOf = (minutes: number) => (Math.max(minutes, MIN_EVENT_MINUTES) / 60
 const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
 
 async function joinStandUp(page: Page, name: string) {
-  await page.goto('/calls');
-  await page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: `Join ${name}` }).click();
+  await page.goto('/meetings/standups');
+  await page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: `Join ${name}` }).click();
   await passPrejoin(page);
   await expect(inACall(page)).toBeVisible({ timeout: 30_000 });
 }

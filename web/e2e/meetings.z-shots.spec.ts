@@ -111,18 +111,18 @@ for (const viewport of VIEWPORTS) {
       }
 
       // Calls with the standing room pinned, and the admin's dialog.
-      await owner.page.goto('/calls');
-      await expect(owner.page.getByRole('region', { name: 'Standing meetings' }).getByRole('heading', { name: standing.name })).toBeVisible();
+      await owner.page.goto('/meetings/standups');
+      await expect(owner.page.getByRole('region', { name: 'Stand-ups' }).getByRole('heading', { name: standing.name })).toBeVisible();
       await shoot(owner, 'admin', 'calls-standing');
-      await owner.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: 'New', exact: true }).click();
+      await owner.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: 'New stand-up' }).click();
       await expect(owner.page.getByRole('dialog')).toBeVisible();
       await shoot(owner, 'admin', 'standing-dialog');
       await owner.page.keyboard.press('Escape');
       await owner.page.getByRole('button', { name: `Archive ${standing.name}` }).click();
       await shoot(owner, 'admin', 'standing-archive-confirm');
       await owner.page.keyboard.press('Escape');
-      await alice.page.goto('/calls');
-      await expect(alice.page.getByRole('region', { name: 'Standing meetings' }).getByRole('heading', { name: standing.name })).toBeVisible();
+      await alice.page.goto('/meetings/standups');
+      await expect(alice.page.getByRole('region', { name: 'Stand-ups' }).getByRole('heading', { name: standing.name })).toBeVisible();
       await shoot(alice, 'employee', 'calls-standing');
 
       // Attendance by day, as each role reads it.

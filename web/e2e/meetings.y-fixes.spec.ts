@@ -177,8 +177,8 @@ test.describe('ticket 22 and 31: a standing meeting on your own calendar', () =>
     const pat = await as('pat');
     const alice = await as('alice');
     for (const person of [pat, alice]) {
-      await person.page.goto('/calls');
-      await person.page.getByRole('region', { name: 'Standing meetings' }).getByRole('button', { name: `Join ${name}` }).click();
+      await person.page.goto('/meetings/standups');
+      await person.page.getByRole('region', { name: 'Stand-ups' }).getByRole('button', { name: `Join ${name}` }).click();
       await passPrejoin(person.page);
       await expect(inACall(person.page)).toBeVisible({ timeout: 30_000 });
     }
