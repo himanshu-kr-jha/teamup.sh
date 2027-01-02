@@ -1,0 +1,22 @@
+/*
+ * The calendar's own two layer colours, from its board: entries violet and
+ * leave and holidays pink. Only the calendar uses them, so they live here
+ * rather than in the library's tokens (tokens.css).
+ */
+:root {
+  --calendar-entry: #7c3aed;
+  --calendar-entry-subtle: #f1ebfd;
+  --calendar-entry-subtle-foreground: #5b21b6;
+  --calendar-leave: #be185d;
+  --calendar-leave-subtle: #fde7f1;
+  --calendar-leave-subtle-foreground: #9d174d;
+}
+
+.dark {
+  --calendar-entry: #a78bfa;
+  --calendar-entry-subtle: #2a1f45;
+  --calendar-entry-subtle-foreground: #ddd0fe;
+  --calendar-leave: #f472b6;
+  --calendar-leave-subtle: #3f1a2c;
+  --calendar-leave-subtle-foreground: #fbcfe8;
+}

@@ -15,7 +15,8 @@ import {
   durationLabel,
   layoutDay,
   overrunMinutes,
-  nowOffset,
+  shortRange,
+  weekNowLine,
   segmentsForDay,
   slotFromOffset,
   type CalendarItem,
@@ -30,8 +31,8 @@ import { countsAsBusy, inviteStateWord, normalizeInviteState } from '@/features/
 import { DayMarkChip } from './DayMarkChip';
 import { marksOn, type DayMark } from './dayMarks';
 
-/** Pixels per hour. Twenty minutes comes to one readable line of text. */
-const HOUR_HEIGHT = 56;
+/** Pixels per hour, as on the board: half an hour holds a name and its time. */
+export const HOUR_HEIGHT = 64;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const pixels = (minutes: number) => (minutes / 60) * HOUR_HEIGHT;
 /** A strip of an open slot stays showing beside whatever is inside it. */
@@ -40,10 +41,11 @@ const INSET_PERCENT = 12;
 const EVENT_STYLE: Record<'busy' | 'focus' | 'entry' | 'google' | 'tentative', string> = {
   // An invitation by mail not yet accepted: outlined and light, because it does not take the time.
   tentative: 'border border-dashed border-primary/60 bg-background text-foreground hover:bg-accent',
-  busy: 'border border-primary/15 bg-primary-subtle text-primary-subtle-foreground hover:border-primary/60 hover:bg-primary-subtle',
-  focus: 'border border-warning/25 bg-warning-subtle text-warning-subtle-foreground hover:border-warning/60 hover:bg-warning-subtle',
-  google: 'border border-info/25 bg-info-subtle text-info-subtle-foreground hover:border-info/60 hover:bg-info-subtle',
-  entry: 'border border-foreground/15 bg-secondary text-secondary-foreground hover:border-foreground/40 hover:bg-secondary',
+  busy: 'bg-primary-subtle text-primary-subtle-foreground hover:bg-primary-subtle hover:brightness-95',
+  focus: 'bg-warning-subtle text-warning-subtle-foreground hover:bg-warning-subtle hover:brightness-95',
+  google: 'bg-info-subtle text-info-subtle-foreground hover:bg-info-subtle hover:brightness-95',
+  // Entries are violet on the board: their own layer, not a meeting.
+  entry: 'bg-[var(--calendar-entry-subtle)] text-[var(--calendar-entry-subtle-foreground)] hover:bg-[var(--calendar-entry-subtle)] hover:brightness-95',
 };
 
 /**
@@ -52,7 +54,11 @@ const EVENT_STYLE: Record<'busy' | 'focus' | 'entry' | 'google' | 'tentative', s
  * its words wrapping from the top left.
  */
 const GRID_BUTTON =
-  'h-auto items-stretch justify-start gap-0 whitespace-normal rounded-md px-1.5 py-1 text-left text-caption font-normal leading-tight shadow-none active:translate-y-0 coarse:after:content-none [&_svg]:size-2.5';
+  'h-auto items-stretch justify-start gap-0 whitespace-normal rounded-[7px] px-2 py-0.5 text-left text-caption font-normal leading-[13px] shadow-none active:translate-y-0 coarse:after:content-none [&_svg]:size-2.5';
+
+function inviteStateOf(item: CalendarItem) {
+  return item.source === 'mail' ? normalizeInviteState(item.inviteState) : undefined;
+}
 
 function rangeText(item: CalendarItem): string {
   const range = `${formatTime(item.startsAt)} to ${formatTime(item.endsAt)}`;
@@ -89,7 +95,10 @@ export function CalendarGrid({
   dueTasks = [],
   marks = [],
   marksOf,
+  selected = null,
 }: {
+  /** The thing open in the event box, ringed on the grid. */
+  selected?: CalendarItem | null;
   days: Date[];
   items: CalendarItem[];
   /** Work due each day, in a row of its own above the hours: a deadline has no time. */
@@ -119,7 +128,8 @@ export function CalendarGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const columns = `3.25rem repeat(${days.length}, minmax(0, 1fr))`;
+  const columns = `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
+  const nowLine = weekNowLine(days, now);
   const dueByDay = useMemo(() => days.map((day) => tasksDueOn(dueTasks, day)), [days, dueTasks]);
   const marksByDay = useMemo(() => days.map((day) => marksOn(marks, day)), [days, marks]);
   const wholeByDay = useMemo(() => days.map((day) => allDayOn(items, day)), [days, items]);
@@ -135,11 +145,11 @@ export function CalendarGrid({
               {days.map((day) => {
                 const today = isSameDay(day, now);
                 return (
-                  <div key={dayLabelKey(day)} className="border-l border-border py-2 text-center">
-                    <div className={cn('text-caption', today ? 'font-medium text-primary' : 'text-muted-foreground')}>{format(day, 'EEE')}</div>
+                  <div key={dayLabelKey(day)} className="border-l border-border/60 px-1.5 py-2 text-center">
+                    <div className="text-caption text-muted-foreground">{format(day, 'EEE')}</div>
                     <div
                       className={cn(
-                        'mx-auto mt-0.5 flex size-8 items-center justify-center rounded-full text-large font-semibold tabular-nums',
+                        'mx-auto mt-0.5 flex size-[30px] items-center justify-center rounded-full text-body font-semibold tabular-nums',
                         today && 'bg-primary text-primary-foreground'
                       )}
                       aria-current={today ? 'date' : undefined}
@@ -182,13 +192,13 @@ export function CalendarGrid({
         </div>
       )}
 
-      <div className="grid" style={{ gridTemplateColumns: columns, height: HOUR_HEIGHT * 24 }}>
+      <div className="relative grid" style={{ gridTemplateColumns: columns, height: HOUR_HEIGHT * 24 }}>
         <div className="relative" aria-hidden="true">
           {HOURS.map((hour) =>
             hour === 0 ? null : (
               <span
                 key={hour}
-                className="absolute right-1.5 -translate-y-1/2 text-caption tabular-nums text-muted-foreground"
+                className="absolute right-2 -translate-y-1/2 text-caption tabular-nums text-muted-foreground"
                 style={{ top: hour * HOUR_HEIGHT }}
               >
                 {format(new Date(2000, 0, 1, hour), 'h a')}
@@ -201,14 +211,24 @@ export function CalendarGrid({
             key={dayLabelKey(day)}
             day={day}
             items={items}
-            now={now}
             view={view}
+            selected={selected}
             onSelect={onSelect}
             onPile={setPile}
             onEmptyClick={onEmptyClick}
             emptyClickLabel={emptyClickLabel}
           />
         ))}
+        {/* The board runs the now line across the whole week, over every day's column. */}
+        {nowLine !== null && (
+          <div
+            className="pointer-events-none absolute right-0 z-10 h-0.5 bg-destructive"
+            style={{ top: pixels(nowLine) - 1, left: '3.5rem' }}
+            aria-label={`Now, ${formatTime(now)}`}
+            role="img"
+            data-testid="now-line"
+          />
+        )}
       </div>
 
       <Dialog open={!!pile} onOpenChange={(open) => !open && setPile(null)}>
@@ -248,8 +268,8 @@ export function CalendarGrid({
 function DayColumn({
   day,
   items,
-  now,
   view,
+  selected,
   onSelect,
   onPile,
   onEmptyClick,
@@ -257,8 +277,8 @@ function DayColumn({
 }: {
   day: Date;
   items: CalendarItem[];
-  now: Date;
   view: CalendarView;
+  selected?: CalendarItem | null;
   onSelect: (item: CalendarItem) => void;
   onPile: (segments: Segment[]) => void;
   onEmptyClick?: (slot: { start: Date; end: Date }) => void;
@@ -268,7 +288,6 @@ function DayColumn({
   // this a name is down to its first letters, so the rest go in a chip.
   const maxColumns = view === 'day' ? 3 : 2;
   const layout = useMemo(() => layoutDay(segmentsForDay(items, day), { maxColumns }), [items, day, maxColumns]);
-  const offset = nowOffset(now, day);
 
   const clicked = (event: MouseEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -277,7 +296,7 @@ function DayColumn({
   };
 
   return (
-    <div className="relative border-l border-border" role="group" aria-label={format(day, 'EEEE, MMMM d')}>
+    <div className="relative border-l border-border/60" role="group" aria-label={format(day, 'EEEE, MMMM d')}>
       {/* The hour lines are the thing you click. Events sit on top of them. */}
       <div
         className={cn('absolute inset-0', onEmptyClick && 'cursor-pointer')}
@@ -298,23 +317,18 @@ function DayColumn({
       ))}
 
       {layout.events.map((segment) => (
-        <EventBlock key={itemKey(segment.item, segment.index)} segment={segment} onSelect={onSelect} />
+        <EventBlock
+          key={itemKey(segment.item, segment.index)}
+          segment={segment}
+          onSelect={onSelect}
+          chosen={!!selected && sameItem(selected, segment.item)}
+        />
       ))}
 
       {layout.overflow.map((chip) => (
         <Overflow key={`${chip.startMinute}-${chip.column}`} chip={chip} onPile={onPile} />
       ))}
 
-      {offset !== null && (
-        <div
-          className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive"
-          style={{ top: pixels(offset) }}
-          aria-label={`Now, ${formatTime(now)}`}
-          role="img"
-        >
-          <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-destructive" />
-        </div>
-      )}
     </div>
   );
 }
@@ -349,15 +363,30 @@ function eventName(item: CalendarItem): string {
   return item.seriesId ? `${itemLabel(item)}, repeats` : itemLabel(item);
 }
 
-function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (item: CalendarItem) => void }) {
+/** The same meeting, whichever copy of it (a live end makes a new object each half minute). */
+function sameItem(a: CalendarItem, b: CalendarItem): boolean {
+  return a.id && b.id ? a.id === b.id && a.startsAt === b.startsAt : a.startsAt === b.startsAt && a.endsAt === b.endsAt && a.title === b.title;
+}
+
+function EventBlock({
+  segment,
+  onSelect,
+  chosen = false,
+}: {
+  segment: PlacedSegment;
+  onSelect: (item: CalendarItem) => void;
+  /** Open in the event box: ringed, as on the board. */
+  chosen?: boolean;
+}) {
   const { item, column, columns, inset } = segment;
   const area = 100 - (inset ? INSET_PERCENT : 0);
   const width = area / columns;
   const left = (inset ? INSET_PERCENT : 0) + column * width;
-  // The time only when there is width for it to be read.
-  const showTime = segment.endMinute - segment.startMinute >= 40 && columns === 1;
-  // A second line fits from about half an hour; a shorter block says the state beside the name.
-  const stateLine = segment.endMinute - segment.startMinute >= 40;
+  const length = segment.endMinute - segment.startMinute;
+  // A second line fits from half an hour; a shorter block says the state beside the name.
+  const stateLine = length >= 40;
+  // The time when there is room for it: the start on half an hour, the range from 45 minutes.
+  const showTime = length >= 30 && columns === 1 && !(inviteStateOf(item) && !stateLine);
   const finished =
     (item.status === 'ended' &&
       !(item.source === 'meeting' && meetingStillOn({ status: item.status, scheduledEnd: item.endsAt }, new Date()))) ||
@@ -383,7 +412,8 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
         GRID_BUTTON,
         'absolute z-[1] flex-col overflow-hidden focus-visible:ring-offset-0',
         EVENT_STYLE[kind],
-        finished && 'opacity-70',
+        chosen && 'ring-2 ring-primary ring-offset-0',
+        finished && !chosen && 'opacity-70',
         inviteState === 'declined' && 'opacity-60'
       )}
     >
@@ -403,7 +433,12 @@ function EventBlock({ segment, onSelect }: { segment: PlacedSegment; onSelect: (
           {inviteStateWord(inviteState)}
         </span>
       )}
-      {showTime && <span className="relative block w-full truncate tabular-nums opacity-80">{rangeText(item)}</span>}
+      {showTime && (
+        <span className="relative block w-full truncate tabular-nums">
+          {length >= 45 ? shortRange(item.startsAt, item.endsAt) : format(new Date(item.startsAt), 'h:mm')}
+          {overrunMinutes(item) > 0 ? `, extended ${durationLabel(overrunMinutes(item))}` : ''}
+        </span>
+      )}
     </Button>
   );
 }
