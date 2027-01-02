@@ -111,7 +111,7 @@ export function Sidebar() {
                       <item.icon className="h-5 w-5" aria-hidden="true" />
                       {badge && !sidebarOpen && (
                         <span
-                          className="absolute -right-2 -top-2 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground"
+                          className="absolute -right-2 -top-2 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-tiny font-semibold leading-none text-destructive-foreground"
                           data-testid={badge.testId}
                         >
                           {badgeText(badge.count)}

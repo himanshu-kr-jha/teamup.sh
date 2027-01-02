@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronRight, Folder, LoaderCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -10,9 +10,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+} from '@teamup/ui/dialog';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { driveApi, refreshDrive, useFolder, type DriveItem } from './api';
 import { nameProblem } from './drive';

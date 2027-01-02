@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent, Track, type Participant, type TrackPublication } from 'livekit-client';
 import { TriangleExclamationPoint, X } from 'lucide-react';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { markReported, mediaFailure, type InputDevice, type MediaFailure } from './mediaErrors';
 
 const DEVICE_OF: Partial<Record<Track.Source, InputDevice>> = {

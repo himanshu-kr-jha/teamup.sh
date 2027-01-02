@@ -3,11 +3,11 @@ import { bareName, endedAccessName, endedSentence } from './access';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowLeft, CheckCheck, ChevronDown, Download, Forward, HardDrive, ListTodo, LoaderCircle, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip';
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useOpenCompose } from './composeOpen';
 import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
 import { mailApi } from './api';
@@ -226,7 +226,7 @@ function MessageView({
 /** A conversation's actions: Archive, Move to trash, Report spam (or Not spam) and More. */
 export function ActionBar({ folder, actions }: { folder: FolderKey; actions: ConversationActions }) {
   const btn =
-    'flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-9 lg:flex-none lg:flex-row lg:gap-2 lg:px-3 lg:text-sm';
+    'flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-caption font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:h-9 lg:flex-none lg:flex-row lg:gap-2 lg:px-3 lg:text-sm';
   // Beside the list on a laptop the pane is narrow: the words show only
   // where they fit, and stay the buttons' names for everybody else.
   const label = 'lg:sr-only 2xl:not-sr-only';

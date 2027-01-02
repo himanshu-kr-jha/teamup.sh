@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GuestLink } from '@/shared/api/client';
-import { useToastStore } from '@/shared/hooks/useToast';
+import { useToastStore } from '@teamup/ui/use-toast';
 
 const guestLink = vi.hoisted(() => vi.fn());
 const setGuestListHidden = vi.hoisted(() => vi.fn());

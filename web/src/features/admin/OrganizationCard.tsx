@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
 import { FieldErrorsProvider, useFieldErrors } from '@/shared/components/FieldErrors';
 import { FormField } from '@/shared/components/FormField';
 import { orgApi } from '@/shared/api/client';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { limitProblem } from '@/shared/utils/nameLimit';
 import { BRANDING_QUERY_KEY } from '@/features/branding/useBranding';
 

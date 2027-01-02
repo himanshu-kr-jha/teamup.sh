@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, GitBranch, KeyRound, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { accessApi, integrationsApi, type ProjectAccess, type ProjectRepo, type TaskBranch } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { formatRelativeTime } from '@/shared/utils/cn';
 
@@ -77,7 +77,7 @@ export function TaskBranches({ branches }: { branches: TaskBranch[] }) {
               {b.by.name ? `, by ${b.by.name}` : ''} {formatRelativeTime(b.createdAt)}
             </p>
             <div className="flex items-center gap-1 rounded bg-muted/50 py-0.5 pl-2 pr-0.5">
-              <code className="min-w-0 flex-1 truncate text-[11px]" title={checkout}>
+              <code className="min-w-0 flex-1 truncate text-caption" title={checkout}>
                 {checkout}
               </code>
               <CopyButton text={checkout} label="Copy the command to switch to this branch" />

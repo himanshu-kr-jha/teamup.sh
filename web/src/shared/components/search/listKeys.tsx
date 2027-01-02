@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type UIEvent } from 'react';
 import { Search } from 'lucide-react';
 import { indexBy, search, type Facts } from '@/shared/utils/peopleSearch';
-import { Input, type InputProps } from '@/shared/components/ui/input';
+import { Input, type InputProps } from '@teamup/ui/input';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { cn } from '@/shared/utils/cn';
 

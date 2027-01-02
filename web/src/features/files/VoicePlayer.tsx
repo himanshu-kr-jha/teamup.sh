@@ -176,7 +176,7 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
             />
           ))}
         </div>
-        <span className="flex items-center justify-between text-[11px] leading-none text-muted-foreground tabular-nums">
+        <span className="flex items-center justify-between text-caption leading-none text-muted-foreground tabular-nums">
           <span data-testid="voice-time">{clock(shown)}</span>
         </span>
       </span>
@@ -187,7 +187,7 @@ export function VoicePlayer({ src, id, filename, onDownload }: { src: string; id
           onClick={() => setSpeed((s) => nextSpeed(s))}
           aria-label={`Playback speed ${speed} times; change it`}
           title="Playback speed"
-          className="min-w-[2.25rem] rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="min-w-[2.25rem] rounded-full bg-muted px-1.5 py-0.5 text-caption font-semibold tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           {speed}×
         </button>

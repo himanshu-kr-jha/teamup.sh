@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { DialogOverlay, DialogPortal } from '@/shared/components/ui/dialog';
+import { DialogOverlay, DialogPortal } from '@teamup/ui/dialog';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { channelsApi, orgApi } from '@/shared/api/client';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -128,7 +128,7 @@ function Palette({ onDone }: { onDone: () => void }) {
       detail: c.unreadCount > 0 ? `${unreadText(c.unreadCount)} new` : c.type === 'dm' ? 'Direct message' : undefined,
       icon:
         c.type === 'dm' ? (
-          <PersonAvatar userId={c.counterpartId} name={c.name} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />
+          <PersonAvatar userId={c.counterpartId} name={c.name} className="h-6 w-6" fallbackClassName="text-tiny" decorative />
         ) : (
           icon(c.type === 'announcement' ? Megaphone : Hash)
         ),
@@ -159,7 +159,7 @@ function Palette({ onDone }: { onDone: () => void }) {
           group: 'People',
           label: u.name || u.email,
           detail: u.jobTitle || u.email,
-          icon: <PersonAvatar userId={u.id} name={u.name} src={u.avatarUrl} className="h-6 w-6" fallbackClassName="text-[10px]" decorative />,
+          icon: <PersonAvatar userId={u.id} name={u.name} src={u.avatarUrl} className="h-6 w-6" fallbackClassName="text-tiny" decorative />,
           run: openPerson(u),
         })),
       ...findConversations(channels, term)

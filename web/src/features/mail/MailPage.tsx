@@ -2,13 +2,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObjec
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, PenLine, Search, Trash, X } from 'lucide-react';
-import { Switch } from '@/shared/components/ui/switch';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
+import { Switch } from '@teamup/ui/switch';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useMailMe } from './api';
 import { openDraft, useOpenCompose } from './composeOpen';
 import { Conversation, NothingOpen } from './Conversation';

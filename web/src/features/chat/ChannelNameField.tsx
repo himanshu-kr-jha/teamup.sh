@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Input } from '@/shared/components/ui/input';
+import { Input } from '@teamup/ui/input';
 import { FormField } from '@/shared/components/FormField';
 import { caretAfterTyping, channelNameProblem, finishChannelName, typeChannelName } from './channelName';
 

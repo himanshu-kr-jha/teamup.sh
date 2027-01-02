@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Button } from '@/shared/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Button } from '@teamup/ui/button';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage, isClientError } from '@/shared/api/errors';
 import { formatDate, formatTime } from '@/shared/utils/cn';

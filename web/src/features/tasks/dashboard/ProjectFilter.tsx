@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
-import { Button } from '@/shared/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { NO_PROJECT } from '../boardState';
 import { useReportProjects } from './useReportProjects';

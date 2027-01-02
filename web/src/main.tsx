@@ -7,7 +7,7 @@ import { router } from './app/router';
 import { AuthProvider } from '@/features/auth/AuthProvider';
 import { WSProvider } from '@/features/websocket/WSProvider';
 import { PresenceProvider } from '@/features/presence/usePresence';
-import { Toaster } from '@/shared/components/ui/toaster';
+import { Toaster } from '@teamup/ui/toaster';
 import { OfflineBanner } from '@/shared/components/OfflineBanner';
 import { BrandingSync } from '@/features/branding/useBranding';
 import { queryClient } from '@/shared/api/queryClient';

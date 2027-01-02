@@ -2,7 +2,7 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { tasksApi } from '@/shared/api/client';
-import { DropdownMenuItem } from '@/shared/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@teamup/ui/dropdown-menu';
 import { shortcutText } from '@/shared/shortcuts/catalogue';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { singleKeysOn } from '@/shared/shortcuts/preference';

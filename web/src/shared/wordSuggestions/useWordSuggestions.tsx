@@ -144,7 +144,7 @@ export function WordChips({
         >
           <span className="max-w-[10rem] truncate">{word}</span>
           {i === marked && (
-            <kbd className="rounded bg-muted px-1 font-sans text-[10px] leading-4 text-muted-foreground" aria-hidden="true">
+            <kbd className="rounded bg-muted px-1 font-sans text-tiny leading-4 text-muted-foreground" aria-hidden="true">
               Tab
             </kbd>
           )}

@@ -1,15 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, LinkHorizontal, LoaderCircle, UsersRound, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Switch } from '@/shared/components/ui/switch';
+import { Button } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Switch } from '@teamup/ui/switch';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { copyText } from '@/features/calls/copyLink';
 import { useBranding } from '@/features/branding/useBranding';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { indexBy, personFacts, search, teamFacts } from '@/shared/utils/peopleSearch';
 import { cn } from '@/shared/utils/cn';
 import {

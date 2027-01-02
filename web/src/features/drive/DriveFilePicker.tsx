@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Folder, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { formatBytes } from '@/features/storage/storage';
 import { quotaRefusal } from '@/features/storage/api';

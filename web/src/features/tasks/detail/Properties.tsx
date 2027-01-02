@@ -2,7 +2,7 @@ import { useMemo, useRef, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, ChevronDown, ChevronUp, Lock, X } from 'lucide-react';
 import { tasksApi } from '@/shared/api/client';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { PresenceDot, presenceWords } from '@/features/presence/PresenceDot';
@@ -137,7 +137,7 @@ export function Properties({
     <PropertyRow label="Reporter" testId="prop-reporter" key="reporter">
       <PlainValue className="flex-wrap gap-x-2 gap-y-0">
         <span className="inline-flex min-w-0 items-center gap-2">
-          <PersonAvatar userId={task.reporterId} name={task.reporterName} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+          <PersonAvatar userId={task.reporterId} name={task.reporterName} className="h-5 w-5" fallbackClassName="text-tiny" decorative />
           <span className="truncate">{task.reporterName || 'Someone'}</span>
         </span>
         <span className="text-xs text-muted-foreground" title={new Date(task.createdAt).toLocaleString()}>
@@ -311,7 +311,7 @@ function AssigneeValue({ task, onChange }: { task: TaskDetail; onChange: (assign
   const who = task.assigneeName ? (
     <span className="flex min-w-0 items-center gap-2" title={presence ? presenceWords(presence.status, presence.note, presence.until) : undefined}>
       <span className="relative inline-flex shrink-0">
-        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className="h-5 w-5" fallbackClassName="text-[9px]"/>
+        <PersonAvatar userId={task.assigneeId} name={task.assigneeName} src={task.assigneeAvatar} className="h-5 w-5" fallbackClassName="text-tiny"/>
         {presence && <PresenceDot status={presence.status} note={presence.note} className="absolute -bottom-0.5 -right-0.5 h-2 w-2 ring-card" />}
       </span>
       <span className="truncate" data-testid="task-assignee">{task.assigneeName}</span>
@@ -392,7 +392,7 @@ function DueValue({
       <Calendar className={cn('h-3.5 w-3.5 shrink-0', !label?.overdue && 'text-muted-foreground')} aria-hidden="true" />
       <span data-testid="due-date" className="whitespace-nowrap">{formatDate(dueDate)}</span>
       {label?.overdue && (
-        <span className="rounded bg-red-50 px-1.5 py-px text-[11px] font-medium dark:bg-red-950/40" data-testid="due-date-overdue">
+        <span className="rounded bg-red-50 px-1.5 py-px text-caption font-medium dark:bg-red-950/40" data-testid="due-date-overdue">
           Overdue
         </span>
       )}

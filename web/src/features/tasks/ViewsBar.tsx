@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
-import { Tabs, TabsTrigger } from '@/shared/components/ui/tabs';
-import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
-import { Input } from '@/shared/components/ui/input';
+import { Tabs, TabsTrigger } from '@teamup/ui/tabs';
+import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
+import { Input } from '@teamup/ui/input';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { cn } from '@/shared/utils/cn';
@@ -61,7 +61,7 @@ export function ViewsBar({
               {counts[view.id] !== undefined && (
                 <span
                   className={cn(
-                    'rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                    'rounded-full px-1.5 text-caption font-semibold tabular-nums',
                     (counts[view.id] ?? 0) > 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-background/70 text-muted-foreground'
                   )}
                   aria-label={`${counts[view.id]} tasks`}

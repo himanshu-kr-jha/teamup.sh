@@ -137,7 +137,7 @@ export function MentionSuggestions({
               i === active ? 'bg-accent text-accent-foreground' : ''
             )}
           >
-            <UserAvatar name={person.name} src={person.avatarUrl} className="h-6 w-6" fallbackClassName="text-[10px]" />
+            <UserAvatar name={person.name} src={person.avatarUrl} className="h-6 w-6" fallbackClassName="text-tiny" />
             <span className="min-w-0 flex-1 truncate">{person.name}</span>
             <span className="shrink-0 text-xs text-muted-foreground">@{usernameOf(person)}</span>
           </button>

@@ -24,7 +24,7 @@ async function meeting(title: string, startOffset: number, endOffset: number) {
 }
 
 const cardOf = (page: Page, title: string) =>
-  page.locator('div.rounded-lg', { has: page.getByRole('heading', { name: title, exact: true }) }).last();
+  page.locator('[data-slot="card"]', { has: page.getByRole('heading', { name: title, exact: true }) }).last();
 
 test.describe('a meeting nobody started', () => {
   test('is missed once its end has passed: no Join anywhere, and it cannot be opened', async ({ as }) => {

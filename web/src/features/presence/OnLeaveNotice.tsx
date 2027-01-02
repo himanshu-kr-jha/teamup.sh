@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { TreePalm } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Button } from '@teamup/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import type { Person } from './usePresence';
 import { backOnText, leaveSentence } from './leaveNotice';
 

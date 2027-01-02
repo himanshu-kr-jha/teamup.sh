@@ -1,8 +1,8 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { cn } from '@/shared/utils/cn';
-import { keepOpenWhileSearchHasText, skipSearchFocusOnPhone } from '@/shared/components/search/escape';
+import { cn } from './cn';
+import { keepOpenWhileSearchHasText, skipSearchFocusOnPhone } from './search-escape';
 
 // Radix handles focus trapping, escape-to-close, backdrop clicks and returning
 // focus to whatever opened the dialog, so none of that is reimplemented here.
@@ -18,7 +18,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+      'fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
       className
     )}
     {...props}
@@ -55,9 +55,12 @@ const DialogContent = React.forwardRef<
         // so every dialog slid in from the screen's middle to the bottom right of it,
         // and on a phone it ran off the right edge for that moment.
         'fixed inset-0 z-50 m-auto grid h-fit w-[calc(100%-2rem)] max-w-lg grid-cols-[minmax(0,1fr)] gap-4',
-        'border border-border bg-background p-6 shadow-lg rounded-lg',
+        'border border-border bg-background p-6 shadow-dialog rounded-xl',
         'max-h-[90vh] overflow-y-auto overflow-x-hidden',
-        'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+        // It grows into place only from a small laptop's width up. On a phone many dialogs are full-screen
+        // sheets, and a sheet that grows is for that moment smaller than the screen and off its edges, so there
+        // it only fades in.
+        'duration-base data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95',
         className
       )}
       {...props}
@@ -88,7 +91,7 @@ const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn('break-anywhere text-lg font-semibold', className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn('break-anywhere text-large font-semibold', className)} {...props} />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 

@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
-import { Input } from '@/shared/components/ui/input';
+import { Input } from '@teamup/ui/input';
 import { feedsApi } from './api';
 import { emptyFilters, filterSummary, isFiltered, listText, parseList } from './filters';
 import type { DestinationChoices, DestinationType, Feed, FeedDestination, FeedFilters } from './types';

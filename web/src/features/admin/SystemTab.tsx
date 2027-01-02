@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { TriangleExclamationPoint, CircleCheck, Cpu, Database, HardDrive, LoaderCircle, MemoryStick, PhoneCall, Users, Activity, CircleX } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { systemApi, type SystemPoint, type SystemReport } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { cn } from '@/shared/utils/cn';
@@ -144,7 +144,7 @@ function Chart({ points, pick, label, unit, max, stepMinutes }: {
           )
         )}
       </svg>
-      <div className="mt-0.5 flex justify-between text-[10px] text-muted-foreground">
+      <div className="mt-0.5 flex justify-between text-tiny text-muted-foreground">
         <span>24 h ago</span>
         <span>now</span>
       </div>

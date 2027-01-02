@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { showMoreText, visiblePart } from '@/shared/utils/showMore';
 
 /** A long list kept short until somebody asks for the rest. */

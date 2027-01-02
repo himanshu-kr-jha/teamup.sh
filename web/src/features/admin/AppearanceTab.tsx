@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Hash, ImagePlus, LoaderCircle, MessageSquare, RotateCcw, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { orgApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { BRAND_PRESETS, DEFAULT_BRAND_HEX, isHexColor, textOn, tokensFor } from '@/shared/branding';
 import { cn } from '@/shared/utils/cn';
 import { BRANDING_QUERY_KEY, useBranding } from '@/features/branding/useBranding';
@@ -193,7 +193,7 @@ export function AppearanceTab() {
                   />
                 </div>
                 {hexText !== '' && !isHexColor(hexText) && (
-                  <p className="text-xs text-destructive">A colour looks like #4f46e5.</p>
+                  <p className="text-xs text-destructive">A colour looks like #0b7665.</p>
                 )}
               </fieldset>
 

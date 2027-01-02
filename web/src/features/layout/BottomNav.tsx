@@ -58,7 +58,7 @@ export function BottomNav() {
             className={({ isActive }) =>
               cn(
                 // A 56px target: comfortably tappable without eating the screen.
-                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[11px] font-medium transition-colors',
+                'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-caption font-medium transition-colors',
                 isActive ? 'text-primary' : 'text-muted-foreground'
               )
             }
@@ -74,7 +74,7 @@ export function BottomNav() {
                     />
                     {badge && (
                       <span
-                        className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground"
+                        className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-destructive px-1 text-tiny font-semibold leading-none text-destructive-foreground"
                         data-testid={badge.testId}
                       >
                         {badgeText(badge.count)}

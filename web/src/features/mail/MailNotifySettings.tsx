@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Label } from '@/shared/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
-import { useToast } from '@/shared/hooks/useToast';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Label } from '@teamup/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
+import { useToast } from '@teamup/ui/use-toast';
 import { MAIL_KEYS, mailError, mailReadApi, useHasMailbox, type NotifyLevel } from './readApi';
 
 /** What each level is called on Settings; the order is the spec's. */

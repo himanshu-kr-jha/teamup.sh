@@ -21,6 +21,6 @@
     },
     "types": ["vite/client"]
   },
-  "include": ["src"],
+  "include": ["src", "packages/ui/src"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

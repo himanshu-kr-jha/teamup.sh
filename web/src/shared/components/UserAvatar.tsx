@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { orgApi } from '@/shared/api/client';
 import { useAuthStore } from '@/shared/store/authStore';
-import { Avatar, AvatarFallback, AvatarImage } from '@/shared/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@teamup/ui/avatar';
 import { cn } from '@/shared/utils/cn';
 
 /**

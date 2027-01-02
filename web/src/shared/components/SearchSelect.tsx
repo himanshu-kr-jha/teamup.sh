@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/components/ui/popover';
+import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
 import { usePeopleDirectory } from '@/shared/components/search/directory';
 import { NoMatch, SearchInput, useListKeys } from '@/shared/components/search/listKeys';
 import { indexBy, personFacts, search, teamFacts, type Facts } from '@/shared/utils/peopleSearch';

@@ -1,13 +1,13 @@
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, EyeOff, KeyRound, LinkHorizontal, LoaderCircle, Mail, RefreshCw, Repeat, UserPlus, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Switch } from '@/shared/components/ui/switch';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Switch } from '@teamup/ui/switch';
 import { callsApi, type GuestLink } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { guestResponseWord } from '@/features/mail/invites';
 import { copyText } from './copyLink';

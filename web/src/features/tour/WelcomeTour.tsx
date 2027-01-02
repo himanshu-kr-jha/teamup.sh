@@ -18,7 +18,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { useAuthStore } from '@/shared/store/authStore';
 import { tourApi, whatsNewApi } from '@/shared/api/client';
 import { LATEST } from '@/features/whatsnew/releases';

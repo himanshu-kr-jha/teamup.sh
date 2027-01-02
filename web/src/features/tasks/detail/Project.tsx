@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderInput } from 'lucide-react';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { projectsApi, tasksApi } from '@/shared/api/client';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { AddLink, PlainValue } from './parts';
 
 type ProjectChoice = { id: string; name: string; key: string };

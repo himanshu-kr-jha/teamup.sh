@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import type { BlockedOn } from '@/shared/types/dashboard';
 import type { TaskAbilities } from '../abilities';
 import { liveTaskQuery } from '../liveQuery';

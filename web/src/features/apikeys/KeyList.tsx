@@ -1,5 +1,5 @@
 import { KeyRound } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import type { ApiKey } from './api';
 import { keyStatus, scopeLabel } from './keys';
@@ -36,7 +36,7 @@ export function KeyList({
                 <KeyRound className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <p className="min-w-0">
                   <span className="mr-2 break-anywhere font-medium">{key.name}</span>
-                  <span className="inline-block whitespace-nowrap rounded border border-border px-1.5 py-px align-[1px] text-[11px] font-medium text-muted-foreground">
+                  <span className="inline-block whitespace-nowrap rounded border border-border px-1.5 py-px align-[1px] text-caption font-medium text-muted-foreground">
                     {scopeLabel(key.scope)}
                   </span>
                 </p>

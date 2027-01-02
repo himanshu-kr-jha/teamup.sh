@@ -2,8 +2,8 @@ import { useCallback, useEffect } from 'react';
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { Undo2 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { MAIL_UNDO_MS, movedWords, type FolderKey, type MoveTo } from './list';
 import { MAIL_KEYS, mailError, mailReadApi, type Previous, type ThreadPage } from './readApi';
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, File as FileIcon, FileHeadphone, FileText, LoaderCircle, Play, Trash, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { humanSize } from './size';
 import { isPdf } from './download';
@@ -144,14 +144,14 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
             ) : (
               <FileIcon className="h-6 w-6" aria-hidden="true" />
             )}
-            {ext && <span className="max-w-full truncate px-1 text-[10px] font-semibold uppercase tracking-wide">{ext}</span>}
+            {ext && <span className="max-w-full truncate px-1 text-tiny font-semibold uppercase tracking-wide">{ext}</span>}
           </>
         )}
       </button>
-      <p className="mt-1 truncate text-[11px] leading-tight text-foreground" title={file.filename}>
+      <p className="mt-1 truncate text-caption leading-tight text-foreground" title={file.filename}>
         {file.filename}
       </p>
-      <p className="text-[10px] leading-tight text-muted-foreground">{humanSize(file.size)}</p>
+      <p className="text-tiny leading-tight text-muted-foreground">{humanSize(file.size)}</p>
       <button
         type="button"
         onClick={onRemove}

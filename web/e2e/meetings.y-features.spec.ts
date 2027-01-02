@@ -203,21 +203,21 @@ test.describe('appearance', () => {
     const olivia = await as('owner');
     await olivia.page.goto('/organization');
     await olivia.page.getByRole('tab', { name: 'Appearance' }).click();
-    await olivia.page.getByRole('radio', { name: 'Teal' }).click();
+    await olivia.page.getByRole('radio', { name: 'Indigo', exact: true }).click();
     await olivia.page.getByLabel('Logo file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: LOGO_PNG });
 
     // Nothing changes for anybody until it is saved, the preview shows it first.
     const primary = (page: Page) =>
       page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--primary').trim());
-    expect(await primary(olivia.page)).toBe('239 84% 67%');
+    expect(await primary(olivia.page)).toBe('170 83% 25%');
     const preview = olivia.page.getByRole('group', { name: 'Preview' });
-    await expect(preview.getByRole('button', { name: 'Send' })).toHaveCSS('background-color', 'rgb(13, 148, 136)');
+    await expect(preview.getByRole('button', { name: 'Send' })).toHaveCSS('background-color', 'rgb(79, 70, 229)');
 
     // The organization's name has its own card and its own Save above this one.
-    const appearanceCard = olivia.page.locator('div.rounded-lg', { has: olivia.page.getByRole('heading', { name: 'Appearance', exact: true, level: 3 }) }).first();
+    const appearanceCard = olivia.page.locator('[data-slot="card"]', { has: olivia.page.getByRole('heading', { name: 'Appearance', exact: true, level: 3 }) }).first();
     await appearanceCard.getByRole('button', { name: 'Save' }).click();
     await expect(olivia.page.getByText('Appearance saved.', { exact: false }).first()).toBeVisible();
-    await expect.poll(() => primary(olivia.page)).toBe('174.7 83.9% 31.6%');
+    await expect.poll(() => primary(olivia.page)).toBe('243.4 75.4% 58.6%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toBeVisible();
 
     // Somebody signed out sees it on the sign-in page.
@@ -225,18 +225,18 @@ test.describe('appearance', () => {
     const page = await stranger.newPage();
     await page.goto(`${BASE_URL}/login`);
     await expect(page.getByTestId('brand-logo')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^sign in$/i })).toHaveCSS('background-color', 'rgb(13, 148, 136)');
+    await expect(page.getByRole('button', { name: /^sign in$/i })).toHaveCSS('background-color', 'rgb(79, 70, 229)');
 
     // And it is already there on the next load, before anything is fetched.
     await page.route('**/api/branding', (route) => route.abort());
     await page.reload();
-    expect(await primary(page)).toBe('174.7 83.9% 31.6%');
+    expect(await primary(page)).toBe('243.4 75.4% 58.6%');
     await stranger.close();
 
     // Back to TeamUp's own.
     await olivia.page.getByRole('button', { name: "Back to TeamUp's look" }).click();
     await appearanceCard.getByRole('button', { name: 'Save' }).click();
-    await expect.poll(() => primary(olivia.page)).toBe('239 84% 67%');
+    await expect.poll(() => primary(olivia.page)).toBe('170 83% 25%');
     await expect(olivia.page.getByRole('complementary', { name: 'Main navigation' }).getByTestId('brand-logo')).toHaveCount(0);
   });
 

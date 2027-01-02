@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { FormField } from '@/shared/components/FormField';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
-import { Input } from '@/shared/components/ui/input';
+import { Input } from '@teamup/ui/input';
 import { cn } from '@/shared/utils/cn';
 import { feedsApi } from './api';
 import { choiceOf, defaultEvents, groupsFor, selectGroup, toEvents, toggleEvent, type EventMode } from './eventChoice';

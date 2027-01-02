@@ -19,11 +19,11 @@ import {
   Trash,
   Video,
 } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Button } from '@teamup/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { callsApi } from '@/shared/api/client';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { RemoveFileDialog } from '@/features/files/AttachmentChip';
 import { downloadAttachment } from '@/features/files/download';

@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { MediaDeviceMenu, useConnectionState, useIsSpeaking, useLocalParticipant, useRoomContext, useTrackToggle } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
 import { Mic, MicOff, MonitorOff, MonitorUp, Video, VideoOff } from 'lucide-react';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { BackgroundPicker } from './BackgroundPicker';
 import { MicrophoneMenu } from './NoiseControls';
 import { useMeetingChatPanel } from './MeetingChat';

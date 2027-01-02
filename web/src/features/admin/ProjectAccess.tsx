@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Check, Clock, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, UserMinus, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Button } from '@teamup/ui/button';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { SearchSelect, usePersonOptions } from '@/shared/components/SearchSelect';
 import { byName } from '@/shared/utils/peopleSearch';
@@ -22,7 +22,7 @@ import {
   type RepoAccess,
 } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 
 const LEVELS: Array<{ value: AccessLevel; label: string; hint: string }> = [
@@ -331,7 +331,7 @@ export function ProjectAccessDialog({ project, onClose }: { project: Project | n
 function RequestRow({ request, busy, onApprove, onDecline }: { request: AccessRequest; busy: boolean; onApprove: () => void; onDecline: () => void }) {
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
-      <PersonAvatar userId={request.userId} name={request.userName} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+      <PersonAvatar userId={request.userId} name={request.userName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
       <div className="min-w-0 flex-1">
         <p>
           <span className="font-medium">{request.userName}</span> asks for <span className="font-medium">{request.level}</span> access
@@ -359,7 +359,7 @@ function GrantRow({ grant, busy, onRevoke }: { grant: AccessGrant; busy: boolean
   return (
     <li className="space-y-2 rounded-md border border-border p-2">
       <div className="flex flex-wrap items-center gap-2">
-        <PersonAvatar userId={grant.userId} name={grant.userName} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+        <PersonAvatar userId={grant.userId} name={grant.userName} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
         <div className="min-w-0 flex-1">
           <p>
             <span className="font-medium">{grant.userName}</span> · {grant.level}

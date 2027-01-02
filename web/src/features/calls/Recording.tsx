@@ -11,7 +11,7 @@ import { RoomEvent, type RemoteParticipant } from 'livekit-client';
 import { Download, LoaderCircle, Play, Trash, Video } from 'lucide-react';
 import { callsApi, type CallRecording, type CallRecordingNow, type RecordingSettings } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -19,9 +19,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
-import { useToast } from '@/shared/hooks/useToast';
+} from '@teamup/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@teamup/ui/tooltip';
+import { useToast } from '@teamup/ui/use-toast';
 import { playSound } from '@/shared/sounds';
 import { PERMS, can } from '@/shared/permissions';
 import { cn, formatDate, formatTime } from '@/shared/utils/cn';
@@ -32,6 +32,7 @@ import {
   recordingLength,
   recordingShown,
   recordingSize,
+  roomSaysRecording,
   stoppedText,
 } from './recordingModel';
 
@@ -102,11 +103,14 @@ export function RecordingProvider({
   // The room's own word, until the server says it stopped: Egress takes a
   // while to finish a file, and the notice goes when the server says so.
   const [roomRecording, setRoomRecording] = useState(() => room.isRecording);
+  // When the server last said the recording stopped, or null since it said one started.
+  const serverStoppedAt = useRef<number | null>(null);
 
   const heard = useCallback(
     (next: ServerRecording, stop?: { reason?: string; stoppedByName?: string }) => {
       const was = serverRef.current.active;
       serverRef.current = next;
+      serverStoppedAt.current = next.active ? null : Date.now();
       setServer(next);
       if (!next.active) setRoomRecording(false);
       if (was && !next.active) toast.status(stoppedText(stop ?? {}));
@@ -142,7 +146,8 @@ export function RecordingProvider({
         p.active ? undefined : { reason: p.reason, stoppedByName: p.stoppedByName }
       );
     };
-    const onRoomRecording = (recording: boolean) => setRoomRecording(recording);
+    const onRoomRecording = (recording: boolean) =>
+      setRoomRecording(roomSaysRecording(recording, { stoppedAt: serverStoppedAt.current, now: Date.now() }));
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.RecordingStatusChanged, onRoomRecording);
     return () => {
@@ -337,7 +342,7 @@ export function RecMarkView({ overlay = false }: { overlay?: boolean }) {
       data-testid="rec-mark"
       title="This call is being recorded"
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-[10px] font-bold leading-none tracking-wide text-white',
+        'inline-flex h-5 shrink-0 items-center gap-1 rounded bg-red-600 px-1.5 text-tiny font-bold leading-none tracking-wide text-white',
         overlay && 'pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 shadow-md'
       )}
     >

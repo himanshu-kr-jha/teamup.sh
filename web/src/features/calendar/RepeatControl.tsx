@@ -1,7 +1,7 @@
 import { Repeat as RepeatIcon } from 'lucide-react';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/components/ui/select';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@teamup/ui/select';
 import { cn, formatTime } from '@/shared/utils/cn';
 import { DAY_NAMES, availableKind, describeRepeat, picksDays, repeatChoices, repeatOf, type EndKind, type RepeatKind } from './recurrence';
 

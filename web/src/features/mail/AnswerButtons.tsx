@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, CircleQuestionMark, LoaderCircle, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { INVITE_ANSWERS, answerWord, type InviteAnswer, type InviteState } from './invites';
 import { MAIL_KEYS, mailError, mailReadApi } from './readApi';
 

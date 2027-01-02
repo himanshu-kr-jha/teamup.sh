@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { BuildingComplex, CircleCheck, ChevronRight, Folder, HardDrive, LoaderCircle, Users, UsersRound, X } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/shared/components/ui/dialog';
+} from '@teamup/ui/dialog';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { quotaRefusal, refreshStorage } from '@/features/storage/api';
 import { UploadRefusal } from '@/features/storage/UploadRefusal';

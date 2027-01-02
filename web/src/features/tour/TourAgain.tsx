@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Compass, LoaderCircle } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
 import { tourApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuthStore } from '@/shared/store/authStore';
 
 /** Settings' way back to the welcome tour, for whoever skipped it or wants a reminder. */

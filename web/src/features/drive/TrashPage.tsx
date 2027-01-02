@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, Trash } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { driveApi, trashKey, type DriveItem } from './api';
 import { TRASH_DAYS, emptyText } from './drive';
 import { ConfirmDialog } from './dialogs';

@@ -16,12 +16,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/shared/components/ui/dialog";
+} from "@teamup/ui/dialog";
 import { forgetGuestCall, recallGuestCall, type GuestCallMemory } from "./callMemory";
 import { RememberGuestCall, isLeavingPage, stayInCall, useBackAsksToLeave } from "./CallContinuity";
 import { callTitlePacket } from "./callTitle";
 import { CalendarX2, Clock3, LinkHorizontalOff, LoaderCircle, LogOut, EllipsisVertical } from "lucide-react";
-import { Button } from "@/shared/components/ui/button";
+import { Button } from "@teamup/ui/button";
 import { BrandMark } from "@/features/branding/BrandMark";
 import { useBranding } from "@/features/branding/useBranding";
 import { guestApi, type GuestMeeting } from "@/shared/api/client";
@@ -42,7 +42,7 @@ import { RecordingNotice, RecordingProvider } from "./Recording";
 import { CameraBackground } from "./BackgroundPicker";
 import { StopTracksOnLeave } from './StopTracksOnLeave';
 import { AudioOnlyMenuItem, LowConnectionBanner, LowConnectionProvider } from "./LowConnection";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@teamup/ui/dropdown-menu";
 import { ROOM_OPTIONS } from './roomOptions';
 import { currentBackgroundChoice, sameChoice, setBackgroundChoice, withCameraEffects } from './background';
 import { paceFrames } from './framePacing';

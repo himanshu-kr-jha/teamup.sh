@@ -6,7 +6,7 @@ import { ChevronDown, Hand } from 'lucide-react';
 import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useChime } from '@/shared/hooks/useChime';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import {
@@ -16,7 +16,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
+} from '@teamup/ui/dropdown-menu';
 import {
   AUTO_LOWERED_MESSAGE,
   AUTO_LOWER_FAILED_MESSAGE,
@@ -381,7 +381,7 @@ export function HandBadge({ identity, small }: { identity: string; small: boolea
     <span
       className={cn(
         'pointer-events-none absolute left-1.5 top-1.5 z-[1] inline-flex items-center gap-1 rounded-full bg-amber-300 font-semibold tabular-nums text-amber-950 shadow-md ring-1 ring-black/10',
-        small ? 'h-5 px-1.5 text-[11px]' : 'h-7 px-2 text-xs'
+        small ? 'h-5 px-1.5 text-caption' : 'h-7 px-2 text-xs'
       )}
       role="img"
       aria-label={`Hand raised, ${ordinal(hand.position)} in line`}
@@ -427,7 +427,7 @@ export function HandsChip() {
         <ol>
           {queue.map((h) => (
             <li key={h.identity} className="flex min-h-9 items-center gap-2 rounded-sm px-2 py-1 text-sm">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-300 text-[11px] font-semibold tabular-nums text-amber-950">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-300 text-caption font-semibold tabular-nums text-amber-950">
                 {h.position}
               </span>
               <span className="min-w-0 flex-1 truncate">{h.name}</span>

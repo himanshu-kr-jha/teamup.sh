@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useRoomContext } from '@livekit/components-react';
 import { MonitorUp, MonitorX } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 
 /**

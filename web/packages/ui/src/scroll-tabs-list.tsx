@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { TabsList } from './tabs';
-import { cn } from '@/shared/utils/cn';
-import { hiddenSides } from '@/shared/utils/hiddenSides';
+import { cn } from './cn';
+import { hiddenSides } from './hidden-sides';
 
 /** Which ends of the strip are hiding tabs, kept up to date as it scrolls or resizes. */
 function useHiddenSides(strip: HTMLElement | null) {

@@ -329,6 +329,10 @@ jobs:
       # image's command, and both of these need one.
       - name: Start MinIO and LiveKit
         run: |
+          # A self-hosted runner keeps its Docker daemon between jobs, and a job
+          # cancelled or timed out never got to remove these, so the next job's
+          # docker run refused the names.
+          docker rm -f minio livekit >/dev/null 2>&1 || true
           docker run -d --name minio -p 9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7 server /data
@@ -362,6 +366,9 @@ jobs:
         run: |
           PGPASSWORD=teamup psql -h localhost -U teamup -d postgres -v ON_ERROR_STOP=1 -q \
             -c 'CREATE DATABASE stalwart_test'
+          # What a cancelled or timed-out job on this self-hosted runner left behind.
+          docker rm -f clamav mailpit stalwart >/dev/null 2>&1 || true
+          docker network rm mailnet >/dev/null 2>&1 || true
           docker network create mailnet
           CLAMAV_CONTAINER=clamav CLAMAV_NETWORK=mailnet CLAMAV_PORTS="55478 55479" \
             scripts/clamav/test-clamav.sh

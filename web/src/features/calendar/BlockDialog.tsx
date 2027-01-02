@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { FormDialog } from '@/shared/components/FormDialog';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { Textarea } from '@/shared/components/ui/textarea';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { Textarea } from '@teamup/ui/textarea';
 import { calendarApi } from '@/shared/api/client';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { blockProblem, fromInputValue, toInputValue, type CalendarItem } from './layout';
 

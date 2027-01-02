@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, CircleDot, Copy, GitBranch, GitCommitHorizontal, X } from 'lucide-react';
 import { integrationsApi, projectsApi } from '@/shared/api/client';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { ShowMoreButton, useShowMore } from '@/shared/components/ShowMore';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';
 import { PR_STATE, branchFor } from '../development';
 import { liveTaskQuery } from '../liveQuery';
@@ -68,7 +68,7 @@ export function DevelopmentValue({ task, data }: { task: TaskDetail; data: Devel
               return (
                 <li key={pr.id} className="min-w-0">
                   <a href={pr.url} target="_blank" rel="noopener noreferrer" className="group/pr flex items-start gap-1.5" title={`${pr.repository}#${pr.number}`}>
-                    <span className={cn('mt-[3px] inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[11px] font-medium', state.tone)}>
+                    <span className={cn('mt-[3px] inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-caption font-medium', state.tone)}>
                       <Icon className="h-3 w-3" aria-hidden="true" />
                       {state.label}
                     </span>

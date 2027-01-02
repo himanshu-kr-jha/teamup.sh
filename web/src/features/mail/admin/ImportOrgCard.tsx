@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useState, type ChangeEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck, Circle, CircleDashed, LoaderCircle, Plus, TriangleExclamationPoint } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/shared/components/ui/card';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
-import { useToast } from '@/shared/hooks/useToast';
+import { Button } from '@teamup/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@teamup/ui/card';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
+import { useToast } from '@teamup/ui/use-toast';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { formatBytes } from '@/features/storage/storage';
 import { cn, formatRelativeTime } from '@/shared/utils/cn';

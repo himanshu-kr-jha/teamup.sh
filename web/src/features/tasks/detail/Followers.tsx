@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellRing, Plus, X } from 'lucide-react';
 import { tasksApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PeoplePicker, addEach, addLabel } from '@/shared/components/PeoplePicker';
@@ -68,7 +68,7 @@ export function FollowersValue({ taskId }: { taskId: string }) {
           {more.visible.map((w) => (
             <li key={w.userId} className="group/follower flex h-7 items-center justify-between gap-2 text-sm">
               <span className="flex min-w-0 items-center gap-2">
-                <PersonAvatar userId={w.userId} name={w.name} className="h-5 w-5" fallbackClassName="text-[9px]" decorative />
+                <PersonAvatar userId={w.userId} name={w.name} className="h-5 w-5" fallbackClassName="text-tiny" decorative />
                 <span className="truncate">{w.userId === user?.id ? `${w.name} (you)` : w.name}</span>
               </span>
               <button

@@ -22,10 +22,10 @@ import {
 } from '@dnd-kit/sortable';
 import { Ban, Check, GripVertical } from 'lucide-react';
 import { TaskNewsMark } from '@/features/notifications/TaskNewsMark';
-import { Badge } from '@/shared/components/ui/badge';
+import { Badge } from '@teamup/ui/badge';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
-import { hiddenSides } from '@/shared/utils/hiddenSides';
+import { hiddenSides } from '@teamup/ui/hidden-sides';
 import { DANGER_TEXT, taskDateLabel } from '../dueDate';
 import { blockedOnWords } from '../BlockedOnDialog';
 import { cellStatus, moved, taskColumnCount, withHiddenKept, type ScrumCell, type ScrumTableRow } from './scrumTableModel';
@@ -294,7 +294,7 @@ function PersonRow({
             userId={row.userId}
             name={row.name}
             className="hidden h-7 w-7 shrink-0 sm:flex"
-            fallbackClassName="text-[10px]"
+            fallbackClassName="text-tiny"
             decorative
           />
           <div className="min-w-0 flex-1">

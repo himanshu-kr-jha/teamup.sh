@@ -19,6 +19,7 @@ certs/
 backups/
 
 web/node_modules
+web/packages/*/node_modules
 web/dist
 web/.vite
 # Built inside the image, so a stale copy on disk can never ship.

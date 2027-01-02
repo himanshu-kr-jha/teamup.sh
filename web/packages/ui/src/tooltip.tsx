@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cn } from '@/shared/utils/cn';
+import { cn } from './cn';
 
 // A short label on hover or focus, for what a button alone cannot say, such as
 // why it is turned off. Radix gives it role="tooltip" and keeps it on screen.
@@ -17,7 +17,7 @@ const TooltipContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-[60] max-w-xs rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md',
+        'z-[60] max-w-xs rounded-md bg-foreground px-2 py-1 text-caption font-medium text-background shadow-menu',
         'data-[state=delayed-open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0',
         className
       )}

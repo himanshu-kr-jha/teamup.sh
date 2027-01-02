@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import { CalendarClock, Clock, FileText, LoaderCircle, Mic, MicOff, Repeat, UserRound, Users, Video, VideoOff } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
-import { Input } from '@/shared/components/ui/input';
-import { Label } from '@/shared/components/ui/label';
+import { Button } from '@teamup/ui/button';
+import { Input } from '@teamup/ui/input';
+import { Label } from '@teamup/ui/label';
 import { UserAvatar } from '@/shared/components/UserAvatar';
 import { guestApi, type GuestMeeting } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
@@ -425,7 +425,7 @@ function MeetingDetails({ meeting, now }: { meeting: GuestMeeting; now: Date }) 
         {meeting.organizer && (
           <Row icon={UserRound} label="Organizer" faces>
             <span className="flex items-center gap-2">
-              <UserAvatar name={meeting.organizer} className="h-7 w-7" fallbackClassName="text-[10px]" decorative />
+              <UserAvatar name={meeting.organizer} className="h-7 w-7" fallbackClassName="text-tiny" decorative />
               <span className="font-medium">{meeting.organizer}</span>
             </span>
           </Row>
@@ -519,10 +519,10 @@ function Faces({ names }: { names: string[] }) {
   return (
     <span className="flex shrink-0 -space-x-1" aria-hidden="true">
       {faces.map((n, i) => (
-        <UserAvatar key={`${n}-${i}`} name={n} className="h-7 w-7 ring-2 ring-background" fallbackClassName="text-[10px]" decorative />
+        <UserAvatar key={`${n}-${i}`} name={n} className="h-7 w-7 ring-2 ring-background" fallbackClassName="text-tiny" decorative />
       ))}
       {rest > 0 && (
-        <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-[11px] font-medium text-muted-foreground ring-2 ring-background">
+        <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-caption font-medium text-muted-foreground ring-2 ring-background">
           +{rest}
         </span>
       )}

@@ -43,7 +43,7 @@ export function BlockerStrip({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
             {blockedOn?.user && (
               <span className="inline-flex min-w-0 items-center gap-1.5">
-                <PersonAvatar userId={blockedOn.user.id} name={blockedOn.user.name} className="h-4 w-4" fallbackClassName="text-[8px]" decorative />
+                <PersonAvatar userId={blockedOn.user.id} name={blockedOn.user.name} className="h-4 w-4" fallbackClassName="text-tiny" decorative />
                 <span className="truncate">Waiting on {blockedOn.user.name}</span>
               </span>
             )}

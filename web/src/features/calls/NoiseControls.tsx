@@ -9,10 +9,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu';
-import { Switch } from '@/shared/components/ui/switch';
+} from '@teamup/ui/dropdown-menu';
+import { Switch } from '@teamup/ui/switch';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { useToast } from '@/shared/hooks/useToast';
+import { useToast } from '@teamup/ui/use-toast';
 import { cn } from '@/shared/utils/cn';
 import { deviceLabel } from './prejoin';
 import { RNNOISE, applyNoiseCancellation } from './noiseApply';

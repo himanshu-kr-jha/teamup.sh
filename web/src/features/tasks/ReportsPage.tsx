@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { LayoutGrid, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button } from '@/shared/components/ui/button';
-import { Tabs, TabsContent, TabsTrigger } from '@/shared/components/ui/tabs';
-import { ScrollTabsList } from '@/shared/components/ui/scroll-tabs-list';
+import { Button } from '@teamup/ui/button';
+import { Tabs, TabsContent, TabsTrigger } from '@teamup/ui/tabs';
+import { ScrollTabsList } from '@teamup/ui/scroll-tabs-list';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutHint } from '@/shared/shortcuts/catalogue';
 import { CreateTaskDialog } from './CreateTaskDialog';

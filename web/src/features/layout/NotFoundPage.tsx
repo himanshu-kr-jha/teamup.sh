@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Compass } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { Button } from '@teamup/ui/button';
 
 /**
  * An address the app does not have, inside the app's own frame so the way
