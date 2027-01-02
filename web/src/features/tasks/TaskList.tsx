@@ -45,7 +45,7 @@ export function TaskList({
     return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
 
   return (
-    <div className="space-y-4" data-testid="task-list">
+    <div className="space-y-2.5" data-testid="task-list">
       {shownGroups.map((group) => (
         <section key={group.id} aria-label={group.title}>
           <h2 className="flex h-[2.375rem] items-center gap-2 rounded-lg bg-muted/70 px-3 text-sm font-semibold">
@@ -94,7 +94,7 @@ export function TaskList({
                     {/* A status section already says it in its header. */}
                     <TaskStatusIcon status={task.status} decorative={!!group.status} />
                     <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 truncate text-sm font-semibold hover:underline" title={task.title}>
+                      <Link to={`/tasks/${task.id}`} tabIndex={-1} className="min-w-0 truncate text-sm font-medium hover:underline" title={task.title}>
                         {task.title}
                       </Link>
                       <TaskNewsMark taskId={task.id} className="max-w-[13rem] shrink-0" />

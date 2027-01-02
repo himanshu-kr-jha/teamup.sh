@@ -193,6 +193,17 @@ for (const vp of VIEWPORTS) {
         }
         await layout.getByRole('radio', { name: 'Board' }).click();
       }
+      if (phone) {
+        // Picking several on a phone, from a row's menu (held by a finger; here by its keys).
+        const rows = page.getByTestId('phone-row');
+        await rows.nth(0).getByRole('button', { name: 'Task actions' }).focus();
+        await page.keyboard.press('Enter');
+        await page.getByRole('menuitem', { name: 'Select several' }).click();
+        await rows.nth(1).getByRole('link').first().click();
+        await expect(page.getByTestId('bulk-bar')).toContainText('2 selected');
+        await shot(page, `phone-selected-${s}`, phone);
+        await page.getByRole('button', { name: 'Clear selection' }).click();
+      }
       await page.goto('/tasks?view=all');
       await page.getByTestId('task-card').first().getByRole('link').first().click();
       await expect(page.getByTestId('task-page').getByRole('heading', { level: 1 })).toBeVisible();

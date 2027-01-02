@@ -97,11 +97,13 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
       role="toolbar"
       aria-label={`${ids.length} selected`}
       data-testid="bulk-bar"
-      className="absolute bottom-6 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-xl bg-foreground p-1.5 text-background shadow-xl"
+      // A phone has no room for one line: the count and Clear, then the actions sharing the width.
+      className="absolute inset-x-3 bottom-4 z-30 flex flex-wrap items-center gap-1 rounded-xl bg-foreground p-1.5 pl-4 text-background shadow-xl md:inset-x-auto md:bottom-6 md:left-1/2 md:max-w-[calc(100%-2rem)] md:-translate-x-1/2 md:flex-nowrap"
     >
-      <span className="whitespace-nowrap px-2.5 text-sm font-bold" aria-live="polite">
+      <span className="mr-2 flex-1 whitespace-nowrap text-sm font-semibold md:flex-none" aria-live="polite">
         {ids.length} selected
       </span>
+      <div className="order-last flex basis-full gap-1 md:order-none md:basis-auto">
       {action(
         'status',
         'Status',
@@ -166,7 +168,8 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
         Delete
         <BarKey>⌫</BarKey>
       </Button>
-      <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-8 justify-center bg-transparent px-0')} aria-label="Clear selection" title="Clear selection (Esc)">
+      </div>
+      <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-[2.125rem] flex-none justify-center bg-transparent px-0 text-background/70')} aria-label="Clear selection" title="Clear selection (Esc)">
         <X className="size-4" aria-hidden="true" />
       </Button>
       {blocking && (
@@ -202,11 +205,11 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
 }
 
 const BAR_BUTTON =
-  'inline-flex h-8 min-h-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-background/10 px-2.5 text-sm font-semibold text-background transition-colors hover:bg-background/20 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60 disabled:opacity-60 data-[state=open]:bg-background/25';
+  'inline-flex h-[2.125rem] min-h-0 flex-1 items-center justify-center gap-1.5 md:flex-none whitespace-nowrap rounded-md bg-background/10 px-3 text-sm font-medium text-background transition-colors hover:bg-background/20 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background/60 disabled:opacity-60 data-[state=open]:bg-background/25';
 
 function BarKey({ children }: { children: ReactNode }) {
   return (
-    <kbd className="hidden h-4 min-w-4 items-center justify-center rounded border border-background/30 md:inline-flex px-1 font-sans text-tiny font-medium text-background/70" aria-hidden="true">
+    <kbd className="hidden h-4 min-w-4 items-center justify-center rounded border border-background/25 px-1 font-sans text-tiny font-medium text-background/60 md:inline-flex" aria-hidden="true">
       {children}
     </kbd>
   );
