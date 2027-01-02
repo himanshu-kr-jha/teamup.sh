@@ -193,7 +193,7 @@ function Row({
               : undefined
           }
           className={cn(
-            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors',
+            'relative flex min-w-0 gap-3 py-3 pl-2 pr-3 transition-colors lg:py-2.5',
             onSelect && 'lg:pl-9',
             selected && 'bg-primary-subtle/40',
             'duration-fast hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:pr-4',
@@ -205,7 +205,7 @@ function Row({
             {dot.shown && <span className="h-2 w-2 rounded-full bg-primary" data-testid="mail-unread-dot" />}
           </span>
           {dot.shown && <span className="sr-only">{dot.spoken}. </span>}
-          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-10 w-10" />
+          <SenderAvatar person={rowSender(item.from)} className="mt-0.5 h-10 w-10 lg:h-8 lg:w-8" />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-baseline gap-2">
               <span className={cn('min-w-0 flex-1 truncate text-body', item.unread ? 'font-semibold text-foreground' : 'font-medium text-foreground')}>
@@ -215,10 +215,17 @@ function Row({
                 {rowTime(item.receivedAt)}
               </span>
             </span>
-            <span className={cn('block truncate text-small', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>
+            {/* On a laptop the subject and the start of the mail share one line, so more rows show (MailMain board). */}
+            <span className="flex min-w-0 flex-col lg:flex-row lg:items-center lg:gap-1">
+            <span className={cn('block truncate text-small lg:max-w-[70%] lg:shrink-0', item.unread ? 'font-semibold text-foreground' : 'text-foreground')}>
               {subjectLine(item.subject)}
             </span>
-            <span className="flex min-w-0 items-center gap-2">
+            {item.snippet && (
+              <span aria-hidden="true" className="hidden text-small text-muted-foreground lg:inline">
+                ·
+              </span>
+            )}
+            <span className="flex min-w-0 flex-1 items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-small text-muted-foreground">{item.snippet}</span>
               {item.hasAttachments && (
                 <>
@@ -226,6 +233,7 @@ function Row({
                   <span className="sr-only">{attachmentNote(item)}</span>
                 </>
               )}
+            </span>
             </span>
           </span>
         </Link>
