@@ -553,7 +553,7 @@ func (s *Service) loadCalls(ctx context.Context, orgID uuid.UUID, people []uuid.
 		       (SELECT count(*) FILTER (WHERE i.rsvp = 'maybe') FROM call_participants i WHERE i.call_id = c.id),
 		       (SELECT count(*) FILTER (WHERE i.rsvp = 'no') FROM call_participants i WHERE i.call_id = c.id),
 		       c.notes_on,
-		       EXISTS (SELECT 1 FROM meeting_notes n WHERE n.call_id = c.id AND n.status = 'done' AND n.minutes IS NOT NULL)
+		       EXISTS (SELECT 1 FROM meeting_notes n WHERE n.call_id = c.id AND n.status = 'ready' AND n.minutes IS NOT NULL)
 		FROM call_participants p
 		JOIN calls c ON c.id = p.call_id
 		WHERE c.org_id = $1 AND p.user_id = ANY($2) AND c.status <> 'cancelled'

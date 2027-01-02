@@ -41,6 +41,7 @@ import { endsTheCallForYou } from './addPeopleModel';
 import { CallLogDialog } from './CallLogDialog';
 import { RecMark, RecordButton, RecordingNotice, RecordingProvider, useCallRecording } from './Recording';
 import { CallTimer } from './CallTimer';
+import { ReactionsProvider } from './Reactions';
 import { PeopleButton, PeoplePanelProvider, usePeopleCount, type CallInfo } from './PeoplePanel';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
@@ -1238,6 +1239,7 @@ function CallFrame({
     <MeetingChatProvider transport={chatTransport}>
       <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
+      <ReactionsProvider callId={callId}>
       <PeoplePanelProvider callId={callId} hostId={details?.createdBy} rings={rings} info={callInfo}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
@@ -1345,6 +1347,7 @@ function CallFrame({
           </DialogContent>
         </Dialog>
       </PeoplePanelProvider>
+      </ReactionsProvider>
       </HandsProvider>
       </RecordingProvider>
     </MeetingChatProvider>

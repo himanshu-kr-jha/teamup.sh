@@ -14,6 +14,7 @@ import { cn } from '@/shared/utils/cn';
 import { shortcutHint, type ShortcutId } from '@/shared/shortcuts/catalogue';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { HandButton, useHands } from './Hands';
+import { ReactionButton } from './Reactions';
 import { SpeakingBars } from './SpeakingBars';
 import { deviceProblem, inCallText, wasReported, type InputDevice } from './mediaErrors';
 
@@ -182,6 +183,9 @@ export function CallControls({ children, more, last }: { children?: ReactNode; m
               <SwitchCamera aria-hidden="true" />
             </MediaDeviceMenu>
           </MoreItem>
+          <MoreItem label="React">
+            <ReactionButton className="!size-12" />
+          </MoreItem>
           <MoreItem label="Background">
             <BackgroundPicker />
           </MoreItem>
@@ -208,6 +212,7 @@ export function CallControls({ children, more, last }: { children?: ReactNode; m
       {/* In the boards' order: share, hand, background, then the rest and More. */}
       {shareable && <Toggle source={Track.Source.ScreenShare} />}
       <HandButton />
+      <ReactionButton />
       <BackgroundPicker />
       {children}
       {last}

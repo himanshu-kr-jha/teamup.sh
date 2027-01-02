@@ -52,7 +52,7 @@ import {
 } from './meetingChatModel';
 import { personOf } from './devices';
 import { useCloseMore } from './CallBar';
-import { CallPanelTabs, MeetingInfoPanel, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
+import { CallPanelTabs, LiveNotesPanel, MeetingInfoPanel, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
 
 /**
  * A meeting's own chat, beside the video, as in a video meeting's side panel:
@@ -351,6 +351,7 @@ export function StageWithChat({ children }: { children: ReactNode }) {
       </div>
       {people?.view === 'people' && <PeoplePanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
       {people?.view === 'info' && <MeetingInfoPanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
+      {people?.view === 'notes' && <LiveNotesPanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
       {chat?.open && <ChatPanel chat={chat} />}
     </div>
   );

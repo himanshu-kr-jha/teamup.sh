@@ -1,7 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useIsSpeaking, useLocalParticipant, useParticipants } from '@livekit/components-react';
 import type { Participant } from 'livekit-client';
-import { Globe, Info, LinkHorizontal, MessageSquare, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
+import { FileText, Globe, Info, LinkHorizontal, MessageSquare, MicOff, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { notetakerApi, type MeetingMinutes } from '@/shared/api/client';
+import { readsNotes } from '@/shared/permissions';
+import { LIVE_NOTES_EVERY_MS, liveNotesNote } from './liveNotes';
+import { transcriptWithGaps } from './notetaker';
+import { useToast } from '@teamup/ui/use-toast';
+import { callsApi } from '@/shared/api/client';
+import { apiErrorMessage } from '@/shared/api/errors';
+import { PERMS, can } from '@/shared/permissions';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
 import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
@@ -29,7 +40,7 @@ export interface CallInfo {
 }
 
 /** What the right-hand column shows besides the chat, if anything. */
-export type PanelView = 'people' | 'info' | null;
+export type PanelView = 'people' | 'info' | 'notes' | null;
 
 interface PeoplePanelValue {
   callId: string;
@@ -128,13 +139,16 @@ export function CallPanelTabs({
   onChat,
   onClose,
 }: {
-  active: 'people' | 'chat' | 'info';
+  active: 'people' | 'chat' | 'info' | 'notes';
   chatUnread: number;
   onChat: () => void;
   onClose: () => void;
 }) {
   const panel = usePeoplePanel();
   const people = usePeopleCount();
+  const { user } = useAuth();
+  // The note-taker's running notes, for whoever is given meeting notes.
+  const showNotes = !!panel && readsNotes(user);
   const tab = (selected: boolean) =>
     cn(
       'flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 shadow-none [&_svg]:size-[18px]',
@@ -172,6 +186,21 @@ export function CallPanelTabs({
           <MessageSquare aria-hidden="true" />
           {chatUnread > 0 && <span className="tabular-nums">{chatUnread}</span>}
         </Button>
+        {showNotes && (
+          <Button
+            type="button"
+            variant="ghost"
+            role="tab"
+            aria-selected={active === 'notes'}
+            aria-label="Notes"
+            title="Notes"
+            className={tab(active === 'notes')}
+            onClick={() => panel?.setView('notes')}
+            data-testid="notes-tab"
+          >
+            <FileText aria-hidden="true" />
+          </Button>
+        )}
         {panel?.info && (
           <Button
             type="button"
@@ -188,7 +217,15 @@ export function CallPanelTabs({
         )}
       </div>
       <IconButton
-        label={active === 'chat' ? 'Close the chat' : active === 'info' ? 'Close the meeting info' : 'Close the people list'}
+        label={
+          active === 'chat'
+            ? 'Close the chat'
+            : active === 'info'
+              ? 'Close the meeting info'
+              : active === 'notes'
+                ? 'Close the notes'
+                : 'Close the people list'
+        }
         size="sm"
         className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
         onClick={onClose}
@@ -208,6 +245,60 @@ export function MeetingInfoPanel({ chatUnread, onChat }: { chatUnread: number; o
       <CallPanelTabs active="info" chatUnread={chatUnread} onChat={onChat} onClose={() => panel.setView(null)} />
       <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
         <MeetingInfo {...panel.info} />
+      </div>
+    </aside>
+  );
+}
+
+/**
+ * The Notes tab (the Call board): what the note-taker has saved so far in this
+ * call, asked for again every few seconds while the tab is open. It reads the
+ * same minutes a reader gets after the call, so it shows to the same people.
+ */
+export function LiveNotesPanel({ chatUnread, onChat }: { chatUnread: number; onChat: () => void }) {
+  const panel = usePeoplePanel();
+  const callId = panel?.callId ?? '';
+  const { data, isPending } = useQuery({
+    queryKey: ['live-notes', callId],
+    queryFn: async (): Promise<MeetingMinutes | null> => {
+      try {
+        return (await notetakerApi.minutes(callId)).data;
+      } catch (err) {
+        // No notes in this call (or none this person may read).
+        if (isAxiosError(err) && err.response?.status === 404) return null;
+        throw err;
+      }
+    },
+    enabled: !!callId,
+    refetchInterval: (q) => (q.state.data && q.state.data.status !== 'taking' ? false : LIVE_NOTES_EVERY_MS),
+    retry: false,
+  });
+  if (!panel) return null;
+  const lines = data ? transcriptWithGaps(data.transcript, data.pauses) : [];
+  return (
+    <aside aria-label="Notes" className={SIDE_PANEL_CLASS} data-testid="live-notes">
+      <CallPanelTabs active="notes" chatUnread={chatUnread} onChat={onChat} onClose={() => panel.setView(null)} />
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 text-small">
+        {!isPending && (
+          <p className="text-caption text-muted-foreground" data-testid="live-notes-state">
+            {liveNotesNote(data ? data.status : 'none', data?.transcript.length ?? 0)}
+          </p>
+        )}
+        <ol className="flex flex-col gap-2.5" data-testid="live-notes-lines">
+          {lines.map((e, i) =>
+            e.kind === 'gap' ? (
+              <li key={i} className="italic text-muted-foreground">
+                {e.text}
+              </li>
+            ) : (
+              <li key={i} className="leading-snug">
+                <span className="tabular-nums text-caption text-muted-foreground">{formatTime(e.at)}</span>{' '}
+                <span className="font-semibold">{e.speaker}</span>
+                <span className="block break-anywhere text-foreground/90">{e.text}</span>
+              </li>
+            )
+          )}
+        </ol>
       </div>
     </aside>
   );
@@ -281,8 +372,49 @@ export function PeoplePanel({ chatUnread, onChat }: { chatUnread: number; onChat
           ))}
         </ul>
       </div>
+      <MuteEveryone callId={panel.callId} hostId={panel.hostId} />
       <AddPeopleDialog open={adding} onOpenChange={setAdding} rings={panel.rings} />
     </aside>
+  );
+}
+
+/**
+ * Mute everyone, at the foot of the people list (the CallShare board): for the
+ * host and administrators only, and the server checks again. It only mutes;
+ * everybody can turn their own microphone back on.
+ */
+function MuteEveryone({ callId, hostId }: { callId: string; hostId?: string | null }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const mayMute = !!user && (user.id === hostId || can(user, PERMS.meetingsAll));
+  if (!mayMute) return null;
+  const mute = async () => {
+    setBusy(true);
+    try {
+      const res = await callsApi.muteEveryone(callId);
+      const n = res.data.muted;
+      toast.toast(n === 0 ? 'Nobody else had a microphone to mute.' : `Muted ${n === 1 ? '1 person' : `${n} people`}. They can turn their mic back on.`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not mute everyone.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex shrink-0 gap-2 border-t border-border p-3.5">
+      <Button
+        type="button"
+        variant="outline"
+        className="h-9 flex-1 gap-2 rounded-lg border-input bg-transparent font-medium text-call-soft hover:bg-accent [&_svg]:size-4"
+        busy={busy}
+        onClick={() => void mute()}
+        data-testid="mute-everyone"
+      >
+        <MicOff aria-hidden="true" />
+        Mute everyone
+      </Button>
+    </div>
   );
 }
 

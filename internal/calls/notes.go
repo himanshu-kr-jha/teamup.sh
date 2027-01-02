@@ -349,7 +349,7 @@ func (s *Service) markNotesReady(ctx context.Context, orgID, userID uuid.UUID, r
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT n.call_id FROM meeting_notes n
-		WHERE n.org_id = $1 AND n.call_id = ANY($2) AND n.status = 'done' AND n.minutes IS NOT NULL
+		WHERE n.org_id = $1 AND n.call_id = ANY($2) AND n.status = 'ready' AND n.minutes IS NOT NULL
 		  AND ($3 OR EXISTS (SELECT 1 FROM call_participants p WHERE p.call_id = n.call_id AND p.user_id = $4 AND p.joined_at IS NOT NULL))
 	`, orgID, ids, readAll, userID)
 	if err != nil {

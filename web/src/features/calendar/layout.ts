@@ -1,6 +1,7 @@
 import { addDays, addMinutes, addMonths, endOfMonth, endOfWeek, format, isSameDay, startOfDay, startOfMonth, startOfWeek } from 'date-fns';
 import { formatTime } from '@/shared/utils/cn';
 import { countsAsBusy, normalizeInviteState } from '@/features/mail/invites';
+import type { MeetingAnswer, MeetingGoing } from '@/shared/api/client';
 import type { Repeat } from './recurrence';
 
 /**
@@ -53,6 +54,12 @@ export interface CalendarItem {
   organizer?: string;
   /** An event of whole days (an invitation by mail): it goes in the all-day row, never as a 24-hour block. */
   allDay?: boolean;
+  /** On a TeamUp meeting: this person's answer, and how everybody answered ("3 going"). */
+  rsvp?: MeetingAnswer;
+  going?: MeetingGoing;
+  /** The note-taker is to take notes in it; its minutes are written. */
+  notesOn?: boolean;
+  notesReady?: boolean;
 }
 
 const HALF_DAY = 12 * 60 * 60 * 1000;

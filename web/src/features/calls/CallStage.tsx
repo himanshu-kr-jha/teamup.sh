@@ -20,6 +20,7 @@ import { usePeoplePanel } from './PeoplePanel';
 import { stageChoice, tilePeople, useCallLayout } from './callLayout';
 import { isNotetaker, useNotesPaused } from './notetaker';
 import { HandBadge, HandsStrip } from './Hands';
+import { TileReactions } from './Reactions';
 import { SpeakingBars } from './SpeakingBars';
 import { PresentingCard } from './PresentingCard';
 import { Button, IconButton } from '@teamup/ui/button';
@@ -595,6 +596,7 @@ function ParticipantPanel({
         )}
 
         {!presenting && !notes && <HandBadge identity={participant.identity} small={compact} />}
+        {!notes && <TileReactions identity={participant.identity} small={compact} />}
 
         {/* The name, and whether they can be heard. Your own share's card says it already. */}
         {!ownShare && (

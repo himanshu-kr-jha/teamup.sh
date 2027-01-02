@@ -52,7 +52,7 @@ func TestPastCallsSayWhenTheirNotesAreReady(t *testing.T) {
 	withNotes := e.call(t, asha, ben)
 	writing := e.call(t, asha, ben)
 	e.exec(t, `UPDATE call_participants SET joined_at = NOW() WHERE call_id = ANY($1)`, []uuid.UUID{withNotes.ID, writing.ID})
-	e.exec(t, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'done', '{"summary":"ok"}')`, withNotes.ID, e.org.ID)
+	e.exec(t, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'ready', '{"summary":"ok"}')`, withNotes.ID, e.org.ID)
 	e.exec(t, `INSERT INTO meeting_notes (call_id, org_id, status) VALUES ($1, $2, 'writing')`, writing.ID, e.org.ID)
 
 	got := e.listAs(t, ben, "notes.read_own")

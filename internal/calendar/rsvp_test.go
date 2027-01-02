@@ -210,7 +210,7 @@ func TestMeetingsSayWhetherNotesAreOnAndReady(t *testing.T) {
 		t.Errorf("no notes for coffee: %+v", c)
 	}
 
-	if _, err := e.pool.Exec(ctx, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'done', '{"summary":"ok"}')`, m.meeting.ID, e.org.ID); err != nil {
+	if _, err := e.pool.Exec(ctx, `INSERT INTO meeting_notes (call_id, org_id, status, minutes) VALUES ($1, $2, 'ready', '{"summary":"ok"}')`, m.meeting.ID, e.org.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Minutes still being written are not ready.
