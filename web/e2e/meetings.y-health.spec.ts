@@ -70,7 +70,7 @@ test('Email me now sends the check to the administrator', async ({ as }) => {
   const olivia = await as('owner');
   await olivia.page.goto('/organization?tab=health');
   await olivia.page.getByRole('button', { name: 'Email me now' }).click();
-  await expect(olivia.page.getByText('The health check is on its way to your inbox.')).toBeVisible();
+  await expect(olivia.page.getByText('The health check is on its way to your inbox.', { exact: true })).toBeVisible();
 
   let body = '';
   await expect
