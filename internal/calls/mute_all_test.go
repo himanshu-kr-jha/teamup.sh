@@ -121,3 +121,23 @@ func TestTheHostMustBeInTheCallToMuteEveryone(t *testing.T) {
 		t.Fatalf("a host who left: got %d, want 403", code)
 	}
 }
+
+// One device the media server will not mute does not leave everybody else
+// talking: the rest are muted and the answer counts them.
+func TestOneMicThatWillNotMuteDoesNotStopTheRest(t *testing.T) {
+	h := newHandEnv(t)
+	stuck := h.call.RoomName + "/guest-" + uuid.NewString()
+	h.media.present[stuck] = true
+	h.media.muteRefused = map[string]bool{stuck: true}
+
+	code, body := h.muteAll(t, h.organizer, "member")
+	if code != http.StatusOK {
+		t.Fatalf("the host muting everyone with one stuck device: %d %v", code, body)
+	}
+	if muted := h.media.mutedMics(); len(muted) != 2 {
+		t.Errorf("want Asha and Ben muted, got %v", muted)
+	}
+	if body["muted"] != float64(2) {
+		t.Errorf("the answer counts who was muted: %v", body)
+	}
+}

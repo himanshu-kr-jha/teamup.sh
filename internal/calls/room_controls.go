@@ -110,6 +110,7 @@ func (s *Service) MuteEveryone(ctx context.Context, orgID, callID, actor uuid.UU
 	}
 	media := s.mediaOf()
 	people := map[string]bool{}
+	var failed error
 	for _, c := range conns {
 		id := participant.Parse(c.Identity)
 		if id.Kind == participant.NoteTaker || id.Kind == participant.Unknown {
@@ -119,9 +120,16 @@ func (s *Service) MuteEveryone(ctx context.Context, orgID, callID, actor uuid.UU
 			continue
 		}
 		if err := media.MuteMicrophone(ctx, call.RoomName, c.Identity); err != nil {
-			return 0, fmt.Errorf("mute %s: %w", c.Identity, err)
+			// One device the media server would not mute does not leave the
+			// rest of the room talking.
+			failed = err
+			s.logger.Warn().Err(err).Str("room", call.RoomName).Str("identity", c.Identity).Msg("could not mute a microphone")
+			continue
 		}
 		people[id.UserID.String()] = true
+	}
+	if failed != nil && len(people) == 0 {
+		return 0, fmt.Errorf("mute everyone: %w", failed)
 	}
 	payload, _ := json.Marshal(MutedNotice{ByID: actor.String(), By: s.DisplayName(ctx, orgID, actor), Everyone: true})
 	if err := media.SendData(ctx, call.RoomName, MutedTopic, payload); err != nil && !errors.Is(err, errNoMedia) {

@@ -3,14 +3,11 @@ import { useIsSpeaking, useLocalParticipant, useParticipants } from '@livekit/co
 import type { Participant } from 'livekit-client';
 import { FileText, Globe, Info, LinkHorizontal, MessageSquare, MicOff, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { notetakerApi } from '@/shared/api/client';
-import { readsNotes } from '@/shared/permissions';
+import { callsApi, notetakerApi } from '@/shared/api/client';
+import { PERMS, can, readsNotes } from '@/shared/permissions';
 import { LIVE_NOTES_EVERY_MS, liveNotesNote } from './liveNotes';
-import { transcriptWithGaps } from './notetaker';
 import { useToast } from '@teamup/ui/use-toast';
-import { callsApi } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
-import { PERMS, can } from '@/shared/permissions';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
@@ -19,7 +16,7 @@ import { AddPeopleDialog, type AddedRings } from './AddPeople';
 import { KnockAnswers, useAnswerKnock, useKnockPrompts, usePeoplePanelOpen } from './KnockCenter';
 import { avatarTint } from './controlLook';
 import { useHands } from './Hands';
-import { isNotetaker } from './notetaker';
+import { isNotetaker, transcriptWithGaps } from './notetaker';
 import { countPeople, personOf } from './devices';
 import { removePrompt, type KnockPrompt } from './knock';
 
