@@ -953,6 +953,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	callsService.SetJoinHook(notetakerService.PersonJoined)
 	// Notes on or off in one call, and paused and resumed during it.
 	callsService.SetNotesHooks(notetakerService.Available, notetakerService.NotesChanged)
+	// The note-taker's model also writes each person's stand-up draft.
+	callsService.SetStandupModel(notetakerService)
 	tasksService.SetNotifier(notificationsService)
 	// Personal API keys sign requests in as their owners, and are warned about
 	// before they expire.
@@ -1416,6 +1418,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go callsService.RunRecordingSweep(sweepCtx, time.Minute)
 	// Stand-ups ring everybody they are for as they start.
 	go callsService.RunStandingRings(sweepCtx, 15*time.Second)
+	// Shortly before each stand-up, everybody it is for gets a draft update.
+	go callsService.RunStandupDrafts(sweepCtx, time.Minute)
 	// What the status page shows for the last day. Every replica records four
 	// times a minute, and a failure any of them saw wins.
 	go statusService.Run(sweepCtx, 15*time.Second)
