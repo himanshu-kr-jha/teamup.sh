@@ -52,7 +52,7 @@ import {
 } from './meetingChatModel';
 import { personOf } from './devices';
 import { useCloseMore } from './CallBar';
-import { CallPanelTabs, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
+import { CallPanelTabs, MeetingInfoPanel, PeoplePanel, SIDE_PANEL_CLASS, usePeoplePanel } from './PeoplePanel';
 
 /**
  * A meeting's own chat, beside the video, as in a video meeting's side panel:
@@ -332,7 +332,8 @@ export function StageWithChat({ children }: { children: ReactNode }) {
   const chat = useChat();
   const people = usePeoplePanel();
   // One column at a time: opening the people closes the chat, and the other way round.
-  const peopleOpen = !!people?.open;
+  // The people or the meeting's info: either is the column.
+  const peopleOpen = !!people?.view;
   const chatOpen = !!chat?.open;
   const setChatOpen = chat?.setOpen;
   const setPeopleOpen = people?.setOpen;
@@ -348,7 +349,8 @@ export function StageWithChat({ children }: { children: ReactNode }) {
         {children}
         {chat && !chat.open && !peopleOpen && chat.preview && <ChatPreview message={chat.preview} onOpen={() => chat.setOpen(true)} onDismiss={chat.dismissPreview} />}
       </div>
-      {peopleOpen && <PeoplePanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
+      {people?.view === 'people' && <PeoplePanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
+      {people?.view === 'info' && <MeetingInfoPanel chatUnread={chat?.unread ?? 0} onChat={() => chat?.setOpen(true)} />}
       {chat?.open && <ChatPanel chat={chat} />}
     </div>
   );

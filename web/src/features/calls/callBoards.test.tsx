@@ -6,7 +6,7 @@ import { LeaveCallButton, PhoneMoreControls } from './CallBar';
 import { HandBadge, HandsContext } from './Hands';
 import { CALL_SURFACE, avatarTint, callElapsed, tileFrameClass } from './controlLook';
 import { MAX_TILES_PHONE, MAX_TILES_PER_PAGE } from './tileLayout';
-import { personNote } from './PeoplePanel';
+import { MeetingInfo, personNote } from './PeoplePanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,5 +108,32 @@ describe('the People panel (Call board)', () => {
     expect(personNote({ ...base, notetaker: true })).toBe('Writing the minutes');
     expect(personNote({ ...base, guest: true })).toBe('Guest');
     expect(personNote(base)).toBe('Engineer');
+  });
+});
+
+describe('the Meeting info tab (Call board)', () => {
+  it('names the call, says when it started, and holds the link, the guests and the log', () => {
+    const done: string[] = [];
+    const host = render(
+      <MeetingInfo
+        title="Release 2.14 check"
+        startedAt="2027-01-02T10:05:00"
+        onCopyLink={() => done.push('link')}
+        onGuests={() => done.push('guests')}
+        onLog={() => done.push('log')}
+      />
+    );
+    expect(host.querySelector('h3')!.textContent).toBe('Release 2.14 check');
+    expect(host.textContent).toMatch(/Started at 10:05/);
+    const buttons = [...host.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Copy the link to this call', 'Guests from outside the organization', 'Show the call log']);
+    buttons.forEach((b) => act(() => b.click()));
+    expect(done).toEqual(['link', 'guests', 'log']);
+  });
+
+  it('has no log button for somebody who may not read it', () => {
+    const host = render(<MeetingInfo title="Standup" startedAt={undefined} onCopyLink={() => undefined} onGuests={() => undefined} />);
+    expect(host.querySelectorAll('button')).toHaveLength(2);
+    expect(host.textContent).not.toMatch(/Started/);
   });
 });

@@ -41,7 +41,7 @@ import { endsTheCallForYou } from './addPeopleModel';
 import { CallLogDialog } from './CallLogDialog';
 import { RecMark, RecordButton, RecordingNotice, RecordingProvider, useCallRecording } from './Recording';
 import { CallTimer } from './CallTimer';
-import { PeopleButton, PeoplePanelProvider, usePeopleCount } from './PeoplePanel';
+import { PeopleButton, PeoplePanelProvider, usePeopleCount, type CallInfo } from './PeoplePanel';
 import { copyCallLink } from './copyLink';
 import { classifyJoinError, type JoinFailure } from './knock';
 import { createMissedCalls } from './missedCalls';
@@ -864,6 +864,23 @@ function CallFrame({
   const [asking, setAsking] = useState(false);
   const [showingLog, setShowingLog] = useState(false);
   const [showingGuests, setShowingGuests] = useState(false);
+  // The Meeting info tab beside the people (the Call board).
+  const callStartedAt: string | undefined = details?.startedAt ?? details?.createdAt;
+  const callInfo = useMemo<CallInfo>(
+    () => ({
+      title: shownTitle,
+      startedAt: callStartedAt,
+      onCopyLink: () =>
+        void copyCallLink(callId).then((copied) =>
+          copied
+            ? toast.success('Link copied. Anybody not on the call will have to ask to join.')
+            : toast.error('Could not copy. Your browser did not allow it.')
+        ),
+      onGuests: () => setShowingGuests(true),
+      onLog: canReadLog ? () => setShowingLog(true) : undefined,
+    }),
+    [shownTitle, callStartedAt, callId, toast, canReadLog]
+  );
   // What a drag or a resize started from: where the pointer was, and the frame.
   const gesture = useRef<{ kind: 'move' | 'resize'; startX: number; startY: number; from: typeof frame } | null>(null);
 
@@ -1221,7 +1238,7 @@ function CallFrame({
     <MeetingChatProvider transport={chatTransport}>
       <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
-      <PeoplePanelProvider callId={callId} hostId={details?.createdBy} rings={rings}>
+      <PeoplePanelProvider callId={callId} hostId={details?.createdBy} rings={rings} info={callInfo}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
       {/* In the phone app, the call goes on out of sight. */}

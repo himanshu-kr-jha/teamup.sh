@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useIsSpeaking, useLocalParticipant, useParticipants } from '@livekit/components-react';
 import type { Participant } from 'livekit-client';
-import { MessageSquare, UserPlus, Users, X } from 'lucide-react';
+import { Globe, Info, LinkHorizontal, MessageSquare, RotateCcwClock, UserPlus, Users, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
-import { cn } from '@/shared/utils/cn';
+import { cn, formatTime } from '@/shared/utils/cn';
 import { PersonAvatar, useJobTitles } from '@/shared/components/UserAvatar';
 import { AddPeopleDialog, type AddedRings } from './AddPeople';
 import { KnockAnswers, useAnswerKnock, useKnockPrompts, usePeoplePanelOpen } from './KnockCenter';
@@ -18,8 +18,24 @@ import { removePrompt, type KnockPrompt } from './knock';
  * Deny and Admit, a way to add people, and everybody in the call with what they
  * are doing. It shares the right-hand column with the chat, as a tab beside it.
  */
+/** What the Meeting info tab shows and does; the call frame owns these. */
+export interface CallInfo {
+  title: string;
+  startedAt?: string;
+  onCopyLink: () => void;
+  onGuests: () => void;
+  /** Absent for somebody who may not read the call's log. */
+  onLog?: () => void;
+}
+
+/** What the right-hand column shows besides the chat, if anything. */
+export type PanelView = 'people' | 'info' | null;
+
 interface PeoplePanelValue {
   callId: string;
+  view: PanelView;
+  setView: (view: PanelView) => void;
+  info?: CallInfo;
   /** Who started the call: the Host in the people list. */
   hostId?: string | null;
   open: boolean;
@@ -37,20 +53,24 @@ export function PeoplePanelProvider({
   callId,
   hostId,
   rings,
+  info,
   children,
 }: {
   callId: string;
   hostId?: string | null;
   rings: AddedRings;
+  info?: CallInfo;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<PanelView>(null);
+  const open = view === 'people';
+  const setOpen = useCallback((next: boolean) => setView(next ? 'people' : null), []);
   const setPanelFor = usePeoplePanelOpen((s) => s.setCallId);
   useEffect(() => {
     setPanelFor(open ? callId : null);
     return () => setPanelFor(null);
   }, [open, callId, setPanelFor]);
-  const value = useMemo(() => ({ callId, hostId, open, setOpen, rings }), [callId, hostId, open, rings]);
+  const value = useMemo(() => ({ callId, hostId, view, setView, info, open, setOpen, rings }), [callId, hostId, view, info, open, setOpen, rings]);
   return <PeoplePanelContext.Provider value={value}>{children}</PeoplePanelContext.Provider>;
 }
 
@@ -108,7 +128,7 @@ export function CallPanelTabs({
   onChat,
   onClose,
 }: {
-  active: 'people' | 'chat';
+  active: 'people' | 'chat' | 'info';
   chatUnread: number;
   onChat: () => void;
   onClose: () => void;
@@ -152,15 +172,71 @@ export function CallPanelTabs({
           <MessageSquare aria-hidden="true" />
           {chatUnread > 0 && <span className="tabular-nums">{chatUnread}</span>}
         </Button>
+        {panel?.info && (
+          <Button
+            type="button"
+            variant="ghost"
+            role="tab"
+            aria-selected={active === 'info'}
+            aria-label="Meeting info"
+            title="Meeting info"
+            className={tab(active === 'info')}
+            onClick={() => panel.setView('info')}
+          >
+            <Info aria-hidden="true" />
+          </Button>
+        )}
       </div>
       <IconButton
-        label={active === 'chat' ? 'Close the chat' : 'Close the people list'}
+        label={active === 'chat' ? 'Close the chat' : active === 'info' ? 'Close the meeting info' : 'Close the people list'}
         size="sm"
         className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
         onClick={onClose}
       >
         <X aria-hidden="true" />
       </IconButton>
+    </div>
+  );
+}
+
+/** The Meeting info tab: the call's name, when it started, its link, its guests and its log. */
+export function MeetingInfoPanel({ chatUnread, onChat }: { chatUnread: number; onChat: () => void }) {
+  const panel = usePeoplePanel();
+  if (!panel?.info) return null;
+  return (
+    <aside aria-label="Meeting info" className={SIDE_PANEL_CLASS} data-testid="meeting-info">
+      <CallPanelTabs active="info" chatUnread={chatUnread} onChat={onChat} onClose={() => panel.setView(null)} />
+      <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+        <MeetingInfo {...panel.info} />
+      </div>
+    </aside>
+  );
+}
+
+export function MeetingInfo({ title, startedAt, onCopyLink, onGuests, onLog }: CallInfo) {
+  const action = 'h-9 w-full justify-start gap-2 rounded-lg border-input bg-transparent font-medium text-call-soft hover:bg-accent [&_svg]:size-4';
+  return (
+    <div className="flex flex-col gap-3.5 text-small">
+      <div>
+        <h3 className="break-anywhere text-body font-semibold">{title}</h3>
+        {startedAt && <p className="text-caption text-muted-foreground">Started at {formatTime(startedAt)}</p>}
+      </div>
+      <div className="flex flex-col gap-2">
+        <Button type="button" variant="outline" className={action} onClick={onCopyLink}>
+          <LinkHorizontal aria-hidden="true" />
+          Copy the link to this call
+        </Button>
+        <Button type="button" variant="outline" className={action} onClick={onGuests}>
+          <Globe aria-hidden="true" />
+          Guests from outside the organization
+        </Button>
+        {onLog && (
+          <Button type="button" variant="outline" className={action} onClick={onLog}>
+            <RotateCcwClock aria-hidden="true" />
+            Show the call log
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

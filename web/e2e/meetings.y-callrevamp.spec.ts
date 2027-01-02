@@ -88,7 +88,14 @@ test.describe('the call, round one', () => {
           await expect(panel.getByRole('button', { name: 'Add people or invite a guest' })).toBeVisible();
           await page.waitForTimeout(400);
           await page.screenshot({ path: `${SHOTS}/call-people-${width}-${theme}.png` });
-          await panel.getByRole('button', { name: 'Close the people list' }).click();
+          // Meeting info, a tab beside them: the link, the guests and the log.
+          await panel.getByRole('tab', { name: 'Meeting info' }).click();
+          const info = page.getByTestId('meeting-info');
+          await expect(info.getByRole('button', { name: 'Copy the link to this call' })).toBeVisible();
+          await expect(info.getByRole('tab', { name: 'Meeting info' })).toHaveAttribute('aria-selected', 'true');
+          await page.screenshot({ path: `${SHOTS}/call-info-${width}-${theme}.png` });
+          await info.getByRole('button', { name: 'Close the meeting info' }).click();
+          await expect(info).toHaveCount(0);
         }
         await expect(page.getByTestId('hand-badge')).toHaveCount(1);
 
