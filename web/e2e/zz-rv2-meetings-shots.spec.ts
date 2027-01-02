@@ -18,7 +18,10 @@ test.beforeAll(async () => {
   const mia = await apiAs(MIA);
   try {
     const cal: any = await mia.get(`/calendar?from=${at(-1, 0).toISOString()}&to=${at(3, 0).toISOString()}`);
-    if ((cal.items ?? []).length > 0) return;
+    if ((cal.items ?? []).length > 0) {
+      await seedLive(mia);
+      return;
+    }
     const meet = (title: string, day: number, h: number, m: number, len: number, invitees: string[] = []) =>
       mia.post('/meetings', { title, startsAt: at(day, h, m).toISOString(), endsAt: new Date(at(day, h, m).getTime() + len * 60_000).toISOString(), inviteeIds: invitees });
     await meet('Daily scrum', 0, 10, 0, 30, [idOf('alice')]);
@@ -26,10 +29,24 @@ test.beforeAll(async () => {
     await meet('Design review', 1, 14, 0, 60, [idOf('pat')]);
     await meet('Daily scrum', 1, 10, 0, 30, [idOf('alice')]);
     await mia.post('/calendar/blocks', { kind: 'focus', title: 'Focus: release notes', startsAt: at(0, 13).toISOString(), endsAt: at(0, 14, 30).toISOString() });
+    await seedLive(mia);
   } finally {
     await mia.dispose();
   }
 });
+
+/** A meeting on now, for Join on its block, and a holiday tomorrow for the phone's hint. */
+async function seedLive(mia: Awaited<ReturnType<typeof apiAs>>) {
+  const now = Date.now();
+  const cal: any = await mia.get(`/calendar?from=${new Date(now - 3_600_000).toISOString()}&to=${new Date(now + 3_600_000).toISOString()}`);
+  if (!(cal.items ?? []).some((i: any) => i.title === 'Platform sync')) {
+    await mia.post('/meetings', { title: 'Platform sync', startsAt: new Date(now - 20 * 60_000).toISOString(), endsAt: new Date(now + 40 * 60_000).toISOString(), inviteeIds: [idOf('alice')] });
+  }
+  const owner = await apiAs('owner');
+  const tomorrow = at(1, 12).toISOString().slice(0, 10);
+  await owner.post('/holidays', { date: tomorrow, name: 'Founders' }).catch(() => undefined);
+  await owner.dispose();
+}
 
 for (const v of VIEWS) {
   test(`meetings shots ${v.tag}`, async ({ as }) => {
