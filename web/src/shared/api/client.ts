@@ -1362,7 +1362,6 @@ export interface LeaveQuote {
   overBy: number;
 }
 
-/** A request waiting for a decision, or decided lately. */
 /** Somebody else's leave on the same days as a request, among people the reader may see. */
 export interface LeaveOverlap {
   id: string;
@@ -1375,6 +1374,7 @@ export interface LeaveOverlap {
   status: string;
 }
 
+/** A request waiting for a decision, or decided lately. */
 export interface LeaveRequest extends LeaveRecord {
   left: number | null;
   overBy: number;

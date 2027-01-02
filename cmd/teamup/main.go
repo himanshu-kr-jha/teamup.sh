@@ -955,8 +955,6 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Notes on or off in one call, and paused and resumed during it.
 	callsService.SetNotesHooks(notetakerService.Available, notetakerService.NotesChanged)
 	tasksService.SetNotifier(notificationsService)
-	// Personal API keys sign requests in as their owners, and are warned about
-	// before they expire.
 	// Save for later and Pinned: private to each person. Drive and Mail say
 	// whether a saved file or email is still open to its owner.
 	savedService := saved.NewService(dbPool)
@@ -993,6 +991,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 			return &saved.Live{Where: "Mail · " + box.Name, Extra: map[string]any{"mailboxId": boxID.String()}}, nil
 		}))
 	}
+	// Personal API keys sign requests in as their owners, and are warned about
+	// before they expire.
 	apiKeysService := apikeys.NewService(dbPool)
 	apiKeysService.SetNotifier(notificationsService)
 	apiKeysService.SetLogger(logger)
