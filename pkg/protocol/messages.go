@@ -80,6 +80,11 @@ const (
 	// Notifications
 	TypeNotificationNew  = "notification.new"
 	TypeNotificationRead = "notification.read"
+
+	// A person's saved-for-later list or pinned items changed, to every one
+	// of their own sessions, so each device shows the same list.
+	TypeSavedChanged = "saved.changed"
+	TypePinsChanged  = "pins.changed"
 )
 
 // Message is the base WebSocket message envelope.

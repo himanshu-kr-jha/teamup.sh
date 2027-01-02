@@ -50,7 +50,7 @@ var tablesToClean = []string{
 	"mail_engine_jobs", "mail_dns_checks", "mail_domains", "org_mail_settings",
 	"org_storage_settings", "storage_quotas", "drive_grants", "drive_uploads", "drive_items",
 	"audit_logs", "linked_identities", "refresh_tokens", "signing_keys", "org_call_pictures", "org_configs",
-	"notifications", "push_subscriptions", "user_presence",
+	"saved_items", "pins", "notifications", "push_subscriptions", "user_presence",
 	"call_message_files", "call_recordings", "recording_settings", "call_notes_changes", "call_events", "call_sessions", "call_knock_requests", "call_participants", "calls",
 	"meeting_series_guest_invites", "meeting_series_invitees", "meeting_series", "meeting_series_guest_links", "standing_meeting_schedules", "standing_meeting_teams", "standing_meeting_people", "standing_meetings", "backup_runs", "calendar_blocks",
 	"scrum_people_orders", "scrum_task_orders", "scrum_entries", "scrum_participants", "scrums",
