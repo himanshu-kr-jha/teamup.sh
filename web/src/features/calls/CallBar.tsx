@@ -98,7 +98,18 @@ export function PhoneMoreControls({ children }: { children: ReactNode }) {
           <Ellipsis aria-hidden="true" />
         </IconButton>
       </SheetTrigger>
-      <SheetContent side="bottom" title="More" className={CALL_SURFACE} data-testid="call-more-sheet">
+      <SheetContent
+        side="bottom"
+        title="More"
+        className={CALL_SURFACE}
+        data-testid="call-more-sheet"
+        // A choice from a menu in here (the call's options) opens something of its own,
+        // such as Rename: More gets out of its way. Menus are portals, but their clicks
+        // still come up through here in React.
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('[role="menuitem"]')) setOpen(false);
+        }}
+      >
         <div className="flex flex-wrap items-start justify-center gap-4 pb-2">{children}</div>
       </SheetContent>
     </Sheet>

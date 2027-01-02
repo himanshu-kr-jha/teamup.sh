@@ -604,12 +604,13 @@ function ParticipantPanel({
               <SpeakingBars participant={participant} speaking={speaking} muted={false} size={compact ? 'sm' : 'md'} />
             )}
             {presenting && <MonitorUp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-            <span className="truncate" title={fullCaption}>
-              {caption}
+            <span className="truncate">
+              {/* The name on its own, so it reads (and is found) as the name. */}
+              <span title={fullCaption}>{caption}</span>
               {jobTitle && <span className="font-normal text-muted-foreground"> · {jobTitle}</span>}
-              {/* Muted in words, as the boards say it, beside the name. */}
+              {/* Muted in words, as the boards say it, beside the name; said as "Microphone off". */}
               {!presenting && !notes && microphoneOff && (
-                <span className="font-normal text-muted-foreground" data-testid="tile-muted">
+                <span role="img" aria-label="Microphone off" className="font-normal text-muted-foreground" data-testid="tile-muted">
                   {' \u00b7 muted'}
                 </span>
               )}

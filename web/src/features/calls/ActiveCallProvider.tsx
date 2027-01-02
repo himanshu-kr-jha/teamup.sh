@@ -1472,6 +1472,8 @@ function CallTiles({
 }) {
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   useToastsAbove(controls, !compact);
+  // On a phone People is in the title bar and the chat under More: not here as well.
+  const phone = useMediaQuery('(max-width: 639px)');
 
   return (
     <div className="flex h-full flex-col">
@@ -1502,10 +1504,12 @@ function CallTiles({
             status={<BarStatus />}
             leave={
               <>
-                <span className="hidden items-center gap-2 sm:flex">
-                  <PeopleButton />
-                  <MeetingChatButton size="sm" />
-                </span>
+                {!phone && (
+                  <span className="flex items-center gap-2">
+                    <PeopleButton />
+                    <MeetingChatButton size="sm" />
+                  </span>
+                )}
                 <LeaveCallButton onLeave={onLeave} />
               </>
             }

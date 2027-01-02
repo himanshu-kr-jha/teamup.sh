@@ -70,6 +70,22 @@ describe('More, on a phone', () => {
     expect(sheet.textContent).toContain('More');
     expect(sheet.textContent).toContain('Background effects');
   });
+
+  it('closes once something in it is chosen from a menu, so what that opens is not under it', () => {
+    const chosen = vi.fn();
+    const host = render(
+      <PhoneMoreControls>
+        <div role="menuitem" tabIndex={-1} onClick={chosen}>
+          Rename the call
+        </div>
+      </PhoneMoreControls>
+    );
+    act(() => (host.querySelector('button[aria-label="More call controls"]') as HTMLButtonElement).click());
+    const item = document.querySelector('[role="menuitem"]') as HTMLElement;
+    act(() => item.click());
+    expect(chosen).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="call-more-sheet"]')).toBeNull();
+  });
 });
 
 describe('a raised hand on a tile', () => {
