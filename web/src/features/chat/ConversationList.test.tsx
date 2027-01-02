@@ -110,6 +110,13 @@ describe('the conversation list', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('gives its header buttons a finger-sized target on a phone', async () => {
+    const { host } = await list();
+    for (const label of ['Filter conversations', 'New conversation']) {
+      expect(host.querySelector(`button[aria-label="${label}"]`)!.className).toContain('max-sm:size-11');
+    }
+  });
+
   it('keeps channels and people apart under their own headings, your own chat first with none', async () => {
     const { host } = await list();
     const groups = Array.from(host.querySelectorAll('[role="group"]'));

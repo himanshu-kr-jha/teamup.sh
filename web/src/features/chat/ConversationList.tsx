@@ -88,7 +88,7 @@ export function ConversationList({
           label="Filter conversations"
           size="sm"
           aria-pressed={filtering}
-          className="text-muted-foreground"
+          className="text-muted-foreground max-sm:size-11"
           onClick={() => {
             if (filtering) return stopFiltering();
             setFiltering(true);
@@ -99,7 +99,7 @@ export function ConversationList({
         </IconButton>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <IconButton label="New conversation" size="sm" className="text-muted-foreground">
+            <IconButton label="New conversation" size="sm" className="text-muted-foreground max-sm:size-11">
               <SquarePen />
             </IconButton>
           </DropdownMenuTrigger>
