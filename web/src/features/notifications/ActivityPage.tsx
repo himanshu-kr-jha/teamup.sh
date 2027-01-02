@@ -101,7 +101,7 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
           <>
             {unread && <span className="sr-only">Unread: </span>}
             {/* Up to two lines, so a long name or title still says what happened on a phone. */}
-            <span data-activity-title className="line-clamp-2 block whitespace-normal break-words">
+            <span data-activity-title className="line-clamp-2 whitespace-normal break-words">
               {item.title}
             </span>
           </>
