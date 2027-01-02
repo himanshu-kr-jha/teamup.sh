@@ -19,7 +19,7 @@ const mailReadApi = vi.hoisted(() => ({
 vi.mock('./api', async (importOriginal) => ({ ...(await importOriginal<typeof import('./api')>()), mailApi }));
 vi.mock('./readApi', async (importOriginal) => ({ ...(await importOriginal<typeof import('./readApi')>()), mailReadApi }));
 vi.mock('@/features/storage/api', () => ({ useStorageMe: () => ({ data: { quotaBytes: 10 * 1024 ** 3 } }) }));
-vi.mock('./ImportCard', () => ({ ImportCard: () => <section><h3>Bring my old mail</h3></section> }));
+vi.mock('./ImportCard', () => ({ ImportCard: () => <section><h2>Bring my old mail</h2></section> }));
 vi.mock('./DownloadMailSection', () => ({ DownloadMailSection: () => <section aria-label="Download my mail" /> }));
 
 const me: MailMeOn = {
@@ -62,7 +62,8 @@ afterEach(cleanup);
 describe('Mail settings in sections', () => {
   it('shows each part as a section with its own heading, in the order drawn', async () => {
     await render(<MailSettingsCard me={me} />);
-    const headings = Array.from(document.querySelectorAll('[data-testid="mail-card"] h3')).map((h) => h.textContent?.trim());
+    // The page's own title, Mail, is the settings page's heading, so the parts come straight under it.
+    const headings = Array.from(document.querySelectorAll('[data-testid="mail-card"] h2')).map((h) => h.textContent?.trim());
     expect(headings).toEqual(['Your addresses', 'Signature', 'Automatic reply', 'Mail apps', 'Bring my old mail', 'Download my mail']);
   });
 

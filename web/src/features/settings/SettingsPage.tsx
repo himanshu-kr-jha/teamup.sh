@@ -78,7 +78,17 @@ export function SettingsPage() {
   };
 
   return (
-    <SettingsShell page="settings" tab={params.get('tab')} access={access} user={user}>
+    <SettingsShell
+      page="settings"
+      tab={params.get('tab')}
+      access={access}
+      user={user}
+      description={
+        section === 'mail' && mail
+          ? 'Your signature and automatic reply save together with one button. Mail apps and downloads act at once.'
+          : undefined
+      }
+    >
       <FieldErrorsProvider api={fields.api}>
         {section === 'profile' && (
           <div>

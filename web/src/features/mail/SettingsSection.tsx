@@ -21,9 +21,9 @@ export function SettingsSection({
     <section aria-labelledby={id} data-testid={testId} className="grid gap-4 border-t border-border py-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 id={id} className="text-body font-semibold">
+          <h2 id={id} className="text-body font-semibold">
             {title}
-          </h3>
+          </h2>
           {unsaved && <Badge variant="warning">Not saved</Badge>}
         </div>
         {description && <p className="mt-1 text-small text-muted-foreground">{description}</p>}

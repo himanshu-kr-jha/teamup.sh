@@ -216,13 +216,6 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
 
   return (
     <div data-testid="mail-card" className="min-w-0">
-      <header className="pb-4">
-        <h2 className="text-page font-semibold">Mail</h2>
-        <p className="mt-1 text-small text-muted-foreground">
-          Your signature and automatic reply save together with one button. Mail apps and downloads act at once.
-        </p>
-      </header>
-
       <Section title={me.addresses.length === 1 ? 'Your address' : 'Your addresses'} description="Your organization's mail administrators can change these.">
         <ul className="space-y-2">
           {me.addresses.map((a) => (
