@@ -1526,6 +1526,7 @@ func (s *Service) stopRinging(ctx context.Context, callID uuid.UUID, invitees []
 // nobody joined is not a missed call — it is a meeting nobody came to, and does
 // not belong in anybody's private conversation.
 func (s *Service) NoteIfMissed(ctx context.Context, callID uuid.UUID, reason string) {
+	s.noteMissedInActivity(ctx, callID, reason)
 	if s.chat == nil {
 		return
 	}
@@ -1599,6 +1600,69 @@ func (s *Service) NoteIfMissed(ctx context.Context, callID uuid.UUID, reason str
 			// the caller's screen has even shown the call.
 			"name": s.DisplayName(ctx, orgID, callees[0]),
 		}))
+	}
+}
+
+// KindMissedCall is the Activity item for a call that rang somebody who never
+// came.
+const KindMissedCall = "call.missed"
+
+// noteMissedInActivity raises "Missed call from Mia" in Activity for each
+// person the call rang who never joined or picked it up: everybody it was
+// placed to, when it was a call rather than a meeting, and anybody rung into
+// it from inside. Each is told once, however many ways the call ends.
+//
+// Somebody who turned a private call down knows they did, and is not told.
+func (s *Service) noteMissedInActivity(ctx context.Context, callID uuid.UUID, reason string) {
+	if s.notifier == nil || reason == "declined" {
+		return
+	}
+	rows, err := s.db.Query(ctx, `
+		UPDATE call_participants p SET missed_noted_at = NOW()
+		FROM calls c
+		WHERE p.call_id = $1 AND c.id = p.call_id AND p.user_id <> c.created_by
+		  AND p.joined_at IS NULL AND p.answered_at IS NULL AND p.missed_noted_at IS NULL
+		  AND (p.rung_at IS NOT NULL OR (c.scheduled_start IS NULL AND c.standing_meeting_id IS NULL))
+		RETURNING p.user_id, COALESCE(p.rung_by, c.created_by), c.org_id, COALESCE(c.title, ''),
+		          c.call_type, c.channel_id`, callID)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("could not work out who missed a call")
+		return
+	}
+	type missed struct {
+		user, caller, org uuid.UUID
+		title, kind       string
+		channel           *uuid.UUID
+	}
+	var list []missed
+	for rows.Next() {
+		var m missed
+		if err := rows.Scan(&m.user, &m.caller, &m.org, &m.title, &m.kind, &m.channel); err != nil {
+			s.logger.Warn().Err(err).Msg("could not read who missed a call")
+			continue
+		}
+		list = append(list, m)
+	}
+	rows.Close()
+
+	for _, m := range list {
+		caller := s.DisplayName(ctx, m.org, m.caller)
+		body := m.title
+		if body == "" {
+			body = "Video call"
+			if m.kind == "audio" {
+				body = "Voice call"
+			}
+		}
+		data := map[string]any{
+			"callId": callID.String(), "callerId": m.caller.String(), "callerName": caller,
+		}
+		if m.channel != nil {
+			data["channelId"] = m.channel.String()
+		}
+		if err := s.notifier.Notify(ctx, m.org, m.user, KindMissedCall, "Missed call from "+caller, body, data); err != nil {
+			s.logger.Warn().Err(err).Msg("could not raise a missed call")
+		}
 	}
 }
 

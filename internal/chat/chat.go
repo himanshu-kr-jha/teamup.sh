@@ -77,13 +77,13 @@ var mentionPattern = regexp.MustCompile(`@([A-Za-z0-9._-]+)`)
 // Somebody is named by their username, the part of their email before the @
 // (@alice), or by their name with the spaces taken out (@AliceArcher), in any
 // case. A full stop or comma straight after a name ends the sentence, not the name.
-func (s *Service) notifyMentions(ctx context.Context, msg *Message) {
+func (s *Service) notifyMentions(ctx context.Context, msg *Message) (mentioned []uuid.UUID) {
 	if s.notifier == nil {
-		return
+		return nil
 	}
 	names := mentionPattern.FindAllStringSubmatch(msg.Content, -1)
 	if len(names) == 0 {
-		return
+		return nil
 	}
 	handles := make([]string, 0, len(names))
 	for _, m := range names {
@@ -106,7 +106,7 @@ func (s *Service) notifyMentions(ctx context.Context, msg *Message) {
 	`, msg.ChannelID, msg.UserID, lowerAll(handles))
 	if err != nil {
 		s.logger.Warn().Err(err).Msg("mention lookup failed")
-		return
+		return nil
 	}
 	defer rows.Close()
 
@@ -116,10 +116,72 @@ func (s *Service) notifyMentions(ctx context.Context, msg *Message) {
 		if err := rows.Scan(&userID, &orgID, &channelName); err != nil {
 			continue
 		}
+		mentioned = append(mentioned, userID)
 		if err := s.notifier.Notify(ctx, orgID, userID, "chat.mention",
 			"You were mentioned in "+channelName, msg.Content,
 			map[string]any{"channelId": msg.ChannelID.String(), "messageId": msg.ID.String()}); err != nil {
 			s.logger.Warn().Err(err).Msg("mention notification failed")
+		}
+	}
+	return mentioned
+}
+
+// KindThreadReply is the Activity item for a reply in a thread somebody
+// started or replied in.
+const KindThreadReply = "chat.thread_reply"
+
+// notifyThreadReply tells whoever started the thread a reply is in, and
+// whoever replied in it before, that somebody replied: never the person
+// replying, nobody who has left the conversation or turned its notifications
+// off, and nobody the reply mentions, who has just been told of it as a
+// mention.
+func (s *Service) notifyThreadReply(ctx context.Context, msg *Message, mentioned []uuid.UUID) {
+	if s.notifier == nil || msg.ReplyTo == nil {
+		return
+	}
+	skip := append([]uuid.UUID{msg.UserID}, mentioned...)
+	rows, err := s.db.Query(ctx, `
+		SELECT DISTINCT cm.user_id, c.org_id,
+		       CASE WHEN c.type = 'dm' THEN 'Direct message'
+		            WHEN c.type = 'self' THEN 'Notes to self'
+		            ELSE '# ' || COALESCE(c.name, 'a channel') END
+		FROM messages m
+		JOIN channels c ON c.id = m.channel_id
+		JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = m.user_id
+		WHERE (m.id = $1 OR m.reply_to = $1) AND m.channel_id = $2 AND m.deleted_at IS NULL
+		  AND COALESCE(cm.notify_level, 'all') <> 'none'
+		  AND NOT (cm.user_id = ANY($3))
+	`, *msg.ReplyTo, msg.ChannelID, skip)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("thread reply lookup failed")
+		return
+	}
+	type who struct {
+		user, org uuid.UUID
+		where     string
+	}
+	var list []who
+	for rows.Next() {
+		var w who
+		if err := rows.Scan(&w.user, &w.org, &w.where); err == nil {
+			list = append(list, w)
+		}
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return
+	}
+	actor := msg.UserName
+	if actor == "" {
+		actor = "Somebody"
+	}
+	for _, w := range list {
+		if err := s.notifier.Notify(ctx, w.org, w.user, KindThreadReply, actor+" replied in a thread", msg.Content,
+			map[string]any{
+				"channelId": msg.ChannelID.String(), "messageId": msg.ID.String(), "threadId": msg.ReplyTo.String(),
+				"channelName": w.where, "actorName": actor, "actorId": msg.UserID.String(),
+			}); err != nil {
+			s.logger.Warn().Err(err).Msg("thread reply notification failed")
 		}
 	}
 }
@@ -572,7 +634,8 @@ func (s *Service) createMessage(ctx context.Context, msg *Message) error {
 	// A shared mail's words are its sender's, not a mention by whoever
 	// shared it.
 	if msg.Kind != KindMailCard {
-		s.notifyMentions(ctx, msg)
+		mentioned := s.notifyMentions(ctx, msg)
+		s.notifyThreadReply(ctx, msg, mentioned)
 	}
 	// An announcement is meant to reach people who are not watching the
 	// channel, so everybody in it hears about it — not only those named.
