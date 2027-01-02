@@ -144,6 +144,13 @@ func (h *Handler) ListCalls(c *gin.Context) {
 		httpx.Error(c, err, "failed to list calls")
 		return
 	}
+	readAll, readOwn := user.Can(auth.PermNotesReadAll), user.Can(auth.PermNotesReadOwn)
+	if readAll || readOwn {
+		if err := h.service.markNotesReady(c.Request.Context(), orgID, viewerID, readAll, calls); err != nil {
+			httpx.Error(c, err, "failed to list calls")
+			return
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"calls": calls})
 }
 

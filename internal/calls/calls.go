@@ -1036,6 +1036,9 @@ type CallModel struct {
 	// Recorded says whether the call has a recording whoever asked may watch,
 	// for the mark in call history. Set by the list of calls.
 	Recorded bool `json:"recorded,omitempty"`
+	// NotesReady says the note-taker's minutes of the call are written and
+	// whoever asked may read them (notes.go).
+	NotesReady bool `json:"notesReady,omitempty"`
 
 	// MissedReason says why a call between two people never happened:
 	// no_answer, declined, or busy (they were in another call). Nil otherwise.
