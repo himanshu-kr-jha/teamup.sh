@@ -49,6 +49,11 @@ func RegisterRoutes(rg *gin.RouterGroup, s *Service) {
 	g.PUT("/boxes/:box/drafts/:id", h.replaceDraft)
 	g.DELETE("/boxes/:box/drafts/:id", h.deleteDraft)
 	g.POST("/boxes/:box/drafts/:id/send", h.sendDraft)
+	// Send later (migration 0121).
+	g.POST("/boxes/:box/drafts/:id/schedule", h.scheduleDraft)
+	g.GET("/boxes/:box/scheduled", h.scheduled)
+	g.DELETE("/boxes/:box/scheduled/:id", h.cancelScheduled)
+	g.POST("/boxes/:box/scheduled/:id/send", h.sendScheduledNow)
 	g.POST("/boxes/:box/uploads", h.upload)
 	g.POST("/boxes/:box/uploads/drive", h.uploadFromDrive)
 	g.GET("/contacts", h.contacts)

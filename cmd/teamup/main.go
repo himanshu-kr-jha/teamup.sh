@@ -1433,6 +1433,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 	go notetakerService.ListenForSwitches(sweepCtx)
 	// Feed events queued by any replica, delivered by whichever claims them.
 	go feedsService.Run(sweepCtx, 2*time.Second)
+	// Mail scheduled with Send later goes when it is due. Every replica
+	// sweeps, and each message is taken by one.
+	go webmailService.RunScheduled(sweepCtx, 15*time.Second)
 	// Owners of API keys that expire within a week are told, once.
 	go apiKeysService.RunExpiryWarnings(sweepCtx, time.Hour)
 

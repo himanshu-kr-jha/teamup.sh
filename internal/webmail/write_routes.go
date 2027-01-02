@@ -101,6 +101,84 @@ func (h *handler) sendDraft(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+type scheduleBody struct {
+	SendAt time.Time `json:"sendAt"`
+}
+
+func (h *handler) scheduleDraft(c *gin.Context) {
+	org, user, box, ok := target(c)
+	if !ok {
+		return
+	}
+	var body scheduleBody
+	if !httpx.Bind(c, &body) {
+		return
+	}
+	out, err := h.s.ScheduleDraft(c.Request.Context(), org, user, box, c.Param("id"), body.SendAt)
+	if err != nil {
+		fail(c, err, "Could not schedule the message.")
+		return
+	}
+	c.JSON(http.StatusCreated, out)
+}
+
+func (h *handler) scheduled(c *gin.Context) {
+	org, user, box, ok := target(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.ListScheduled(c.Request.Context(), org, user, box)
+	if err != nil {
+		fail(c, err, "Could not read your scheduled mail.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"scheduled": out})
+}
+
+// scheduledID is the route's scheduled message; anything that is not an id
+// is one that is not there.
+func scheduledID(c *gin.Context) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": errScheduledNotFound.Message})
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *handler) cancelScheduled(c *gin.Context) {
+	org, user, box, ok := target(c)
+	if !ok {
+		return
+	}
+	id, ok := scheduledID(c)
+	if !ok {
+		return
+	}
+	if err := h.s.CancelScheduled(c.Request.Context(), org, user, box, id); err != nil {
+		fail(c, err, "Could not cancel the scheduled message.")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *handler) sendScheduledNow(c *gin.Context) {
+	org, user, box, ok := target(c)
+	if !ok {
+		return
+	}
+	id, ok := scheduledID(c)
+	if !ok {
+		return
+	}
+	out, err := h.s.SendScheduledNow(c.Request.Context(), org, user, box, id)
+	if err != nil {
+		fail(c, err, "Could not send the message.")
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 // upload streams the one part named "file" of a multipart body to the
 // engine. 25 MB over a slow phone line takes minutes, so the server's usual
 // 30 seconds is lifted, to a limit that still ends a stalled upload.
