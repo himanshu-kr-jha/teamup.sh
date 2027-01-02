@@ -71,10 +71,10 @@ test.describe('Mail off', () => {
 
     await sectionLink(page, 'Email').click();
     await expect(page.getByLabel('Mail server')).toBeVisible();
-    // The highlighted pill is the tab whose panel is on screen.
-    await expect(tabs.getByRole('tab', { selected: true })).toHaveText('Email');
-    await expect(tabs.getByRole('tab', { selected: true })).toHaveCount(1);
-    // The pill fades in over 150 ms; the picture waits for it.
+    // The marked section in the list is the one on screen, and only that one.
+    await expect(tabs.locator('a[aria-current="page"]')).toHaveText('Email');
+    await expect(tabs.locator('a[aria-current="page"]')).toHaveCount(1);
+    // The highlight fades in; the picture waits for it.
     await page.waitForTimeout(400);
     await shot(page, 'organization');
     expect((await layoutProblems(page)).problems).toEqual([]);
