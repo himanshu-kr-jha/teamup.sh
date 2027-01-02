@@ -394,6 +394,20 @@ function MembersTab({
                   ))}
                 </SelectContent>
               </Select>
+              <Select
+                value={filter.status || ANY}
+                onValueChange={(v) => setFilter((f) => ({ ...f, status: v === ANY ? '' : (v as MemberFilter['status']) }))}
+              >
+                <SelectTrigger className="w-full sm:w-36" aria-label="Status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ANY}>Any status</SelectItem>
+                  <SelectItem value="Active">Active</SelectItem>
+                  <SelectItem value="Invited">Invited</SelectItem>
+                  <SelectItem value="Deactivated">Deactivated</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <p className="text-small text-muted-foreground sm:ml-auto" aria-live="polite">
               {filtering(filter)
@@ -412,7 +426,7 @@ function MembersTab({
             icon={<Search />}
             title={filter.query.trim() ? `No one matches “${filter.query.trim()}”` : 'No one matches these filters'}
             actions={
-              <Button variant="outline" onClick={() => setFilter({ query: '', team: '', role: '' })}>
+              <Button variant="outline" onClick={() => setFilter({ query: '', team: '', role: '', status: '' })}>
                 Clear the search
               </Button>
             }
