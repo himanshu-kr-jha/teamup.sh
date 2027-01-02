@@ -103,7 +103,7 @@ export function CreateCallDialog({ open, onOpenChange, onCreated }: Props) {
           autoFocus
           note={(m) =>
             onLeave(personOf(m.id)) && (
-              <span className="block text-xs text-amber-700 dark:text-amber-400">
+              <span className="block text-xs text-warning">
                 On leave, {backOnText(personOf(m.id)?.until)}; will not be rung
               </span>
             )

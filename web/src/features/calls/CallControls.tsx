@@ -1,8 +1,12 @@
 import { useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { MediaDeviceMenu, useConnectionState, useIsSpeaking, useLocalParticipant, useRoomContext, useTrackToggle } from '@livekit/components-react';
 import { ConnectionState, Track } from 'livekit-client';
-import { Mic, MicOff, MonitorOff, MonitorUp, Video, VideoOff } from 'lucide-react';
+import { ChevronUp, Mic, MicOff, MonitorOff, MonitorUp, Settings2, SwitchCamera, Video, VideoOff } from 'lucide-react';
 import { useToast } from '@teamup/ui/use-toast';
+import { Button } from '@teamup/ui/button';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { MoreItem, PhoneMoreControls } from './CallBar';
+import { DEVICE_MENU_CLASS, controlClass, type ControlTone } from './controlLook';
 import { BackgroundPicker } from './BackgroundPicker';
 import { MicrophoneMenu } from './NoiseControls';
 import { useMeetingChatPanel } from './MeetingChat';
@@ -70,15 +74,31 @@ function useCanToggle(): boolean {
   return useConnectionState(room) === ConnectionState.Connected;
 }
 
-function Toggle({ source, compact }: { source: ToggleSource; compact?: boolean }) {
-  const { buttonProps, enabled } = useToggle(source);
+/** The state of one toggle, read once and shared by its button and the pill around it. */
+type ToggleState = ReturnType<typeof useToggle>;
+
+function toneOf(source: ToggleSource, enabled: boolean): ControlTone {
+  if (source === Track.Source.ScreenShare) return enabled ? 'active' : 'normal';
+  // A microphone or camera that is off: nobody hears or sees you.
+  return enabled ? 'normal' : 'off';
+}
+
+function Toggle({ source, compact, className }: { source: ToggleSource; compact?: boolean; className?: string }) {
+  return <ToggleView source={source} compact={compact} state={useToggle(source)} className={className} />;
+}
+
+function ToggleView({ source, compact, state, className }: { source: ToggleSource; compact?: boolean; state: ToggleState; className?: string }) {
+  const { buttonProps, enabled } = state;
   const ready = useCanToggle();
   const { on, off, IconOn, IconOff, shortcut } = CONTROLS[source];
   const Icon = enabled ? IconOn : IconOff;
   const label = enabled ? on : off;
+  // LiveKit's own class would bring its own look; the bar has one look for every button.
+  const { className: _lk, ...props } = buttonProps;
   return (
-    <button
-      {...buttonProps}
+    <Button
+      {...props}
+      variant={compact ? 'ghost' : 'secondary'}
       disabled={buttonProps.disabled || !ready}
       type="button"
       aria-label={label}
@@ -86,16 +106,17 @@ function Toggle({ source, compact }: { source: ToggleSource; compact?: boolean }
       className={cn(
         compact
           ? cn(
-              'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent disabled:opacity-50',
+              'size-7 rounded-md p-0 [&_svg]:size-4',
               enabled && source === Track.Source.ScreenShare && 'bg-primary text-primary-foreground hover:bg-primary/90'
             )
-          : buttonProps.className
+          : controlClass(toneOf(source, enabled)),
+        className
       )}
     >
-      <Icon className={compact ? 'h-4 w-4' : 'h-5 w-5'} aria-hidden="true" />
+      <Icon aria-hidden="true" />
       {/* Your voice going out, beside the microphone that carries it. */}
       {!compact && source === Track.Source.Microphone && enabled && <OwnVoice />}
-    </button>
+    </Button>
   );
 }
 
@@ -103,51 +124,101 @@ function Toggle({ source, compact }: { source: ToggleSource; compact?: boolean }
 function OwnVoice() {
   const { localParticipant } = useLocalParticipant();
   const speaking = useIsSpeaking(localParticipant);
-  return <SpeakingBars participant={localParticipant} speaking={speaking} muted={false} bare always size="md" className="-ml-0.5 h-5" />;
+  return <SpeakingBars participant={localParticipant} speaking={speaking} muted={false} bare always size="md" className="-ml-1 h-5" />;
 }
 
+/**
+ * A microphone or camera with the list of devices beside it, as one pill: the
+ * toggle, then a narrow chevron. The pill takes the toggle's colour, so a camera
+ * that is off is red from end to end.
+ */
 function WithDeviceMenu({ source, kind, label, menu }: { source: ToggleSource; kind: MediaDeviceKind; label: string; menu?: ReactNode }) {
+  const state = useToggle(source);
+  const tone = toneOf(source, state.enabled);
   return (
-    <div className="lk-button-group">
-      <Toggle source={source} />
-      <div className="lk-button-group-menu">
-        {menu ?? <MediaDeviceMenu kind={kind} aria-label={label} title={label} />}
-      </div>
+    <div
+      className={cn(
+        'inline-flex h-12 items-center rounded-full',
+        tone === 'off' ? 'bg-destructive-subtle text-destructive-subtle-foreground' : 'bg-secondary text-foreground'
+      )}
+      data-testid={`device-pill-${kind}`}
+    >
+      <ToggleView source={source} state={state} className="rounded-r-none bg-transparent hover:bg-foreground/10 dark:hover:bg-foreground/10" />
+      <span className="h-6 w-px bg-current opacity-20" aria-hidden="true" />
+      {menu ?? (
+        <MediaDeviceMenu kind={kind} aria-label={label} title={label} className={DEVICE_MENU_CLASS}>
+          <ChevronUp aria-hidden="true" />
+        </MediaDeviceMenu>
+      )}
     </div>
   );
 }
 
 /**
- * The full set, under the call. Anybody in a call can share (decision 20).
+ * The call's controls, the same round buttons in one row, for the middle of
+ * the control bar (CallBar). Anybody in a call can share (decision 20).
  *
- * On a phone they wrap onto a second row. LiveKit makes a button group as tall as
- * its container, which in a row that wraps is the height of both rows, so the
- * microphone and camera grew to double height and pushed the last row off the
- * bottom of the screen; here a group is only as tall as its buttons.
+ * On a phone only what fits one row is here: the microphone, the camera, your
+ * hand and whatever the caller adds; the rest (which device, background,
+ * sharing, recording) is under More, in a sheet (PhoneMoreControls).
  */
-export function CallControls({ children }: { children?: ReactNode }) {
+export function CallControls({ children, more }: { children?: ReactNode; more?: ReactNode }) {
   const [shareable] = useState(canShareScreen);
+  const phone = useMediaQuery(PHONE);
+  if (phone) {
+    return (
+      <>
+        <Toggle source={Track.Source.Microphone} />
+        <Toggle source={Track.Source.Camera} />
+        <HandButton />
+        {children}
+        <PhoneMoreControls>
+          <MoreItem label="Microphone">
+            <MicrophoneMenu label="Choose a microphone" className={SHEET_MENU_CLASS} icon={<Settings2 aria-hidden="true" />} />
+          </MoreItem>
+          <MoreItem label="Camera">
+            <MediaDeviceMenu kind="videoinput" aria-label="Choose a camera" title="Choose a camera" className={SHEET_MENU_CLASS}>
+              <SwitchCamera aria-hidden="true" />
+            </MediaDeviceMenu>
+          </MoreItem>
+          <MoreItem label="Background">
+            <BackgroundPicker />
+          </MoreItem>
+          {shareable && (
+            <MoreItem label="Share screen">
+              <Toggle source={Track.Source.ScreenShare} />
+            </MoreItem>
+          )}
+          {more}
+        </PhoneMoreControls>
+      </>
+    );
+  }
   return (
-    <div
-      className="flex flex-wrap items-center justify-center gap-2 [&_.lk-button-group]:h-auto"
-      role="group"
-      aria-label="Call controls"
-    >
+    <>
       {/* Which microphone, and noise cancellation. */}
       <WithDeviceMenu
         source={Track.Source.Microphone}
         kind="audioinput"
         label="Choose a microphone"
-        menu={<MicrophoneMenu label="Choose a microphone" />}
+        menu={<MicrophoneMenu label="Choose a microphone" className={DEVICE_MENU_CLASS} />}
       />
       <WithDeviceMenu source={Track.Source.Camera} kind="videoinput" label="Choose a camera" />
       <BackgroundPicker />
       {shareable && <Toggle source={Track.Source.ScreenShare} />}
       <HandButton />
       {children}
-    </div>
+      {more}
+    </>
   );
 }
+
+/** A device menu as a whole round button of its own, in the More sheet. */
+// A whole circle there, so not the chevron's wider width under a finger.
+const SHEET_MENU_CLASS = `${DEVICE_MENU_CLASS.replace('coarse:!w-11 ', '')} !size-12 !rounded-full !bg-secondary [&_svg]:!size-5`;
+
+/** A phone, where the controls have one row: below Tailwind's sm. */
+const PHONE = '(max-width: 639px)';
 
 /** The same three in the title bar of the corner window, where there is no room for more. */
 export function CompactCallControls() {

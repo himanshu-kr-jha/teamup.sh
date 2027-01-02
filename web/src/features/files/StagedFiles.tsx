@@ -117,12 +117,13 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
 
   return (
     <li className="relative w-20 shrink-0">
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={onOpen}
         aria-label={`Preview ${file.filename}`}
         title={`${file.filename} · ${humanSize(file.size)}`}
-        className="relative flex h-20 w-20 flex-col items-center justify-center gap-1 overflow-hidden rounded-lg border border-border bg-background text-muted-foreground transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="size-20 flex-col gap-1 overflow-hidden rounded-lg border border-border bg-background px-0 font-normal text-muted-foreground transition-colors hover:border-primary/60 hover:bg-background hover:text-muted-foreground [&_span_svg]:size-3.5 [&_svg]:size-6"
       >
         {kind === 'image' && url ? (
           <img src={url} alt="" className="h-full w-full object-cover" />
@@ -138,7 +139,7 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
             {kind === 'audio' ? (
               <FileHeadphone className="h-6 w-6" aria-hidden="true" />
             ) : kind === 'pdf' ? (
-              <FileText className="h-6 w-6 text-red-500" aria-hidden="true" />
+              <FileText className="h-6 w-6 text-destructive" aria-hidden="true" />
             ) : kind === 'text' ? (
               <FileText className="h-6 w-6" aria-hidden="true" />
             ) : (
@@ -147,19 +148,20 @@ function StagedTile({ file, onOpen, onRemove }: { file: StagedFile; onOpen: () =
             {ext && <span className="max-w-full truncate px-1 text-tiny font-semibold uppercase tracking-wide">{ext}</span>}
           </>
         )}
-      </button>
+      </Button>
       <p className="mt-1 truncate text-caption leading-tight text-foreground" title={file.filename}>
         {file.filename}
       </p>
       <p className="text-tiny leading-tight text-muted-foreground">{humanSize(file.size)}</p>
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={onRemove}
         aria-label={`Remove ${file.filename}`}
-        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground"
+        className="absolute -right-1.5 -top-1.5 size-5 rounded-full border border-border bg-background px-0 text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground [&_svg]:size-3"
       >
-        <X className="h-3 w-3" aria-hidden="true" />
-      </button>
+        <X aria-hidden="true" />
+      </Button>
     </li>
   );
 }
@@ -297,20 +299,21 @@ function StagedPreview({
 function StepButton({ side, onClick }: { side: 'left' | 'right'; onClick: () => void }) {
   const Icon = side === 'left' ? ChevronLeft : ChevronRight;
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
       aria-label={side === 'left' ? 'Previous file' : 'Next file'}
       className={cn(
-        'absolute top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25',
+        'absolute top-1/2 size-10 -translate-y-1/2 rounded-full bg-white/15 px-0 text-white hover:bg-white/25 hover:text-white active:-translate-y-1/2 [&_svg]:size-5',
         side === 'left' ? 'left-3' : 'right-3'
       )}
     >
-      <Icon className="h-5 w-5" aria-hidden="true" />
-    </button>
+      <Icon aria-hidden="true" />
+    </Button>
   );
 }
 

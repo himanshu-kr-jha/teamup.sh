@@ -31,7 +31,7 @@ function RiskyDownloadDialog({ asking, open, onClose }: { asking: Asking | null;
       <DialogContent role="alertdialog" data-testid="risky-download" className="z-[120] max-w-md" overlayClassName="z-[120]">
         <DialogHeader>
           <DialogTitle className="flex items-start gap-2 pr-6">
-            <ShieldExclamationPoint className="mt-1 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <ShieldExclamationPoint className="mt-1 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
             <span className="min-w-0 break-anywhere">Download {asking?.filename}?</span>
           </DialogTitle>
           <DialogDescription className="break-anywhere">{asking?.warning}</DialogDescription>

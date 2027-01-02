@@ -9,7 +9,7 @@ import { apiAs, iso, sql } from './support/meetings';
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
 const inACall = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
-const guestLeave = (page: Page) => page.getByRole('button', { name: 'Leave', exact: true });
+const guestLeave = (page: Page) => page.getByRole('button', { name: 'Leave the call' });
 const prejoinForm = (page: Page) => page.getByRole('form', { name: 'Join the meeting' });
 const JOIN = /\/api\/guest\/[^/]+\/join$/;
 

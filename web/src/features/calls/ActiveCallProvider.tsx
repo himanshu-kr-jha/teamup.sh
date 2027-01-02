@@ -28,7 +28,9 @@ import { countPeople, movedMessage, samePerson, thisDevice } from './devices';
 import { CompanionChoice, CompanionNote, DeviceMoves, SoundToggle, type CompanionAnswer } from './Companion';
 import { CallControls, CallShortcuts, CompactCallControls, ShareUnavailableNote } from './CallControls';
 import { GuestAccess } from './GuestAccess';
-import { HandsProvider } from './Hands';
+import { HandsInBar, HandsProvider } from './Hands';
+import { CallBar, LeaveCallButton, MoreItem } from './CallBar';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { forgetCallHands, tabStorage } from './handProofStore';
 import { AddPeopleButton, RingingStrip, useAddedRings } from './AddPeople';
 import { endsTheCallForYou } from './addPeopleModel';
@@ -52,7 +54,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import '@livekit/components-styles';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -998,7 +1000,8 @@ function CallFrame({
         <div className="flex h-full flex-col">
           <div
             className={cn(
-              'flex items-center gap-2 border-b border-border px-2 py-1.5',
+              'flex items-center gap-2',
+              big ? 'px-3 pb-1 pt-2 sm:px-5 sm:pt-3' : 'border-b border-border px-2 py-1.5',
               !expanded && !popped && 'cursor-grab pl-9 active:cursor-grabbing'
             )}
           >
@@ -1008,23 +1011,24 @@ function CallFrame({
               <span className="min-w-0 flex-1 leading-tight" data-testid="call-heading">
                 <span className="flex min-w-0 items-center gap-1">
                   {big && canRename ? (
-                    <button
+                    <Button
                       type="button"
-                      className="group flex min-w-0 items-center gap-1 rounded-sm text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      variant="ghost"
+                      className="group h-auto min-w-0 max-w-full shrink justify-start gap-1 rounded-sm px-0 py-0 text-left hover:bg-transparent hover:text-foreground/80"
                       onClick={() => setRenaming(true)}
                       title={`${shownTitle}. Rename the call`}
                       aria-label={`${shownTitle}. Rename the call`}
                       data-testid="call-name"
                     >
-                      <span className="truncate text-sm font-medium">{shownTitle}</span>
+                      <span className="truncate text-body font-semibold">{shownTitle}</span>
                       <Pencil
                         className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
                         aria-hidden="true"
                       />
-                    </button>
+                    </Button>
                   ) : (
                     <span
-                      className={cn('truncate font-medium', big ? 'text-sm' : 'text-xs')}
+                      className={cn('truncate', big ? 'text-body font-semibold' : 'text-xs font-medium')}
                       title={shownTitle}
                       data-testid="call-name"
                     >
@@ -1032,7 +1036,7 @@ function CallFrame({
                     </span>
                   )}
                 </span>
-                <span className={cn('block truncate text-muted-foreground', big ? 'text-xs' : 'text-caption')}>
+                <span className={cn('block truncate text-muted-foreground', big ? 'text-small' : 'text-caption')}>
                   {reconnecting
                     ? 'Reconnecting to the call\u2026'
                     : alone
@@ -1138,15 +1142,11 @@ function CallFrame({
                 {big ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
                 {!big && <UnreadChatMark />}
               </Button>
-              <Button
-                variant="destructive"
-                size="icon"
-                className="h-7 w-7"
-                aria-label="Leave the call"
-                onClick={hangUp}
-              >
-                <PhoneOff className="h-4 w-4" />
-              </Button>
+              {!big && (
+                <Button variant="destructive" size="icon" className="h-7 w-7" aria-label="Leave the call" onClick={hangUp}>
+                  <PhoneOff className="h-4 w-4" />
+                </Button>
+              )}
             </div>
 
             {/* Sound that is off on purpose is not sound the browser blocked. */}
@@ -1156,7 +1156,7 @@ function CallFrame({
 
             <div className="relative min-h-0 flex-1">
               {!big && <RecMark overlay />}
-              <CallTiles callId={callId} compact={!big} />
+              <CallTiles callId={callId} compact={!big} onLeave={() => void hangUp()} />
             </div>
           </div>
   );
@@ -1173,7 +1173,7 @@ function CallFrame({
         <>
           {/* text-foreground for LiveKit's white text, as in the tab. */}
           {createPortal(
-            <div className="h-screen overflow-hidden bg-background text-foreground" data-testid="call-popout">
+            <div className="dark h-screen overflow-hidden bg-background text-foreground" data-testid="call-popout">
               {content}
             </div>,
             popped.document.body
@@ -1192,7 +1192,9 @@ function CallFrame({
         // inside it, which on a light page made this bar's words and its minimise
         // button invisible.
         className={cn(
-          'z-50 overflow-hidden bg-background text-foreground shadow-2xl',
+          // Always dark, as in every meeting app: faces and shared screens read best on it,
+          // in a light app too. Menus and dialogs it opens follow the app's own theme.
+          'dark z-50 overflow-hidden bg-background text-foreground shadow-dialog',
           expanded
             ? cn('fixed inset-0', pageLeft)
             : // touch-none: a finger on it moves the window rather than scrolling the page.
@@ -1215,19 +1217,20 @@ function CallFrame({
         onPointerCancel={endGesture}
       >
         {!expanded && (
-          <button
+          <IconButton
             type="button"
-            aria-label="Resize the call window"
+            label="Resize the call window"
             title="Drag to resize"
-            className="absolute left-1 top-1.5 z-10 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+            size="sm"
+            className="absolute left-1 top-1.5 z-10 size-7 cursor-nwse-resize text-muted-foreground coarse:size-8 [&_svg]:size-3.5"
             onPointerDown={startGesture('resize')}
             onPointerMove={onGesture}
             onPointerUp={endGesture}
             onPointerCancel={endGesture}
             onKeyDown={resizeByKey}
           >
-            <MoveDiagonal2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+            <MoveDiagonal2 aria-hidden="true" />
+          </IconButton>
         )}
         {content}
       </div>
@@ -1295,7 +1298,7 @@ function compactCount(people: number, expanded: boolean) {
 }
 
 /** The video itself, plus the controls when there is room for them. */
-function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
+function CallTiles({ callId, compact, onLeave }: { callId: string; compact: boolean; onLeave: () => void }) {
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   useToastsAbove(controls, !compact);
 
@@ -1321,17 +1324,35 @@ function CallTiles({ callId, compact }: { callId: string; compact: boolean }) {
       {/* The controls need room; the corner window keeps only leave, which
           lives in its title bar. */}
       {!compact && (
-        <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 border-t border-border p-2 sm:p-3">
-          <CallControls>
-            <MeetingChatButton />
-            <NotesButton callId={callId} />
-            <RecordButton callId={callId} />
-          </CallControls>
+        <div ref={setControls} className="flex shrink-0 flex-col items-center gap-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:px-5 sm:pb-4">
+          <CallBar status={<HandsInBar />} leave={<LeaveCallButton onLeave={onLeave} />}>
+            <CallControls more={<RecordInMore callId={callId} />}>
+              <MeetingChatButton />
+              <NotesButton callId={callId} />
+              <RecordInBar callId={callId} />
+            </CallControls>
+          </CallBar>
           <ShareUnavailableNote />
         </div>
       )}
     </div>
   );
+}
+
+/** Recording, in the row on a laptop. */
+function RecordInBar({ callId }: { callId: string }) {
+  const phone = useMediaQuery('(max-width: 639px)');
+  return phone ? null : <RecordButton callId={callId} />;
+}
+
+/** Recording, under More on a phone. */
+function RecordInMore({ callId }: { callId: string }) {
+  const phone = useMediaQuery('(max-width: 639px)');
+  return phone ? (
+    <MoreItem label="Record">
+      <RecordButton callId={callId} />
+    </MoreItem>
+  ) : null;
 }
 
 /**

@@ -26,6 +26,9 @@ const asked: string[] = [];
 const tile = (page: Page, id: string) => page.locator(`[data-testid="participant-tile"][data-person="${id}"]`).first();
 const bars = (page: Page, id: string) => tile(page, id).getByTestId('speaking-bars');
 const badge = (page: Page, id: string) => tile(page, id).getByTestId('hand-badge');
+
+/** A hand's place in the queue on its tile: "Hand 1st" on a big tile, "1" on a small one (round one, ticket 09). */
+const inLine = (n: number) => new RegExp(`^(?:${n}|Hand ${n}(?:st|nd|rd|th))$`);
 const chip = (page: Page) => page.getByTestId('hands-chip');
 const notesBanner = (page: Page) => page.getByTestId('notes-banner');
 const mediaBanner = (page: Page) => page.getByTestId('media-error');
@@ -238,16 +241,16 @@ test.describe('the new call features together', () => {
       await sam.page.getByRole('button', { name: 'Turn your microphone off' }).first().click();
       await expect(sam.page.getByRole('button', { name: 'Turn your microphone on' }).first()).toBeVisible();
       await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
-      await expect(badge(olivia.page, SAM)).toHaveText('1');
+      await expect(badge(olivia.page, SAM)).toHaveText(inLine(1));
       await alice.page.getByRole('button', { name: 'Raise your hand' }).click();
       for (const page of [olivia.page, alice.page, sam.page]) {
-        await expect(badge(page, SAM)).toHaveText('1');
-        await expect(badge(page, ALICE)).toHaveText('2');
+        await expect(badge(page, SAM)).toHaveText(inLine(1));
+        await expect(badge(page, ALICE)).toHaveText(inLine(2));
         await expect(chip(page)).toHaveText(/2 hands raised/);
       }
       // Alice goes on talking with her hand up: a sentence already going does not lower it.
       await alice.page.waitForTimeout(4_000);
-      await expect(badge(olivia.page, ALICE)).toHaveText('2');
+      await expect(badge(olivia.page, ALICE)).toHaveText(inLine(2));
       // Her next sentence after a pause would lower it, so she goes quiet too,
       // straight away, until the hands are lowered for them.
       await alice.page.getByRole('button', { name: 'Turn your microphone off' }).first().click();
@@ -256,8 +259,8 @@ test.describe('the new call features together', () => {
       await olivia.page.screenshot({ path: `${SHOTS}/1-hands-olivia-light.png` });
       await sam.page.screenshot({ path: `${SHOTS}/1-hands-sam-phone-dark.png` });
       expect(await scrollsSideways(sam.page)).toBe(false);
-      await expect(badge(olivia.page, SAM)).toHaveText('1');
-      await expect(badge(olivia.page, ALICE)).toHaveText('2');
+      await expect(badge(olivia.page, SAM)).toHaveText(inLine(1));
+      await expect(badge(olivia.page, ALICE)).toHaveText(inLine(2));
     });
 
     await test.step('1. Olivia rings Zoe in with Add people; Zoe answers, sees the hands and the notes banner', async () => {
@@ -280,8 +283,8 @@ test.describe('the new call features together', () => {
       await expect(leaveButton(zoe.page)).toBeVisible({ timeout: 30_000 });
       await expect(prejoinScreen(zoe.page)).toHaveCount(0);
       await expect(zoe.page).toHaveURL(new RegExp(`/calls/${call.id}$`));
-      await expect(badge(zoe.page, SAM)).toHaveText('1', { timeout: 20_000 });
-      await expect(badge(zoe.page, ALICE)).toHaveText('2');
+      await expect(badge(zoe.page, SAM)).toHaveText(inLine(1), { timeout: 20_000 });
+      await expect(badge(zoe.page, ALICE)).toHaveText(inLine(2));
       await expect(notesBanner(zoe.page)).toHaveText(NOTES_ON, { timeout: 30_000 });
       for (const page of [olivia.page, alice.page, sam.page]) {
         await expect(tile(page, zoeId)).toBeVisible({ timeout: 20_000 });
@@ -340,9 +343,9 @@ test.describe('the new call features together', () => {
 
     await test.step('2. hands up again, Alice pauses the notes, and everybody, Zoe too, sees who did', async () => {
       await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
-      await expect(badge(olivia.page, SAM)).toHaveText('1');
+      await expect(badge(olivia.page, SAM)).toHaveText(inLine(1));
       await zoe.page.getByRole('button', { name: 'Raise your hand' }).click();
-      await expect(badge(olivia.page, zoeId)).toHaveText('2');
+      await expect(badge(olivia.page, zoeId)).toHaveText(inLine(2));
       await expect.poll(() => heard.length, { message: 'speech reaches the notes', timeout: 60_000 }).toBeGreaterThan(0);
       await say(olivia.page, 'The release notes are in the drive');
 
@@ -373,8 +376,8 @@ test.describe('the new call features together', () => {
       await expect(bars(olivia.page, SAM)).toHaveAttribute('data-speaking', 'true', { timeout: 20_000 });
       // His raised hand comes back with him, still first in the queue, for everybody.
       for (const page of [olivia.page, alice.page, zoe.page, sam.page]) {
-        await expect(badge(page, SAM)).toHaveText('1', { timeout: 20_000 });
-        await expect(badge(page, zoeId)).toHaveText('2');
+        await expect(badge(page, SAM)).toHaveText(inLine(1), { timeout: 20_000 });
+        await expect(badge(page, zoeId)).toHaveText(inLine(2));
       }
       for (const page of [olivia.page, alice.page, zoe.page]) expect(await arrivals(page), 'no join or leave toast for a reload').toEqual([]);
       await still(sam.page);
@@ -430,11 +433,11 @@ test.describe('the new call features together', () => {
     const sam = await as('sam');
     await joinCall(sam.page, call.id);
     await sam.page.getByRole('button', { name: 'Raise your hand' }).click();
-    await expect(badge(olivia.page, idOf('sam'))).toHaveText('1');
+    await expect(badge(olivia.page, idOf('sam'))).toHaveText(inLine(1));
     await sam.page.reload();
     await expect(leaveButton(sam.page)).toBeVisible({ timeout: 30_000 });
     await sam.page.waitForTimeout(6_000);
-    await expect(badge(olivia.page, idOf('sam'))).toHaveText('1');
+    await expect(badge(olivia.page, idOf('sam'))).toHaveText(inLine(1));
     await expect(sam.page.getByRole('button', { name: 'Lower your hand' })).toBeVisible();
     await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
     await owner.dispose();
@@ -599,11 +602,11 @@ test.describe('the new call features together', () => {
       await guest.page.getByRole('button', { name: 'Join the meeting' }).click();
       await expect(guest.page.getByRole('button', { name: 'Leave' })).toBeVisible({ timeout: 30_000 });
       await expect(notesBanner(guest.page)).toContainText('Notes are being taken, including what you say', { timeout: 30_000 });
-      await expect(badge(guest.page, idOf('alice'))).toHaveText('1', { timeout: 20_000 });
+      await expect(badge(guest.page, idOf('alice'))).toHaveText(inLine(1), { timeout: 20_000 });
       await expect(guest.page.getByRole('button', { name: 'Pause notes' })).toHaveCount(0);
       // Olivia raises hers from the keyboard; the guest sees her second.
       await olivia.page.keyboard.press('ControlOrMeta+Shift+H');
-      await expect(badge(guest.page, idOf('owner'))).toHaveText('2', { timeout: 20_000 });
+      await expect(badge(guest.page, idOf('owner'))).toHaveText(inLine(2), { timeout: 20_000 });
       await expect(olivia.page.getByText('Pat Partner (guest)', { exact: true })).toBeVisible({ timeout: 20_000 });
       expect(await scrollsSideways(guest.page)).toBe(false);
       await still(guest.page);
