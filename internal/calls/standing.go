@@ -61,6 +61,9 @@ type StandingMeeting struct {
 	// rule, the join window, field work and leave have nothing to count towards.
 	// It is kept with each schedule, so switching it never rewrites a day before.
 	TakeAttendance bool `json:"takeAttendance"`
+	// DraftsOn is whether everybody it is for gets a draft of their update
+	// before each day's call (standup_drafts.go). On unless switched off.
+	DraftsOn bool `json:"draftsOn"`
 	// Audience is who it is for. InAudience and CanManage are for whoever asked:
 	// whether they may join it, and change or archive it.
 	Audience   *Audience `json:"audience,omitempty"`
@@ -70,11 +73,11 @@ type StandingMeeting struct {
 	audienceKind string
 }
 
-const standingColumns = `id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, archived_at, created_at, audience, camera_required, attend_before_min, attend_after_min, notes_on, take_attendance`
+const standingColumns = `id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, archived_at, created_at, audience, camera_required, attend_before_min, attend_after_min, notes_on, take_attendance, drafts_on`
 
 func scanStanding(row pgx.Row) (*StandingMeeting, error) {
 	var m StandingMeeting
-	err := row.Scan(&m.ID, &m.Name, &m.TimeOfDay, &m.TimeZone, &m.Weekdays, &m.DurationMinutes, &m.CreatedBy, &m.ArchivedAt, &m.CreatedAt, &m.audienceKind, &m.CameraRequired, &m.AttendBeforeMinutes, &m.AttendAfterMinutes, &m.TakeNotes, &m.TakeAttendance)
+	err := row.Scan(&m.ID, &m.Name, &m.TimeOfDay, &m.TimeZone, &m.Weekdays, &m.DurationMinutes, &m.CreatedBy, &m.ArchivedAt, &m.CreatedAt, &m.audienceKind, &m.CameraRequired, &m.AttendBeforeMinutes, &m.AttendAfterMinutes, &m.TakeNotes, &m.TakeAttendance, &m.DraftsOn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperrors.ErrNotFound
 	}
@@ -216,6 +219,7 @@ type standingFields struct {
 	AttendAfter     *int         `json:"attendAfterMinutes"`
 	TakeNotes       *bool        `json:"takeNotes"`
 	TakeAttendance  *bool        `json:"takeAttendance"`
+	DraftsOn        *bool        `json:"draftsOn"`
 }
 
 // audienceSent is the audience asked for, if any part of it was sent.
@@ -249,6 +253,9 @@ func (f standingFields) applyTo(m *StandingMeeting) error {
 	}
 	if f.TakeAttendance != nil {
 		m.TakeAttendance = *f.TakeAttendance
+	}
+	if f.DraftsOn != nil {
+		m.DraftsOn = *f.DraftsOn
 	}
 	// A new meeting counts from half an hour before to half an hour after.
 	if m.AttendBeforeMinutes == 0 && m.AttendAfterMinutes == 0 {
@@ -332,7 +339,7 @@ func (s *Service) CreateStandingMeeting(ctx context.Context, orgID uuid.UUID, a 
 		return nil, apperrors.New(apperrors.CodeForbidden, "only an organization admin or a team's manager can make a standing meeting")
 	}
 	// A new meeting takes attendance unless it is told not to.
-	m := &StandingMeeting{TakeAttendance: true}
+	m := &StandingMeeting{TakeAttendance: true, DraftsOn: true}
 	if err := f.applyTo(m); err != nil {
 		return nil, err
 	}
@@ -351,11 +358,11 @@ func (s *Service) CreateStandingMeeting(ctx context.Context, orgID uuid.UUID, a 
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op once committed
 	created, err := scanStanding(tx.QueryRow(ctx, `
 		INSERT INTO standing_meetings (org_id, name, time_of_day, time_zone, weekdays, duration_minutes, created_by, camera_required,
-		                               attend_before_min, attend_after_min, notes_on, take_attendance)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		                               attend_before_min, attend_after_min, notes_on, take_attendance, drafts_on)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING `+standingColumns,
 		orgID, m.Name, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes, createdBy, m.CameraRequired,
-		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance))
+		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance, m.DraftsOn))
 	if err != nil {
 		return nil, err
 	}
@@ -493,12 +500,12 @@ func (s *Service) UpdateStandingMeeting(ctx context.Context, orgID, id uuid.UUID
 	updated, err := scanStanding(tx.QueryRow(ctx, `
 		UPDATE standing_meetings
 		SET name = $3, time_of_day = $4, time_zone = $5, weekdays = $6, duration_minutes = $7,
-		    camera_required = $8, attend_before_min = $9, attend_after_min = $10, notes_on = $11, take_attendance = $12,
+		    camera_required = $8, attend_before_min = $9, attend_after_min = $10, notes_on = $11, take_attendance = $12, drafts_on = $13,
 		    updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND archived_at IS NULL
 		RETURNING `+standingColumns,
 		id, orgID, m.Name, m.TimeOfDay, m.TimeZone, m.Weekdays, m.DurationMinutes, m.CameraRequired,
-		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance))
+		m.AttendBeforeMinutes, m.AttendAfterMinutes, m.TakeNotes, m.TakeAttendance, m.DraftsOn))
 	if err != nil {
 		return nil, err
 	}
