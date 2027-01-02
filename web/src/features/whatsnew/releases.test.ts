@@ -22,7 +22,7 @@ describe("what's new", () => {
 
   // Mail stage 10: bringing old mail in and taking it out.
   it('tells people how to bring old mail in and take it out, and the administrators about the export', () => {
-    const newest = RELEASES[0].changes.filter((c) => c.area === 'mail');
+    const newest = RELEASES.find((r) => r.id === '2027-01-01-mail')!.changes.filter((c) => c.area === 'mail');
     const text = newest.map((c) => `${c.title} ${c.body}`).join(' ');
     expect(text).toMatch(/old mail/i);
     expect(text).toMatch(/Other folders/);
@@ -30,14 +30,34 @@ describe("what's new", () => {
     expect(newest.some((c) => c.permission === 'mail.access' && /export/i.test(c.title))).toBe(true);
   });
 
-  // TeamUp Mail reaches main as one announcement, newer than anything main said before it, so
-  // everybody who has seen main's latest is shown it once.
-  it('announces TeamUp Mail as the newest update, with every mail change in it', () => {
-    expect(LATEST).toBe('2027-01-01-mail');
-    expect(RELEASES[0].title).toBe('TeamUp Mail');
-    expect(unseen('2027-01-01-chat').map((r) => r.id)).toEqual(['2027-01-01-mail']);
-    // No mail change is left in an older release, where somebody past it would never see it.
-    expect(RELEASES.slice(1).flatMap((r) => r.changes).filter((c) => c.area === 'mail')).toEqual([]);
+  // TeamUp Mail reached main as one announcement, newer than anything main said before it, so
+  // everybody who had seen main's latest was shown it once.
+  it('keeps every mail change in the TeamUp Mail announcement', () => {
+    const mail = RELEASES.find((r) => r.id === '2027-01-01-mail')!;
+    expect(mail.title).toBe('TeamUp Mail');
+    expect(unseen('2027-01-01-chat').map((r) => r.id)).toContain('2027-01-01-mail');
+    // No mail change is left in another release, where somebody past it would never see it.
+    expect(RELEASES.filter((r) => r !== mail).flatMap((r) => r.changes).filter((c) => c.area === 'mail')).toEqual([]);
+  });
+
+  // The UI revamp (PR 334) and the Stand-ups tab (PR 335) go out together as the newest update.
+  it('announces the new look and Stand-ups as the newest update', () => {
+    expect(LATEST).toBe('2027-01-03-newlook');
+    const newest = RELEASES[0];
+    expect(newest.date).toBe('2027-01-03');
+    expect(unseen('2027-01-01-mail').map((r) => r.id)).toEqual(['2027-01-03-newlook']);
+    const text = newest.changes.map((c) => `${c.title} ${c.body}`).join(' ');
+    expect(text).toMatch(/Focus view/);
+    expect(text).toMatch(/Ctrl\+K/);
+    expect(text).toMatch(/phone/i);
+    expect(text).toMatch(/Take attendance/);
+    expect(newest.changes.some((c) => c.area === 'meetings' && c.link === '/meetings/standups')).toBe(true);
+    expect(newest.changes.some((c) => c.link === '/activity')).toBe(true);
+  });
+
+  it('never uses the long dash', () => {
+    const all = RELEASES.flatMap((r) => [r.title, ...r.changes.flatMap((c) => [c.title, c.body, c.bodyWithoutMail ?? ''])]);
+    expect(all.filter((t) => t.includes('\u2014'))).toEqual([]);
   });
 
   it('shows what came since somebody last looked, and only the newest to somebody who never has', () => {
@@ -58,7 +78,7 @@ describe("what's new", () => {
     expect(off.map((r) => r.title).filter((t) => /mail/i.test(t))).toEqual([]);
     expect(off.flatMap((r) => r.changes).filter((c) => /TeamUp Mail|mailbox/i.test(`${c.title} ${c.body}`))).toEqual([]);
     expect(off.find((r) => r.id === '2027-01-01-mail')?.title).toBe('Meeting guests');
-    expect(forServer(RELEASES, { mail: true })[0].title).toBe('TeamUp Mail');
+    expect(forServer(RELEASES, { mail: true }).find((r) => r.id === '2027-01-01-mail')?.title).toBe('TeamUp Mail');
     // Everything else is still there, and nothing is lost where Mail runs.
     expect(off.length).toBeGreaterThan(0);
     expect(forServer(RELEASES, { mail: true })).toEqual(RELEASES);
