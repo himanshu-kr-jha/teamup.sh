@@ -250,6 +250,10 @@ func (s *Service) sendWeek(ctx context.Context, orgID uuid.UUID, orgName, week s
 	// The report is read as the first administrator reads it.
 	r, err := s.Build(ctx, orgID, admins[0].id)
 	if err != nil {
+		// Nothing went: give the week back, so the next sweep tries again.
+		if _, derr := s.d.DB.Exec(ctx, `DELETE FROM health_report_sends WHERE org_id = $1 AND week_of = $2::date`, orgID, week); derr != nil {
+			s.d.Logger.Warn().Err(derr).Msg("health: could not give back an unsent week")
+		}
 		return 0, err
 	}
 	n := 0
