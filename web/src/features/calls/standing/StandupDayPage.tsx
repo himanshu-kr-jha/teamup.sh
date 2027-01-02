@@ -27,7 +27,16 @@ import { UserAvatar } from '@/shared/components/UserAvatar';
 import { cn } from '@/shared/utils/cn';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useJoinStanding } from './StandingMeetings';
-import { firstLine, hasWords, postedCount, standupDayKey, statusLabel, statusLine, useStandupLive } from './standupUpdates';
+import {
+  firstLine,
+  hasWords,
+  nothingBlocked,
+  postedCount,
+  standupDayKey,
+  statusLabel,
+  statusLine,
+  useStandupLive,
+} from './standupUpdates';
 
 /**
  * One day of a stand-up (Idea 14, a stand-up that writes itself): your update,
@@ -124,6 +133,21 @@ const SOURCE_ICONS: Record<StandupSource['kind'], typeof SquareCheck> = {
   message: MessagesSquare,
 };
 
+/** A part as written: a list when every line is a "- " item, as the plain draft is, else the words as they are. */
+export function PartText({ text }: { text: string }) {
+  const lines = text.split('\n').filter((l) => l.trim() !== '');
+  if (lines.length > 0 && lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+    return (
+      <ul className="space-y-0.5">
+        {lines.map((l, i) => (
+          <li key={i}>{l.replace(/^\s*[-*]\s+/, '')}</li>
+        ))}
+      </ul>
+    );
+  }
+  return <span className="whitespace-pre-line">{text}</span>;
+}
+
 const PARTS = [
   { key: 'yesterday', label: 'Yesterday' },
   { key: 'today', label: 'Today' },
@@ -212,7 +236,8 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
   };
   const busy = post.isPending || save.isPending || skip.isPending || drafting.isPending;
   const posted = mine.state === 'posted';
-  const sources = mine.sources ?? [];
+  // What was done: the tasks in hand and the blocked ones are already the parts themselves.
+  const sources = (mine.sources ?? []).filter((x) => x.part === 'yesterday');
   const title = posted
     ? 'Your update'
     : mine.writtenBy === 'ai'
@@ -257,10 +282,13 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
               <div key={p.key} className="grid gap-1 md:grid-cols-[110px_minmax(0,1fr)] md:gap-4">
                 <dt className="text-small font-semibold text-muted-foreground">{p.label}</dt>
                 <dd
-                  className={cn('whitespace-pre-line break-anywhere text-body', !mine[p.key] && 'text-muted-foreground')}
+                  className={cn(
+                    'break-anywhere text-body',
+                    (!mine[p.key] || nothingBlocked(mine[p.key])) && 'text-muted-foreground'
+                  )}
                   data-testid={`my-${p.key}`}
                 >
-                  {mine[p.key] || (p.key === 'blocked' ? 'Nothing' : 'Nothing found since the last stand-up')}
+                  <PartText text={mine[p.key] || (p.key === 'blocked' ? 'Nothing' : 'Nothing found since the last stand-up')} />
                 </dd>
               </div>
             ))}
@@ -402,7 +430,9 @@ function TeamUpdates({ day }: { day: StandupDay }) {
                     {PARTS.map((part) => (
                       <div key={part.key} className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
                         <dt className="text-muted-foreground">{part.label}</dt>
-                        <dd className="whitespace-pre-line break-anywhere">{p.update![part.key] || 'Nothing'}</dd>
+                        <dd className="break-anywhere">
+                          <PartText text={p.update![part.key] || 'Nothing'} />
+                        </dd>
                       </div>
                     ))}
                   </dl>
