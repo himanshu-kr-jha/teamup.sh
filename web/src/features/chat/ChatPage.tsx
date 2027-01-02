@@ -3,7 +3,7 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Send, Paperclip, FaceSlightlySmiling, Info, ChevronLeft, MessagesSquare, Megaphone, X, ArrowDown,
-  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign,
+  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign, MessageSquare,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -81,6 +81,7 @@ import { FOUND_LIT_MS, type Message } from './types';
 import { MessageBubble, CallEvent, DaySeparator, NewMessagesLine, sameDay } from './MessageRow';
 import { firstNewMessageId } from './newMessages';
 import { ThreadPanel } from './ThreadPanel';
+import { ThreadsPanel } from './ThreadsPanel';
 import { ConversationList } from './ConversationList';
 
 export { MessageBubble } from './MessageRow';
@@ -243,6 +244,12 @@ export function ChatPage() {
 
   /** The thread on screen beside the conversation, if any. */
   const [openThreadId, setOpenThreadId] = useState<string | null>(null);
+  // The conversation's threads, from the Threads button. One panel beside the
+  // conversation at a time: a thread opened from anywhere takes its place.
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  useEffect(() => {
+    if (openThreadId) setThreadsOpen(false);
+  }, [openThreadId]);
   // Which replies have already moved a parent's count. A frame can be
   // delivered twice — a reconnect, a duplicate — and one reply must not read
   // as two. Cleared with the channel, because the counts are refetched with it.
@@ -258,6 +265,7 @@ export function ChatPage() {
     // next conversation would leave it open beside messages it has nothing to
     // do with.
     setOpenThreadId(null);
+    setThreadsOpen(false);
     countedRepliesRef.current = new Set();
     setReading(false);
     setLoadingNewer(false);
@@ -937,9 +945,10 @@ export function ChatPage() {
         if (!countedRepliesRef.current.has(sent.id)) {
           countedRepliesRef.current.add(sent.id);
           const rootId = variables.replyTo;
-          setOlder((all) => bumpReplyCount(all, rootId, sent.createdAt));
+          const who = sent.userId ? { id: sent.userId, name: sent.userName, avatar: sent.userAvatar } : undefined;
+          setOlder((all) => bumpReplyCount(all, rootId, sent.createdAt, who));
           queryClient.setQueryData(['messages', variables.channelId], (old: any) =>
-            old ? { ...old, data: bumpReplyCount(old.data ?? [], rootId, sent.createdAt) } : old
+            old ? { ...old, data: bumpReplyCount(old.data ?? [], rootId, sent.createdAt, who) } : old
           );
         }
         return;
@@ -984,10 +993,17 @@ export function ChatPage() {
           countedRepliesRef.current.add(incoming.id);
           const rootId = incoming.replyTo;
           const at = incoming.createdAt;
-          setOlder((all) => bumpReplyCount(all, rootId, at));
+          // A feed's later event has nobody behind it to show among the faces.
+          const who =
+            incoming.kind === 'bot' || !incoming.userId
+              ? undefined
+              : { id: incoming.userId, name: incoming.userName, avatar: incoming.userAvatar };
+          setOlder((all) => bumpReplyCount(all, rootId, at, who));
           queryClient.setQueryData(['messages', incoming.channelId], (old: any) =>
-            old ? { ...old, data: bumpReplyCount(old.data ?? [], rootId, at) } : old
+            old ? { ...old, data: bumpReplyCount(old.data ?? [], rootId, at, who) } : old
           );
+          // The Threads panel's list moves too, if it has been read.
+          void queryClient.invalidateQueries({ queryKey: ['threads', incoming.channelId] });
         }
         // Anyone with the thread open sees it appear; the cache key is the
         // thread, so this reaches the panel wherever it is mounted.
@@ -1143,10 +1159,14 @@ export function ChatPage() {
     // Nothing to clear changes nothing: writing the list anyway would count as
     // a fresh one, and set off the check that called this again.
     queryClient.setQueryData(['channels'], (old: any) => {
-      if (!old?.data?.some((c: any) => c.id === id && c.unreadCount)) return undefined;
+      if (!old?.data?.some((c: any) => c.id === id && (c.unreadCount || c.mentionCount))) return undefined;
+      // A mention still unread in a thread comes back with the next read of
+      // the list; the red count is for what is waiting on the timeline.
       return {
         ...old,
-        data: old.data.map((c: any) => (c.id === id && c.unreadCount ? { ...c, unreadCount: 0 } : c)),
+        data: old.data.map((c: any) =>
+          c.id === id && (c.unreadCount || c.mentionCount) ? { ...c, unreadCount: 0, mentionCount: 0 } : c
+        ),
       };
     });
 
@@ -1351,6 +1371,10 @@ export function ChatPage() {
         setOpenThreadId(null);
         return;
       }
+      if (threadsOpen) {
+        setThreadsOpen(false);
+        return;
+      }
       if (!channelId) return;
       composerRef.current?.blur();
       setActiveChannelId(null);
@@ -1359,7 +1383,7 @@ export function ChatPage() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [openThreadId, channelId, navigate, setActiveChannelId]);
+  }, [openThreadId, threadsOpen, channelId, navigate, setActiveChannelId]);
 
   const handleChannelClick = (id: string) => {
     setActiveChannelId(id);
@@ -1455,7 +1479,7 @@ export function ChatPage() {
             // is closed. showSidebar is the phone's choice; a laptop always starts
             // with it true, so the thread decides there.
             showSidebar ? 'block' : 'hidden',
-            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block',
+            openThreadId || threadsOpen ? 'lg:hidden 2xl:block' : 'lg:block',
             // Only with a conversation open: with none, the list is the way to one.
             listHidden && channelId && 'lg:hidden 2xl:hidden'
           )}
@@ -1575,6 +1599,21 @@ export function ChatPage() {
                   onWrite={() => composerRef.current?.focus()}
                 />
               )}
+              {/* Every thread in the conversation, beside it on a laptop and in
+                  its place on a phone. A feed's conversation has threads too:
+                  a change's later events. */}
+              <IconButton
+                label="Threads"
+                aria-pressed={threadsOpen}
+                disabled={!activeChannel}
+                onClick={() => {
+                  setOpenThreadId(null);
+                  setThreadsOpen((open) => !open);
+                }}
+                className="max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-5"
+              >
+                <MessageSquare />
+              </IconButton>
               {/* Your own chat never notifies you, and has no settings. */}
               {!isOwnChat && <NotifyMenu
                   channelId={activeChannel?.id}
@@ -2190,6 +2229,16 @@ export function ChatPage() {
             is still readable while a side conversation happens, which is the
             whole reason for having threads at all. On a narrow screen there is
             no beside, so it takes the space. */}
+        {threadsOpen && channelId && !openThreadId && (
+          <ThreadsPanel
+            channelId={channelId}
+            where={
+              activeChannel?.type === 'dm' || isOwnChat || isFeedConversation ? activeChannel?.name : activeChannel?.name ? `#${activeChannel.name}` : undefined
+            }
+            onOpen={(rootId) => setOpenThreadId(rootId)}
+            onClose={() => setThreadsOpen(false)}
+          />
+        )}
         {openThreadId && (
           <ThreadPanel
             rootId={openThreadId}

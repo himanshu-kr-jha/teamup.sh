@@ -11,6 +11,7 @@ import { isEditFrame, watchChatChanges } from './liveChanges';
 import { channelsApi, type NotifyLevel } from '@/shared/api/client';
 import { interrupts } from './interrupts';
 import { touchConversation } from './conversationOrder';
+import { countIncomingMention } from './mentionCounts';
 
 /**
  * Watches for messages wherever you are in the app.
@@ -50,6 +51,8 @@ export function ChatNotifications() {
         replyTo?: string;
         createdAt?: string;
         card?: { alert?: boolean } | null;
+        /** Whom it names, for the red count. */
+        mentions?: string[];
       };
       if (!incoming?.id || !incoming.channelId) return;
       // Somebody fixing a typo is not a new message: no sound, no badge.
@@ -127,6 +130,17 @@ export function ChatNotifications() {
       // sound and the notification still happen — you should hear that
       // somebody answered — and the way to see it is the reply count on the
       // parent, which the chat page moves as the frame arrives.
+      // A message naming you moves the red count. A reply in a thread counts
+      // even with the conversation open, as the server counts it until the
+      // thread is read; the thread panel re-reads the list once it is.
+      if (user?.id && (!watchingThisConversation || incoming.replyTo)) {
+        const me = user.id;
+        queryClient.setQueryData(['channels'], (old: any) => {
+          if (!old?.data) return old;
+          const data = countIncomingMention(old.data, { channelId: incoming.channelId!, mentions: incoming.mentions }, me);
+          return data === old.data ? old : { ...old, data };
+        });
+      }
       if (!watchingThisConversation && !incoming.replyTo) {
         queryClient.setQueryData(['channels'], (old: any) => {
           if (!old?.data) return old;

@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { TaskNews } from '@/features/notifications/taskNews';
+import type { ThreadSummary } from '@/features/chat/types';
 import type {
   ContributionDetail,
   Contributions,
@@ -523,6 +524,12 @@ export const channelsApi = {
    */
   thread: (messageId: string) =>
     api.get<{ channelId: string; root: any; replies: any[] }>(`/messages/${messageId}/thread`),
+  /**
+   * A conversation's threads, the one that moved last first. `before` is the
+   * last one's lastReplyAt, for the next page.
+   */
+  threads: (channelId: string, before?: string) =>
+    api.get<{ threads: ThreadSummary[] }>(`/channels/${channelId}/threads`, { params: before ? { before } : undefined }),
   /** Who has read a particular message. */
   messageReads: (messageId: string) =>
     getList<{ userId: string; name: string; readAt: string }>(`/messages/${messageId}/reads`, 'reads'),

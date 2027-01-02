@@ -209,6 +209,7 @@ function Row({
 }) {
   const hideable = canHide(c);
   const unread = c.unreadCount > 0 && !active;
+  const mentioned = (c.mentionCount ?? 0) > 0 && !active;
   return (
     <li
       className={cn(
@@ -243,7 +244,17 @@ function Row({
         <span data-name className={cn('min-w-0 flex-1 truncate text-left', (unread || active) && 'font-semibold', unread && 'text-foreground')}>
           {c.name || 'Unnamed'}
         </span>
-        {unread && (
+        {/* Unread messages that name you: a red count, as the board draws it,
+            in place of the plain one. */}
+        {mentioned ? (
+          <span
+            data-mention-count
+            aria-label={`${c.mentionCount} ${c.mentionCount === 1 ? 'mention' : 'mentions'} of you`}
+            className="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-destructive px-[5px] text-tiny font-bold leading-none tabular-nums text-destructive-foreground"
+          >
+            {c.mentionCount > 9 ? '9+' : c.mentionCount}
+          </span>
+        ) : unread && (
           <span
             data-unread-count
             aria-label={`${c.unreadCount} unread`}

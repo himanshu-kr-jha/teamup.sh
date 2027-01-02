@@ -1,5 +1,24 @@
 import type { BotAuthor, FeedCardData } from '@/features/feeds/types';
 
+/** Somebody as a message shows them. */
+export interface Person {
+  id: string;
+  name: string;
+  avatar?: string;
+}
+
+/** One thread as the Threads panel lists it. */
+export interface ThreadSummary {
+  root: Message;
+  replyCount: number;
+  lastReplyAt: string;
+  lastReply?: Message;
+  /** The root's author, then the people who answered, in the order they joined in. */
+  participants: Person[];
+  /** Replies by others since you last read the thread or answered in it. */
+  unread: number;
+}
+
 export interface Message {
   id: string;
   channelId: string;
@@ -16,6 +35,10 @@ export interface Message {
   replyCount?: number;
   /** When this message's thread last moved. */
   lastReplyAt?: string;
+  /** Up to three of the people who answered in its thread, the most recent first. */
+  repliers?: Person[];
+  /** On a message arriving live: the ids of the people it names. */
+  mentions?: string[];
   reactions: Record<string, string[]>;
   createdAt: string;
   editedAt?: string;

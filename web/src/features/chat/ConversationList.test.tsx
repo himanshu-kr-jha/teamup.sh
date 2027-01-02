@@ -144,6 +144,32 @@ describe('the conversation list', () => {
     expect(row(host, 'c1').querySelector('[data-unread-count]')).toBeNull();
   });
 
+  it('shows unread mentions of you as a red count in place of the plain one', async () => {
+    const { host } = await list({
+      groups: [
+        {
+          label: 'Channels',
+          heading: true,
+          items: [channel({ id: 'c1', name: 'platform' }), channel({ id: 'c2', name: 'release', unreadCount: 5, mentionCount: 2 })],
+        },
+      ],
+    });
+    const release = row(host, 'c2');
+    const badge = release.querySelector('[data-mention-count]');
+    expect(badge?.textContent).toBe('2');
+    expect(badge?.getAttribute('aria-label')).toBe('2 mentions of you');
+    expect(badge?.className).toContain('bg-destructive');
+    expect(release.querySelector('[data-unread-count]')).toBeNull();
+  });
+
+  it('shows no red count on the open conversation, which is being read', async () => {
+    const { host } = await list({
+      activeId: 'c2',
+      groups: [{ label: 'Channels', heading: true, items: [channel({ id: 'c2', name: 'release', unreadCount: 1, mentionCount: 1 })] }],
+    });
+    expect(row(host, 'c2').querySelector('[data-mention-count]')).toBeNull();
+  });
+
   it('opens a conversation when its row is pressed', async () => {
     const { host, props } = await list();
     await click(row(host, 'c2'));
