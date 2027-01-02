@@ -228,7 +228,7 @@ const SCREENS: Screen[] = [
       await go(p, `/chat/${s.channelId}`);
       const msg = p.getByText('line by line this afternoon');
       await msg.hover();
-      await p.getByRole('button', { name: 'More actions' }).last().click();
+      await p.getByRole('button', { name: 'More actions', exact: true }).last().click();
       // A menu on a laptop, a sheet from the bottom on a phone.
       await p
         .getByRole('menuitem', { name: 'Reply in thread' })
@@ -252,7 +252,8 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await p.getByRole('button', { name: 'New Channel' }).click();
+      await p.getByRole('button', { name: 'New conversation' }).click();
+      await p.getByRole('menuitem', { name: 'New channel' }).click();
       await dialog(p);
     },
     close: escape,

@@ -46,7 +46,8 @@ const refuseField = (status: number, field: string, message: string) => (route: 
 
 async function openNewChannel(page: Page) {
   await page.goto('/chat');
-  await page.getByRole('button', { name: 'New Channel' }).click();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('menuitem', { name: 'New channel' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Name')).toBeVisible();
   return dialog;

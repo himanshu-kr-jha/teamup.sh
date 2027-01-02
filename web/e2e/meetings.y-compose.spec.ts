@@ -59,7 +59,7 @@ test.describe('writing a message', () => {
     await page.keyboard.type(`threaded ${stamp}`);
     await page.keyboard.press('Enter');
     await page.getByText(`threaded ${stamp}`).hover();
-    await page.getByRole('button', { name: 'More actions' }).last().click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).last().click();
     await page.getByRole('menuitem', { name: 'Reply in thread' }).click();
     await expect(page.getByRole('textbox', { name: 'Reply in thread' })).toBeFocused();
     await page.getByRole('button', { name: 'Close thread' }).click();
@@ -210,7 +210,8 @@ test.describe('writing a message', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto('/chat');
-    await page.getByRole('button', { name: 'New Channel' }).click();
+    await page.getByRole('button', { name: 'New conversation' }).click();
+    await page.getByRole('menuitem', { name: 'New channel' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill(`launch-${stamp}`);
     await dialog.getByRole('checkbox', { name: new RegExp(PEOPLE.alice.name) }).check();

@@ -11,7 +11,8 @@ const stamp = () => `${Date.now() % 1_000_000}`;
 
 async function openNewChannel(page: Page) {
   await page.goto('/chat');
-  await page.getByRole('button', { name: 'New Channel' }).click();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('menuitem', { name: 'New channel' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Name')).toBeVisible();
   return dialog;

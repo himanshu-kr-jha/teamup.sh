@@ -115,7 +115,7 @@ for (const width of WIDTHS) {
         await msg.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true });
         await expect(page.getByRole('dialog')).toBeVisible();
       } else {
-        await msg.getByRole('button', { name: 'More actions' }).click();
+        await msg.getByRole('button', { name: 'More actions', exact: true }).click();
       }
       await shot(page, `actions-${sfx}`, phone);
       const select = phone ? page.getByRole('dialog').getByRole('button', { name: 'Select messages' }) : page.getByRole('menuitem', { name: 'Select messages' });
@@ -140,7 +140,7 @@ for (const width of WIDTHS) {
         await page.locator('[data-message-id]', { hasText: 'Start without me' }).hover();
         await shot(page, `dm-hover-${sfx}`, phone);
       } else {
-        await page.locator('[data-message-id]', { hasText: 'Start without me' }).getByRole('button', { name: 'More actions' }).click();
+        await page.locator('[data-message-id]', { hasText: 'Start without me' }).getByRole('button', { name: 'More actions', exact: true }).click();
         await shot(page, `dm-actions-${sfx}`, phone);
         await page.keyboard.press('Escape');
       }

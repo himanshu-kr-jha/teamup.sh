@@ -149,7 +149,7 @@ test.describe('your own chat', () => {
 
     // In the chat itself: deleting is offered, rewriting is not.
     await rootBubble.hover();
-    await rootBubble.getByRole('button', { name: 'More actions' }).click();
+    await rootBubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
     await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeEnabled();
     await page.keyboard.press('Escape');
@@ -160,7 +160,7 @@ test.describe('your own chat', () => {
     const replyBubble = thread.locator('[data-message-id]').filter({ hasText: 'passport and charger' });
     await expect(replyBubble).toBeVisible();
     await replyBubble.hover();
-    await replyBubble.getByRole('button', { name: 'More actions' }).click();
+    await replyBubble.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeDisabled();
     const del = page.getByRole('menuitem', { name: 'Delete', exact: true });
     await expect(del).toBeEnabled();
