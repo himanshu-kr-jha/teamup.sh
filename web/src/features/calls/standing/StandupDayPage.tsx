@@ -92,7 +92,10 @@ export function StandupDayPage() {
         {isPending ? (
           <SkeletonRows rows={4} label="Loading the stand-up" />
         ) : error ? (
-          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2 text-small">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2 text-small"
+          >
             {apiErrorMessage(error, 'Could not load this stand-up.')}
             <Button variant="outline" size="sm" onClick={() => refetch()}>
               Try again
@@ -181,7 +184,10 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
   const drafting = useMutation({
     mutationFn: (again: boolean) => standupApi.draft(meetingId, again),
     onSuccess: refresh,
-    onError: (err) => toast.error(apiErrorMessage(err, 'Could not write your draft.')),
+    // With no draft yet the card itself says so, with Try again.
+    onError: (err) => {
+      if (mine) toast.error(apiErrorMessage(err, 'Could not write your draft.'));
+    },
   });
   useEffect(() => {
     if (!mine && !asked.current) {
@@ -215,6 +221,18 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
     onError: (err) => toast.error(apiErrorMessage(err, 'Could not skip today.')),
   });
 
+  if (!mine && drafting.isError) {
+    return (
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3 p-5 text-small" role="alert">
+          <span className="min-w-0 flex-1">Your draft could not be written. {apiErrorMessage(drafting.error, '')}</span>
+          <Button variant="outline" size="sm" onClick={() => drafting.mutate(false)}>
+            Try again
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
   if (!mine) {
     return (
       <Card>
@@ -288,7 +306,9 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
                   )}
                   data-testid={`my-${p.key}`}
                 >
-                  <PartText text={mine[p.key] || (p.key === 'blocked' ? 'Nothing' : 'Nothing found since the last stand-up')} />
+                  <PartText
+                    text={mine[p.key] || (p.key === 'blocked' ? 'Nothing' : 'Nothing found since the last stand-up')}
+                  />
                 </dd>
               </div>
             ))}
@@ -304,7 +324,9 @@ function MyUpdate({ day, meetingId }: { day: StandupDay; meetingId: string }) {
                 const label = (
                   <>
                     <span className="break-anywhere">{s.text}</span>
-                    {s.at && <span className="shrink-0 text-muted-foreground"> · {format(new Date(s.at), 'HH:mm')}</span>}
+                    {s.at && (
+                      <span className="shrink-0 text-muted-foreground"> · {format(new Date(s.at), 'HH:mm')}</span>
+                    )}
                   </>
                 );
                 return (

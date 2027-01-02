@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   day: null as Record<string, unknown> | null,
   calls: [] as { kind: string; args: unknown[] }[],
   toasts: [] as string[],
+  draftFails: false,
 }));
 
 vi.mock('@/features/auth/AuthProvider', () => ({
@@ -59,7 +60,7 @@ vi.mock('@/shared/api/client', () => ({
     day: () => Promise.resolve(state.day),
     draft: (...args: unknown[]) => {
       state.calls.push({ kind: 'draft', args });
-      return Promise.resolve(draft);
+      return state.draftFails ? Promise.reject(new Error('The server is busy')) : Promise.resolve(draft);
     },
     post: (...args: unknown[]) => {
       state.calls.push({ kind: 'post', args });
@@ -147,6 +148,7 @@ const button = (name: string) =>
 beforeEach(() => {
   state.calls = [];
   state.toasts = [];
+  state.draftFails = false;
   state.day = baseDay();
 });
 
@@ -184,6 +186,21 @@ describe('A stand-up that writes itself', () => {
     await render();
     expect(state.calls.filter((c) => c.kind === 'draft')).toHaveLength(1);
     expect(state.calls[0].args).toEqual(['s1', false]);
+  });
+
+  it('says when the draft could not be written, and tries again', async () => {
+    state.day = baseDay({ mine: null });
+    state.draftFails = true;
+    await render();
+    const alert = host!.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Your draft could not be written');
+    expect(text()).not.toContain('Writing your update');
+    state.draftFails = false;
+    state.day = baseDay();
+    await act(async () => button('Try again')!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(state.calls.filter((c) => c.kind === 'draft')).toHaveLength(2);
+    expect(host!.querySelector('[data-testid="my-yesterday"]')?.textContent).toContain('PHO-208');
   });
 
   it('edits the draft before posting, and can skip the day', async () => {
