@@ -3,9 +3,9 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { readState, type PersonKey } from './support/people';
 import { expect, test, type Session } from './support/fixtures';
-import { accountEntry, activity, openAccount, openAvailability } from './support/frame';
+import { accountEntry, openAccount, openActivity, openAvailability } from './support/frame';
 import { layoutProblems } from './support/layout';
-import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall } from './support/meetings';
+import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall, sql } from './support/meetings';
 
 /**
  * Every screen fits every screen size: no page scrolls sideways, nothing runs
@@ -27,6 +27,8 @@ const ALL_VIEWPORTS = [
   { name: '1280', width: 1280, height: 800, phone: false },
   { name: '1440', width: 1440, height: 900, phone: false },
   { name: '1920', width: 1920, height: 1080, phone: false },
+  // The narrowest phone round one's new look is drawn for; only in full runs.
+  { name: '360', width: 360, height: 780, phone: true },
 ];
 const SIZES = process.env.E2E_RESPONSIVE_SIZES ? process.env.E2E_RESPONSIVE_SIZES.split(',') : null;
 const VIEWPORTS = SIZES ? ALL_VIEWPORTS.filter((v) => SIZES.includes(v.name)) : EXHAUSTIVE ? ALL_VIEWPORTS : ALL_VIEWPORTS.slice(0, 1);
@@ -119,11 +121,45 @@ async function seed(): Promise<Seeded> {
     if (!(leave.leave ?? []).some((l: any) => l.userId === longId)) {
       await owner.post('/leave', { userId: longId, startsOn: dayParam(at(3, 0)), endsOn: dayParam(at(7, 0)), part: 'full', note: 'Family wedding in another country, back the following Monday' });
     }
+    seedActivity(state.ids.owner);
     seeded = { channelId: channel.id, taskId: task.id, meetingId, guestPath, standingId };
     return seeded;
   } finally {
     await owner.dispose();
   }
+}
+
+const q = (text: string) => `'${text.replace(/'/g, "''")}'`;
+
+/**
+ * Activity for the owner: one of each kind, with long names and words, some
+ * read, over two days, and more than the page lists, so its limit shows.
+ * Written straight to the table: each kind comes from a different part of the
+ * app, and setting up every one through it would take minutes.
+ */
+function seedActivity(ownerId: string) {
+  const marker = `${LONG.person.name} asked for leave`;
+  if (sql(`SELECT count(*) FROM notifications WHERE user_id = ${q(ownerId)} AND title = ${q(marker)}`) !== '0') return;
+  const rows: [string, string, string, Record<string, string>, boolean, string][] = [
+    ['chat.mention', `You were mentioned in ${LONG.channel}`, 'Thisisaverylongwordwithoutanyspacesthatsomebodypastedfromaspreadsheetcellanditmustwrapsomewhere, can you look?', {}, false, '5 minutes'],
+    ['task.assigned', `${LONG.task}`, 'Assigned to you by Olivia Owner, due Thursday', {}, false, '20 minutes'],
+    ['leave.asked', marker, 'Family wedding in another country, back the following Monday', {}, false, '1 hour'],
+    ['feed.alert', `#${LONG.channel}: billing-api: Deploy failed 1.4.3`, 'web tests, part 3 of 8', {}, true, '2 hours'],
+    ['code.review_requested', 'Review requested on teamup#1234: Reconnect loops on 2G networks', 'Pat asked you to review', { url: 'https://github.com/example/teamup/pull/1234' }, true, '3 hours'],
+    ['meeting.moved', `${LONG.meeting} moved`, 'Now tomorrow at 15:00', {}, true, '26 hours'],
+    ['drive.shared', 'Ann shared Plans with you', 'You can view and change it.', {}, true, '27 hours'],
+  ];
+  const values = rows.map(
+    ([type, title, body, data, read, ago]) =>
+      `(${q(type)}, ${q(title)}, ${q(body)}, ${q(JSON.stringify(data))}::jsonb, ${read ? `now() - interval ${q(ago)}` : 'NULL'}, now() - interval ${q(ago)})`
+  );
+  sql(`INSERT INTO notifications (org_id, user_id, type, title, body, data, read_at, created_at)
+       SELECT u.org_id, u.id, v.type, v.title, v.body, v.data, v.read_at, v.created_at
+       FROM users u, (VALUES ${values.join(', ')}) AS v(type, title, body, data, read_at, created_at)
+       WHERE u.id = ${q(ownerId)}`);
+  sql(`INSERT INTO notifications (org_id, user_id, type, title, body, data, read_at, created_at)
+       SELECT u.org_id, u.id, 'task.comment', 'Pat commented on PHO-' || n, 'Looks good to me.', '{}'::jsonb, now() - interval '3 days', now() - interval '3 days' - n * interval '1 minute'
+       FROM users u, generate_series(1, 110) AS n WHERE u.id = ${q(ownerId)}`);
 }
 
 interface Screen {
@@ -243,15 +279,15 @@ const SCREENS: Screen[] = [
     },
     close: escape,
   },
+  // Activity, reached from the frame: the sidebar, a tab or the header's bell.
   {
-    name: 'notifications',
+    name: 'activity',
     who: 'owner',
     open: async (p) => {
       await go(p, '/chat');
-      await activity(p).click();
-      await p.waitForTimeout(300);
+      await openActivity(p);
+      await idle(p);
     },
-    close: escape,
   },
   {
     name: 'availability',

@@ -7,19 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The bar across the top of a phone in round one's new look. On a computer
 // everything it held is in the sidebar, so it is not there at all.
 
-const state = vi.hoisted(() => ({ hasMailbox: true }));
+const state = vi.hoisted(() => ({ hasMailbox: true, counts: { chats: 0, tasks: 0, mail: 0, activity: 0 } }));
 
 vi.mock('./useIsWide', () => ({ useIsWide: () => false }));
 vi.mock('@/features/mail/readApi', () => ({ useHasMailbox: () => state.hasMailbox }));
 vi.mock('@/features/branding/BrandMark', () => ({ BrandMark: () => <span>Brand</span> }));
 vi.mock('@/features/search/SearchBox', () => ({ SearchBox: ({ variant }: { variant?: string }) => <input data-variant={variant ?? 'bar'} aria-label="Search" /> }));
-vi.mock('@/features/notifications/NotificationBell', () => ({
-  NotificationBell: ({ variant }: { variant?: string }) => (
-    <button type="button" data-variant={variant ?? 'icon'}>
-      Activity
-    </button>
-  ),
-}));
+vi.mock('./useFrameCounts', () => ({ useFrameCounts: () => state.counts }));
 
 import { Header } from './Header';
 
@@ -44,6 +38,7 @@ async function render() {
 
 beforeEach(() => {
   state.hasMailbox = true;
+  state.counts = { chats: 0, tasks: 0, mail: 0, activity: 0 };
 });
 
 afterEach(() => {
@@ -59,13 +54,22 @@ describe('the bar across the top', () => {
   it('has the search box and, with Mail in the tabs, Activity as a bell', async () => {
     const header = await render();
     expect(header.querySelector('input[data-variant="bar"]')).not.toBeNull();
-    expect(header.querySelector('button[data-variant="icon"]')?.textContent).toBe('Activity');
+    const bell = header.querySelector<HTMLAnchorElement>('a[href="/activity"]')!;
+    expect(bell.getAttribute('aria-label')).toBe('Activity');
+  });
+
+  it('puts Activity’s red number on the bell, said to a screen reader', async () => {
+    state.counts = { chats: 0, tasks: 0, mail: 0, activity: 2 };
+    const header = await render();
+    const bell = header.querySelector<HTMLAnchorElement>('a[href="/activity"]')!;
+    expect(bell.getAttribute('aria-label')).toBe('Activity, 2 unread notifications');
+    expect(bell.querySelector('[data-testid="activity-unread-badge"]')?.textContent).toBe('2');
   });
 
   it('has no bell when Activity has a tab of its own', async () => {
     state.hasMailbox = false;
     const header = await render();
-    expect(header.querySelector('button[data-variant="icon"]')).toBeNull();
+    expect(header.querySelector('a[href="/activity"]')).toBeNull();
   });
 
   it('no longer holds the theme, availability or account menu, which moved to More', async () => {

@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { CalendarDays, Mail, Menu, MessageSquare, SquareCheckBig, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarDays, Mail, Menu, MessageSquare, SquareCheckBig, type LucideIcon } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { badgeText } from '@/features/chat/useUnreadChats';
 import { useHasMailbox } from '@/features/mail/readApi';
-import { NotificationBell } from '@/features/notifications/NotificationBell';
-import { navBadge, navTarget, type NavBadge } from './navBadge';
+import { alertText, navBadge, navTarget, type NavBadge } from './navBadge';
 import { currentPlace, phoneTabs, type PlaceId } from './places';
 import { useFrameCounts } from './useFrameCounts';
 import { MoreSheet } from './MoreSheet';
 import { useIsWide } from './useIsWide';
 
 const ICONS: Partial<Record<PlaceId, LucideIcon>> = {
+  activity: Bell,
   chat: MessageSquare,
   mail: Mail,
   meetings: CalendarDays,
@@ -21,7 +21,7 @@ const ICONS: Partial<Record<PlaceId, LucideIcon>> = {
 
 const TAB = 'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-caption font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
-/** A tab's mark: a dot for Chat, with the number spoken; a small number for Mail and Tasks. */
+/** A tab's mark: a dot for Chat, with the number spoken; a red number for Activity; a small grey one for Mail and Tasks. */
 function Mark({ badge }: { badge: NavBadge }) {
   if (badge.look === 'dot') {
     return (
@@ -33,13 +33,17 @@ function Mark({ badge }: { badge: NavBadge }) {
       />
     );
   }
+  const red = badge.look === 'alert';
   return (
     <span
-      className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-tiny font-semibold leading-none text-background tabular-nums"
+      className={cn(
+        'absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-tiny font-semibold leading-none tabular-nums',
+        red ? 'bg-destructive text-destructive-foreground' : 'bg-foreground text-background'
+      )}
       data-testid={badge.testId}
       aria-hidden="true"
     >
-      {badgeText(badge.count)}
+      {red ? alertText(badge.count) : badgeText(badge.count)}
     </span>
   );
 }
@@ -71,7 +75,6 @@ export function BottomNav() {
     >
       <div className="flex items-stretch">
         {tabs.map((tab) => {
-          if (tab.id === 'activity') return <NotificationBell key="activity" variant="tab" />;
           const here = current?.id === tab.id;
           if (tab.id === 'more') {
             return (

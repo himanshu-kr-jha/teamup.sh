@@ -8,6 +8,7 @@ import { ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { ConfirmEmailPage } from '@/features/auth/ConfirmEmailPage';
 import { WizardPage } from '@/features/wizard/WizardPage';
 import { ChatPage } from '@/features/chat/ChatPage';
+import { ActivityPage } from '@/features/notifications/ActivityPage';
 import { CallsPage } from '@/features/calls/CallsPage';
 import { SearchPage } from '@/features/search/SearchPage';
 import { TasksPage } from '@/features/tasks/TasksPage';
@@ -141,6 +142,9 @@ export const router = createBrowserRouter([
     hydrateFallbackElement: <LoadingScreen />,
     children: [
       { index: true, element: <Navigate to="/chat" replace /> },
+      { path: 'activity', element: <ActivityPage /> },
+      // The notifications were a dropdown under the bell; a guessed address for them finds the page.
+      { path: 'notifications', element: <MovedTo path="/activity" /> },
       { path: 'chat', element: <ChatPage /> },
       { path: 'chat/:channelId', element: <ChatPage /> },
       { path: 'search', element: <SearchPage /> },

@@ -18,13 +18,14 @@ describe('the sidebar', () => {
     expect(meetings.label).toBe('Meetings');
   });
 
-  it('gives Activity no page of its own yet: it opens the notifications', () => {
-    expect(sidebarPlaces({ hasMailbox: false })[0]).toMatchObject({ id: 'activity', label: 'Activity', path: null });
+  it('takes Activity to its own page', () => {
+    expect(sidebarPlaces({ hasMailbox: false })[0]).toMatchObject({ id: 'activity', label: 'Activity', path: '/activity' });
   });
 });
 
 describe('which place is current', () => {
   const cases: [string, string | null][] = [
+    ['/activity', 'activity'],
     ['/chat', 'chat'],
     ['/chat/abc', 'chat'],
     ['/mail/inbox/INBOX', 'mail'],

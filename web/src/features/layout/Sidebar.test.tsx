@@ -24,13 +24,6 @@ vi.mock('@/features/auth/AuthProvider', () => ({
 vi.mock('@/features/branding/BrandMark', () => ({ BrandMark: () => <span>Brand</span> }));
 vi.mock('@/features/branding/useBranding', () => ({ useBranding: () => null }));
 // The pieces with a life of their own are stood in for: each has its own tests.
-vi.mock('@/features/notifications/NotificationBell', () => ({
-  NotificationBell: ({ variant, collapsed }: { variant?: string; collapsed?: boolean }) => (
-    <button type="button" data-variant={variant} data-collapsed={collapsed ? 'yes' : 'no'}>
-      Activity
-    </button>
-  ),
-}));
 vi.mock('@/features/search/SearchBox', () => ({ SearchBox: () => <input aria-label="Search people, groups, messages, files and tasks" /> }));
 vi.mock('./NewMenu', () => ({ NewMenu: ({ collapsed }: { collapsed?: boolean }) => <button type="button">{collapsed ? 'New (icon)' : 'New'}</button> }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">Your account</button> }));
@@ -116,6 +109,32 @@ describe('the sidebar', () => {
 });
 
 describe('what is new in each place', () => {
+  it('takes Activity to its page, marked current there', async () => {
+    await render('/activity');
+    const activity = link('Activity');
+    expect(activity.getAttribute('href')).toBe('/activity');
+    expect(activity.getAttribute('aria-current')).toBe('page');
+    expect(activity.getAttribute('data-tour')).toBe('activity');
+    expect(link('Chat').getAttribute('aria-current')).toBeNull();
+  });
+
+  it('shows Activity as a red number, the only red one, said to a screen reader', async () => {
+    state.counts = { chats: 0, tasks: 0, mail: 0, activity: 120 };
+    await render('/chat');
+    const badge = link('Activity').querySelector('[data-testid="activity-unread-badge"]')!;
+    expect(badge.textContent).toBe('99+');
+    expect(badge.className).toContain('bg-destructive');
+    expect(link('Activity').textContent).toContain('120 unread notifications');
+  });
+
+  it('keeps Activity a red dot when collapsed to icons', async () => {
+    useUIStore.setState({ sidebarOpen: false });
+    state.counts = { chats: 0, tasks: 0, mail: 0, activity: 2 };
+    await render('/chat');
+    const badge = link('Activity').querySelector('[data-testid="activity-unread-badge"]')!;
+    expect(badge.className).toContain('bg-destructive');
+  });
+
   it('shows Chat as a dot, with the number said to a screen reader', async () => {
     state.counts = { chats: 3, tasks: 0, mail: 0, activity: 0 };
     await render('/tasks');
@@ -160,7 +179,7 @@ describe('collapsing to icons', () => {
     const chat = link('Chat');
     expect(chat.getAttribute('aria-label') ?? chat.textContent).toContain('Chat');
     expect(chat.getAttribute('title')).toMatch(/^Chat/);
-    expect(host!.querySelector('[data-variant="nav"]')!.getAttribute('data-collapsed')).toBe('yes');
+    expect(link('Activity').getAttribute('title')).toBe('Activity');
     expect(host!.textContent).toContain('New (icon)');
   });
 });

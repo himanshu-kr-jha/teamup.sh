@@ -6,7 +6,7 @@ import { useTaskNews } from './unreadTasks';
  * A card or row with news you have not read: its edge in the news colour, so
  * it stands out from the board's blue, without moving anything on the card.
  */
-export const NEWS_EDGE = 'border-amber-400 ring-1 ring-amber-400/60 dark:border-amber-400/60 dark:ring-amber-400/40';
+export const NEWS_EDGE = 'border-warning ring-1 ring-warning/60 dark:border-warning/60 dark:ring-warning/40';
 
 /** Whether a task has news you have not read. */
 export function useHasNews(taskId: string): boolean {
@@ -25,13 +25,13 @@ export function TaskNewsMark({ taskId, className }: { taskId: string; className?
   return (
     <span
       className={cn(
-        'relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-amber-100 px-1.5 text-caption font-medium leading-5 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200',
+        'relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-warning-subtle px-1.5 text-caption font-medium leading-5 text-warning-subtle-foreground',
         className
       )}
       data-testid="task-news"
       title={spoken}
     >
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" aria-hidden="true" />
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
       <span className="truncate" aria-hidden="true">
         {short}
       </span>

@@ -4,14 +4,16 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useWebSocket } from '@/features/websocket/WSProvider';
 import { useChime } from '@/shared/hooks/useChime';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
+import { refreshTasksFor } from '@/features/tasks/liveQuery';
 
 /**
  * Makes news about a task heard wherever you are in the app, as a message is:
  * the message sound, and a desktop notification. Not while the task itself is
  * open in front of you, which already shows what happened.
  *
- * Also keeps every badge right when a notification is read somewhere else: in
- * another tab, or on another device.
+ * Also keeps Activity and every badge right: a notification arriving shows
+ * at once rather than at the next poll, and one read somewhere else (another
+ * tab, another device) stops counting here too.
  */
 export function TaskNotifications() {
   const { on } = useWebSocket();
@@ -27,6 +29,8 @@ export function TaskNotifications() {
   useEffect(() => {
     const stops = [
       on('notification.new', (msg) => {
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        refreshTasksFor(queryClient, msg.payload as { data?: { taskId?: string } });
         const n = msg.payload as { type?: string; title?: string; body?: string; data?: { taskId?: string } };
         const taskId = n?.data?.taskId;
         if (!n?.type?.startsWith('task.') || !taskId) return;

@@ -106,7 +106,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await expect(bar.getByRole('button', { name: 'More' })).toBeVisible();
       const hrefs = await bar.locator('a, button').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
       // Without a mailbox Activity keeps its tab; More holds Drive and Settings.
-      expect(hrefs).toEqual([null, '/chat', '/calendar', '/tasks', null]);
+      expect(hrefs).toEqual(['/activity', '/chat', '/calendar', '/tasks', null]);
       await expect(bar.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
 
       const laptop = await as(SAM);

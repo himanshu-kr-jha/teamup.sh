@@ -45,6 +45,11 @@ export function navBadge(path: string, unread: Unread): NavBadge | null {
   return null;
 }
 
+/** Activity's red number as drawn: up to 99, then 99+. */
+export function alertText(n: number): string {
+  return n > 99 ? '99+' : String(n);
+}
+
 /**
  * Where a section's link goes. With news on tasks it goes straight to those
  * tasks: the number said there was something to look at, and the board in
