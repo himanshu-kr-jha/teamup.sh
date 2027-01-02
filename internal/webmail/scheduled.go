@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/teamup/teamup/internal/mailhost"
-	"github.com/teamup/teamup/pkg/protocol"
 	apperrors "github.com/teamup/teamup/pkg/errors"
+	"github.com/teamup/teamup/pkg/protocol"
 )
 
 // Send later (mail_scheduled, migration 0121). A draft scheduled for a time
@@ -185,7 +185,7 @@ func (s *Service) SendDue(ctx context.Context) int {
 	}
 	sent := 0
 	for _, d := range due {
-		_, err := s.SendDraft(ctx, d.org, d.user, d.box, d.draft)
+		_, err := s.sendClaimed(ctx, d)
 		if err != nil && apperrors.HTTPStatus(err) >= 500 {
 			// The engine did not answer: tried again after the claim runs out.
 			s.logger.Warn().Err(err).Msg("mail: a scheduled send will be tried again")
@@ -211,6 +211,30 @@ func (s *Service) SendDue(ctx context.Context) int {
 	return sent
 }
 
+// sendClaimed sends a message this replica claimed. A send that takes long
+// (a slow engine, large attachments) keeps its claim fresh while it runs, so
+// no other replica takes it again and sends it a second time; only a claim
+// left by a replica that stopped runs out.
+func (s *Service) sendClaimed(ctx context.Context, d dueSend) (*Sent, error) {
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		t := time.NewTicker(claimFor / 5)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				if _, err := s.db.Exec(context.WithoutCancel(ctx), `UPDATE mail_scheduled SET claimed_at = NOW() WHERE id = $1`, d.id); err != nil {
+					s.logger.Warn().Err(err).Msg("mail: could not keep the claim on a scheduled send")
+				}
+			}
+		}
+	}()
+	return s.SendDraft(ctx, d.org, d.user, d.box, d.draft)
+}
+
 // RunScheduled sends scheduled messages as they fall due until ctx ends.
 func (s *Service) RunScheduled(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
@@ -232,4 +256,28 @@ func addresses(list []mailhost.MailAddress) []string {
 		out = append(out, a.Email)
 	}
 	return out
+}
+
+// followDraft keeps a scheduled message on its draft when the draft is saved
+// again under a new id, with the subject and recipients as they now are.
+// Best effort: the save itself has already been made.
+func (s *Service) followDraft(ctx context.Context, boxID uuid.UUID, oldID, newID string, b DraftBody) {
+	var recipients []string
+	if to, cc, bcc, err := CheckRecipients(b.To, b.Cc, b.Bcc); err == nil {
+		for _, list := range [][]string{addresses(to), addresses(cc), addresses(bcc)} {
+			recipients = append(recipients, list...)
+		}
+	}
+	if _, err := s.db.Exec(ctx, `
+		UPDATE mail_scheduled SET draft_id = $3, subject = $4, recipients = COALESCE($5, recipients)
+		WHERE mailbox_id = $1 AND draft_id = $2`, boxID, oldID, newID, OneLine(b.Subject), recipients); err != nil {
+		s.logger.Warn().Err(err).Msg("mail: could not keep a scheduled send on its edited draft")
+	}
+}
+
+// forgetSchedule takes a draft that was sent or deleted out of Scheduled.
+func (s *Service) forgetSchedule(ctx context.Context, boxID uuid.UUID, draftID string) {
+	if _, err := s.db.Exec(ctx, `DELETE FROM mail_scheduled WHERE mailbox_id = $1 AND draft_id = $2`, boxID, draftID); err != nil {
+		s.logger.Warn().Err(err).Msg("mail: could not take a draft out of Scheduled")
+	}
 }

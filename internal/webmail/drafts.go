@@ -615,6 +615,7 @@ func (s *Service) ReplaceDraft(ctx context.Context, orgID, userID, boxID uuid.UU
 		// the person to delete, rather than failing what was written.
 		s.logger.Warn().Err(err).Msg("mail: could not delete a replaced draft")
 	}
+	s.followDraft(ctx, w.opened.ID, old.ID, out.ID, b)
 	return out, nil
 }
 
@@ -664,6 +665,7 @@ func (s *Service) DeleteDraft(ctx context.Context, orgID, userID, boxID uuid.UUI
 	if err := s.engine.DestroyEmails(ctx, w.opened.EngineID, []string{id}); err != nil {
 		return engineErr(err, errDraftNotFound)
 	}
+	s.forgetSchedule(ctx, w.opened.ID, id)
 	return nil
 }
 

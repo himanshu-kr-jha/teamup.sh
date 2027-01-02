@@ -144,3 +144,74 @@ func TestTheSchedulerSendsNothingWithMailOff(t *testing.T) {
 		t.Errorf("a server without Mail sent %d", n)
 	}
 }
+
+// A scheduled message stays in Drafts, where it can be opened and edited:
+// saving it again (a new draft id) keeps the schedule on the new draft, with
+// the new subject and recipients. Deleting the draft, or sending it by hand,
+// takes it out of Scheduled, so nothing fails or goes twice at its time.
+func TestAScheduledDraftKeepsItsTimeWhenEditedAndLeavesWhenSentOrDeleted(t *testing.T) {
+	w := newWorld(t)
+	path := w.boxPath(w.asha)
+	d := w.draft(w.asha, DraftBody{To: []string{outside("kim")}, Subject: subject("First words"), HTML: "<p>a</p>"})
+	at := w.now.Add(time.Hour).Truncate(time.Second)
+	s := w.schedule(w.asha, path, d.ID, at)
+
+	newTo, newSubj := outside("lee"), subject("Better words")
+	var edited Draft
+	w.must(http.StatusOK, w.asha, http.MethodPut, path+"/drafts/"+d.ID,
+		DraftBody{To: []string{newTo}, Subject: newSubj, HTML: "<p>b</p>"}, &edited)
+	list := w.scheduledList(w.asha, path)
+	if len(list) != 1 || list[0].ID != s.ID || list[0].DraftID != edited.ID || !list[0].SendAt.Equal(at) ||
+		list[0].Subject != newSubj || len(list[0].To) != 1 || list[0].To[0] != newTo {
+		t.Fatalf("after editing, Scheduled holds %+v, want draft %s at %s to %s", list, edited.ID, at, newTo)
+	}
+
+	// Deleted from Drafts: no longer scheduled.
+	w.must(http.StatusNoContent, w.asha, http.MethodDelete, path+"/drafts/"+edited.ID, nil, nil)
+	if got := w.scheduledList(w.asha, path); len(got) != 0 {
+		t.Errorf("a deleted draft still waits in Scheduled: %+v", got)
+	}
+
+	// Sent by hand from Drafts: no longer scheduled.
+	pit := mailtest.Mailpit(t)
+	toC, subjC := outside("mo"), subject("By hand")
+	c := w.draft(w.asha, DraftBody{To: []string{toC}, Subject: subjC, HTML: "<p>c</p>"})
+	w.schedule(w.asha, path, c.ID, at)
+	w.must(http.StatusOK, w.asha, http.MethodPost, path+"/drafts/"+c.ID+"/send", nil, nil)
+	pit.RawTo(toC, subjC)
+	if got := w.scheduledList(w.asha, path); len(got) != 0 {
+		t.Errorf("a draft sent by hand still waits in Scheduled: %+v", got)
+	}
+}
+
+// Two servers sweeping at the same moment send a due message once; one a
+// live server has just taken is left alone by the other.
+func TestTwoSchedulersSendADueMessageOnce(t *testing.T) {
+	w := newWorld(t)
+	pit := mailtest.Mailpit(t)
+	to, subj := outside("ned"), subject("Once only")
+	d := w.draft(w.asha, DraftBody{To: []string{to}, Subject: subj, HTML: "<p>once</p>"})
+	s := w.schedule(w.asha, w.boxPath(w.asha), d.ID, w.now.Add(time.Hour))
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_scheduled SET send_at = $2 WHERE id = $1`, s.ID, w.now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan int, 2)
+	for range 2 {
+		go func() { results <- w.svc.SendDue(w.ctx()) }()
+	}
+	if total := <-results + <-results; total != 1 {
+		t.Fatalf("two schedulers sent %d, want 1", total)
+	}
+	pit.RawTo(to, subj)
+
+	// A message another server claimed a minute ago is not taken again.
+	e := w.draft(w.asha, DraftBody{To: []string{outside("oz")}, Subject: subject("Taken"), HTML: "<p>x</p>"})
+	se := w.schedule(w.asha, w.boxPath(w.asha), e.ID, w.now.Add(time.Hour))
+	if _, err := w.pool.Exec(w.ctx(), `UPDATE mail_scheduled SET send_at = $2, claimed_at = NOW() - interval '1 minute' WHERE id = $1`,
+		se.ID, w.now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.svc.SendDue(w.ctx()); n != 0 {
+		t.Errorf("a message another server is sending was sent again: %d", n)
+	}
+}
