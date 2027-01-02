@@ -76,10 +76,26 @@ export function SettingsShell({
   useEffect(() => {
     currentLink.current?.scrollIntoView?.({ block: 'nearest' });
   }, [current.to]);
+  // On a phone the list goes away once a section is open, and the focus with
+  // it, back to the page itself. It goes to the section's title instead, so a
+  // keyboard or a screen reader carries on from there. A computer keeps the
+  // list beside the section, and the focus stays where it was.
+  const list = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(current.to);
+  useEffect(() => {
+    if (shown.current === current.to) return;
+    shown.current = current.to;
+    const aside = list.current;
+    const focused = document.activeElement;
+    const lost = !focused || focused === document.body || !!aside?.contains(focused);
+    if (aside && lost && getComputedStyle(aside).display === 'none') title.current?.focus();
+  }, [current.to]);
 
   return (
     <div data-settings-shell="" data-chosen={String(!!chosen)} className="flex h-full min-h-0 bg-background">
       <aside
+        ref={list}
         className={cn(
           'min-h-0 w-full shrink-0 overflow-y-auto bg-muted/50 px-4 pb-8 pt-4 md:block md:w-64 md:border-r md:border-border md:px-3 md:pt-6',
           chosen ? 'hidden' : 'block'
@@ -169,7 +185,7 @@ export function SettingsShell({
           </Link>
           <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0 flex-1 basis-64">
-              <h1 id={titleId} className="break-words text-page font-semibold">{current.label}</h1>
+              <h1 ref={title} id={titleId} tabIndex={-1} className="break-words text-page font-semibold focus:outline-none">{current.label}</h1>
               <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>
             </div>
             <div ref={setSlot} className="flex flex-wrap items-center gap-2 empty:hidden" />

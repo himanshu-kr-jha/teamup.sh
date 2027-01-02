@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
-import { cleanup, render } from '../feeds/testing';
+import { MemoryRouter, useSearchParams } from 'react-router-dom';
+import { cleanup, click, render } from '../feeds/testing';
 import { SettingsActions, SettingsShell } from './SettingsShell';
 import type { SettingsAccess } from './sections';
 
@@ -96,6 +96,55 @@ describe('SettingsShell', () => {
     const header = document.querySelector('header')!;
     expect(header.querySelector('h1')!.textContent).toBe('Members');
     expect(header.textContent).toContain('Add member');
+  });
+
+  it('on a phone, moves the focus to the chosen section’s title, since the list it was in is gone', async () => {
+    // What Tailwind's hidden does below md: the list is not drawn once a section is open.
+    const style = document.createElement('style');
+    style.textContent = '.hidden { display: none; }';
+    document.head.appendChild(style);
+    function Routed() {
+      const [params] = useSearchParams();
+      return (
+        <SettingsShell page="settings" tab={params.get('tab')} access={admin}>
+          <p>section body</p>
+        </SettingsShell>
+      );
+    }
+    try {
+      await render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routed />
+        </MemoryRouter>
+      );
+      const security = link('Security');
+      security.focus();
+      await click(security);
+      const h1 = document.querySelector('h1')!;
+      expect(h1.textContent).toBe('Security');
+      expect(document.activeElement).toBe(h1);
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('on a computer, leaves the focus in the list, where the next section is one key away', async () => {
+    function Routed() {
+      const [params] = useSearchParams();
+      return (
+        <SettingsShell page="settings" tab={params.get('tab')} access={admin}>
+          <p>section body</p>
+        </SettingsShell>
+      );
+    }
+    await render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <Routed />
+      </MemoryRouter>
+    );
+    link('Security').focus();
+    await click(link('Security'));
+    expect(document.activeElement).toBe(link('Security'));
   });
 
   it('shows a member only their own account', async () => {
