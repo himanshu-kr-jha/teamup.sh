@@ -144,6 +144,21 @@ describe('the list of calls', () => {
     expect(router.state.location.pathname).toBe('/calls/c3');
   });
 
+  it('lists meetings to come under Coming up, soonest first, and the rest under Today and earlier, as on the board', async () => {
+    const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const later = new Date(Date.now() + 26 * 3_600_000).toISOString();
+    const plan = (id: string, title: string, start: string) =>
+      ended(id, title, { status: 'scheduled', startedAt: undefined, endedAt: undefined, scheduledStart: start, scheduledEnd: new Date(new Date(start).getTime() + 1_800_000).toISOString() });
+    state.calls = [plan('c5', 'Design review', later), plan('c6', 'Daily scrum', soon), ended('c1', 'Release check')];
+    await render();
+    const headings = Array.from(host!.querySelectorAll('section[aria-label="Calls"] h2')).map((h) => h.textContent);
+    expect(headings).toEqual(['Coming up', 'Today and earlier']);
+    const lists = Array.from(host!.querySelectorAll<HTMLElement>('section[aria-label="Calls"] h2 + ul'));
+    const names = (list: HTMLElement) => Array.from(list.querySelectorAll('[data-testid="call-name"]')).map((n) => n.textContent);
+    expect(names(lists[0])).toEqual(['Daily scrum', 'Design review']);
+    expect(names(lists[1])).toEqual(['Release check']);
+  });
+
   it('says nothing has happened yet when there are no calls', async () => {
     await render();
     expect(host!.textContent).toContain('No calls yet');

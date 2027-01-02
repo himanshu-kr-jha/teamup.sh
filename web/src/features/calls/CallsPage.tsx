@@ -160,6 +160,13 @@ export function CallsPage() {
   // A call on now is a banner above the list, with Join, rather than a row in it.
   const live = filteredCalls.filter((c) => c.status === 'active');
   const listed = filteredCalls.filter((c) => c.status !== 'active');
+  // As on the board: what has happened under "Today and earlier"; meetings still to come above it, soonest first.
+  const listNow = useNow();
+  const toCome = (c: Call) => c.status === 'scheduled' && !meetingMissed(c, listNow);
+  const upcoming = listed
+    .filter(toCome)
+    .sort((a, b) => new Date(a.scheduledStart ?? a.createdAt).getTime() - new Date(b.scheduledStart ?? b.createdAt).getTime());
+  const earlier = listed.filter((c) => !toCome(c));
   const listedChosen = chosenId ? calls.find((c) => c.id === chosenId) : undefined;
   // A link can name a call the list does not hold: an older one, or one a filter
   // hides. It is read on its own, as the call log used to be opened by its id.
@@ -250,15 +257,21 @@ export function CallsPage() {
                   ))}
                 </ul>
               )}
-              {listed.length > 0 && (
-                <>
-                  <h2 className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">Calls</h2>
-                  <ul>
-                    {listed.map((call) => (
-                      <CallRow key={call.id} call={call} selected={call.id === chosenId} onOpen={() => choose(call.id)} onJoin={join} />
-                    ))}
-                  </ul>
-                </>
+              {[
+                { label: 'Coming up', calls: upcoming },
+                { label: 'Today and earlier', calls: earlier },
+              ].map(
+                (group) =>
+                  group.calls.length > 0 && (
+                    <div key={group.label}>
+                      <h2 className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">{group.label}</h2>
+                      <ul>
+                        {group.calls.map((call) => (
+                          <CallRow key={call.id} call={call} selected={call.id === chosenId} onOpen={() => choose(call.id)} onJoin={join} />
+                        ))}
+                      </ul>
+                    </div>
+                  )
               )}
             </>
           )}
