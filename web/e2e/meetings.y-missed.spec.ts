@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf, iso, openOnCalendar, sql } from './support/meetings';
+import { apiAs, idOf, iso, openOnCalendar, sql, callRow } from './support/meetings';
 
 // A meeting nobody started is missed once its time is up, and not before.
 
@@ -23,8 +23,7 @@ async function meeting(title: string, startOffset: number, endOffset: number) {
   return id;
 }
 
-const cardOf = (page: Page, title: string) =>
-  page.locator('[data-slot="card"]', { has: page.getByRole('heading', { name: title, exact: true }) }).last();
+const cardOf = (page: Page, title: string) => callRow(page, title).last();
 
 test.describe('a meeting nobody started', () => {
   test('is missed once its end has passed: no Join anywhere, and it cannot be opened', async ({ as }) => {

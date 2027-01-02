@@ -60,7 +60,7 @@ test.describe('team calendars', () => {
 
     // Read-only: nothing to block, nothing happens on an empty slot, and her block
     // opens to be read with nothing to press.
-    await expect(mia.page.getByRole('button', { name: 'Block time' })).toHaveCount(0);
+    await expect(mia.page.getByRole('button', { name: 'More ways to create' })).toHaveCount(0);
     const day = mia.page.getByRole('group', { name: new RegExp(`${at(DAY, 0).toLocaleDateString('en-US', { month: 'long' })} ${at(DAY, 0).getDate()}$`) });
     // 02:00, where nothing is.
     await day.click({ position: { x: 10, y: 130 } });
@@ -95,7 +95,7 @@ test.describe('team calendars', () => {
     await expect(mia.page).not.toHaveURL(/person=/);
     await expect(banner(mia.page)).toHaveCount(0);
     await expect(picker(mia.page)).toHaveText('My calendar');
-    await expect(mia.page.getByRole('button', { name: 'Block time' })).toBeVisible();
+    await expect(mia.page.getByRole('button', { name: 'More ways to create' })).toBeVisible();
 
     // The server holds the line too: her report's block is not hers to change.
     const api = await apiAs('mia');

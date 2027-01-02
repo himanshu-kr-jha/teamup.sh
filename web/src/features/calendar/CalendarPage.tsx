@@ -7,6 +7,7 @@ import { TriangleExclamationPoint, SquareCheckBig, ChevronLeft, ChevronRight, Ey
 import type { AxiosError } from 'axios';
 import { Button, IconButton } from '@teamup/ui/button';
 import { useDelayedFlag } from '@teamup/ui/skeleton';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { MeetingsActions } from '@/features/meetings/MeetingsPage';
 import { CallNow } from '@/features/meetings/CallNow';
 import { CreateMenu } from './CreateMenu';
@@ -76,6 +77,8 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const wide = useIsWide();
+  // The left column, from a laptop up.
+  const columnShown = useMediaQuery('(min-width: 1024px)');
   const view: CalendarView = viewFrom(params.get('view'), wide);
 
   // What is on screen lives in the address, so a notification can link to a day
@@ -213,6 +216,8 @@ export function CalendarPage() {
       className="h-9"
     />
   );
+  // One of each, in the left column on a laptop or over the grid below one: the
+  // Google button also answers Google's sign-in return, which must happen once.
   const google = own && <GoogleCalendarButton outcome={params.get('google')} onOutcomeSeen={() => setParam({ google: null })} />;
   const create = refused ? null : (
     <CreateMenu
@@ -235,7 +240,7 @@ export function CalendarPage() {
         className="hidden w-64 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border p-4 lg:flex"
       >
         {create}
-        {(whosePicker || google) && (
+        {columnShown && (whosePicker || google) && (
           <div className="flex flex-col gap-2">
             {whosePicker}
             {google}
@@ -277,8 +282,8 @@ export function CalendarPage() {
           </div>
 
           {/* Below a laptop there is no left column: whose calendar and Google come here. */}
-          {(whosePicker || google) && (
-            <div className="flex flex-wrap items-center gap-2 lg:hidden">
+          {!columnShown && (whosePicker || google) && (
+            <div className="flex flex-wrap items-center gap-2">
               {whosePicker && <div className="w-full min-w-0 sm:w-56">{whosePicker}</div>}
               {google}
             </div>

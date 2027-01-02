@@ -185,7 +185,7 @@ test.describe('a call that survives a refresh', () => {
     await leaveCall(olivia.page);
     await expect(olivia.page).toHaveURL(/\/calls$/);
     await olivia.page.reload();
-    await expect(olivia.page.getByRole('heading', { name: 'Calls' }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(olivia.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible({ timeout: 20_000 });
     await olivia.page.waitForTimeout(3000);
     await expect(leaveButton(olivia.page)).toHaveCount(0);
     await expect(callWindow(olivia.page)).toHaveCount(0);

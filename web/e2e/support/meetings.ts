@@ -228,3 +228,36 @@ export async function openOnCalendar(page: Page, title: string, day: Date = new 
   }
   throw new Error(`${title} is not on the calendar for ${dayParam(day)}`);
 }
+
+/**
+ * A call's row in Meetings, Past calls (ticket 08): found by its name. Its
+ * status is `getByTestId('call-status')` inside it, Join is a button beside it.
+ */
+export const callRow = (page: Page, title: string) =>
+  page.getByTestId('call-row').filter({ has: page.getByTestId('call-name').filter({ hasText: title }) });
+
+/** Opens a call in Past calls: beside the list on a laptop, over it on a phone. */
+export async function openCallRow(page: Page, title: string) {
+  await callRow(page, title).first().getByTestId('call-name').click();
+  return page.getByTestId('call-detail');
+}
+
+/**
+ * Something from the calendar's Create button (ticket 08): Create meeting is
+ * the button itself on a laptop; Block time and Add entry are behind the arrow
+ * beside it. On a phone all three are behind the round + over the day.
+ */
+export async function createOnCalendar(page: Page, what: 'Create meeting' | 'Block time' | 'Add entry') {
+  const main = page.getByRole('main');
+  const fab = main.getByRole('button', { name: 'Create', exact: true });
+  if (await fab.isVisible()) {
+    await fab.click();
+    return page.getByRole('menuitem', { name: what }).click();
+  }
+  if (what === 'Create meeting') return main.getByRole('button', { name: 'Create meeting' }).click();
+  await main.getByRole('button', { name: 'More ways to create' }).click();
+  await page.getByRole('menuitem', { name: what }).click();
+}
+
+/** The arrow beside Create meeting, there only on your own calendar. */
+export const ownCalendarMark = (page: Page) => page.getByRole('main').getByRole('button', { name: 'More ways to create' });
