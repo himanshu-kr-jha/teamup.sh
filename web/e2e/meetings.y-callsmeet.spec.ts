@@ -38,9 +38,11 @@ test.describe('in a call', () => {
 
     const panel = await openPeople(olivia.page);
     await panel.getByTestId('mute-everyone').click();
-    await expect(olivia.page.getByText('Muted 1 person. They can turn their mic back on.')).toBeVisible();
+    await expect(olivia.page.getByText('Muted 1 person. They can turn their mic back on.', { exact: true })).toBeVisible();
     // Alice is told who did it, and her microphone is off.
-    await expect(alice.page.getByText(/muted everyone\. Turn your mic back on when you want to speak\./)).toBeVisible({ timeout: 15_000 });
+    await expect(alice.page.getByText('Olivia Owner muted everyone. Turn your mic back on when you want to speak.', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(tile(olivia.page, 'alice').getByLabel('Microphone off')).toBeVisible({ timeout: 15_000 });
     await olivia.page.screenshot({ path: 'test-results/callsmeet-mute-everyone.png' });
 
@@ -87,6 +89,8 @@ test.describe('answering a meeting', () => {
     await expect(answers.getByRole('button', { name: 'No' })).toHaveAttribute('aria-pressed', 'true');
     await answers.getByRole('button', { name: 'Maybe' }).click();
     await expect(box.getByTestId('event-going')).toHaveText('· 1 going, 1 maybe');
+    await expect(answers.getByRole('button', { name: 'No' })).toBeEnabled();
+    await expect(alice.page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}`) }).first()).toContainText('1 going, 1 maybe');
     await alice.page.screenshot({ path: 'test-results/callsmeet-rsvp.png' });
 
     // The organizer's Activity has both answers that were not Yes.
