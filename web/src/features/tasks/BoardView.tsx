@@ -76,6 +76,8 @@ import { TaskList } from './TaskList';
 import { UpdatedChip } from './UpdatedChip';
 import { ViewsBar } from './ViewsBar';
 import { listOrdered } from './phoneGestures';
+import { BulkBar } from './BulkBar';
+import { toggled } from './bulk';
 import { PhoneHeader, PhoneList } from './PhoneList';
 import { useSavedViewChanges, useSavedViews } from './useSavedViews';
 
@@ -332,6 +334,10 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
     setShownFor({ showing, shown: next });
   };
   const more = (status: string) => showMoreTo(status, showMore(shown, status));
+  // Tasks picked in the list to act on together, for as long as it shows the same tasks.
+  const [picked, setPicked] = useState<{ showing: string; ids: Set<string> }>({ showing, ids: new Set() });
+  const selected = picked.showing === showing ? picked.ids : new Set<string>();
+  const selection = { has: (id: string) => selected.has(id), toggle: (id: string) => setPicked({ showing, ids: toggled(selected, id) }) };
   const moved = useRef<{ showing: string; ids: string[] }>({ showing, ids: [] });
   const rememberMoved = (id: string) => {
     const list = moved.current.showing === showing ? moved.current.ids : [];
@@ -900,6 +906,7 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
                 />
               ) : (
                 <TaskList
+                  selection={selection}
                   groups={listOrdered(groups)}
                   display={display}
                   marks={marks}
@@ -925,6 +932,9 @@ export function BoardView({ managesSomebody, onPeek }: Props) {
         </DragOverlay>
       </BoardDnd>
 
+      {wide && display.layout === 'list' && selected.size > 0 && (
+        <BulkBar ids={[...selected]} onClear={() => setPicked({ showing, ids: new Set() })} />
+      )}
       {!wide && (
         <Button
           size="icon"
