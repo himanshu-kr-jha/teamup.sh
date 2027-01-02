@@ -160,3 +160,83 @@ func TestTheLiveMessageSaysWhoItMentions(t *testing.T) {
 		t.Fatal("no chat.message frame was broadcast")
 	}
 }
+
+// The list says how much of the red count is in threads, so a client that
+// clears the conversation's count on reading its timeline can keep what is
+// still waiting in a thread rather than drop it until the next read.
+func TestTheListSaysHowManyMentionsAreInThreads(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	alice := testsupport.SeedUser(t, pool, org, "alice-mcsplit@example.test", "member")
+	ch := testsupport.SeedChannel(t, pool, org, "release", org.OwnerID, alice)
+
+	root, _ := svc.SendMessage(ctx, org.ID, ch, alice, "question", nil, nil, false)
+	svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "@alice-mcsplit answer", &root.ID, nil, false)
+	last, _ := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "@alice-mcsplit and here", nil, nil, false)
+
+	channelOf := func() Channel {
+		list, err := svc.ListChannels(ctx, org.ID, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range list {
+			if c.ID == ch {
+				return c
+			}
+		}
+		t.Fatal("not listed")
+		return Channel{}
+	}
+	if c := channelOf(); c.MentionCount != 2 || c.ThreadMentionCount != 1 {
+		t.Fatalf("want 2 mentions, 1 in a thread; got %d, %d", c.MentionCount, c.ThreadMentionCount)
+	}
+	if err := svc.MarkRead(ctx, ch, alice, last.ID); err != nil {
+		t.Fatal(err)
+	}
+	if c := channelOf(); c.MentionCount != 1 || c.ThreadMentionCount != 1 {
+		t.Errorf("after reading the timeline: want 1 left, in the thread; got %d, %d", c.MentionCount, c.ThreadMentionCount)
+	}
+}
+
+// An edit's live frame says who the message names now, so a list that
+// counted it can correct its red count without waiting for the next read.
+func TestTheLiveEditSaysWhoItMentionsNow(t *testing.T) {
+	pool := testsupport.DB(t)
+	rec := &channelFrames{}
+	svc := NewService(pool, nil)
+	svc.SetBroadcaster(rec)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	alice := testsupport.SeedUser(t, pool, org, "alice-mcedit@example.test", "member")
+	bob := testsupport.SeedUser(t, pool, org, "bob-mcedit@example.test", "member")
+	ch := testsupport.SeedChannel(t, pool, org, "release", org.OwnerID, alice, bob)
+
+	msg, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "@alice-mcedit hi", nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EditMessage(ctx, msg.ID, org.OwnerID, "@bob-mcedit hi"); err != nil {
+		t.Fatal(err)
+	}
+	var edit *protocol.MessageData
+	for _, f := range rec.frames() {
+		if f.msg.Type != protocol.TypeChatMessage {
+			continue
+		}
+		var p protocol.ChatMessagePayload
+		if err := json.Unmarshal(f.msg.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Message.EditedAt != nil {
+			m := p.Message
+			edit = &m
+		}
+	}
+	if edit == nil {
+		t.Fatal("no edit frame was broadcast")
+	}
+	if len(edit.Mentions) != 1 || edit.Mentions[0] != bob.String() {
+		t.Errorf("want the edit frame to name Bob alone, got %v", edit.Mentions)
+	}
+}

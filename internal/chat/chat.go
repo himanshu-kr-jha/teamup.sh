@@ -306,6 +306,9 @@ type Channel struct {
 	// counts until the thread is read, since reading the timeline does not
 	// pass it.
 	MentionCount int `json:"mentionCount"`
+	// ThreadMentionCount is the part of MentionCount that is in thread
+	// replies, which reading the timeline does not clear.
+	ThreadMentionCount int `json:"threadMentionCount"`
 	// NotifyLevel is what the asker hears about from this conversation (see
 	// NotifyLevels); nil where they are not a member, as in a public channel
 	// they can read but have not joined.
@@ -997,15 +1000,7 @@ const listChannelsSQL = `
 		            -- A bot message has no author, and is unread like anybody's.
 		            AND msg.user_id IS DISTINCT FROM $2
 		            AND msg.created_at > COALESCE(cm.last_read_at, 'epoch'::timestamptz)),
-		       -- Unread messages that name the asker. A reply is read by
-		       -- reading its thread, so its mention is measured from there.
-		       (SELECT COUNT(*) FROM message_mentions mm
-		          JOIN messages mmsg ON mmsg.id = mm.message_id AND mmsg.deleted_at IS NULL
-		          LEFT JOIN thread_reads tr ON tr.root_id = mm.root_id AND tr.user_id = $2
-		          WHERE mm.user_id = $2 AND mm.channel_id = c.id
-		            AND mm.created_at > CASE WHEN mm.root_id IS NULL
-		                  THEN COALESCE(cm.last_read_at, 'epoch'::timestamptz)
-		                  ELSE COALESCE(tr.last_read_at, 'epoch'::timestamptz) END),
+		       mentions.n, mentions.in_threads,
 		       -- A direct message has no name of its own; each side sees the
 		       -- other person, and needs their id to show their availability.
 		       -- Your own chat is you.
@@ -1042,6 +1037,18 @@ const listChannelsSQL = `
 		                      AND COALESCE(c0.is_archived, false) = false
 		                    LIMIT 1) c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
+		-- Unread messages that name the asker, and how many of them are thread
+		-- replies. A reply is read by reading its thread, so its mention is
+		-- measured from there, and reading the timeline leaves it counted.
+		CROSS JOIN LATERAL (SELECT COUNT(*) AS n,
+		                           COUNT(*) FILTER (WHERE mm.root_id IS NOT NULL) AS in_threads
+		                    FROM message_mentions mm
+		                    JOIN messages mmsg ON mmsg.id = mm.message_id AND mmsg.deleted_at IS NULL
+		                    LEFT JOIN thread_reads tr ON tr.root_id = mm.root_id AND tr.user_id = $2
+		                    WHERE mm.user_id = $2 AND mm.channel_id = c.id
+		                      AND mm.created_at > CASE WHEN mm.root_id IS NULL
+		                            THEN COALESCE(cm.last_read_at, 'epoch'::timestamptz)
+		                            ELSE COALESCE(tr.last_read_at, 'epoch'::timestamptz) END) mentions
 		-- The timeline only, as with the unread count: a thread reply does not
 		-- take the conversation to the top of the list.
 		CROSS JOIN LATERAL (SELECT MAX(last.created_at) AS at FROM messages last
@@ -1072,7 +1079,7 @@ func (s *Service) ListChannels(ctx context.Context, orgID, userID uuid.UUID) ([]
 		var counterpartID *uuid.UUID
 		if err := rows.Scan(&c.ID, &c.OrgID, &c.TeamID, &c.Name, &c.Type, &c.Description,
 			&c.CreatedBy, &c.IsArchived, &c.IsPrivate, &c.MaxMembers,
-			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount, &c.MentionCount,
+			&c.CreatedAt, &c.UpdatedAt, &c.MemberCount, &c.UnreadCount, &c.MentionCount, &c.ThreadMentionCount,
 			&counterpart, &counterpartID, &c.NotifyLevel, &c.LastMessageAt, &c.NobodyToCall,
 			&c.HiddenAt); err != nil {
 			return nil, fmt.Errorf("scan channel: %w", err)
@@ -2622,6 +2629,9 @@ func (s *Service) EditMessage(ctx context.Context, messageID, userID uuid.UUID, 
 				ChannelID: channelID.String(),
 				Content:   stored,
 				EditedAt:  &now,
+				// Who it names now, so a list that counted it can correct
+				// its red count.
+				Mentions: uuidStrings(edited.Mentions),
 			},
 		}), userID.String())
 	}

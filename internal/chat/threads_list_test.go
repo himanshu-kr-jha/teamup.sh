@@ -118,7 +118,7 @@ func TestTheThreadsListPagesByItsLastReply(t *testing.T) {
 	if err != nil || len(page) != 2 {
 		t.Fatalf("first page: %v %d", err, len(page))
 	}
-	cursor := page[1].LastReplyAt
+	cursor := ThreadsCursor{At: page[1].LastReplyAt, RootID: page[1].Root.ID}
 	rest, err := svc.ListThreads(ctx, org.ID, ch, org.OwnerID, &cursor, 2)
 	if err != nil || len(rest) != 1 {
 		t.Fatalf("second page: %v %d", err, len(rest))
@@ -239,5 +239,49 @@ func TestATimelineRootCarriesItsThreeMostRecentRepliers(t *testing.T) {
 		if got.Repliers[i].Name == "" {
 			t.Errorf("replier %d has no name", i)
 		}
+	}
+}
+
+// Two threads whose last replies landed at the same instant are both listed
+// across a page break: the page carries the last root's id as well as its
+// time, so a tie is not skipped.
+func TestTheThreadsListDoesNotSkipAThreadThatTiesAtAPageBreak(t *testing.T) {
+	svc, pool := newService(t)
+	ctx := context.Background()
+	org := testsupport.SeedOrg(t, pool)
+	ch := testsupport.SeedChannel(t, pool, org, "platform", org.OwnerID)
+
+	for i := 0; i < 3; i++ {
+		root, _ := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "root", nil, nil, false)
+		if _, err := svc.SendMessage(ctx, org.ID, ch, org.OwnerID, "reply", &root.ID, nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE messages SET created_at = '2026-12-13T10:00:00Z'
+		WHERE channel_id = $1 AND reply_to IS NOT NULL`, ch); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[uuid.UUID]bool{}
+	var cursor *ThreadsCursor
+	for i := 0; i < 5; i++ {
+		page, err := svc.ListThreads(ctx, org.ID, ch, org.OwnerID, cursor, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, th := range page {
+			if seen[th.Root.ID] {
+				t.Fatalf("thread %v listed twice", th.Root.ID)
+			}
+			seen[th.Root.ID] = true
+		}
+		last := page[len(page)-1]
+		cursor = &ThreadsCursor{At: last.LastReplyAt, RootID: last.Root.ID}
+	}
+	if len(seen) != 3 {
+		t.Errorf("want all 3 tied threads across the pages, got %d", len(seen))
 	}
 }

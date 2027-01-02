@@ -32,19 +32,38 @@ const (
 	maxThreadParticipants = 5
 )
 
+// ThreadsCursor is where a page of the threads list ended: the last thread's
+// lastReplyAt and its root's id. The id breaks a tie, so two threads whose
+// last replies landed at the same instant are not skipped at a page break.
+type ThreadsCursor struct {
+	At time.Time
+	// RootID may be nil, for a cursor of the time alone: threads strictly
+	// older than At.
+	RootID uuid.UUID
+}
+
 // ListThreads lists a conversation's threads, the one that moved last first,
-// for userID. before pages: only threads whose last reply is older are
+// for userID. before pages: only threads after it in that order are
 // returned.
 //
 // Org-scoped: a conversation in another organization lists nothing. Whether
 // the reader may read the conversation is the caller's to check, as for
 // GetThread.
-func (s *Service) ListThreads(ctx context.Context, orgID, channelID, userID uuid.UUID, before *time.Time, limit int) ([]ThreadSummary, error) {
+func (s *Service) ListThreads(ctx context.Context, orgID, channelID, userID uuid.UUID, before *ThreadsCursor, limit int) ([]ThreadSummary, error) {
 	if limit <= 0 {
 		limit = defaultThreadsPage
 	}
 	if limit > maxThreadsPage {
 		limit = maxThreadsPage
+	}
+
+	var beforeAt *time.Time
+	var beforeID *uuid.UUID
+	if before != nil {
+		beforeAt = &before.At
+		if before.RootID != uuid.Nil {
+			beforeID = &before.RootID
+		}
 	}
 
 	// A deleted reply is counted, as it is on the thread link: it keeps its
@@ -57,8 +76,11 @@ func (s *Service) ListThreads(ctx context.Context, orgID, channelID, userID uuid
 			  AND EXISTS (SELECT 1 FROM channels c
 			              WHERE c.id = $2 AND c.org_id = $1 AND c.deleted_at IS NULL)
 			GROUP BY r.reply_to
-			HAVING $4::timestamptz IS NULL OR MAX(r.created_at) < $4::timestamptz
-			ORDER BY MAX(r.created_at) DESC, r.reply_to
+			-- Without an id the cursor is the time alone: the row comparison
+			-- is NULL on a tie, so only strictly older threads come back.
+			HAVING $4::timestamptz IS NULL
+			    OR (MAX(r.created_at), r.reply_to) < ($4::timestamptz, $6::uuid)
+			ORDER BY MAX(r.created_at) DESC, r.reply_to DESC
 			LIMIT $5
 		)
 		SELECT t.root_id, t.n, t.last_at,
@@ -71,8 +93,8 @@ func (s *Service) ListThreads(ctx context.Context, orgID, channelID, userID uuid
 		                  COALESCE((SELECT MAX(mine.created_at) FROM messages mine
 		                            WHERE mine.reply_to = t.root_id AND mine.user_id = $3), 'epoch'::timestamptz)))
 		FROM t
-		ORDER BY t.last_at DESC, t.root_id
-	`, orgID, channelID, userID, before, limit)
+		ORDER BY t.last_at DESC, t.root_id DESC
+	`, orgID, channelID, userID, beforeAt, limit, beforeID)
 	if err != nil {
 		return nil, fmt.Errorf("list threads: %w", err)
 	}

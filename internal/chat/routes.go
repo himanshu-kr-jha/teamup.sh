@@ -829,7 +829,8 @@ func (h *Handler) MarkRead(c *gin.Context) {
 
 // ListThreads lists a conversation's threads for the Threads panel, the one
 // that moved last first. Gated exactly as reading the conversation is.
-// ?before= (a time, the last thread's lastReplyAt) reads the next page;
+// ?before= (a time, the last thread's lastReplyAt) and ?beforeId= (its root's
+// id, which breaks a tie) read the next page;
 // ?limit= is at most 100.
 func (h *Handler) ListThreads(c *gin.Context) {
 	cl, ok := callerFrom(c)
@@ -843,14 +844,22 @@ func (h *Handler) ListThreads(c *gin.Context) {
 	if !h.requireMembership(c, cl, channelID, false) {
 		return
 	}
-	var before *time.Time
+	var before *ThreadsCursor
 	if b := c.Query("before"); b != "" {
 		parsed, err := time.Parse(time.RFC3339Nano, b)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "before must be a time such as 2026-12-13T10:00:00Z"})
 			return
 		}
-		before = &parsed
+		before = &ThreadsCursor{At: parsed}
+		if id := c.Query("beforeId"); id != "" {
+			parsed, err := uuid.Parse(id)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "beforeId must be the last thread's root id"})
+				return
+			}
+			before.RootID = parsed
+		}
 	}
 	limit := 0
 	if l := c.Query("limit"); l != "" {
