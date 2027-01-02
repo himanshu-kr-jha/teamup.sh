@@ -9,7 +9,8 @@ import type { StandupPerson, StandupUpdate } from '@/shared/api/client';
  * card, as plain functions, and the live refresh when somebody posts.
  */
 
-export const standupDayKey = (meetingId: string, date?: string) => ['standup-day', meetingId, date ?? 'current'] as const;
+export const standupDayKey = (meetingId: string, date?: string) =>
+  ['standup-day', meetingId, date ?? 'current'] as const;
 export const callStandupsKey = (callId: string) => ['call-standups', callId] as const;
 
 /** Says who posted out of how many, leaving out whoever is away. */
@@ -75,10 +76,8 @@ export function useStandupLive(meetingId: string | undefined, callId?: string) {
           queryKey: ['standup-day', meetingId],
         });
       }
-      if (callId)
-        void queryClient.invalidateQueries({
-          queryKey: callStandupsKey(callId),
-        });
+      // Every card in the call listens, so a read already under way is shared, not restarted.
+      if (callId) void queryClient.invalidateQueries({ queryKey: callStandupsKey(callId) }, { cancelRefetch: false });
     });
   }, [on, queryClient, meetingId, callId]);
 }

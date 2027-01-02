@@ -281,7 +281,7 @@ export function PeoplePanel({ chatUnread, onChat }: { chatUnread: number; onChat
             <Fragment key={p.identity}>
               <PersonRow participant={p} hostId={panel.hostId} />
               {/* What they posted for today's stand-up, if this call is one (Idea 14). */}
-              <StandupUpdateCard callId={panel.callId} userId={personOf(p.identity)} />
+              <StandupUpdateCard callId={panel.callId} identity={p.identity} identities={participants.map((x) => x.identity)} />
             </Fragment>
           ))}
         </ul>
