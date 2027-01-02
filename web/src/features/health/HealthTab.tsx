@@ -24,10 +24,10 @@ function Stat({ label, value, hint, tone, testId }: { label: string; value: Reac
     <Card data-testid={testId}>
       <CardContent className="p-4">
         <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-2 flex items-baseline gap-2">
+        <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
           <span className="text-2xl font-bold tabular-nums">{value}</span>
           {hint && (
-            <span className={cn('text-sm font-semibold', tone === 'warn' ? 'text-warning-subtle-foreground' : 'text-success')}>{hint}</span>
+            <span className={cn('whitespace-nowrap text-sm font-semibold', tone === 'warn' ? 'text-warning-subtle-foreground' : 'text-success')}>{hint}</span>
           )}
         </p>
       </CardContent>
@@ -84,7 +84,7 @@ function ByProject({ report }: { report: HealthReport }) {
   return (
     <ul className="space-y-2.5" aria-label="Late tasks by project">
       {projects.map((p) => (
-        <li key={p.id ?? 'none'} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm">
+        <li key={p.id ?? 'none'} className="grid grid-cols-[minmax(0,7rem)_1fr] items-center gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[minmax(0,8rem)_1fr_auto]">
           <Link to={p.link} className="truncate hover:text-primary" title={p.name}>
             {p.name}
           </Link>
@@ -92,7 +92,7 @@ function ByProject({ report }: { report: HealthReport }) {
             <div className="h-full bg-warning" style={{ width: `${(100 * p.overdue) / top}%` }} />
             <div className="h-full bg-primary/60" style={{ width: `${(100 * p.stale) / top}%` }} />
           </div>
-          <span className="tabular-nums text-muted-foreground">
+          <span className="col-start-2 tabular-nums text-muted-foreground sm:col-start-auto">
             {p.overdue} overdue · {p.stale} stale
           </span>
         </li>
@@ -144,14 +144,14 @@ function Standups({ report }: { report: HealthReport }) {
   return (
     <ul className="space-y-2.5" aria-label="Stand-up attendance">
       {report.standups.map((s) => (
-        <li key={s.id} className="grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-3 text-sm">
+        <li key={s.id} className="grid grid-cols-[minmax(0,7rem)_1fr] items-center gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[minmax(0,8rem)_1fr_auto]">
           <Link to={s.link} className="truncate hover:text-primary" title={s.name}>
             {s.name}
           </Link>
           <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
             <div className={cn('h-full rounded-full', (s.rate ?? 100) < 80 ? 'bg-warning' : 'bg-success')} style={{ width: `${s.rate ?? 0}%` }} />
           </div>
-          <span className={cn('tabular-nums', (s.rate ?? 100) < 80 ? 'font-semibold text-warning-subtle-foreground' : 'text-muted-foreground')}>
+          <span className={cn('col-start-2 tabular-nums sm:col-start-auto', (s.rate ?? 100) < 80 ? 'font-semibold text-warning-subtle-foreground' : 'text-muted-foreground')}>
             {s.rate == null ? 'nobody expected' : `${s.rate}% attended`}
           </span>
         </li>
