@@ -59,7 +59,7 @@ export const DEVICE_MENU_CLASS =
  * a menu, sheet or dialog is drawn outside the call, in a portal, so it has to
  * say so itself or it comes up in the app's light theme over the dark call.
  */
-export const CALL_SURFACE = 'dark call-surface';
+export const CALL_SURFACE = 'dark call-surface text-foreground';
 
 /** The soft colours a face without a picture is drawn in (the boards' tiles). */
 const TINTS = 8; // --call-tint-0 to -7 (globals.css)
