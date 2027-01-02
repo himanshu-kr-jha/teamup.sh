@@ -378,6 +378,9 @@ type Quote struct {
 	Left *float64 `json:"left"`
 	// OverBy is how far it goes beyond what is left, 0 when it fits.
 	OverBy float64 `json:"overBy"`
+	// Allowance is the type's days a year for this person, nil for no limit:
+	// the "of 12" in "9 of 12 left after this".
+	Allowance *float64 `json:"allowance,omitempty"`
 }
 
 type ledgerRecord struct {
@@ -494,6 +497,8 @@ func (l *ledger) quote(start string, end *string, part string, except *uuid.UUID
 	if l.rate == nil {
 		return q
 	}
+	rate := *l.rate
+	q.Allowance = &rate
 	last := l.rules.lastDay(start, end)
 	first, _ := time.Parse(dateLayout, start)
 	stop, _ := time.Parse(dateLayout, last)

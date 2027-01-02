@@ -186,6 +186,55 @@ type Request struct {
 	// is counted; OverBy how far beyond the allowance it goes.
 	Left   *float64 `json:"left"`
 	OverBy float64  `json:"overBy"`
+	// Allowance is the type's days a year, nil for no limit.
+	Allowance *float64 `json:"allowance,omitempty"`
+	// Overlaps is other leave, asked for or approved, on any of the same days,
+	// of people whose leave the reader may see. Only on requests still waiting.
+	Overlaps []Overlap `json:"overlaps,omitempty"`
+}
+
+// Overlap is somebody else's leave on the same days as a request.
+type Overlap struct {
+	ID       uuid.UUID `json:"id"`
+	UserID   uuid.UUID `json:"userId"`
+	UserName string    `json:"userName"`
+	StartsOn string    `json:"startsOn"`
+	EndsOn   *string   `json:"endsOn"`
+	Part     string    `json:"part"`
+	TypeName string    `json:"typeName"`
+	Status   string    `json:"status"`
+}
+
+// openEndedOverlap is how far ahead leave with no return date yet is checked
+// for others away at the same time.
+const openEndedOverlap = "30 days"
+
+// overlaps is, for each request, the leave of others among visible on any of
+// its days.
+func (s *Service) overlaps(ctx context.Context, orgID uuid.UUID, visible []uuid.UUID, r Request) ([]Overlap, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT l.id, l.user_id, u.name, l.starts_on::text, l.ends_on::text, l.part, COALESCE(lt.name, ''), l.status
+		FROM leave_periods l
+		JOIN users u ON u.id = l.user_id
+		LEFT JOIN leave_types lt ON lt.id = l.type_id
+		WHERE l.org_id = $1 AND l.user_id = ANY($2) AND l.user_id <> $3
+		  AND l.removed_at IS NULL AND l.status IN ('pending', 'approved')
+		  AND l.starts_on <= COALESCE($5::date, $4::date + interval '`+openEndedOverlap+`')
+		  AND COALESCE(l.ends_on, 'infinity'::date) >= $4::date
+		ORDER BY l.starts_on, u.name LIMIT 20`, orgID, visible, r.UserID, r.StartsOn, r.EndsOn)
+	if err != nil {
+		return nil, fmt.Errorf("overlapping leave: %w", err)
+	}
+	defer rows.Close()
+	var out []Overlap
+	for rows.Next() {
+		var o Overlap
+		if err := rows.Scan(&o.ID, &o.UserID, &o.UserName, &o.StartsOn, &o.EndsOn, &o.Part, &o.TypeName, &o.Status); err != nil {
+			return nil, fmt.Errorf("overlapping leave: %w", err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
 }
 
 // Requests is what a may decide: everything waiting, oldest first, and the
@@ -230,11 +279,24 @@ func (s *Service) Requests(ctx context.Context, orgID uuid.UUID, a Actor) (pendi
 	if err != nil {
 		return nil, nil, err
 	}
+	var visible []uuid.UUID
+	if len(waiting) > 0 {
+		people, err := s.People(ctx, orgID, a)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, p := range people {
+			visible = append(visible, p.ID)
+		}
+	}
 	for i, l := range all {
 		days := quotes[i].Days
-		r := Request{Leave: l, Left: quotes[i].Left, OverBy: quotes[i].OverBy}
+		r := Request{Leave: l, Left: quotes[i].Left, OverBy: quotes[i].OverBy, Allowance: quotes[i].Allowance}
 		r.Days = &days
 		if i < len(waiting) {
+			if r.Overlaps, err = s.overlaps(ctx, orgID, visible, r); err != nil {
+				return nil, nil, err
+			}
 			pending = append(pending, r)
 		} else {
 			recent = append(recent, r)
@@ -273,6 +335,16 @@ func (s *Service) decidable(ctx context.Context, orgID uuid.UUID, a Actor) ([]uu
 }
 
 // ── telling people ────────────────────────────────────────────────────────
+
+// leaveFacts is what Activity prints under a leave item ("Jan 5 - Jan 7 ·
+// Casual leave"), so the row says it without opening the request.
+func leaveFacts(l *Leave) map[string]any {
+	facts := map[string]any{"startsOn": l.StartsOn, "part": l.Part, "typeName": l.TypeName}
+	if l.EndsOn != nil {
+		facts["endsOn"] = *l.EndsOn
+	}
+	return facts
+}
 
 func (s *Service) nameOf(ctx context.Context, id uuid.UUID) string {
 	var name string
@@ -315,6 +387,9 @@ func (s *Service) tellApprovers(ctx context.Context, orgID, id uuid.UUID, why st
 		body += ". Over the allowance by " + DaysText(quotes[0].OverBy)
 	}
 	data := map[string]any{"leaveId": l.ID.String(), "userId": l.UserID.String()}
+	for k, v := range leaveFacts(l) {
+		data[k] = v
+	}
 	for _, approver := range to {
 		if err := s.notifier.Notify(ctx, orgID, approver, "leave.asked", title, body, data); err != nil {
 			s.logger.Warn().Err(err).Msg("could not tell an approver about a leave request")
@@ -337,6 +412,9 @@ func (s *Service) tellDecision(ctx context.Context, orgID, actor uuid.UUID, l *L
 		body += ". " + note
 	}
 	data := map[string]any{"leaveId": l.ID.String(), "status": map[bool]string{true: StatusApproved, false: StatusRejected}[approved]}
+	for k, v := range leaveFacts(l) {
+		data[k] = v
+	}
 	if err := s.notifier.Notify(ctx, orgID, l.UserID, "leave.decided", s.nameOf(ctx, actor)+verb, body, data); err != nil {
 		s.logger.Warn().Err(err).Msg("could not tell somebody about the decision on their leave")
 	}
