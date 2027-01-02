@@ -211,6 +211,7 @@ the others), `teamup_ws_fanout_{published,received,dropped}_total`,
 | `internal/calendar` | ~1,400 | Calendars, focus blocks, meetings, availability, reminders |
 | `internal/wizard` | ~1,200 | First-run setup, stored configuration |
 | `internal/notifications` | ~800 | Web Push (VAPID) and the in-app centre |
+| `internal/saved` | ~1,300 | Save for later with reminders into Activity, and the sidebar's pins; private to each person, access re-checked on every read |
 | `internal/presence` | ~600 | Online/away/in-call, availability |
 | `internal/observability` | ~570 | Logging, metrics, health probes |
 | `internal/status` | ~370 | The public status page and its 24-hour history in Redis |
