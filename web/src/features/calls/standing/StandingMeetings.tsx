@@ -114,10 +114,10 @@ export function StandingMeetings() {
           No standing meetings yet. Make one for the morning scrum, for everybody or for your team, and they will have one room to join.
         </p>
       ) : (
-        <div className="grid gap-2 lg:grid-cols-2">
+        <div className="grid gap-2">
           {meetings.map((meeting) => (
             <Card key={meeting.id} className="border-primary/30" data-testid="standing-card">
-              <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center lg:flex-col lg:items-start 2xl:flex-row 2xl:items-center">
+              <CardContent className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center lg:flex-col lg:items-start xl:flex-row xl:items-center">
                 <div className="min-w-0 flex-1">
                   <h3 className="break-anywhere font-semibold">{meeting.name}</h3>
                   <p className="text-sm text-muted-foreground">{describeSchedule(meeting)}</p>

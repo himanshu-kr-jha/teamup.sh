@@ -216,7 +216,9 @@ export function CallsPage() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <StandingMeetings />
+          <div className="border-b border-border p-3">
+            <StandingMeetings />
+          </div>
           {isPending ? (
             <SkeletonRows rows={5} label="Loading calls" />
           ) : error ? (
