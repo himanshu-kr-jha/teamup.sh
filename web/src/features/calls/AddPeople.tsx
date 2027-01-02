@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRemoteParticipants, useRoomContext } from '@livekit/components-react';
 import { PhoneOutgoing, UserPlus } from 'lucide-react';
 import { Button } from '@teamup/ui/button';
+import { CALL_SURFACE } from './controlLook';
 import { FormDialog } from '@/shared/components/FormDialog';
 import { PeoplePicker, addLabel } from '@/shared/components/PeoplePicker';
 import { callsApi, orgApi } from '@/shared/api/client';
@@ -125,6 +126,7 @@ export function AddPeopleDialog({ open, onOpenChange, rings }: { open: boolean; 
 
   return (
     <FormDialog
+      className={CALL_SURFACE}
       open={open}
       onOpenChange={(next) => {
         if (!next) setChosen([]);

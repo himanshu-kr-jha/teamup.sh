@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { CALL_SURFACE } from './controlLook';
 import { FormDialog, KeepOpen } from '@/shared/components/FormDialog';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
@@ -70,6 +71,7 @@ export function RenameCallDialog({
   const problem = callTitleProblem(clean);
   return (
     <FormDialog
+      className={CALL_SURFACE}
       open={open}
       onOpenChange={onOpenChange}
       title="Rename the call"
