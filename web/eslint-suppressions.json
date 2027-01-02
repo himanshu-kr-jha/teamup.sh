@@ -53,11 +53,6 @@
       "count": 1
     }
   },
-  "src/features/calls/CallsPage.tsx": {
-    "teamup/no-raw-colour": {
-      "count": 28
-    }
-  },
   "src/features/calls/Companion.tsx": {
     "teamup/no-raw-button": {
       "count": 1
