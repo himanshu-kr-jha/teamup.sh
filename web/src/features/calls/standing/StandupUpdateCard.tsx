@@ -56,3 +56,31 @@ function useCallStandups(callId: string): StandupUpdate[] {
   });
   return data ?? [];
 }
+
+/**
+ * The updates posted to a stand-up over a range of days, by day and person,
+ * for its attendance. Empty for somebody who may not read them.
+ */
+export function usePostedStandups(meetingId: string, from: string, to: string, enabled = true): Map<string, StandupUpdate> {
+  const { data } = useQuery({
+    queryKey: ['standup-posted', meetingId, from, to],
+    queryFn: () => standupApi.posted(meetingId, from, to),
+    enabled: enabled && !!meetingId && !!from && !!to,
+    staleTime: 30_000,
+    retry: false,
+  });
+  return new Map((data ?? []).map((u) => [`${u.date}:${u.userId}`, u]));
+}
+
+/** What somebody posted that day, under their name in the attendance. */
+export function PostedStandupLine({ update }: { update: StandupUpdate | undefined }) {
+  if (!update) return null;
+  const blocked = !nothingBlocked(update.blocked) ? firstLine(update.blocked) : '';
+  return (
+    <p className="mt-0.5 text-xs text-muted-foreground" data-testid="attendance-standup">
+      <span className="font-medium text-foreground">Update: </span>
+      {[firstLine(update.yesterday), firstLine(update.today)].filter(Boolean).join(' · ')}
+      {blocked && <span className="text-destructive-subtle-foreground"> · Blocked: {blocked}</span>}
+    </p>
+  );
+}
