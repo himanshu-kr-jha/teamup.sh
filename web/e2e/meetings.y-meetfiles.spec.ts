@@ -3,7 +3,7 @@ import { request, type Page } from '@playwright/test';
 import { BASE_URL } from './support/api';
 import { filled } from './support/content';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf, iso, passPrejoin, openCallRow } from './support/meetings';
+import { apiAs, idOf, iso, passPrejoin, openCallRow, openMeetingChat } from './support/meetings';
 
 // Pictures and files in a meeting's chat: the paperclip, a paste or a drop adds
 // them; everybody in the call, a guest included, sees a picture in place and
@@ -242,7 +242,7 @@ test.describe('files in a meeting chat', () => {
 
       const olivia = await as('owner', { width: 375, height: 812, theme });
       await joinAsMember(olivia.page, id, true);
-      await chatButton(olivia.page).click();
+      await openMeetingChat(olivia.page);
       const panel = chat(olivia.page);
       await expect(panel).toBeVisible();
       const typingAt = await bottomOf(olivia.page);

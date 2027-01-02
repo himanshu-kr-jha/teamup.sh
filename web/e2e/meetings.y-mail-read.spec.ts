@@ -282,7 +282,8 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
         await expect(thread(page, subject)).toBeVisible({ timeout: 30_000 });
         await openConversation(page, subject);
 
-        await page.getByRole('button', { name: move.button, exact: true }).click();
+        // The open conversation's own toolbar; the row in the list has its hover actions too.
+        await page.getByTestId('mail-conversation').getByRole('button', { name: move.button, exact: true }).click();
         // Gone from the Inbox, and Undo is offered.
         await expect(thread(page, subject)).toHaveCount(0);
         await expect(undo(page)).toBeVisible();

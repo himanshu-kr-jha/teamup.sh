@@ -16,6 +16,10 @@ export interface LayoutReport {
  * the screen (a drawer slid away) are not drawn and are not counted.
  */
 export async function layoutProblems(page: Page, options: { phone?: boolean } = {}): Promise<LayoutReport> {
+  // Measured at rest: a sheet still sliding up from the bottom is below the screen for that moment.
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined)))
+  );
   return page.evaluate(({ phone }) => {
     const problems: string[] = [];
     const notes: string[] = [];

@@ -250,6 +250,8 @@ export async function openCallRow(page: Page, title: string) {
 export async function createOnCalendar(page: Page, what: 'Create meeting' | 'Block time' | 'Add entry') {
   const main = page.getByRole('main');
   const fab = main.getByRole('button', { name: 'Create', exact: true });
+  // One of the two is there once a dialog that just closed has given the page back.
+  await expect(fab.or(main.getByRole('button', { name: 'Create meeting' })).first()).toBeVisible();
   if (await fab.isVisible()) {
     await fab.click();
     return page.getByRole('menuitem', { name: what }).click();
@@ -269,4 +271,24 @@ export const ownCalendarMark = (page: Page) => page.getByRole('main').getByRole(
 export async function eventMenu(page: Page, action: 'Log' | 'Notes' | 'Cancel meeting' | 'Remove') {
   await page.getByRole('dialog').getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: action }).click();
+}
+
+/**
+ * Opens the call log: a title-bar button on a laptop; on a phone it is under
+ * More, then the call's options (PhoneCall board).
+ */
+export async function openCallLog(page: Page) {
+  const direct = page.getByRole('button', { name: 'Show the call log' });
+  if (await direct.isVisible()) return direct.click();
+  await page.getByRole('button', { name: 'More call controls' }).click();
+  await page.getByTestId('call-more-sheet').getByRole('button', { name: 'More call options' }).click();
+  await page.getByRole('menuitem', { name: 'Show the call log' }).click();
+}
+
+/** Opens the meeting chat: a button in the bar on a laptop, under More on a phone (PhoneCall board). */
+export async function openMeetingChat(page: Page) {
+  const direct = page.getByTestId('meeting-chat-button');
+  if (await direct.first().isVisible()) return direct.first().click();
+  await page.getByRole('button', { name: 'More call controls' }).click();
+  await page.getByTestId('call-more-sheet').getByTestId('meeting-chat-button').click();
 }

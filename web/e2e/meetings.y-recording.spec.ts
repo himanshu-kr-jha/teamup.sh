@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, restoreCallAllowance, sql, openCallRow, callRow } from './support/meetings';
+import { apiAs, createCall, idOf, joinCall, leaveCall, prejoinScreen, restoreCallAllowance, sql, openCallRow, callRow, openCallLog } from './support/meetings';
 import { PEOPLE } from './support/people';
 
 // Call recording, acceptance tests written before the build from
@@ -663,7 +663,7 @@ test.describe('call recording', () => {
     seedRecording(call.id, idOf('mia'), 'failed', 'It was stopped before the recorder had joined the call, so nothing was recorded.');
     const mia = await as('mia', { width: 375, height: 812 });
     await joinCall(mia.page, call.id);
-    await mia.page.getByRole('button', { name: 'Show the call log' }).click();
+    await openCallLog(mia.page);
     const list = mia.page.getByRole('dialog', { name: 'Call log' }).getByTestId('call-recordings');
     const saving = list.getByRole('listitem').filter({ hasText: 'Saving...' });
     const failed = list.getByRole('listitem').filter({ hasText: 'Not saved' });

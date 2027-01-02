@@ -165,7 +165,9 @@ test.describe('what a call is called', () => {
         timeout: 20_000,
       });
       const long = `Quarterly planning with the platform, sales and design teams about the roadmap for next year ${Date.now() % 1000}`.slice(0, 120);
-      await olivia.page.getByRole('button', { name: 'More call options' }).click();
+      // On a phone the options are under More (PhoneCall board).
+      await olivia.page.getByRole('button', { name: 'More call controls' }).click();
+      await olivia.page.getByTestId('call-more-sheet').getByRole('button', { name: 'More call options' }).click();
       await olivia.page.getByRole('menuitem', { name: 'Rename the call' }).click();
       const dialog = olivia.page.getByRole('dialog', { name: 'Rename the call' });
       await dialog.getByLabel('Name').fill(long);

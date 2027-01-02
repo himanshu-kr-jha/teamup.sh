@@ -3,7 +3,8 @@ import { apiAs, at, ensureMember, idOf } from './support/meetings';
 import { PASSWORD } from './support/people';
 
 // Screenshots of Meetings for comparing with the design boards (rv2). Not a check.
-const DIR = process.env.RV2_SHOTS ?? '/private/tmp/claude-501/s/658983616863/scratchpad/rv2/shots/meetings';
+const DIR = process.env.RV2_SHOTS ?? '';
+test.skip(!DIR, 'screenshots only on request: RV2_SHOTS=<folder>');
 const MIA = { key: 'rv2mia', name: 'Mia Kapoor', email: 'rv2mia@e2e.test', password: PASSWORD };
 const VIEWS = [
   { tag: '1280-light', theme: 'light' as const, width: 1280, height: 800 },

@@ -64,7 +64,9 @@ test.describe('adding people to a call already going', () => {
     await expect(caller.page.getByText(ringingAlice)).toHaveCount(0);
 
     // B adds D, who turns it down: everybody in the call is told, and the call goes on.
-    await sam.page.getByRole('button', { name: 'Add people' }).click();
+    // On a phone Add people is in the People panel, from People in the title bar (PhoneCall board).
+    await sam.page.getByRole('button', { name: /^People, / }).click();
+    await sam.page.getByRole('button', { name: 'Add people or invite a guest' }).click();
     const samDialog = sam.page.getByRole('dialog', { name: 'Add people' });
     await expect(samDialog.getByRole('list', { name: 'People' }).getByText(PEOPLE.alice.name, { exact: true })).toHaveCount(0);
     await samDialog.getByLabel('Find people').fill('ann');

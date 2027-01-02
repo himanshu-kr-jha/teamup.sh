@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test';
 import { test } from './support/fixtures';
 import { apiAs, idOf, sql } from './support/meetings';
 
-const OUT = process.env.SHOTS_OUT ?? '/private/tmp/claude-501/s/658983616863/scratchpad/rv2/shots/frame/review';
+const OUT = process.env.SHOTS_OUT ?? '';
+test.skip(!OUT, 'screenshots only on request: SHOTS_OUT=<folder>');
 const WIDTHS = [360, 768, 1280];
 const HEIGHT: Record<number, number> = { 360: 780, 768: 1024, 1280: 860 };
 const q = (text: string) => `'${text.replace(/'/g, "''")}'`;

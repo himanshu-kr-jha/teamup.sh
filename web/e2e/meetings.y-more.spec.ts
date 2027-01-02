@@ -322,9 +322,11 @@ test.describe('calendar views', () => {
     // Next and back move by a month.
     const heading = olivia.page.getByRole('heading', { level: 2 });
     const thisMonth = await heading.textContent();
-    await olivia.page.getByRole('button', { name: 'Next month' }).click();
+    // The toolbar's, not the small month in the left column (Calendar board).
+    const notSide = ':not(aside[aria-label="Calendar options"] *)';
+    await olivia.page.locator(`button[aria-label="Next month"]${notSide}`).click();
     await expect(heading).not.toHaveText(thisMonth!);
-    await olivia.page.getByRole('button', { name: 'Previous month' }).click();
+    await olivia.page.locator(`button[aria-label="Previous month"]${notSide}`).click();
     await expect(heading).toHaveText(thisMonth!);
 
     // An item opens its details; the day opens in the day view.

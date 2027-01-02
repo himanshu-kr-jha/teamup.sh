@@ -271,11 +271,12 @@ test.describe('3. tile layout', () => {
     expect(seen[3].columns).toBeLessThanOrEqual(3);
     expect(seen[9]).toEqual({ columns: 3, rows: 3 });
 
-    // The same nine on a phone: nothing scrolls sideways, and all nine are still tiles.
+    // The same nine on a phone: nothing scrolls sideways; six others a page, as PhoneCallGrid
+    // draws it, and you small in the corner over them.
     await olivia.page.setViewportSize({ width: 375, height: 812 });
     await olivia.page.waitForTimeout(800);
     const tiles = await tileRects(olivia.page);
-    expect(tiles).toHaveLength(9);
+    expect(tiles).toHaveLength(7);
     const scrollW = await olivia.page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollW, 'no sideways scroll on a phone').toBeLessThanOrEqual(375);
     for (const t of tiles) expect(t.x + t.w).toBeLessThanOrEqual(376);
@@ -1152,7 +1153,8 @@ test.describe('10. defects found by this suite, kept fixed', () => {
     const state = await olivia.page.evaluate(() => ({ toast: !!Array.from(document.querySelectorAll('li, div')).find((e) => e.textContent === 'Pat Platform joined the call') }));
     expect(state.toast, 'the toast is still showing when the prompt appears').toBe(true);
     expect(await reachable(admit), 'Admit is not covered by the join toast').toBe(true);
-    for (const name of ['Leave the call', 'Minimise the call', 'Show the call log', 'Turn your microphone on', 'Turn your camera on']) {
+    // On a phone the call log is under More (PhoneCall board).
+    for (const name of ['Leave the call', 'Minimise the call', 'More call controls', 'Turn your microphone on', 'Turn your camera on']) {
       expect(await reachable(olivia.page.getByRole('button', { name })), `${name} is not covered by the join toast`).toBe(true);
     }
     await api.dispose();

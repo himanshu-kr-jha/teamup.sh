@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { PEOPLE } from './support/people';
 import { layoutProblems } from './support/layout';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog, createOnCalendar } from './support/meetings';
+import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog, createOnCalendar, openCallLog } from './support/meetings';
 
 /**
  * Every screen this feature added, in each role, at a computer and a phone width,
@@ -227,7 +227,7 @@ for (const viewport of VIEWPORTS) {
       await expect(owner.page.getByText(`${PEOPLE.pat.name} is presenting`)).toBeVisible();
       await shoot(owner, 'admin', 'call-screen-share');
       await shoot(pat, 'member', 'call-sharing');
-      await owner.page.getByRole('button', { name: 'Show the call log' }).click();
+      await openCallLog(owner.page);
       await expect(owner.page.getByRole('dialog')).toBeVisible();
       await expect(owner.page.getByRole('dialog').getByText(`${PEOPLE.sam.name} asked to join`)).toBeVisible();
       await shoot(owner, 'admin', 'call-log');

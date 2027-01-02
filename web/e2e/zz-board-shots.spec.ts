@@ -190,10 +190,13 @@ for (const vp of VIEWPORTS) {
       await shot(page, `chips-${suffix}`, phone);
       await page.goto('/tasks?view=all');
       await page.waitForTimeout(400);
-      await page.getByTestId('board-display').click();
-      await shot(page, `display-menu-${suffix}`, phone);
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog', { name: 'Display options' })).toHaveCount(0);
+      // A phone opens Display from the Filter menu (PhoneTasks board), so only a laptop has the button.
+      if (!phone) {
+        await page.getByTestId('board-display').click();
+        await shot(page, `display-menu-${suffix}`, phone);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'Display options' })).toHaveCount(0);
+      }
       if (!phone) {
         const layout = page.getByRole('radiogroup', { name: 'Layout' });
         await layout.getByRole('radio', { name: 'list' }).click();

@@ -159,7 +159,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       await expect(r.page.getByTestId('drive-origin')).toHaveText(`From ${asha.name}`);
       await expect(row(r.page, 'brief.txt')).toBeVisible();
       await expect(row(r.page, 'Reports')).toBeVisible();
-      await expect(row(r.page, 'brief.txt')).toContainText(ravi.name);
+      await expect(row(r.page, 'brief.txt')).toContainText('You'); // Ravi owns it now, and the owner column says You for what is yours.
       await shot(r.page, 'handed-over-desktop-dark');
 
       // Mo, her manager, has nothing of hers; Ravi now counts her 3 KB.
@@ -285,7 +285,7 @@ test.describe('Drive stage 7: Leaver hand-over', () => {
       await row(m.page, 'Reports').getByRole('link', { name: 'Reports', exact: true }).click();
       await expect(m.page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
       await expect(m.page.getByTestId('drive-origin')).toHaveText(`From ${asha.name}`);
-      await expect(row(m.page, 'notes.txt')).toContainText(mo.name);
+      await expect(row(m.page, 'notes.txt')).toContainText('You'); // Mo owns it now: You, as the Drive board writes it.
 
       // On a phone in the dark, the folder page fits, with where it came from.
       const phone = await as(mo.person, { phone: 'android', theme: 'dark', ...PHONE });
