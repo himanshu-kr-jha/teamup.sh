@@ -176,7 +176,7 @@ test.describe.serial('one feed, several destinations', () => {
 
     const page = (await as('alice')).page;
     await page.goto(`/chat/${ids.ops}`);
-    await page.getByRole('button', { name: 'Channel settings' }).click();
+    await page.getByRole('button', { name: 'Channel details' }).click();
     const settings = page.getByRole('dialog');
     await settings.getByRole('tab', { name: 'Feeds' }).click();
     const row = settings.getByTestId('feed-row').filter({ hasText: FEED });
@@ -231,7 +231,7 @@ test.describe.serial('one feed, several destinations', () => {
 
       // In #oncall's settings, the feed shows where else it posts, and #oncall is marked.
       await page.goto(`/chat/${ids.oncall}`);
-      await page.getByRole('button', { name: 'Channel settings' }).click();
+      await page.getByRole('button', { name: 'Channel details' }).click();
       const settings = page.getByRole('dialog');
       await settings.getByRole('tab', { name: 'Feeds' }).click();
       const there = settings.getByTestId('feed-row').filter({ hasText: FEED });
@@ -241,7 +241,7 @@ test.describe.serial('one feed, several destinations', () => {
       // Alice, in #ops: the feed with only her own place to change.
       const a = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
       await a.page.goto(`/chat/${ids.ops}`);
-      await a.page.getByRole('button', { name: 'Channel settings' }).click();
+      await a.page.getByRole('button', { name: 'Channel details' }).click();
       const hers = a.page.getByRole('dialog');
       await hers.getByRole('tab', { name: 'Feeds' }).click();
       await expect(hers.getByTestId('feed-row').filter({ hasText: FEED }).getByTestId('feed-destination')).toHaveCount(5);

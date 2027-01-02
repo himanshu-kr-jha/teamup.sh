@@ -483,7 +483,7 @@ test.describe('the new call features together', () => {
 
     await test.step('3. Olivia calls Alice; both straight in, no screen before it', async () => {
       await olivia.page.goto(`/chat/${dm.id}`);
-      await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+      await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
       await expect(leaveButton(olivia.page)).toBeVisible({ timeout: 30_000 });
       await expect(prejoinScreen(olivia.page)).toHaveCount(0);
       await expect(ring(alice.page)).toBeVisible({ timeout: 20_000 });
@@ -566,7 +566,7 @@ test.describe('the new call features together', () => {
       await pat.page.goto('/tasks');
       const olivia = await as('owner');
       await olivia.page.goto(`/chat/${dm.id}`);
-      await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+      await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
       await expect(leaveButton(olivia.page)).toBeVisible({ timeout: 30_000 });
       await expect(ring(pat.page)).toBeVisible({ timeout: 20_000 });
       // Nobody answers: the ring runs out after 45 seconds.

@@ -71,7 +71,7 @@ test.describe('channel names like team-design', () => {
     const olivia = await as('owner');
     const page = olivia.page;
     await page.goto(`/chat/${made.id}`);
-    await page.getByRole('button', { name: 'Channel settings' }).click();
+    await page.getByRole('button', { name: 'Channel details' }).click();
     const settings = page.getByRole('dialog');
     await expect(settings.getByRole('heading', { name: before })).toBeVisible();
     await settings.getByRole('button', { name: 'Rename the channel' }).click();
@@ -122,7 +122,7 @@ test.describe('channel names like team-design', () => {
       await api.dispose();
       const room = (channels.channels ?? channels).find((c: any) => c.name === 'e2e-room');
       await page.goto(`/chat/${room.id}`);
-      await page.getByRole('button', { name: 'Channel settings' }).click();
+      await page.getByRole('button', { name: 'Channel details' }).click();
       const settings = page.getByRole('dialog');
       const pencil = settings.getByRole('button', { name: 'Rename the channel' });
       await expect(pencil).toBeVisible();

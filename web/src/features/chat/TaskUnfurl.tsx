@@ -1,0 +1,63 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { TaskStatusIcon } from '@teamup/ui/status-icon';
+import { tasksApi } from '@/shared/api/client';
+import { cn } from '@/shared/utils/cn';
+import { useTaskKeyPrefixes } from './MentionUI';
+import { taskCardLine, unfurlKeys } from './taskCards';
+
+interface UnfurledTask {
+  id: string;
+  key?: string;
+  title: string;
+  status: string;
+  assigneeName?: string;
+  dueDate?: string | null;
+}
+
+/**
+ * The tasks a message names, each as a small card under it: its status as a
+ * shape, its key and title, and who holds it and when it is due. A key that
+ * names no task you can see shows no card; the key in the text stays a link.
+ */
+export function TaskUnfurls({ content, className }: { content: string; className?: string }) {
+  const prefixes = useTaskKeyPrefixes();
+  const keys = unfurlKeys(content, prefixes);
+  if (keys.length === 0) return null;
+  return (
+    <div className={cn('flex flex-col items-start gap-1.5', className)} data-testid="task-unfurls">
+      {keys.map((key) => (
+        <TaskCard key={key} taskKey={key} />
+      ))}
+    </div>
+  );
+}
+
+function TaskCard({ taskKey }: { taskKey: string }) {
+  const { data } = useQuery({
+    queryKey: ['task', taskKey],
+    queryFn: () => tasksApi.get(taskKey),
+    select: (r) => r.data as UnfurledTask,
+    retry: false,
+    staleTime: 60_000,
+  });
+  if (!data?.title) return null;
+  return (
+    <Link
+      to={`/tasks/${data.key ?? taskKey}`}
+      data-testid="task-card"
+      className={cn(
+        'inline-flex max-w-full items-center gap-2.5 rounded-[10px] border border-border bg-card px-3 py-2 text-card-foreground no-underline',
+        'transition-colors duration-fast hover:border-input hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+      )}
+    >
+      <TaskStatusIcon status={data.status} decorative className="size-[1.125rem]" />
+      <span className="min-w-0">
+        <span className="block truncate text-small">
+          <span className="font-semibold">{data.key ?? taskKey}</span> {data.title}
+        </span>
+        <span className="block truncate text-caption text-muted-foreground">{taskCardLine(data)}</span>
+      </span>
+    </Link>
+  );
+}

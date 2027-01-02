@@ -22,7 +22,7 @@ test.describe('adding people to a call already going', () => {
 
     // A calls B, and both are in. A call, so it stays a call when somebody is added.
     await caller.page.goto(`/chat/${toSam.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(sam.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
     await sam.page.getByRole('button', { name: 'Answer' }).click();
     await expect(caller.page.getByText(/In a call · 2/)).toBeVisible({ timeout: 30_000 });

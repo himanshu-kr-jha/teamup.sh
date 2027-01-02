@@ -75,7 +75,7 @@ async function row(over: Props = {}) {
 }
 
 const rowOf = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-message-id]')!;
-const toolbar = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="toolbar"][aria-label="Message tools"]');
+const toolbar = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="toolbar"][aria-label="Message actions"]');
 const names = (el: Element | null) =>
   Array.from(el?.querySelectorAll('button') ?? []).map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
 
@@ -104,7 +104,7 @@ describe('a message in a channel', () => {
 
   it('keeps its tools in one toolbar: react, reply in thread, forward, then more', async () => {
     const { host } = await row({ layout: 'channel' });
-    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'Message actions']);
+    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'More actions']);
   });
 
   it('is one stop for Tab, and the arrow keys walk its tools', async () => {
@@ -191,17 +191,17 @@ describe('a direct message', () => {
 
   it('has the same toolbar as a channel message', async () => {
     const { host } = await row({ layout: 'bubble' });
-    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'Message actions']);
+    expect(names(toolbar(host))).toEqual(['Add a reaction', 'Reply in thread', 'Forward', 'More actions']);
   });
 });
 
 describe('on a phone', () => {
   beforeEach(() => phone(true));
 
-  it('Message actions opens a sheet from the bottom with the same actions as the menu', async () => {
+  it('More actions opens a sheet from the bottom with the same actions as the menu', async () => {
     const selection = { active: false, selected: false, start: vi.fn(), toggle: vi.fn() };
     const { host } = await row({ layout: 'channel', selection });
-    await click(host.querySelector('button[aria-label="Message actions"]'));
+    await click(host.querySelector('button[aria-label="More actions"]'));
     const sheet = document.querySelector('[role="dialog"]')!;
     expect(sheet).not.toBeNull();
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -213,7 +213,7 @@ describe('on a phone', () => {
 
   it('choosing an action in the sheet does it and closes the sheet', async () => {
     const { host, props } = await row({ layout: 'channel' });
-    await click(host.querySelector('button[aria-label="Message actions"]'));
+    await click(host.querySelector('button[aria-label="More actions"]'));
     await click(byText('[role="dialog"] button', 'Reply in thread'));
     expect(props.onOpenThread).toHaveBeenCalled();
     await settle();
@@ -222,14 +222,14 @@ describe('on a phone', () => {
 
   it('the sheet offers the quick reactions', async () => {
     const { host, props } = await row({ layout: 'channel' });
-    await click(host.querySelector('button[aria-label="Message actions"]'));
+    await click(host.querySelector('button[aria-label="More actions"]'));
     await click(document.querySelector('[role="dialog"] button[aria-label="React with 👍"]'));
     expect(props.onToggleReaction).toHaveBeenCalledWith('m1', '👍', {});
   });
 
   it('your own message offers Edit and Delete for everyone while it can still change', async () => {
     const { host } = await row({ layout: 'bubble', isOwn: true, message: message({ userId: 'u1' }) });
-    await click(host.querySelector('button[aria-label="Message actions"]'));
+    await click(host.querySelector('button[aria-label="More actions"]'));
     const labels = Array.from(document.querySelectorAll('[role="dialog"] button')).map((b) => b.textContent?.trim());
     expect(labels).toContain('Edit');
     expect(labels).toContain('Delete for everyone');
@@ -241,28 +241,63 @@ describe('on a phone', () => {
     document.head.appendChild(style);
     try {
       const { host } = await row({ layout: 'channel' });
-      const actions = host.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]')!;
+      const actions = host.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
       expect(actions.tabIndex).toBe(0);
     } finally {
       style.remove();
     }
   });
 
-  it('keeps the actions button in sight, as a phone cannot hover', async () => {
+  it('opens the sheet on a press and hold, as the board asks, and keeps its button only for the keyboard', async () => {
     const { host } = await row({ layout: 'channel' });
-    // The toolbar stays in sight with only its last tool, which holds all the others.
     const bar = toolbar(host)!;
-    expect(bar.className).toContain('coarse:opacity-100');
     const tools = Array.from(bar.querySelectorAll('button'));
     expect(tools.slice(0, -1).every((t) => t.className.includes('coarse:hidden'))).toBe(true);
-    expect(tools[tools.length - 1].className).not.toContain('coarse:hidden');
+    // Out of sight on a touch screen until the keyboard reaches it.
+    const more = tools[tools.length - 1];
+    expect(more.className).toContain('coarse:opacity-0');
+    expect(more.className).toContain('coarse:focus-visible:opacity-100');
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        rowOf(host).parentElement!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+        vi.advanceTimersByTime(600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+});
+
+describe('the way into a thread', () => {
+  it("says the last reply's time of day when it came today", async () => {
+    const lastReplyAt = new Date();
+    lastReplyAt.setHours(10, 41, 0, 0);
+    const { host } = await row({ layout: 'channel', message: message({ replyCount: 4, lastReplyAt: lastReplyAt.toISOString() }) });
+    const link = byText('button', '4 replies', host)!;
+    const clock = lastReplyAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    expect(link.textContent).toContain(`Last reply ${clock}`);
+  });
+});
+
+describe('a conversation between two people', () => {
+  it('does not name the other person over each of their turns: the header already does', async () => {
+    const { host } = await row({ layout: 'bubble', oneToOne: true });
+    expect(host.querySelector('[data-testid="message-author"]')).toBeNull();
+  });
+
+  it('a group of several still names who said what', async () => {
+    const { host } = await row({ layout: 'bubble' });
+    expect(host.querySelector('[data-testid="message-author"]')?.textContent).toContain('Mia Kapoor');
   });
 });
 
 describe('the menu on a laptop', () => {
   it('says it is a menu and whether it is open, and keeps the toolbar in sight while it is', async () => {
     const { host } = await row({ layout: 'channel' });
-    const trigger = host.querySelector<HTMLElement>('button[aria-label="Message actions"]')!;
+    const trigger = host.querySelector<HTMLElement>('button[aria-label="More actions"]')!;
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
     await act(async () => {
       trigger.focus();

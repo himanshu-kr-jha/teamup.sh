@@ -60,7 +60,7 @@ async function openThread(page: Page, event: string) {
 /** Opens a channel's settings at its Feeds tab, as one of its admins. */
 async function feedsTab(page: Page, channelId: string) {
   await page.goto(`/chat/${channelId}`);
-  await page.getByRole('button', { name: 'Channel settings' }).click();
+  await page.getByRole('button', { name: 'Channel details' }).click();
   const settings = page.getByRole('dialog');
   await settings.getByRole('tab', { name: 'Feeds' }).click();
   return settings;

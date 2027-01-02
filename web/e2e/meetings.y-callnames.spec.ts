@@ -36,7 +36,7 @@ test.describe('what a call is called', () => {
     await pat.page.goto('/chat');
 
     await olivia.page.goto(`/chat/${room.id}`);
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
 
     // The ring says who is calling, and what Pat calls the call: never Pat's own name.
     const ring = pat.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });
@@ -113,7 +113,7 @@ test.describe('what a call is called', () => {
     await alice.page.goto('/chat');
 
     await olivia.page.goto(`/chat/${channel.id}`);
-    await olivia.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await olivia.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(callName(olivia.page)).toHaveText(`#${name} call`, { timeout: 20_000 });
 
     const ring = alice.page.getByRole('dialog').filter({ hasText: /^Incoming call/ });

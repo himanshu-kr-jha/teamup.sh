@@ -95,7 +95,7 @@ for (const width of WIDTHS) {
         await page.getByPlaceholder(/Message/).click();
         await page.keyboard.press('Shift+Tab');
       }
-      await msg.getByRole('button', { name: 'Message actions' }).click();
+      await msg.getByRole('button', { name: 'More actions' }).click();
       await shot(page, `actions-${sfx}`, phone);
       const select = phone ? page.getByRole('dialog').getByRole('button', { name: 'Select messages' }) : page.getByRole('menuitem', { name: 'Select messages' });
       await select.click();
@@ -119,7 +119,7 @@ for (const width of WIDTHS) {
         await page.locator('[data-message-id]', { hasText: 'Start without me' }).hover();
         await shot(page, `dm-hover-${sfx}`, phone);
       } else {
-        await page.locator('[data-message-id]', { hasText: 'Start without me' }).getByRole('button', { name: 'Message actions' }).click();
+        await page.locator('[data-message-id]', { hasText: 'Start without me' }).getByRole('button', { name: 'More actions' }).click();
         await shot(page, `dm-actions-${sfx}`, phone);
         await page.keyboard.press('Escape');
       }

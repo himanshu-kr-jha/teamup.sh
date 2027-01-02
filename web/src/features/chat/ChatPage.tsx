@@ -2,8 +2,8 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } fr
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
-  Send, Paperclip, FaceSlightlySmiling, Settings, ChevronLeft, MessagesSquare, Megaphone, X, ArrowDown, Phone,
-  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign,
+  Send, Paperclip, FaceSlightlySmiling, Info, ChevronLeft, MessagesSquare, Megaphone, X, ArrowDown,
+  Forward, Mic, Video, Type, HardDrive, Upload, Bot, Plus, AtSign, PanelLeftOpen,
 } from 'lucide-react';
 import { DriveFilePicker } from '@/features/drive/DriveFilePicker';
 import { driveApi } from '@/features/drive/api';
@@ -77,9 +77,11 @@ import { watchCardUpdates } from '@/features/feeds/liveCard';
 import { PERMS, can } from '@/shared/permissions';
 
 import { FOUND_LIT_MS, type Message } from './types';
-import { MessageBubble, CallEvent, DaySeparator, sameDay } from './MessageRow';
+import { MessageBubble, CallEvent, DaySeparator, NewMessagesLine, sameDay } from './MessageRow';
+import { firstNewMessageId } from './newMessages';
 import { ThreadPanel } from './ThreadPanel';
 import { ConversationList } from './ConversationList';
+import { useFrameCounts } from '@/features/layout/useFrameCounts';
 
 export { MessageBubble } from './MessageRow';
 
@@ -100,6 +102,12 @@ export function ChatPage() {
   const { on, state: wsState } = useWebSocket();
   const queryClient = useQueryClient();
   const { activeChannelId, setActiveChannelId } = useUIStore();
+  // Focus view hides the sidebar and, here, the conversations too; the header
+  // then has a button for each, with what is waiting in it.
+  const focusView = useUIStore((s) => s.focusView);
+  const setFocusView = useUIStore((s) => s.setFocusView);
+  const [showListInFocus, setShowListInFocus] = useState(false);
+  const { activity: activityUnread, chats: unreadChats } = useFrameCounts();
   const params = useParams<{ channelId?: string }>();
   // A message found by search, or linked to: /chat/:channelId?message=<id>.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -165,7 +173,13 @@ export function ChatPage() {
 
   // The newest page. Everything live — an optimistic send, a message off the
   // socket, the catch-up refetch after a reconnect — lands here.
-  const { data: messagesResponse, isLoading: messagesLoading, error: messagesError, refetch: refetchMessages } = useQuery({
+  const {
+    data: messagesResponse,
+    isLoading: messagesLoading,
+    isFetching: messagesFetching,
+    error: messagesError,
+    refetch: refetchMessages,
+  } = useQuery({
     queryKey: ['messages', channelId],
     // The newest day with anything in it; earlier days come as you scroll up.
     // A whole day reads as one piece, and is usually far less than a fixed
@@ -259,6 +273,21 @@ export function ChatPage() {
    * one rather than trusting it will never be sent one.
    */
   const messages = useMemo(() => partitionThreads(allMessages).timeline, [allMessages]);
+
+  /**
+   * Where "New messages" goes: above the oldest of what was unread when the
+   * conversation was opened. Settled once, when its messages have come, and
+   * kept while it stays open, so the line does not move as more arrive or
+   * vanish the moment it is marked read.
+   */
+  const [newLine, setNewLine] = useState<{ channelId: string; id?: string } | null>(null);
+  const unreadOnOpen = channels.find((c: any) => c.id === channelId)?.unreadCount as number | undefined;
+  useEffect(() => {
+    if (!channelId || newLine?.channelId === channelId) return;
+    if (messagesFetching || unreadOnOpen === undefined) return;
+    setNewLine({ channelId, id: firstNewMessageId(messages, unreadOnOpen, user?.id) });
+  }, [channelId, newLine?.channelId, messagesFetching, unreadOnOpen, messages, user?.id]);
+  const newLineId = newLine?.channelId === channelId ? newLine.id : undefined;
 
   const loadOlder = useCallback(async () => {
     if (!channelId || loadingOlder || reachedTheStart) return;
@@ -1413,7 +1442,8 @@ export function ChatPage() {
             // is closed. showSidebar is the phone's choice; a laptop always starts
             // with it true, so the thread decides there.
             showSidebar ? 'block' : 'hidden',
-            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block'
+            openThreadId ? 'lg:hidden 2xl:block' : 'lg:block',
+            focusView && !showListInFocus && 'lg:hidden 2xl:hidden'
           )}
         >
           <ConversationList
@@ -1454,10 +1484,37 @@ export function ChatPage() {
             </div>
           ) : (
           <>
-          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 sm:gap-2 sm:px-4">
-            <IconButton label="Back to conversations" className="lg:hidden" onClick={() => setShowSidebar(true)}>
+          <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-2 max-sm:h-auto max-sm:pb-2 max-sm:pt-3.5 sm:gap-2.5 sm:pl-5 sm:pr-4">
+            <IconButton
+              label="Back to conversations"
+              className="lg:hidden max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-[1.375rem]"
+              onClick={() => setShowSidebar(true)}
+            >
               <ChevronLeft />
             </IconButton>
+            {/* Focus view hides the sidebar and the conversations: these bring them back. */}
+            {focusView && (
+              <span className="hidden shrink-0 items-center lg:flex">
+                <FocusShowButton
+                  label="Show sidebar"
+                  count={activityUnread}
+                  tone="danger"
+                  onClick={() => setFocusView(false)}
+                >
+                  <PanelLeftOpen />
+                </FocusShowButton>
+                <FocusShowButton
+                  label="Show conversations"
+                  count={unreadChats}
+                  tone="muted"
+                  pressed={showListInFocus}
+                  onClick={() => setShowListInFocus((on) => !on)}
+                >
+                  <MessagesSquare />
+                </FocusShowButton>
+                <span className="mx-1.5 h-5 w-px bg-border" aria-hidden="true" />
+              </span>
+            )}
             {(activeChannel?.type === 'dm' || isOwnChat) && (
               <span className="relative hidden shrink-0 sm:flex">
                 <PersonAvatar userId={activeChannel?.counterpartId} name={activeChannel?.name} className="size-8" />
@@ -1473,7 +1530,7 @@ export function ChatPage() {
             {/* The name is the part that gives, with an ellipsis. On a laptop the
                 line about it sits beside the name; on a phone, under it. */}
             <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
-              <h2 className="flex min-w-0 items-center gap-1 text-large font-semibold leading-tight">
+              <h2 className="flex min-w-0 items-center gap-1 text-large font-bold leading-tight">
                 {activeChannel && activeChannel.type !== 'dm' && !isOwnChat && (
                   <span className="shrink-0 text-muted-foreground" aria-hidden="true">
                     {isFeedConversation ? (
@@ -1489,6 +1546,10 @@ export function ChatPage() {
               </h2>
               <p className="truncate text-caption text-muted-foreground sm:text-small" data-testid="conversation-subtitle">
                 {channelSubtitle}
+                {/* A phone has no line under the message box to say it in. */}
+                {narrowComposer && typists.length > 0 && (
+                  <span> · {typingText(typists.map((id) => firstName(nameOf(id) ?? 'Somebody')))}</span>
+                )}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -1499,14 +1560,14 @@ export function ChatPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  aria-label="Call"
-                  title="Call. Your microphone is on; turn your camera on in the call if you want video."
+                  aria-label="Start a call"
+                  title="Start a call. Your microphone is on; turn your camera on in the call if you want video."
                   disabled={!activeChannel || startingCall}
                   onClick={counterpartOnLeave ? () => setLeaveCallOpen(true) : startCall}
-                  className="max-sm:size-9 max-sm:border-0 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none"
+                  className="gap-1.5 px-3 max-sm:size-11 max-sm:rounded-full max-sm:border-0 max-sm:bg-transparent max-sm:px-0 max-sm:shadow-none max-sm:[&_svg]:size-5"
                 >
-                  <Phone aria-hidden="true" />
-                  <span className="max-sm:hidden">Call</span>
+                  <Video aria-hidden="true" />
+                  <span className="max-sm:hidden">Start a call</span>
                 </Button>
               )}
               {counterpartOnLeave && (
@@ -1520,8 +1581,13 @@ export function ChatPage() {
               {/* Your own chat never notifies you, and has no settings. */}
               {!isOwnChat && <NotifyMenu channelId={activeChannel?.id} level={activeChannel?.notifyLevel} />}
               {!isFeedConversation && !isOwnChat && (
-                <IconButton label="Channel settings" disabled={!activeChannel} onClick={() => setShowSettings(true)}>
-                  <Settings />
+                <IconButton
+                  label="Channel details"
+                  disabled={!activeChannel}
+                  onClick={() => setShowSettings(true)}
+                  className="max-sm:size-11 max-sm:rounded-full max-sm:[&_svg]:size-5"
+                >
+                  <Info />
                 </IconButton>
               )}
             </div>
@@ -1532,7 +1598,7 @@ export function ChatPage() {
           <div
             ref={scrollRef}
             // Room under the last message for the button that goes back to the newest.
-            className={cn('flex-1 overflow-y-auto px-4 pb-2 pt-0', reading && 'pb-16')}
+            className={cn('flex-1 overflow-y-auto px-4 pb-2 pt-0', reading && 'pb-16', focusView && 'lg:px-[max(1rem,calc(50%-414px))]')}
             // The reader taking over from the scroll that put a found message in the middle.
             // Reaching for more at the very end of a stretch of the past asks for the next day,
             // though a list already at its end has nothing left to scroll, so no scroll event says so.
@@ -1657,9 +1723,11 @@ export function ChatPage() {
                   return (
                     <div key={msg.clientKey ?? msg.id}>
                       {newDay && <DaySeparator when={msg.createdAt} />}
+                      {msg.id === newLineId && <NewMessagesLine />}
                       <MessageBubble
                         message={msg}
                         layout={activeChannel?.type === 'dm' || isOwnChat ? 'bubble' : 'channel'}
+                        oneToOne={activeChannel?.type === 'dm'}
                         isOwn={msg.userId === user?.id}
                         status={statusOf(msg.userId)}
                         note={personOf(msg.userId)?.note}
@@ -1698,6 +1766,12 @@ export function ChatPage() {
                       </Button>
                     )}
                   </div>
+                )}
+                {/* On a phone the actions are under a press and hold; said once, under the newest. */}
+                {narrowComposer && !reading && (
+                  <p className="mx-4 mt-1.5 text-center text-caption text-muted-foreground">
+                    Press and hold a message to react, reply, forward or edit
+                  </p>
                 )}
                 <div ref={messagesEndRef} />
               </ImageGallery>
@@ -1757,7 +1831,14 @@ export function ChatPage() {
           ) : (
           <>
           {/* The message box: one box for words, files and voice, with its tools under the words. */}
-          <form onSubmit={handleSend} className={cn('relative shrink-0', narrowComposer ? 'border-t border-border px-2 pb-2 pt-2' : 'px-4 pb-1')}>
+          <form
+            onSubmit={handleSend}
+            className={cn(
+              'relative shrink-0',
+              narrowComposer ? 'border-t border-border px-2.5 pb-2 pt-2' : 'px-5 pb-1',
+              focusView && 'lg:px-[max(1.25rem,calc(50%-410px))]'
+            )}
+          >
             <WordChips words={suggestions.words} marked={suggestions.marked} onTake={suggestions.take} className="left-6" />
             {counterpartOnLeave && <OnLeaveBanner person={counterpartOnLeave} />}
             {uploadRefusal && (
@@ -1811,7 +1892,7 @@ export function ChatPage() {
                       type="button"
                       label="Attach a file"
                       variant="secondary"
-                      className="mb-0.5 size-10 rounded-full"
+                      className="size-11 rounded-full [&_svg]:size-5"
                       disabled={!channelId || progress !== null}
                     >
                       {progress !== null ? <span className="text-caption font-medium">{progress}%</span> : <Plus />}
@@ -1837,7 +1918,7 @@ export function ChatPage() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
-              <div className={cn('min-w-0 flex-1', narrowComposer && 'rounded-3xl border border-input bg-background focus-within:border-primary')}>
+              <div className={cn('min-w-0 flex-1', narrowComposer && 'rounded-[22px] border border-input bg-background focus-within:border-primary')}>
                 {staged.length > 0 && (
                   <StagedFiles
                     className={narrowComposer ? 'px-3 pt-2' : 'px-3 pt-3'}
@@ -1911,7 +1992,9 @@ export function ChatPage() {
                         // A phone's box has room for one word; a textarea will not
                         // end its placeholder with an ellipsis, so it was cut mid-name.
                         narrowComposer
-                          ? 'Message'
+                          ? activeChannel?.type !== 'dm' && !isOwnChat && activeChannel?.name && activeChannel.name.length <= 14
+                            ? `Message #${activeChannel.name}`
+                            : 'Message'
                           : isOwnChat
                           ? 'Message yourself'
                           : activeChannel?.type === 'dm'
@@ -1924,7 +2007,7 @@ export function ChatPage() {
                       disabled={!channelId}
                       className={cn(
                         'block max-h-48 min-h-10 w-full resize-none border-0 bg-transparent text-body leading-6 [field-sizing:content] placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50',
-                        narrowComposer ? 'px-4 py-2' : 'px-3.5 pb-1 pt-3'
+                        narrowComposer ? 'min-h-[42px] px-4 py-[9px] text-body' : 'min-h-[3.25rem] px-3.5 pb-1 pt-3'
                       )}
                       onKeyDown={(e) => {
                         if (formatting.onFormatKey(e)) return;
@@ -1965,7 +2048,7 @@ export function ChatPage() {
                       type="submit"
                       label="Send"
                       variant="default"
-                      className="mb-0.5 size-10 rounded-full"
+                      className="size-11 rounded-full [&_svg]:size-5"
                       disabled={uploading}
                     >
                       <Send />
@@ -1976,7 +2059,7 @@ export function ChatPage() {
                     type="button"
                     label="Record a voice message"
                     variant="default"
-                    className="mb-0.5 size-10 rounded-full"
+                    className="size-11 rounded-full [&_svg]:size-5"
                     disabled={!channelId || progress !== null}
                     onClick={() => setRecordingVoice(true)}
                   >
@@ -2088,7 +2171,7 @@ export function ChatPage() {
                 </div>
               )}
             </div>
-            <TypingLine names={typists.map((id) => nameOf(id) ?? 'Somebody')} />
+            {!narrowComposer && <TypingLine names={typists.map((id) => firstName(nameOf(id) ?? 'Somebody'))} />}
           </form>
           </>
           )}
@@ -2170,26 +2253,80 @@ export function ChatPage() {
  */
 function TypingLine({ names }: { names: string[] }) {
   const text = typingText(names);
+  // Each name in bold, as the board has it: "**Mia** is typing…".
+  const pieces: Array<{ text: string; name: boolean }> = [];
+  let rest = text;
+  for (const name of names.slice(0, 2)) {
+    const at = rest.indexOf(name);
+    if (at < 0) continue;
+    if (at > 0) pieces.push({ text: rest.slice(0, at), name: false });
+    pieces.push({ text: name, name: true });
+    rest = rest.slice(at + name.length);
+  }
+  if (rest) pieces.push({ text: rest, name: false });
   return (
     <div
-      className="pointer-events-none flex h-5 items-center gap-1.5 px-1 text-caption text-muted-foreground"
+      className="pointer-events-none flex h-6 items-center px-1 pt-1.5 text-caption text-muted-foreground"
       aria-live="polite"
       data-testid="typing-indicator"
     >
       {text && (
-        <>
-          <span className="flex shrink-0 items-end gap-0.5" aria-hidden="true">
-            {[0, 150, 300].map((delay) => (
-              <span
-                key={delay}
-                className="size-1 animate-bounce rounded-full bg-muted-foreground motion-reduce:animate-none"
-                style={{ animationDelay: `${delay}ms` }}
-              />
-            ))}
-          </span>
-          <span className="truncate">{text}</span>
-        </>
+        <span className="truncate">
+          {pieces.map((p, i) =>
+            p.name ? (
+              <b key={i} className="font-semibold text-foreground">
+                {p.text}
+              </b>
+            ) : (
+              <span key={i}>{p.text}</span>
+            )
+          )}
+        </span>
       )}
     </div>
+  );
+}
+
+/** A first name, as the line under the message box says who is typing. */
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
+/** One of focus view's buttons in the header, with what is waiting behind it. */
+function FocusShowButton({
+  label,
+  count,
+  tone,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  count: number;
+  tone: 'danger' | 'muted';
+  pressed?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <IconButton
+      label={count > 0 ? `${label}, ${count} unread` : label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="relative text-muted-foreground"
+    >
+      {children}
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'absolute right-0.5 top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] text-tiny font-bold leading-none tabular-nums',
+            tone === 'danger' ? 'bg-destructive text-destructive-foreground' : 'bg-muted-foreground text-background'
+          )}
+        >
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </IconButton>
   );
 }

@@ -81,7 +81,7 @@ export function MessageText({
 type Piece = { text: string } | { text: string; key: string } | { text: string; person: Mentionable };
 
 /** The keys tasks are named with here: each project's, and TASK for work in none. */
-function useTaskKeyPrefixes(): Set<string> {
+export function useTaskKeyPrefixes(): Set<string> {
   const { data } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), staleTime: 5 * 60_000 });
   return useMemo(() => new Set(['TASK', ...(data?.data ?? []).map((p) => p.key)]), [data]);
 }

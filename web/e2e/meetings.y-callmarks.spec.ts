@@ -19,7 +19,7 @@ test.describe('calls that did not happen', () => {
 
     const caller = await as('pat');
     await caller.page.goto(`/chat/${toAlice.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(caller.page.getByText(`${PEOPLE.alice.name} is in another call or meeting.`, { exact: true })).toBeVisible({ timeout: 20_000 });
     // Busy is settled as the call is made, so the word that it did not happen comes
     // with the call itself, in whatever order the page is opening it. Wait on where
@@ -46,7 +46,7 @@ test.describe('calls that did not happen', () => {
     const sam = await as('sam');
     await sam.page.goto('/tasks');
     await caller.page.goto(`/chat/${toSam.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(sam.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
     await sam.page.getByRole('button', { name: 'Decline' }).click();
     await expect(caller.page.locator('[data-testid="call-event"][data-kind="declined"]').last()).toContainText('Call declined', {
@@ -92,7 +92,7 @@ test.describe('calls that did not happen', () => {
       });
 
       await caller.page.goto(`/chat/${toSam.id}`);
-      await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+      await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
       await expect(sam.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
       await expect(caller.page.getByRole('button', { name: 'Leave the call' })).toBeVisible({ timeout: 20_000 });
       holding = true;
@@ -126,7 +126,7 @@ test.describe('calls that did not happen', () => {
     });
 
     await caller.page.goto(`/chat/${toSam.id}`);
-    await caller.page.getByRole('button', { name: 'Call', exact: true }).click();
+    await caller.page.getByRole('button', { name: 'Start a call', exact: true }).click();
     await expect(sam.page.getByText('Incoming call')).toBeVisible({ timeout: 20_000 });
     await sam.page.getByRole('button', { name: 'Decline' }).click();
 
