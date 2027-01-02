@@ -112,6 +112,11 @@ test.describe('presence on task assignees', () => {
         // Presence reads only (the whole organization, or the people shown): the app
         // also PUTs the time zone once per page load, by design.
         const path = new URL(r.url()).pathname;
+        // Only the board's own reads. The chat page also reads the people in its
+        // conversation list, and on a slow machine that read went out after the
+        // wait below, so it was counted with the board's and its people looked read twice.
+        const from = r.headers()['referer'] ?? '';
+        if (!from || new URL(from).pathname !== '/tasks') return;
         if (r.method() === 'GET' && path === '/api/presence/availability') roster++;
         if (path === '/api/presence/availability/lookup') {
           roster++;
