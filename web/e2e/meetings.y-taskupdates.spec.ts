@@ -51,13 +51,16 @@ function toolbarProblems(page: Page): Promise<string[]> {
         if (b.tagName === 'BUTTON' && b.scrollWidth > b.clientWidth + 1) problems.push(`${name(b)} has its text cut off`);
       }
     });
+    // A phone keeps the box folded behind its header's search button until tapped.
     const search = row.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]')!;
-    const style = getComputedStyle(search);
-    const room = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    if (room < 64) problems.push(`the search box has only ${room}px to type in`);
-    if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
+    if (search.getClientRects().length > 0) {
+      const style = getComputedStyle(search);
+      const room = search.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      if (room < 64) problems.push(`the search box has only ${room}px to type in`);
+      if (ctx.measureText(search.placeholder).width > room + 1) problems.push(`the search box cuts its placeholder "${search.placeholder}"`);
+    }
     // The views: the strip starts on a whole tab, not a piece of one ("verdue").
     // Its own couple of pixels of padding scroll with it, so a tab may end inside those.
     const strip = document.querySelector('[role="tablist"][aria-label="Views"]')!;
@@ -214,7 +217,7 @@ test.describe('finding the task the number on Tasks is about', () => {
     await page.goto('/tasks?view=all&updated=1');
     const news = card(page, title).getByTestId('task-news');
     // What shows, then what a screen reader also hears.
-    await expect(news).toHaveText(/^Status: In Review/);
+    await expect(news).toHaveText(/^Status: In review/);
 
     const marked = readOf(page, task.id);
     await card(page, title).getByRole('link', { name: title }).click();
@@ -310,7 +313,7 @@ test.describe('on a phone and in dark mode', () => {
         const page = phone.page;
         await page.goto('/tasks?view=all');
         await expect(chip(page)).toHaveText('1 updated');
-        await expect(page.getByTestId('pill-news')).toHaveCount(1);
+        await expect(page.getByTestId('section-news')).toHaveCount(1);
         await page.screenshot({ path: `${SHOTS}/phone-${width}-${theme}.png` });
         // Nothing wider than the screen, and nothing above the board on top of or cut by anything else.
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -320,7 +323,8 @@ test.describe('on a phone and in dark mode', () => {
         await page.screenshot({ path: `${SHOTS}/phone-${width}-updated-${theme}.png` });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         expect(await toolbarProblems(page), `${width}px ${theme}, the button on`).toEqual([]);
-        // The search box still takes words with the button on.
+        // The search box, a tap away in the header, still takes words with the button on.
+        await page.getByRole('button', { name: 'Search tasks' }).click();
         const search = page.getByRole('textbox', { name: 'Search tasks' });
         await search.fill('Phone work');
         await expect(card(page, phoneTask)).toBeVisible();

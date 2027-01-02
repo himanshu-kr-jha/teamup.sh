@@ -11,6 +11,8 @@ interface DueFacts {
 export interface DateLabel {
   text: string;
   overdue: boolean;
+  /** The date alone, for a column that says what it is in its place ("Jan 6"). */
+  date: string;
 }
 
 /** "Nov 13", with the year only when it is not this one. */
@@ -46,7 +48,8 @@ export function dayOf(iso: string): string {
 export function dueLabel(task: DueFacts, now: Date = new Date()): DateLabel | null {
   if (!task.dueDate) return null;
   const overdue = task.status !== 'done' && (task.overdue ?? new Date(task.dueDate) < now);
-  return { text: `${overdue ? 'Overdue' : 'Due'} ${shortDate(task.dueDate, now)}`, overdue };
+  const date = shortDate(task.dueDate, now);
+  return { text: `${overdue ? 'Overdue' : 'Due'} ${date}`, overdue, date };
 }
 
 /** The one date worth showing on a compact row: when it finished, or else when it is due. */
@@ -55,7 +58,8 @@ export function taskDateLabel(
   now: Date = new Date()
 ): DateLabel | null {
   if (task.status === 'done' && task.completedAt) {
-    return { text: `Done ${shortDate(task.completedAt, now)}`, overdue: false };
+    const date = shortDate(task.completedAt, now);
+    return { text: `Done ${date}`, overdue: false, date };
   }
   return dueLabel(task, now);
 }

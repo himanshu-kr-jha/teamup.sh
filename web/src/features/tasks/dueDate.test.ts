@@ -12,17 +12,17 @@ describe('dueLabel', () => {
 
   it('names a future date rather than reading "just now"', () => {
     const label = dueLabel({ status: 'todo', dueDate: new Date(2026, 10, 13).toISOString() }, now);
-    expect(label).toEqual({ text: 'Due Nov 13', overdue: false });
+    expect(label).toEqual({ text: 'Due Nov 13', overdue: false, date: 'Nov 13' });
   });
 
   it('marks a past date as overdue rather than "3d ago"', () => {
     const label = dueLabel({ status: 'in_progress', dueDate: new Date(2026, 10, 3).toISOString() }, now);
-    expect(label).toEqual({ text: 'Overdue Nov 3', overdue: true });
+    expect(label).toEqual({ text: 'Overdue Nov 3', overdue: true, date: 'Nov 3' });
   });
 
   it('never calls finished work overdue', () => {
     const label = dueLabel({ status: 'done', dueDate: new Date(2026, 10, 3).toISOString() }, now);
-    expect(label).toEqual({ text: 'Due Nov 3', overdue: false });
+    expect(label).toEqual({ text: 'Due Nov 3', overdue: false, date: 'Nov 3' });
   });
 
   it('adds the year only when it is not this year', () => {
@@ -38,6 +38,7 @@ describe('dueLabel', () => {
     expect(dueLabel({ status: 'todo', dueDate: future, overdue: true }, now)).toEqual({
       text: 'Overdue Nov 9',
       overdue: true,
+      date: 'Nov 9',
     });
   });
 });
@@ -48,12 +49,12 @@ describe('taskDateLabel', () => {
       { status: 'done', dueDate: new Date(2026, 10, 1).toISOString(), completedAt: new Date(2026, 10, 4).toISOString() },
       now
     );
-    expect(label).toEqual({ text: 'Done Nov 4', overdue: false });
+    expect(label).toEqual({ text: 'Done Nov 4', overdue: false, date: 'Nov 4' });
   });
 
   it('falls back to the due date for anything else', () => {
     const label = taskDateLabel({ status: 'blocked', dueDate: new Date(2026, 10, 9).toISOString(), completedAt: null }, now);
-    expect(label).toEqual({ text: 'Due Nov 9', overdue: false });
+    expect(label).toEqual({ text: 'Due Nov 9', overdue: false, date: 'Nov 9' });
   });
 
   it('is empty when there is no date at all', () => {

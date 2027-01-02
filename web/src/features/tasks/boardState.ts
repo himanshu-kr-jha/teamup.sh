@@ -11,9 +11,9 @@ export type Scope = 'mine' | 'team' | 'all';
 
 /** The board's columns, in order, with the names the whole page uses for them. */
 export const STATUSES = [
-  { id: 'todo', title: 'To Do' },
-  { id: 'in_progress', title: 'In Progress' },
-  { id: 'in_review', title: 'In Review' },
+  { id: 'todo', title: 'To do' },
+  { id: 'in_progress', title: 'In progress' },
+  { id: 'in_review', title: 'In review' },
   { id: 'blocked', title: 'Blocked' },
   { id: 'done', title: 'Done' },
 ] as const;

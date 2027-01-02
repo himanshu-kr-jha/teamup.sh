@@ -353,11 +353,11 @@ describe('cellStatus', () => {
       danger: true,
     });
     expect(cellStatus({ status: 'in_progress' })).toEqual({
-      label: 'In Progress',
+      label: 'In progress',
       danger: false,
     });
-    expect(cellStatus({ status: 'in_review' }).label).toBe('In Review');
-    expect(cellStatus({ status: 'todo' }).label).toBe('To Do');
+    expect(cellStatus({ status: 'in_review' }).label).toBe('In review');
+    expect(cellStatus({ status: 'todo' }).label).toBe('To do');
   });
 });
 

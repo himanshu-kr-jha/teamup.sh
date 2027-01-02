@@ -54,6 +54,15 @@ describe('tabScrollLeft', () => {
     const { el, tabs } = strip(widths, 250, 90);
     expect(tabScrollLeft(el, tabs[2])).toBe(80);
   });
+
+  // A browser keeps a strip's scroll to whole pixels: rounding 80.6 up to 81
+  // cut a sliver off the tab before the chosen one.
+  it('lands on a whole pixel at or before a tab that starts part way through one', () => {
+    const { el, tabs } = strip([80.6, 90, 60.3, 70, 100], 200, 0);
+    expect(tabScrollLeft(el, tabs[2])).toBe(80);
+    const far = strip([80.6, 200.2, 200], 250, 0);
+    expect(tabScrollLeft(far.el, far.tabs[2])).toBe(280);
+  });
 });
 
 describe('endRoom', () => {

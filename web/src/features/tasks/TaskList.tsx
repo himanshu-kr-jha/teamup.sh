@@ -25,6 +25,7 @@ export function TaskList({
   itemProps,
   footer,
   separator,
+  selection,
 }: {
   groups: BoardGroup<BoardTask>[];
   display: Pick<BoardDisplay, 'fields' | 'size'>;
@@ -34,6 +35,8 @@ export function TaskList({
   itemProps: (task: BoardTask, group: string) => Record<string, unknown>;
   footer?: (group: BoardGroup<BoardTask>) => ReactNode;
   separator: ReactNode;
+  /** Picking several tasks to act on at once: a box at the start of each row. */
+  selection?: { has: (id: string) => boolean; toggle: (id: string) => void };
 }) {
   const has = (f: string) => display.fields.includes(f as never);
   const news = useTaskNews();
@@ -42,13 +45,13 @@ export function TaskList({
     return <p className="py-12 text-center text-sm text-muted-foreground">No tasks to show.</p>;
 
   return (
-    <div className="space-y-4" data-testid="task-list">
+    <div className="space-y-2.5" data-testid="task-list">
       {shownGroups.map((group) => (
         <section key={group.id} aria-label={group.title}>
-          <h2 className="flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm font-semibold">
+          <h2 className="flex h-[2.375rem] items-center gap-2 rounded-lg bg-muted/70 px-3 text-sm font-semibold">
             <GroupMark group={group} />
             <span className="min-w-0 truncate">{group.title}</span>
-            <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
+            <span className="text-sm font-medium tabular-nums text-muted-foreground">{group.total}</span>
             {!!group.updated && <UpdatedCount n={group.updated} />}
           </h2>
           <div role="list" className="divide-y divide-border border-b border-border" data-board-group={group.id}>
@@ -67,14 +70,27 @@ export function TaskList({
                     {...itemProps(task, group.id)}
                     className={cn(
                       'group flex items-center gap-3 px-3 outline-none transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                      display.size === 'compact' ? 'h-9' : 'h-11',
+                      display.size === 'compact' ? 'h-9' : 'h-[2.8125rem]',
                       own && OWN_CARD,
                       // A faint wash of the news colour: the left edge is already the stripe of your own.
-                      news.has(task.id) && 'bg-warning-subtle/40'
+                      news.has(task.id) && 'bg-warning-subtle/40',
+                      // Picked wins over news, so what the bar acts on is plain to see.
+                      selection?.has(task.id) && 'bg-primary-subtle/60'
                     )}
                   >
+                    {selection && (
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 cursor-pointer rounded border-border accent-primary"
+                        checked={selection.has(task.id)}
+                        onChange={() => selection.toggle(task.id)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        aria-label={`Select ${task.key ? `${task.key} ` : ''}${task.title}`}
+                        data-testid="task-select"
+                      />
+                    )}
                     {has('priority') && <PriorityMark priority={task.priority} word={false} />}
-                    <span className="w-20 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{task.key}</span>
+                    <span className="w-16 shrink-0 truncate text-small tabular-nums text-muted-foreground" title={task.key}>{task.key}</span>
                     {/* A status section already says it in its header. */}
                     <TaskStatusIcon status={task.status} decorative={!!group.status} />
                     <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -105,23 +121,24 @@ export function TaskList({
                       </span>
                     )}
                     {has('due') && (
-                      <span className={cn('w-36 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground', due?.overdue && DANGER_TEXT)}>
-                        {due?.text}
+                      <span className={cn('min-w-[4.5rem] shrink-0 whitespace-nowrap text-right text-small tabular-nums text-muted-foreground', due?.overdue && DANGER_TEXT)}>
+                        {/* The date alone, as the boards draw the column; the word is still said. */}
+                        {due && <span className="sr-only">{due.overdue ? 'Overdue ' : 'Due '}</span>}
+                        {due?.date}
                       </span>
                     )}
                     {has('assignee') && (
-                      <span className="flex w-6 shrink-0 items-center gap-1.5 text-xs text-muted-foreground xl:w-36" title={task.assigneeName ?? 'Nobody'}>
+                      // The picture alone, as the boards draw the row; the name is said and shown on hover.
+                      <span className="flex w-[1.625rem] shrink-0 items-center" title={task.assigneeName ?? 'Nobody'}>
                         {task.assigneeName ? (
                           <>
-                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="h-6 w-6 shrink-0" fallbackClassName="text-tiny" decorative />
-                            {/* Under xl only the picture shows; the name is still said. */}
-                            <span className="sr-only truncate xl:not-sr-only">{task.assigneeName}</span>
+                            <PersonAvatar userId={task.assigneeId} name={task.assigneeName} className="size-[1.625rem] shrink-0" fallbackClassName="text-tiny" decorative />
+                            <span className="sr-only">{task.assigneeName}</span>
                           </>
                         ) : (
                           <>
-                            {/* An empty picture under xl keeps the column as wide as a picture. */}
-                            <span className="size-6 shrink-0 rounded-full border border-dashed border-muted-foreground/50 xl:hidden" aria-hidden="true" />
-                            <span className="sr-only italic xl:not-sr-only">Nobody</span>
+                            <span className="size-[1.625rem] shrink-0 rounded-full border border-dashed border-muted-foreground/50" aria-hidden="true" />
+                            <span className="sr-only">Nobody</span>
                           </>
                         )}
                       </span>

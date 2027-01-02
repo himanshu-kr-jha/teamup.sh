@@ -19,9 +19,9 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { cn } from '@/shared/utils/cn';
 import { BlockedOnDialog } from '../BlockedOnDialog';
 import { BlockerStrip } from './BlockerStrip';
-import { Conversation, type ConversationHandle } from './Conversation';
+import { CommentBar, Conversation, type ConversationHandle } from './Conversation';
 import { Description, stillEditing } from './Description';
-import { FOLDED_PROPERTIES, Properties, type ShortcutProperty } from './Properties';
+import { FOLDED_PROPERTIES, FOLDED_ROWS, Properties, StatusPill, type ShortcutProperty } from './Properties';
 import { Kbd, TaskCrumb } from './parts';
 import { useTaskQuery, useTaskRefresh, useTaskUpdate, type TaskDetail } from './useTask';
 import { TaskSourceLine } from '@/features/mail/TaskSourceLine';
@@ -112,6 +112,9 @@ function LoadedBody({
   const [blocking, setBlocking] = useState(false);
   const [openPicker, setOpenPicker] = useState<ShortcutProperty | null>(null);
   const wide = useMediaQuery('(min-width: 1024px)') && variant === 'page';
+  // A phone's page, as its board draws it: the status a pill under the title,
+  // the facts as rows, and the comment box in a bar at the bottom.
+  const narrowPage = !wide && variant === 'page';
   // Folded on a phone and in the quick look, where the description and the
   // conversation matter more than every fact.
   const [expanded, setExpanded] = useState(false);
@@ -140,7 +143,8 @@ function LoadedBody({
   }, [opened, activityData, since, user?.id]);
   // A change to something the folded panel hides unfolds it, once, so it is seen.
   const [unfoldedForNews, setUnfoldedForNews] = useState(false);
-  if (!unfoldedForNews && foldable && [...changed].some((p) => !(FOLDED_PROPERTIES as string[]).includes(p))) {
+  const foldedShows: string[] = narrowPage ? FOLDED_ROWS : FOLDED_PROPERTIES;
+  if (!unfoldedForNews && foldable && [...changed].some((p) => !foldedShows.includes(p))) {
     setUnfoldedForNews(true);
     setExpanded(true);
   }
@@ -163,7 +167,7 @@ function LoadedBody({
 
   /** A single key's property: unfolded first if the panel is folded and it is not showing. */
   const openProperty = (which: ShortcutProperty, how: 'state' | 'click') => {
-    const hidden = foldable && !expanded && !FOLDED_PROPERTIES.includes(which);
+    const hidden = foldable && !expanded && !foldedShows.includes(which);
     if (hidden) setExpanded(true);
     const go = () => {
       if (how === 'state') setOpenPicker(which);
@@ -236,7 +240,8 @@ function LoadedBody({
         <h1
           className={cn(
             'break-anywhere font-semibold leading-tight',
-            variant === 'peek' ? 'text-section' : 'text-page',
+            // A phone's page draws it bold, as its board does.
+            variant === 'peek' ? 'text-section' : narrowPage ? 'text-page font-bold' : 'text-page',
             mayChange && 'cursor-text'
           )}
           onClick={() => {
@@ -262,8 +267,19 @@ function LoadedBody({
       expanded={expanded}
       onExpandedChange={setExpanded}
       changed={changed}
+      rows={narrowPage}
     />
   );
+  const statusPill = narrowPage ? (
+    <StatusPill
+      task={task}
+      update={(change) => update.mutate(change)}
+      onBlock={() => setBlocking(true)}
+      open={openPicker === 'status'}
+      onOpenChange={(o) => setOpenPicker(o ? 'status' : null)}
+      changed={changed.has('status')}
+    />
+  ) : null;
   // A task made from a mail says which, just above its description.
   const description = (
     <>
@@ -278,7 +294,9 @@ function LoadedBody({
       />
     </>
   );
-  const conversationEl = <Conversation ref={conversation} taskId={task.id} taskKey={task.key} since={since} changesFirst={changesFirst} />;
+  const conversationEl = (
+    <Conversation ref={conversation} taskId={task.id} taskKey={task.key} since={since} changesFirst={changesFirst} docked={narrowPage} />
+  );
 
   let body: ReactNode;
   if (wide) {
@@ -307,12 +325,13 @@ function LoadedBody({
     );
   } else {
     body = (
-      <div className="mx-auto max-w-3xl space-y-5">
-        {blocker}
+      <div className="mx-auto max-w-3xl">
+        {blocker && <div className="mb-4">{blocker}</div>}
         {titleBlock}
-        {description}
-        {properties}
-        {conversationEl}
+        <div className="mt-3">{statusPill}</div>
+        <div className="mt-3">{properties}</div>
+        <div className="mt-4">{description}</div>
+        <div className="mt-5">{conversationEl}</div>
       </div>
     );
   }
@@ -380,10 +399,13 @@ function LoadedBody({
                   </DropdownMenuItem>
                 </>
               )}
-              <DropdownMenuItem onSelect={copyLink}>
-                <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                Copy link
-              </DropdownMenuItem>
+              {/* The page has Copy link beside this menu; only the quick look needs it here. */}
+              {variant === 'peek' && (
+                <DropdownMenuItem onSelect={copyLink}>
+                  <Link2 className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Copy link
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               {mayDelete ? (
                 <DropdownMenuItem
@@ -412,6 +434,7 @@ function LoadedBody({
       <div data-testid="task-scroll" className={cn('min-h-0 flex-1 overflow-auto', variant === 'peek' ? 'px-4 py-4 sm:px-5' : 'px-4 py-5 md:px-6 md:py-6')}>
         {body}
       </div>
+      {narrowPage && <CommentBar taskId={task.id} onAttach={() => conversation.current?.comment()} />}
     </div>
   );
 }
@@ -458,7 +481,7 @@ function BodyHeader({
       <IconButton label="Back" onClick={() => navigate(-1)}>
         <ChevronLeft aria-hidden="true" />
       </IconButton>
-      {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1" />}
+      {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1 font-semibold" />}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {task && onCopyLink && (
           <IconButton label="Copy link" onClick={onCopyLink}>

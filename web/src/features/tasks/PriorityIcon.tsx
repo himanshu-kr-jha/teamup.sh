@@ -24,3 +24,11 @@ export function PriorityIcon({ priority, className }: { priority: Priority; clas
     </svg>
   );
 }
+
+/** A priority as a coloured word, where the word stands alone: a phone's rows and its task page. */
+export const PRIORITY_TEXT: Record<'urgent' | 'high' | 'medium' | 'low', string> = {
+  urgent: 'text-destructive',
+  high: 'text-warning',
+  medium: 'text-muted-foreground',
+  low: 'text-muted-foreground',
+};

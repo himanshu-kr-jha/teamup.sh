@@ -92,9 +92,9 @@ export function TeamFilter({ teams }: { teams: TeamRef[] }) {
 }
 
 const TILES: { key: keyof TaskCounts; label: string; warn?: boolean }[] = [
-  // The board's names for the same things. In Progress counts In Review too.
-  { key: 'pending', label: 'To Do' },
-  { key: 'ongoing', label: 'In Progress' },
+  // The board's names for the same things. In progress counts In review too.
+  { key: 'pending', label: 'To do' },
+  { key: 'ongoing', label: 'In progress' },
   { key: 'blocked', label: 'Blocked', warn: true },
   { key: 'overdue', label: 'Overdue', warn: true },
   { key: 'addedTo', label: 'Added to' },
@@ -146,7 +146,7 @@ export function TaskRow({ task }: { task: RowTask }) {
       </span>
       {(pressing || date || task.status === 'in_review') && (
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-          {task.status === 'in_review' && <span>In Review</span>}
+          {task.status === 'in_review' && <span>In review</span>}
           {pressing && (
             <Badge variant="outline" className="px-1.5 py-0 font-medium capitalize">
               {task.priority}

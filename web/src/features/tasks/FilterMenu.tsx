@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@teamup/ui/popover';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
@@ -59,6 +59,8 @@ export function FilterMenu({
   onOpenChange,
   count,
   compact = false,
+  round = false,
+  onDisplay,
 }: {
   filter: BoardFilter;
   fields: FilterField[];
@@ -69,6 +71,10 @@ export function FilterMenu({
   count: number;
   /** An icon button, on a phone. */
   compact?: boolean;
+  /** The phone header's round grey button, as the phone board draws it. */
+  round?: boolean;
+  /** A phone's one button is Filter and Display: this opens Display from its list. */
+  onDisplay?: () => void;
 }) {
   const [fieldKey, setFieldKey] = useState<keyof BoardFilter | null>(null);
   const [query, setQuery] = useState('');
@@ -118,9 +124,9 @@ export function FilterMenu({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant={round ? 'secondary' : 'outline'}
           size={compact ? 'icon' : 'sm'}
-          className={cn('shrink-0', compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
+          className={cn('shrink-0', round ? 'relative size-11 rounded-full [&_svg]:!size-5' : compact ? 'relative h-9 w-9' : 'h-9 gap-1.5 px-3')}
           aria-label={count > 0 ? `Filter, ${count} on` : 'Filter'}
           {...shortcutHint('board.filter', 'Filter')}
           data-testid="board-filter"
@@ -140,7 +146,7 @@ export function FilterMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align={round ? 'end' : 'start'}
         className="w-72 max-w-[calc(100vw-1.5rem)] p-0"
         collisionPadding={12}
         aria-label={field ? `Filter by ${field.label.toLowerCase()}` : 'Filter by'}
@@ -172,6 +178,24 @@ export function FilterMenu({
                 </Button>
               );
             })}
+            {onDisplay && (
+              <>
+                <div className="-mx-1 my-1 h-px bg-border" aria-hidden />
+                <Button
+                  variant="ghost"
+                  role="menuitem"
+                  data-filter-item
+                  className="h-auto w-full justify-start gap-2 rounded-sm px-2 py-1.5 text-left font-normal focus-visible:bg-accent focus-visible:ring-0 focus-visible:ring-offset-0"
+                  onClick={() => {
+                    setOpen(false);
+                    onDisplay();
+                  }}
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  <span className="flex-1">Display</span>
+                </Button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex max-h-[min(26rem,70vh)] flex-col">

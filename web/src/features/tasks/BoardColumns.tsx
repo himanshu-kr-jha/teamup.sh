@@ -101,7 +101,19 @@ export function BoardColumns<T extends { id: string }>({
 
   return (
     <div className="relative h-full min-h-0">
-      <div ref={setRow} className="flex h-full min-h-0 gap-3 overflow-x-auto pb-2" data-testid="board-columns">
+      {/* One grid of two rows, the headers and the cards, with each column a
+          subgrid of them: every header is as tall as the tallest, so one whose
+          news count wraps under its title does not stand above the rest. */}
+      <div
+        ref={setRow}
+        className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-x-3 overflow-x-auto pb-2"
+        style={{
+          gridTemplateColumns: groups
+            .map((g) => (g.total === 0 && g.items.length === 0 ? (dragging && g.dropStatus ? '4rem' : '2.5rem') : 'minmax(13.5rem,1fr)'))
+            .join(' '),
+        }}
+        data-testid="board-columns"
+      >
         {groups.map((group) => {
           const empty = group.total === 0 && group.items.length === 0;
           const Tag = group.dropStatus ? DropColumn : PlainColumn;
@@ -121,8 +133,8 @@ export function BoardColumns<T extends { id: string }>({
                 // least important thing on the board, and a full-height band of
                 // saturated colour shouted the loudest in dark mode.
                 className={cn(
-                  'flex w-10 shrink-0 flex-col items-center gap-2 rounded-lg bg-muted/50 py-3 text-muted-foreground transition-[width,box-shadow]',
-                  dragging && group.dropStatus && 'w-16 border border-dashed border-primary/50 bg-primary/5'
+                  'row-span-2 flex min-h-0 flex-col items-center gap-2 rounded-lg bg-muted/50 py-3 text-muted-foreground transition-[box-shadow]',
+                  dragging && group.dropStatus && 'border border-dashed border-primary/50 bg-primary/5'
                 )}
               >
                 <GroupMark group={group} />
@@ -139,16 +151,16 @@ export function BoardColumns<T extends { id: string }>({
               role="region"
               aria-label={group.title}
               data-board-column={group.id}
-              className="flex min-h-0 min-w-[13.5rem] max-w-[24rem] flex-1 basis-0 flex-col rounded-lg bg-muted/50 transition-shadow"
+              className="row-span-2 grid min-h-0 grid-rows-subgrid rounded-lg bg-muted/50 transition-shadow"
             >
               {/* The news count moves under the title when both do not fit, so the status is never cut short. */}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
+              <div className="flex flex-wrap content-start items-center gap-x-2 gap-y-1 px-3 pb-1 pt-2.5 text-sm font-semibold" aria-label={label}>
                 <GroupMark group={group} />
                 <span className="min-w-0 truncate">{group.title}</span>
                 <span className="text-xs font-medium tabular-nums text-muted-foreground">{group.total}</span>
                 {!!group.updated && <UpdatedCount n={group.updated} className="ml-auto" />}
               </div>
-              <div className="min-h-[6rem] flex-1 space-y-2 overflow-y-auto rounded-b-lg p-2" data-board-group={group.id}>
+              <div className="min-h-0 space-y-2 overflow-y-auto rounded-b-lg p-2" data-board-group={group.id}>
                 {group.items.map(({ task, after }) => (
                   <Fragment key={task.id}>
                     {after && separator}

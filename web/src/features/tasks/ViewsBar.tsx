@@ -18,6 +18,10 @@ export const UNDERLINE_TAB =
   'h-10 gap-1.5 rounded-none border-b-2 border-transparent px-2.5 py-1 text-sm text-muted-foreground hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
 /** The row such tabs sit in: no box of its own. */
 export const UNDERLINE_TABS = 'h-10 gap-1 rounded-none bg-transparent p-0';
+/** A phone's views: round pills, the chosen one filled, as the phone board draws them. */
+const PILL_TAB =
+  'h-9 shrink-0 gap-1.5 rounded-full border border-border bg-background px-3.5 text-sm font-semibold text-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-foreground data-[state=active]:text-background data-[state=active]:shadow-none';
+const PILL_TABS = 'h-auto gap-1.5 rounded-none bg-transparent p-0';
 
 /**
  * The ready-made views and the ones somebody saved, as one row: picking one
@@ -36,6 +40,7 @@ export function ViewsBar({
   onRevert,
   onRename,
   onDelete,
+  pills = false,
 }: {
   views: ViewDef[];
   saved: ViewDef[];
@@ -50,6 +55,8 @@ export function ViewsBar({
   onRevert: () => void;
   onRename: (id: string, name: string) => Promise<void>;
   onDelete: (id: string) => void;
+  /** A phone: pills, and no Save view button (saving a view is for a computer). */
+  pills?: boolean;
 }) {
   const [naming, setNaming] = useState<{ id?: string; name: string } | null>(null);
   const [confirming, setConfirming] = useState<ViewDef | null>(null);
@@ -60,18 +67,22 @@ export function ViewsBar({
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Tabs value={active} onValueChange={onPick} className="min-w-0">
-        <ScrollTabsList value={active} aria-label="Views" className={UNDERLINE_TABS} wrapperClassName="min-w-0">
+        <ScrollTabsList value={active} aria-label="Views" className={pills ? PILL_TABS : UNDERLINE_TABS} wrapperClassName="min-w-0">
           {[...views, ...saved].map((view) => (
             <TabsTrigger
               key={view.id}
               value={view.id}
               // An underline under the chosen view, as the canvas draws it, rather than a raised chip.
-              className={UNDERLINE_TAB}
+              className={pills ? PILL_TAB : UNDERLINE_TAB}
               data-testid={`view-${view.builtIn ? view.id : 'saved'}`}>
               <span className={cn(!view.builtIn && 'max-w-[10rem] truncate')}>{view.name}</span>
               {counts[view.id] !== undefined && (
                 <span
-                  className={cn('text-caption font-semibold tabular-nums', (counts[view.id] ?? 0) > 0 ? 'text-destructive' : 'text-muted-foreground')}
+                  className={cn(
+                    'tabular-nums',
+                    pills ? 'text-sm font-semibold' : 'text-caption font-semibold',
+                    pills ? '' : (counts[view.id] ?? 0) > 0 ? 'text-destructive' : 'text-muted-foreground'
+                  )}
                   aria-label={`${counts[view.id]} tasks`}
                 >
                   {counts[view.id]}
@@ -109,7 +120,7 @@ export function ViewsBar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : (
+      ) : pills ? null : (
         <Button
           variant="ghost"
           size="sm"

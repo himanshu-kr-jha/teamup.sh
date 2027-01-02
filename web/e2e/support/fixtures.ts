@@ -350,8 +350,8 @@ export function tabNames(page: Page) {
 export async function tileCounts(page: Page): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const tiles: [string, string][] = [
-    ['pending', 'To Do'],
-    ['ongoing', 'In Progress'],
+    ['pending', 'To do'],
+    ['ongoing', 'In progress'],
     ['blocked', 'Blocked'],
     ['overdue', 'Overdue'],
     ['completed', 'Done'],
