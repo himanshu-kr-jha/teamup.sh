@@ -34,7 +34,13 @@ test.describe("save for later", () => {
       .getByRole("button", { name: "Save for later" })
       .click();
     await expect(
-      alice.page.getByText("Saved for later. Find it under Saved in Activity."),
+      // The toast itself, not the words read out for a screen reader.
+      alice.page.getByText(
+        "Saved for later. Find it under Saved in Activity.",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     await expect(
       bubble.getByRole("button", { name: "Remove from Saved" }),

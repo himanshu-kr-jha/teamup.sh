@@ -167,7 +167,7 @@ test.describe('Drive in the round-one look', () => {
           const sheet = page.getByRole('dialog', { name: 'Release notes 2.14.pdf' });
           await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
           await expect(sheet.getByTestId('sheet-facts')).toHaveText(new RegExp(`^412 KB · ${person.name} · Today, \\d\\d:\\d\\d$`));
-          await expect(sheet.getByTestId('sheet-action')).toHaveText(['Open', 'Send to...', 'Share', 'Download', 'Rename', 'Move', 'Move to trash']);
+          await expect(sheet.getByTestId('sheet-action')).toHaveText(['Open', 'Send to...', 'Save for later', 'Share', 'Download', 'Rename', 'Move', 'Move to trash']);
           await shot(page, `sheet-${size.width}-${theme}`);
           await page.keyboard.press('Escape');
           await expect(page.getByRole('dialog')).toHaveCount(0);
