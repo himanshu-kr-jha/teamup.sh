@@ -1417,7 +1417,8 @@ export function ChatPage() {
             // with it true, so the thread decides there.
             showSidebar ? 'block' : 'hidden',
             openThreadId ? 'lg:hidden 2xl:block' : 'lg:block',
-            listHidden && 'lg:hidden 2xl:hidden'
+            // Only with a conversation open: with none, the list is the way to one.
+            listHidden && channelId && 'lg:hidden 2xl:hidden'
           )}
         >
           <ConversationList

@@ -77,8 +77,6 @@ export function AccountMenu({ collapsed = false }: { collapsed?: boolean }) {
             <span className="relative shrink-0">
               <UserAvatar name={user?.name} src={user?.avatarUrl} className={collapsed ? 'size-[2.125rem]' : 'size-8'} fallbackClassName="bg-primary-subtle text-caption text-primary-subtle-foreground" />
               <PresenceDot status={status} note={me?.note} className="absolute -bottom-0.5 -right-0.5 ring-sidebar" />
-              {/* Leave requests waiting for you are in this menu. */}
-              {waiting > 0 && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" aria-hidden="true" />}
             </span>
             {!collapsed && (
               <>
