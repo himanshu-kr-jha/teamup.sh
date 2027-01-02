@@ -150,7 +150,7 @@ for (const viewport of VIEWPORTS) {
       await expect(mia.page.getByRole('main').getByRole('button', { name: /Design review|Deep work/ }).first()).toBeVisible();
       await shoot(mia, 'manager', 'calendar-others-titles');
       await owner.page.goto(`/calendar?date=${today}`);
-      await expect(owner.page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+      await expect(owner.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
       await idle(owner.page);
       await shoot(owner, 'admin', 'calendar-own');
       // The owner's day is the fullest, so one of these may be folded among others.
