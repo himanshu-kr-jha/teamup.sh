@@ -124,6 +124,8 @@ test.describe('meeting notes on and off', () => {
     await alice.page.screenshot({ path: 'test-results/notes-paused-phone-dark.png' });
     await alice.page.keyboard.press('Escape');
     await expect(alice.page.getByTestId('call-more-sheet')).toHaveCount(0);
+    // Back on a laptop's width, where Pause and Resume are in the bar.
+    await alice.page.setViewportSize({ width: 1280, height: 800 });
     await say(olivia.page, 'Off the record: the budget is tight');
 
     // What was being said at the pause may still arrive; after that, nothing

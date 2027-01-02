@@ -222,6 +222,8 @@ for (const vp of VIEWPORTS) {
       await page.waitForTimeout(600);
       await shot(page, `task-page-${suffix}`, phone);
       await page.goto('/tasks?view=all');
+      // A phone's search box opens from its button in the header (PhoneTasks board).
+      if (phone) await page.getByRole('button', { name: 'Search tasks' }).click();
       await page.getByRole('textbox', { name: 'Search tasks' }).fill('nothing has this word');
       await expect(page.getByText('No task matches the search')).toBeVisible();
       await shot(page, `search-empty-${suffix}`, phone);

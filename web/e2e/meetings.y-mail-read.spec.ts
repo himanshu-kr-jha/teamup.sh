@@ -299,7 +299,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
         // Moved again, and left alone: it stays in the folder after the ten seconds are over.
         await folder(page, 'Inbox').click();
         await openConversation(page, subject);
-        await page.getByRole('button', { name: move.button, exact: true }).click();
+        await page.getByTestId('mail-conversation').getByRole('button', { name: move.button, exact: true }).click();
         await expect(thread(page, subject)).toHaveCount(0);
         await expect(undo(page)).toBeVisible();
         await folder(page, move.folder).click();
