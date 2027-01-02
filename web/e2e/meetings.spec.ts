@@ -23,6 +23,7 @@ import {
   waitForLog,
   createOnCalendar,
   openCallRow,
+  eventMenu,
 } from './support/meetings';
 
 // Real server with the frontend embedded, real Postgres, Redis, MinIO, a real
@@ -662,7 +663,7 @@ test.describe('6. calendar', () => {
 
     // Cancel.
     await eventButton(olivia.page, 'Offsite planning').click();
-    await olivia.page.getByRole('button', { name: 'Cancel meeting' }).click();
+    await eventMenu(olivia.page, 'Cancel meeting');
     await olivia.page.getByRole('dialog').getByRole('button', { name: 'Cancel meeting' }).last().click();
     await expect(eventButton(olivia.page, 'Offsite planning')).toHaveCount(0);
     await expect(eventButton(alice.page, 'Offsite planning')).toHaveCount(0, { timeout: 15_000 });

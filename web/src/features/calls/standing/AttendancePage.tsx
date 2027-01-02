@@ -112,9 +112,9 @@ export function AttendancePage() {
       <div className="mx-auto max-w-4xl space-y-4 p-3 md:p-6">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 mb-1" asChild>
-            <Link to="/calls">
+            <Link to="/meetings/calls">
               <ChevronLeft className="mr-1 h-4 w-4" aria-hidden="true" />
-              Calls
+              Meetings
             </Link>
           </Button>
           <h1 className="break-anywhere text-xl font-bold">{meeting?.name ?? 'Attendance'}</h1>

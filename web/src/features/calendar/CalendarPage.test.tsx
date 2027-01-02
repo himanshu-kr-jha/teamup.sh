@@ -73,6 +73,9 @@ const named = (name: string, within: ParentNode = document) =>
   buttons(within).find((b) => (b.getAttribute('aria-label') ?? b.textContent!.trim()) === name);
 
 beforeEach(() => {
+  // The boards' day: Thursday, Dec 31 2026, so the range leaves the year out.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 31, 10, 30));
   state.items = [];
   state.fail = false;
   state.groups = [];
@@ -80,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root?.unmount());
   host?.remove();
   document.body.innerHTML = '';
@@ -91,7 +95,7 @@ describe('the calendar toolbar', () => {
     expect(named('Today')).toBeDefined();
     expect(named('Previous week')).toBeDefined();
     expect(named('Next week')).toBeDefined();
-    expect(host!.textContent).toContain('Dec 28, 2026 - Jan 3, 2027');
+    expect(host!.textContent).toContain('Dec 28 – Jan 3');
   });
 
   it('offers Day, Week and Month in that order, the one showing pressed', async () => {
@@ -104,22 +108,49 @@ describe('the calendar toolbar', () => {
 });
 
 describe('the left column', () => {
-  it('holds the Create button and the key', async () => {
+  it('holds the Create button, the small month and the layers to show', async () => {
     await render();
     const aside = host!.querySelector('aside[aria-label="Calendar options"]')!;
     expect(named('Create meeting', aside)).toBeDefined();
     expect(named('More ways to create', aside)).toBeDefined();
-    expect(aside.textContent).toContain('Key');
-    expect(aside.textContent).toContain('Focus time');
+    expect(aside.textContent).toContain('December 2026');
+    const layers = Array.from(aside.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    expect(layers.map((c) => c.closest('label')!.textContent)).toEqual([
+      'Meetings',
+      'Focus time',
+      'Entries',
+      'Google Calendar',
+      'Tasks due',
+      'Leave and holidays',
+    ]);
+    expect(layers.every((c) => c.checked)).toBe(true);
     expect(aside.textContent).toContain('Times in');
   });
 
-  it('keeps the date range the only heading under Meetings, the key a labelled list', async () => {
+  it('picks a day from the small month', async () => {
+    await render();
+    const month = host!.querySelector('[role="grid"][aria-label="December 2026"]')!;
+    expect(month.querySelectorAll('[aria-selected="true"]')).toHaveLength(7);
+    await act(async () => named('Tuesday, December 15', month)!.click());
+    expect(host!.textContent).toContain('Dec 14 – 20');
+  });
+
+  it('hides a layer it is told to', async () => {
+    state.items = [
+      { kind: 'focus', source: 'block', id: 'f1', title: 'Deep work', startsAt: new Date(2026, 11, 29, 13).toISOString(), endsAt: new Date(2026, 11, 29, 15).toISOString() },
+    ];
+    await render();
+    expect(named('Deep work, 01:00 PM to 03:00 PM')).toBeDefined();
+    const focus = Array.from(host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find((c) => c.closest('label')!.textContent === 'Focus time')!;
+    await act(async () => focus.click());
+    expect(named('Deep work, 01:00 PM to 03:00 PM')).toBeUndefined();
+  });
+
+  it('keeps the date range the only heading under Meetings', async () => {
     await render();
     const aside = host!.querySelector('aside[aria-label="Calendar options"]')!;
     expect(aside.querySelector('h1, h2, h3, h4')).toBeNull();
-    expect(aside.querySelector('section[aria-labelledby="calendar-key"]')).not.toBeNull();
-    expect(Array.from(host!.querySelectorAll('h2')).map((h) => h.textContent)).toEqual(['Dec 28, 2026 - Jan 3, 2027']);
+    expect(Array.from(host!.querySelectorAll('h2')).map((h) => h.textContent)).toEqual(['Dec 28 – Jan 3']);
   });
 });
 
@@ -130,6 +161,25 @@ describe('on a phone', () => {
     const strip = host!.querySelector('[role="group"][aria-label="Days of this week"]')!;
     expect(buttons(strip)).toHaveLength(7);
     expect(named('Thursday, December 31', strip)!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('says the month and offers the view as one button, as the board does', async () => {
+    setWidth(false);
+    await render();
+    expect(Array.from(host!.querySelectorAll('h2')).map((h) => h.textContent)).toEqual(['December']);
+    expect(named('View: Day')).toBeDefined();
+    expect(host!.querySelector('[role="group"][aria-label="View"]')).toBeNull();
+  });
+
+  it('marks the days that have something on with a dot', async () => {
+    setWidth(false);
+    state.items = [
+      { kind: 'busy', source: 'meeting', id: 'm1', title: 'Scrum', startsAt: new Date(2026, 11, 29, 10).toISOString(), endsAt: new Date(2026, 11, 29, 10, 30).toISOString() },
+    ];
+    await render();
+    const strip = host!.querySelector('[role="group"][aria-label="Days of this week"]')!;
+    expect(named('Tuesday, December 29, something on', strip)).toBeDefined();
+    expect(named('Wednesday, December 30', strip)).toBeDefined();
   });
 
   it('has a round + to create', async () => {

@@ -36,7 +36,8 @@ test.describe('a meeting nobody started', () => {
     const card = cardOf(page, title);
     await expect(card.getByTestId('call-status')).toHaveText('Missed');
     await expect(card.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
-    await expect(card.getByText(/^Was due .* at .*, nobody joined$/)).toBeVisible();
+    // Its time line says so, in red, as on the Past calls board.
+    await expect(card.getByText(/^Today .* · missed$/)).toBeVisible();
 
     // The Scheduled filter is for what is still to come; Missed finds it.
     await page.getByRole('combobox', { name: 'Filter calls by status' }).selectOption('scheduled');

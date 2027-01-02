@@ -109,7 +109,25 @@ describe('the list of calls', () => {
     expect(rows().map((r) => r.querySelector('[data-testid="call-name"]')!.textContent)).toEqual(['Release check', 'Design review']);
     expect(rows()[0].querySelector('[data-testid="call-status"]')!.textContent).toBe('ended');
     expect(rows()[1].textContent).toContain('Recording');
-    expect(rows()[0].textContent).toContain('Started by Pat');
+    // As on the board: the name, when it ran, and no organizer line or status pill to the eye.
+    expect(rows()[0].textContent).not.toContain('Started by');
+    expect(rows()[0].querySelector('[data-testid="call-status"]')!.closest('.sr-only')).not.toBeNull();
+    expect(rows()[0].textContent).toMatch(/\d:\d\d – \d{1,2}:\d\d [AP]M/);
+  });
+
+  it('draws nothing where there are no standing meetings', async () => {
+    state.calls = [ended('c1', 'Release check')];
+    await render();
+    const strip = host!.querySelector('section[aria-label="Calls"] .overflow-y-auto > div');
+    expect(strip?.className).toContain('empty:hidden');
+    expect(strip?.childElementCount).toBe(0);
+  });
+
+  it('says a call nobody answered is missed, in red on its time line', async () => {
+    state.calls = [ended('c4', 'Call with Mia', { createdBy: 'mia', createdByName: 'Mia', missedReason: 'no_answer', startedAt: undefined, endedAt: undefined })];
+    await render();
+    const line = Array.from(rows()[0].querySelectorAll('span')).find((el) => / · missed$/.test(el.textContent ?? '') && el.children.length === 0)!;
+    expect(line.className).toContain('text-destructive');
   });
 
   it('puts a call that is on now at the top, with Join', async () => {
@@ -120,10 +138,25 @@ describe('the list of calls', () => {
     expect(rows().filter((r) => !r.dataset.live)).toHaveLength(1);
     expect(live.textContent).toContain('Platform sync');
     expect(live.textContent).toContain('is on now');
-    // Who started it reads as on any other row.
-    expect(live.textContent).toContain('Started by Pat');
+    // As on the board: who is in it and how long it has been going.
+    expect(live.textContent).toMatch(/Pat · \d+ min/);
     await act(async () => button('Join', live)!.click());
     expect(router.state.location.pathname).toBe('/calls/c3');
+  });
+
+  it('lists meetings to come under Coming up, soonest first, and the rest under Today and earlier, as on the board', async () => {
+    const soon = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const later = new Date(Date.now() + 26 * 3_600_000).toISOString();
+    const plan = (id: string, title: string, start: string) =>
+      ended(id, title, { status: 'scheduled', startedAt: undefined, endedAt: undefined, scheduledStart: start, scheduledEnd: new Date(new Date(start).getTime() + 1_800_000).toISOString() });
+    state.calls = [plan('c5', 'Design review', later), plan('c6', 'Daily scrum', soon), ended('c1', 'Release check')];
+    await render();
+    const headings = Array.from(host!.querySelectorAll('section[aria-label="Calls"] h2')).map((h) => h.textContent);
+    expect(headings).toEqual(['Coming up', 'Today and earlier']);
+    const lists = Array.from(host!.querySelectorAll<HTMLElement>('section[aria-label="Calls"] h2 + ul'));
+    const names = (list: HTMLElement) => Array.from(list.querySelectorAll('[data-testid="call-name"]')).map((n) => n.textContent);
+    expect(names(lists[0])).toEqual(['Daily scrum', 'Design review']);
+    expect(names(lists[1])).toEqual(['Release check']);
   });
 
   it('says nothing has happened yet when there are no calls', async () => {
@@ -156,6 +189,8 @@ describe('the chosen call', () => {
     expect(detail()!.querySelector('h2')!.textContent).toBe('Design review');
     expect(detail()!.querySelector('[data-testid="log-body"]')!.textContent).toBe('log of c2');
     expect(rows()[1].querySelector('button')!.getAttribute('aria-current')).toBe('true');
+    // Who started it is said here, beside the call, not on every row.
+    expect(detail()!.querySelector('[data-testid="call-starter"]')!.textContent).toBe('Started by Pat');
   });
 
   it('opens from the bell’s old ?log= link', async () => {

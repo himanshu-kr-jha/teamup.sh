@@ -3,6 +3,7 @@ import { CalendarPage } from '@/features/calendar/CalendarPage';
 import { CallsPage } from '@/features/calls/CallsPage';
 import { MeetingNotesPage } from '@/features/calls/MeetingNotesPage';
 import { MeetingsPage } from './MeetingsPage';
+import { TodayPage } from './TodayPage';
 
 /** An old address of one of the tabs, keeping whatever the link asked of it (?date=, ?log=). */
 function IntoTab({ path }: { path: string }) {
@@ -21,6 +22,7 @@ export const meetingsRoutes: RouteObject[] = [
     element: <MeetingsPage />,
     children: [
       { index: true, element: <CalendarPage /> },
+      { path: 'today', element: <TodayPage /> },
       { path: 'calls', element: <CallsPage /> },
       { path: 'notes', element: <MeetingNotesPage /> },
     ],
