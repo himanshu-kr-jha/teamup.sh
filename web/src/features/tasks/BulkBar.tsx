@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { useToast } from '@teamup/ui/use-toast';
+import { FormDialog } from '@/shared/components/FormDialog';
 import { Button } from '@teamup/ui/button';
 import { TaskStatusIcon } from '@teamup/ui/status-icon';
 import { projectsApi, tasksApi } from '@/shared/api/client';
@@ -26,6 +27,7 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
   const queryClient = useQueryClient();
   const [menu, setMenu] = useState<Menu>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const { data: people } = useQuery({ queryKey: ['assignable-users'], queryFn: () => tasksApi.assignableUsers(), enabled: menu === 'assign' });
   const { data: labelsData } = useQuery({ queryKey: ['labels'], queryFn: () => tasksApi.listLabels(), enabled: menu === 'labels' });
   const { data: projectsData } = useQuery({ queryKey: ['projects'], queryFn: () => projectsApi.list(), enabled: menu === 'move' });
@@ -44,14 +46,14 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
     if (done.length) onClear();
   };
   const remove = () => {
-    if (!window.confirm(ids.length === 1 ? 'Delete this task?' : `Delete these ${ids.length} tasks?`)) return;
-    void run('Deleted', (id) => tasksApi.delete(id));
+    setMenu(null);
+    setConfirming(true);
   };
 
   // S, A, L and M open their menus, Delete deletes, Esc lets go of the tasks.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || busy) return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target) || busy || confirming) return;
       if (e.key === 'Escape' && !menu && !overlayOpen()) {
         onClear();
         return;
@@ -161,6 +163,20 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
       <Button variant="ghost" size="sm" onClick={onClear} className={cn(BAR_BUTTON, 'w-8 justify-center bg-transparent px-0')} aria-label="Clear selection" title="Clear selection (Esc)">
         <X className="size-4" aria-hidden="true" />
       </Button>
+      {confirming && (
+        <FormDialog
+          open
+          onOpenChange={(o) => !o && setConfirming(false)}
+          title={ids.length === 1 ? 'Delete this task?' : `Delete these ${ids.length} tasks?`}
+          description="Their comments and history go with them."
+          submitLabel="Delete"
+          destructive
+          onSubmit={async () => {
+            setConfirming(false);
+            await run('Deleted', (id) => tasksApi.delete(id));
+          }}
+        />
+      )}
     </div>
   );
 }

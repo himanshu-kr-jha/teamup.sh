@@ -54,6 +54,8 @@ test('picked in the list, several tasks move to a status and are deleted togethe
   await boxes.nth(1).check();
   await boxes.nth(2).check();
   await page.getByTestId('bulk-bar').getByRole('button', { name: /^Delete/ }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete these 2 tasks?' });
+  await confirm.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('Deleted: 2 tasks.', { exact: true })).toBeVisible();
   await expect(boxes).toHaveCount(1);
   await owner.dispose();
