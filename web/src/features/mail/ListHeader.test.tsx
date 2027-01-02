@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ListHeader, searchWords } from './ListHeader';
-import { cleanup, render } from '../feeds/testing';
+import { cleanup, click, render } from '../feeds/testing';
 import type { MailBox, MailFolder } from './readApi';
 
 const folders = (unread = 0): MailFolder[] =>
@@ -56,5 +56,22 @@ describe('the search box', () => {
     expect(searchWords(mine)).toBe('Search mail');
     expect(searchWords(pat)).toBe("Search Pat's mail");
     expect(searchWords(orders)).toBe('Search Orders');
+  });
+});
+
+describe('Mark all read (MailMain board)', () => {
+  it('marks every listed conversation read, and is not offered without a way to', async () => {
+    const onMarkAllRead = vi.fn();
+    await render(
+      <MemoryRouter>
+        <ListHeader box={mine} boxes={[mine]} folder="inbox" q="" onMarkAllRead={onMarkAllRead} />
+      </MemoryRouter>
+    );
+    const button = laptopTitle()!.querySelector('button[aria-label="Mark all read"]') as HTMLButtonElement;
+    await click(button);
+    expect(onMarkAllRead).toHaveBeenCalled();
+    cleanup();
+    await show(mine, 'inbox');
+    expect(laptopTitle()!.querySelector('button[aria-label="Mark all read"]')).toBeNull();
   });
 });

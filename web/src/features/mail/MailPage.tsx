@@ -470,7 +470,15 @@ function MailScreen({
       <div className={cn(threadId ? 'hidden lg:flex' : 'flex', 'min-h-0 w-full min-w-0 flex-col lg:w-auto lg:flex-row')}>
         <FolderNav box={box} boxes={boxes} q={q} onCompose={write} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:w-[22rem] lg:flex-none lg:border-r lg:border-border xl:w-[24rem] 2xl:w-[28rem]">
-          <ListHeader box={here} boxes={boxes} folder={folder} q={q} />
+          <ListHeader
+            box={here}
+            boxes={boxes}
+            folder={folder}
+            q={q}
+            onMarkAllRead={
+              tidy && items.some((t) => t.unread) ? () => void mark(items.filter((t) => t.unread).map((t) => t.id), true) : undefined
+            }
+          />
           {watchBox && <WatchSwitch box={watchBox} />}
           <SearchBox q={q} onSearch={onSearch} inputRef={searchRef} words={searchWords(here)}>
             <FilterTabs filter={filter} onFilter={setFilter} />

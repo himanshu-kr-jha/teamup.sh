@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, MailX, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
+import { cn } from '@/shared/utils/cn';
 import { Badge } from '@teamup/ui/badge';
 import { Banner } from '@teamup/ui/banner';
 import { EmptyState } from '@teamup/ui/empty-state';
@@ -140,8 +141,11 @@ function MessageView({
   pictures,
   onShowPictures,
   readOnly,
+  onAnswer,
 }: {
   readOnly?: boolean;
+  /** Reply, Reply all and Forward beside the message's time on a laptop (MailMain board); absent where the person may not answer. */
+  onAnswer?: (kind: 'reply' | 'all' | 'forward') => void;
   box: string;
   message: MailMessage;
   open: boolean;
@@ -174,12 +178,13 @@ function MessageView({
 
   return (
     <article data-testid="mail-message" data-unread={message.unread ? 'true' : 'false'} className="py-2">
+      <div className="flex min-w-0 items-start gap-1">
       <Button
         variant="ghost"
         onClick={onToggle}
         aria-expanded={true}
         aria-label={`Hide message from ${who}`}
-        className="h-auto w-full min-w-0 items-start justify-start gap-3 whitespace-normal rounded-md px-1 py-2 text-left font-normal"
+        className="h-auto min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal rounded-md px-1 py-2 text-left font-normal"
       >
         <SenderAvatar person={sender} className="h-10 w-10" />
         <span className="min-w-0 flex-1">
@@ -193,8 +198,22 @@ function MessageView({
           <span className="sm:hidden">{rowTime(message.date)}</span>
           <span className="hidden sm:inline">{fullTime(message.date)}</span>
         </span>
-        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ChevronDown className={cn('mt-0.5 h-4 w-4 shrink-0 text-muted-foreground', onAnswer && 'lg:hidden')} aria-hidden="true" />
       </Button>
+      {onAnswer && (
+        <span className="hidden shrink-0 items-center pt-1 lg:flex">
+          <IconButton label="Reply" title="Reply · R" size="sm" className="text-muted-foreground" onClick={() => onAnswer('reply')}>
+            <Reply aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Reply all" title="Reply all · A" size="sm" className="text-muted-foreground" onClick={() => onAnswer('all')}>
+            <ReplyAll aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Forward" title="Forward · F" size="sm" className="text-muted-foreground" onClick={() => onAnswer('forward')}>
+            <Forward aria-hidden="true" />
+          </IconButton>
+        </span>
+      )}
+      </div>
       <div className="pb-2 pl-1 sm:pl-14">
         {unconfirmedNote(sender) && (
           <Banner tone="warning" className="mb-2">
@@ -270,8 +289,15 @@ export function ActionBar({ folder, actions, back, position }: { folder: FolderK
         )
       )}
       <span className="mx-1 hidden h-5 w-px bg-border lg:block" aria-hidden="true" />
-      <IconButton label="Mark unread" size="sm" className="text-muted-foreground" onClick={actions.markUnread}>
+      <IconButton label="Mark unread" title="Mark unread · Shift+U" size="sm" className="text-muted-foreground" onClick={actions.markUnread}>
         <MailOpen aria-hidden="true" />
+      </IconButton>
+      {/* On a laptop Make a task and Share to chat are a click away (MailMain board); More keeps them too. */}
+      <IconButton label="Make a task" title="Make a task · T" size="sm" className="hidden text-muted-foreground lg:inline-flex" onClick={actions.makeTask}>
+        <ListTodo aria-hidden="true" />
+      </IconButton>
+      <IconButton label="Share to chat" size="sm" className="hidden text-muted-foreground lg:inline-flex" onClick={actions.share}>
+        <Share2 aria-hidden="true" />
       </IconButton>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -619,6 +645,7 @@ export function Conversation({
                   pictures={pictures}
                   onShowPictures={showPictures}
                   readOnly={reading}
+                  onAnswer={folder !== 'drafts' && mayAnswer(here) ? (kind) => void compose(kind, m) : undefined}
                 />
               ))}
             </div>

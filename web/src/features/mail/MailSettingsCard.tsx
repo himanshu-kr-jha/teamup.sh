@@ -226,12 +226,12 @@ export function MailSettingsCard({ me }: { me: MailMeOn }) {
               className="flex min-w-0 items-center gap-3 rounded-lg border border-border py-2 pl-3 pr-2"
             >
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="min-w-0 truncate text-body font-medium" title={a.address}>
+                <span className={cn('min-w-0 truncate text-body', a.kind === 'main' ? 'font-semibold' : 'font-normal')} title={a.address}>
                   {a.address}
                 </span>
                 {a.kind === 'main' ? <Badge>Main</Badge> : addressKindNote(a.kind) && <span className="text-small text-muted-foreground">{addressKindNote(a.kind)}</span>}
               </span>
-              <CopyButton value={a.address} name={`Copy ${a.address}`} />
+              <CopyButton value={a.address} name={`Copy ${a.address}`} withText />
             </li>
           ))}
         </ul>
