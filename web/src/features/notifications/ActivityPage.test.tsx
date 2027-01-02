@@ -152,10 +152,20 @@ describe('the Activity page', () => {
     expect(api.list).toHaveBeenCalledWith({ limit: 100 });
   });
 
-  it('lists everything under All, newest first, under Today', async () => {
+  it('lists everything under All, newest first, under Today on a phone', async () => {
+    screen.wide = false;
     await render();
     expect(rowTitles()).toEqual([MENTION.title, TASK.title, LEAVE.title, FEED.title]);
     expect(host!.querySelector('h2')!.textContent).toBe('Today');
+  });
+
+  it('lists them with no day headings on a computer, as drawn, an older one dated in its time column', async () => {
+    api.list.mockResolvedValue({ data: [...ALL, { ...FEED, id: 'n9', title: 'Old news', createdAt: '2026-12-29T10:00:00Z' }] });
+    await render();
+    expect(rowTitles()).toEqual([MENTION.title, TASK.title, LEAVE.title, FEED.title, 'Old news']);
+    expect(host!.querySelector('[role="tabpanel"] h2')).toBeNull();
+    const old = rows()[4].querySelector('time')!;
+    expect(old.textContent).toMatch(/Dec/);
   });
 
   it('marks what is unread, in words as well as a dot', async () => {

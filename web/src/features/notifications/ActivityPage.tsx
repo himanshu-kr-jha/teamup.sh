@@ -90,6 +90,13 @@ function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
+/** The time of one from today; the day of an older one, for a list with no day headings. */
+function whenOf(iso: string, now = new Date()) {
+  const d = new Date(iso);
+  if (d.toDateString() === now.toDateString()) return timeOf(iso);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+}
+
 /** How far left a finger has to go for a row to be marked done. */
 const SWIPE_DONE_PX = 96;
 
@@ -188,7 +195,7 @@ function ActivityRow({
         meta={place ?? undefined}
         trailing={
           <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()} className="tabular-nums">
-            {timeOf(item.createdAt)}
+            {wide ? whenOf(item.createdAt) : timeOf(item.createdAt)}
           </time>
         }
         // Dismiss sits under the time, in the time's column, so the words keep the row's width on a phone.
@@ -244,15 +251,19 @@ function ActivityList({
       </EmptyState>
     );
   }
+  // A computer lists them with no day headings, as drawn; an older one carries its day in the time column.
+  const days = wide ? [{ label: '', items: byDay(shown).flatMap((d) => d.items) }] : byDay(shown);
   return (
     <div className="pb-6">
-      {byDay(shown).map((day, i) => {
+      {days.map((day, i) => {
         const id = `activity-day-${tab}-${i}`;
         return (
-          <section key={day.label} aria-labelledby={id}>
-            <h2 id={id} className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">
-              {day.label}
-            </h2>
+          <section key={day.label || 'all'} aria-labelledby={day.label ? id : undefined} aria-label={day.label ? undefined : 'Activity'}>
+            {day.label && (
+              <h2 id={id} className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">
+                {day.label}
+              </h2>
+            )}
             <ul>
               {day.items.map((n) => (
                 <ActivityRow key={n.id} item={n} selected={n.id === selectedId} wide={wide} onOpen={() => onOpen(n)} onDismiss={() => onDismiss(n)} />
