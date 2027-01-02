@@ -112,3 +112,27 @@ describe('Take attendance in the stand-up dialog', () => {
     expect(state.sent[0]).toMatchObject({ kind: 'update', body: { takeAttendance: true } });
   });
 });
+
+// A stand-up that writes itself: whoever manages one can switch the drafts
+// off for it. On for a new one, and for one from before the switch.
+describe('Draft updates in the stand-up dialog', () => {
+  const drafts = () => document.body.querySelector<HTMLButtonElement>('#standingDrafts')!;
+
+  it('is on for a new stand-up and for one that says nothing of it', async () => {
+    await render(null);
+    expect(drafts().getAttribute('aria-checked')).toBe('true');
+    expect(document.body.textContent).toContain('Draft everybody’s update');
+    act(() => root?.unmount());
+    host?.remove();
+    await render(scrum);
+    expect(drafts().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('switched off, sends it', async () => {
+    await render({ ...scrum, draftsOn: true });
+    await act(async () => drafts().click());
+    expect(drafts().getAttribute('aria-checked')).toBe('false');
+    await act(async () => submit().click());
+    expect(state.sent[0]).toMatchObject({ kind: 'update', body: { draftsOn: false } });
+  });
+});

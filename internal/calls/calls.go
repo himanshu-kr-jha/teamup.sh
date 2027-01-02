@@ -85,13 +85,15 @@ type Broadcaster interface {
 }
 
 type Service struct {
-	reachable     Reachable
-	chat          ChatRecorder
-	notifier      Notifier
-	db            *pgxpool.Pool
-	cfg           Config
-	logger        zerolog.Logger
-	broadcaster   Broadcaster
+	reachable   Reachable
+	chat        ChatRecorder
+	notifier    Notifier
+	db          *pgxpool.Pool
+	cfg         Config
+	logger      zerolog.Logger
+	broadcaster Broadcaster
+	// standupModel writes the stand-up drafts (standup_drafts.go).
+	standupModel  StandupModel
 	roomService   *lksdk.RoomServiceClient
 	egressService *lksdk.EgressClient
 	// The org chart lives with tasks; this reads it so there is one statement of

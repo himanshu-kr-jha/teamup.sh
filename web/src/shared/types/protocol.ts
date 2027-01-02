@@ -29,6 +29,8 @@ export type WSMessageType =
   // Outbound only: a download of the person's mail changed state; {id, state, messages, size}.
   | 'mail.export'
   | 'mail.import'
+  // Outbound only: somebody posted, changed or skipped their update for a stand-up; {standingMeetingId, date, userId}.
+  | 'standup.updated'
   | 'notification.new' | 'notification.read';
 
 export interface Message<T = any> {

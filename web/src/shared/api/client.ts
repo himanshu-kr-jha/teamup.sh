@@ -1241,6 +1241,83 @@ export const standingApi = {
     ).toString()}`,
 };
 
+/** One thing a stand-up draft was built from. */
+export interface StandupSource {
+  kind: 'task' | 'comment' | 'pr' | 'branch' | 'message';
+  text: string;
+  at?: string;
+  link?: string;
+  part: 'yesterday' | 'today' | 'blocked';
+}
+
+/** One person's update for one day of a stand-up. */
+export interface StandupUpdate {
+  id: string;
+  date: string;
+  userId: string;
+  name?: string;
+  yesterday: string;
+  today: string;
+  blocked: string;
+  /** Only on your own: what the draft was built from. */
+  sources?: StandupSource[];
+  writtenBy?: 'ai' | 'list';
+  state: 'draft' | 'posted' | 'skipped';
+  since?: string;
+  draftedAt?: string;
+  postedAt?: string;
+}
+
+/** Somebody a stand-up is for, as the others see them on a day. Nothing of a draft. */
+export interface StandupPerson {
+  userId: string;
+  name: string;
+  status: 'posted' | 'skipped' | 'onLeave' | 'notYet';
+  update?: StandupUpdate;
+}
+
+/** One day of a stand-up's updates, as whoever asked sees it. */
+export interface StandupDay {
+  meetingId: string;
+  name: string;
+  date: string;
+  startsAt: string;
+  draftsOn: boolean;
+  canPost: boolean;
+  aiAvailable: boolean;
+  mine: StandupUpdate | null;
+  team: StandupPerson[];
+  holiday?: string;
+}
+
+export interface StandupText {
+  date: string;
+  yesterday: string;
+  today: string;
+  blocked: string;
+}
+
+/** A stand-up that writes itself: everybody's update for the day. */
+export const standupApi = {
+  day: (meetingId: string, date?: string) =>
+    api.get<StandupDay>(`/standing-meetings/${meetingId}/updates`, { params: date ? { date } : undefined }).then((r) => r.data),
+  /** Writes your draft for the day if it is not written yet; again writes it afresh. */
+  draft: (meetingId: string, again = false) =>
+    api.post<{ update: StandupUpdate }>(`/standing-meetings/${meetingId}/updates/mine/draft`, { again }).then((r) => r.data.update),
+  /** Saves an edit: a draft stays yours, a posted update changes where everybody reads it. */
+  save: (meetingId: string, text: StandupText) =>
+    api.put<{ update: StandupUpdate }>(`/standing-meetings/${meetingId}/updates/mine`, text).then((r) => r.data.update),
+  post: (meetingId: string, text: StandupText) =>
+    api.post<{ update: StandupUpdate }>(`/standing-meetings/${meetingId}/updates/mine/post`, text).then((r) => r.data.update),
+  skip: (meetingId: string, date: string) =>
+    api.post<{ update: StandupUpdate }>(`/standing-meetings/${meetingId}/updates/mine/skip`, { date }).then((r) => r.data.update),
+  /** Posted updates over a range of days, for the attendance. */
+  posted: (meetingId: string, from: string, to: string) =>
+    getList<StandupUpdate>(`/standing-meetings/${meetingId}/updates/posted`, 'updates', { from, to }).then((r) => r.data),
+  /** The updates posted for the day of the stand-up a call is; none for any other call. */
+  forCall: (callId: string) => getList<StandupUpdate>(`/calls/${callId}/standup-updates`, 'updates').then((r) => r.data),
+};
+
 /** A field work check-in, without its photo (fieldWorkApi.photoUrl). */
 export interface FieldCheckin {
   id: string;

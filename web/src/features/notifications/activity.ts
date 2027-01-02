@@ -87,6 +87,8 @@ export function destination(n: ActivityItem): Destination {
   if (channelId) return { path: `/chat/${channelId}` };
   if (n.type.startsWith('meeting.')) return { path: calendarLink(data.startsAt) };
   if (n.type === 'call.knock' && callId) return { path: `/calls/${callId}` };
+  // Your stand-up update is drafted: the stand-up's page, to check and post it.
+  if (n.type === 'standup.draft' && str('standingMeetingId')) return { path: `/meetings/standups/${str('standingMeetingId')}` };
   if (n.type.startsWith('minutes.') && callId) return { path: `/calls/${callId}/minutes` };
   // A recording ready, or failed: the call's log, where its recordings are.
   if (n.type.startsWith('recording.') && callId) return { path: `/meetings/calls?log=${callId}` };
@@ -116,6 +118,7 @@ const PLACES: [string, string][] = [
   ['meeting.', 'Meetings'],
   ['call.', 'Calls'],
   ['minutes.', 'Meeting notes'],
+  ['standup.', 'Stand-ups'],
   ['recording.', 'Calls'],
   ['drive.', 'Drive'],
   ['code.', 'Code'],

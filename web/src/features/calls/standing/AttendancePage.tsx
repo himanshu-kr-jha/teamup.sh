@@ -8,7 +8,7 @@ import { Button } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Label } from '@teamup/ui/label';
 import { SearchSelect, useTeamOptions } from '@/shared/components/SearchSelect';
-import { fieldWorkApi, standingApi } from '@/shared/api/client';
+import { fieldWorkApi, standingApi, type StandupUpdate } from '@/shared/api/client';
 import { Switch } from '@teamup/ui/switch';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PERMS, can } from '@/shared/permissions';
@@ -26,6 +26,7 @@ import { DANGER_TEXT } from '@/features/tasks/dueDate';
 import { EmptyState, ErrorState, LoadingState } from '@/features/tasks/dashboard/parts';
 import { useDashboard } from '@/features/tasks/dashboard/useDashboard';
 import { CallLogDialog } from '../CallLogDialog';
+import { PostedStandupLine, usePostedStandups } from './StandupUpdateCard';
 import { formatMinutes } from '../callLog';
 import {
   attendanceRangeProblem,
@@ -107,6 +108,8 @@ export function AttendancePage() {
     staleTime: 15_000,
   });
   const days = [...(data ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+  // What each person posted for each day, under their name (Idea 14).
+  const posted = usePostedStandups(id, range.from, range.to, !problem && sees);
   const exportParams = { ...range, teamId: team };
 
   return (
@@ -219,7 +222,7 @@ export function AttendancePage() {
         ) : (
           <div className={cn('space-y-3', isFetching && 'opacity-70')}>
             {days.map((day) => (
-              <DayCard key={day.date} day={day} meetingId={id} reviewer={reviewer} />
+              <DayCard key={day.date} day={day} meetingId={id} reviewer={reviewer} posted={posted} />
             ))}
           </div>
         )}
@@ -228,7 +231,17 @@ export function AttendancePage() {
   );
 }
 
-function DayCard({ day, meetingId, reviewer }: { day: AttendanceDay; meetingId: string; reviewer: boolean }) {
+function DayCard({
+  day,
+  meetingId,
+  reviewer,
+  posted,
+}: {
+  day: AttendanceDay;
+  meetingId: string;
+  reviewer: boolean;
+  posted?: Map<string, StandupUpdate>;
+}) {
   const [showingLog, setShowingLog] = useState(false);
   const people = orderAttendance(day.people);
   const summary = day.attendanceRecorded ? attendanceSummary(day) : 'Attendance could not be recorded';
@@ -305,6 +318,7 @@ function DayCard({ day, meetingId, reviewer }: { day: AttendanceDay; meetingId: 
                   <td className="break-anywhere px-3 py-2">
                     {person.name}
                     <PersonDetails person={person} />
+                    <PostedStandupLine update={posted?.get(`${day.date}:${person.userId}`)} />
                   </td>
                   <td className="px-2 py-2">
                     <StatusBadge person={person} />
@@ -338,6 +352,7 @@ function DayCard({ day, meetingId, reviewer }: { day: AttendanceDay; meetingId: 
                   <StatusBadge person={person} />
                 </div>
                 <PersonDetails person={person} />
+                <PostedStandupLine update={posted?.get(`${day.date}:${person.userId}`)} />
                 {attended(person) && (
                   <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                     {/* Between the first join and the last leave they may have been gone for hours. */}

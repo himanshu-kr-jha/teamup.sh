@@ -69,6 +69,14 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.GET("/standing-meetings/:id/attendance", h.StandingMeetingAttendance)
 	rg.GET("/standing-meetings/:id/attendance/export", h.ExportAttendance)
 	rg.POST("/standing-meetings/:id/attendance/review", h.DecideAttendance)
+	// A stand-up that writes itself: each person's update for the day (standup_drafts.go).
+	rg.GET("/standing-meetings/:id/updates", h.StandupDay)
+	rg.GET("/standing-meetings/:id/updates/posted", h.PostedStandups)
+	rg.POST("/standing-meetings/:id/updates/mine/draft", h.WriteMyStandupDraft)
+	rg.PUT("/standing-meetings/:id/updates/mine", h.saveMyStandup("draft"))
+	rg.POST("/standing-meetings/:id/updates/mine/post", h.saveMyStandup("posted"))
+	rg.POST("/standing-meetings/:id/updates/mine/skip", h.saveMyStandup("skipped"))
+	rg.GET("/calls/:id/standup-updates", h.CallStandups)
 
 	registerGuestRoutes(rg, h)
 }
