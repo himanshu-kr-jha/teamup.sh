@@ -54,12 +54,14 @@ export function tabScrollLeft(strip: HTMLElement, active: HTMLElement): number {
       .find((b) => b.left < now + pad && b.right > now + pad);
     if (!cut) return now;
     // Back to the cut tab's start if the chosen one still fits, else on to the next tab.
-    const back = Math.max(0, cut.left - pad);
-    return end <= back + strip.clientWidth ? back : cut.right - pad;
+    const back = Math.max(0, Math.floor(cut.left - pad));
+    return end <= back + strip.clientWidth ? back : Math.floor(cut.right - pad);
   }
+  // Whole pixels, rounded down: a browser rounds a fractional scroll, and
+  // rounding up cut a sliver off the tab it was meant to show.
   const before = active.previousElementSibling;
-  if (before && end - (box(before).left - pad) <= strip.clientWidth) return Math.max(0, box(before).left - pad);
-  return Math.max(0, start - pad);
+  if (before && end - (box(before).left - pad) <= strip.clientWidth) return Math.max(0, Math.floor(box(before).left - pad));
+  return Math.max(0, Math.floor(start - pad));
 }
 
 /**
