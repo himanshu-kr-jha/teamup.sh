@@ -560,3 +560,81 @@ export function ListHeader({
     </div>
   );
 }
+
+/**
+ * One file or folder in Drive's grid view (the board's grid button): a tile of
+ * its kind, its name and facts. A click chooses it, a double click opens it,
+ * and its menu is the row's.
+ */
+export function ItemCard({
+  item,
+  actions,
+  selected,
+  onSelect,
+  current,
+}: {
+  item: DriveItem;
+  actions: RowActions;
+  selected?: boolean;
+  onSelect?: (e: MouseEvent) => void;
+  current?: boolean;
+}) {
+  const entries = menuOf(actions, false);
+  const size = item.kind === 'file' ? formatBytes(item.sizeBytes) : 'Folder';
+  const more = `More actions for ${item.name}`;
+  return (
+    <div
+      role="listitem"
+      data-testid="drive-card"
+      data-name={item.name}
+      data-item-id={item.id}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('[role="menu"], [aria-haspopup]') === null) actions.onOpen();
+      }}
+      className={cn(
+        'group/card relative flex min-w-0 flex-col rounded-xl border border-border bg-card transition-colors duration-fast hover:bg-accent/60',
+        current && !selected && 'bg-accent/70',
+        selected && 'border-primary bg-primary-subtle hover:bg-primary-subtle'
+      )}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        aria-pressed={!!selected}
+        aria-label={`Select ${item.name}`}
+        onClick={(e) => onSelect?.(e)}
+        className="flex h-28 w-full items-center justify-center rounded-b-none rounded-t-xl bg-muted/50 p-0 hover:bg-muted"
+      >
+        <KindTile item={item} size="lg" />
+      </Button>
+      <div className="flex min-w-0 items-start gap-1 p-3 pr-1">
+        <div className="min-w-0 flex-1">
+          <Button
+            type="button"
+            variant="link"
+            onClick={actions.onOpen}
+            className="block h-auto max-w-full truncate p-0 text-left text-small font-medium text-foreground"
+            title={item.name}
+          >
+            {item.name}
+          </Button>
+          <p className="truncate text-caption text-muted-foreground">{[size, whenLabel(item.updatedAt)].filter(Boolean).join(' · ')}</p>
+        </div>
+        {entries.length > 0 && (
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={more} title="More actions" size="sm" className="shrink-0 text-muted-foreground">
+                <Ellipsis aria-hidden="true" />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {entries.map((m) => (
+                <MenuLine key={m.label} entry={m} />
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+    </div>
+  );
+}

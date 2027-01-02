@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ItemRow, ListHeader, type RowActions } from './ItemRow';
+import { ItemCard, ItemRow, ListHeader, type RowActions } from './ItemRow';
 import { useAuthStore } from '@/shared/store/authStore';
 import { byName, cleanup, click, driveItem, names, openMenu, render, screenWidth } from './testing';
 
@@ -148,5 +148,26 @@ describe('ListHeader', () => {
     const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(box.indeterminate).toBe(true);
     expect(box.getAttribute('aria-checked')).toBe('mixed');
+  });
+});
+
+describe('ItemCard, the grid view (Drive board)', () => {
+  beforeEach(() => screenWidth(1280));
+
+  it('shows the file as a tile with its name and facts, chooses it on a click and offers the same menu', async () => {
+    const actions = everything();
+    const onSelect = vi.fn();
+    const host = await render(
+      <div role="list">
+        <ItemCard item={driveItem({ name: 'Release notes 2.14.pdf' })} actions={actions} onSelect={onSelect} />
+      </div>
+    );
+    const card = host.querySelector('[data-testid="drive-card"]')!;
+    expect(card.textContent).toContain('Release notes 2.14.pdf');
+    expect(card.textContent).toContain('412 KB');
+    await click(byName('button', 'Select Release notes 2.14.pdf', host));
+    expect(onSelect).toHaveBeenCalled();
+    await openMenu(byName('button', 'More actions for Release notes 2.14.pdf', host));
+    expect(names('menuitem')).toEqual(ORDER);
   });
 });

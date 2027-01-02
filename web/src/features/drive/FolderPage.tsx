@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpDown, ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LayoutGrid, List, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
@@ -19,9 +19,9 @@ import { downloadDriveFile, downloadZip, driveApi, isNotFound, itemKey, refreshD
 import { useDriveSection, useUndoTrash, type FolderSection } from './DriveShell';
 import { dropLabel, emptyText, originOf, rangeSelect } from './drive';
 import { MoveDialog, NameDialog } from './dialogs';
-import { SORTS, loadSort, saveSort, sortItems, type DriveSort } from './find';
+import { SORTS, loadLayout, loadSort, saveLayout, saveSort, sortItems, type DriveLayout, type DriveSort } from './find';
 import { DetailsPanel } from './DetailsPanel';
-import { ItemRow, ListHeader } from './ItemRow';
+import { ItemCard, ItemRow, ListHeader } from './ItemRow';
 import { countLabel } from './look';
 import { NewMenu, useDriveNew } from './NewMenu';
 import { DriveEmpty, ListSkeleton, LoadError } from './states';
@@ -166,6 +166,13 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const { download, element: downloadWarning } = useDriveDownload();
   // Folder upload is for a laptop: phone browsers cannot choose a folder.
   const laptop = useMediaQuery('(min-width: 1024px)');
+  // The table or a grid of tiles, on a laptop (Drive board); a phone keeps its list.
+  const [layout, setLayoutState] = useState<DriveLayout>(() => loadLayout(localStore()));
+  const setLayout = (next: DriveLayout) => {
+    setLayoutState(next);
+    saveLayout(localStore(), next);
+  };
+  const grid = laptop && layout === 'grid';
   const setSection = useDriveSection((s) => s.set);
 
   const spaces = useSpaces();
@@ -538,6 +545,16 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
               <span className="hidden sm:inline">Share</span>
             </Button>
           )}
+          {view && laptop && (
+            <div role="group" aria-label="View" className="flex items-center rounded-lg bg-muted p-0.5">
+              <IconButton label="List" size="sm" variant={layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={layout === 'list'} className={cn(layout === 'list' && 'bg-background shadow-raised')} onClick={() => setLayout('list')}>
+                <List aria-hidden="true" />
+              </IconButton>
+              <IconButton label="Grid" size="sm" variant={layout === 'grid' ? 'secondary' : 'ghost'} aria-pressed={layout === 'grid'} className={cn(layout === 'grid' && 'bg-background shadow-raised')} onClick={() => setLayout('grid')}>
+                <LayoutGrid aria-hidden="true" />
+              </IconButton>
+            </div>
+          )}
           {view && !alone && laptop && (
             <IconButton
               label={detailsShown ? 'Hide details' : 'Show details'}
@@ -670,6 +687,28 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   ) : undefined
                 }
               />
+            ) : grid ? (
+              <div role="list" aria-label={folder?.name ?? 'Files'} className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3 p-4 lg:px-6">
+                {items.map((item) => (
+                  <ItemCard
+                    key={item.id}
+                    item={item}
+                    selected={selected.has(item.id)}
+                    onSelect={(e) => select(item, e)}
+                    current={detailsShown && detailsItem?.id === item.id}
+                    actions={{
+                      onOpen: () => openThing(item),
+                      onShare: canChange(item.role) ? () => setSharing(item) : undefined,
+                      onRename: canChange(item.role) ? () => setOpen({ kind: 'rename', item }) : undefined,
+                      onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
+                      onDownload: () => void download([item]),
+                      onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                      onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
+                      onDetails: () => detailsOf(item),
+                    }}
+                  />
+                ))}
+              </div>
             ) : (
               <div
                 role="grid"

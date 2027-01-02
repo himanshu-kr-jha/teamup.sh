@@ -138,3 +138,23 @@ export function pathLabel(path: { name: string }[]): string {
 export function searchHref(q: string): string {
   return `/drive/search?q=${encodeURIComponent(q)}`;
 }
+
+/** The table, or tiles in a grid (the board's two buttons beside Share). */
+export type DriveLayout = 'list' | 'grid';
+const LAYOUT_STORAGE_KEY = 'drive.layout';
+
+export function loadLayout(storage: Pick<Storage, 'getItem'> | null | undefined): DriveLayout {
+  try {
+    return storage?.getItem(LAYOUT_STORAGE_KEY) === 'grid' ? 'grid' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
+export function saveLayout(storage: Pick<Storage, 'setItem'> | null | undefined, layout: DriveLayout): void {
+  try {
+    storage?.setItem(LAYOUT_STORAGE_KEY, layout);
+  } catch {
+    // Private windows and blocked storage: the choice lasts this visit only.
+  }
+}

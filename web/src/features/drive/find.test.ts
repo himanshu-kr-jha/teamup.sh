@@ -11,8 +11,7 @@ import {
   searchHref,
   sortItems,
   type DriveSort,
-  type SortableItem,
-} from './find';
+  type SortableItem, loadLayout, saveLayout } from './find';
 
 // Drive stage 3: finding and sorting, as pure rules. Written before the build,
 // from .scratch/drive/spec.md section 3 ("Search", "Sort") and criteria FS-10
@@ -149,5 +148,16 @@ describe('search words', () => {
   it('opens the results at /drive/search?q=', () => {
     expect(searchHref('budget')).toBe('/drive/search?q=budget');
     expect(searchHref('budget 2026 & more')).toBe('/drive/search?q=budget%202026%20%26%20more');
+  });
+});
+
+describe('the list or grid view (Drive board)', () => {
+  it('is the list until the grid is chosen, and keeps the choice', () => {
+    const kept = new Map<string, string>();
+    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+    expect(loadLayout(storage)).toBe('list');
+    saveLayout(storage, 'grid');
+    expect(loadLayout(storage)).toBe('grid');
+    expect(loadLayout({ getItem: () => 'nonsense' })).toBe('list');
   });
 });
