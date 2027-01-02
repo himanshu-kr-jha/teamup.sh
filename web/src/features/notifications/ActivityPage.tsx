@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -90,6 +90,57 @@ function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
+/** How far left a finger has to go for a row to be marked done. */
+const SWIPE_DONE_PX = 96;
+
+/**
+ * A swipe to the left on a phone marks a row done (it is dismissed), as
+ * drawn. The row follows the finger; a short or mostly up-and-down move is a
+ * scroll, not a swipe, and puts it back.
+ */
+function useSwipeLeft(onDone: () => void, enabled: boolean) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  // A sideways move is not a tap: the click that follows it does not open the row.
+  const moved = useRef(false);
+  const [offset, setOffset] = useState(0);
+  if (!enabled) return { offset: 0, handlers: {} };
+  const reset = () => {
+    start.current = null;
+    setOffset(0);
+  };
+  return {
+    offset,
+    handlers: {
+      onPointerDown: (e: ReactPointerEvent) => {
+        moved.current = false;
+        if (e.pointerType === 'touch') start.current = { x: e.clientX, y: e.clientY };
+      },
+      onPointerMove: (e: ReactPointerEvent) => {
+        if (!start.current) return;
+        const dx = e.clientX - start.current.x;
+        const dy = e.clientY - start.current.y;
+        if (Math.abs(dy) > Math.abs(dx)) return setOffset(0);
+        if (Math.abs(dx) > 10) moved.current = true;
+        setOffset(Math.min(0, dx));
+      },
+      onPointerUp: (e: ReactPointerEvent) => {
+        if (!start.current) return;
+        const dx = e.clientX - start.current.x;
+        const dy = e.clientY - start.current.y;
+        reset();
+        if (dx <= -SWIPE_DONE_PX && Math.abs(dx) > Math.abs(dy) * 2) onDone();
+      },
+      onPointerCancel: reset,
+      onClickCapture: (e: ReactMouseEvent) => {
+        if (!moved.current) return;
+        moved.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+    },
+  };
+}
+
 function ActivityRow({
   item,
   selected,
@@ -107,9 +158,14 @@ function ActivityRow({
   const unread = !item.readAt;
   const place = placeOf(item.type);
   const body = previewText(item.body ?? '');
+  const swipe = useSwipeLeft(() => void onDismiss(), !wide);
   return (
     // A phone tints what is unread, as drawn; a computer tints only the one open beside the list.
-    <li className={cn('group relative border-b border-border', unread && !wide && 'bg-primary-subtle/30')}>
+    <li
+      className={cn('group relative touch-pan-y border-b border-border', unread && !wide && 'bg-primary-subtle/30')}
+      style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+      {...swipe.handlers}
+    >
       <ListRow
         asChild
         unread={unread}
@@ -205,6 +261,7 @@ function ActivityList({
           </section>
         );
       })}
+      {!wide && <p className="px-4 pt-4 text-center text-caption text-muted-foreground">Swipe left to mark done</p>}
       {items.length >= ACTIVITY_LIMIT && (
         <p className="px-4 pt-4 text-caption text-muted-foreground">Showing the latest {ACTIVITY_LIMIT}. Dismiss old ones to see earlier activity.</p>
       )}

@@ -243,6 +243,33 @@ describe('the Activity page', () => {
     expect(where).toBe('/leave/requests');
   });
 
+  it('on a phone marks one done with a swipe to the left, and says so under the list', async () => {
+    screen.wide = false;
+    await render();
+    const row = rows()[1].closest('li')!;
+    await act(async () => {
+      row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 100, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 160, clientY: 104, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 160, clientY: 104, pointerType: 'touch' }));
+    });
+    await flush();
+    expect(api.archive).toHaveBeenCalledWith('n2');
+    expect(host!.textContent).toContain('Swipe left to mark done');
+  });
+
+  it('does not take a short or up-and-down swipe for one', async () => {
+    screen.wide = false;
+    await render();
+    const row = rows()[1].closest('li')!;
+    await act(async () => {
+      row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 300, clientY: 100, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 270, clientY: 200, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 270, clientY: 200, pointerType: 'touch' }));
+    });
+    await flush();
+    expect(api.archive).not.toHaveBeenCalled();
+  });
+
   it('on a phone has the tabs All, Mentions, Tasks, Calls and Feeds', async () => {
     screen.wide = false;
     await render();
