@@ -622,9 +622,15 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
         autoFocus={w.to.length === 0}
         trailing={
           !w.showCc ? (
-            <Button variant="ghost" size="sm" onClick={() => patch(key, { showCc: true })} className="mt-0.5 shrink-0 px-2 text-muted-foreground">
-              Cc/Bcc
-            </Button>
+            // Cc and Bcc each by name (MailCompose board); either opens both rows.
+            <span className="mt-0.5 flex shrink-0">
+              <Button variant="ghost" size="sm" onClick={() => patch(key, { showCc: true })} className="px-2 text-muted-foreground">
+                Cc
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => patch(key, { showCc: true })} className="px-2 text-muted-foreground">
+                Bcc
+              </Button>
+            </span>
           ) : undefined
         }
       />

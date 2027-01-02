@@ -151,9 +151,9 @@ test.describe('TeamUp Mail stage 4: writing mail in TeamUp', () => {
     await openInbox(phone.page);
     await compose(phone.page, 'page');
     await addRecipient(phone.page, 'To', raviAddress);
-    // Cc and Bcc are behind "Cc/Bcc".
+    // Cc and Bcc are behind their own buttons; either opens both rows.
     await expect(field(phone.page, 'Cc')).toHaveCount(0);
-    await phone.page.getByRole('button', { name: 'Cc/Bcc', exact: true }).click();
+    await phone.page.getByRole('button', { name: 'Cc', exact: true }).click();
     await expect(field(phone.page, 'Cc')).toBeVisible();
     await expect(field(phone.page, 'Bcc')).toBeVisible();
     await field(phone.page, 'Subject').fill(subject);
