@@ -308,8 +308,10 @@ describe('a task on a phone', () => {
     expect(out).toContain('Assigned to Alice Adams');
   });
 
-  it('keeps a long title to two lines, so it cannot push the row wider', () => {
-    expect(row({ title: 'x'.repeat(300) })).toContain('line-clamp-2');
+  it('keeps a long title to one line, cut short as the boards draw it, so it cannot push the row wider', () => {
+    const out = row({ title: 'x'.repeat(300) });
+    expect(out).toMatch(/class="block truncate[^"]*"/);
+    expect(out).toContain(`title="${'x'.repeat(300)}"`);
   });
 
   it('shows a box to pick it while several are being picked, ticked when it is', () => {

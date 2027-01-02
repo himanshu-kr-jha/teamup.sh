@@ -19,7 +19,7 @@ import { PRIORITY_WORDS, STATUSES, type BoardDisplay, type CardField, type Prior
 import { DANGER_TEXT, dueLabel } from './dueDate';
 import { LabelBadge } from './LabelBadge';
 import { gestureOf, HOLD_MS, swipeDone, type Gesture } from './phoneGestures';
-import { PriorityIcon } from './PriorityIcon';
+import { PRIORITY_TEXT, PriorityIcon } from './PriorityIcon';
 
 export { PriorityIcon };
 
@@ -317,12 +317,6 @@ export function TaskCard({
   );
 }
 
-const PRIORITY_TEXT: Record<Priority, string> = {
-  urgent: 'text-destructive',
-  high: 'text-warning',
-  medium: 'text-muted-foreground',
-  low: 'text-muted-foreground',
-};
 
 /**
  * A task on a phone, as a row of the list rather than a card: the title,
@@ -442,9 +436,9 @@ export function PhoneTaskRow({
         data-task-id={task.id}
         style={dx ? { transform: `translateX(${dx}px)` } : undefined}
         className={cn(
-          'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background py-3 transition-transform',
+          'group relative flex min-h-[4.125rem] items-center gap-3 border-b border-border bg-background px-4 py-3 transition-transform',
           dx && 'transition-none',
-          own.length > 0 && cn(OWN_CARD, 'pl-3'),
+          own.length > 0 && OWN_CARD,
           news && 'bg-warning-subtle/40',
           selection?.selected && 'bg-primary-subtle/60'
         )}
@@ -466,7 +460,8 @@ export function PhoneTaskRow({
             tabIndex={-1}
             draggable={false}
             onKeyDown={(e) => e.stopPropagation()}
-            className="line-clamp-2 break-anywhere text-body font-medium leading-snug"
+            className="block truncate text-body font-medium leading-snug"
+            title={task.title}
           >
             {task.title}
           </Link>

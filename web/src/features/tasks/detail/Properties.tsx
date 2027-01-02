@@ -13,6 +13,7 @@ import { byName } from '@/shared/utils/peopleSearch';
 import { cn, formatDate, formatRelativeTime } from '@/shared/utils/cn';
 import { DANGER_TEXT, dayOf, dueLabel, endOfDueDay } from '../dueDate';
 import { blockedOnWords } from '../BlockedOnDialog';
+import { PRIORITY_TEXT } from '../PriorityIcon';
 import { DevelopmentValue, useDevelopment } from './Development';
 import { FollowersValue } from './Followers';
 import { LabelsValue } from './Labels';
@@ -114,6 +115,7 @@ export function Properties({
   const rest: ReactNode[] = [
     <PropertyRow label="Priority" testId="prop-priority" key="priority" changed={lit('priority')}>
       <PriorityValue
+        words={rows}
         priority={task.priority}
         disabled={!mayChange}
         open={openPicker === 'priority'}
@@ -341,12 +343,15 @@ function StatusValue({
 }
 
 function PriorityValue({
+  words = false,
   priority,
   disabled,
   open,
   onOpenChange,
   onChange,
 }: {
+  /** The coloured word alone, as a phone's page draws it; the list still has the bars. */
+  words?: boolean;
   priority: Priority;
   disabled: boolean;
   open: boolean;
@@ -356,12 +361,12 @@ function PriorityValue({
   return (
     <Select value={priority} onValueChange={(v) => onChange(v as Priority)} open={open} onOpenChange={onOpenChange} disabled={disabled}>
       <SelectTrigger
-        className={cn(GHOST_VALUE, priority === 'urgent' && DANGER_TEXT)}
+        className={cn(GHOST_VALUE, words ? cn('font-semibold', PRIORITY_TEXT[priority]) : priority === 'urgent' && DANGER_TEXT)}
         aria-label="Priority"
         {...shortcutHint('task.priority', 'Change the priority')}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <PriorityMark priority={priority} />
+          {!words && <PriorityMark priority={priority} />}
           <span className="truncate">{PRIORITY_LABEL[priority]}</span>
         </span>
       </SelectTrigger>

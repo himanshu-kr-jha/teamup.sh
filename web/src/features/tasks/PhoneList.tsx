@@ -62,10 +62,11 @@ export function PhoneList<T extends { id: string }>({
 }) {
   const shown = groups.filter((g) => g.total > 0 || g.items.length > 0);
   return (
-    <div className="pb-20" data-testid="phone-list">
+    // Edge to edge, as the boards draw it: the lines between rows run across the screen.
+    <div className="-mx-4 pb-20" data-testid="phone-list">
       {shown.map((group) => (
         <section key={group.id} aria-label={group.title} data-testid="phone-section" className="mb-1">
-          <h2 className="flex items-center gap-2 pb-1 pt-3 text-small font-semibold text-muted-foreground">
+          <h2 className="flex items-center gap-2 px-4 pb-1.5 pt-3.5 text-small font-semibold text-muted-foreground">
             <GroupMark group={group} />
             <span className="min-w-0 truncate text-foreground/80">{group.title}</span>
             <span className="tabular-nums">{group.total}</span>
@@ -79,16 +80,16 @@ export function PhoneList<T extends { id: string }>({
           <div role="list" data-board-group={group.id}>
             {group.items.map(({ task, after }) => (
               <Fragment key={task.id}>
-                {after && <div className="py-1.5">{separator}</div>}
+                {after && <div className="px-4 py-1.5">{separator}</div>}
                 <div role="listitem">{renderItem(task, group.id)}</div>
               </Fragment>
             ))}
           </div>
-          {footer?.(group)}
+          {footer && <div className="px-4">{footer(group)}</div>}
         </section>
       ))}
       {shown.length > 0 && (
-        <p className="px-4 py-4 text-center text-small text-muted-foreground" data-testid="phone-hint">
+        <p className="mx-4 mt-3 text-center text-caption text-muted-foreground" data-testid="phone-hint">
           Swipe right to mark done · press and hold to change status or select several
         </p>
       )}

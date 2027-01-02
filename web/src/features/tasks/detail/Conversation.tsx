@@ -739,7 +739,8 @@ export function CommentBar({ taskId, onAttach }: { taskId: string; onAttach: () 
           placeholder="Write a comment"
           aria-label="Comment"
           rows={1}
-          className="max-h-32 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 text-body leading-6"
+          // 16px whatever the density, so a phone does not zoom in on it.
+          className="max-h-32 min-h-11 resize-none rounded-[1.375rem] px-4 py-2.5 text-base leading-6"
         />
       </div>
       <Button type="submit" size="icon" className="size-11 shrink-0 rounded-full" disabled={!ready} aria-label="Post comment" title="Post comment">

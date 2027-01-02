@@ -240,7 +240,8 @@ function LoadedBody({
         <h1
           className={cn(
             'break-anywhere font-semibold leading-tight',
-            variant === 'peek' ? 'text-section' : 'text-page',
+            // A phone's page draws it bold, as its board does.
+            variant === 'peek' ? 'text-section' : narrowPage ? 'text-page font-bold' : 'text-page',
             mayChange && 'cursor-text'
           )}
           onClick={() => {
@@ -480,7 +481,7 @@ function BodyHeader({
       <IconButton label="Back" onClick={() => navigate(-1)}>
         <ChevronLeft aria-hidden="true" />
       </IconButton>
-      {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1" />}
+      {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1 font-semibold" />}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {task && onCopyLink && (
           <IconButton label="Copy link" onClick={onCopyLink}>
