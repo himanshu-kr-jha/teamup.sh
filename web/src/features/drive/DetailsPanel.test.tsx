@@ -122,4 +122,15 @@ describe('DetailsPanel', () => {
     expect(lines[0]).toContain('Alice opened it');
     expect(lines[1]).toContain('Mia sent it to # release');
   });
+
+  it('says only the time of what happened today, as the board does', async () => {
+    sharing.mockResolvedValue({ data: { owner: { id: 'u1', name: 'Mia Kapoor' }, linkAccess: 'none', grants: [] } });
+    const today = new Date();
+    today.setHours(9, 14, 0, 0);
+    activity.mockResolvedValue({ data: { events: [{ action: 'sent', actorName: 'Mia Kapoor', detail: '# release', at: today.toISOString() }] } });
+    const host = await render(<DetailsPanel item={driveItem({ id: 'a2' })} path={PATH} onClose={vi.fn()} />);
+    await settle();
+    const line = host.querySelector('[data-testid="details-activity"] li')?.textContent;
+    expect(line).toBe('Mia sent it to # release · 09:14');
+  });
 });

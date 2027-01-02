@@ -100,7 +100,7 @@ function Activity({ item }: { item: DriveItem }) {
           {events.slice(0, 8).map((e, i) => (
             <li key={`${e.at}-${i}`} className="break-anywhere">
               {activityWords(e, myName)}
-              <span className="text-muted-foreground"> · {whenLabel(e.at)}</span>
+              <span className="text-muted-foreground"> · {whenLabel(e.at).replace(/^Today, /, '')}</span>
             </li>
           ))}
         </ul>
