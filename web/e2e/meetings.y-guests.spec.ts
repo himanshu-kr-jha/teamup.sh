@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './support/meetings';
+import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql, createOnCalendar } from './support/meetings';
 
 // Guests from outside the organization: the organizer makes a guest link for a
 // scheduled meeting, somebody with no account opens it, gives their name and
@@ -115,7 +115,7 @@ test.describe('guests', () => {
       // The organizer schedules it with an outside guest's address.
       const olivia = await as('owner');
       await olivia.page.goto(`/calendar?date=${dayParam(new Date())}`);
-      await olivia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(olivia.page, 'Create meeting');
       const dialog = olivia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill(title);
       await dialog.getByLabel('Starts', { exact: true }).fill(localInput(minutesFromNow(10)));

@@ -12,9 +12,9 @@ describe('the sidebar', () => {
     expect(ids(sidebarPlaces({ hasMailbox: false }))).toEqual(['activity', 'chat', 'meetings', 'tasks', 'drive']);
   });
 
-  it('sends Meetings to the calendar until the Meetings page exists', () => {
+  it('sends Meetings to the Meetings page', () => {
     const meetings = sidebarPlaces({ hasMailbox: false }).find((p) => p.id === 'meetings')!;
-    expect(meetings.path).toBe('/calendar');
+    expect(meetings.path).toBe('/meetings');
     expect(meetings.label).toBe('Meetings');
   });
 
@@ -30,6 +30,9 @@ describe('which place is current', () => {
     ['/chat/abc', 'chat'],
     ['/mail/inbox/INBOX', 'mail'],
     // Calls, the calendar and meeting notes are all Meetings now.
+    ['/meetings', 'meetings'],
+    ['/meetings/calls', 'meetings'],
+    ['/meetings/notes', 'meetings'],
     ['/calendar', 'meetings'],
     ['/calls', 'meetings'],
     ['/calls/room-1', 'meetings'],
@@ -47,6 +50,7 @@ describe('which place is current', () => {
     ['/settings', null],
     ['/chatter', null],
     ['/mailbox', null],
+    ['/meetingsroom', null],
   ];
   it.each(cases)('%s is %s', (path, id) => {
     expect(currentPlace(path, sidebarPlaces({ hasMailbox: true }))?.id ?? null).toBe(id);

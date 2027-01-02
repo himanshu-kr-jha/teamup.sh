@@ -111,7 +111,7 @@ test.describe('a call with nobody else in it', () => {
     await api.dispose();
     const { page } = await as(person);
     await page.goto('/calls');
-    await page.getByRole('button', { name: 'New Call' }).click();
+    await page.getByRole('button', { name: 'Call now' }).click();
     const dialog = page.getByRole('dialog', { name: 'Start a call' });
     const start = dialog.getByRole('button', { name: 'Start call' });
     await expect(start).toBeDisabled();

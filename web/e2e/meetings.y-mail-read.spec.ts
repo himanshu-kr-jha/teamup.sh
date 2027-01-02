@@ -106,7 +106,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       await expect(bar.getByRole('button', { name: 'More' })).toBeVisible();
       const hrefs = await bar.locator('a, button').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
       // Without a mailbox Activity keeps its tab; More holds Drive and Settings.
-      expect(hrefs).toEqual(['/activity', '/chat', '/calendar', '/tasks', null]);
+      expect(hrefs).toEqual(['/activity', '/chat', '/meetings', '/tasks', null]);
       await expect(bar.getByRole('link', { name: /^Mail/ })).toHaveCount(0);
 
       const laptop = await as(SAM);
@@ -204,7 +204,7 @@ test.describe('TeamUp Mail stage 3: reading mail in TeamUp', () => {
       );
       const inOrder = [...tabs].sort((a, b) => a.left - b.left);
       // Round one's new look: Activity moves to the bell in the header, and More holds the rest.
-      expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/mail', '/calendar', '/tasks', null]);
+      expect(inOrder.map((t) => t.href)).toEqual(['/chat', '/mail', '/meetings', '/tasks', null]);
       expect(inOrder.map((t) => t.text)).toEqual(['Chat', 'Mail', 'Meetings', 'Tasks', 'More']);
       for (const t of inOrder) {
         expect(t.clipped, `${t.text} is cut off`).toBe(false);

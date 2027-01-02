@@ -103,9 +103,9 @@ function Palette({ onDone }: { onDone: () => void }) {
     const pages: Item[] = [
       { key: 'p-chat', group: 'Pages', label: 'Chat', icon: icon(MessageSquare), run: go('/chat') },
       ...(places.mail ? [{ key: 'p-mail', group: 'Pages' as const, label: 'Mail', icon: icon(Mail), run: go('/mail') }] : []),
-      { key: 'p-calls', group: 'Pages', label: 'Calls', icon: icon(Video), run: go('/calls') },
-      ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meeting-notes') }] : []),
-      { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/calendar') },
+      { key: 'p-calls', group: 'Pages', label: 'Past calls', icon: icon(Video), run: go('/meetings/calls') },
+      ...(places.notes ? [{ key: 'p-notes', group: 'Pages' as const, label: 'Meeting notes', icon: icon(NotebookPen), run: go('/meetings/notes') }] : []),
+      { key: 'p-calendar', group: 'Pages', label: 'Calendar', icon: icon(CalendarDays), run: go('/meetings') },
       { key: 'p-tasks', group: 'Pages', label: 'Tasks', icon: icon(SquareCheckBig), run: go('/tasks') },
       { key: 'p-drive', group: 'Pages', label: 'Drive', icon: icon(HardDrive), run: go('/drive') },
       { key: 'p-projects', group: 'Pages', label: 'Projects', icon: icon(FolderGit2), run: go('/projects') },

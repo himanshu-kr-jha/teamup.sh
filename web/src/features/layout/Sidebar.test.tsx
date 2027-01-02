@@ -87,9 +87,9 @@ describe('the sidebar', () => {
     for (const gone of ['Calls', 'Calendar', 'Meeting notes', 'Projects', 'Settings', 'Organization']) expect(names()).not.toContain(gone);
   });
 
-  it('takes Meetings to the calendar, and marks it current on calls and notes too', async () => {
+  it('takes Meetings to the Meetings page, and marks it current on calls and notes too', async () => {
     await render('/calls/c1/minutes');
-    expect(link('Meetings').getAttribute('href')).toBe('/calendar');
+    expect(link('Meetings').getAttribute('href')).toBe('/meetings');
     expect(link('Meetings').getAttribute('aria-current')).toBe('page');
     expect(link('Chat').getAttribute('aria-current')).toBeNull();
   });

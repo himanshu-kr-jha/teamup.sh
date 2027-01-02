@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { TriangleExclamationPoint, Video, Phone, Users, Search, LoaderCircle, Clock, CircleCheckBig, CircleX, RotateCcwClock, LinkHorizontal, NotebookPen, ChevronRight, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot } from 'lucide-react';
+import { TriangleExclamationPoint, Video, Phone, Search, RotateCcwClock, LinkHorizontal, NotebookPen, PhoneMissed, PhoneOff, PhoneForwarded, CalendarX, Repeat, CircleDot, Hash, MousePointerClick } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
-import { Card, CardContent } from '@teamup/ui/card';
 import { Badge } from '@teamup/ui/badge';
-import { formatDate, formatTime } from '@/shared/utils/cn';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
+import { cn, formatDate, formatTime } from '@/shared/utils/cn';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { callsApi, channelsApi } from '@/shared/api/client';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -15,12 +17,14 @@ import { apiErrorMessage } from '@/shared/api/errors';
 import { useToast } from '@teamup/ui/use-toast';
 import { JOIN_EARLY_MINUTES, meetingMissed, meetingStillOn } from '@/features/calendar/layout';
 import { useNow } from '@/shared/hooks/useNow';
-import { CallLogDialog } from './CallLogDialog';
-import { CreateCallDialog } from './CreateCallDialog';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { MeetingsActions } from '@/features/meetings/MeetingsPage';
+import { CallNow } from '@/features/meetings/CallNow';
+import { ScheduleButton } from '@/features/meetings/ScheduleButton';
+import { CallLogBody } from './CallLogDialog';
 import { copyCallLink } from './copyLink';
 import { PersonAvatar } from '@/shared/components/UserAvatar';
 import { StandingMeetings } from './standing/StandingMeetings';
-import type { RingState } from './CallViewPage';
 import { callName } from './callTitle';
 
 interface Call {
@@ -51,16 +55,6 @@ interface Call {
   createdAt: string;
 }
 
-const statusConfig = {
-  scheduled: { color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200', icon: Clock },
-  active: { color: 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200', icon: Video },
-  ended: { color: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200', icon: CircleCheckBig },
-  cancelled: { color: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200', icon: CircleX },
-};
-
-const NEUTRAL = 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200';
-const MISSED = 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200';
-
 /**
  * The mark on a call that never happened, as each side would say it: the
  * person called missed it (red, as on a phone), or turned it down, or was
@@ -69,31 +63,36 @@ const MISSED = 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200';
 function missedMark(reason: NonNullable<Call['missedReason']>, isCaller: boolean) {
   switch (reason) {
     case 'declined':
-      return { label: isCaller ? 'Declined' : 'You declined', icon: PhoneOff, color: NEUTRAL };
+      return { label: isCaller ? 'Declined' : 'You declined', icon: PhoneOff, tone: 'secondary' as const };
     case 'busy':
       return isCaller
-        ? { label: 'Busy', icon: PhoneForwarded, color: NEUTRAL }
-        : { label: 'Missed while busy', icon: PhoneMissed, color: MISSED };
+        ? { label: 'Busy', icon: PhoneForwarded, tone: 'secondary' as const }
+        : { label: 'Missed while busy', icon: PhoneMissed, tone: 'destructive' as const };
     case 'on_leave':
       return isCaller
-        ? { label: 'On leave', icon: PhoneForwarded, color: NEUTRAL }
-        : { label: 'Missed while on leave', icon: PhoneMissed, color: NEUTRAL };
+        ? { label: 'On leave', icon: PhoneForwarded, tone: 'secondary' as const }
+        : { label: 'Missed while on leave', icon: PhoneMissed, tone: 'secondary' as const };
     default:
       return isCaller
-        ? { label: 'No answer', icon: PhoneMissed, color: NEUTRAL }
-        : { label: 'Missed', icon: PhoneMissed, color: MISSED };
+        ? { label: 'No answer', icon: PhoneMissed, tone: 'secondary' as const }
+        : { label: 'Missed', icon: PhoneMissed, tone: 'destructive' as const };
   }
 }
 
+/**
+ * The Past calls tab of Meetings (ticket 08): every call you were in or were
+ * rung for, newest first, a call on now as a banner at the top with Join, and
+ * the one you choose beside the list on a laptop with its recording, chat and
+ * log. A phone opens it over the list. The chosen call is in the address
+ * (?call=); the bell's older ?log= links open it the same way.
+ */
 export function CallsPage() {
   const navigate = useNavigate();
-  // Meeting notes are only for whoever is given them (16 November).
-  const notesVisible = readsNotes(useAuth().user);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [createOpen, setCreateOpen] = useState(false);
   const queryClient = useQueryClient();
   const { on } = useWebSocket();
+  const wide = useMediaQuery('(min-width: 1024px)');
 
   // The conversation the list is narrowed to lives in the address, so a reload
   // or a link keeps it. Direct messages are left out: a DM's call is already
@@ -113,20 +112,23 @@ export function CallsPage() {
   );
   // An id that is not one of the reader's conversations is the same as none.
   const channelFilter = channelParam && channels.some((c) => c.id === channelParam) ? channelParam : '';
-  const chooseChannel = (id: string) =>
+  const setParam = (changes: Record<string, string | null>) =>
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (id) next.set('channel', id);
-        else next.delete('channel');
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
         return next;
       },
       { replace: true }
     );
-  // A recording that is ready, from the bell, opens its call's log, where it plays.
-  const logOf = params.get('log');
+  // The chosen call. A recording that is ready, from the bell, comes as ?log=.
+  const chosenId = params.get('call') ?? params.get('log');
+  const choose = (id: string | null) => setParam({ call: id, log: null });
 
-  const { data: callsResponse, isLoading, error, refetch } = useQuery({
+  const { data: callsResponse, isPending, error, refetch } = useQuery({
     queryKey: ['calls', { status: statusFilter, channel: channelFilter }],
     queryFn: () =>
       callsApi.list({
@@ -150,123 +152,420 @@ export function CallsPage() {
     return () => stops.forEach((stop) => stop());
   }, [on, queryClient]);
 
-  const calls = callsResponse?.data || [];
-
-  const filteredCalls = calls.filter((call) => {
-    // Each call is matched on what you call it: "Bob" finds "Call with Bob".
-    if (searchQuery && !callName(call).toLowerCase().includes(searchQuery.toLowerCase())) return false;
-    // The status was filtered by the server, which knows what counts as missed.
-    return true;
+  const calls: Call[] = useMemo(() => callsResponse?.data || [], [callsResponse]);
+  // Each call is matched on what you call it: "Bob" finds "Call with Bob".
+  // The status was filtered by the server, which knows what counts as missed.
+  const filteredCalls = calls.filter((call) => !searchQuery || callName(call).toLowerCase().includes(searchQuery.toLowerCase()));
+  // A call on now is a banner above the list, with Join, rather than a row in it.
+  const live = filteredCalls.filter((c) => c.status === 'active');
+  const listed = filteredCalls.filter((c) => c.status !== 'active');
+  const listedChosen = chosenId ? calls.find((c) => c.id === chosenId) : undefined;
+  // A link can name a call the list does not hold: an older one, or one a filter
+  // hides. It is read on its own, as the call log used to be opened by its id.
+  const { data: fetchedChosen, isError: chosenMissing } = useQuery({
+    queryKey: ['call', chosenId],
+    queryFn: () => callsApi.get(chosenId!).then((res) => res.data as Call),
+    enabled: !!chosenId && !isPending && !listedChosen,
+    retry: false,
   });
+  const chosen = listedChosen ?? (fetchedChosen?.id === chosenId ? fetchedChosen : undefined);
+  const join = (id: string) => navigate(`/calls/${id}`, { state: { join: true } });
+  const narrowed = !!searchQuery || statusFilter !== 'all' || !!channelFilter;
 
-  const filters = (
-    <>
-      <select
-        value={statusFilter}
-        onChange={(e) => setStatusFilter(e.target.value)}
-        aria-label="Filter calls by status"
-        className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-2 text-sm sm:flex-none md:px-3"
-      >
-        <option value="all">All Status</option>
-        <option value="scheduled">Scheduled</option>
-        <option value="missed">Missed</option>
-        <option value="active">Active</option>
-        <option value="ended">Ended</option>
-        <option value="cancelled">Cancelled</option>
-      </select>
-      <select
-        value={channelFilter}
-        onChange={(e) => chooseChannel(e.target.value)}
-        aria-label="Filter calls by channel"
-        className="min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 py-2 text-sm sm:max-w-48 sm:flex-none md:px-3"
-      >
-        <option value="">All conversations</option>
-        {channels.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
-    </>
-  );
+  const selectClass =
+    'h-9 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-small focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring coarse:text-body';
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      {/* Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border px-4 md:px-6">
-        <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold">Calls</h1>
-        </div>
-        <div className="flex min-w-0 items-center gap-2 md:gap-4">
-          <div className="relative hidden sm:block">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+    <div className="flex h-full min-h-0">
+      <MeetingsActions>
+        <CallNow />
+        <ScheduleButton />
+      </MeetingsActions>
+
+      <section aria-label="Calls" className="flex min-w-0 flex-1 flex-col border-border lg:w-[24rem] lg:flex-none lg:border-r xl:w-[30rem]">
+        <div className="shrink-0 space-y-2 border-b border-border p-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
-              placeholder="Search calls..."
+              type="search"
+              placeholder="Search calls"
+              aria-label="Search calls"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 w-64"
+              className="pl-9"
             />
           </div>
-          {/* On a phone the filters are a row of their own, under the header. */}
-          <div className="hidden items-center gap-2 sm:flex md:gap-4">{filters}</div>
-          <Button className="shrink-0" onClick={() => setCreateOpen(true)}>New Call</Button>
+          <div className="flex gap-2">
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter calls by status" className={selectClass}>
+              <option value="all">All calls</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="missed">Missed</option>
+              <option value="active">On now</option>
+              <option value="ended">Ended</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <select value={channelFilter} onChange={(e) => setParam({ channel: e.target.value || null })} aria-label="Filter calls by channel" className={selectClass}>
+              <option value="">All conversations</option>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
-      <div className="flex shrink-0 gap-2 border-b border-border px-4 py-2 sm:hidden">{filters}</div>
 
-      {/* The sidebar has it on a computer; a phone's bottom bar has no room. */}
-      {notesVisible && (
-      <Link
-        to="/meeting-notes"
-        className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 text-sm font-medium transition-colors hover:bg-accent lg:hidden"
-      >
-        <NotebookPen className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        <span className="flex-1">Meeting notes</span>
-        <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-      </Link>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="border-b border-border p-3">
+            <StandingMeetings />
+          </div>
+          {isPending ? (
+            <SkeletonRows rows={5} label="Loading calls" />
+          ) : error ? (
+            <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center text-small">
+              <TriangleExclamationPoint className="size-6 text-destructive" aria-hidden="true" />
+              <p>{apiErrorMessage(error, 'Could not load your calls.')} Check your connection and try again.</p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : filteredCalls.length === 0 ? (
+            narrowed ? (
+              <EmptyState icon={<Search />} title="No calls match">
+                Nothing fits {searchQuery ? `“${searchQuery}”` : 'these filters'}. Try other words or all calls.
+              </EmptyState>
+            ) : (
+              <EmptyState icon={<Video />} title="No calls yet">
+                Calls you make, join or are rung for are kept here, with their recordings and chat.
+              </EmptyState>
+            )
+          ) : (
+            <>
+              {live.length > 0 && (
+                <ul className="space-y-2 p-3" aria-label="On now">
+                  {live.map((call) => (
+                    <LiveBanner key={call.id} call={call} onJoin={join} onOpen={() => choose(call.id)} />
+                  ))}
+                </ul>
+              )}
+              {listed.length > 0 && (
+                <>
+                  <h2 className="px-4 pb-1 pt-3 text-caption font-semibold text-muted-foreground">Calls</h2>
+                  <ul>
+                    {listed.map((call) => (
+                      <CallRow key={call.id} call={call} selected={call.id === chosenId} onOpen={() => choose(call.id)} onJoin={join} />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* A laptop: the chosen call beside the list. */}
+      {wide && (
+        <section aria-label="The chosen call" className="hidden min-w-0 flex-1 overflow-y-auto lg:block">
+          {chosen ? (
+            <CallDetail call={chosen} onJoin={join} />
+          ) : chosenId && chosenMissing ? (
+            <ChosenMissing onClose={() => choose(null)} />
+          ) : filteredCalls.length > 0 ? (
+            <EmptyState icon={<MousePointerClick />} title="Choose a call" className="py-24">
+              Its recording, chat and log show here.
+            </EmptyState>
+          ) : null}
+        </section>
       )}
 
-      {/* Calls List */}
-      <div className="flex-1 space-y-6 overflow-auto p-4 md:p-6">
-        <StandingMeetings />
-        {isLoading ? (
-          <div role="status" aria-label="Loading calls" className="flex h-48 items-center justify-center"><LoaderCircle className="h-8 w-8 animate-spin" aria-hidden="true" /></div>
-        ) : error ? (
-          <div role="alert" className="flex h-48 flex-col items-center justify-center gap-3 text-center text-sm">
-            <TriangleExclamationPoint className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-            <p>{apiErrorMessage(error, 'Could not load your calls.')}</p>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>Try again</Button>
-          </div>
-        ) : filteredCalls.length === 0 ? (
-          <div className="flex h-48 flex-col items-center justify-center text-center text-muted-foreground">
-            <Video className="h-12 w-12 mb-4 opacity-50" />
-            <p className="text-lg">No calls found</p>
-            <p className="text-sm">Create a new call or check your filters</p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {filteredCalls.map((call) => (
-              <CallCard key={call.id} call={call} onJoin={(id) => navigate(`/calls/${id}`, { state: { join: true } })} />
-            ))}
-          </div>
-        )}
-      </div>
-      {logOf && (
-        <CallLogDialog
-          callId={logOf}
-          open
-          onOpenChange={(open) => {
-            if (!open) setParams((p) => (p.delete('log'), p), { replace: true });
-          }}
-        />
+      {!wide && !chosen && chosenId && chosenMissing && (
+        <Dialog open onOpenChange={(open) => !open && choose(null)}>
+          <DialogContent className="max-w-xl">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Call not found</DialogTitle>
+              <DialogDescription>The call this link names could not be opened.</DialogDescription>
+            </DialogHeader>
+            <ChosenMissing onClose={() => choose(null)} />
+          </DialogContent>
+        </Dialog>
       )}
-      <CreateCallDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        // Starting a call rings whoever is on it, so its caller goes straight in to hear it ring.
-        onCreated={(id) => navigate(`/calls/${id}`, { state: { ring: 'placed' } satisfies RingState })}
-      />
+
+      {/* A phone: over the list. */}
+      {!wide && chosen && (
+        <Dialog open onOpenChange={(open) => !open && choose(null)}>
+          <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
+            <DialogHeader className="sr-only">
+              <DialogTitle>{callName(chosen)}</DialogTitle>
+              <DialogDescription>The call, its recording, chat and log.</DialogDescription>
+            </DialogHeader>
+            <CallDetail call={chosen} onJoin={join} inDialog />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
+  );
+}
+
+/** A link to a call that is gone, or that you may not see. */
+function ChosenMissing({ onClose }: { onClose: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-3 px-6 py-12 text-center text-small">
+      <TriangleExclamationPoint className="size-6 text-destructive" aria-hidden="true" />
+      <p>This call could not be opened. It may have been removed, or it is not one you were on.</p>
+      <Button variant="outline" size="sm" onClick={onClose}>
+        Close
+      </Button>
+    </div>
+  );
+}
+
+/** When a call was, in one short line: "Dec 31, 2026, 11:00 - 11:42 · 42 min". */
+function whenText(call: Call, stillOn: boolean, missed: boolean): string {
+  if (call.startedAt && !stillOn) {
+    const start = `${formatDate(call.startedAt)}, ${formatTime(call.startedAt)}`;
+    if (!call.endedAt) return `Started ${start}`;
+    const sameDay = formatDate(call.startedAt) === formatDate(call.endedAt);
+    const end = sameDay ? formatTime(call.endedAt) : `${formatDate(call.endedAt)}, ${formatTime(call.endedAt)}`;
+    return `${start} - ${end}${call.durationSeconds ? ` · Lasted ${lasted(call.durationSeconds)}` : ''}`;
+  }
+  const at = call.scheduledStart ?? call.createdAt;
+  if (missed) return `Was due ${formatDate(at)} at ${formatTime(at)}, nobody joined`;
+  return `${call.repeats ? 'Next on' : 'Scheduled for'} ${formatDate(at)} at ${formatTime(at)}`;
+}
+
+/** 42 min, 1 h 5 min, 40 s. */
+function lasted(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+/** What a call's state is, in words, with a tint that only helps. */
+function useCallState(call: Call) {
+  // A meeting whose room emptied before its end has not finished (decision 23).
+  const now = useNow();
+  const { user } = useAuth();
+  const stillOn = meetingStillOn(call, now);
+  // Nobody started it, and its time is up.
+  const missed = meetingMissed(call, now);
+  const status = stillOn ? 'scheduled' : call.status;
+  const mark = missed
+    ? { label: 'Missed', icon: CalendarX, tone: 'destructive' as const }
+    : status === 'ended' && call.missedReason
+      ? missedMark(call.missedReason, call.createdBy === user?.id)
+      : null;
+  const tone = ({ scheduled: 'info', active: 'success', ended: 'secondary', cancelled: 'secondary' } as const)[status];
+  return { now, stillOn, missed, status, mark, tone, missedCall: mark?.tone === 'destructive', mine: call.createdBy === user?.id };
+}
+
+function StatusBadge({ call }: { call: Call }) {
+  const { status, mark, tone } = useCallState(call);
+  return (
+    <Badge variant={mark ? mark.tone : tone} data-testid="call-status" className="capitalize">
+      {mark && <mark.icon aria-hidden="true" />}
+      {mark ? mark.label : status}
+    </Badge>
+  );
+}
+
+function People({ call, max = 4 }: { call: Call; max?: number }) {
+  const people = call.participants ?? [];
+  if (people.length === 0) return null;
+  return (
+    <span className="flex items-center -space-x-1.5" aria-label={`${people.length} ${people.length === 1 ? 'person' : 'people'}`}>
+      {people.slice(0, max).map((p) => (
+        <span key={p.userId} title={p.userName} aria-hidden="true">
+          <PersonAvatar userId={p.userId} name={p.userName} className="size-7 border-2 border-background text-tiny" fallbackClassName="bg-primary-subtle font-medium text-primary-subtle-foreground" />
+        </span>
+      ))}
+      {people.length > max && (
+        <span className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-tiny font-medium text-muted-foreground" aria-hidden="true">
+          +{people.length - max}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string) => void; onOpen: () => void }) {
+  const { mine } = useCallState(call);
+  const others = (call.participants ?? []).map((p) => p.userName);
+  const who = others.length === 0 ? '' : others.length <= 2 ? others.join(' and ') : `${others.slice(0, 2).join(', ')} and ${others.length - 2} more`;
+  const starter = call.createdByName ? `${call.scheduledStart ? 'Organized by' : 'Started by'} ${mine ? 'you' : call.createdByName}` : '';
+  const line = [starter, who && `with ${who}`].filter(Boolean).join(' · ');
+  return (
+    // A row of the list like any other (its status says active), drawn as a banner.
+    <li data-testid="call-row" data-live="true" className="flex items-center gap-3 rounded-lg bg-success-subtle p-3 text-success-subtle-foreground">
+      <span className="size-2.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
+      <Button variant="ghost" onClick={onOpen} className="h-auto min-w-0 flex-1 flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent hover:text-current active:translate-y-0">
+        <span className="break-anywhere text-small">
+          <span className="font-semibold" data-testid="call-name">{callName(call)}</span> is on now
+        </span>
+        <span className="sr-only">
+          <StatusBadge call={call} />
+        </span>
+        {line && <span className="block max-w-full truncate text-caption opacity-90">{line}</span>}
+      </Button>
+      <Button size="sm" className="shrink-0 bg-success text-success-foreground hover:bg-success/90" onClick={() => onJoin(call.id)}>
+        <Video aria-hidden="true" />
+        Join
+      </Button>
+    </li>
+  );
+}
+
+function CallRow({ call, selected, onOpen, onJoin }: { call: Call; selected: boolean; onOpen: () => void; onJoin: (id: string) => void }) {
+  const { now, stillOn, missed, status, missedCall, mine } = useCallState(call);
+  const Icon = missedCall ? PhoneMissed : call.callType === 'video' ? Video : Phone;
+  const canJoin = joinable(call, now);
+  return (
+    <li data-testid="call-row" className={cn('flex items-center border-b border-border', selected && 'bg-primary-subtle/60')}>
+      <Button
+        variant="ghost"
+        aria-current={selected || undefined}
+        onClick={onOpen}
+        className="h-auto min-w-0 flex-1 items-start justify-start gap-3 whitespace-normal rounded-none px-4 py-3 text-left font-normal hover:bg-accent/60 focus-visible:ring-inset focus-visible:ring-offset-0 active:translate-y-0 coarse:after:content-none"
+      >
+        <span
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-lg [&_svg]:size-5',
+            missedCall ? 'bg-destructive-subtle text-destructive-subtle-foreground' : 'bg-primary-subtle text-primary-subtle-foreground'
+          )}
+          aria-hidden="true"
+        >
+          <Icon />
+        </span>
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-small font-semibold text-foreground" data-testid="call-name">
+              {callName(call)}
+            </span>
+          </span>
+          <span className={cn('block text-caption tabular-nums', missedCall ? 'text-destructive' : 'text-muted-foreground')}>
+            {whenText(call, stillOn, missed)}
+          </span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
+            {call.channelName && (
+              <span className="flex min-w-0 items-center gap-0.5">
+                <Hash className="size-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{call.channelName}</span>
+              </span>
+            )}
+            {call.createdByName && (
+              <span>
+                {call.scheduledStart ? 'Organized by' : 'Started by'} {mine ? 'you' : call.createdByName}
+              </span>
+            )}
+            {call.repeats && (
+              <span className="flex min-w-0 items-center gap-1" data-testid="call-repeats">
+                <Repeat className="size-3 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-anywhere">{call.repeats}</span>
+              </span>
+            )}
+          </span>
+          <span className="flex flex-wrap items-center gap-1.5 pt-1">
+            <StatusBadge call={call} />
+            {call.recorded && (
+              <Badge variant="destructive" title="Recorded. The call log has the recording.">
+                <CircleDot aria-hidden="true" />
+                Recording
+              </Badge>
+            )}
+          </span>
+        </span>
+        <span className="hidden shrink-0 self-center sm:block">
+          <People call={call} max={3} />
+        </span>
+      </Button>
+      {canJoin ? (
+        <Button variant="outline" size="sm" className="mr-3 shrink-0" onClick={() => onJoin(call.id)}>
+          Join
+        </Button>
+      ) : status === 'scheduled' && !missed ? (
+        <span className="mr-3 max-w-20 shrink-0 text-right text-caption text-muted-foreground">Opens {JOIN_EARLY_MINUTES} min before</span>
+      ) : null}
+    </li>
+  );
+}
+
+/** One call, whole: when, who, Join or the notes, and its log with the recording and chat. */
+function CallDetail({ call, onJoin, inDialog }: { call: Call; onJoin: (id: string) => void; inDialog?: boolean }) {
+  const { now, stillOn, missed } = useCallState(call);
+  const toast = useToast();
+  const notes = readsNotes(useAuth().user);
+  const people = call.participants ?? [];
+  const canJoin = joinable(call, now);
+  return (
+    <article data-testid="call-detail" className={cn('mx-auto max-w-3xl space-y-5', inDialog ? 'pt-2' : 'p-6')}>
+      <header className="space-y-2">
+        <p className="text-caption font-medium tabular-nums text-muted-foreground">
+          {whenText(call, stillOn, missed)}
+          {people.length > 0 && ` · ${people.length} ${people.length === 1 ? 'person' : 'people'}`}
+        </p>
+        <h2 className="break-anywhere text-page font-semibold tracking-tight">{callName(call)}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge call={call} />
+          {call.channelName && (
+            <span className="flex items-center gap-0.5 text-caption text-muted-foreground">
+              <Hash className="size-3" aria-hidden="true" />
+              {call.channelName}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {canJoin && (
+          <Button onClick={() => onJoin(call.id)}>
+            <Video aria-hidden="true" />
+            Join
+          </Button>
+        )}
+        {notes && call.status === 'ended' && (
+          <Button variant="outline" asChild>
+            <Link to={`/calls/${call.id}/minutes`}>
+              <NotebookPen aria-hidden="true" />
+              Meeting notes
+            </Link>
+          </Button>
+        )}
+        <IconButton
+          variant="outline"
+          label={`Copy the link to ${callName(call, 'this call')}`}
+          onClick={async () => {
+            if (await copyCallLink(call.id)) toast.success('Link copied. Anybody not on the call will have to ask to join.');
+            else toast.error('Could not copy. Your browser did not allow it.');
+          }}
+        >
+          <LinkHorizontal aria-hidden="true" />
+        </IconButton>
+      </div>
+
+      {people.length > 0 && (
+        <section aria-label="Who was on it" className="flex flex-wrap gap-2">
+          {people.slice(0, 12).map((p) => (
+            <span key={p.userId} className="flex items-center gap-1.5 rounded-full bg-muted py-0.5 pl-0.5 pr-2.5 text-caption">
+              <PersonAvatar userId={p.userId} name={p.userName} className="size-6 text-tiny" fallbackClassName="bg-primary-subtle text-primary-subtle-foreground" />
+              <span className="max-w-40 truncate">{p.userName}</span>
+            </span>
+          ))}
+          {people.length > 12 && <span className="self-center text-caption text-muted-foreground">and {people.length - 12} more</span>}
+        </section>
+      )}
+
+      {call.canReadLog !== false ? (
+        <section aria-labelledby={`log-${call.id}`} className="rounded-lg border border-border p-4">
+          <h3 id={`log-${call.id}`} className="mb-3 flex items-center gap-2 text-small font-semibold">
+            <RotateCcwClock className="size-4 text-muted-foreground" aria-hidden="true" />
+            Call log
+          </h3>
+          <CallLogBody callId={call.id} live={call.status === 'active'} />
+        </section>
+      ) : (
+        <p className="text-small text-muted-foreground">Only the people on this call, and administrators, can read its log.</p>
+      )}
+    </article>
   );
 }
 
@@ -282,155 +581,3 @@ function joinable(call: Call, now: Date): boolean {
   return now.getTime() >= new Date(call.scheduledStart).getTime() - JOIN_EARLY_MINUTES * 60_000;
 }
 
-function CallCard({ call, onJoin }: { call: Call; onJoin: (id: string) => void }) {
-  // A meeting whose room emptied before its end has not finished (decision 23).
-  const now = useNow();
-  const stillOn = meetingStillOn(call, now);
-  // Nobody started it, and its time is up.
-  const missed = meetingMissed(call, now);
-  const status = stillOn ? 'scheduled' : call.status;
-  const config = statusConfig[status];
-  const { user } = useAuth();
-  const mark = missed
-    ? { label: 'Missed', icon: CalendarX, color: MISSED }
-    : status === 'ended' && call.missedReason
-      ? missedMark(call.missedReason, call.createdBy === user?.id)
-      : null;
-  const toast = useToast();
-  const [showingLog, setShowingLog] = useState(false);
-
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-          <div className="flex-1 min-w-0">
-            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h3 className="min-w-0 break-anywhere text-lg font-semibold">{callName(call)}</h3>
-              {call.recorded && (
-                <span
-                  role="img"
-                  aria-label="Recorded"
-                  title="Recorded. The call log has the recording."
-                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
-                >
-                  <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              )}
-              <Badge variant="secondary" className={mark ? mark.color : config.color} data-testid="call-status">
-                {mark ? <mark.icon className="mr-1 h-3 w-3" aria-hidden="true" /> : <config.icon className="mr-1 h-3 w-3" />}
-                {mark ? mark.label : status}
-              </Badge>
-              <Badge variant="outline" className="text-xs">
-                {call.callType === 'video' ? <Video className="mr-1 h-3 w-3" /> : <Phone className="mr-1 h-3 w-3" />}
-                {call.callType}
-              </Badge>
-            </div>
-
-            <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              {call.channelName && (
-                <span className="flex items-center gap-1">
-                  <Users className="h-3 w-3" />
-                  {call.channelName}
-                </span>
-              )}
-              {call.createdByName && (
-                <span>
-                  {call.scheduledStart ? 'Organized by' : 'Started by'} {call.createdBy === user?.id ? 'you' : call.createdByName}
-                </span>
-              )}
-              <span>
-                {call.startedAt && !stillOn ? (
-                  <>
-                    Started {formatDate(call.startedAt)} at {formatTime(call.startedAt)}
-                    {call.endedAt && (
-                      <>
-                        {' • '}
-                        Ended {formatDate(call.endedAt)} at {formatTime(call.endedAt)}
-                        {/* A count of nothing printed itself as a stray "0". */}
-                        {!!call.durationSeconds && (
-                          <>
-                            {' • '}
-                            Duration: {Math.floor(call.durationSeconds / 60)}m {call.durationSeconds % 60}s
-                          </>
-                        )}
-                      </>
-                    )}
-                  </>
-                ) : missed ? (
-                  <>
-                    Was due {formatDate(call.scheduledStart ?? call.createdAt)} at {formatTime(call.scheduledStart ?? call.createdAt)}, nobody joined
-                  </>
-                ) : (
-                  <>
-                    {call.repeats ? 'Next on' : 'Scheduled for'} {formatDate(call.scheduledStart ?? call.createdAt)} at{' '}
-                    {formatTime(call.scheduledStart ?? call.createdAt)}
-                  </>
-                )}
-              </span>
-              {call.repeats && (
-                <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground" data-testid="call-repeats">
-                  <Repeat className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 break-anywhere">{call.repeats}</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {(call.participants ?? []).slice(0, 5).map((p) => (
-                <div key={p.userId} className="relative -ml-1" title={p.userName}>
-                  <PersonAvatar
-                    userId={p.userId}
-                    name={p.userName}
-                    className="border-2 border-background"
-                    fallbackClassName="bg-primary/20 font-medium text-primary"
-                  />
-                </div>
-              ))}
-              {(call.participants ?? []).length > 5 && (
-                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center border-2 border-background">
-                  <span className="text-xs font-medium text-muted-foreground">+{(call.participants ?? []).length - 5}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              aria-label={`Copy the link to ${callName(call, 'this call')}`}
-              title="Copy link"
-              onClick={async () => {
-                if (await copyCallLink(call.id)) toast.success('Link copied. Anybody not on the call will have to ask to join.');
-                else toast.error('Could not copy. Your browser did not allow it.');
-              }}
-            >
-              <LinkHorizontal className="h-4 w-4" />
-            </Button>
-            {call.canReadLog !== false && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9"
-                aria-label={`Show the log of ${callName(call, 'this call')}`}
-                title="Call log"
-                onClick={() => setShowingLog(true)}
-              >
-                <RotateCcwClock className="h-4 w-4" />
-              </Button>
-            )}
-            {joinable(call, now) ? (
-              <Button variant="outline" size="sm" onClick={() => onJoin(call.id)}>
-                Join
-              </Button>
-            ) : status === 'scheduled' && !missed ? (
-              <span className="text-xs text-muted-foreground">Opens {JOIN_EARLY_MINUTES} min before</span>
-            ) : null}
-          </div>
-        </div>
-        <CallLogDialog callId={call.id} open={showingLog} onOpenChange={setShowingLog} live={call.status === 'active'} />
-      </CardContent>
-    </Card>
-  );
-}

@@ -47,7 +47,7 @@ export function inTab(item: Pick<ActivityItem, 'type'>, tab: ActivityTab): boole
 /** The calendar, on the day the meeting is, when the notification says which. */
 function calendarLink(startsAt: unknown) {
   const date = typeof startsAt === 'string' ? new Date(startsAt) : null;
-  return date && !Number.isNaN(date.getTime()) ? `/calendar?date=${dayLabelKey(date)}` : '/calendar';
+  return date && !Number.isNaN(date.getTime()) ? `/meetings?date=${dayLabelKey(date)}` : '/meetings';
 }
 
 export type Destination = { path: string } | { url: string } | null;
@@ -72,7 +72,7 @@ export function destination(n: ActivityItem): Destination {
   if (n.type === 'call.knock' && callId) return { path: `/calls/${callId}` };
   if (n.type.startsWith('minutes.') && callId) return { path: `/calls/${callId}/minutes` };
   // A recording ready, or failed: the call's log, where its recordings are.
-  if (n.type.startsWith('recording.') && callId) return { path: `/calls?log=${callId}` };
+  if (n.type.startsWith('recording.') && callId) return { path: `/meetings/calls?log=${callId}` };
   // Access to a project is asked for, given and taken away under Projects.
   if (n.type.startsWith('access.')) return { path: '/projects' };
   // Somebody asked for leave you decide: today's page to approve or decline it.

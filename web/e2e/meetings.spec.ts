@@ -21,6 +21,8 @@ import {
   resetOscillators,
   spyOnAudio,
   waitForLog,
+  createOnCalendar,
+  openCallRow,
 } from './support/meetings';
 
 // Real server with the frontend embedded, real Postgres, Redis, MinIO, a real
@@ -506,7 +508,7 @@ test.describe('6. calendar', () => {
     await expect(alice.page.getByRole('heading', { level: 2 }).first()).toBeVisible();
 
     // Focus time, through the dialog.
-    await alice.page.getByRole('button', { name: 'Block time' }).click();
+    await createOnCalendar(alice.page, 'Block time');
     let dialog = alice.page.getByRole('dialog');
     await dialog.getByLabel('Name (optional)').fill('Writing the spec');
     await fillTimes(alice.page, ['From', 'To'], at(1, 9), at(1, 11));
@@ -514,7 +516,7 @@ test.describe('6. calendar', () => {
     await expect(eventButton(alice.page, 'Writing the spec')).toBeVisible();
 
     // Open for meetings.
-    await alice.page.getByRole('button', { name: 'Block time' }).click();
+    await createOnCalendar(alice.page, 'Block time');
     dialog = alice.page.getByRole('dialog');
     await dialog.getByRole('button', { name: /Open for meetings/ }).click();
     await fillTimes(alice.page, ['From', 'To'], at(1, 13), at(1, 17));
@@ -590,7 +592,7 @@ test.describe('6. calendar', () => {
     await aliceApi.post('/calendar/blocks', { kind: 'focus', title: 'Deep work', startsAt: iso(at(4, 10)), endsAt: iso(at(4, 12)) });
     const mia = await as('mia');
     await mia.page.goto(calendarUrl(at(4, 0)));
-    await mia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await createOnCalendar(mia.page, 'Create meeting');
     const dialog = mia.page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('Check in');
     await fillMeetingTime(mia.page, at(4, 10, 30), '1 hour');
@@ -1176,13 +1178,16 @@ test.describe('10. defects found by this suite, kept fixed', () => {
     await createCall(api, 'Something to copy', []);
     const olivia = await as('owner', { width: 375, height: 812 });
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: /^Copy the link to/ }).first().click();
+    // The link is copied from the call, which a phone opens over the list.
+    const opened = await openCallRow(olivia.page, 'Something to copy');
+    await opened.getByRole('button', { name: /^Copy the link to/ }).first().click();
     const toast = olivia.page.getByText(/^(Link copied|Could not copy)/).first();
     await expect(toast).toBeVisible();
     // Where it stops, not where it is part way up from below.
     await settled(olivia.page);
     const box = (await toast.boundingBox())!;
-    const nav = (await olivia.page.getByRole('navigation').last().boundingBox())!;
+    // The call is open in a sheet, which hides the page from the accessibility tree, so the bar is found by its label.
+    const nav = (await olivia.page.locator('nav[aria-label="Sections"]').boundingBox())!;
     expect(box.y + box.height, 'clear of the bottom navigation').toBeLessThanOrEqual(nav.y);
     await api.dispose();
   });

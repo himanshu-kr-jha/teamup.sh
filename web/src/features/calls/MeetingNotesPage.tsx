@@ -5,21 +5,26 @@ import { PERMS, can } from '@/shared/permissions';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
-import { TriangleExclamationPoint, ListChecks, LoaderCircle, NotebookPen, Search, Users } from 'lucide-react';
+import { TriangleExclamationPoint, ListChecks, NotebookPen, Search, Users } from 'lucide-react';
+import { EmptyState } from '@teamup/ui/empty-state';
+import { SegmentedControl } from '@teamup/ui/segmented-control';
+import { SkeletonRows } from '@teamup/ui/skeleton';
+import { MeetingsActions } from '@/features/meetings/MeetingsPage';
+import { CallNow } from '@/features/meetings/CallNow';
+import { ScheduleButton } from '@/features/meetings/ScheduleButton';
 import { Button } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { Badge } from '@teamup/ui/badge';
 import { notetakerApi, type MeetingNotesItem } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { cn } from '@/shared/utils/cn';
 
-const STATUS: Record<MeetingNotesItem['status'], { label: string; tone: string } | undefined> = {
+const STATUS: Record<MeetingNotesItem['status'], { label: string; tone: 'info' | 'destructive' | 'secondary' } | undefined> = {
   ready: undefined,
-  taking: { label: 'In progress', tone: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300' },
-  writing: { label: 'Being written', tone: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300' },
-  failed: { label: 'Not written', tone: 'bg-destructive/10 text-destructive' },
-  empty: { label: 'Nothing heard', tone: 'bg-muted text-muted-foreground' },
+  taking: { label: 'In progress', tone: 'info' },
+  writing: { label: 'Being written', tone: 'info' },
+  failed: { label: 'Not written', tone: 'destructive' },
+  empty: { label: 'Nothing heard', tone: 'secondary' },
 };
 
 function dayLabel(d: Date): string {
@@ -51,14 +56,9 @@ export function MeetingNotesPage() {
   const { user } = useAuth();
   if (!readsNotes(user)) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-center">
-        <div className="max-w-sm space-y-1">
-          <p className="font-medium">Meeting notes are not for you to see</p>
-          <p className="text-sm text-muted-foreground">
-            They are for whoever is given Read minutes of their meetings, or Read every meeting&rsquo;s minutes, under Roles.
-          </p>
-        </div>
-      </div>
+      <EmptyState icon={<NotebookPen />} title="Meeting notes are not for you to see" className="py-24">
+        They are for whoever is given Read minutes of their meetings, or Read every meeting&rsquo;s minutes, under Roles.
+      </EmptyState>
     );
   }
   return <MeetingNotesPageReadable />;
@@ -87,10 +87,11 @@ function MeetingNotesPageReadable() {
   const items = data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-border px-4 md:px-6">
-        <h1 className="truncate text-2xl font-bold">Meeting notes</h1>
-      </div>
+    <div className="flex h-full flex-col">
+      <MeetingsActions>
+        <CallNow />
+        <ScheduleButton />
+      </MeetingsActions>
 
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 md:py-6">
@@ -107,53 +108,45 @@ function MeetingNotesPageReadable() {
               />
             </div>
             {isAdmin && (
-              <div role="group" aria-label="Whose meetings" className="inline-flex shrink-0 rounded-md border border-border p-0.5">
-                {(['mine', 'all'] as const).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={scope === s}
-                    onClick={() => setScope(s)}
-                    className={cn(
-                      'rounded px-3 py-1.5 text-sm font-medium transition-colors',
-                      scope === s ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {s === 'mine' ? 'Mine' : 'Everyone’s'}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl<'mine' | 'all'>
+                label="Whose meetings"
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'mine', label: 'Mine' },
+                  { value: 'all', label: 'Everyone’s' },
+                ]}
+                className="shrink-0 self-start"
+              />
             )}
           </div>
 
           {isPending ? (
-            <LoaderCircle className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading" />
+            <SkeletonRows rows={4} avatar={false} label="Loading meeting notes" />
           ) : error ? (
-            <div className="rounded-lg border border-border p-6 text-center">
-              <p className="text-sm text-muted-foreground">{apiErrorMessage(error, 'Could not load the meeting notes.')}</p>
+            <div role="alert" className="rounded-lg border border-border p-6 text-center">
+              <p className="text-small text-muted-foreground">{apiErrorMessage(error, 'Could not load the meeting notes.')}</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
                 Try again
               </Button>
             </div>
           ) : items.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border p-8 text-center" data-testid="notes-empty">
-              <NotebookPen className="mx-auto mb-3 h-8 w-8 text-muted-foreground" aria-hidden="true" />
+            <div data-testid="notes-empty">
               {q ? (
-                <p className="font-medium">No meeting notes match “{q}”.</p>
+                <EmptyState icon={<Search />} title={`No meeting notes match “${q}”.`}>
+                  Try other words from the title or the summary.
+                </EmptyState>
               ) : (
-                <>
-                  <p className="font-medium">No meeting notes yet</p>
-                  <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-                    When the note-taker is on, the minutes of every call and meeting you are in appear here shortly after it ends.
-                  </p>
-                </>
+                <EmptyState icon={<NotebookPen />} title="No meeting notes yet">
+                  When the note-taker is on, the minutes of every call and meeting you are in appear here shortly after it ends.
+                </EmptyState>
               )}
             </div>
           ) : (
             <>
               {byDay(items).map((g) => (
                 <section key={g.day} aria-label={g.day} className="space-y-2">
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.day}</h2>
+                  <h2 className="text-caption font-semibold text-muted-foreground">{g.day}</h2>
                   <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
                     {g.items.map((it) => (
                       <li key={it.callId}>
@@ -165,8 +158,7 @@ function MeetingNotesPageReadable() {
               ))}
               {hasNextPage && (
                 <div className="text-center">
-                  <Button variant="outline" size="sm" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
-                    {isFetchingNextPage && <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />}
+                  <Button variant="outline" size="sm" onClick={() => fetchNextPage()} busy={isFetchingNextPage}>
                     Older meetings
                   </Button>
                 </div>
@@ -184,29 +176,28 @@ function NoteRow({ item }: { item: MeetingNotesItem }) {
   return (
     <Link
       to={`/calls/${item.callId}/minutes`}
-      className="block p-4 transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+      className="block p-4 transition-colors duration-fast hover:bg-accent/60 focus-visible:bg-accent focus-visible:outline-none"
       data-testid="meeting-note"
     >
       <div className="flex items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-subtle text-primary-subtle-foreground" aria-hidden="true">
+          <NotebookPen className="size-4" />
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate font-medium">{item.title}</span>
-            {status && <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', status.tone)}>{status.label}</span>}
-            {!item.attended && (
-              <Badge variant="outline" className="text-xs font-normal">
-                You were not in it
-              </Badge>
-            )}
+            <span className="min-w-0 break-anywhere text-small font-semibold">{item.title}</span>
+            {status && <Badge variant={status.tone}>{status.label}</Badge>}
+            {!item.attended && <Badge variant="outline">You were not in it</Badge>}
           </div>
           {item.summary ? (
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{previewText(item.summary)}</p>
+            <p className="mt-1 line-clamp-2 max-w-prose text-small text-muted-foreground">{previewText(item.summary)}</p>
           ) : item.status === 'failed' ? (
-            <p className="mt-1 flex items-start gap-1 text-sm text-muted-foreground">
+            <p className="mt-1 flex items-start gap-1 text-small text-muted-foreground">
               <TriangleExclamationPoint className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
               The transcript is kept; open it to write the minutes again.
             </p>
           ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
             {item.attendees.length > 0 && (
               <span className="flex min-w-0 items-center gap-1">
                 <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -221,7 +212,7 @@ function NoteRow({ item }: { item: MeetingNotesItem }) {
             )}
           </div>
         </div>
-        <time dateTime={item.date} className="shrink-0 text-sm tabular-nums text-muted-foreground">
+        <time dateTime={item.date} className="shrink-0 text-caption tabular-nums text-muted-foreground">
           {format(new Date(item.date), 'HH:mm')}
         </time>
       </div>

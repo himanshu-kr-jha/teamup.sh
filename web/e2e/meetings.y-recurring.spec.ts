@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql } from './support/meetings';
+import { apiAs, dayParam, iso, idOf, localInput, openOnCalendar, sql, createOnCalendar } from './support/meetings';
 
 // Recurring meetings (docs/adr/0001-recurring-meetings.md): scheduled from the
 // calendar with a Repeats choice, on everybody's calendar every week, one moved
@@ -123,7 +123,7 @@ test.describe('recurring meetings', () => {
       // Olivia schedules it from the calendar, weekly, with Alice and a guest.
       const olivia = await as('owner');
       await olivia.page.goto(`/calendar?date=${dayParam(start)}`);
-      await olivia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(olivia.page, 'Create meeting');
       const dialog = olivia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill(title);
       await dialog.getByLabel('Starts', { exact: true }).fill(localInput(start));

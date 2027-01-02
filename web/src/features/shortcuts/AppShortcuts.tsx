@@ -31,8 +31,8 @@ export function AppShortcuts() {
   useShortcut('go.mail', () => void navigate('/mail'), { enabled: places.mail });
   useShortcut('go.tasks', () => void navigate('/tasks'));
   useShortcut('go.drive', () => void navigate('/drive'));
-  useShortcut('go.calendar', () => void navigate('/calendar'));
-  useShortcut('go.notes', () => void navigate('/meeting-notes'), { enabled: places.notes });
+  useShortcut('go.calendar', () => void navigate('/meetings'));
+  useShortcut('go.notes', () => void navigate('/meetings/notes'), { enabled: places.notes });
   useShortcut('go.projects', () => void navigate('/projects'));
   useShortcut('go.organization', () => void navigate('/organization'), { enabled: places.organization });
   useShortcut('go.settings', () => void navigate('/settings'));

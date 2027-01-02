@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { PEOPLE } from './support/people';
 import { layoutProblems } from './support/layout';
 import { expect, test, type Session } from './support/fixtures';
-import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog } from './support/meetings';
+import { apiAs, at, createCall, dayParam, iso, idOf, joinCall, leaveCall, openOnCalendar, waitForLog, createOnCalendar } from './support/meetings';
 
 /**
  * Every screen this feature added, in each role, at a computer and a phone width,
@@ -158,7 +158,7 @@ for (const viewport of VIEWPORTS) {
       await expect(mia.page.getByRole('main').getByRole('button', { name: /Design review|Deep work/ }).first()).toBeVisible();
       await shoot(mia, 'manager', 'calendar-others-titles');
       await owner.page.goto(`/calendar?date=${today}`);
-      await expect(owner.page.getByRole('heading', { name: 'Calendar', level: 1 })).toBeVisible();
+      await expect(owner.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
       await idle(owner.page);
       await shoot(owner, 'admin', 'calendar-own');
       // The owner's day is the fullest, so one of these may be folded among others.
@@ -173,12 +173,12 @@ for (const viewport of VIEWPORTS) {
         await shoot(alice, 'employee', 'calendar-overflow-list');
         await alice.page.keyboard.press('Escape');
       }
-      await alice.page.getByRole('button', { name: 'Block time' }).click();
+      await createOnCalendar(alice.page, 'Block time');
       await expect(alice.page.getByRole('dialog')).toBeVisible();
       await shoot(alice, 'employee', 'calendar-block-dialog');
       await alice.page.keyboard.press('Escape');
       await mia.page.goto(`/calendar?date=${today}`);
-      await mia.page.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(mia.page, 'Create meeting');
       const dialog = mia.page.getByRole('dialog');
       await dialog.getByLabel('Name', { exact: true }).fill('Check in');
       await dialog.getByLabel('Starts', { exact: true }).fill(`${today}T14:00`);

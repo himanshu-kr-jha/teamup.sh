@@ -22,8 +22,13 @@ export interface Place {
 const ACTIVITY: Place = { id: 'activity', label: 'Activity', path: '/activity', prefixes: ['/activity'] };
 const CHAT: Place = { id: 'chat', label: 'Chat', path: '/chat', prefixes: ['/chat'] };
 const MAIL: Place = { id: 'mail', label: 'Mail', path: '/mail', prefixes: ['/mail'] };
-// The Meetings page joins these three; until it is built the calendar stands in.
-const MEETINGS: Place = { id: 'meetings', label: 'Meetings', path: '/calendar', prefixes: ['/calendar', '/calls', '/meeting-notes', '/field-work'] };
+// The Meetings page joins these three; their old addresses lead into its tabs.
+const MEETINGS: Place = {
+  id: 'meetings',
+  label: 'Meetings',
+  path: '/meetings',
+  prefixes: ['/meetings', '/calendar', '/calls', '/meeting-notes', '/field-work'],
+};
 const TASKS: Place = { id: 'tasks', label: 'Tasks', path: '/tasks', prefixes: ['/tasks', '/projects'] };
 const DRIVE: Place = { id: 'drive', label: 'Drive', path: '/drive', prefixes: ['/drive'] };
 

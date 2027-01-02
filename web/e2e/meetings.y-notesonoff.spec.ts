@@ -164,7 +164,7 @@ test.describe('meeting notes on and off', () => {
     test.setTimeout(180_000);
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New Call' }).click();
+    await olivia.page.getByRole('button', { name: 'Call now' }).click();
     const dialog = olivia.page.getByRole('dialog', { name: 'Start a call' });
     await dialog.getByLabel('Title (optional)').fill(`Quiet chat ${Date.now()}`);
     await dialog.getByText('Alice Archer', { exact: true }).click();

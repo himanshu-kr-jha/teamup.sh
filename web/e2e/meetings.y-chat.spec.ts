@@ -80,7 +80,7 @@ test.describe('links', () => {
     // A link to TeamUp opens right here.
     const tabs = alice.page.context().pages().length;
     await bubble.getByRole('link', { name: `${baseURL}/calendar` }).click();
-    await expect(alice.page).toHaveURL(/\/calendar$/);
+    await expect(alice.page).toHaveURL(/\/meetings$/);
     expect(alice.page.context().pages().length).toBe(tabs);
   });
 });

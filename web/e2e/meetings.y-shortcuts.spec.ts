@@ -120,7 +120,7 @@ test.describe('keyboard shortcuts', () => {
     await expect(page).toHaveURL(/\/tasks/);
     await page.keyboard.press('g');
     await page.keyboard.press('k');
-    await expect(page).toHaveURL(/\/calendar/);
+    await expect(page).toHaveURL(/\/meetings/);
     // Drive stage 2: G then D goes to Drive.
     await page.keyboard.press('g');
     await page.keyboard.press('d');

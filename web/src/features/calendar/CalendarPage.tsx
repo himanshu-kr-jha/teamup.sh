@@ -2,10 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { zoneLabel } from '@/shared/utils/zoneLabel';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { addDays, format, isSameDay, isToday, parse, isValid } from 'date-fns';
-import { TriangleExclamationPoint, CalendarPlus, SquareCheckBig, ChevronLeft, ChevronRight, Eye, LoaderCircle, NotebookPen, TimerOff, TreePalm, PartyPopper } from 'lucide-react';
+import { format, isSameDay, parse, isValid } from 'date-fns';
+import { TriangleExclamationPoint, SquareCheckBig, ChevronLeft, ChevronRight, Eye, LoaderCircle, NotebookPen, TreePalm, PartyPopper } from 'lucide-react';
 import type { AxiosError } from 'axios';
-import { Button } from '@teamup/ui/button';
+import { Button, IconButton } from '@teamup/ui/button';
+import { useDelayedFlag } from '@teamup/ui/skeleton';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { MeetingsActions } from '@/features/meetings/MeetingsPage';
+import { CallNow } from '@/features/meetings/CallNow';
+import { CreateMenu } from './CreateMenu';
 import { SearchSelect, type SelectOption } from '@/shared/components/SearchSelect';
 import { usePeopleDirectory } from '@/shared/components/search/directory';
 import { personFacts } from '@/shared/utils/peopleSearch';
@@ -54,11 +59,12 @@ function readDate(value: string | null): Date {
   return new Date();
 }
 
-function rangeTitle(days: Date[], view: CalendarView, anchor: Date): string {
+function rangeTitle(days: Date[], view: CalendarView, anchor: Date, short = false): string {
   if (view === 'month') return format(anchor, 'MMMM yyyy');
   const first = days[0];
   const last = days[days.length - 1];
-  if (days.length === 1) return format(first, 'EEE, MMM d, yyyy');
+  // A phone's toolbar has room for the day, not the year as well.
+  if (days.length === 1) return format(first, short ? 'EEE, MMM d' : 'EEE, MMM d, yyyy');
   if (first.getMonth() === last.getMonth()) return `${format(first, 'MMM d')} - ${format(last, 'd, yyyy')}`;
   if (first.getFullYear() === last.getFullYear()) return `${format(first, 'MMM d')} - ${format(last, 'MMM d, yyyy')}`;
   return `${format(first, 'MMM d, yyyy')} - ${format(last, 'MMM d, yyyy')}`;
@@ -72,6 +78,8 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const wide = useIsWide();
+  // The left column, from a laptop up.
+  const columnShown = useMediaQuery('(min-width: 1024px)');
   const view: CalendarView = viewFrom(params.get('view'), wide);
 
   // What is on screen lives in the address, so a notification can link to a day
@@ -197,135 +205,148 @@ export function CalendarPage() {
   const newEntry = (slot: Slot = defaultSlot(now)) => setBlockDialog({ item: null, slot, kind: 'entry' });
   const newMeeting = (slot: Slot = defaultSlot(now)) => setScheduleDialog({ item: null, slot });
 
-  return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="text-xl font-bold md:text-2xl">Calendar</h1>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-9 w-9"
-              aria-label={`Previous ${view}`}
-              onClick={() => setParam({ date: dayLabelKey(shiftDays(anchor, view, -1)) })}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="sm" className="h-9" onClick={() => setParam({ date: null })}>
-              Today
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-9 w-9"
-              aria-label={`Next ${view}`}
-              onClick={() => setParam({ date: dayLabelKey(shiftDays(anchor, view, 1)) })}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-          <ViewSwitch view={view} onChange={(next) => setParam({ view: next })} />
-          <h2 className="text-sm font-medium tabular-nums md:text-base" aria-live="polite">
-            {rangeTitle(days, view, anchor)}
-          </h2>
-          {isFetching && !isPending && (
-            <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Refreshing" />
-          )}
-          <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
-            {groups.length > 0 && (
-              <div className="w-full min-w-0 md:w-56">
-                {/* Somebody opened by a link may not be in the list, and is still named. */}
-                <SearchSelect
-                  value={viewedId}
-                  onChange={(id) => setParam({ person: id === user?.id ? null : id })}
-                  options={whoseOptions}
-                  display={own ? 'My calendar' : whose.name ?? 'Somebody else'}
-                  aria-label="Whose calendar"
-                  searchPlaceholder="Search people"
-                  className="h-9"
-                />
-              </div>
-            )}
-            {own && <GoogleCalendarButton outcome={params.get('google')} onOutcomeSeen={() => setParam({ google: null })} />}
-            {own && (
-              <Button variant="outline" size="sm" className="h-9" onClick={() => newEntry()}>
-                <NotebookPen className="mr-1 h-4 w-4" aria-hidden="true" />
-                Add entry
-              </Button>
-            )}
-            {own && (
-              <Button variant="outline" size="sm" className="h-9" onClick={() => newBlock()}>
-                <TimerOff className="mr-1 h-4 w-4" aria-hidden="true" />
-                Block time
-              </Button>
-            )}
-            {!refused && (
-              <Button size="sm" className="h-9" onClick={() => newMeeting()}>
-                <CalendarPlus className="mr-1 h-4 w-4" aria-hidden="true" />
-                Schedule
-              </Button>
-            )}
-          </div>
-        </div>
+  const whosePicker = groups.length > 0 && (
+    // Somebody opened by a link may not be in the list, and is still named.
+    <SearchSelect
+      value={viewedId}
+      onChange={(id) => setParam({ person: id === user?.id ? null : id })}
+      options={whoseOptions}
+      display={own ? 'My calendar' : whose.name ?? 'Somebody else'}
+      aria-label="Whose calendar"
+      searchPlaceholder="Search people"
+      className="h-9"
+    />
+  );
+  // One of each, in the left column on a laptop or over the grid below one: the
+  // Google button also answers Google's sign-in return, which must happen once.
+  const google = own && <GoogleCalendarButton outcome={params.get('google')} onOutcomeSeen={() => setParam({ google: null })} />;
+  const create = refused ? null : (
+    <CreateMenu
+      onMeeting={() => newMeeting()}
+      onBlock={own ? () => newBlock() : undefined}
+      onEntry={own ? () => newEntry() : undefined}
+      className="w-full"
+    />
+  );
 
-        {/* Whose calendar this is can never be in doubt, nor that it is only to be read. */}
-        {!own && !refused && (
-          <div
-            className="flex min-w-0 items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-1.5 text-sm"
-            data-testid="viewing-banner"
-          >
-            <Eye className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            {/* A long name wraps rather than cutting off "read-only" on a phone. */}
-            <p className="break-anywhere min-w-0 flex-1">
-              <span className="font-medium">{possessive(whose.name)} calendar</span>
-              <span className="whitespace-nowrap text-muted-foreground">, read-only</span>
-            </p>
-            <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={openMine}>
-              Back to mine
-            </Button>
+  return (
+    <div className="flex h-full min-h-0">
+      <MeetingsActions>
+        <CallNow />
+      </MeetingsActions>
+
+      {/* The left column: the main button, whose calendar, Google and what each colour means. */}
+      <aside
+        aria-label="Calendar options"
+        className="hidden w-64 shrink-0 flex-col gap-6 overflow-y-auto border-r border-border p-4 lg:flex"
+      >
+        {create}
+        {columnShown && (whosePicker || google) && (
+          <div className="flex flex-col gap-2">
+            {whosePicker}
+            {google}
           </div>
         )}
-
-        {/* On a phone only one day shows, so the rest of the week is a tap away here. */}
-        {view === 'day' && <DayStrip anchor={anchor} now={now} onPick={(day) => setParam({ date: dayLabelKey(day) })} />}
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>Times in {zoneLabel(timeZone)}</span>
+        <section aria-labelledby="calendar-key">
+          {/* A label for the list, not a heading: the date range is the heading under Meetings. */}
+          <p id="calendar-key" className="mb-2 text-caption font-semibold text-muted-foreground">
+            Key
+          </p>
           <Legend />
-        </div>
-      </div>
+        </section>
+        <p className="mt-auto text-caption text-muted-foreground">Times in {zoneLabel(timeZone)}</p>
+      </aside>
 
-      {refused ? (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-sm">
-          <TriangleExclamationPoint className="h-4 w-4 text-destructive" aria-hidden="true" />
-          You can only see your own calendar and those of the people you manage.
-          <Button variant="outline" size="sm" onClick={openMine}>
-            Open my calendar
-          </Button>
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="shrink-0 space-y-2 border-b border-border px-3 py-2 md:px-4">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <Button variant="outline" className="h-9" onClick={() => setParam({ date: null })}>
+              Today
+            </Button>
+            <div className="flex items-center">
+              <IconButton
+                label={`Previous ${view}`}
+                onClick={() => setParam({ date: dayLabelKey(shiftDays(anchor, view, -1)) })}
+              >
+                <ChevronLeft aria-hidden="true" />
+              </IconButton>
+              <IconButton label={`Next ${view}`} onClick={() => setParam({ date: dayLabelKey(shiftDays(anchor, view, 1)) })}>
+                <ChevronRight aria-hidden="true" />
+              </IconButton>
+            </div>
+            <h2 className="min-w-0 text-large font-semibold tabular-nums md:text-section" aria-live="polite">
+              {rangeTitle(days, view, anchor, !wide)}
+            </h2>
+            {isFetching && !isPending && (
+              <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-label="Refreshing" />
+            )}
+            <ViewSwitch view={view} onChange={(next) => setParam({ view: next })} className="ml-auto" />
+          </div>
+
+          {/* Below a laptop there is no left column: whose calendar and Google come here. */}
+          {!columnShown && (whosePicker || google) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {whosePicker && <div className="w-full min-w-0 sm:w-56">{whosePicker}</div>}
+              {google}
+            </div>
+          )}
+
+          {/* Whose calendar this is can never be in doubt, nor that it is only to be read. */}
+          {!own && !refused && (
+            <div
+              className="flex min-w-0 items-center gap-2 rounded-md bg-primary-subtle px-3 py-1.5 text-small text-primary-subtle-foreground"
+              data-testid="viewing-banner"
+            >
+              <Eye className="size-4 shrink-0" aria-hidden="true" />
+              {/* A long name wraps rather than cutting off "read-only" on a phone. */}
+              <p className="break-anywhere min-w-0 flex-1">
+                <span className="font-medium">{possessive(whose.name)} calendar</span>
+                <span className="whitespace-nowrap">, read-only</span>
+              </p>
+              <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={openMine}>
+                Back to mine
+              </Button>
+            </div>
+          )}
+
+          {/* On a phone only one day shows, so the rest of the week is a tap away here. */}
+          {view === 'day' && <DayStrip anchor={anchor} now={now} onPick={(day) => setParam({ date: dayLabelKey(day) })} />}
+
+          <details className="text-caption text-muted-foreground lg:hidden">
+            <summary className="cursor-pointer select-none py-1">Times in {zoneLabel(timeZone)} · Key</summary>
+            <div className="pb-1 pt-2">
+              <Legend inline />
+            </div>
+          </details>
         </div>
-      ) : error && !data ? (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-sm">
-          <TriangleExclamationPoint className="h-4 w-4 text-destructive" aria-hidden="true" />
-          {apiErrorMessage(error, 'Could not load this calendar.')}
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Try again
-          </Button>
-        </div>
-      ) : isPending ? (
-        <div role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-border py-2 text-sm text-muted-foreground">
-          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Loading the calendar
-        </div>
-      ) : items.length === 0 && dueTasks.length === 0 && marks.length === 0 ? (
-        <p className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground md:px-6">
-          {own
-            ? view === 'month'
-              ? 'Nothing this month. Open a day to block time or open it for meetings.'
-              : `Nothing on this ${view}. Click a time to block it or open it for meetings.`
-            : `Nothing on ${viewedName} calendar ${view === 'month' ? 'this month' : `this ${view}`}.`}
-        </p>
-      ) : null}
+
+        {refused ? (
+          <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-small">
+            <TriangleExclamationPoint className="size-4 text-destructive" aria-hidden="true" />
+            You can only see your own calendar and those of the people you manage.
+            <Button variant="outline" size="sm" onClick={openMine}>
+              Open my calendar
+            </Button>
+          </div>
+        ) : error && !data ? (
+          <div role="alert" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-border bg-muted/50 px-3 py-3 text-small">
+            <TriangleExclamationPoint className="size-4 text-destructive" aria-hidden="true" />
+            {apiErrorMessage(error, 'Could not load this calendar.')}
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : isPending ? (
+          <LoadingLine />
+        ) : items.length === 0 && dueTasks.length === 0 && marks.length === 0 ? (
+          <p className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-caption text-muted-foreground md:px-4">
+            {own
+              ? view === 'month'
+                ? 'Nothing this month. Open a day to block time or open it for meetings.'
+                : `Nothing on this ${view}. Click a time to block it or open it for meetings.`
+              : `Nothing on ${viewedName} calendar ${view === 'month' ? 'this month' : `this ${view}`}.`}
+          </p>
+        ) : null}
 
       {/* An empty grid would read as somebody with nothing on. */}
       {refused ? null : view === 'month' ? (
@@ -355,6 +376,20 @@ export function CalendarPage() {
           emptyClickLabel={own ? 'Block this time' : undefined}
         />
       )}
+
+        {/* On a phone the main button is a round + over the day, clear of the tabs below. */}
+        {!refused && (
+          <div className="pointer-events-none absolute bottom-4 right-4 z-20 lg:hidden">
+            <CreateMenu
+              variant="fab"
+              className="pointer-events-auto"
+              onMeeting={() => newMeeting()}
+              onBlock={own ? () => newBlock() : undefined}
+              onEntry={own ? () => newEntry() : undefined}
+            />
+          </div>
+        )}
+      </div>
 
       {selected && (
         <EventDialog
@@ -395,98 +430,110 @@ export function CalendarPage() {
 
 const VIEW_LABELS: Record<CalendarView, string> = { month: 'Month', week: 'Week', day: 'Day' };
 
-/** Month, week or day; kept in the address with the date. */
-function ViewSwitch({ view, onChange }: { view: CalendarView; onChange: (view: CalendarView) => void }) {
+/** Day, week or month; kept in the address with the date. */
+function ViewSwitch({ view, onChange, className }: { view: CalendarView; onChange: (view: CalendarView) => void; className?: string }) {
+  const order: CalendarView[] = ['day', 'week', 'month'];
   return (
-    <div className="flex rounded-md border border-input p-0.5" role="group" aria-label="View">
-      {CALENDAR_VIEWS.map((v) => (
-        <button
-          key={v}
-          type="button"
-          aria-pressed={view === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            'h-8 rounded px-2.5 text-sm font-medium transition-colors',
-            view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-          )}
-        >
-          {VIEW_LABELS[v]}
-        </button>
-      ))}
+    <div className={cn('inline-flex rounded-lg bg-muted p-0.5', className)} role="group" aria-label="View">
+      {order
+        .filter((v) => CALENDAR_VIEWS.includes(v))
+        .map((v) => (
+          <Button
+            key={v}
+            variant="ghost"
+            size="sm"
+            aria-pressed={view === v}
+            onClick={() => onChange(v)}
+            className={cn(
+              'h-8 px-3 active:translate-y-0',
+              view === v
+                ? 'bg-background text-foreground shadow-raised hover:bg-background'
+                : 'text-muted-foreground hover:bg-transparent hover:text-foreground'
+            )}
+          >
+            {VIEW_LABELS[v]}
+          </Button>
+        ))}
     </div>
   );
 }
 
-function Legend() {
+/** The wait for a calendar, after 300 ms: a thin line under the toolbar, where the grid keeps its place. */
+function LoadingLine() {
+  const shown = useDelayedFlag(true);
   return (
-    <span className="flex flex-wrap items-center gap-x-3">
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm bg-primary/70" aria-hidden="true" />
-        Busy
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm bg-amber-500/80" aria-hidden="true" />
-        Focus
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/50" aria-hidden="true" />
-        Open
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm bg-violet-500/80" aria-hidden="true" />
-        Entry
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm bg-sky-500/80" aria-hidden="true" />
-        Google
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-primary" aria-hidden="true" />
-        Invited
-      </span>
-      <span className="flex items-center gap-1">
-        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-muted-foreground opacity-60" aria-hidden="true" />
-        <span className="line-through">Declined</span>
-      </span>
-      <span className="flex items-center gap-1">
-        <SquareCheckBig className="h-3 w-3" aria-hidden="true" />
+    <div role="status" aria-label="Loading the calendar" className="relative h-0.5 shrink-0 overflow-hidden bg-transparent">
+      {shown && <div className="absolute inset-y-0 left-0 w-1/3 animate-pulse bg-primary" aria-hidden="true" />}
+      <span className="sr-only">Loading the calendar</span>
+    </div>
+  );
+}
+
+const KEY: { swatch: string; label: React.ReactNode; icon?: React.ReactNode }[] = [
+  { swatch: 'bg-primary-subtle border border-primary/50', label: 'Meeting' },
+  { swatch: 'bg-warning-subtle border border-warning/60', label: 'Focus time' },
+  { swatch: 'bg-success-subtle border border-dashed border-success', label: 'Open for meetings' },
+  { swatch: 'bg-secondary border border-foreground/30', label: 'Entry', icon: <NotebookPen className="size-3" aria-hidden="true" /> },
+  { swatch: 'bg-info-subtle border border-info/60', label: 'Google Calendar' },
+  { swatch: 'border border-dashed border-primary', label: 'Invited' },
+  { swatch: 'border border-dashed border-muted-foreground opacity-60', label: <span className="line-through">Declined</span> },
+];
+
+/** What each look on the calendar means. A column in the left column, a wrapped line on a phone. */
+function Legend({ inline = false }: { inline?: boolean }) {
+  const row = 'flex items-center gap-2';
+  return (
+    <ul className={cn(inline ? 'flex flex-wrap gap-x-4 gap-y-1' : 'space-y-2 text-small text-foreground')}>
+      {KEY.map((k, i) => (
+        <li key={i} className={row}>
+          <span className={cn('flex size-3.5 shrink-0 items-center justify-center rounded-sm', k.swatch)} aria-hidden="true">
+            {k.icon}
+          </span>
+          {k.label}
+        </li>
+      ))}
+      <li className={row}>
+        <SquareCheckBig className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
         Task due
-      </span>
-      <span className="flex items-center gap-1">
-        <TreePalm className="h-3 w-3 text-slate-500" aria-hidden="true" />
+      </li>
+      <li className={row}>
+        <TreePalm className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         Leave
-      </span>
-      <span className="flex items-center gap-1">
-        <PartyPopper className="h-3 w-3 text-pink-600 dark:text-pink-400" aria-hidden="true" />
+      </li>
+      <li className={row}>
+        <PartyPopper className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         Holiday
-      </span>
-    </span>
+      </li>
+    </ul>
   );
 }
 
 function DayStrip({ anchor, now, onPick }: { anchor: Date; now: Date; onPick: (day: Date) => void }) {
   const week = visibleDays(anchor, 'week');
   return (
-    <div className="grid grid-cols-7 gap-1" role="group" aria-label="Days of this week">
+    <div className="grid grid-cols-7" role="group" aria-label="Days of this week">
       {week.map((day) => {
         const chosen = isSameDay(day, anchor);
+        const today = isSameDay(day, now);
         return (
-          <button
+          <Button
             key={dayLabelKey(day)}
-            type="button"
+            variant="ghost"
             aria-pressed={chosen}
-            aria-label={format(addDays(day, 0), 'EEEE, MMMM d')}
+            aria-label={format(day, 'EEEE, MMMM d')}
             onClick={() => onPick(day)}
-            className={cn(
-              'flex flex-col items-center rounded-md py-1 text-xs transition-colors',
-              chosen ? 'bg-primary text-primary-foreground' : 'hover:bg-accent',
-              !chosen && isSameDay(day, now) && 'font-semibold text-primary',
-              !chosen && !isToday(day) && 'text-muted-foreground'
-            )}
+            className="h-auto flex-col gap-1 rounded-lg px-0 py-1 hover:bg-accent/60"
           >
-            <span className="text-tiny uppercase">{format(day, 'EEEEE')}</span>
-            <span className="tabular-nums">{format(day, 'd')}</span>
-          </button>
+            <span className="text-caption font-normal text-muted-foreground">{format(day, 'EEEEE')}</span>
+            <span
+              className={cn(
+                'flex size-8 items-center justify-center rounded-full text-body font-semibold tabular-nums',
+                chosen ? 'bg-primary text-primary-foreground' : today ? 'text-primary' : 'text-foreground'
+              )}
+            >
+              {format(day, 'd')}
+            </span>
+          </Button>
         );
       })}
     </div>

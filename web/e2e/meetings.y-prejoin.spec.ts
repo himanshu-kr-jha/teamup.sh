@@ -195,7 +195,7 @@ test.describe('the screen before a call', () => {
     // The caller starts a video call from Calls and is in it at once, to hear it ring.
     const olivia = await as('owner');
     await olivia.page.goto('/calls');
-    await olivia.page.getByRole('button', { name: 'New Call' }).click();
+    await olivia.page.getByRole('button', { name: 'Call now' }).click();
     const dialog = olivia.page.getByRole('dialog');
     await dialog.getByLabel('Title (optional)').fill(`Ring ${Date.now()}`);
     await dialog.locator('label', { hasText: 'Alice Archer' }).getByRole('checkbox').check();

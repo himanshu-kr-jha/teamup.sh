@@ -55,7 +55,7 @@ test('a manager makes a stand-up for their team: the team sees it, nobody else d
   }
   const sam = await as('sam');
   await sam.page.goto('/calls');
-  await expect(sam.page.getByRole('heading', { name: 'Calls' }).first()).toBeVisible();
+  await expect(sam.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
   await expect(sam.page.getByText(name)).toHaveCount(0);
 
   // And on calendars: Alice's has it, Sam's does not. Tomorrow's, as it runs every
@@ -126,7 +126,7 @@ test('somebody outside the team with the link knocks, and is let in for the day'
   // call he was in stays in his history, as any call does.)
   await leaveCall(sam.page);
   await sam.page.goto('/calls');
-  await expect(sam.page.getByRole('heading', { name: 'Calls' }).first()).toBeVisible();
+  await expect(sam.page.getByRole('heading', { name: 'Meetings', level: 1 })).toBeVisible();
   await expect(sam.page.getByTestId('standing-card').filter({ hasText: meeting.name })).toHaveCount(0);
   await expect(sam.page.getByRole('button', { name: `Join ${meeting.name}` })).toHaveCount(0);
 

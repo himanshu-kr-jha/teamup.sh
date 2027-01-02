@@ -27,25 +27,6 @@ export function CallLogDialog({
   /** Still going, so keep it up to date while it is open. */
   live?: boolean;
 }) {
-  const { data, error, isPending, refetch } = useQuery({
-    queryKey: ['call-log', callId],
-    queryFn: () => callsApi.log(callId).then((res) => res.data),
-    enabled: open,
-    staleTime: 5_000,
-    retry: false,
-    refetchInterval: open && live ? 10_000 : false,
-  });
-
-  // What was written in the meeting's chat stays with the call.
-  const { data: chat } = useQuery({
-    queryKey: ['call-chat', callId],
-    queryFn: () => callsApi.chat(callId).then((res) => res.data.messages),
-    enabled: open && !!data,
-    staleTime: 5_000,
-    retry: false,
-    refetchInterval: open && live ? 10_000 : false,
-  });
-
   // Which call it is, as you call it: the dialog opens from a list of them.
   const { data: call } = useQuery({
     queryKey: ['call', callId],
@@ -56,9 +37,6 @@ export function CallLogDialog({
   });
   const name = call ? callName(call, '') : '';
 
-  const people = data ? peopleFromSessions(data.sessions ?? []) : [];
-  const events = orderEvents(data?.events ?? []);
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl">
@@ -68,7 +46,40 @@ export function CallLogDialog({
             {name ? `${name}: everything` : 'Everything'} that happened in this call. It cannot be edited.
           </DialogDescription>
         </DialogHeader>
+        {open && <CallLogBody callId={callId} live={live} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
+/**
+ * The log itself: the recording, who was there, what happened and the call's
+ * chat. In the dialog, and in the Past calls tab beside the list.
+ */
+export function CallLogBody({ callId, live }: { callId: string; live?: boolean }) {
+  const { data, error, isPending, refetch } = useQuery({
+    queryKey: ['call-log', callId],
+    queryFn: () => callsApi.log(callId).then((res) => res.data),
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: live ? 10_000 : false,
+  });
+
+  // What was written in the meeting's chat stays with the call.
+  const { data: chat } = useQuery({
+    queryKey: ['call-chat', callId],
+    queryFn: () => callsApi.chat(callId).then((res) => res.data.messages),
+    enabled: !!data,
+    staleTime: 5_000,
+    retry: false,
+    refetchInterval: live ? 10_000 : false,
+  });
+
+  const people = data ? peopleFromSessions(data.sessions ?? []) : [];
+  const events = orderEvents(data?.events ?? []);
+
+  return (
+    <>
         {isPending ? (
           <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -149,8 +160,7 @@ export function CallLogDialog({
             )}
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

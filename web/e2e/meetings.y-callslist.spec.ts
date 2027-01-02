@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { apiAs, at, idOf, iso, joinCall, leaveCall, standbyId } from './support/meetings';
+import { apiAs, at, idOf, iso, joinCall, leaveCall, standbyId, callRow } from './support/meetings';
 import { PEOPLE, readState } from './support/people';
 
 // product-gaps-dec section 3: the calls list by channel, who started each
@@ -17,12 +17,11 @@ const noSideways = (page: Page) => page.evaluate(() => document.documentElement.
 
 const channelFilter = (page: Page) => page.getByRole('combobox', { name: /channel/i });
 const statusFilter = (page: Page) => page.getByRole('combobox', { name: 'Filter calls by status' });
-// Found by CSS rather than by role: while somebody is being rung, the ring is a
+// Found by test id rather than by role: while somebody is being rung, the ring is a
 // modal dialog and the list behind it is hidden from the accessibility tree.
-const heading = (page: Page, name: string) => page.locator('h3').filter({ hasText: name });
-/** A call's card: its name, its status and its lines. */
-const card = (page: Page, name: string) =>
-  heading(page, name).first().locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " p-4 ")][1]');
+const heading = (page: Page, name: string) => page.getByTestId('call-name').filter({ hasText: name });
+/** A call's row in Past calls: its name, its status and its lines. */
+const card = (page: Page, name: string) => callRow(page, name).first();
 
 /** Picks an option of a filter, whether it is drawn as a native select or as a list. */
 async function choose(page: Page, control: Locator, option: string) {
@@ -127,7 +126,7 @@ test.describe('the calls list', () => {
       await leaveCall(page);
       await expect(page).toHaveURL(/\/calls$/);
       await expect(card(page, title).getByTestId('call-status')).toHaveText(/ended/i, { timeout: 2_000 });
-      await expect(card(page, title)).toContainText('Duration:', { timeout: 2_000 });
+      await expect(card(page, title)).toContainText('Lasted', { timeout: 2_000 });
     } finally {
       await owner.post(`/calls/${call.id}/end`).catch(() => undefined);
       await owner.dispose();
@@ -196,7 +195,7 @@ test.describe('the calls list', () => {
     const page = phone.page;
     await page.goto(`/calls?channel=${seeded}`);
     await expect(heading(page, title)).toBeVisible();
-    const header = await page.getByRole('heading', { name: 'Calls', level: 1 }).boundingBox();
+    const header = await page.getByRole('heading', { name: 'Meetings', level: 1 }).boundingBox();
     const [s, c] = [await statusFilter(page).boundingBox(), await channelFilter(page).boundingBox()];
     expect(s && c, 'both filters are on screen').toBeTruthy();
     expect(Math.abs(s!.y - c!.y), 'both filters on one row').toBeLessThanOrEqual(4);
@@ -205,7 +204,7 @@ test.describe('the calls list', () => {
       expect(box.width, 'each about half the width').toBeGreaterThan(375 * 0.35);
       expect(box.x + box.width).toBeLessThanOrEqual(375);
     }
-    await expect(page.getByRole('button', { name: 'New Call' })).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Call now' })).toBeInViewport();
     expect(await noSideways(page)).toBe(true);
     await page.screenshot({ path: `${SHOTS}/filters-phone-dark.png` });
 

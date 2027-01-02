@@ -5,7 +5,7 @@ import { readState, type PersonKey } from './support/people';
 import { expect, test, type Session } from './support/fixtures';
 import { accountEntry, openAccount, openActivity, openAvailability } from './support/frame';
 import { layoutProblems } from './support/layout';
-import { apiAs, at, createCall, dayParam, ensureMember, idOf, iso, joinCall, leaveCall, sql } from './support/meetings';
+import { apiAs, at, createCall, createOnCalendar, dayParam, ensureMember, idOf, iso, joinCall, leaveCall, sql } from './support/meetings';
 
 /**
  * Every screen fits every screen size: no page scrolls sideways, nothing runs
@@ -331,7 +331,7 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, '/calls');
-      await p.getByRole('button', { name: 'New Call' }).click();
+      await p.getByRole('button', { name: 'Call now' }).click();
       await dialog(p);
     },
     close: escape,
@@ -411,7 +411,7 @@ const SCREENS: Screen[] = [
     who: 'owner',
     open: async (p) => {
       await go(p, `/calendar?date=${dayParam(at(0, 0))}`);
-      await p.getByRole('button', { name: 'Schedule', exact: true }).click();
+      await createOnCalendar(p, 'Create meeting');
       await dialog(p);
     },
     close: escape,
@@ -421,7 +421,7 @@ const SCREENS: Screen[] = [
     who: 'alice',
     open: async (p) => {
       await go(p, `/calendar?date=${dayParam(at(0, 0))}`);
-      await p.getByRole('button', { name: 'Block time' }).click();
+      await createOnCalendar(p, 'Block time');
       await dialog(p);
     },
     close: escape,

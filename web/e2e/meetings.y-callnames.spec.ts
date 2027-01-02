@@ -96,7 +96,7 @@ test.describe('what a call is called', () => {
     // And so do the calls lists afterwards, for both of them.
     for (const page of [olivia.page, pat.page]) {
       await page.goto('/calls');
-      await expect(page.getByRole('heading', { name: renamed, level: 3 })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('call-name').filter({ hasText: renamed })).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText('Untitled Call')).toHaveCount(0);
     }
     await owner.dispose();
@@ -126,7 +126,7 @@ test.describe('what a call is called', () => {
     await leave(alice.page).click();
     await leave(olivia.page).click();
     await alice.page.goto('/calls');
-    await expect(alice.page.getByRole('heading', { name: `#${name} call`, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(alice.page.getByTestId('call-name').filter({ hasText: `#${name} call` }).first()).toBeVisible({ timeout: 15_000 });
     await owner.dispose();
   });
 
@@ -152,10 +152,10 @@ test.describe('what a call is called', () => {
       await alice.page.screenshot({ path: `${SHOTS}/ring-group-desktop-dark.png` });
       await ring.getByRole('button', { name: 'Decline' }).click();
       await expect(ring).toBeHidden();
-      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(alice.page.getByTestId('call-name').filter({ hasText: aliceSees }).first()).toBeVisible({ timeout: 15_000 });
       // Searching for a person finds the calls named after them.
       await alice.page.getByPlaceholder(/Search/).first().fill('Max Man');
-      await expect(alice.page.getByRole('heading', { name: aliceSees, level: 3 }).first()).toBeVisible();
+      await expect(alice.page.getByTestId('call-name').filter({ hasText: aliceSees }).first()).toBeVisible();
       await alice.page.screenshot({ path: `${SHOTS}/calls-list-desktop-dark.png` });
 
       // A name of the longest kind, on a phone and in the corner window.
@@ -193,7 +193,7 @@ test.describe('what a call is called', () => {
       // The same in the dark, on a laptop's corner window.
       const oliviaLaptop = await as('owner', { theme: 'dark' });
       await oliviaLaptop.page.goto('/calls');
-      await expect(oliviaLaptop.page.getByRole('heading', { name: long, level: 3 })).toBeVisible({ timeout: 15_000 });
+      await expect(oliviaLaptop.page.getByTestId('call-name').filter({ hasText: long })).toBeVisible({ timeout: 15_000 });
       await oliviaLaptop.page.screenshot({ path: `${SHOTS}/long-calls-list-desktop-dark.png` });
 
       await corner.getByRole('button', { name: 'Leave the call' }).click();

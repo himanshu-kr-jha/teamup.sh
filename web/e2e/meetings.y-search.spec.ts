@@ -1,5 +1,5 @@
 import { expect, test, openTasks } from './support/fixtures';
-import { apiAs } from './support/meetings';
+import { apiAs, createOnCalendar } from './support/meetings';
 import { PEOPLE } from './support/people';
 import { sectionLink } from './support/settings';
 
@@ -12,7 +12,7 @@ test('starting a call: search, Enter, arrows, the chosen stay in view, nobody ma
   const olivia = await as('owner');
   const page = olivia.page;
   await page.goto('/calls');
-  await page.getByRole('button', { name: 'New Call' }).click();
+  await page.getByRole('button', { name: 'Call now' }).click();
   const dialog = page.getByRole('dialog');
   const find = dialog.getByLabel('Find people');
 
@@ -71,7 +71,7 @@ test('scheduling a meeting: find somebody by name and pick them with Enter', asy
   const mia = await as('mia');
   const page = mia.page;
   await page.goto('/calendar');
-  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await createOnCalendar(page, 'Create meeting');
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Name', { exact: true })).toBeFocused();
   const find = dialog.getByLabel('Find people');
