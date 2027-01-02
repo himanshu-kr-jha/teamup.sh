@@ -11,7 +11,6 @@ import {
 } from '@teamup/ui/dropdown-menu';
 import { cn } from '@teamup/ui/cn';
 import { UserAvatar } from '@/shared/components/UserAvatar';
-import { EmailAddress } from '@/shared/components/EmailAddress';
 import { PresenceDot } from '@/features/presence/PresenceDot';
 import type { MemberAction, MemberActionKey } from './memberActions';
 import { joinedLabel, memberStatus } from './memberStatus';
@@ -77,13 +76,16 @@ export function MemberRow({
           {/* One line, as the Settings board draws it: the address they sign in with, then their company role. The
               recovery email of somebody on a work address is its title. */}
           <p
-            className="break-anywhere text-small text-muted-foreground lg:truncate lg:[overflow-wrap:normal] lg:[&_span]:inline"
+            className="break-anywhere text-small text-muted-foreground lg:truncate lg:[overflow-wrap:normal]"
             title={u.workAddress ? `Recovery email ${u.email}` : undefined}
           >
+            {/* Plain text, not the address split at its @: on a laptop the line is cut at its end, never broken in two. */}
             {u.workAddress ? (
-              <EmailAddress value={u.workAddress} testId="member-work-address" />
+              <span title={u.workAddress} data-testid="member-work-address">
+                {u.workAddress}
+              </span>
             ) : (
-              <EmailAddress value={u.email} />
+              <span title={u.email}>{u.email}</span>
             )}
             {u.jobTitle && (
               <>

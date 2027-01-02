@@ -810,7 +810,7 @@ function ComposeWindow({ w, laptop, shown }: { w: ComposeWin; laptop: boolean; s
           {tools}
           <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
-            <FormatBar editor={editor} />
+            <FormatBar editor={editor} few />
           </div>
           {discardButton}
         </div>

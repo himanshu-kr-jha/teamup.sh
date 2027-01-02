@@ -156,8 +156,8 @@ function Tool({ label, onClick, children }: { label: string; onClick: () => void
   );
 }
 
-/** LetterB, italic, the two lists, a link and a quote, for the editor above or below it. */
-export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorHandle>; className?: string }) {
+/** Bold, italic, the two lists, a link and a quote, for the editor above or below it. */
+export function FormatBar({ editor, className, few }: { editor: RefObject<BodyEditorHandle>; className?: string; /** A phone's short bar: no numbered list or quote. */ few?: boolean }) {
   const [linking, setLinking] = useState(false);
   const [url, setUrl] = useState('');
   const saved = useRef<Range | null>(null);
@@ -210,7 +210,7 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
   }
   return (
     <div role="toolbar" aria-label="Formatting" className={cn('flex items-center gap-0.5', className)}>
-      <Tool label="LetterB" onClick={() => editor.current?.command('bold')}>
+      <Tool label="Bold" onClick={() => editor.current?.command('bold')}>
         <LetterB className="h-4 w-4" aria-hidden="true" />
       </Tool>
       <Tool label="Italic" onClick={() => editor.current?.command('italic')}>
@@ -219,15 +219,19 @@ export function FormatBar({ editor, className }: { editor: RefObject<BodyEditorH
       <Tool label="Bulleted list" onClick={() => editor.current?.command('ul')}>
         <List className="h-4 w-4" aria-hidden="true" />
       </Tool>
-      <Tool label="Numbered list" onClick={() => editor.current?.command('ol')}>
-        <ListOrdered className="h-4 w-4" aria-hidden="true" />
-      </Tool>
+      {!few && (
+        <Tool label="Numbered list" onClick={() => editor.current?.command('ol')}>
+          <ListOrdered className="h-4 w-4" aria-hidden="true" />
+        </Tool>
+      )}
       <Tool label="Add a link" onClick={openLink}>
         <LinkHorizontal className="h-4 w-4" aria-hidden="true" />
       </Tool>
-      <Tool label="Quote" onClick={() => editor.current?.command('quote')}>
-        <Quote className="h-4 w-4" aria-hidden="true" />
-      </Tool>
+      {!few && (
+        <Tool label="Quote" onClick={() => editor.current?.command('quote')}>
+          <Quote className="h-4 w-4" aria-hidden="true" />
+        </Tool>
+      )}
     </div>
   );
 }

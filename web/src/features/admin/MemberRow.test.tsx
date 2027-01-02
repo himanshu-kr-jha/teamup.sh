@@ -22,6 +22,8 @@ describe('MemberRow', () => {
     expect(line.textContent).toContain('alice.archer@a-very-long-domain.example');
     expect(line.textContent).toContain('Backend engineer');
     expect(line.className).toContain('lg:truncate');
+    // No break kept at the @: a browser broke the line there even while it was told not to wrap.
+    expect(line.querySelector('wbr')).toBeNull();
     expect(line.querySelector("[title]")?.getAttribute("title")).toBe('alice.archer@a-very-long-domain.example');
   });
 });
