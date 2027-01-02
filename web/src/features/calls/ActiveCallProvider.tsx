@@ -1213,7 +1213,7 @@ function CallFrame({
     <MeetingChatProvider transport={chatTransport}>
       <RecordingProvider callId={callId} initial={details?.recording} soundOff={soundOff} onLeave={() => void hangUp()}>
       <HandsProvider callId={callId}>
-      <PeoplePanelProvider callId={callId} rings={rings}>
+      <PeoplePanelProvider callId={callId} hostId={details?.createdBy} rings={rings}>
       {/* Here rather than with the buttons, so the keys work in the corner window too. */}
       <CallShortcuts />
       {/* In the phone app, the call goes on out of sight. */}
@@ -1400,7 +1400,7 @@ function BigHeading({
           <span className="truncate" data-testid="call-status-line">{status}</span>
         ) : (
           <>
-            {recording && <span className="text-call-rec-foreground sm:hidden" aria-hidden="true">\u00b7</span>}
+            {recording && <span className="text-call-rec-foreground sm:hidden" aria-hidden="true">{'\u00b7'}</span>}
             <CallTimer startedAt={startedAt} className={cn(recording && 'max-sm:text-call-rec-foreground')} />
           </>
         )}

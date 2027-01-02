@@ -107,6 +107,14 @@ export function promoteSpeakers(order: string[], page: number, pageSize: number,
   return next;
 }
 
+/**
+ * The page a speaker is brought onto: on a phone always the first, as its pages
+ * say ("the speaker always moves to page 1"); on a laptop the page in view.
+ */
+export function speakerPage(page: number, phone: boolean): number {
+  return phone ? 0 : page;
+}
+
 /** Keeps everybody where they were, drops who left and adds who came at the end. */
 export function reconcileOrder(previous: string[], current: string[]): string[] {
   const present = new Set(current);

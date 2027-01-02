@@ -6,6 +6,7 @@ import {
   pageCount,
   pageOf,
   promoteSpeakers,
+  speakerPage,
   reconcileOrder,
   stageShare,
 } from './tileLayout';
@@ -181,5 +182,15 @@ describe('stageShare', () => {
 
   it('falls back when the chosen share stops', () => {
     expect(stageShare(['a'], 'b')).toBe('a');
+  });
+});
+
+describe('speakerPage', () => {
+  it('brings a speaker to page 1 on a phone, whichever page you look at (PhoneCallGrid)', () => {
+    expect(speakerPage(2, true)).toBe(0);
+    expect(promoteSpeakers(['a', 'b', 'c', 'd'], speakerPage(1, true), 2, ['d'])).toEqual(['a', 'd', 'c', 'b']);
+  });
+  it('keeps a speaker on the page in view on a laptop', () => {
+    expect(speakerPage(2, false)).toBe(2);
   });
 });

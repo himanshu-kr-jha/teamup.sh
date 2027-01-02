@@ -38,6 +38,7 @@ import {
   pageCount,
   pageOf,
   promoteSpeakers,
+  speakerPage,
   reconcileOrder,
   stageShare,
 } from './tileLayout';
@@ -272,11 +273,11 @@ function TileGrid({
   const speakersKey = speakers.join('|');
   const orderKey = order.join('|');
   useEffect(() => {
-    const next = promoteSpeakers(order, page, pageSize, speakers);
+    const next = promoteSpeakers(order, speakerPage(page, phone), pageSize, speakers);
     if (next !== order || order !== storedOrder) setStoredOrder(next);
     // The joined keys stand for the arrays, which are new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [speakersKey, orderKey, page, pageSize]);
+  }, [speakersKey, orderKey, page, pageSize, phone]);
 
   const byIdentity = useMemo(() => new Map(cameras.map((t) => [t.participant.identity, t])), [cameras]);
   const visible = pageOf(order, page, pageSize)
@@ -343,7 +344,7 @@ function TileGrid({
             ))}
           </span>
           <span className="text-center text-caption text-muted-foreground">
-            Swipe for the next {MAX_TILES_PHONE} \u00b7 the speaker always moves to page 1
+            {`Swipe for the next ${MAX_TILES_PHONE} \u00b7 the speaker always moves to page 1`}
           </span>
         </nav>
       )}
@@ -528,8 +529,8 @@ function ParticipantPanel({
                 <NotebookPen className={compact ? 'h-1/2 w-1/2' : 'h-9 w-9'} aria-label="Notes" />
               </span>
             ) : (
-<span className="contents" style={{ '--tint': avatarTint(nameOf(track)) } as React.CSSProperties}>
-                            <PersonAvatar
+              <span className="contents" style={{ '--tint': avatarTint(nameOf(track)) } as React.CSSProperties}>
+              <PersonAvatar
                 // A member's identity is their id, and the device they are in from;
                 // a guest has none to look up.
                 userId={guest ? null : person}

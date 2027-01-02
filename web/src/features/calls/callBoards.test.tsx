@@ -6,6 +6,7 @@ import { LeaveCallButton, PhoneMoreControls } from './CallBar';
 import { HandBadge, HandsContext } from './Hands';
 import { CALL_SURFACE, avatarTint, callElapsed, tileFrameClass } from './controlLook';
 import { MAX_TILES_PHONE, MAX_TILES_PER_PAGE } from './tileLayout';
+import { personNote } from './PeoplePanel';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,5 +96,17 @@ describe('the call, as drawn', () => {
   it('shows 16 tiles a page on a laptop and 6 on a phone', () => {
     expect(MAX_TILES_PER_PAGE).toBe(16);
     expect(MAX_TILES_PHONE).toBe(6);
+  });
+});
+
+describe('the People panel (Call board)', () => {
+  const base = { notetaker: false, presenting: false, hand: false, host: false, guest: false, jobTitle: 'Engineer' };
+  it('says what each person is doing, the host marked as Host', () => {
+    expect(personNote({ ...base, host: true })).toBe('Host');
+    expect(personNote({ ...base, host: true, presenting: true })).toBe('Presenting');
+    expect(personNote({ ...base, hand: true, host: true })).toBe('Hand raised');
+    expect(personNote({ ...base, notetaker: true })).toBe('Writing the minutes');
+    expect(personNote({ ...base, guest: true })).toBe('Guest');
+    expect(personNote(base)).toBe('Engineer');
   });
 });

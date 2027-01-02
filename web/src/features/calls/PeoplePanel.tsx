@@ -20,6 +20,8 @@ import { removePrompt, type KnockPrompt } from './knock';
  */
 interface PeoplePanelValue {
   callId: string;
+  /** Who started the call: the Host in the people list. */
+  hostId?: string | null;
   open: boolean;
   setOpen: (open: boolean) => void;
   rings: AddedRings;
@@ -31,14 +33,24 @@ export function usePeoplePanel(): PeoplePanelValue | null {
   return useContext(PeoplePanelContext);
 }
 
-export function PeoplePanelProvider({ callId, rings, children }: { callId: string; rings: AddedRings; children: ReactNode }) {
+export function PeoplePanelProvider({
+  callId,
+  hostId,
+  rings,
+  children,
+}: {
+  callId: string;
+  hostId?: string | null;
+  rings: AddedRings;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const setPanelFor = usePeoplePanelOpen((s) => s.setCallId);
   useEffect(() => {
     setPanelFor(open ? callId : null);
     return () => setPanelFor(null);
   }, [open, callId, setPanelFor]);
-  const value = useMemo(() => ({ callId, open, setOpen, rings }), [callId, open, rings]);
+  const value = useMemo(() => ({ callId, hostId, open, setOpen, rings }), [callId, hostId, open, rings]);
   return <PeoplePanelContext.Provider value={value}>{children}</PeoplePanelContext.Provider>;
 }
 
@@ -189,7 +201,7 @@ export function PeoplePanel({ chatUnread, onChat }: { chatUnread: number; onChat
         <h3 className="text-caption font-semibold text-muted-foreground">In the call</h3>
         <ul className="flex flex-col gap-3" data-testid="people-in-call">
           {participants.map((p) => (
-            <PersonRow key={p.identity} participant={p} />
+            <PersonRow key={p.identity} participant={p} hostId={panel.hostId} />
           ))}
         </ul>
       </div>
@@ -202,7 +214,7 @@ function WaitingRow({ prompt }: { prompt: KnockPrompt }) {
   const setPrompts = useKnockPrompts((s) => s.set);
   const { answering, answer } = useAnswerKnock(prompt, () => setPrompts((all) => removePrompt(all, prompt.requestId)));
   return (
-    <li className="flex items-center gap-2.5">
+    <li className="flex items-center gap-2.5 text-small">
       <Face name={prompt.userName} userId={prompt.userId} />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate">{prompt.userName}</span>
@@ -221,7 +233,24 @@ function Face({ name, userId }: { name: string; userId?: string | null }) {
   );
 }
 
-function PersonRow({ participant }: { participant: Participant }) {
+/** The line under a name in the people list: what they are doing, else who they are. */
+export function personNote(p: {
+  notetaker: boolean;
+  presenting: boolean;
+  hand: boolean;
+  host: boolean;
+  guest: boolean;
+  jobTitle?: string | null;
+}): string {
+  if (p.notetaker) return 'Writing the minutes';
+  if (p.presenting) return 'Presenting';
+  if (p.hand) return 'Hand raised';
+  if (p.host) return 'Host';
+  if (p.guest) return 'Guest';
+  return p.jobTitle ?? '';
+}
+
+function PersonRow({ participant, hostId }: { participant: Participant; hostId?: string | null }) {
   const { localParticipant } = useLocalParticipant();
   const speaking = useIsSpeaking(participant);
   const hands = useHands();
@@ -232,18 +261,17 @@ function PersonRow({ participant }: { participant: Participant }) {
   const notes = isNotetaker(participant);
   const person = personOf(participant.identity);
   const hand = hands?.queue.some((h) => h.device === participant.identity);
-  const note = notes
-    ? 'Writing the minutes'
-    : participant.isScreenShareEnabled
-      ? 'Presenting'
-      : hand
-        ? 'Hand raised'
-        : guest
-          ? 'Guest'
-          : jobTitleOf(person);
+  const note = personNote({
+    notetaker: notes,
+    presenting: participant.isScreenShareEnabled,
+    hand: !!hand,
+    host: !guest && !notes && !!hostId && person === hostId,
+    guest,
+    jobTitle: jobTitleOf(person),
+  });
   const mic = notes ? '' : !participant.isMicrophoneEnabled ? 'Muted' : speaking ? 'Speaking' : '';
   return (
-    <li className="flex items-center gap-2.5" data-testid="people-row" data-identity={participant.identity}>
+    <li className="flex items-center gap-2.5 text-small" data-testid="people-row" data-identity={participant.identity}>
       <Face name={name} userId={guest || notes ? null : person} />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate">
