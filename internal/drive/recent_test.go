@@ -214,3 +214,38 @@ func TestAFolderSaysHowManyFilesItHolds(t *testing.T) {
 	}
 	t.Fatal("Screens is not in the list")
 }
+
+// Where a file was sent is named only when anybody who can see the file may
+// know the conversation: a public channel by its name, a private channel or
+// a direct message only in general words.
+func TestASentFileNamesOnlyAPublicChannel(t *testing.T) {
+	w := newConvWorld(t)
+	public := w.channel("release", w.ann, w.bob)
+	w.exec(`UPDATE channels SET type = 'public', is_private = false WHERE id = $1`, public)
+	private := w.channel("hiring", w.ann, w.bob)
+	dm := w.directMessage(w.ann, w.bob)
+	file, _ := w.annsFile("offer.pdf", 20)
+
+	for _, ch := range []uuid.UUID{public, private, dm} {
+		expectCode(t, w.sendToChannels(w.ann, file.ID, "", ch), http.StatusCreated, "send")
+	}
+	rec := w.do(w.ann, http.MethodGet, "/api/drive/items/"+file.ID.String()+"/activity", nil)
+	expectCode(t, rec, http.StatusOK, "activity")
+	var sent []string
+	for _, e := range decode[struct {
+		Events []eventJSON `json:"events"`
+	}](t, rec).Events {
+		if e.Action == "sent" {
+			sent = append(sent, e.Detail)
+		}
+	}
+	want := []string{"a conversation", "a private channel", "# release"}
+	if len(sent) != len(want) {
+		t.Fatalf("sent lines: %q, want %q", sent, want)
+	}
+	for i := range want {
+		if sent[i] != want[i] {
+			t.Errorf("sent[%d] = %q, want %q (all %q)", i, sent[i], want[i], sent)
+		}
+	}
+}

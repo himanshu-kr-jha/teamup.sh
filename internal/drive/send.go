@@ -135,14 +135,23 @@ func (s *Service) Send(ctx context.Context, orgID, userID uuid.UUID, itemIDs, ch
 	return sent, nil
 }
 
-// recordSent notes in each file's history where it was sent: "# release" for
-// a named channel, "a conversation" for a direct message. Best effort.
+// recordSent notes in each file's history where it was sent. Anybody who
+// can see the file reads its history, so only a public channel is named
+// ("# release"); a private channel is "a private channel" and a direct or
+// group message "a conversation". Best effort.
 func (s *Service) recordSent(ctx context.Context, orgID, userID uuid.UUID, items []*row, channelID uuid.UUID) {
 	where := "a conversation"
 	var name *string
-	if err := s.db.QueryRow(ctx, `SELECT name FROM channels WHERE id = $1 AND org_id = $2 AND type NOT IN ('dm', 'self')`,
-		channelID, orgID).Scan(&name); err == nil && name != nil && *name != "" {
-		where = "# " + *name
+	var kind string
+	if err := s.db.QueryRow(ctx, `SELECT name, type FROM channels WHERE id = $1 AND org_id = $2`,
+		channelID, orgID).Scan(&name, &kind); err == nil && name != nil && *name != "" {
+		switch kind {
+		case "public", "announcement":
+			where = "# " + *name
+		case "dm", "self":
+		default:
+			where = "a private channel"
+		}
 	}
 	for _, it := range items {
 		if err := record(ctx, s.db, orgID, it.ID, userID, ActSent, where); err != nil {
