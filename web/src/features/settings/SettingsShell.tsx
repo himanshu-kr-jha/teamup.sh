@@ -200,7 +200,8 @@ export function SettingsShell({
             <ChevronLeft className="size-4" aria-hidden="true" />
             All settings
           </Link>
-          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          {/* A section that draws its own page heading under a sub-list here (Mail for everyone) keeps this one for screen readers only. */}
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:[&:has(~*_[data-own-heading])]:sr-only">
             <div className="min-w-0 flex-1 basis-64">
               <h1 ref={title} id={titleId} tabIndex={-1} className="break-words text-page font-semibold focus:outline-none">{current.label}</h1>
               <p className="mt-1 max-w-prose text-small text-muted-foreground">{description ?? current.description}</p>

@@ -503,7 +503,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                   const isParent = i === crumbs.length - 2;
                   return last ? (
                     <li key={crumb.id} className="flex min-w-0 items-center gap-2">
-                      <h1 aria-current="page" className="min-w-0 truncate text-section font-semibold lg:text-page" title={crumb.name}>
+                      <h1 aria-current="page" className="min-w-0 truncate text-section font-semibold" title={crumb.name}>
                         {crumb.name}
                       </h1>
                       {view && !canEdit && <ViewOnly />}
@@ -513,7 +513,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       <Link
                         to={crumbHref(crumb.id)}
                         className={cn(
-                          'truncate rounded-sm text-caption text-muted-foreground hover:text-foreground hover:underline lg:max-w-[16rem] lg:text-page',
+                          'truncate rounded-sm text-caption text-muted-foreground hover:text-foreground hover:underline lg:max-w-[16rem] lg:text-section',
                           moveTarget === crumb.id && 'bg-primary-subtle text-foreground ring-2 ring-primary'
                         )}
                         title={crumb.name}
@@ -521,7 +521,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       >
                         {crumb.name}
                       </Link>
-                      <span aria-hidden="true" className="hidden text-page text-muted-foreground lg:inline">
+                      <span aria-hidden="true" className="hidden text-section text-muted-foreground lg:inline">
                         /
                       </span>
                     </li>
@@ -531,7 +531,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
             </nav>
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <h1 className="min-w-0 truncate text-section font-semibold lg:text-page" title={folder?.name}>
+              <h1 className="min-w-0 truncate text-section font-semibold" title={folder?.name}>
                 {missing ? ' ' : title}
               </h1>
               {view && !canEdit && <ViewOnly />}

@@ -90,7 +90,7 @@ export function MailPages({ pages }: { pages: Array<MailPage | false> }) {
       </ScrollTabsList>
       {there.map((p) => (
         <TabsContent key={p.key} value={p.key} className="mt-4 space-y-6 data-[state=inactive]:hidden focus-visible:ring-0 focus-visible:ring-offset-0">
-          <header className="space-y-1">
+          <header className="space-y-1" data-own-heading={subNav ? '' : undefined}>
             <p className="text-caption text-muted-foreground">
               Mail / <span className="text-foreground">{MAIL_PAGES[p.key].title}</span>
             </p>
