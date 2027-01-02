@@ -113,6 +113,10 @@ func TestPinnedKeepsItsOrderAndNamesEachThing(t *testing.T) {
 		}
 	}
 
+	if got[1].Key != "PHO" || got[0].ChannelType != "group" || got[3].ChannelType != "dm" {
+		t.Errorf("a project carries its key and a conversation its type: %+v", got)
+	}
+
 	// Dragged into a new order.
 	body := `{"ids":["` + c.ID.String() + `","` + a.ID.String() + `","` + d.ID.String() + `","` + b.ID.String() + `"]}`
 	if w := send(t, e, http.MethodPut, "/api/pins/order", body); w.Code != http.StatusNoContent {

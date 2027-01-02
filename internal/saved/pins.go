@@ -28,9 +28,11 @@ type Pin struct {
 	Label  string    `json:"label"`
 	// ChannelType is a conversation's kind (group, dm, self, announcement...),
 	// for the mark beside it.
-	ChannelType string    `json:"channelType,omitempty"`
-	Position    int       `json:"position"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ChannelType string `json:"channelType,omitempty"`
+	// Key is a project's key (PHO), which the task board's address names it by.
+	Key       string    `json:"key,omitempty"`
+	Position  int       `json:"position"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // pinnedLabel says what the caller calls a pinned thing, and whether they may
@@ -43,7 +45,7 @@ func (s *Service) pinnedLabel(ctx context.Context, orgID, userID uuid.UUID, kind
 			JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
 			WHERE c.id = $1 AND c.org_id = $3 AND c.deleted_at IS NULL`
 	case "project":
-		q = `SELECT name, '' FROM projects WHERE id = $1 AND org_id = $3 AND deleted_at IS NULL AND $2::uuid IS NOT NULL`
+		q = `SELECT name, key FROM projects WHERE id = $1 AND org_id = $3 AND deleted_at IS NULL AND $2::uuid IS NOT NULL`
 	case "view":
 		q = `SELECT name, '' FROM task_views WHERE id = $1 AND user_id = $2 AND org_id = $3`
 	default:
@@ -57,6 +59,16 @@ func (s *Service) pinnedLabel(ctx context.Context, orgID, userID uuid.UUID, kind
 		return "", "", false, fmt.Errorf("check pin: %w", err)
 	}
 	return label, channelType, true, nil
+}
+
+// setExtra files what pinnedLabel read beside the name: a conversation's
+// type or a project's key.
+func (p *Pin) setExtra(extra string) {
+	if p.Kind == "project" {
+		p.Key = extra
+	} else {
+		p.ChannelType = extra
+	}
 }
 
 // AddPin pins something to the end of the caller's list, or returns the pin
@@ -73,7 +85,8 @@ func (s *Service) AddPin(ctx context.Context, orgID, userID uuid.UUID, kind stri
 	if !ok {
 		return nil, false, errNotFound
 	}
-	p := &Pin{Kind: kind, ItemID: itemID, Label: label, ChannelType: chType}
+	p := &Pin{Kind: kind, ItemID: itemID, Label: label}
+	p.setExtra(chType)
 	var created bool
 	err = s.db.QueryRow(ctx, `
 		WITH mine AS (
@@ -133,7 +146,8 @@ func (s *Service) Pins(ctx context.Context, orgID, userID uuid.UUID) ([]Pin, err
 		if !ok {
 			continue
 		}
-		p.Label, p.ChannelType = label, chType
+		p.Label = label
+		p.setExtra(chType)
 		out = append(out, p)
 	}
 	return out, nil
