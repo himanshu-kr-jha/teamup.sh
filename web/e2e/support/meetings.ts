@@ -261,3 +261,12 @@ export async function createOnCalendar(page: Page, what: 'Create meeting' | 'Blo
 
 /** The arrow beside Create meeting, there only on your own calendar. */
 export const ownCalendarMark = (page: Page) => page.getByRole('main').getByRole('button', { name: 'More ways to create' });
+
+/**
+ * One of the event box's actions behind its "..." (Log, Notes, Cancel meeting,
+ * Remove), as on the calendar board: the box shows Join now and Edit, and the rest in a menu.
+ */
+export async function eventMenu(page: Page, action: 'Log' | 'Notes' | 'Cancel meeting' | 'Remove') {
+  await page.getByRole('dialog').getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: action }).click();
+}

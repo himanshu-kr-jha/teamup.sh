@@ -1,7 +1,8 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { CalendarDays, NotebookPen, Video } from 'lucide-react';
+import { CalendarDays, NotebookPen, Sun, Video } from 'lucide-react';
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { readsNotes } from '@/shared/permissions';
 import { cn } from '@/shared/utils/cn';
@@ -13,9 +14,11 @@ import { cn } from '@/shared/utils/cn';
  * button all land on it.
  */
 
-export type MeetingsTab = 'calendar' | 'calls' | 'notes';
+export type MeetingsTab = 'today' | 'calendar' | 'calls' | 'notes';
 
 const TABS: { id: MeetingsTab; label: string; path: string; icon: typeof Video }[] = [
+  // A phone's first tab, as on its board: today's meetings in a list.
+  { id: 'today', label: 'Today', path: '/meetings/today', icon: Sun },
   { id: 'calendar', label: 'Calendar', path: '/meetings', icon: CalendarDays },
   { id: 'calls', label: 'Past calls', path: '/meetings/calls', icon: Video },
   { id: 'notes', label: 'Notes', path: '/meetings/notes', icon: NotebookPen },
@@ -24,6 +27,7 @@ const TABS: { id: MeetingsTab; label: string; path: string; icon: typeof Video }
 export function currentTab(pathname: string): MeetingsTab {
   if (pathname.startsWith('/meetings/calls')) return 'calls';
   if (pathname.startsWith('/meetings/notes')) return 'notes';
+  if (pathname.startsWith('/meetings/today')) return 'today';
   return 'calendar';
 }
 
@@ -44,7 +48,8 @@ export function MeetingsPage() {
   const tab = currentTab(pathname);
   const notes = readsNotes(useAuth().user);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const tabs = TABS.filter((t) => t.id !== 'notes' || notes);
+  const phone = !useMediaQuery('(min-width: 768px)');
+  const tabs = TABS.filter((t) => (t.id !== 'notes' || notes) && (t.id !== 'today' || phone || tab === 'today'));
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-background">

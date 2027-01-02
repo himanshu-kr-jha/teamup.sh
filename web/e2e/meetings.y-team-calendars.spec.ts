@@ -142,14 +142,20 @@ test.describe('team calendars', () => {
     for (const theme of ['light', 'dark'] as const) {
       const phone = await as('mia', { width: 390, height: 844, theme });
       await phone.page.goto(`/calendar?date=${dayParam(at(DAY, 0))}&person=${idOf('alice')}`);
-      await expect(phone.page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+      // As the phone board: the month's name, Today and the view as one round button.
+      await expect(phone.page.getByRole('button', { name: 'View: Day' })).toBeVisible();
       await expect(banner(phone.page)).toContainText(PEOPLE.alice.name);
       await expect(event(phone.page, ALICE_BLOCK)).toBeVisible();
-      await expect(picker(phone.page)).toBeVisible();
       const scroll = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(scroll).toBeLessThanOrEqual(0);
       const bannerBox = (await banner(phone.page).boundingBox())!;
       expect(bannerBox.x + bannerBox.width).toBeLessThanOrEqual(390);
+      // Whose calendar is in the view sheet, with Day, Week and Month.
+      await phone.page.getByRole('button', { name: 'View: Day' }).click();
+      const sheet = phone.page.getByRole('dialog', { name: 'Calendar view' });
+      await expect(sheet.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(picker(phone.page)).toBeVisible();
+      await phone.page.keyboard.press('Escape');
     }
   });
 });

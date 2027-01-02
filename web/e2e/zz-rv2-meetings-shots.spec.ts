@@ -43,6 +43,11 @@ for (const v of VIEWS) {
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${DIR}/app-${v.tag}-event.png` });
     await page.keyboard.press('Escape');
+    if (v.phone) {
+      await page.goto('/meetings/today');
+      await page.waitForTimeout(1200);
+      await page.screenshot({ path: `${DIR}/app-${v.tag}-today.png` });
+    }
     await page.goto('/meetings/calls');
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${DIR}/app-${v.tag}-calls.png` });

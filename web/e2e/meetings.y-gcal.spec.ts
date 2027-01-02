@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { expect, test } from './support/fixtures';
-import { apiAs, idOf, iso, createOnCalendar } from './support/meetings';
+import { apiAs, idOf, iso, createOnCalendar, eventMenu } from './support/meetings';
 import { PEOPLE } from './support/people';
 
 const PORT = Number(process.env.E2E_GOOGLE_PORT ?? 18091);
@@ -216,7 +216,7 @@ test('an entry goes on your own calendar with its notes', async ({ as }) => {
   const shown = page.getByRole('dialog', { name: `Workshop at ACME ${stamp}` });
   await expect(shown.getByText('Your entry')).toBeVisible();
   await expect(shown.getByText('Agreed the pilot scope.', { exact: false })).toBeVisible();
-  await shown.getByRole('button', { name: 'Remove' }).click();
+  await eventMenu(page, 'Remove');
   await shown.getByRole('button', { name: 'Remove' }).click();
   await expect(entry).toHaveCount(0);
 

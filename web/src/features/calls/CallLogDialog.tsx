@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { TriangleExclamationPoint, LoaderCircle } from 'lucide-react';
+import { TriangleExclamationPoint } from 'lucide-react';
+import { useDelayedFlag } from '@teamup/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { Button } from '@teamup/ui/button';
 import { callsApi } from '@/shared/api/client';
@@ -52,6 +53,21 @@ export function CallLogDialog({
   );
 }
 
+/** The wait for a log: nothing for 300 ms, so a quick one does not flash, then a quiet row. */
+function LoadingRow() {
+  const shown = useDelayedFlag(true);
+  return (
+    <div role="status" aria-label="Loading the log" className="flex min-h-10 items-center gap-2 px-1 py-3 text-small text-muted-foreground">
+      {shown && (
+        <>
+          <span className="size-2 animate-pulse rounded-full bg-muted-foreground/50" aria-hidden="true" />
+          Loading the log
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * The log itself: the recording, who was there, what happened and the call's
  * chat. In the dialog, and in the Past calls tab beside the list.
@@ -81,10 +97,7 @@ export function CallLogBody({ callId, live }: { callId: string; live?: boolean }
   return (
     <>
         {isPending ? (
-          <div role="status" className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Loading the log
-          </div>
+          <LoadingRow />
         ) : !data ? (
           <div role="alert" className="py-8 text-center text-sm">
             <TriangleExclamationPoint className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden="true" />
