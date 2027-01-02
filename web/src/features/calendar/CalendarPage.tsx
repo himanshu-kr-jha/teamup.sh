@@ -59,11 +59,12 @@ function readDate(value: string | null): Date {
   return new Date();
 }
 
-function rangeTitle(days: Date[], view: CalendarView, anchor: Date): string {
+function rangeTitle(days: Date[], view: CalendarView, anchor: Date, short = false): string {
   if (view === 'month') return format(anchor, 'MMMM yyyy');
   const first = days[0];
   const last = days[days.length - 1];
-  if (days.length === 1) return format(first, 'EEE, MMM d, yyyy');
+  // A phone's toolbar has room for the day, not the year as well.
+  if (days.length === 1) return format(first, short ? 'EEE, MMM d' : 'EEE, MMM d, yyyy');
   if (first.getMonth() === last.getMonth()) return `${format(first, 'MMM d')} - ${format(last, 'd, yyyy')}`;
   if (first.getFullYear() === last.getFullYear()) return `${format(first, 'MMM d')} - ${format(last, 'MMM d, yyyy')}`;
   return `${format(first, 'MMM d, yyyy')} - ${format(last, 'MMM d, yyyy')}`;
@@ -273,7 +274,7 @@ export function CalendarPage() {
               </IconButton>
             </div>
             <h2 className="min-w-0 text-large font-semibold tabular-nums md:text-section" aria-live="polite">
-              {rangeTitle(days, view, anchor)}
+              {rangeTitle(days, view, anchor, !wide)}
             </h2>
             {isFetching && !isPending && (
               <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-label="Refreshing" />

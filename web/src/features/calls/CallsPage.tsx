@@ -257,11 +257,11 @@ export function CallsPage() {
         <section aria-label="The chosen call" className="hidden min-w-0 flex-1 overflow-y-auto lg:block">
           {chosen ? (
             <CallDetail call={chosen} onJoin={join} />
-          ) : (
+          ) : filteredCalls.length > 0 ? (
             <EmptyState icon={<MousePointerClick />} title="Choose a call" className="py-24">
               Its recording, chat and log show here.
             </EmptyState>
-          )}
+          ) : null}
         </section>
       )}
 
