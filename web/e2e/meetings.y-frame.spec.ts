@@ -80,8 +80,9 @@ test('focus view with a conversation open: no sidebar or list, the note clear of
   await expect(page.getByRole('complementary', { name: 'Main navigation' })).toHaveCount(0);
   const list = page.getByRole('navigation', { name: 'Conversations' });
   await expect(list).toBeHidden();
-  const note = page.getByRole('status').filter({ hasText: 'Focus view' });
-  await expect(note).toBeVisible();
+  // The note says focus view is on, then steps aside to an edge that is still its way back.
+  const note = page.getByRole('status').filter({ has: page.getByRole('button', { name: /^Show the sidebar/ }) });
+  await expect(note).toContainText('Focus view');
   // As drawn, the conversation is a column in the middle; once the note steps aside to its edge it covers none of it.
   const form = box.locator('xpath=ancestor::form[1]');
   await expect(note.getByText(/to jump to another conversation/)).toBeHidden({ timeout: 8_000 });
