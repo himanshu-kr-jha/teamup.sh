@@ -545,6 +545,13 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
               <span className="hidden sm:inline">Share</span>
             </Button>
           )}
+          {/* Share this folder, beside its name (Drive board): a folder inside a space, by somebody who may change it. */}
+          {view && laptop && folder && crumbs.length > 1 && canEdit && (
+            <Button variant="outline" size="sm" onClick={() => setSharing(folder)}>
+              <UserPlus aria-hidden="true" />
+              Share
+            </Button>
+          )}
           {view && laptop && (
             <div role="group" aria-label="View" className="flex items-center rounded-lg bg-muted p-0.5">
               <IconButton label="List" size="sm" variant={layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={layout === 'list'} className={cn(layout === 'list' && 'bg-background shadow-raised')} onClick={() => setLayout('list')}>
