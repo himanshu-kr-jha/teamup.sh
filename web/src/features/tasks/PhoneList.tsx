@@ -68,6 +68,12 @@ export function PhoneList<T extends { id: string }>({
             <GroupMark group={group} />
             <span className="min-w-0 truncate text-foreground/80">{group.title}</span>
             <span className="tabular-nums">{group.total}</span>
+            {!!group.updated && (
+              <span className="inline-flex items-center gap-1 text-caption font-medium text-warning-subtle-foreground" data-testid="section-news">
+                <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+                {group.updated} updated
+              </span>
+            )}
           </h2>
           <div role="list" data-board-group={group.id}>
             {group.items.map(({ task, after }) => (

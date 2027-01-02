@@ -310,7 +310,7 @@ test.describe('on a phone and in dark mode', () => {
         const page = phone.page;
         await page.goto('/tasks?view=all');
         await expect(chip(page)).toHaveText('1 updated');
-        await expect(page.getByTestId('pill-news')).toHaveCount(1);
+        await expect(page.getByTestId('section-news')).toHaveCount(1);
         await page.screenshot({ path: `${SHOTS}/phone-${width}-${theme}.png` });
         // Nothing wider than the screen, and nothing above the board on top of or cut by anything else.
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -320,7 +320,8 @@ test.describe('on a phone and in dark mode', () => {
         await page.screenshot({ path: `${SHOTS}/phone-${width}-updated-${theme}.png` });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         expect(await toolbarProblems(page), `${width}px ${theme}, the button on`).toEqual([]);
-        // The search box still takes words with the button on.
+        // The search box, a tap away in the header, still takes words with the button on.
+        await page.getByRole('button', { name: 'Search tasks' }).click();
         const search = page.getByRole('textbox', { name: 'Search tasks' });
         await search.fill('Phone work');
         await expect(card(page, phoneTask)).toBeVisible();
