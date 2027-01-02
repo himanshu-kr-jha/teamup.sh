@@ -68,10 +68,14 @@ test('a drafted stand-up update is checked, edited and posted, and the team read
   await o.page.setViewportSize({ width: 1440, height: 900 });
   await o.page.screenshot({ path: test.info().outputPath('standup-team-1440.png') });
 
-  // The same page on a phone, and in the dark, for the record.
+  // The same page on a phone, a tablet and a laptop, light and dark, for the record.
   for (const v of [
-    { tag: '390-light', theme: 'light' as const, width: 390, height: 844, phone: 'android' as const },
-    { tag: '1440-dark', theme: 'dark' as const, width: 1440, height: 900 },
+    { tag: '360-light', theme: 'light' as const, width: 360, height: 800, phone: 'android' as const },
+    { tag: '360-dark', theme: 'dark' as const, width: 360, height: 800, phone: 'android' as const },
+    { tag: '768-light', theme: 'light' as const, width: 768, height: 1024 },
+    { tag: '768-dark', theme: 'dark' as const, width: 768, height: 1024 },
+    { tag: '1280-light', theme: 'light' as const, width: 1280, height: 800 },
+    { tag: '1280-dark', theme: 'dark' as const, width: 1280, height: 800 },
   ]) {
     const s = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
     await s.page.goto(`/meetings/standups/${meetingId}`);
