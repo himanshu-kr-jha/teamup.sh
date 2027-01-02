@@ -34,6 +34,74 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    id: '2027-01-03-newlook',
+    date: '2027-01-03',
+    title: 'A new look, and Stand-ups',
+    changes: [
+      {
+        area: 'app',
+        title: 'Every screen, redrawn',
+        body: 'TeamUp has a new look: a calmer green, a new typeface, and the same buttons, lists and dialogs on every screen, in light and in dark. Nothing you use went away. Hover colours now show only where there is a pointer, so a tap on a phone leaves no row lit.',
+      },
+      {
+        area: 'app',
+        title: 'Some places moved',
+        body: 'Calls, Calendar and Meeting notes are together under Meetings, Projects are in Tasks, and Leave, Settings and Organization are in your account menu at the bottom of the sidebar, where you also set your availability and theme. New is at the top of the sidebar, with search under it. A short note in the sidebar says where things went until you press Got it.',
+      },
+      {
+        area: 'app',
+        title: 'Activity, one page for what needs you',
+        body: 'The bell is now a page of its own, Activity, at the top of the sidebar, with All, Mentions, Approvals and Feeds. It is the only place with a red number; other places show a dot when something is unread. A leave request in it opens the request, and on a phone you swipe an item left to mark it done.',
+        link: '/activity',
+      },
+      {
+        area: 'app',
+        title: 'Ctrl+K and C, from anywhere',
+        body: 'Press Ctrl+K (Cmd+K on a Mac) to go to the search box in the sidebar, and press it again for the box that finds people, channels, tasks and pages. Press C anywhere to open New, for a message, a channel, a task or a meeting.',
+      },
+      {
+        area: 'app',
+        title: 'Focus view',
+        body: 'Focus view hides the sidebar, and in Chat the list of conversations too, so the conversation you are in is all that is left, as a column in the middle. Turn it on from your account menu or with Ctrl+. (Cmd+. on a Mac). Buttons in the header bring each part back, with its unread count.',
+      },
+      {
+        area: 'app',
+        title: 'On a phone',
+        body: 'Five tabs run along the bottom, and More holds Drive, Projects, Leave, Organization, What\'s new and Settings. A conversation takes the whole screen and its message actions open in a sheet from the bottom. Swipe a task to mark it done, or hold it for its menu. In a call you get five buttons and six people a page, with a swipe to see the next six.',
+      },
+      {
+        area: 'meetings',
+        title: 'Meetings in one place',
+        body: 'Calendar, Stand-ups, Past calls and Notes are tabs of Meetings, and old links still lead there. The calendar has a small month to move around in, a line for now across the week and Join on the meeting that is on, and Now shows beside Meetings in the sidebar while one is. A call has one control bar, a People panel with who is waiting, and Change layout for tiled or spotlight.',
+        link: '/meetings',
+      },
+      {
+        area: 'tasks',
+        title: 'Change several tasks at once',
+        body: 'Select several tasks in the list and change their status, assignee, labels or project, mark them blocked, or delete them, from the bar at the bottom. Filters that are on now sit beside Filter, so you can see what the board is showing.',
+        link: '/tasks',
+      },
+      {
+        area: 'drive',
+        title: 'Drive as a grid',
+        body: 'Drive can show your files as a grid as well as a list, and keeps your choice. Right-click a file for its menu, press Space to preview it, and open its details to see the owner, the size and who has access.',
+        link: '/drive',
+      },
+      {
+        area: 'meetings',
+        title: 'Stand-ups have their own tab',
+        body: 'Stand-ups now sit in their own tab under Meetings, after Calendar. Each one has Join and Attendance, and admins and team managers make, edit and archive them there. Links to a stand-up or its attendance that you saved still work.',
+        link: '/meetings/standups',
+      },
+      {
+        area: 'meetings',
+        title: 'Take attendance, or not',
+        body: 'A stand-up can now run without attendance: switch off Take attendance when you make or edit it. Nobody is then marked present or absent, and the join window and the camera rule do not apply. Days already taken are kept, and switching it back on counts again from that day.',
+        link: '/meetings/standups',
+      },
+    ],
+  },
+  {
     id: '2027-01-01-mail',
     date: '2027-01-01',
     title: 'TeamUp Mail',

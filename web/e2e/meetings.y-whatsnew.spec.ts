@@ -43,6 +43,17 @@ test.describe("what's new", () => {
     expect(await ann.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 
+  test('the Stand-ups entry leads to the Stand-ups tab of Meetings', async ({ as }) => {
+    const change = RELEASES.flatMap((r) => r.changes).find((c) => c.title === 'Stand-ups have their own tab');
+    test.skip(!change, 'no Stand-ups entry');
+    const pat = await as('pat');
+    await pat.page.goto('/whats-new');
+    const item = pat.page.getByTestId('whats-new-change').filter({ hasText: change!.title });
+    await expect(item).toBeVisible();
+    await item.getByRole('link', { name: 'Try it' }).click();
+    await expect(pat.page).toHaveURL(/\/meetings\/standups$/);
+  });
+
   test('is in the menu under your picture, and fits a phone', async ({ as }) => {
     const pat = await as('pat', { width: 390, height: 800 });
     await pat.page.goto('/chat');
