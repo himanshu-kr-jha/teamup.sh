@@ -69,8 +69,9 @@ function boxPlace(anchor: DOMRect | null): React.CSSProperties | undefined {
   const gap = 8;
   const right = anchor.right + gap;
   const left = right + BOX_WIDTH + gap <= window.innerWidth ? right : Math.max(gap, anchor.left - gap - BOX_WIDTH);
-  const top = Math.min(Math.max(gap, anchor.top - gap), Math.max(gap, window.innerHeight - 380));
-  return { left, top };
+  const top = Math.min(Math.max(gap, anchor.top - gap), Math.max(gap, window.innerHeight - 420));
+  // A tall box (guests, details) scrolls inside itself rather than running off the screen.
+  return { left, top, maxHeight: window.innerHeight - top - gap };
 }
 
 /** The days of an event of whole days: "Dec 27, 2026, all day", or from one day to its last. */
@@ -200,7 +201,7 @@ export function EventDialog({
               ? // A phone: a sheet from the bottom, with its handle, in reach of a thumb.
                 'inset-x-0 bottom-0 top-auto mb-0 w-full max-w-none rounded-b-none rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))] data-[state=open]:slide-in-from-bottom'
               : place
-                ? 'inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] rounded-[14px] sm:data-[state=open]:zoom-in-100'
+                ? 'inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] rounded-[14px] sm:data-[state=open]:zoom-in-100 sm:data-[state=closed]:zoom-out-100'
                 : 'w-80 rounded-[14px]'
           )}
         >
