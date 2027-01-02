@@ -353,11 +353,15 @@ function People({ call, max = 4 }: { call: Call; max?: number }) {
 function LiveBanner({ call, onJoin, onOpen }: { call: Call; onJoin: (id: string) => void; onOpen: () => void }) {
   const others = (call.participants ?? []).map((p) => p.userName);
   return (
-    <li data-testid="call-live" className="flex items-center gap-3 rounded-lg bg-success-subtle p-3 text-success-subtle-foreground">
+    // A row of the list like any other (its status says active), drawn as a banner.
+    <li data-testid="call-row" data-live="true" className="flex items-center gap-3 rounded-lg bg-success-subtle p-3 text-success-subtle-foreground">
       <span className="size-2.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
       <Button variant="ghost" onClick={onOpen} className="h-auto min-w-0 flex-1 flex-col items-start gap-0 whitespace-normal p-0 text-left font-normal hover:bg-transparent hover:text-current active:translate-y-0">
         <span className="break-anywhere text-small">
           <span className="font-semibold" data-testid="call-name">{callName(call)}</span> is on now
+        </span>
+        <span className="sr-only">
+          <StatusBadge call={call} />
         </span>
         {others.length > 0 && (
           <span className="block max-w-full truncate text-caption opacity-90">

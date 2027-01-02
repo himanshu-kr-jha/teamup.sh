@@ -65,6 +65,7 @@ export function RepeatControl({
               return (
                 <Button
                   key={name}
+                  type="button"
                   variant="outline"
                   size="icon"
                   aria-pressed={on}

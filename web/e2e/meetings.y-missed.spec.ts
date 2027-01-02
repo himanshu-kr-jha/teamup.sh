@@ -35,7 +35,7 @@ test.describe('a meeting nobody started', () => {
     await page.goto('/calls');
     const card = cardOf(page, title);
     await expect(card.getByTestId('call-status')).toHaveText('Missed');
-    await expect(card.getByRole('button', { name: 'Join' })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
     await expect(card.getByText(/^Was due .* at .*, nobody joined$/)).toBeVisible();
 
     // The Scheduled filter is for what is still to come; Missed finds it.
@@ -87,6 +87,6 @@ test.describe('a meeting nobody started', () => {
     await page.goto('/calls');
     const card = cardOf(page, title);
     await expect(card.getByTestId('call-status')).toHaveText('scheduled');
-    await expect(card.getByRole('button', { name: 'Join' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
   });
 });

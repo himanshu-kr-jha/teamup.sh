@@ -89,6 +89,7 @@ export function BlockDialog({
           {KINDS.map(([value, label, hint]) => (
             <Button
               key={value}
+              type="button"
               variant="outline"
               aria-pressed={kind === value}
               onClick={() => setKind(value)}

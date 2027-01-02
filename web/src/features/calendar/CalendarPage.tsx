@@ -248,9 +248,9 @@ export function CalendarPage() {
           </div>
         )}
         <section aria-labelledby="calendar-key">
-          <h2 id="calendar-key" className="mb-2 text-caption font-semibold text-muted-foreground">
+          <h3 id="calendar-key" className="mb-2 text-caption font-semibold text-muted-foreground">
             Key
-          </h2>
+          </h3>
           <Legend />
         </section>
         <p className="mt-auto text-caption text-muted-foreground">Times in {zoneLabel(timeZone)}</p>

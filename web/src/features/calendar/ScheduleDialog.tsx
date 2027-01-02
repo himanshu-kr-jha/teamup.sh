@@ -398,6 +398,7 @@ export function ScheduleDialog({
               <li key={e} className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-muted py-0.5 pl-2.5 pr-1 text-xs">
                 <span className="truncate">{e}</span>
                 <IconButton
+                  type="button"
                   label={`Take ${e} off`}
                   size="sm"
                   className="size-5 shrink-0 rounded-full text-muted-foreground hover:bg-background [&_svg]:size-3"
@@ -522,6 +523,7 @@ function PersonRow({
           <span className={cn('text-xs', state && STATE_STYLE[state])}>{state ? STATE_LABEL[state] : ''}</span>
           {onRemove && (
             <IconButton
+              type="button"
               label={`Remove ${name}`}
               size="sm"
               className="size-6 text-muted-foreground [&_svg]:size-3.5"

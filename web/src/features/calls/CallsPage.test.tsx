@@ -111,7 +111,9 @@ describe('the list of calls', () => {
   it('puts a call that is on now at the top, with Join', async () => {
     state.calls = [ended('c1', 'Release check'), ended('c3', 'Platform sync', { status: 'active', endedAt: undefined })];
     await render();
-    const live = host!.querySelector<HTMLElement>('[data-testid="call-live"]')!;
+    const live = host!.querySelector<HTMLElement>('[data-testid="call-row"][data-live]')!;
+    expect(live.querySelector('[data-testid="call-status"]')!.textContent).toBe('active');
+    expect(rows().filter((r) => !r.dataset.live)).toHaveLength(1);
     expect(live.textContent).toContain('Platform sync');
     expect(live.textContent).toContain('is on now');
     await act(async () => button('Join', live)!.click());
