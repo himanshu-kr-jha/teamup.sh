@@ -68,6 +68,17 @@ test('a drafted stand-up update is checked, edited and posted, and the team read
   await o.page.setViewportSize({ width: 1440, height: 900 });
   await o.page.screenshot({ path: test.info().outputPath('standup-team-1440.png') });
 
+  // The same page on a phone, and in the dark, for the record.
+  for (const v of [
+    { tag: '390-light', theme: 'light' as const, width: 390, height: 844, phone: 'android' as const },
+    { tag: '1440-dark', theme: 'dark' as const, width: 1440, height: 900 },
+  ]) {
+    const s = await as('alice', { theme: v.theme, width: v.width, height: v.height, phone: v.phone });
+    await s.page.goto(`/meetings/standups/${meetingId}`);
+    await expect(s.page.getByTestId('my-standup')).toBeVisible();
+    await s.page.screenshot({ path: test.info().outputPath(`standup-${v.tag}.png`), fullPage: true });
+  }
+
   // And the attendance shows what she posted under her name.
   await o.page.goto(`/calls/standing/${meetingId}/attendance`);
   await expect(o.page.getByTestId('attendance-standup').filter({ hasText: 'Testing the reconnect fix' }).first()).toBeVisible();
