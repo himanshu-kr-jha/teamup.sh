@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSaveForLater } from '@/features/saved/useSaved';
 import { useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { useSharedWithMe, type DriveItem, type SharedItem } from './api';
@@ -22,6 +23,7 @@ export function SharedPage() {
   const { data, isError, refetch } = useSharedWithMe();
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
+  const saveForLater = useSaveForLater();
   const items = data ?? [];
 
   // A folder opened from here is shown under Shared with me too.
@@ -65,6 +67,7 @@ export function SharedPage() {
                     onShare: canChange(item.role) ? () => setSharing(item) : undefined,
                     onDownload: () => void download([item]),
                     onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                    onSaveForLater: item.kind === 'file' ? () => void saveForLater({ kind: 'file', itemId: item.id, label: item.name }) : undefined,
                   }}
                 />
               );

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSaveForLater } from '@/features/saved/useSaved';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { LoaderCircle, Search } from 'lucide-react';
@@ -39,6 +40,7 @@ export function SearchPage() {
   const [open, setOpen] = useState<Open>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
+  const saveForLater = useSaveForLater();
   const shown = viewing ? items.find((i) => i.id === viewing) : undefined;
   const words = q.trim();
 
@@ -94,6 +96,7 @@ export function SearchPage() {
                     onMove: takeOut ? () => setOpen({ kind: 'move', item }) : undefined,
                     onDownload: () => void download([item]),
                     onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                    onSaveForLater: item.kind === 'file' ? () => void saveForLater({ kind: 'file', itemId: item.id, label: item.name }) : undefined,
                     onTrash: takeOut ? () => void trash(item) : undefined,
                   }}
                 />

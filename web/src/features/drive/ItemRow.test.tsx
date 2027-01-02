@@ -11,18 +11,19 @@ import { byName, cleanup, click, driveItem, names, openMenu, render, screenWidth
 
 afterEach(cleanup);
 
-const everything = (): Required<Pick<RowActions, 'onOpen' | 'onShare' | 'onRename' | 'onMove' | 'onDownload' | 'onSendTo' | 'onTrash' | 'onDetails'>> => ({
+const everything = (): Required<Pick<RowActions, 'onOpen' | 'onShare' | 'onRename' | 'onMove' | 'onDownload' | 'onSendTo' | 'onSaveForLater' | 'onTrash' | 'onDetails'>> => ({
   onOpen: vi.fn(),
   onShare: vi.fn(),
   onRename: vi.fn(),
   onMove: vi.fn(),
   onDownload: vi.fn(),
   onSendTo: vi.fn(),
+  onSaveForLater: vi.fn(),
   onTrash: vi.fn(),
   onDetails: vi.fn(),
 });
 
-const ORDER = ['Open', 'Send to...', 'Share', 'Download', 'Rename', 'Move', 'Details', 'Move to trash'];
+const ORDER = ['Open', 'Send to...', 'Save for later', 'Share', 'Download', 'Rename', 'Move', 'Details', 'Move to trash'];
 
 describe('ItemRow on a laptop', () => {
   beforeEach(() => screenWidth(1280));

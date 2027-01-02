@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, EllipsisVertical, FileText, Link2, Maximize2, Pencil, SearchX, Trash2, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, ChevronLeft, EllipsisVertical, FileText, Link2, Maximize2, Pencil, SearchX, Trash2, X } from 'lucide-react';
 import { EmptyState } from '@teamup/ui/empty-state';
 import { TaskPageSkeleton } from '../TasksSkeleton';
 import { tasksApi } from '@/shared/api/client';
@@ -10,6 +10,7 @@ import { Button, IconButton } from '@teamup/ui/button';
 import { Input } from '@teamup/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@teamup/ui/dropdown-menu';
 import { useToast } from '@teamup/ui/use-toast';
+import { useSaveToggle } from '@/features/saved/useSaved';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { useShortcut } from '@/shared/shortcuts/ShortcutsProvider';
 import { shortcutText } from '@/shared/shortcuts/catalogue';
@@ -439,6 +440,16 @@ function LoadedBody({
   );
 }
 
+/** Save for later on the task's page: onto the person's own Saved, in Activity. */
+function SaveTaskButton({ task }: { task: TaskDetail }) {
+  const { saved, toggle } = useSaveToggle({ kind: 'task', itemId: task.id, label: `${task.key} ${task.title}` });
+  return (
+    <IconButton label={saved ? 'Remove from Saved' : 'Save for later'} aria-pressed={saved} className={saved ? 'text-primary' : undefined} onClick={() => void toggle()}>
+      {saved ? <BookmarkCheck aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+    </IconButton>
+  );
+}
+
 function BodyHeader({
   variant,
   onClose,
@@ -483,6 +494,7 @@ function BodyHeader({
       </IconButton>
       {task && <TaskCrumb projectName={task.projectName} taskKey={task.key} className="ml-1 min-w-0 flex-1 font-semibold" />}
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        {task && <SaveTaskButton task={task} />}
         {task && onCopyLink && (
           <IconButton label="Copy link" onClick={onCopyLink}>
             <Link2 aria-hidden="true" />

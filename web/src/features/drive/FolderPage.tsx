@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
+import { useSaveForLater } from '@/features/saved/useSaved';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, Download, Eye, FolderInput, FolderPlus, Info, LayoutGrid, List, LoaderCircle, RotateCcw, RotateCcwClock, Trash, Upload, UserPlus, X } from 'lucide-react';
@@ -218,6 +219,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
   const [open, setOpen] = useState<Open>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [sendingTo, setSendingTo] = useState<DriveItem | null>(null);
+  const saveForLater = useSaveForLater();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   // The rows being dragged to another folder, and the folder under them.
   const [moving, setMoving] = useState<string[] | null>(null);
@@ -713,6 +715,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
                       onDownload: () => void download([item]),
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                      onSaveForLater: item.kind === 'file' ? () => void saveForLater({ kind: 'file', itemId: item.id, label: item.name }) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
                     }}
@@ -753,6 +756,7 @@ export function FolderPage({ mode }: { mode: 'root' | 'folder' | 'file' }) {
                       onMove: mayTakeOut([item]) ? () => setOpen({ kind: 'move', items: [item] }) : undefined,
                       onDownload: () => void download([item]),
                       onSendTo: item.kind === 'file' ? () => setSendingTo(item) : undefined,
+                      onSaveForLater: item.kind === 'file' ? () => void saveForLater({ kind: 'file', itemId: item.id, label: item.name }) : undefined,
                       onTrash: mayTakeOut([item]) ? () => void trash([item]) : undefined,
                       onDetails: () => detailsOf(item),
                     }}

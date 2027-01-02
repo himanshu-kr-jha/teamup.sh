@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Bookmark,
   ArrowDown,
   ArrowUp,
   Check,
@@ -103,6 +104,8 @@ export interface RowActions {
   onDownload?: () => void;
   /** A file only: a copy into conversations or onto tasks. */
   onSendTo?: () => void;
+  /** A file only: onto the person's own Saved, in Activity. */
+  onSaveForLater?: () => void;
   onTrash?: () => void;
   onRestore?: () => void;
   onDeleteForever?: () => void;
@@ -144,6 +147,7 @@ function menuOf(actions: RowActions, inTrash: boolean): MenuEntry[] {
     : [
         { label: 'Open', icon: <Eye aria-hidden="true" />, run: actions.onOpen },
         { label: 'Send to...', icon: <Send aria-hidden="true" />, run: actions.onSendTo },
+        { label: 'Save for later', icon: <Bookmark aria-hidden="true" />, run: actions.onSaveForLater },
         { label: 'Share', icon: <UserPlus aria-hidden="true" />, run: actions.onShare },
         { label: 'Download', icon: <Download aria-hidden="true" />, run: actions.onDownload },
         { label: 'Rename', icon: <Pencil aria-hidden="true" />, run: actions.onRename },

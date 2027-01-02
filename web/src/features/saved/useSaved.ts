@@ -22,7 +22,11 @@ export function usePins(enabled = true) {
  * Whether one thing is saved, and a toggle for it: saved, it is taken off the
  * list; not saved, it goes on, with a toast either way.
  */
-export function useSaveToggle(target: { kind: SavedKind; itemId: string; place?: string; label?: string } | null) {
+export function useSaveToggle(given: { kind: SavedKind; itemId: string; place?: string; label?: string } | null) {
+  // Callers pass a fresh object each render; only what it says matters.
+  const at = given ? JSON.stringify([given.kind, given.itemId, given.place ?? '', given.label ?? '']) : '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const target = useMemo(() => given, [at]);
   const queryClient = useQueryClient();
   const toast = useToast();
   const saved = useSavedItems(target !== null);
@@ -77,4 +81,27 @@ export function usePinToggle(kind: PinKind, itemId: string | undefined) {
     }
   }, [kind, itemId, pin, queryClient, toast]);
   return { pinned: !!pin, toggle };
+}
+
+/**
+ * Saves one thing for later, where a menu offers only that: saving again what
+ * is already saved keeps the one entry, so it needs no state of its own.
+ */
+export function useSaveForLater() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useCallback(
+    async (target: { kind: SavedKind; itemId: string; place?: string; label?: string }) => {
+      try {
+        const made = await savedApi.save(target);
+        queryClient.setQueryData<SavedItem[]>(SAVED_KEY, (old) => [made, ...(old ?? []).filter((s) => s.id !== made.id)]);
+        toast.success('Saved for later. Find it under Saved in Activity.');
+      } catch (err) {
+        toast.error(apiErrorMessage(err, 'Could not save that for later.'));
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: SAVED_KEY });
+      }
+    },
+    [queryClient, toast]
+  );
 }

@@ -4,7 +4,7 @@ import { UserAvatar } from '@/shared/components/UserAvatar';
 import { useAuthStore } from '@/shared/store/authStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, ArrowLeft, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, OctagonAlert, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
+import { Archive, ArrowLeft, Bookmark, BookmarkCheck, CheckCheck, ChevronDown, ChevronUp, Download, Eye, Forward, HardDrive, ListTodo, LoaderCircle, Mail, MailOpen, OctagonAlert, Ellipsis, Paperclip, Reply, ReplyAll, Share2, ShieldExclamationPoint, ShieldCheck, Trash } from 'lucide-react';
 import { Button, IconButton } from '@teamup/ui/button';
 import { cn } from '@/shared/utils/cn';
 import { Badge } from '@teamup/ui/badge';
@@ -16,6 +16,7 @@ import { AttachmentChip, type Attachment } from '@/features/files/AttachmentChip
 import { FileLinksContext, type FileLinks } from '@/features/files/fileLinks';
 import { useToast } from '@teamup/ui/use-toast';
 import { useOpenCompose } from './composeOpen';
+import { useSaveToggle } from '@/features/saved/useSaved';
 import { MakeTaskDialog, ShareToChatDialog, useSaveAttachments } from './MailActions';
 import { mailApi } from './api';
 import { InviteCard } from './InviteCard';
@@ -60,6 +61,8 @@ export interface ConversationActions {
   share: () => void;
   /** Absent when the newest message has no attachments: there is nothing to save. */
   saveAttachments?: () => void;
+  /** Save for later, private to whoever saves it; absent until the conversation is loaded. */
+  saveForLater?: { saved: boolean; toggle: () => void };
 }
 
 function addressList(people: Person[] | undefined): string {
@@ -299,6 +302,17 @@ export function ActionBar({ folder, actions, back, position }: { folder: FolderK
       <IconButton label="Share to chat" size="sm" className="hidden text-muted-foreground lg:inline-flex" onClick={actions.share}>
         <Share2 aria-hidden="true" />
       </IconButton>
+      {actions.saveForLater && (
+        <IconButton
+          label={actions.saveForLater.saved ? 'Remove from Saved' : 'Save for later'}
+          aria-pressed={actions.saveForLater.saved}
+          size="sm"
+          className={cn('hidden lg:inline-flex', actions.saveForLater.saved ? 'text-primary' : 'text-muted-foreground')}
+          onClick={actions.saveForLater.toggle}
+        >
+          {actions.saveForLater.saved ? <BookmarkCheck aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+        </IconButton>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton label="More" size="sm" className="text-muted-foreground">
@@ -317,6 +331,12 @@ export function ActionBar({ folder, actions, back, position }: { folder: FolderK
             <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />
             Share to chat
           </DropdownMenuItem>
+          {actions.saveForLater && (
+            <DropdownMenuItem onSelect={actions.saveForLater.toggle}>
+              {actions.saveForLater.saved ? <BookmarkCheck className="mr-2 h-4 w-4" aria-hidden="true" /> : <Bookmark className="mr-2 h-4 w-4" aria-hidden="true" />}
+              {actions.saveForLater.saved ? 'Remove from Saved' : 'Save for later'}
+            </DropdownMenuItem>
+          )}
           {actions.saveAttachments && (
             <DropdownMenuItem onSelect={actions.saveAttachments}>
               <HardDrive className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -500,6 +520,9 @@ export function Conversation({
     }
   };
 
+  // An email is saved as "<folder>/<thread>" in its mailbox, so it opens where it was.
+  const saveLater = useSaveToggle(data?.length ? { kind: 'email', itemId: `${folder}/${threadId}`, place: box, label: subject } : null);
+  const saveToggle = saveLater.toggle;
   const actions: ConversationActions = useMemo(
     () => ({
       archive: () => {
@@ -544,8 +567,9 @@ export function Conversation({
       makeTask: () => setDialog('task'),
       share: () => setDialog('share'),
       saveAttachments: newest?.attachments?.length ? saving.start : undefined,
+      saveForLater: data?.length ? { saved: saveLater.saved, toggle: () => void saveToggle() } : undefined,
     }),
-    [toList, move, mark, threadId, data, box, subject, newest, saving.start]
+    [toList, move, mark, threadId, data, box, subject, newest, saving.start, saveLater.saved, saveToggle]
   );
 
   const showPictures = async (always?: Person) => {
