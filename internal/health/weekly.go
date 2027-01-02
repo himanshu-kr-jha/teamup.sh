@@ -123,7 +123,9 @@ func (s *Service) RunWeekly(ctx context.Context, every time.Duration) {
 }
 
 // due is whether, at now in loc, this week's email is due: it is the chosen
-// weekday and the chosen time has come. The day is the week's key.
+// weekday and the chosen time has come. The week's key is its Monday, so an
+// administrator who moves the day after this week's email went does not get
+// a second one that week.
 func due(now time.Time, loc *time.Location, weekday int, at string) (string, bool) {
 	local := now.In(loc)
 	if int(local.Weekday()) != weekday {
@@ -137,7 +139,8 @@ func due(now time.Time, loc *time.Location, weekday int, at string) (string, boo
 	if local.Before(start) {
 		return "", false
 	}
-	return local.Format("2006-01-02"), true
+	sinceMonday := (int(local.Weekday()) + 6) % 7
+	return local.AddDate(0, 0, -sinceMonday).Format("2006-01-02"), true
 }
 
 // SweepWeekly sends every organization's email that is due and not yet sent
@@ -263,6 +266,14 @@ func (s *Service) sendWeek(ctx context.Context, orgID uuid.UUID, orgName, week s
 			continue
 		}
 		n++
+	}
+	if n == 0 {
+		// Nobody got it (the mail server is down): give the week back, so a
+		// later sweep sends it once mail works again.
+		if _, err := s.d.DB.Exec(ctx, `DELETE FROM health_report_sends WHERE org_id = $1 AND week_of = $2::date`, orgID, week); err != nil {
+			return 0, fmt.Errorf("health: give back an unsent week: %w", err)
+		}
+		return 0, errors.New("health: no administrator could be sent the weekly email")
 	}
 	if _, err := s.d.DB.Exec(ctx, `UPDATE health_report_sends SET sent_to = $3 WHERE org_id = $1 AND week_of = $2::date`,
 		orgID, week, n); err != nil {

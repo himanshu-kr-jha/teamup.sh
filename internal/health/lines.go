@@ -62,15 +62,18 @@ func linesOf(r *Report) []Line {
 	if n := r.LeaveCount; n > 0 {
 		add("leave", "warn", plural(n, "leave request has", "leave requests have")+" waited over 2 days for an answer", linkLeave, n)
 	}
+	// Late work in one project links to that project; across several, to the
+	// whole board. Stale tasks are not overdue, so they open every task.
+	overdue, stale := linkOverdue, linkAllTasks
+	if len(r.Tasks.Projects) == 1 {
+		p := r.Tasks.Projects[0]
+		overdue, stale = projectView("overdue", p.Key), projectView("all", p.Key)
+	}
 	if n := r.Tasks.Overdue; n > 0 {
-		link := linkOverdue
-		if len(r.Tasks.Projects) == 1 {
-			link = r.Tasks.Projects[0].Link
-		}
-		add("overdue", "warn", plural(n, "task is", "tasks are")+" overdue", link, n)
+		add("overdue", "warn", plural(n, "task is", "tasks are")+" overdue", overdue, n)
 	}
 	if n := r.Tasks.Stale; n > 0 {
-		add("stale", "warn", plural(n, "open task has", "open tasks have")+" not changed in 2 weeks", linkOverdue, n)
+		add("stale", "warn", plural(n, "open task has", "open tasks have")+" not changed in 2 weeks", stale, n)
 	}
 	for _, st := range r.Standups {
 		if st.Rate != nil && *st.Rate < lowAttendance {

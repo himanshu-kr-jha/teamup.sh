@@ -22,7 +22,7 @@ func TestLinesSayCountsInWordsAndLink(t *testing.T) {
 		Server:     Server{DiskTotalBytes: &total, DiskFreeBytes: &free},
 		Storage:    Storage{UsedBytes: 960, QuotaBytes: &q, GrowthBytes: 10},
 		LeaveCount: 1,
-		Tasks:      Tasks{Overdue: 3, Projects: []ProjectTasks{{Key: "PHO", Link: "/tasks?view=all&projects=PHO"}}},
+		Tasks:      Tasks{Overdue: 3, Stale: 2, Projects: []ProjectTasks{{Key: "PHO", Link: "/tasks?view=all&projects=PHO"}}},
 		Jobs:       []JobFailure{{Kind: "feeds", Label: "feed deliveries", Count: 2, Link: linkFeeds}},
 		Mail:       &MailHealth{Failed: 1},
 	}
@@ -47,9 +47,21 @@ func TestLinesSayCountsInWordsAndLink(t *testing.T) {
 	if got["disk"].Tone != "alarm" || got["storage"].Tone != "alarm" {
 		t.Errorf("tones = %s, %s; want alarm for both", got["disk"].Tone, got["storage"].Tone)
 	}
-	// Overdue tasks in one project link to that project.
-	if got["overdue"].Link != "/tasks?view=all&projects=PHO" {
+	// Late tasks in one project link to that project's overdue tasks, or
+	// to all its tasks for the stale ones, which are not overdue.
+	if got["overdue"].Link != "/tasks?view=overdue&projects=PHO" {
 		t.Errorf("overdue link = %q", got["overdue"].Link)
+	}
+	if got["stale"].Link != "/tasks?view=all&projects=PHO" {
+		t.Errorf("stale link = %q", got["stale"].Link)
+	}
+	r.Tasks.Projects = append(r.Tasks.Projects, ProjectTasks{Link: projectLink("")})
+	got = map[string]Line{}
+	for _, l := range linesOf(r) {
+		got[l.Key] = l
+	}
+	if got["overdue"].Link != linkOverdue || got["stale"].Link != "/tasks?view=all" {
+		t.Errorf("links across projects = %q, %q", got["overdue"].Link, got["stale"].Link)
 	}
 }
 

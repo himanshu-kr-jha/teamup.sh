@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,11 +29,16 @@ type fakeMailer struct {
 	mu         sync.Mutex
 	sent       []mail.Message
 	configured bool
+	// fail, when set, is what every send answers, as a mail server that is down.
+	fail error
 }
 
 func (m *fakeMailer) Send(_ context.Context, _ uuid.UUID, msg mail.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fail != nil {
+		return m.fail
+	}
 	m.sent = append(m.sent, msg)
 	return nil
 }
@@ -315,6 +321,71 @@ func TestTheWeeklyEmailIsDueOnTheDayFromItsTime(t *testing.T) {
 		if ok && week != "2027-01-04" {
 			t.Errorf("week = %s, want 2027-01-04", week)
 		}
+	}
+	// The week is named by its Monday whatever the day, so moving the day
+	// within a week does not send it twice. Sunday closes the week.
+	for _, c := range []struct {
+		at      time.Time
+		weekday int
+	}{
+		{time.Date(2027, 1, 6, 9, 30, 0, 0, kolkata), 3},
+		{time.Date(2027, 1, 10, 9, 30, 0, 0, kolkata), 0},
+	} {
+		week, ok := due(c.at.UTC(), kolkata, c.weekday, "09:00")
+		if !ok || week != "2027-01-04" {
+			t.Errorf("due on %s = %s, %v; want the week of 2027-01-04", c.at.Weekday(), week, ok)
+		}
+	}
+}
+
+func TestMovingTheDayDoesNotSendTheWeekTwice(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if _, err := e.svc.SweepWeekly(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mailer.count(); got != 2 {
+		t.Fatalf("sent %d on Monday, want 2", got)
+	}
+	// After Monday's email an administrator moves it to Wednesday.
+	e.exec(t, `INSERT INTO org_health_settings (org_id, weekday) VALUES ($1, 3)`, e.org.ID)
+	e.now = e.now.Add(48 * time.Hour)
+	if _, err := e.svc.SweepWeekly(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mailer.count(); got != 2 {
+		t.Errorf("sent %d by Wednesday, want still 2: the week already had its email", got)
+	}
+	// The next Wednesday it goes.
+	e.now = e.now.Add(7 * 24 * time.Hour)
+	if _, err := e.svc.SweepWeekly(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mailer.count(); got != 3 {
+		t.Errorf("sent %d the next Wednesday, want 3", got)
+	}
+}
+
+func TestAWeekNobodyGotIsTriedAgain(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.mailer.fail = errors.New("mail server down")
+	if _, err := e.svc.SweepWeekly(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.mailer.fail = nil
+	if _, err := e.svc.SweepWeekly(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.mailer.count(); got != 2 {
+		t.Errorf("sent %d once mail came back, want 2 (one per organization)", got)
+	}
+	st, err := e.svc.Settings(ctx, e.org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastSent == nil {
+		t.Error("the settings do not say when it last went")
 	}
 }
 

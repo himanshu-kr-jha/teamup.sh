@@ -201,14 +201,19 @@ const (
 	linkCalls    = "/organization?tab=calls"
 	linkLeave    = "/leave/requests"
 	linkOverdue  = "/tasks?view=overdue"
+	linkAllTasks = "/tasks?view=all"
 	linkStandups = "/calls/standing/%s/attendance"
 )
 
-func projectLink(key string) string {
+func projectLink(key string) string { return projectView("all", key) }
+
+// projectView is one of the task board's views, showing only one project's
+// tasks; an empty key is the tasks in no project.
+func projectView(view, key string) string {
 	if key == "" {
 		key = "none"
 	}
-	return "/tasks?view=all&projects=" + url.QueryEscape(key)
+	return "/tasks?view=" + view + "&projects=" + url.QueryEscape(key)
 }
 
 // Build is the report for orgID as callerID, an administrator, reads it.
