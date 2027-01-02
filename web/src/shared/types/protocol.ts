@@ -29,7 +29,8 @@ export type WSMessageType =
   // Outbound only: a download of the person's mail changed state; {id, state, messages, size}.
   | 'mail.export'
   | 'mail.import'
-  | 'notification.new' | 'notification.read';
+  | 'notification.new' | 'notification.read'
+  | 'saved.changed' | 'pins.changed';
 
 export interface Message<T = any> {
   id: string;

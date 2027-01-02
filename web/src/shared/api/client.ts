@@ -1363,9 +1363,25 @@ export interface LeaveQuote {
 }
 
 /** A request waiting for a decision, or decided lately. */
+/** Somebody else's leave on the same days as a request, among people the reader may see. */
+export interface LeaveOverlap {
+  id: string;
+  userId: string;
+  userName: string;
+  startsOn: string;
+  endsOn: string | null;
+  part: string;
+  typeName: string;
+  status: string;
+}
+
 export interface LeaveRequest extends LeaveRecord {
   left: number | null;
   overBy: number;
+  /** The type's days a year, the "of 12" in "9 of 12 left after this"; absent for no limit. */
+  allowance?: number | null;
+  /** Only on requests still waiting. */
+  overlaps?: LeaveOverlap[];
 }
 
 export interface LeaveAllowanceChange {
@@ -1558,6 +1574,52 @@ export const notificationsApi = {
   archive: (id: string) => api.delete(`/notifications/${id}`),
   subscribe: (data: { endpoint: string; p256dh: string; auth: string; deviceName?: string }) => api.post('/notifications/subscribe', data),
   unsubscribe: (endpoint: string) => api.delete('/notifications/subscribe', { data: { endpoint } }),
+};
+
+export type SavedKind = 'message' | 'task' | 'file' | 'email';
+
+/** Something a person saved for later: private to them. */
+export interface SavedItem {
+  id: string;
+  kind: SavedKind;
+  itemId: string;
+  /** What opens it again: the conversation of a message, the mailbox of an email. */
+  place?: string;
+  label: string;
+  /** Where it is, as Activity prints it: "# platform", "Tasks · Photon", "Drive". */
+  where?: string;
+  remindAt: string | null;
+  createdAt: string;
+}
+
+export type PinKind = 'conversation' | 'channel' | 'project' | 'view';
+
+/** Something pinned to the top of the sidebar: private to its owner. */
+export interface PinnedItem {
+  id: string;
+  kind: PinKind;
+  itemId: string;
+  label: string;
+  channelType?: string;
+  /** A project's key (PHO), which the task board's address names it by. */
+  key?: string;
+  position: number;
+  createdAt: string;
+}
+
+export const savedApi = {
+  list: () => api.get<{ items: SavedItem[] }>('/saved').then((r) => r.data.items),
+  save: (data: { kind: SavedKind; itemId: string; place?: string; label?: string; remindAt?: string | null }) =>
+    api.post<SavedItem>('/saved', data).then((r) => r.data),
+  remind: (id: string, remindAt: string | null) => api.patch<SavedItem>(`/saved/${id}`, { remindAt }).then((r) => r.data),
+  remove: (id: string) => api.delete(`/saved/${id}`),
+};
+
+export const pinsApi = {
+  list: () => api.get<{ pins: PinnedItem[] }>('/pins').then((r) => r.data.pins),
+  pin: (kind: PinKind, itemId: string) => api.post<PinnedItem>('/pins', { kind, itemId }).then((r) => r.data),
+  unpin: (id: string) => api.delete(`/pins/${id}`),
+  reorder: (ids: string[]) => api.put('/pins/order', { ids }),
 };
 
 export const wizardApi = {

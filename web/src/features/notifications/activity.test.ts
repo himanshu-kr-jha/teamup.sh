@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_TABS, PHONE_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem } from './activity';
+import { ACTIVITY_TABS, PHONE_TABS, byDay, destination, detailOf, inTab, placeOf, saveTargetOf, tabOf, whereOf, type ActivityItem } from './activity';
 
 const item = (type: string, data: Record<string, unknown> = {}, extra: Partial<ActivityItem> = {}): ActivityItem => ({
   id: `${type}-1`,
@@ -13,9 +13,9 @@ const item = (type: string, data: Record<string, unknown> = {}, extra: Partial<A
 });
 
 describe('the tabs of Activity', () => {
-  it('are All, Mentions, Approvals and Feeds, in that order', () => {
-    expect(ACTIVITY_TABS.map((t) => t.label)).toEqual(['All', 'Mentions', 'Approvals', 'Feeds']);
-    expect(ACTIVITY_TABS.map((t) => t.id)).toEqual(['all', 'mentions', 'approvals', 'feeds']);
+  it('are All, Mentions, Approvals and Feeds, in that order, then Saved', () => {
+    expect(ACTIVITY_TABS.map((t) => t.label)).toEqual(['All', 'Mentions', 'Approvals', 'Feeds', 'Saved']);
+    expect(ACTIVITY_TABS.map((t) => t.id)).toEqual(['all', 'mentions', 'approvals', 'feeds', 'saved']);
   });
 
   it.each([
@@ -39,8 +39,8 @@ describe('the tabs of Activity', () => {
     expect(tabOf(type)).toBe(tab);
   });
 
-  it('on a phone are All, Mentions, Tasks, Calls and Feeds, as drawn', () => {
-    expect(PHONE_TABS.map((t) => t.label)).toEqual(['All', 'Mentions', 'Tasks', 'Calls', 'Feeds']);
+  it('on a phone are All, Mentions, Tasks, Calls and Feeds, as drawn, then Saved', () => {
+    expect(PHONE_TABS.map((t) => t.label)).toEqual(['All', 'Mentions', 'Tasks', 'Calls', 'Feeds', 'Saved']);
   });
 
   it('puts tasks under Tasks and calls under Calls', () => {
@@ -119,5 +119,55 @@ describe('the days', () => {
 
   it('has no days for no items', () => {
     expect(byDay([], now)).toEqual([]);
+  });
+});
+
+describe('the lines under an item, as the Activity board prints them', () => {
+  it('names the conversation of a thread reply and a reminder', () => {
+    expect(whereOf(item('chat.thread_reply', { channelName: '# platform' }), true)).toBe('# platform');
+    expect(whereOf(item('saved.reminder', { where: 'Tasks · Photon' }), true)).toBe('Tasks · Photon');
+  });
+  it('puts a missed call under Meetings on a computer and Calls on a phone', () => {
+    expect(whereOf(item('call.missed'), true)).toBe('Meetings');
+    expect(whereOf(item('call.missed'), false)).toBe('Calls');
+  });
+  it('says a leave request waits for you', () => {
+    expect(whereOf(item('leave.asked'), true)).toBe('Needs your approval');
+    expect(whereOf(item('leave.decided'), true)).toBe('Leave');
+  });
+  it('falls back to the part of TeamUp it came from', () => {
+    expect(whereOf(item('task.assigned'), true)).toBe('Tasks');
+  });
+  it('writes a leave item as its dates and type', () => {
+    const one = item('leave.asked', { startsOn: '2027-01-05', endsOn: '2027-01-07', typeName: 'Casual', part: 'full' });
+    expect(detailOf(one)).toMatch(/Jan 5 - Jan 7 · Casual leave/);
+    expect(detailOf(item('leave.asked', { startsOn: '2027-01-05', endsOn: '2027-01-05', typeName: 'Sick', part: 'full' }))).toMatch(/^Jan 5 · Sick leave$/);
+    // Without the dates, the server's own words.
+    expect(detailOf(item('leave.asked', {}))).toBe('A body');
+    expect(detailOf(item('chat.mention'))).toBe('A body');
+  });
+});
+
+describe('what swiping right saves', () => {
+  it('is the message, the task or the file an item is about', () => {
+    expect(saveTargetOf(item('chat.thread_reply', { channelId: 'c1', messageId: 'm1' }))).toEqual({ kind: 'message', itemId: 'm1', place: 'c1', label: 'A body' });
+    expect(saveTargetOf(item('task.assigned', { taskId: 't1' }))).toEqual({ kind: 'task', itemId: 't1', label: 'A title' });
+    expect(saveTargetOf(item('drive.shared', { itemId: 'f1', itemKind: 'file' }))).toEqual({ kind: 'file', itemId: 'f1', label: 'A title' });
+  });
+  it('is nothing for news with no one thing behind it', () => {
+    expect(saveTargetOf(item('leave.asked', { leaveId: 'l1' }))).toBeNull();
+    expect(saveTargetOf(item('drive.shared', { itemId: 'd1', itemKind: 'folder' }))).toBeNull();
+  });
+});
+
+describe('where the new kinds open', () => {
+  it('opens a reply in its conversation and a reminder where the saved thing is', () => {
+    expect(destination(item('chat.thread_reply', { channelId: 'c1', messageId: 'm1' }))).toEqual({ path: '/chat/c1?message=m1' });
+    expect(destination(item('saved.reminder', { kind: 'file', itemId: 'f1' }))).toEqual({ path: '/drive/f/f1' });
+    expect(destination(item('saved.reminder', { kind: 'email', itemId: 'inbox/th1', mailboxId: 'b1' }))).toEqual({ path: '/mail/b1/inbox/th1' });
+    expect(destination(item('saved.reminder', { kind: 'task', taskId: 't1', itemId: 't1' }))).toEqual({ path: '/tasks/t1' });
+  });
+  it('opens a missed call not from a conversation in the calls list', () => {
+    expect(destination(item('call.missed', { callId: 'k1' }))).toEqual({ path: '/meetings/calls' });
   });
 });

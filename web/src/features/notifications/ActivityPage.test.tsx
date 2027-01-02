@@ -21,8 +21,9 @@ const screen = vi.hoisted(() => ({ wide: true }));
 const openChat = vi.hoisted(() => vi.fn());
 const perm = vi.hoisted(() => ({ value: 'granted' as string, request: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+const saved = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn(), remind: vi.fn(), remove: vi.fn() }));
 
-vi.mock('@/shared/api/client', () => ({ notificationsApi: api, leaveApi: leave }));
+vi.mock('@/shared/api/client', () => ({ notificationsApi: api, leaveApi: leave, savedApi: saved }));
 vi.mock('@/features/layout/useIsWide', () => ({ useIsWide: () => screen.wide }));
 vi.mock('@/features/search/useOpenChat', () => ({ useOpenChat: () => openChat }));
 vi.mock('@/shared/hooks/useDesktopNotifications', () => ({
@@ -122,6 +123,9 @@ beforeEach(() => {
   openChat.mockResolvedValue('c9');
   screen.wide = true;
   toast.error.mockReset();
+  saved.list.mockResolvedValue([]);
+  saved.save.mockImplementation(async (t: { kind: string; itemId: string }) => ({ id: 's-new', ...t, label: 'x', remindAt: null, createdAt: now.toISOString() }));
+  saved.remove.mockResolvedValue({});
 });
 
 afterEach(() => {
@@ -170,7 +174,7 @@ describe('the Activity page', () => {
   it('has the tabs All, Mentions, Approvals and Feeds, All chosen first', async () => {
     await render();
     expect(host!.querySelector('[role="tablist"]')!.getAttribute('aria-label')).toBe('Show');
-    expect(tabs().map((t) => t.textContent!.replace(/\d+$/, ''))).toEqual(['All', 'Mentions', 'Approvals', 'Feeds']);
+    expect(tabs().map((t) => t.textContent!.replace(/\d+$/, ''))).toEqual(['All', 'Mentions', 'Approvals', 'Feeds', 'Saved']);
     expect(tab('All').getAttribute('aria-selected')).toBe('true');
   });
 
@@ -201,10 +205,10 @@ describe('the Activity page', () => {
     expect(rows()[3].textContent).not.toContain('Unread');
   });
 
-  it('names where each came from', async () => {
+  it('names where each came from, as drawn: a request waiting for you says so', async () => {
     await render();
     expect(rows()[0].textContent).toContain('Chat');
-    expect(rows()[2].textContent).toContain('Leave');
+    expect(rows()[2].textContent).toContain('Needs your approval');
     expect(rows()[3].textContent).toContain('Feed');
   });
 
@@ -238,10 +242,23 @@ describe('the Activity page', () => {
     expect(pane.textContent).toContain('Leave request · needs your approval');
     expect(pane.querySelector('h2')!.textContent).toBe('Pat Lee asked for 3 days off');
     expect(pane.textContent).toContain('Casual leave · 9 days left after this');
+    expect(pane.textContent).not.toContain('Overlaps');
     expect(pane.textContent).toContain('Family function.');
     expect(button('Approve')).toBeDefined();
     expect(button('Decline')).toBeDefined();
     expect(button('Message Pat')).toBeDefined();
+  });
+
+  it('says what is left of the allowance and who else is away then', async () => {
+    leave.requests.mockResolvedValue({
+      pending: [{ ...REQUEST, allowance: 12, overlaps: [{ id: 'l2', userId: 'u3', userName: 'Bob Baker', startsOn: '2027-01-06', endsOn: '2027-01-06', part: 'full', typeName: 'Casual', status: 'approved' }] }],
+      recent: [],
+    });
+    await render('/activity?tab=approvals&item=n3');
+    const pane = host!.querySelector<HTMLElement>('section[aria-label="Details"]')!;
+    expect(pane.textContent).toContain('Casual leave · 9 of 12 left after this');
+    expect(pane.textContent).toContain('Overlaps');
+    expect(pane.textContent).toContain('Bob Baker is away');
   });
 
   it('approves in place', async () => {
@@ -291,7 +308,38 @@ describe('the Activity page', () => {
     });
     await flush();
     expect(api.archive).toHaveBeenCalledWith('n2');
-    expect(host!.textContent).toContain('Swipe left to mark done');
+    expect(host!.textContent).toContain('Swipe left to mark done, right to save for later');
+  });
+
+  it('on a phone saves what an item is about with a swipe to the right', async () => {
+    screen.wide = false;
+    await render();
+    const row = rows()[1].closest('li')!;
+    await act(async () => {
+      row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 60, clientY: 100, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 220, clientY: 104, pointerType: 'touch' }));
+      row.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 220, clientY: 104, pointerType: 'touch' }));
+    });
+    await flush();
+    expect(saved.save).toHaveBeenCalledWith({ kind: 'task', itemId: 't1', label: TASK.title });
+    expect(api.archive).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Saved for later. Find it under Saved.');
+  });
+
+  it('lists what was saved under Saved, with its reminder, and takes one off', async () => {
+    saved.list.mockResolvedValue([
+      { id: 's1', kind: 'message', itemId: 'm1', place: 'c1', label: 'Ran them. One flaky reconnect.', where: '# platform', remindAt: null, createdAt: now.toISOString() },
+      { id: 's2', kind: 'task', itemId: 't1', label: 'PHO-212 Reconnect loops', where: 'Tasks · Photon', remindAt: today(23, 0), createdAt: now.toISOString() },
+    ]);
+    await render('/activity?tab=saved');
+    const items = Array.from(host!.querySelectorAll<HTMLElement>('[data-saved-item]'));
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain('# platform');
+    expect(items[1].textContent).toContain('Reminder Today');
+    await click(button('Remove from Saved: Ran them. One flaky reconnect.')!);
+    expect(saved.remove).toHaveBeenCalledWith('s1');
+    await click(items[1].querySelector<HTMLElement>('button:not([aria-label])')!);
+    expect(where).toBe('/tasks/t1');
   });
 
   it('does not take a short or up-and-down swipe for one', async () => {
@@ -310,7 +358,7 @@ describe('the Activity page', () => {
   it('on a phone has the tabs All, Mentions, Tasks, Calls and Feeds', async () => {
     screen.wide = false;
     await render();
-    expect(tabs().map((t) => t.textContent!.replace(/\d+$/, ''))).toEqual(['All', 'Mentions', 'Tasks', 'Calls', 'Feeds']);
+    expect(tabs().map((t) => t.textContent!.replace(/\d+$/, ''))).toEqual(['All', 'Mentions', 'Tasks', 'Calls', 'Feeds', 'Saved']);
     await click(tab('Tasks'));
     expect(rowTitles()).toEqual([TASK.title]);
   });

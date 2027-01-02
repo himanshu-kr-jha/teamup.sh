@@ -11,6 +11,7 @@ import { ActiveCallProvider } from "@/features/calls/ActiveCallProvider";
 import { UpdateOffer } from "@/sw/UpdateOffer";
 import { KnockCenter } from "@/features/calls/KnockCenter";
 import { TaskNotifications } from '@/features/notifications/TaskNotifications';
+import { SavedLive } from '@/features/saved/SavedLive';
 import { ChatNotifications } from "@/features/chat/ChatNotifications";
 import { MailLive } from "@/features/mail/MailLive";
 import { ComposeHost } from "@/features/mail/ComposeHost";
@@ -93,6 +94,8 @@ export function Layout() {
       <TaskNotifications />
       {/* And new mail, which moves the Mail badge and the open folder. */}
       <MailLive />
+      {/* Saved for later and pinned stay the same on every device. */}
+      <SavedLive />
       {/* Messages being written stay open wherever you go. */}
       <ComposeHost />
         <UpdateOffer />

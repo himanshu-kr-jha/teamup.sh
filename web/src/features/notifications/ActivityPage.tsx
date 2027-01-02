@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AtSign,
   Bell,
+  Bookmark,
   Calendar,
   CalendarCheck,
   CalendarDays,
@@ -16,6 +17,7 @@ import {
   Mail,
   MessageSquare,
   MousePointerClick,
+  PhoneMissed,
   SquareCheckBig,
   UserCheck,
   Video,
@@ -30,7 +32,7 @@ import { ListRow } from '@teamup/ui/list-row';
 import { SkeletonRows } from '@teamup/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@teamup/ui/tabs';
 import { useToast } from '@teamup/ui/use-toast';
-import { leaveApi, notificationsApi, type LeaveRequest } from '@/shared/api/client';
+import { leaveApi, notificationsApi, savedApi, type LeaveRequest, type SavedItem } from '@/shared/api/client';
 import { apiErrorMessage } from '@/shared/api/errors';
 import { useDesktopNotifications } from '@/shared/hooks/useDesktopNotifications';
 import { previewText } from '@/shared/richText/format';
@@ -38,7 +40,9 @@ import { cn } from '@/shared/utils/cn';
 import { useIsWide } from '@/features/layout/useIsWide';
 import { useOpenChat } from '@/features/search/useOpenChat';
 import { daysText } from '@/features/leave/leave';
-import { ACTIVITY_TABS, ALL_TABS, PHONE_TABS, byDay, destination, inTab, placeOf, tabOf, type ActivityItem, type ActivityTab } from './activity';
+import { SavedList } from '@/features/saved/SavedList';
+import { SAVED_KEY } from '@/features/saved/useSaved';
+import { ACTIVITY_TABS, ALL_TABS, PHONE_TABS, byDay, destination, detailOf, inTab, saveTargetOf, tabOf, whereOf, type ActivityItem, type ActivityTab } from './activity';
 
 /** As many as the page asks for: the bell showed 30, a page has room for a long history. */
 export const ACTIVITY_LIMIT = 100;
@@ -57,6 +61,8 @@ function lookOf(type: string): { icon: LucideIcon; tone: string } {
     neutral: 'bg-muted text-muted-foreground',
   };
   if (type.endsWith('.mention')) return { icon: AtSign, tone: tone.primary };
+  if (type === 'saved.reminder') return { icon: Bookmark, tone: tone.primary };
+  if (type === 'call.missed') return { icon: PhoneMissed, tone: tone.danger };
   // Leave, asked for or decided, is a calendar, as drawn.
   if (type.startsWith('leave.')) return { icon: Calendar, tone: tone.success };
   if (tabOf(type) === 'approvals') return { icon: UserCheck, tone: tone.success };
@@ -86,6 +92,7 @@ const EMPTY: Record<ActivityTab, { title: string; text: string }> = {
   tasks: { title: 'No task news', text: 'Tasks given to you, comments on them and changes to their status show here.' },
   calls: { title: 'No calls', text: 'Missed calls and recordings that are ready show here.' },
   feeds: { title: 'No feed alerts', text: 'Alerts from the feeds you get and news about your pull requests show here.' },
+  saved: { title: 'Nothing saved', text: 'What you save for later shows here.' },
 };
 
 function timeOf(iso: string) {
@@ -99,15 +106,15 @@ function whenOf(iso: string, now = new Date()) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
-/** How far left a finger has to go for a row to be marked done. */
+/** How far a finger has to go for a row to be marked done (left) or saved for later (right). */
 const SWIPE_DONE_PX = 96;
 
 /**
- * A swipe to the left on a phone marks a row done (it is dismissed), as
- * drawn. The row follows the finger; a short or mostly up-and-down move is a
- * scroll, not a swipe, and puts it back.
+ * A swipe to the left on a phone marks a row done (it is dismissed), and one
+ * to the right saves it for later, as drawn. The row follows the finger; a
+ * short or mostly up-and-down move is a scroll, not a swipe, and puts it back.
  */
-function useSwipeLeft(onDone: () => void, enabled: boolean) {
+function useSwipe(onDone: () => void, onSave: (() => void) | undefined, enabled: boolean) {
   const start = useRef<{ x: number; y: number } | null>(null);
   // A sideways move is not a tap: the click that follows it does not open the row.
   const moved = useRef(false);
@@ -130,14 +137,16 @@ function useSwipeLeft(onDone: () => void, enabled: boolean) {
         const dy = e.clientY - start.current.y;
         if (Math.abs(dy) > Math.abs(dx)) return setOffset(0);
         if (Math.abs(dx) > 10) moved.current = true;
-        setOffset(Math.min(0, dx));
+        setOffset(onSave ? dx : Math.min(0, dx));
       },
       onPointerUp: (e: ReactPointerEvent) => {
         if (!start.current) return;
         const dx = e.clientX - start.current.x;
         const dy = e.clientY - start.current.y;
         reset();
-        if (dx <= -SWIPE_DONE_PX && Math.abs(dx) > Math.abs(dy) * 2) onDone();
+        if (Math.abs(dx) <= Math.abs(dy) * 2) return;
+        if (dx <= -SWIPE_DONE_PX) onDone();
+        else if (dx >= SWIPE_DONE_PX && onSave) onSave();
       },
       onPointerCancel: reset,
       onClickCapture: (e: ReactMouseEvent) => {
@@ -156,18 +165,21 @@ function ActivityRow({
   wide,
   onOpen,
   onDismiss,
+  onSave,
 }: {
   item: ActivityItem;
   selected: boolean;
   wide: boolean;
   onOpen: () => void;
   onDismiss: () => Promise<void>;
+  /** Saves what the item is about for later; absent when it is about no one thing. */
+  onSave?: () => Promise<void>;
 }) {
   const { icon: Icon, tone } = lookOf(item.type);
   const unread = !item.readAt;
-  const place = placeOf(item.type);
-  const body = previewText(item.body ?? '');
-  const swipe = useSwipeLeft(() => void onDismiss(), !wide);
+  const place = whereOf(item, wide);
+  const body = previewText(detailOf(item));
+  const swipe = useSwipe(() => void onDismiss(), onSave ? () => void onSave() : undefined, !wide);
   return (
     // A phone tints what is unread, as drawn; a computer tints only the one open beside the list.
     // A computer draws a line between rows; a phone only space.
@@ -233,6 +245,17 @@ function ActivityRow({
       >
         <X aria-hidden="true" />
       </IconButton>
+      {wide && onSave && (
+        <IconButton
+          label={`Save for later: ${item.title}`}
+          title="Save for later"
+          size="sm"
+          onClick={onSave}
+          className="absolute bottom-2 right-10 text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100"
+        >
+          <Bookmark aria-hidden="true" />
+        </IconButton>
+      )}
     </li>
   );
 }
@@ -244,6 +267,7 @@ function ActivityList({
   wide,
   onOpen,
   onDismiss,
+  onSave,
 }: {
   items: ActivityItem[];
   tab: ActivityTab;
@@ -251,6 +275,7 @@ function ActivityList({
   wide: boolean;
   onOpen: (n: ActivityItem) => void;
   onDismiss: (n: ActivityItem) => Promise<void>;
+  onSave: (n: ActivityItem) => Promise<void>;
 }) {
   const shown = items.filter((n) => inTab(n, tab));
   if (shown.length === 0) {
@@ -276,13 +301,21 @@ function ActivityList({
             )}
             <ul>
               {day.items.map((n) => (
-                <ActivityRow key={n.id} item={n} selected={n.id === selectedId} wide={wide} onOpen={() => onOpen(n)} onDismiss={() => onDismiss(n)} />
+                <ActivityRow
+                  key={n.id}
+                  item={n}
+                  selected={n.id === selectedId}
+                  wide={wide}
+                  onOpen={() => onOpen(n)}
+                  onDismiss={() => onDismiss(n)}
+                  onSave={saveTargetOf(n) ? () => onSave(n) : undefined}
+                />
               ))}
             </ul>
           </section>
         );
       })}
-      {!wide && <p className="px-4 pt-4 text-center text-caption text-muted-foreground">Swipe left to mark done</p>}
+      {!wide && <p className="px-4 pt-4 text-center text-caption text-muted-foreground">Swipe left to mark done, right to save for later</p>}
       {items.length >= ACTIVITY_LIMIT && (
         <p className="px-4 pt-4 text-caption text-muted-foreground">Showing the latest {ACTIVITY_LIMIT}. Dismiss old ones to see earlier activity.</p>
       )}
@@ -367,12 +400,19 @@ function LeaveDetails({ item }: { item: ActivityItem }) {
     const id = await openChat(request.userId);
     if (id) navigate(`/chat/${id}`);
   };
-  const type = [request.typeName ? `${request.typeName} leave` : '', waiting && request.left !== null && request.overBy === 0 ? `${daysText(request.left)} left after this` : '']
-    .filter(Boolean)
-    .join(' · ');
+  const leftWords =
+    waiting && request.left !== null && request.overBy === 0
+      ? request.allowance
+        ? `${request.left} of ${request.allowance} left after this`
+        : `${daysText(request.left)} left after this`
+      : '';
+  const type = [request.typeName ? `${request.typeName} leave` : '', leftWords].filter(Boolean).join(' · ');
+  // Others away on the same days, among people whose leave you may see.
+  const overlaps = (request.overlaps ?? []).map((o) => `${o.userName} is away ${leaveDates({ ...request, startsOn: o.startsOn, endsOn: o.endsOn, part: o.part as LeaveRequest['part'] })}`);
   const rows: [string, string][] = [
     ['Dates', leaveDates(request)],
     ...(type ? ([['Type', type]] as [string, string][]) : []),
+    ...(waiting && overlaps.length ? ([['Overlaps', overlaps.join('; ')]] as [string, string][]) : []),
     ...(request.note ? ([['Note', request.note]] as [string, string][]) : []),
   ];
 
@@ -557,6 +597,20 @@ export function ActivityPage() {
     void refresh();
   };
 
+  /** Swiping an item right, or its bookmark on a computer: what it is about goes on Saved. */
+  const saveForLater = async (n: ActivityItem) => {
+    const target = saveTargetOf(n);
+    if (!target) return;
+    try {
+      const made = await savedApi.save(target);
+      queryClient.setQueryData<SavedItem[]>(SAVED_KEY, (old) => [made, ...(old ?? []).filter((s) => s.id !== made.id)]);
+      toast.success('Saved for later. Find it under Saved.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not save that for later.'));
+    }
+    void queryClient.invalidateQueries({ queryKey: SAVED_KEY });
+  };
+
   const choose = (value: string) => {
     const next = new URLSearchParams(params);
     if (value === 'all') next.delete('tab');
@@ -614,7 +668,9 @@ export function ActivityPage() {
           <DesktopNotificationsBanner />
           {shownTabs.map((t) => (
             <TabsContent key={t.id} value={t.id} className="mt-0 focus-visible:ring-inset focus-visible:ring-offset-0">
-              {list.isPending ? (
+              {t.id === 'saved' ? (
+                <SavedList wide={wide} />
+              ) : list.isPending ? (
                 <SkeletonRows rows={6} label="Loading activity" />
               ) : list.isError ? (
                 <EmptyState
@@ -629,7 +685,7 @@ export function ActivityPage() {
                   {apiErrorMessage(list.error, 'Check your connection, then try again.')}
                 </EmptyState>
               ) : (
-                <ActivityList items={items} tab={t.id} selectedId={selected?.id ?? null} wide={wide} onOpen={open} onDismiss={dismiss} />
+                <ActivityList items={items} tab={t.id} selectedId={selected?.id ?? null} wide={wide} onOpen={open} onDismiss={dismiss} onSave={saveForLater} />
               )}
             </TabsContent>
           ))}
