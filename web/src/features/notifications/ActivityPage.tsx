@@ -191,7 +191,8 @@ function ActivityRow({
             </span>
           </>
         }
-        subtitle={body ? <span className="text-foreground/80">{body}</span> : undefined}
+        // Its own block, cut at the row's edge: an inline span would run past it under the cut.
+        subtitle={body ? <span className="block truncate text-foreground/80">{body}</span> : undefined}
         meta={place ?? undefined}
         trailing={
           <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()} className="tabular-nums">
