@@ -433,7 +433,7 @@ function LoadedBody({
       <div data-testid="task-scroll" className={cn('min-h-0 flex-1 overflow-auto', variant === 'peek' ? 'px-4 py-4 sm:px-5' : 'px-4 py-5 md:px-6 md:py-6')}>
         {body}
       </div>
-      {narrowPage && <CommentBar taskId={task.id} />}
+      {narrowPage && <CommentBar taskId={task.id} onAttach={() => conversation.current?.comment()} />}
     </div>
   );
 }

@@ -490,6 +490,9 @@ test.describe('the task page', () => {
     await bar.getByRole('button', { name: 'Post comment' }).click();
     await expect(page.getByTestId('task-comment').filter({ hasText: words })).toBeVisible();
     await expect(bar.getByRole('textbox', { name: 'Comment' })).toHaveValue('');
+    // Files still go on a comment from a phone: the clip opens the full box, which attaches them.
+    await bar.getByRole('button', { name: 'Attach files' }).click();
+    await expect(page.getByTestId('task-comments').getByRole('button', { name: 'Attach', exact: true })).toBeVisible();
   });
 
   test('screenshots of the task page and the quick look', async ({ as }) => {

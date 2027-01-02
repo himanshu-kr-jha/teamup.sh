@@ -681,10 +681,10 @@ const Composer = forwardRef<
 
 /**
  * A phone's comment box: one line at the bottom of the task's page, always in
- * reach, with @ mentions and a round send button. Attaching files stays with
- * the full box, which a dropped file still opens in the conversation.
+ * reach, with @ mentions and a round send button. Its clip opens the full box
+ * in the conversation, which attaches files, as a dropped file does.
  */
-export function CommentBar({ taskId }: { taskId: string }) {
+export function CommentBar({ taskId, onAttach }: { taskId: string; onAttach: () => void }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
@@ -715,6 +715,17 @@ export function CommentBar({ taskId }: { taskId: string }) {
         void post();
       }}
     >
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-11 shrink-0 rounded-full text-muted-foreground [&_svg]:size-5"
+        onClick={onAttach}
+        aria-label="Attach files"
+        title="Attach files"
+      >
+        <Paperclip aria-hidden="true" />
+      </Button>
       <div className="min-w-0 flex-1">
         <MentionTextarea
           value={text}
