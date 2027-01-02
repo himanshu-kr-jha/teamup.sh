@@ -113,8 +113,9 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
             {timeOf(item.createdAt)}
           </time>
         }
-        // Room on the right for Dismiss, which sits over the row's corner.
-        className="items-start py-3 pl-2 pr-12 sm:pl-3"
+        // Dismiss sits under the time, in the time's column, so the words keep the row's width on a phone.
+        // The least height keeps it clear of the time when a row has only a title.
+        className="min-h-[4.75rem] items-start py-3 pl-2 pr-3 sm:pl-3 sm:pr-4"
       >
         <Button
           variant="ghost"
@@ -130,7 +131,7 @@ function ActivityRow({ item, onOpen, onDismiss }: { item: ActivityItem; onOpen: 
         size="sm"
         onClick={onDismiss}
         // On a mouse it shows on hover or focus; on a touch screen, where there is no hover, always.
-        className="absolute bottom-2 right-2 text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100"
+        className="absolute bottom-2 right-1.5 text-muted-foreground sm:right-2.5 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 coarse:opacity-100"
       >
         <X aria-hidden="true" />
       </IconButton>
@@ -199,14 +200,21 @@ function DesktopNotificationsBanner() {
       </Banner>
     );
   }
-  if (permission === 'denied') {
-    return (
-      <Banner tone="neutral" className="mx-4 mt-3">
-        Desktop notifications are blocked for this site. Allow them in your browser’s settings to be told about messages in other tabs.
-      </Banner>
-    );
-  }
   return null;
+}
+
+/**
+ * Blocked in the browser: nothing to press here, so a quiet line under the
+ * list rather than a banner pushing it down on every visit.
+ */
+function DesktopNotificationsBlocked() {
+  const { permission } = useDesktopNotifications();
+  if (permission !== 'denied') return null;
+  return (
+    <p className="px-4 pb-6 text-caption text-muted-foreground">
+      Desktop notifications are blocked for this site. Allow them in your browser’s settings to be told about messages in other tabs.
+    </p>
+  );
 }
 
 function isTab(value: string | null): value is ActivityTab {
@@ -348,6 +356,7 @@ export function ActivityPage() {
                 )}
               </TabsContent>
             ))}
+            <DesktopNotificationsBlocked />
           </div>
         </div>
       </Tabs>

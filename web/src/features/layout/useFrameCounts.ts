@@ -7,7 +7,7 @@ import type { Unread } from './navBadge';
 
 /**
  * What is new in each place, for the marks in the sidebar and the tabs. The
- * notifications count is read under the same key as the bell's, so the two
+ * notifications count is read under the same key as the Activity page's, so the two
  * never disagree and it is asked for once.
  */
 export function useFrameCounts(): Required<Unread> {

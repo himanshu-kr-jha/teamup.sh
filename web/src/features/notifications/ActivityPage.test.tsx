@@ -235,6 +235,21 @@ describe('when there is nothing', () => {
   });
 });
 
+describe('a long history', () => {
+  it('says when it shows only the latest 100', async () => {
+    const many = Array.from({ length: 100 }, (_, i) => ({ ...FEED, id: `f${i}`, title: `Alert ${i}` }));
+    api.list.mockResolvedValue({ data: many });
+    await render();
+    expect(rows()).toHaveLength(100);
+    expect(host!.textContent).toContain('Showing the latest 100');
+  });
+
+  it('says nothing about a limit below it', async () => {
+    await render();
+    expect(host!.textContent).not.toContain('Showing the latest');
+  });
+});
+
 describe('when it cannot load', () => {
   it('says so, how to fix it, and tries again on Retry', async () => {
     api.list.mockRejectedValueOnce(new Error('offline'));
@@ -266,10 +281,14 @@ describe('desktop notifications', () => {
     expect(perm.request).toHaveBeenCalled();
   });
 
-  it('says they are blocked, and where to allow them', async () => {
+  it('says they are blocked, and where to allow them, quietly under the list rather than above it', async () => {
     perm.value = 'denied';
     await render();
-    expect(host!.textContent).toContain('Desktop notifications are blocked');
+    const note = Array.from(host!.querySelectorAll('p')).find((p) => p.textContent!.includes('Desktop notifications are blocked'))!;
+    expect(note).toBeDefined();
+    const last = rows()[rows().length - 1];
+    // After the last row: on a phone a note nobody can act on here should not push the list down on every visit.
+    expect(last.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('says nothing once they are on', async () => {
