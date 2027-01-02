@@ -236,8 +236,9 @@ export function EventDialog({
                       name={people.find((p) => p.id === id)?.name ?? (id === user?.id ? user?.name : undefined)}
                       src={picture(id)}
                       decorative
-                      className={cn('size-6 border-2 border-background', i > 0 && '-ml-2')}
-                      fallbackClassName="text-tiny font-semibold"
+                      // Faces overlap a little, as on the board, so their letters still show.
+                      className={cn('size-6 border-2 border-background', i > 0 && '-ml-1.5')}
+                      fallbackClassName="bg-primary-subtle text-tiny font-semibold text-primary-subtle-foreground"
                     />
                   ))}
                 </span>

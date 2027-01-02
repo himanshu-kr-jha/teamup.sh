@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { format, isSameDay } from 'date-fns';
-import { NotebookPen, Repeat } from 'lucide-react';
+import { NotebookPen, Repeat, Video } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@teamup/ui/dialog';
 import { Button } from '@teamup/ui/button';
 import { cn, formatTime } from '@/shared/utils/cn';
@@ -19,6 +19,7 @@ import {
   weekNowLine,
   segmentsForDay,
   slotFromOffset,
+  joinTarget,
   type CalendarItem,
   type CalendarView,
   type OverflowChip,
@@ -29,7 +30,7 @@ import type { DueTask } from '@/shared/api/client';
 import { DueChip, tasksDueOn } from './DueTasks';
 import { countsAsBusy, inviteStateWord, normalizeInviteState } from '@/features/mail/invites';
 import { DayMarkChip } from './DayMarkChip';
-import { marksOn, type DayMark } from './dayMarks';
+import { markLabel, marksOn, type DayMark } from './dayMarks';
 
 /** Pixels per hour, as on the board: half an hour holds a name and its time. */
 export const HOUR_HEIGHT = 64;
@@ -96,7 +97,13 @@ export function CalendarGrid({
   marks = [],
   marksOf,
   selected = null,
+  compact = false,
+  onJoin,
 }: {
+  /** A phone: short hours ("10", "12 PM") and a gutter on the right, as on its board. */
+  compact?: boolean;
+  /** Join from the block of the meeting on now, in a day's roomy blocks. */
+  onJoin?: (item: CalendarItem) => void;
   /** The thing open in the event box, ringed on the grid. */
   selected?: CalendarItem | null;
   days: Date[];
@@ -118,20 +125,28 @@ export function CalendarGrid({
   const [pile, setPile] = useState<Segment[] | null>(null);
 
   // Start around the working day rather than at midnight, once.
+  // The first hour in sight on arriving: a phone says AM or PM on it, as its board does.
+  const [firstHour] = useState(() => Math.min(Math.max(now.getHours() - 1, 0), 8));
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const hour = Math.max(now.getHours() - 1, 0);
     // A little above the hour, so its label is not cut in half by the top edge.
-    element.scrollTop = Math.max(0, pixels(Math.min(hour, 8) * 60) - 12);
+    element.scrollTop = Math.max(0, pixels(firstHour * 60) - 12);
     // Only on arriving; moving through weeks should keep your place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const columns = `3.5rem repeat(${days.length}, minmax(0, 1fr))`;
+  const columns = `${compact ? '3.25rem' : '3.5rem'} repeat(${days.length}, minmax(0, 1fr))`;
+  const gutter = compact && view === 'day';
   const nowLine = weekNowLine(days, now);
   const dueByDay = useMemo(() => days.map((day) => tasksDueOn(dueTasks, day)), [days, dueTasks]);
-  const marksByDay = useMemo(() => days.map((day) => marksOn(marks, day)), [days, marks]);
+  const dayMarks = useMemo(() => days.map((day) => marksOn(marks, day)), [days, marks]);
+  // A week names a holiday under the day's number, as the board's "New Year"; the rest go in the all-day row.
+  const headerHolidays = view === 'week';
+  const marksByDay = useMemo(
+    () => dayMarks.map((m) => (headerHolidays ? m.filter((mark) => mark.kind !== 'holiday') : m)),
+    [dayMarks, headerHolidays]
+  );
   const wholeByDay = useMemo(() => days.map((day) => allDayOn(items, day)), [days, items]);
   const allDay = dueByDay.some((due) => due.length > 0) || marksByDay.some((m) => m.length > 0) || wholeByDay.some((w) => w.length > 0);
 
@@ -140,9 +155,9 @@ export function CalendarGrid({
       {(view === 'week' || allDay) && (
         <div className="sticky top-0 z-20 border-b border-border bg-background">
           {view === 'week' && (
-            <div className="grid" style={{ gridTemplateColumns: columns }}>
+            <div className="grid" style={{ gridTemplateColumns: columns }} data-testid="week-header">
               <div />
-              {days.map((day) => {
+              {days.map((day, i) => {
                 const today = isSameDay(day, now);
                 return (
                   <div key={dayLabelKey(day)} className="border-l border-border/60 px-1.5 py-2 text-center">
@@ -156,6 +171,19 @@ export function CalendarGrid({
                     >
                       {format(day, 'd')}
                     </div>
+                    {dayMarks[i]
+                      .filter((mark) => mark.kind === 'holiday')
+                      .map((mark) => (
+                        <div
+                          key={`holiday-${mark.from}`}
+                          data-testid="day-mark"
+                          title={markLabel(mark)}
+                          className="mt-1 truncate rounded bg-[var(--calendar-leave-subtle)] px-1 text-caption font-semibold text-[var(--calendar-leave-subtle-foreground)]"
+                        >
+                          <span className="sr-only">Holiday: </span>
+                          {mark.name ?? 'Holiday'}
+                        </div>
+                      ))}
                   </div>
                 );
               })}
@@ -192,7 +220,11 @@ export function CalendarGrid({
         </div>
       )}
 
-      <div className="relative grid" style={{ gridTemplateColumns: columns, height: HOUR_HEIGHT * 24 }}>
+      <div
+        className={cn('relative grid', gutter && 'pr-3')}
+        style={{ gridTemplateColumns: columns, height: HOUR_HEIGHT * 24 }}
+        data-testid="hours-grid"
+      >
         <div className="relative" aria-hidden="true">
           {HOURS.map((hour) =>
             hour === 0 ? null : (
@@ -201,7 +233,7 @@ export function CalendarGrid({
                 className="absolute right-2 -translate-y-1/2 text-caption tabular-nums text-muted-foreground"
                 style={{ top: hour * HOUR_HEIGHT }}
               >
-                {format(new Date(2000, 0, 1, hour), 'h a')}
+                {format(new Date(2000, 0, 1, hour), compact && hour !== 12 && hour !== firstHour ? 'h' : 'h a')}
               </span>
             )
           )}
@@ -212,8 +244,11 @@ export function CalendarGrid({
             day={day}
             items={items}
             view={view}
+            now={now}
+            bare={gutter}
             selected={selected}
             onSelect={onSelect}
+            onJoin={onJoin}
             onPile={setPile}
             onEmptyClick={onEmptyClick}
             emptyClickLabel={emptyClickLabel}
@@ -223,7 +258,7 @@ export function CalendarGrid({
         {nowLine !== null && (
           <div
             className="pointer-events-none absolute right-0 z-10 h-0.5 bg-destructive"
-            style={{ top: pixels(nowLine) - 1, left: '3.5rem' }}
+            style={{ top: pixels(nowLine) - 1, left: compact ? '3.25rem' : '3.5rem', right: gutter ? '0.75rem' : 0 }}
             aria-label={`Now, ${formatTime(now)}`}
             role="img"
             data-testid="now-line"
@@ -269,8 +304,11 @@ function DayColumn({
   day,
   items,
   view,
+  now,
+  bare = false,
   selected,
   onSelect,
+  onJoin,
   onPile,
   onEmptyClick,
   emptyClickLabel,
@@ -278,8 +316,12 @@ function DayColumn({
   day: Date;
   items: CalendarItem[];
   view: CalendarView;
+  now: Date;
+  /** A phone's day: no line down its left edge, as on its board. */
+  bare?: boolean;
   selected?: CalendarItem | null;
   onSelect: (item: CalendarItem) => void;
+  onJoin?: (item: CalendarItem) => void;
   onPile: (segments: Segment[]) => void;
   onEmptyClick?: (slot: { start: Date; end: Date }) => void;
   emptyClickLabel?: string;
@@ -296,7 +338,7 @@ function DayColumn({
   };
 
   return (
-    <div className="relative border-l border-border/60" role="group" aria-label={format(day, 'EEEE, MMMM d')}>
+    <div className={cn('relative', !bare && 'border-l border-border/60')} role="group" aria-label={format(day, 'EEEE, MMMM d')}>
       {/* The hour lines are the thing you click. Events sit on top of them. */}
       <div
         className={cn('absolute inset-0', onEmptyClick && 'cursor-pointer')}
@@ -321,9 +363,32 @@ function DayColumn({
           key={itemKey(segment.item, segment.index)}
           segment={segment}
           onSelect={onSelect}
+          roomy={view === 'day'}
           chosen={!!selected && sameItem(selected, segment.item)}
         />
       ))}
+
+      {/* The board's Join on the block of the meeting on now: beside the block, since a button cannot hold one. */}
+      {view === 'day' &&
+        onJoin &&
+        layout.events.map((segment) =>
+          segment.columns === 1 &&
+          segment.endMinute - segment.startMinute >= 45 &&
+          new Date(segment.item.startsAt).getTime() <= now.getTime() &&
+          joinTarget(segment.item, now) ? (
+            <Button
+              key={`join-${itemKey(segment.item, segment.index)}`}
+              size="sm"
+              aria-label={`Join ${itemLabel(segment.item)}`}
+              onClick={() => onJoin(segment.item)}
+              style={{ top: pixels(segment.endMinute) - 2 - 6 - 30 }}
+              className="absolute right-2.5 z-[2] h-[30px] gap-1.5 rounded-lg px-3 font-semibold coarse:after:content-none"
+            >
+              <Video aria-hidden="true" />
+              Join
+            </Button>
+          ) : null
+        )}
 
       {layout.overflow.map((chip) => (
         <Overflow key={`${chip.startMinute}-${chip.column}`} chip={chip} onPile={onPile} />
@@ -372,9 +437,12 @@ function EventBlock({
   segment,
   onSelect,
   chosen = false,
+  roomy = false,
 }: {
   segment: PlacedSegment;
   onSelect: (item: CalendarItem) => void;
+  /** A day's blocks, as on the phone board: rounder, bigger words, the whole time. */
+  roomy?: boolean;
   /** Open in the event box: ringed, as on the board. */
   chosen?: boolean;
 }) {
@@ -412,6 +480,7 @@ function EventBlock({
         GRID_BUTTON,
         'absolute z-[1] flex-col overflow-hidden focus-visible:ring-offset-0',
         EVENT_STYLE[kind],
+        roomy && cn('rounded-[10px] px-2.5 text-small leading-[14px]', length >= 45 ? 'py-1.5' : 'py-px'),
         chosen && 'ring-2 ring-primary ring-offset-0',
         finished && !chosen && 'opacity-70',
         inviteState === 'declined' && 'opacity-60'
@@ -420,7 +489,17 @@ function EventBlock({
       <Overrun segment={segment} />
       <span className="relative flex w-full min-w-0 items-center gap-0.5 font-medium">
         {kind === 'entry' && <NotebookPen className="shrink-0 opacity-70" aria-hidden="true" />}
-        <span className={cn('min-w-[4ch] truncate font-semibold', inviteState === 'declined' && 'line-through')}>{itemLabel(item)}</span>
+        <span
+          data-testid="event-name"
+          // A block of an hour or more has room for a long name on two lines, as on the board.
+          className={cn(
+            'min-w-[4ch] font-semibold',
+            length >= 60 && columns === 1 ? 'line-clamp-2 break-words' : 'truncate',
+            inviteState === 'declined' && 'line-through'
+          )}
+        >
+          {itemLabel(item)}
+        </span>
         {item.seriesId && <Repeat className="shrink-0 opacity-70" aria-hidden="true" data-testid="event-repeats-mark" />}
         {inviteState && !stateLine && (
           <span className="min-w-0 truncate font-normal opacity-80" data-testid="invite-mark">
@@ -435,7 +514,7 @@ function EventBlock({
       )}
       {showTime && (
         <span className="relative block w-full truncate tabular-nums">
-          {length >= 45 ? shortRange(item.startsAt, item.endsAt) : format(new Date(item.startsAt), 'h:mm')}
+          {length >= 45 || roomy ? shortRange(item.startsAt, item.endsAt) : format(new Date(item.startsAt), 'h:mm')}
           {overrunMinutes(item) > 0 ? `, extended ${durationLabel(overrunMinutes(item))}` : ''}
         </span>
       )}

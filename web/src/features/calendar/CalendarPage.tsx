@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { zoneLabel } from '@/shared/utils/zoneLabel';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useJoinStanding } from '@/features/calls/standing/StandingMeetings';
 import { addDays, format, isSameDay, parse, isValid } from 'date-fns';
 import { TriangleExclamationPoint, ChevronDown, ChevronLeft, ChevronRight, Eye, LoaderCircle } from 'lucide-react';
 import { Sheet, SheetContent } from '@teamup/ui/sheet';
@@ -42,6 +43,7 @@ import {
   layerOf,
   rangeTitle,
   type CalendarItem,
+  joinTarget,
   type CalendarView,
 } from './layout';
 
@@ -72,6 +74,13 @@ export function CalendarPage() {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const wide = useIsWide();
+  const navigate = useNavigate();
+  const { joinStanding } = useJoinStanding();
+  const joinFromGrid = (item: CalendarItem) => {
+    const target = joinTarget(item, new Date());
+    if (target?.type === 'call') navigate(`/calls/${target.callId}`, { state: { join: true } });
+    else if (target?.type === 'standing') void joinStanding(target.standingMeetingId);
+  };
   // The left column, from a laptop up.
   const columnShown = useMediaQuery('(min-width: 1024px)');
   const view: CalendarView = viewFrom(params.get('view'), wide);
@@ -400,6 +409,9 @@ export function CalendarPage() {
           view={view}
           selected={selected}
           onSelect={select}
+          compact={!wide}
+          // Join from the block of the meeting on now, on your own calendar.
+          onJoin={own ? joinFromGrid : undefined}
           // Somebody else's calendar is only to be read.
           onEmptyClick={own ? newBlock : undefined}
           emptyClickLabel={own ? 'Block this time' : undefined}
@@ -568,13 +580,13 @@ function DayStrip({ anchor, now, items, onPick }: { anchor: Date; now: Date; ite
             <span className="text-caption font-normal text-muted-foreground">{format(day, 'EEEEE')}</span>
             <span
               className={cn(
-                'flex size-8 items-center justify-center rounded-full text-body font-semibold tabular-nums',
+                'flex size-[34px] items-center justify-center rounded-full text-body font-semibold tabular-nums',
                 chosen ? 'bg-primary text-primary-foreground' : today ? 'text-primary' : 'text-foreground'
               )}
             >
               {format(day, 'd')}
             </span>
-            <span className={cn('size-1 rounded-full', busy && !chosen ? 'bg-muted-foreground/60' : 'bg-transparent')} aria-hidden="true" />
+            <span className={cn('size-[5px] rounded-full', busy && !chosen ? 'bg-muted-foreground/60' : 'bg-transparent')} aria-hidden="true" />
           </Button>
         );
       })}
