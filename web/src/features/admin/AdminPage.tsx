@@ -419,17 +419,17 @@ function MembersTab({
           />
         )}
         {shown.length > 0 && (
-          <div className="md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-card">
+          <div className="lg:overflow-hidden lg:rounded-xl lg:border lg:border-border lg:bg-card">
             <div
               aria-hidden="true"
-              className="hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] md:gap-4"
+              className="hidden border-b border-border bg-muted/50 px-4 py-2 text-caption font-semibold text-muted-foreground lg:grid lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] lg:gap-4"
             >
               <span>Name</span>
               <span>Roles</span>
               <span>Team</span>
               <span />
             </div>
-            <div role="list" aria-label="Members" className="space-y-3 md:space-y-0 md:divide-y md:divide-border">
+            <div role="list" aria-label="Members" className="space-y-3 lg:space-y-0 lg:divide-y lg:divide-border">
               {shown.map((u: any) => (
                 <MemberRow
                   key={u.id}

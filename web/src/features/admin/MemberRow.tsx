@@ -47,15 +47,17 @@ export function MemberRow({
   const teams = u.teams ?? [];
   const last = actions[actions.length - 1];
   return (
+    // A table row from lg up; below it, beside the settings list on a tablet or
+    // alone on a phone, a card, so a long name keeps its width.
     <div
       role="listitem"
       aria-label={u.name}
       className={cn(
         'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-xl border border-border bg-card p-4',
-        'md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] md:items-center md:gap-4 md:rounded-none md:border-0 md:bg-transparent md:px-4 md:py-3'
+        'lg:grid-cols-[minmax(0,2.4fr)_minmax(0,1.4fr)_minmax(0,1fr)_2.25rem] lg:items-center lg:gap-4 lg:rounded-none lg:border-0 lg:bg-transparent lg:px-4 lg:py-3'
       )}
     >
-      <div className="flex min-w-0 items-start gap-3 md:items-center">
+      <div className="flex min-w-0 items-start gap-3 lg:items-center">
         <div className="relative shrink-0">
           <UserAvatar name={u.name} src={u.avatarUrl} className="size-9" />
           <PresenceDot status={status} className="absolute -bottom-0.5 -right-0.5" />
@@ -91,7 +93,7 @@ export function MemberRow({
       </div>
 
       {/* On a phone the menu sits beside the name, top right of the card. */}
-      <div className="col-start-2 row-start-1 md:col-start-4">
+      <div className="col-start-2 row-start-1 lg:col-start-4">
         {actions.length > 0 && (
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
@@ -116,7 +118,7 @@ export function MemberRow({
         )}
       </div>
 
-      <div className="col-span-2 flex flex-wrap items-center gap-1 md:col-span-1 md:col-start-2 md:row-start-1">
+      <div className="col-span-2 flex flex-wrap items-center gap-1 lg:col-span-1 lg:col-start-2 lg:row-start-1">
         <span className="sr-only">Roles: </span>
         {roleBadges.map((r) => (
           <Badge key={r.name} variant="secondary" className="gap-1">
@@ -138,10 +140,10 @@ export function MemberRow({
         {roleBadges.length === 0 && <span className="text-small text-muted-foreground">No roles</span>}
       </div>
 
-      <div className="col-span-2 min-w-0 text-small md:col-span-1 md:col-start-3 md:row-start-1">
+      <div className="col-span-2 min-w-0 text-small lg:col-span-1 lg:col-start-3 lg:row-start-1">
         {teams.length > 0 ? (
           <p className="break-words" data-testid="member-teams">
-            <span className="text-muted-foreground md:sr-only">Team: </span>
+            <span className="text-muted-foreground lg:sr-only">Team: </span>
             {teams.join(', ')}
           </p>
         ) : (
