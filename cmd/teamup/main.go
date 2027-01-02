@@ -1362,6 +1362,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 				} else if removed > 0 {
 					logger.Info().Int("count", removed).Msg("deleted forever what was in Drive's trash for 30 days")
 				}
+				// Tasks deleted 30 days ago can no longer be brought back.
+				removed, err = tasksService.PurgeDeletedTasks(sweepCtx, time.Now().Add(-tasks.DeletedTaskRetention))
+				if err != nil {
+					logger.Warn().Err(err).Msg("could not purge old deleted tasks")
+				} else if removed > 0 {
+					logger.Info().Int("count", removed).Msg("deleted forever tasks deleted 30 days ago")
+				}
 			}
 		}
 	}()

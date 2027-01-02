@@ -1622,7 +1622,12 @@ func (s *Service) DeleteTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 			"only the person who filed this task, their manager, or an administrator may delete it")
 	}
 
-	tag, err := s.db.Exec(ctx, `
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
 		UPDATE tasks SET deleted_at = NOW(), updated_at = NOW()
 		WHERE id = $1 AND org_id = $2 AND deleted_at IS NULL
 	`, id, orgID)
@@ -1632,7 +1637,71 @@ func (s *Service) DeleteTask(ctx context.Context, orgID, id, actorID uuid.UUID, 
 	if tag.RowsAffected() == 0 {
 		return apperrors.ErrNotFound
 	}
-	return nil
+	if err := recordActivity(ctx, tx, id, actorID, "deleted", "", ""); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// DeletedTaskRetention is how long a deleted task can still be brought back
+// before PurgeDeletedTasks deletes it for good, with its comments, labels,
+// watchers and history.
+const DeletedTaskRetention = 30 * 24 * time.Hour
+
+// RestoreTask is Undo after DeleteTask: the task comes back as it was, with
+// everything that hangs off it, since deleting only marked it. The same
+// people who may delete a task may bring it back. A task of another
+// organization, one that is not deleted, or one already purged is not found.
+func (s *Service) RestoreTask(ctx context.Context, orgID, id, actorID uuid.UUID, isOrgAdmin bool) error {
+	var reporterID uuid.UUID
+	if err := s.db.QueryRow(ctx, `
+		SELECT reporter_id FROM tasks
+		WHERE id = $1 AND org_id = $2 AND deleted_at IS NOT NULL
+	`, id, orgID).Scan(&reporterID); err != nil {
+		if err == pgx.ErrNoRows {
+			return apperrors.ErrNotFound
+		}
+		return fmt.Errorf("load task for restore: %w", err)
+	}
+	mayRestore, err := s.HasAuthorityOver(ctx, orgID, actorID, reporterID, isOrgAdmin)
+	if err != nil {
+		return err
+	}
+	if !mayRestore {
+		return apperrors.New(apperrors.CodeForbidden,
+			"only the person who filed this task, their manager, or an administrator may bring it back")
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `
+		UPDATE tasks SET deleted_at = NULL, updated_at = NOW()
+		WHERE id = $1 AND org_id = $2 AND deleted_at IS NOT NULL
+	`, id, orgID)
+	if err != nil {
+		return fmt.Errorf("restore task: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperrors.ErrNotFound
+	}
+	if err := recordActivity(ctx, tx, id, actorID, "restored", "", ""); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// PurgeDeletedTasks deletes for good every task deleted before the cutoff;
+// its comments, labels, watchers, links and history go with it (the foreign
+// keys cascade). Answers how many. Every replica may run it: a row is
+// deleted once.
+func (s *Service) PurgeDeletedTasks(ctx context.Context, before time.Time) (int, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < $1`, before)
+	if err != nil {
+		return 0, fmt.Errorf("purge deleted tasks: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // AddComment writes the comment and its activity entry in one transaction:

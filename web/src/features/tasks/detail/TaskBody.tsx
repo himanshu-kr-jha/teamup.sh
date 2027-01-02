@@ -1,3 +1,4 @@
+import { deletedWords, TASK_UNDO_MS } from '../bulk';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -159,6 +160,23 @@ function LoadedBody({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      const id = task.id;
+      toast.undoable(
+        deletedWords([task.title]),
+        {
+          label: 'Undo',
+          onClick: () => {
+            tasksApi
+              .restore(id)
+              .then(() => {
+                queryClient.invalidateQueries({ queryKey: ['tasks'] });
+                queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+              })
+              .catch((err) => toast.error(apiErrorMessage(err, 'Could not bring that task back.')));
+          },
+        },
+        TASK_UNDO_MS
+      );
       if (onClose) onClose();
       else navigate('/tasks');
     },

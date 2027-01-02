@@ -12,7 +12,7 @@ import { overlayOpen } from '@/shared/shortcuts/ShortcutsProvider';
 import { byName } from '@/shared/utils/peopleSearch';
 import { cn } from '@/shared/utils/cn';
 import { STATUSES } from './boardState';
-import { applyToEach, bulkWords } from './bulk';
+import { applyToEach, bulkWords, deletedWords, TASK_UNDO_MS } from './bulk';
 import { BlockedOnDialog } from './BlockedOnDialog';
 
 type Menu = 'status' | 'assign' | 'labels' | 'move' | null;
@@ -23,7 +23,7 @@ type Menu = 'status' | 'assign' | 'labels' | 'move' | null;
  * delete. Each works task by task, as the server takes them, and says how
  * many it changed. Its letters work while tasks are picked.
  */
-export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }) {
+export function BulkBar({ ids, onClear, titleOf }: { ids: string[]; onClear: () => void; titleOf?: (id: string) => string | undefined }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const [menu, setMenu] = useState<Menu>(null);
@@ -47,6 +47,33 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
     if (failed.length) toast.error(words);
     else toast.success(words);
     if (done.length) onClear();
+  };
+  // Deleting says what went, with Undo for ten seconds that brings back
+  // every task that was deleted.
+  const removeAll = async () => {
+    setMenu(null);
+    setBusy(true);
+    const { done, failed } = await applyToEach(ids, (id) => tasksApi.delete(id));
+    setBusy(false);
+    await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    if (failed.length) toast.error(bulkWords('Deleted', done.length, failed.length));
+    if (done.length) {
+      const titles = done.map((id) => titleOf?.(id) ?? '');
+      toast.undoable(
+        deletedWords(titles),
+        {
+          label: 'Undo',
+          onClick: () => {
+            void applyToEach(done, (id) => tasksApi.restore(id)).then(({ failed: notBack }) => {
+              void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+              if (notBack.length) toast.error(`${notBack.length} could not be brought back.`);
+            });
+          },
+        },
+        TASK_UNDO_MS
+      );
+      onClear();
+    }
   };
   const remove = () => {
     setMenu(null);
@@ -196,7 +223,7 @@ export function BulkBar({ ids, onClear }: { ids: string[]; onClear: () => void }
           destructive
           onSubmit={async () => {
             setConfirming(false);
-            await run('Deleted', (id) => tasksApi.delete(id));
+            await removeAll();
           }}
         />
       )}

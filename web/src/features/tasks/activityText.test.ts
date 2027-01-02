@@ -84,4 +84,8 @@ describe('a line of task history', () => {
       detail: 'Keys Monday',
     });
   });
+  it('says a task was deleted and brought back, not that a field changed', () => {
+    expect(activityLine({ field: 'deleted' }, names)).toEqual({ verb: 'deleted it' });
+    expect(activityLine({ field: 'restored' }, names)).toEqual({ verb: 'brought it back' });
+  });
 });

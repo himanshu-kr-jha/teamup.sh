@@ -57,8 +57,35 @@ test('picked in the list, several tasks move to a status and are deleted togethe
   await page.getByTestId('bulk-bar').getByRole('button', { name: /^Delete/ }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete these 2 tasks?' });
   await confirm.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('Deleted: 2 tasks.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Deleted 2 tasks', { exact: true })).toBeVisible();
   await expect(boxes).toHaveCount(1);
+  await owner.dispose();
+});
+
+test('deleted tasks come back with Undo, with their comments', async ({ as }) => {
+  const owner = await apiAs('owner');
+  const title = `${word} undo`;
+  const id = (await owner.post('/tasks', { title, status: 'todo' })).id as string;
+  made.push(id);
+  await owner.post(`/tasks/${id}/comments`, { content: 'kept through undo' });
+  const { page } = await as('owner', { width: 1280, height: 800 });
+  await openTasks(page, '?view=all');
+  await page.getByRole('radiogroup', { name: 'Layout' }).first().getByRole('radio', { name: 'List' }).click();
+  await page.getByRole('textbox', { name: 'Search tasks' }).fill(`${word} undo`);
+  const boxes = page.getByTestId('task-select');
+  await expect(boxes).toHaveCount(1);
+  await boxes.nth(0).check();
+  await page.getByTestId('bulk-bar').getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('dialog', { name: 'Delete this task?' }).getByRole('button', { name: 'Delete' }).click();
+  const toast = page.getByRole('status').filter({ hasText: `Deleted "${title}"` });
+  await expect(toast).toBeVisible();
+  await expect(boxes).toHaveCount(0);
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(boxes).toHaveCount(1);
+  const back = await owner.get(`/tasks/${id}`);
+  expect(back.title).toBe(title);
+  const comments = await owner.get(`/tasks/${id}/comments`);
+  expect(comments.comments.map((c: { content: string }) => c.content)).toContain('kept through undo');
   await owner.dispose();
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyToEach, bulkWords, toggled } from './bulk';
+import { applyToEach, bulkWords, deletedWords, TASK_UNDO_MS, toggled } from './bulk';
 
 describe('acting on several tasks', () => {
   it('asks once for each, and counts what worked and what did not', async () => {
@@ -21,5 +21,13 @@ describe('acting on several tasks', () => {
     const one = toggled(new Set<string>(), 'a');
     expect([...one]).toEqual(['a']);
     expect([...toggled(one, 'a')]).toEqual([]);
+  });
+});
+
+describe('deleting tasks with Undo', () => {
+  it('names what was deleted, and offers Undo for about ten seconds', () => {
+    expect(deletedWords(['Fix login'])).toBe('Deleted "Fix login"');
+    expect(deletedWords(['a', 'b', 'c'])).toBe('Deleted 3 tasks');
+    expect(TASK_UNDO_MS).toBe(10_000);
   });
 });

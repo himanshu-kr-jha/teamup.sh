@@ -42,6 +42,7 @@ func RegisterRoutes(rg *gin.RouterGroup, service *Service) {
 	rg.PATCH("/tasks/:id", h.UpdateTask)
 	rg.POST("/tasks/:id/project", h.MoveToProject)
 	rg.DELETE("/tasks/:id", h.DeleteTask)
+	rg.POST("/tasks/:id/restore", h.RestoreTask)
 	rg.GET("/tasks/:id/comments", h.ListComments)
 	rg.POST("/tasks/:id/comments", h.AddComment)
 	rg.POST("/tasks/:id/labels", h.AddLabel)
@@ -543,6 +544,30 @@ func (h *Handler) DeleteTask(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
+}
+
+// RestoreTask is Undo after a delete: POST /tasks/:id/restore answers the
+// task as it is back on the board.
+func (h *Handler) RestoreTask(c *gin.Context) {
+	cl, ok := callerFrom(c)
+	if !ok {
+		return
+	}
+	id, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.service.RestoreTask(c.Request.Context(), cl.OrgID, id, cl.UserID,
+		auth.GetUserFromContext(c).Can(auth.PermTasksAll)); err != nil {
+		httpx.Error(c, err, "failed to restore task")
+		return
+	}
+	task, err := h.service.GetTask(c.Request.Context(), cl.OrgID, id)
+	if err != nil {
+		httpx.Error(c, err, "failed to load task")
+		return
+	}
+	c.JSON(http.StatusOK, task)
 }
 
 func (h *Handler) ListComments(c *gin.Context) {

@@ -751,6 +751,8 @@ export const tasksApi = {
     }>
   ) => api.patch(`/tasks/${id}`, data),
   delete: (id: string) => api.delete(`/tasks/${id}`),
+  /** Undo after a delete: the task comes back with its comments and history. */
+  restore: (id: string) => api.post(`/tasks/${id}/restore`),
   addComment: (id: string, content: string, attachmentIds?: string[]) =>
     api.post(`/tasks/${id}/comments`, { content, attachmentIds }),
   addLabel: (id: string, labelId: string) => api.post(`/tasks/${id}/labels`, { labelId }),
