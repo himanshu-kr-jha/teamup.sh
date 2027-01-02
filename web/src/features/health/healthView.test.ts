@@ -4,10 +4,10 @@ import { averageRate, scheduleText, settingsChanges, storagePercent, weekText } 
 describe('the health check in words', () => {
   it('says the week and when the email goes', () => {
     expect(weekText('2026-12-28T10:00:00Z', '2027-01-04T10:00:00Z')).toBe('28 Dec to 4 Jan');
-    expect(scheduleText({ emailOn: true, weekday: 1, time: '09:00', timeZone: 'Asia/Kolkata', lastSent: null })).toBe(
+    expect(scheduleText({ emailOn: true, weekday: 1, time: '09:00', timeZone: 'Asia/Kolkata', lastSent: null, canSend: true })).toBe(
       'emailed to administrators every Monday at 09:00'
     );
-    expect(scheduleText({ emailOn: false, weekday: 1, time: '09:00', timeZone: 'UTC', lastSent: null })).toBe('weekly email off');
+    expect(scheduleText({ emailOn: false, weekday: 1, time: '09:00', timeZone: 'UTC', lastSent: null, canSend: true })).toBe('weekly email off');
   });
 
   it('averages stand-up attendance over everybody expected, not over stand-ups', () => {

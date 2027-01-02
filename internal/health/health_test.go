@@ -462,6 +462,25 @@ func TestSwitchedOffOrUnsendableItWaits(t *testing.T) {
 	}
 }
 
+func TestTheSettingsSayWhetherEmailCanGoOut(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	st, err := e.svc.Settings(ctx, e.org.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CanSend {
+		t.Error("with email set up the settings say it cannot go out")
+	}
+	e.mailer.configured = false
+	if st, err = e.svc.Settings(ctx, e.org.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st.CanSend {
+		t.Error("without email set up the settings say it can go out")
+	}
+}
+
 func TestSendNowNeedsMail(t *testing.T) {
 	e := newEnv(t)
 	admin := e.router(e.org.OwnerID, e.org.ID, "owner")

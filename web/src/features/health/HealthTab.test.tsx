@@ -35,7 +35,7 @@ const report: HealthReport = {
     { key: 'push', tone: 'warn', text: '4 notifications did not reach a phone or browser', link: '/organization?tab=system', count: 4 },
   ],
 };
-const settings: HealthSettings = { emailOn: true, weekday: 1, time: '09:00', timeZone: 'Asia/Kolkata', lastSent: null };
+const settings: HealthSettings = { emailOn: true, weekday: 1, time: '09:00', timeZone: 'Asia/Kolkata', lastSent: null, canSend: true };
 
 afterEach(cleanup);
 
@@ -97,5 +97,19 @@ describe('HealthTab', () => {
     );
     await settle();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('health check');
+  });
+
+  it('warns in the weekly email card when TeamUp cannot send email yet', async () => {
+    api.get.mockResolvedValue({ data: report });
+    api.settings.mockResolvedValue({ data: { ...settings, canSend: false } });
+    await render(
+      <MemoryRouter>
+        <HealthTab />
+      </MemoryRouter>
+    );
+    await settle();
+    const card = document.querySelector('[data-testid="health-weekly-email"]');
+    expect(card?.textContent).toContain('cannot send email yet');
+    expect(card?.querySelector('a[href="/organization?tab=email"]')).not.toBeNull();
   });
 });

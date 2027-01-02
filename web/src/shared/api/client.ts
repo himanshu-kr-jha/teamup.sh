@@ -412,6 +412,8 @@ export interface HealthSettings {
   time: string;
   timeZone: string;
   lastSent: string | null;
+  /** Whether TeamUp can send email yet; until it can, the weekly email waits. */
+  canSend: boolean;
 }
 
 export const healthApi = {

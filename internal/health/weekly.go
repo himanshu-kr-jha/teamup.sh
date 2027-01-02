@@ -28,6 +28,9 @@ type Settings struct {
 	TimeZone string `json:"timeZone"`
 	// LastSent is when the email last went out, if it has.
 	LastSent *time.Time `json:"lastSent"`
+	// CanSend is whether TeamUp can send email for the organization; until it
+	// can, the weekly email waits.
+	CanSend bool `json:"canSend"`
 }
 
 // Defaults: on, Monday at 09:00.
@@ -48,6 +51,7 @@ func (s *Service) Settings(ctx context.Context, orgID uuid.UUID) (*Settings, err
 		return nil, fmt.Errorf("health: settings: %w", err)
 	}
 	st.TimeZone = s.Zone(ctx, orgID).String()
+	st.CanSend = s.d.Mailer != nil && s.d.Mailer.Configured(ctx, orgID)
 	var last time.Time
 	err = s.d.DB.QueryRow(ctx, `SELECT claimed_at FROM health_report_sends WHERE org_id = $1 AND sent_to > 0
 		ORDER BY week_of DESC LIMIT 1`, orgID).Scan(&last)
